@@ -54,8 +54,14 @@ from ..component_control import (
     control_component_program,
     quantum_control_signature,
 )
-from ..component_definition_match import matches_component_definition
+from ..component_definition_match import (
+    component_definition_matcher,
+)
 from ..control.component_bookkeeping import bookkeeping_scalar_control_adder
+from ..control.multi_control_component import (
+    merged_pauli_control_adder,
+    merged_pauli_control_program,
+)
 from .controlled_modular_addition_component import controlled_modular_addition_program
 from .controlled_modular_subtraction_component import (
     controlled_modular_subtraction_program,
@@ -89,10 +95,17 @@ def _control_calls(
     owners: tuple[tuple[ProgramRecord, ControlAdder], ...],
     *,
     declarations: Mapping[str, ControlAdder] | None = None,
+    control_count: int = 1,
 ) -> ProgramRecord:
     x_gate, cx_gate = comparison_bit_functions()
     functions = {function.name: function for function in record.functions}
     adders: dict[str, ControlAdder] = dict(declarations or {})
+    match_definition = component_definition_matcher(record)
+    merged = (
+        merged_pauli_control_program((1, 1), "x", scalar_controls=control_count - 3)
+        if control_count > 3
+        else None
+    )
     if any(name not in functions or functions[name].blocks for name in adders):
         raise ValueError("Explicit unresolved control owners require declared callees")
     for operation in record.functions[0].blocks[0].operations:
@@ -106,22 +119,32 @@ def _control_calls(
                 callback
                 for original, callback in owners
                 if functions[name].registers == original.functions[0].registers
-                and matches_component_definition(record, name, original)
+                and match_definition(name, original)
             ),
             None,
         )
         if selected is not None:
             adders[name] = selected
-        elif functions[
-            name
-        ].registers == x_gate.registers and matches_component_definition(
-            record, name, ProgramRecord((x_gate,))
+        elif (
+            merged is not None
+            and functions[name].registers == merged.functions[0].registers
+            and match_definition(name, merged)
+        ):
+            adders[name] = merged_pauli_control_adder(
+                (1, 1), "x", scalar_controls=control_count - 3
+            )
+        elif functions[name].registers == x_gate.registers and match_definition(
+            name, ProgramRecord((x_gate,))
         ):
             adders[name] = _controlled_x
-        elif matches_component_definition(record, name, ProgramRecord((cx_gate,))):
+        elif functions[name].registers == cx_gate.registers and match_definition(
+            name, ProgramRecord((cx_gate,))
+        ):
             adders[name] = _controlled_cx
-        elif matches_component_definition(
-            record, name, ProgramRecord((_toffoli_function(),))
+        elif functions[
+            name
+        ].registers == _toffoli_function().registers and match_definition(
+            name, ProgramRecord((_toffoli_function(),))
         ):
             adders[name] = _controlled_toffoli
         else:
@@ -153,6 +176,7 @@ def _modular_addition_control_dependencies(
     *,
     control_value: int | None = None,
     adjoint: bool = False,
+    control_count: int = 1,
 ) -> tuple[
     RegisterType,
     RegisterType,
@@ -162,6 +186,13 @@ def _modular_addition_control_dependencies(
     ProgramRecord,
 ]:
     """Reuse exact arithmetic control specializations independently of modulus."""
+    if control_count > 1:
+        return _repeated_modular_addition_dependencies(
+            dtype,
+            control_value=control_value,
+            adjoint=adjoint,
+            control_count=control_count,
+        )
     width = executable_register_width(dtype)
     if control_value is None:
         word, wide = montgomery_register_type(width), montgomery_register_type(
@@ -289,6 +320,65 @@ def _repeated_modular_addition_program(
         adjoint=adjoint,
         control_count=control_count - 1,
     )
+    word, wide, addition, next_add, comparison, next_compare = (
+        _modular_addition_control_dependencies(
+            dtype,
+            control_value=control_value,
+            adjoint=adjoint,
+            control_count=control_count,
+        )
+    )
+
+    def constant(word: RegisterType, value: int, count: int) -> ProgramRecord:
+        if count == 1:
+            return constant_addition_program(
+                word, value, adjoint=adjoint, control_value=1
+            )
+        return nested_controlled_constant_addition_program(
+            word, value, adjoint=adjoint, control_count=count
+        )
+
+    width = executable_register_width(dtype)
+    pattern = (-modulus) % (1 << (width + 1))
+    return _control_calls(
+        previous,
+        (
+            (addition, next_add),
+            (comparison, component_program_control_adder(next_compare)),
+            (
+                constant(wide, pattern, control_count - 1),
+                component_program_control_adder(constant(wide, pattern, control_count)),
+            ),
+            (
+                constant(word, modulus, control_count),
+                component_program_control_adder(
+                    constant(word, modulus, control_count + 1)
+                ),
+            ),
+        ),
+        control_count=control_count,
+    )
+
+
+def _repeated_modular_addition_dependencies(
+    dtype: RegisterType,
+    *,
+    control_value: int | None,
+    adjoint: bool,
+    control_count: int,
+) -> tuple[
+    RegisterType,
+    RegisterType,
+    ProgramRecord,
+    ControlAdder,
+    ProgramRecord,
+    ProgramRecord,
+]:
+    """Share literal repeated arithmetic callbacks across concrete and symbolic moduli."""
+    if not adjoint and (control_value is not None or control_count > 2):
+        raise ValueError(
+            "The original nested forward CAdd array control is unavailable"
+        )
     width = executable_register_width(dtype)
     if control_value is None:
         word, wide = montgomery_register_type(width), montgomery_register_type(
@@ -334,33 +424,7 @@ def _repeated_modular_addition_program(
             word, control_value=control_value, adjoint=True, control_count=control_count
         )
 
-    def constant(word: RegisterType, value: int, count: int) -> ProgramRecord:
-        if count == 1:
-            return constant_addition_program(
-                word, value, adjoint=adjoint, control_value=1
-            )
-        return nested_controlled_constant_addition_program(
-            word, value, adjoint=adjoint, control_count=count
-        )
-
-    pattern = (-modulus) % (1 << (width + 1))
-    return _control_calls(
-        previous,
-        (
-            (addition, next_add),
-            (comparison, component_program_control_adder(next_compare)),
-            (
-                constant(wide, pattern, control_count - 1),
-                component_program_control_adder(constant(wide, pattern, control_count)),
-            ),
-            (
-                constant(word, modulus, control_count),
-                component_program_control_adder(
-                    constant(word, modulus, control_count + 1)
-                ),
-            ),
-        ),
-    )
+    return word, wide, addition, next_add, comparison, next_compare
 
 
 def additional_modular_subtraction_program(
@@ -476,28 +540,22 @@ def _repeated_modular_subtraction_program(
         if control_value is None
         else dtype
     )
+    available = (
+        min(control_count - 1, 2 if control_value is None else 1)
+        if not adjoint
+        else control_count - 1
+    )
     addition = additional_modular_addition_program(
         addition_dtype,
         modulus,
         control_value=control_value,
         adjoint=adjoint,
-        control_count=control_count - 1,
+        control_count=available,
     )
-    if not adjoint and control_value is not None:
-        registers = addition.functions[0].registers
-        assert registers is not None
-        signature = quantum_control_signature(
-            Signature(registers), ((quantum_bit_type(), ()),)
-        )
-        controlled_addition = ProgramRecord(
-            (
-                FunctionRecord(
-                    "unavailable_nested_forward_modular_addition",
-                    (),
-                    registers=tuple(signature),
-                ),
-            )
-        )
+    for _ in range(control_count - 1 - available):
+        addition = _refused_modular_addition_control(addition)
+    if not adjoint and control_count > (2 if control_value is None else 1):
+        controlled_addition = _refused_modular_addition_control(addition)
     else:
         controlled_addition = additional_modular_addition_program(
             addition_dtype,
@@ -533,4 +591,22 @@ def _repeated_modular_subtraction_program(
             dtype, modulus + 1, control_count=control_count, adjoint=inverse
         )
         owners.append((load, component_program_control_adder(controlled_load)))
-    return _control_calls(previous, tuple(owners))
+    return _control_calls(previous, tuple(owners), control_count=control_count)
+
+
+def _refused_modular_addition_control(addition: ProgramRecord) -> ProgramRecord:
+    """Retain only a known nested forward Add child's original control refusal."""
+    registers = addition.functions[0].registers
+    assert registers is not None
+    signature = quantum_control_signature(
+        Signature(registers), ((quantum_bit_type(), ()),)
+    )
+    return ProgramRecord(
+        (
+            FunctionRecord(
+                "unavailable_nested_forward_modular_addition",
+                (),
+                registers=tuple(signature),
+            ),
+        )
+    )

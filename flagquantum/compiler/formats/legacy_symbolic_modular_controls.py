@@ -37,6 +37,7 @@ from ..registers.control.multi_control_component import (
 from ..registers.modular.additional_control_component import (
     _control_calls,
     _modular_addition_control_dependencies,
+    _refused_modular_addition_control,
 )
 from ..registers.modular.controlled_modular_subtraction_component import (
     controlled_modular_subtraction_component_program,
@@ -107,21 +108,37 @@ def symbolic_additional_modular_addition_program(
     *,
     control_value: int | None = None,
     adjoint: bool = False,
+    control_count: int = 1,
 ) -> ProgramRecord:
     """Preserve 17/14 source calls and exact generic inverse control dispatch."""
-    record = _symbolic_addition(
-        dtype,
-        modulus,
-        controlled=control_value is not None,
-        control_value=1 if control_value is None else control_value,
-        adjoint=adjoint,
+    if type(control_count) is not int or control_count < 1:
+        raise ValueError("Symbolic modular control count must be a positive integer")
+    record = (
+        _symbolic_addition(
+            dtype,
+            modulus,
+            controlled=control_value is not None,
+            control_value=1 if control_value is None else control_value,
+            adjoint=adjoint,
+        )
+        if control_count == 1
+        else symbolic_additional_modular_addition_program(
+            dtype,
+            modulus,
+            control_value=control_value,
+            adjoint=adjoint,
+            control_count=control_count - 1,
+        )
     )
     word, wide, addition, adder, comparison, controlled_compare = (
         _modular_addition_control_dependencies(
-            dtype, control_value=control_value, adjoint=adjoint
+            dtype,
+            control_value=control_value,
+            adjoint=adjoint,
+            control_count=control_count,
         )
     )
-    constants = (
+    constants: tuple[ProgramRecord, ...] = (
         unresolved_constant_addition_program(
             wide, -modulus, name="subtract_modulus", adjoint=adjoint
         ),
@@ -129,6 +146,8 @@ def symbolic_additional_modular_addition_program(
             word, modulus, name="restore_modulus", controlled=True, adjoint=adjoint
         ),
     )
+    for _ in range(control_count - 1):
+        constants = tuple(_extra_control(constant) for constant in constants)
     return _control_calls(
         record,
         (
@@ -136,6 +155,7 @@ def symbolic_additional_modular_addition_program(
             (comparison, component_program_control_adder(controlled_compare)),
         ),
         declarations=_constant_controls(record, constants),
+        control_count=control_count,
     )
 
 
@@ -181,8 +201,19 @@ def symbolic_additional_modular_subtraction_program(
     *,
     control_value: int | None = None,
     adjoint: bool = False,
+    control_count: int = 1,
 ) -> ProgramRecord:
     """Control each explicit source shell role without equating ABI-only leaves."""
+    if type(control_count) is not int or control_count < 1:
+        raise ValueError("Symbolic modular control count must be a positive integer")
+    if control_count > 1:
+        return _symbolic_repeated_subtraction(
+            dtype,
+            modulus,
+            control_value=control_value,
+            adjoint=adjoint,
+            control_count=control_count,
+        )
     record = symbolic_modular_subtraction_program(
         dtype, modulus, control_value=control_value, adjoint=adjoint
     )
@@ -238,6 +269,93 @@ def symbolic_additional_modular_subtraction_program(
             ),
         ),
         declarations=declarations,
+    )
+
+
+def _symbolic_repeated_subtraction(
+    dtype: RegisterType,
+    modulus: sympy.Expr,
+    *,
+    control_value: int | None,
+    adjoint: bool,
+    control_count: int,
+) -> ProgramRecord:
+    """Keep named load/unload source roles through the five-call control shell."""
+    previous = symbolic_additional_modular_subtraction_program(
+        dtype,
+        modulus,
+        control_value=control_value,
+        adjoint=adjoint,
+        control_count=control_count - 1,
+    )
+    addition_dtype = (
+        dtype
+        if control_value is not None
+        else montgomery_register_type(dtype.num_qubits, modulus)
+    )
+    available = (
+        min(control_count - 1, 2 if control_value is None else 1)
+        if not adjoint
+        else control_count - 1
+    )
+    addition = symbolic_additional_modular_addition_program(
+        addition_dtype,
+        modulus,
+        control_value=control_value,
+        adjoint=adjoint,
+        control_count=available,
+    )
+    for _ in range(control_count - 1 - available):
+        addition = _refused_modular_addition_control(addition)
+    if not adjoint and control_count > (2 if control_value is None else 1):
+        # The original parent succeeds, but this actual nested forward child
+        # raises its array-index TypeError. Retain only that child's declaration.
+        next_addition = _refused_modular_addition_control(addition)
+    else:
+        next_addition = symbolic_additional_modular_addition_program(
+            addition_dtype,
+            modulus,
+            control_value=control_value,
+            adjoint=adjoint,
+            control_count=control_count,
+        )
+    operations = previous.functions[0].blocks[0].operations
+    assert len(operations) == 5
+    functions = {function.name: function for function in previous.functions}
+    declarations: dict[str, ControlAdder] = {}
+    for position, name, inverse in (
+        (1, "load_complement", False),
+        (3, "unload_complement", True),
+    ):
+        constant = unresolved_constant_addition_program(
+            dtype, modulus + 1, name=name, adjoint=inverse
+        )
+        for _ in range(control_count - 1):
+            constant = _extra_control(constant)
+        callee = operations[position].callee
+        assert callee is not None
+        # These ordinal roles come from this closed five-call constructor,
+        # never a search for arbitrary same-ABI leaves.
+        assert not functions[callee].blocks
+        assert functions[callee].registers == constant.functions[0].registers
+        declarations[callee] = component_program_control_adder(_extra_control(constant))
+    return _control_calls(
+        previous,
+        (
+            (addition, component_program_control_adder(next_addition)),
+            (
+                controlled_bitwise_word_program(
+                    dtype, "bitwise_not", control_count=control_count - 1
+                ),
+                component_program_control_adder(
+                    controlled_bitwise_word_program(
+                        dtype, "bitwise_not", control_count=control_count
+                    )
+                ),
+            ),
+        ),
+        declarations=declarations,
+        control_count=control_count,
     )
 
 
