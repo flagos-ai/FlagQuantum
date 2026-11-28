@@ -378,8 +378,22 @@ Opaque controlled source leaves remain genuinely unavailable, so no complete
 physical controlled channel or emitted primitive count is invented. Existing
 ordinary numerical and resource evidence retains its promised input domain.
 The main source primitive/model rows remain separate. Explicit
-Adjoint(Controlled(...)) still requires its own production binding; a native
-product-stage prototype already matches all 28 available source calls after
-retaining the exact declared Montgomery storage metadata. That prototype is
-not production acceptance. This parent remains open for that binding and the
-final complete-file review. Frozen source remains unchanged.
+Adjoint(Controlled(...)) now has production constructor binding through stored
+source graphs and exact arithmetic adjoints. Product, coordinate, root and window
+constructors retain their original Montgomery storage metadata and child-adjoint
+protocols. Further positive controls preserve the stored graph, and double
+explicit adjoints restore the complete original owner. The Compiler helper uses
+the actual named entry rather than assuming main. Main-profile constructor,
+expanded stage and mixed-control evidence, plus independent old-SDK stage cases,
+are recorded in the g2-explicit-control-reversal receipts; the final expanded
+root/window tier has a separately bounded log. No source-refused child receives
+an invented physical implementation. These parents remain open for final
+inherited-protocol and unresolved-parameter file audit. Frozen source remains
+unchanged.
+
+The independent flag inverse at n=3,modulus=5 now compares all available layers
+without constructing an unrelated dirty multiplier. Exact controlled constant
+addition pairs retain source XOR loader order. This removes an accidental
+native restriction without changing multiplication's accepted domain. The final
+local integration tier passes 84 cases, and strict17 plus architecture, IR/API,
+format, scope and contract checks pass. See ECC_ADJOINT_BINDING_DESIGN.md.
