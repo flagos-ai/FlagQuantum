@@ -2,26 +2,43 @@
 
 ## Current qualified baseline and next complete package
 
-PR [#1354](https://github.com/flagos-ai/FlagQuantum/pull/1354), head
-`f46fccce160da3efaadaeee73c13c5e3ecb7ad8c`, independently qualifies the complete
-[named-result ownership package](migration/runtime-named-result-ownership.md):
-430 successful checks, three existing conditions, all original CPU/scientific
-reports and 394 test partitions below 600 seconds. Its full tree is carried
-unchanged before this package. Quality, one dependency-bounds cell and package
-remain above that preference and are recorded explicitly.
+The latest published independent closures are:
 
-The next [query/aggregation closure](migration/runtime-query-aggregation-retirement.md)
-removes the remaining two prepared Runtime relays and retains protected public
-locators. The accompanying [CI execution graph](migration/ci-gate-parallelism.md)
-parallelizes complete quality/package acceptance and uses fresh dependency-bound
-environments on existing BW runners. Integration declarations precede owner
-implementations. The ledger adds one real partial executor-relay retirement;
-same-module private deletion/rename is not falsely counted as a file move.
-Actual source/default/native-installed original-outcome acceptance and this
-package's own exact-head CI remain required. Incoming #1084, native/developer
-packaging and repository-root G0 remain open; historical inputs and inventories
-below retain their original scope.
+- [#1360](https://github.com/flagos-ai/FlagQuantum/pull/1360), root/tool and
+  validation-evidence ownership, head `35224e403`: 443 successful jobs and four
+  original conditional skips, with every executed job below 600 seconds
+  (maximum 586 seconds).
+- [#1361](https://github.com/flagos-ai/FlagQuantum/pull/1361),
+  [native CPU kernel ownership](migration/native-cpu-kernel-ownership.md), head
+  `b232722f828abe24646c473eb9c8027099e2dcda`: 443 successful jobs and four original
+  conditional skips, maximum 567 seconds. Its own source, original test
+  selections, real wheel/sdist builds, independent installation and native
+  numerical tests were verified; preceding-head CI was not substituted.
 
+Both remain unmerged. These qualifications apply to those exact published
+sources, not subsequent local G0 changes. The local
+[expert Compiler consumer closeout](migration/expert-compiler-consumer-closeout.md)
+removes internal reliance on retained public facades without changing their
+exports or definitions. Documentation and acceptance fixes do not create new
+migration work packages or change the approved final scope.
+
+The remaining scope is the integrated #1084 Core/Compiler/Simulation/Drawer
+families, the complete 56-module main/incoming developer-distribution union,
+and final all-domain G0 acceptance. The current 46-module subset is not an
+acceptable replacement for that union; incoming product dependencies and its
+ten additional developer modules must be integrated before extraction. Rust
+continues to wait for #1084 closeout and architecture acceptance.
+
+For context, the earlier named-result stage
+[#1354](https://github.com/flagos-ai/FlagQuantum/pull/1354), head
+`f46fccce160da3efaadaeee73c13c5e3ecb7ad8c`, had 430 successful checks, three
+existing conditions and 394 test partitions below 600 seconds; quality, one
+dependency-bounds cell and package were above the preference at that stage.
+The subsequent [query/aggregation closure](migration/runtime-query-aggregation-retirement.md)
+and [CI execution graph](migration/ci-gate-parallelism.md) removed the two
+prepared Runtime relays and parallelized complete acceptance. Historical inputs
+and inventories below retain their original scope; they are not current-head
+integration qualifications.
 
 The implementation now covers the independently auditable structure migration,
 including product modules, development tools and repository configuration. The
@@ -29,7 +46,7 @@ allocator move in commit `08549f62` was the first package, not the scope limit.
 The implementation migration and internal-forwarder retirement have passed final local acceptance. The retirement inventory records the retained public boundary and the only #1084-dependent internal files. This is a
 structure change: it introduces no Rust implementation or performance claim.
 
-## Frozen integration inputs
+## Original frozen integration inputs
 
 | Input | Revision |
 | --- | --- |
@@ -105,9 +122,9 @@ the frozen PR snapshot while its consumers are reconciled.
 | Rotation synthesis mathematics | #1084 directly changes/adds Synth rings, lattices, rotation protocols and Clifford+T implementations. Move this connected mathematical family to Compiler synthesis after integration; the independent public workflow move is already implemented. |
 | Density-matrix, classical/basis and new numerical families | #1084 changes density-matrix implementation and adds extensive classical, basis, encoding and numerical components. Migrate their complete integrated family. Do not create absent implementations or overwrite PR additions with main's smaller family. |
 | Drawer | #1084 substantially adds/changes diagrams, symbols, viewers and assets. Consolidate the integrated renderer family and asset paths together. |
-| Native CPU ABI and build closure | `setup.py` keeps the current native module name/source paths. #1084 changes `MANIFEST.in`, installation/source-manifest tests and distribution verification. Relocate native sources only with the integrated ABI, wheel, sdist and installed-artifact acceptance. |
+| Native CPU ABI and build closure | Implemented and independently qualified in #1361 at `simulation/kernels/native_cpu/`, with one private extension and no old package. Preserve this owner while reconciling incoming source-manifest and installation readers; do not repeat the completed move or restore its old path. |
 | Benchmarking and testing distribution | #1084 changes benchmarking implementations and introduces testing-tool consumers. The maintained benchmark console entry lives in `pyproject.toml`, which #1084 also changes. Move into the optional developer distribution together with metadata, installed entry points and independent-wheel tests. |
-| Root data and dependency policy | Maturity/origin and dependency policies are in `config/`; all three root CI JSON files are in `tools/ci/`, with unchanged data and synchronized default consumers. Historical contracts/evidence and arbitrary explicit policy arguments are preserved. Standalone bootstrap and directly coupled tooling remain unfinished. See the [dependency policy declaration](migration/dependency-policy-location.md). |
+| Root data and dependency policy | Maturity/origin and dependency policies are in `config/`; all three root CI JSON files are in `tools/ci/`, with unchanged data and synchronized default consumers. Historical contracts/evidence and arbitrary explicit policy arguments are preserved. Standalone bootstrap and directly coupled tooling are completed in the qualified #1360 root/tool closure; incoming semantic reader changes still require reconciliation. See the [dependency policy declaration](migration/dependency-policy-location.md). |
 | Compose and container closure | Implemented in `docker/compose.dev.yaml` with explicit repository project directory in every documented command. Both workflow filters and ownership are synchronized. Latest incoming retains the same YAML/README/Dockerfile and an old-base publication workflow already evolved by main; retain this migration at reconciliation. See the [Integration declaration](migration/development-compose-location.md). This is no longer a deferred family. |
 | Standalone source bootstrap | `tools/ci/ci_source_archive.py` is the unchanged standalone implementation. Pre-checkout API fetches, object repair, all callers, complete incremental-pack ancestors and fallback fixtures use its canonical location, without a package-import facade. See the [Integration declaration](migration/root-tool-ownership.md). |
 | Existing tools directly modified by #1084 | Current dependency, Cirq, multi-level IR and distribution-verifier implementations move to architecture, validation and release owners with every operational caller synchronized. Incoming semantic changes and new development tools remain separate integrated-source work; no old-root forwarder is retained. |

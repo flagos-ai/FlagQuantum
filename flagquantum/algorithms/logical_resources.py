@@ -81,7 +81,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from ..compiler.resource_estimation import ResourceEstimate, estimate_resources
+from flagquantum.compiler.optimization.resource_estimation import (
+    ResourceEstimate,
+    estimate_resources,
+)
+
 from ..core.ir import ensure_circuit_ir
 from ..errors import CapabilityError
 
