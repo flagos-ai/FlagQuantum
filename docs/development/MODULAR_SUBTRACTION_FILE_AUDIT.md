@@ -256,3 +256,15 @@ binds each original source stage to the actual native allocation events instead
 of assuming a standalone macro's private wire order applies in its parent.
 The original source is unchanged. SDK-free constructor reconstruction and
 negative added-control wrappers retain source ports and ownership boundaries.
+
+## Independent native default category composition (2026-11-29)
+
+`subtraction_resource_model.py` owns the complete ModNeg/CModNeg and
+ModSub/CModSub resource declarations. Negation retains its typed zero predicate,
+fanout, controlled correction and optional binary conjunction pair. Subtraction
+retains two uncontrolled complements and constant load/unload around the
+ordinary or controlled modular adder. Both control values and Python/SymPy width
+classification remain distinct. Twenty-four cases compare all seven categories
+with the frozen source. The source's categorical fanout cost is kept separately
+from the number of CX instructions in a physical fanout. Existing source
+arithmetic defects and the physical work promises are unchanged.
