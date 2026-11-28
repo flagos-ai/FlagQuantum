@@ -941,6 +941,7 @@ def test_dependency_bounds_uses_checked_mirror_without_changing_torch_spec() -> 
         "torch-spec": "${{ matrix.torch }}",
         "inherit-installed-dependencies": "false",
         "self-hosted-pypi-index": "https://mirrors.aliyun.com/pypi/simple",
+        "seed-wheel-responses": "true",
     }
     assert any(
         step.get("uses") == "./.github/actions/install-cpu-torch"

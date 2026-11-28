@@ -292,11 +292,13 @@ def test_partial_source_caches_get_bounded_verified_api_repair_before_full_trans
         ("failure", False, False),
         ("wrong-head", False, False),
         ("missing-object", False, False),
+        ("missing-object", True, False),
     ],
 )
 def test_dependency_source_repair_verifies_git_transport_before_api_fallback(
     tmp_path: Path, transport: str, api_success: bool, expected: bool
 ) -> None:
+    """Retain the historical node ID while checking API-first/verified-Git repair."""
     jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
     repair = next(
         step["run"]
@@ -354,6 +356,8 @@ def test_dependency_source_repair_verifies_git_transport_before_api_fallback(
     timeout() { shift 2; "$@"; }
     git() {
       if test "$1" = -c; then
+        test -e "$RUNNER_TEMP/api-called" || return 96
+        touch "$RUNNER_TEMP/git-called"
         test "$2" = http.version=HTTP/1.1 || return 90
         test "$3" = fetch || return 91
         test "$4" = --no-tags || return 92
@@ -382,7 +386,10 @@ def test_dependency_source_repair_verifies_git_transport_before_api_fallback(
         timeout=30,
     )
     assert (tmp_path / "output").read_text() == f"complete={str(expected).lower()}\n"
-    assert (tmp_path / "api-called").exists() == (transport != "success")
+    assert (tmp_path / "api-called").exists()
+    assert (tmp_path / "git-called").exists() == (
+        not api_success or transport == "missing-object"
+    )
 
 
 def test_source_cache_stops_previous_runner_writers_before_checkout() -> None:
