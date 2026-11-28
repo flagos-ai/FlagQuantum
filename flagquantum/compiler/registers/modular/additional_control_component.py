@@ -168,6 +168,7 @@ def _control_calls(
             ),
         ),
         adders,
+        entry=record.functions[0].name,
     )
 
 
