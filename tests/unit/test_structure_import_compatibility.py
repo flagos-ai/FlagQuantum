@@ -250,6 +250,7 @@ sys.meta_path[:] = [finder for finder in sys.meta_path
                     if not getattr(finder, "__module__", "").startswith("__editable___flagquantum")]
 pairs = (
     ('flagquantum.compiler._torch', 'flagquantum.compiler.frontends.torch'),
+    ('flagquantum.compiler._hybrid', 'flagquantum.compiler.frontends._structured'),
     ('flagquantum.simulation.jax', 'flagquantum.simulation.numerics.jax'),
     ('flagquantum.kernels', 'flagquantum.simulation.kernels.catalog'),
     ('flagquantum.core.algebra', 'flagquantum.core.operators.pauli'),

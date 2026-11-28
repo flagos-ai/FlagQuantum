@@ -43,7 +43,7 @@ integration qualifications.
 The implementation now covers the independently auditable structure migration,
 including product modules, development tools and repository configuration. The
 allocator move in commit `08549f62` was the first package, not the scope limit.
-The implementation migration and internal-forwarder retirement have passed final local acceptance. The retirement inventory records the retained public boundary and the only #1084-dependent internal files. This is a
+The implementation migration and internal-forwarder retirement have passed final local acceptance. The retirement inventory records the retained public boundary and the removal of unused private merge buffers. This is a
 structure change: it introduces no Rust implementation or performance claim.
 
 ## Original frozen integration inputs
@@ -140,7 +140,7 @@ partial rows never redirect the entire original module.
 
 The [itemized retirement inventory](migration/internal-forwarder-retirement.md)
 and its JSON identify every removed path, all 100 public compatibility entries (including 16 pre-existing expert Compiler facades),
-and the only three internal files awaiting #1084 consumer reconciliation.
+and the subsequent retirement of the three unused structured merge-buffer files.
 They supersede the initial blanket facade policy of commit `5f8e97c77`.
 
 283 tracked files, including all 138 historical root tool wrappers, are removed.
@@ -156,11 +156,13 @@ The approved exact importer/name constraints remain; the intermediate compiler
 module/training facades are removed. Frozen interface records are historical
 contracts; path resolution maps their source identities without editing them.
 
-The only internal leftovers are `compiler/_hybrid/model.py`, `verifier.py` and
-their import parent: the audited #1084 tests explicitly import them. The incoming
-callers must be reconciled at integration and those three files removed together.
-They are not public API. Root command wrappers are not retained for future merge
-conflicts; the map provides the deterministic incoming command replacements.
+The old `compiler/_hybrid/` namespace is removed, including its three import-only
+files and README. Their future incoming test consumers are reconciled through
+the existing mapping at #1084 integration; they are absent from current main and
+create no runtime or public compatibility requirement. See the
+[retirement declaration](migration/private-structured-namespace-retirement.md).
+The feature branch's model/verifier semantics still require their complete
+integration; no current facade is kept merely as a merge buffer.
 
 Public compatibility follows exact API, maintained namespace and serialization
 obligations, itemized per file. Actual pickle bytes written by the pre-retirement

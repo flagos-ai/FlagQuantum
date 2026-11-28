@@ -3873,7 +3873,8 @@
       "old": "flagquantum/compiler/_hybrid/__init__.py",
       "new": "flagquantum/compiler/frontends/_structured/__init__.py",
       "symbols": [],
-      "same_import_path": false
+      "same_import_path": false,
+      "compatibility": "none"
     },
     {
       "group": "frontends",
@@ -3893,7 +3894,8 @@
         "scalar_type",
         "tensor_type"
       ],
-      "same_import_path": false
+      "same_import_path": false,
+      "compatibility": "none"
     },
     {
       "group": "frontends",
@@ -3992,7 +3994,8 @@
         "_is_scalar",
         "verify_program"
       ],
-      "same_import_path": false
+      "same_import_path": false,
+      "compatibility": "none"
     },
     {
       "group": "frontends",
@@ -4194,7 +4197,8 @@
     {
       "group": "frontends",
       "old": "flagquantum/compiler/_hybrid/README.md",
-      "new": "flagquantum/compiler/frontends/_structured/README.md"
+      "new": "flagquantum/compiler/frontends/_structured/README.md",
+      "compatibility": "none"
     },
     {
       "group": "frontends",
@@ -31943,7 +31947,8 @@
   "retired_namespace_parents": [
     "flagquantum.core.algebra",
     "flagquantum.simulation.jax",
-    "flagquantum.simulation.native_cpu"
+    "flagquantum.simulation.native_cpu",
+    "flagquantum.compiler._hybrid"
   ],
   "retired_directories": [
     "flagquantum/kernels",
@@ -31956,6 +31961,7 @@
     "assets",
     "artifacts/development",
     "docs/development/evidence",
-    "flagquantum/simulation/native_cpu"
+    "flagquantum/simulation/native_cpu",
+    "flagquantum/compiler/_hybrid"
   ]
 }

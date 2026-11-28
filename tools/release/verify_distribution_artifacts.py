@@ -109,6 +109,7 @@ def _forbidden(member: str) -> bool:
         bool(FORBIDDEN_PARTS.intersection(path.parts))
         or path.suffix in FORBIDDEN_SUFFIXES
         or "/flagquantum/simulation/native_cpu/" in f"/{member}"
+        or "/flagquantum/compiler/_hybrid/" in f"/{member}"
     )
 
 

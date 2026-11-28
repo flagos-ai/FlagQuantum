@@ -1,6 +1,7 @@
 import ast
 import importlib.util
 import re
+import tarfile
 import zipfile
 from pathlib import Path
 
@@ -274,6 +275,30 @@ def test_distribution_rejects_the_retired_native_cpu_owner(
     with zipfile.ZipFile(wheel, "a") as archive:
         archive.writestr(retired_member, "")
     assert f"forbidden member: {retired_member}" in artifact_errors(wheel)
+
+
+@pytest.mark.parametrize("archive_kind", ("wheel", "sdist"))
+def test_distribution_rejects_retired_structured_namespace(
+    tmp_path: Path, archive_kind: str
+) -> None:
+    retired = "flagquantum/compiler/_hybrid/model.py"
+    if archive_kind == "wheel":
+        artifact = _fake_wheel(tmp_path, native_extension=NATIVE_EXTENSION)
+        assert artifact_errors(artifact) == ()
+        with zipfile.ZipFile(artifact, "a") as archive:
+            archive.writestr(retired, "")
+        forbidden = retired
+    else:
+        artifact = tmp_path / "flagquantum-0.2.0.tar.gz"
+        members = ("LICENSE", *REQUIRED_MEMBER_SUFFIXES)
+        for poisoned in (False, True):
+            with tarfile.open(artifact, "w:gz") as archive:
+                for member in (*members, *((retired,) if poisoned else ())):
+                    archive.addfile(tarfile.TarInfo(f"flagquantum-0.2.0/{member}"))
+            if not poisoned:
+                assert artifact_errors(artifact) == ()
+        forbidden = f"flagquantum-0.2.0/{retired}"
+    assert f"forbidden member: {forbidden}" in artifact_errors(artifact)
 
 
 def test_release_matrix_requires_every_supported_wheel_and_one_sdist(

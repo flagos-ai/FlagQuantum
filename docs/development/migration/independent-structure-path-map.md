@@ -4,7 +4,7 @@ Main baseline: `7278efd00f6768fbbacff6a41eb4dec57a59783e`.
 Initial #1084 snapshot: `9b1a8cd196f9d8b8427b382c404f66705cc57840`.
 Example batch snapshot: `11fd9fa27ec31e74f03277010762e8d25d17c105`; see the [batch record](example-structure-migration.md).
 
-Each row names the authoritative owner. Partial rows move only the listed definitions. Public and #1084-dependent retained facades are individually justified in the [retirement inventory](internal-forwarder-retirement.md); retired internal/command entries are absent.
+Each row names the authoritative owner. Partial rows move only the listed definitions. Published retained facades are individually justified in the [retirement inventory](internal-forwarder-retirement.md); retired internal/command entries are absent.
 
 | Group | Previous path | Authoritative path | Scope |
 | --- | --- | --- | --- |
@@ -188,8 +188,8 @@ Each row names the authoritative owner. Partial rows move only the listed defini
 | frontends | `flagquantum/compiler/_hybrid/analysis.py` | `flagquantum/compiler/frontends/_structured/analysis.py` | entry removed; callers updated |
 | frontends | `flagquantum/compiler/_hybrid/diagnostics.py` | `flagquantum/compiler/frontends/_structured/diagnostics.py` | entry removed; callers updated |
 | frontends | `flagquantum/compiler/_hybrid/lowering.py` | `flagquantum/compiler/frontends/_structured/lowering.py` | entry removed; callers updated |
-| frontends | `flagquantum/compiler/_hybrid/__init__.py` | `flagquantum/compiler/frontends/_structured/__init__.py` | implementation moved; public or #1084-dependent facade justified in inventory |
-| frontends | `flagquantum/compiler/_hybrid/model.py` | `flagquantum/compiler/frontends/_structured/model.py` | implementation moved; public or #1084-dependent facade justified in inventory |
+| frontends | `flagquantum/compiler/_hybrid/__init__.py` | `flagquantum/compiler/frontends/_structured/__init__.py` | entry removed; canonical owner retained |
+| frontends | `flagquantum/compiler/_hybrid/model.py` | `flagquantum/compiler/frontends/_structured/model.py` | entry removed; canonical owner retained |
 | frontends | `flagquantum/compiler/_hybrid/capture.py` | `flagquantum/compiler/frontends/_structured/capture.py` | entry removed; callers updated |
 | frontends | `flagquantum/compiler/_hybrid/dynamic_lowering.py` | `flagquantum/compiler/frontends/_structured/dynamic_lowering.py` | entry removed; callers updated |
 | frontends | `flagquantum/compiler/_hybrid/schemas.py` | `flagquantum/compiler/frontends/_structured/schemas.py` | entry removed; callers updated |
@@ -197,7 +197,7 @@ Each row names the authoritative owner. Partial rows move only the listed defini
 | frontends | `flagquantum/compiler/_hybrid/runtime_inputs.py` | `flagquantum/compiler/frontends/_structured/runtime_inputs.py` | entry removed; callers updated |
 | frontends | `flagquantum/compiler/_hybrid/specialize.py` | `flagquantum/compiler/frontends/_structured/specialize.py` | entry removed; callers updated |
 | frontends | `flagquantum/compiler/_hybrid/passes.py` | `flagquantum/compiler/frontends/_structured/passes.py` | entry removed; callers updated |
-| frontends | `flagquantum/compiler/_hybrid/verifier.py` | `flagquantum/compiler/frontends/_structured/verifier.py` | implementation moved; public or #1084-dependent facade justified in inventory |
+| frontends | `flagquantum/compiler/_hybrid/verifier.py` | `flagquantum/compiler/frontends/_structured/verifier.py` | entry removed; canonical owner retained |
 | frontends | `flagquantum/compiler/_hybrid/dynamic/expressions.py` | `flagquantum/compiler/frontends/_structured/dynamic/expressions.py` | entry removed; callers updated |
 | frontends | `flagquantum/compiler/_hybrid/dynamic/__init__.py` | `flagquantum/compiler/frontends/_structured/dynamic/__init__.py` | entry removed; callers updated |
 | frontends | `flagquantum/compiler/_hybrid/dynamic/program.py` | `flagquantum/compiler/frontends/_structured/dynamic/program.py` | entry removed; callers updated |
@@ -212,7 +212,7 @@ Each row names the authoritative owner. Partial rows move only the listed defini
 | frontends | `flagquantum/compiler/_torch/module_builder.py` | `flagquantum/compiler/frontends/torch/_module_builder.py` | entry removed; callers updated |
 | frontends | `flagquantum/compiler/_torch/training.py` | `flagquantum/compiler/frontends/torch/_training.py` | entry removed; callers updated |
 | frontends | `flagquantum/compiler/_hybrid/IMPLEMENTATION.md` | `flagquantum/compiler/frontends/_structured/IMPLEMENTATION.md` | entry removed; callers updated |
-| frontends | `flagquantum/compiler/_hybrid/README.md` | `flagquantum/compiler/frontends/_structured/README.md` | implementation moved; public or #1084-dependent facade justified in inventory |
+| frontends | `flagquantum/compiler/_hybrid/README.md` | `flagquantum/compiler/frontends/_structured/README.md` | entry removed; canonical owner retained |
 | frontends | `flagquantum/compiler/_hybrid/dynamic/README.md` | `flagquantum/compiler/frontends/_structured/dynamic/README.md` | entry removed; callers updated |
 | frontends | `flagquantum/compiler/_hybrid/frontend/README.md` | `flagquantum/compiler/frontends/_structured/frontend/README.md` | entry removed; callers updated |
 | frontends | `flagquantum/compiler/_torch/README.md` | `flagquantum/compiler/frontends/torch/README.md` | entry removed; callers updated |
