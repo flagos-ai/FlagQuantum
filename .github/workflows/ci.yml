@@ -155,6 +155,10 @@ jobs:
           {
             git rev-parse HEAD
             git rev-list --objects 'HEAD^{tree}' "^${base}^{tree}"
+            # Earlier unpublished PR commits may be absent from consumer caches.
+            if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && git rev-parse --verify 'HEAD^2' >/dev/null 2>&1; then
+              git rev-list --objects 'HEAD^{tree}' '^HEAD^1^{tree}'
+            fi
             # Carry the Git path proof for bounded API repair of cache misses.
             git rev-parse 'HEAD^{tree}' 'HEAD:tools' 'HEAD:tools/ci' 'HEAD:tools/ci/ci_source_archive.py'
           } | git pack-objects --stdout > "$staging/incremental/source.pack"

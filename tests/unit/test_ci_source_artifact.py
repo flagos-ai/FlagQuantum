@@ -423,7 +423,7 @@ def test_source_cache_stops_previous_runner_writers_before_checkout() -> None:
 def test_source_pack_uses_the_previous_pr_tree_with_verified_full_fallback(
     tmp_path: Path, mode: str
 ) -> None:
-    """Exclude cached PR objects, retaining cold-cache and non-PR behavior."""
+    """Retain the historical node while covering the complete PR object delta."""
     jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
     pack = next(
         step["run"]
@@ -532,9 +532,124 @@ def test_source_pack_uses_the_previous_pr_tree_with_verified_full_fallback(
             ).returncode
             == 0
         )
-        assert present == (kind == "full" or mode != "pull_request")
+        assert present
         if kind == "full":
             # A consumer with no prior objects still obtains the complete tree.
             git("checkout", "--detach", sha, cwd=target)
             assert (target / "cached.txt").read_text() == "previous PR tree\n"
             assert git("status", "--porcelain", cwd=target) == ""
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Source packing runs in Linux bash")
+@pytest.mark.parametrize("producer_has_newer_cache", [False, True])
+def test_multi_commit_pr_pack_completes_an_older_consumer_without_api(
+    tmp_path: Path, producer_has_newer_cache: bool
+) -> None:
+    import hashlib
+
+    jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
+    pack = next(
+        step["run"]
+        for step in jobs["prepare-source"]["steps"]
+        if step.get("id") == "pack-source"
+    )
+    source, target = tmp_path / "source", tmp_path / "target"
+    source.mkdir()
+    target.mkdir()
+    environment = {
+        **os.environ,
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GITHUB_EVENT_NAME": "pull_request",
+        "GITHUB_RUN_ID": "123",
+        "GITHUB_RUN_ATTEMPT": "1",
+        "RUNNER_TEMP": str(tmp_path),
+        "GITHUB_OUTPUT": str(tmp_path / "outputs"),
+    }
+    environment.pop("FQ_CI_SOURCE_BASE", None)
+
+    def git(*arguments: str, cwd: Path = source, data: bytes | None = None) -> bytes:
+        return subprocess.run(
+            ["git", *arguments],
+            cwd=cwd,
+            env=environment,
+            input=data,
+            check=True,
+            capture_output=True,
+            timeout=30,
+        ).stdout
+
+    git("init", "-b", "baseline")
+    git("config", "user.name", "FlagQuantum")
+    git("config", "user.email", "liuwei.chem.phys@gmail.com")
+    (source / "tools/ci").mkdir(parents=True)
+    (source / "tools/ci/ci_source_archive.py").write_bytes(
+        (ROOT / "tools/ci/ci_source_archive.py").read_bytes()
+    )
+    large = b"".join(hashlib.sha256(str(i).encode()).digest() for i in range(65536))
+    (source / "unchanged.dat").write_bytes(large)
+    git("add", ".")
+    git("commit", "-m", "shared baseline")
+    git("checkout", "-b", "topic")
+    (source / "cached.txt").write_text("previous published source\n")
+    git("add", ".")
+    git("commit", "-m", "previous published head")
+    cached = git("rev-parse", "HEAD").decode().strip()
+    warm_objects = git("rev-list", "--objects", "--no-walk", cached)
+    warm_pack = git("pack-objects", "--stdout", data=warm_objects)
+    (source / "early.txt").write_text("first unpublished change\n")
+    git("add", ".")
+    git("commit", "-m", "earlier unpublished change")
+    newer = git("rev-parse", "HEAD").decode().strip()
+    (source / "late.txt").write_text("last unpublished change\n")
+    git("add", ".")
+    git("commit", "-m", "last unpublished change")
+    git("checkout", "baseline")
+    (source / "main.txt").write_text("target-side change\n")
+    git("add", ".")
+    git("commit", "-m", "main advances")
+    git("merge", "--no-ff", "topic", "-m", "synthetic PR merge")
+    requested = git("rev-parse", "HEAD").decode().strip()
+    environment["GITHUB_SHA"] = requested
+    if producer_has_newer_cache:
+        environment["FQ_CI_SOURCE_BASE"] = newer
+    result = subprocess.run(
+        ["bash", "-eo", "pipefail", "-c", pack],
+        cwd=source,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    outputs = dict(
+        line.split("=", 1)
+        for line in Path(environment["GITHUB_OUTPUT"]).read_text().splitlines()
+    )
+    incremental = Path(outputs["incremental-path"]) / "source.pack"
+    full = Path(outputs["full-path"]) / "source.pack"
+    assert incremental.stat().st_size < full.stat().st_size // 8
+    git("init", cwd=target)
+    git("index-pack", "--stdin", cwd=target, data=warm_pack)
+    git("index-pack", "--stdin", cwd=target, data=incremental.read_bytes())
+    assert not (target / ".git/objects/info/alternates").exists()
+    assert git("remote", cwd=target).strip() == b""
+    missing = (
+        git(
+            "rev-list",
+            "--objects",
+            "--missing=print",
+            "--no-walk",
+            requested,
+            cwd=target,
+        )
+        .decode()
+        .splitlines()
+    )
+    assert not any(line.startswith("?") for line in missing), missing
+    git("checkout", "--detach", requested, cwd=target)
+    assert (target / "early.txt").read_text() == "first unpublished change\n"
+    assert (target / "late.txt").read_text() == "last unpublished change\n"
+    assert (target / "main.txt").read_text() == "target-side change\n"
+    assert (target / "unchanged.dat").read_bytes() == large
+    assert git("status", "--porcelain", cwd=target).strip() == b""

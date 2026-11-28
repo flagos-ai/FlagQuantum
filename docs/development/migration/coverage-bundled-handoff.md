@@ -115,9 +115,8 @@ and corrupt cache inputs and synchronize its exact workflow policy consumer.
 Own4905 exposed a producer boundary error: its default incremental delta starts
 at HEAD^2^, the immediate parent of the published PR head. A multi-commit update
 can place a large validated migration before that last commit, while consumers
-still cache the preceding published head. Each consumer then requested about189
-objects through GraphQL; their concurrent requests exhausted the installation's
-shared quota. Original coverage-plan/distributed/dependency logs retain that
+still cache the preceding published head. The coverage-plan consumer requested189 missing objects through GraphQL;
+concurrent repairs exhausted the installation's shared quota. Original coverage-plan/distributed/dependency logs retain that
 error and both120-second complete-artifact download failures. No favourable
 rerun or successful coverage execution is claimed for this attempt.
 
@@ -148,3 +147,38 @@ their actual readers. Run the complete affected API module, source/transport/pla
 policy modules and static gates before the next own CI. The locally completed
 asset ownership remains part of this same root closure; publish only after all
 original4905 workflows are terminal, retaining every failure and missing report.
+
+## Local evidence for the complete-PR repair
+
+Both new real-Git warm-cache regressions fail the original producer on missing
+objects, then pass the union producer. All 88 focused source/transport/plan/API
+cases pass. All CI policy modules plus both complete frozen-contract reader
+modules pass409 cases; eight static checks pass. Original policy node names,
+signatures and all five parameter cases remain unchanged. All five historical
+artifact values in the two frozen contracts resolve to their exact current
+files; contract bytes and numerical/status assertions are unchanged.
+
+An independent replay uses the original4905 incremental packet and original307
+complete cache, both checked against their API digests. The old packet leaves
+missing objects. The candidate union packet reconstructs all11975 original4905
+source files and tree6bc0affd without an API, remote, or consumer object
+alternate. It is3,110,159 bytes versus87,838 original incremental bytes and
+77,426,311 full-pack bytes; generation takes1.07s locally. This is source/object
+transport evidence, not a scientific test rerun or future CI timing result.
+
+Original4905 finishes Main87 success/90 failure/1 skipped; four auxiliary
+workflows pass. Across all workflows187 jobs execute:97 pass/90 fail;5 jobs
+are skipped. All90 original failure logs are retained:85 have both the shared
+GraphQL quota error and complete-source timeout, one has the missed frozen
+Dynamic artifact read, and four are downstream gates. The failed coverage-plan
+means the256 coverage partitions do not execute. Only53 original CPU reports
+are available; missing/resource-only records are not passes. All observations
+remain retained before the next publication.
+
+The original full4905 source artifact is subsequently downloaded with its API
+digest and cold-verified:11975 files,11122 unique blob hashes, all287 canonical
+records and286 original scientific file bytes exact. The initial local ENOSPC
+and an additional verifier's directory/file counting error are retained and
+corrected without changing repository/scientific source. The current final
+source still requires its own complete CI, selection, call/resource and timing
+qualification; predecessor307 green results are not transferred.
