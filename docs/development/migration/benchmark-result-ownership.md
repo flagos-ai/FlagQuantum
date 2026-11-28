@@ -124,3 +124,20 @@ The final complete premise-module replay passes58 cases, including the new
 caller-relative regression. Replacing that module's earlier outcomes expands
 the final affected-case union to1212 passes/5 original optional skips. The old
 95-module failure and every earlier partial run remain retained.
+
+## Frozen calibration test reader closeout
+
+Own aef03c52a CI run 46176099897, job 141075159128, retained a failing
+MPS calibration test: its direct file assertion still reads the historical path
+from the frozen manifest. The production repository calibration reader already
+resolves that identity through the existing relocation ledger. Apply that same
+resolution only at the test's physical read boundary. Preserve the manifest,
+artifact bytes, digest, fitted fraction, assertions, test identity, markers and
+all scientific inputs and budgets. Do not restore the retired directory.
+
+Run the original failing module first and then the entire benchmark_contract
+test directory to cover dynamic manifest readers missed by literal path scans.
+Retain every original failed run and expand any further repair only from actual
+failures. This remains the existing PR1360 artifact-ownership closure; it adds no
+architecture scope or migration PR. Current CI must finish naturally before
+publication; no same-source rerun, merge, force push or scientific reduction.
