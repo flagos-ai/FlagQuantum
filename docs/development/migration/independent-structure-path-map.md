@@ -578,7 +578,7 @@ Each row names the authoritative owner. Partial rows move only the listed defini
 | runtime-observable-numerics | `flagquantum/runtime/_ising_plan.py` | `flagquantum/simulation/dynamics/ising_braid.py` | partial: Physical Ising output contraction only; admission/device/result policy remains |
 | runtime-observable-numerics | `flagquantum/runtime/_rydberg_presence.py` | `flagquantum/simulation/dynamics/rydberg_presence.py` | partial: Physical presence trajectory output contraction only; replay/RNG/result policy remains |
 | runtime-observable-numerics | `flagquantum/runtime/executors/statevector/reverse_adjoint.py` | `flagquantum/simulation/statevector/adjoint.py` | partial: Existing native/eager scalar evaluation; weight-cache admission/ownership remains Runtime |
-| runtime-observable-numerics | `flagquantum/runtime/executors/statevector/reverse_adjoint.py` | `flagquantum/simulation/native_cpu/adjoint.py` | partial: retire only the old imported native function binding; published provider/definition unchanged |
+| runtime-observable-numerics | `flagquantum/runtime/executors/statevector/reverse_adjoint.py` | `flagquantum/simulation/kernels/native_cpu/adjoint.py` | partial: retire only the old imported native function binding; published provider/definition unchanged |
 
 | runtime-mps-local-numerics | `flagquantum/runtime/executors/jax/mps/backward.py` | `flagquantum/simulation/mps/jax/pullbacks.py` | partial: Actual RY sites, local Z contractions and local derivative computation; Runtime keeps rank exchange/timing |
 | runtime-mps-local-numerics | `flagquantum/runtime/executors/jax/mps/canonicalization.py` | `flagquantum/simulation/mps/jax/pullbacks.py` | partial: Direct RY Z/derivative for actual owner-rank optimizer updates; Runtime keeps SGD and collective |
@@ -681,3 +681,19 @@ archive roots, counts and hashes remain exact. Current callers/navigation use
 the canonical file; no old-file forwarding is retained. The release metadata
 owner is separate from the complete benchmark/validation measurement walk.
 See the [release ownership declaration](release-artifact-ownership.md).
+
+## Native CPU kernels
+
+The old private package is removed without an import or binary forwarding layer.
+
+| Group | Previous owner | Canonical owner | Compatibility |
+| --- | --- | --- | --- |
+| native-cpu-kernel-ownership | `flagquantum/simulation/native_cpu/__init__.py` | `flagquantum/simulation/kernels/native_cpu/__init__.py` | none; private owner retired |
+| native-cpu-kernel-ownership | `flagquantum/simulation/native_cpu/adjoint.py` | `flagquantum/simulation/kernels/native_cpu/adjoint.py` | none; private owner retired |
+| native-cpu-kernel-ownership | `flagquantum/simulation/native_cpu/csrc/linear_permutation.h` | `flagquantum/simulation/kernels/native_cpu/csrc/linear_permutation.h` | none; private owner retired |
+| native-cpu-kernel-ownership | `flagquantum/simulation/native_cpu/csrc/module.cpp` | `flagquantum/simulation/kernels/native_cpu/csrc/module.cpp` | none; private owner retired |
+| native-cpu-kernel-ownership | `flagquantum/simulation/native_cpu/csrc/permutation.cpp` | `flagquantum/simulation/kernels/native_cpu/csrc/permutation.cpp` | none; private owner retired |
+| native-cpu-kernel-ownership | `flagquantum/simulation/native_cpu/csrc/rotation_adjoint.cpp` | `flagquantum/simulation/kernels/native_cpu/csrc/rotation_adjoint.cpp` | none; private owner retired |
+| native-cpu-kernel-ownership | `flagquantum/simulation/native_cpu/permutation.py` | `flagquantum/simulation/kernels/native_cpu/permutation.py` | none; private owner retired |
+| native-cpu-kernel-ownership | `flagquantum/simulation/native_cpu/rotation.py` | `flagquantum/simulation/kernels/native_cpu/rotation.py` | none; private owner retired |
+| native-cpu-kernel-ownership | `flagquantum/simulation/native_cpu/rzz.py` | `flagquantum/simulation/kernels/native_cpu/rzz.py` | none; private owner retired |

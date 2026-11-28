@@ -11,7 +11,9 @@ import flagquantum.simulation.statevector.product_state as product_state
 import flagquantum.simulation.statevector.two_qubit_cpu as two_qubit_cpu
 from flagquantum import Circuit
 from flagquantum.core import Instruction
-from flagquantum.simulation.native_cpu import native_cpu_one_qubit_layer_available
+from flagquantum.simulation.kernels.native_cpu import (
+    native_cpu_one_qubit_layer_available,
+)
 from flagquantum.simulation.statevector.batching import _rotation_region_angles
 from flagquantum.simulation.statevector.cz_graph import (
     _apply_cz_graph_cpu,

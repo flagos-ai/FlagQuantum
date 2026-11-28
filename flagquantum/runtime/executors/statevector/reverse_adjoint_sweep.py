@@ -26,7 +26,7 @@ from flagquantum.simulation.statevector.adjoint import (
 
 from ....core.ir import CircuitIR, Instruction
 from ....core.runtime_config import get_runtime_config, runtime_config
-from ....simulation.native_cpu import (
+from ....simulation.kernels.native_cpu import (
     fused_hadamard_block_adjoint_,
     fused_rotation_block_adjoint_,
     fused_rzz_segment_adjoint_,

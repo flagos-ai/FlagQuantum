@@ -735,7 +735,7 @@ def main() -> int:
     import flagquantum
     from flagquantum import qec
     from flagquantum.qec.adapters import stim as bridge
-    from flagquantum.simulation.native_cpu import adjoint
+    from flagquantum.simulation.kernels.native_cpu import adjoint
 
     assert "pymatching" in qec.decoder_names()
     assert callable(bridge.memory_to_stim_text)

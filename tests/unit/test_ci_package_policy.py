@@ -31,7 +31,7 @@ pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
 
 DIST_INFO = "flagquantum-0.2.0.dist-info"
-NATIVE_EXTENSION = "flagquantum/simulation/native_cpu/_C.abi3.so"
+NATIVE_EXTENSION = "flagquantum/simulation/kernels/native_cpu/_C.abi3.so"
 
 RELEASE_WORKFLOW = ROOT / ".github" / "workflows" / "cd.yml"
 
@@ -53,7 +53,7 @@ def _fake_wheel(
 
     members = [
         "flagquantum/__init__.py",
-        "flagquantum/simulation/native_cpu/adjoint.py",
+        "flagquantum/simulation/kernels/native_cpu/adjoint.py",
         f"{DIST_INFO}/licenses/LICENSE",
         *REQUIRED_MEMBER_SUFFIXES,
     ]
@@ -186,7 +186,9 @@ def test_distribution_rejects_an_abi_incompatible_torch_requirement(
 
 
 def test_native_extension_uses_only_pytorch_stable_or_header_only_apis() -> None:
-    source_root = ROOT / "flagquantum" / "simulation" / "native_cpu" / "csrc"
+    source_root = (
+        ROOT / "flagquantum" / "simulation" / "kernels" / "native_cpu" / "csrc"
+    )
     sources = tuple(source_root.glob("*.cpp")) + tuple(source_root.glob("*.h"))
     assert sources
     forbidden = ("#include <ATen/", "#include <torch/extension.h>", "at::")
@@ -236,7 +238,7 @@ def test_distribution_requires_the_compiled_native_extension(tmp_path) -> None:
 
     assert not _missing_native_extension(("x.so", NATIVE_EXTENSION))
     assert (
-        "compiled native extension is missing: flagquantum.simulation.native_cpu._C"
+        "compiled native extension is missing: flagquantum.simulation.kernels.native_cpu._C"
         in errors
     )
 
@@ -244,15 +246,34 @@ def test_distribution_requires_the_compiled_native_extension(tmp_path) -> None:
 def test_native_extension_members_are_matched_by_directory_and_module_name() -> None:
     assert _is_native_extension(NATIVE_EXTENSION)
     assert _is_native_extension(
-        "flagquantum/simulation/native_cpu/_C.cp310-win_amd64.pyd"
+        "flagquantum/simulation/kernels/native_cpu/_C.cp310-win_amd64.pyd"
     )
-    assert _is_native_extension("flagquantum/simulation/native_cpu/_C.so")
-    assert not _is_native_extension("flagquantum/simulation/native_cpu/_D.so")
-    assert not _is_native_extension("flagquantum/simulation/native_cpu/adjoint.py")
+    assert _is_native_extension("flagquantum/simulation/kernels/native_cpu/_C.so")
+    assert not _is_native_extension("flagquantum/simulation/kernels/native_cpu/_D.so")
     assert not _is_native_extension(
-        "flagquantum/simulation/native_cpu/csrc/permutation.cpp"
+        "flagquantum/simulation/kernels/native_cpu/adjoint.py"
+    )
+    assert not _is_native_extension(
+        "flagquantum/simulation/kernels/native_cpu/csrc/permutation.cpp"
     )
     assert not _is_native_extension("flagquantum/other/_C.cpython-312-darwin.so")
+
+
+@pytest.mark.parametrize(
+    "retired_member",
+    [
+        "flagquantum/simulation/native_cpu/_C.abi3.so",
+        "flagquantum/simulation/native_cpu/adjoint.py",
+    ],
+)
+def test_distribution_rejects_the_retired_native_cpu_owner(
+    tmp_path: Path, retired_member: str
+) -> None:
+    wheel = _fake_wheel(tmp_path, native_extension=NATIVE_EXTENSION)
+    assert artifact_errors(wheel) == ()
+    with zipfile.ZipFile(wheel, "a") as archive:
+        archive.writestr(retired_member, "")
+    assert f"forbidden member: {retired_member}" in artifact_errors(wheel)
 
 
 def test_release_matrix_requires_every_supported_wheel_and_one_sdist(

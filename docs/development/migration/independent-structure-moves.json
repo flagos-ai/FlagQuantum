@@ -10009,7 +10009,7 @@
     {
       "group": "runtime-observable-numerics",
       "old": "flagquantum/runtime/executors/statevector/reverse_adjoint.py",
-      "new": "flagquantum/simulation/native_cpu/adjoint.py",
+      "new": "flagquantum/simulation/kernels/native_cpu/adjoint.py",
       "symbols": [],
       "partial": true,
       "same_import_path": false,
@@ -10369,7 +10369,7 @@
     {
       "group": "simulation-direct-relay-retirement",
       "old": "flagquantum/simulation/statevector/cx_adjoint.py",
-      "new": "flagquantum/simulation/native_cpu/permutation.py",
+      "new": "flagquantum/simulation/kernels/native_cpu/permutation.py",
       "symbols": [],
       "partial": true,
       "source_kind": "Retired internal argument delegation; the existing authoritative implementation is unchanged.",
@@ -31777,11 +31777,173 @@
       "symbols": [],
       "compatibility": "none",
       "artifact_sha256": "b417ec437f34032112c47b4dec58c98f8c332947d6471a6667869fe5f09064f3"
+    },
+    {
+      "group": "native-cpu-kernel-ownership",
+      "old": "flagquantum/simulation/native_cpu/__init__.py",
+      "new": "flagquantum/simulation/kernels/native_cpu/__init__.py",
+      "compatibility": "none",
+      "symbols": [],
+      "same_import_path": false,
+      "original_sha256": "5de7e87910ef5de9553986c47a830716a6e6d4ba27f7ffdcca5b19224a3f1d3e",
+      "retirement": "Private native owner moved; all operational consumers use simulation.kernels.native_cpu. No old Python package or duplicate extension."
+    },
+    {
+      "group": "native-cpu-kernel-ownership",
+      "old": "flagquantum/simulation/native_cpu/adjoint.py",
+      "new": "flagquantum/simulation/kernels/native_cpu/adjoint.py",
+      "compatibility": "none",
+      "symbols": [
+        "_enabled",
+        "_euler_post_reduction_enabled",
+        "_flat_rotation_pair_simd_enabled",
+        "_fused_rotation_segment_adjoint_result",
+        "_load_extension",
+        "_rotation_pair_fast_path_enabled",
+        "_rotation_segment_enabled",
+        "_rotation_segment_parallel_grain",
+        "_rotation_segment_tile_qubits",
+        "_wide_rotation_tiles_enabled",
+        "fused_cx_rotation_segment_adjoint",
+        "fused_observable_adjoint_seed",
+        "fused_observable_expectation",
+        "fused_rotation_adjoint_",
+        "fused_rotation_segment_adjoint_",
+        "fused_rzz_segment_adjoint_",
+        "native_cpu_adjoint_available",
+        "native_cpu_adjoint_rzz_h_fusion_available",
+        "native_cpu_compact_cx_index_available",
+        "native_cpu_cx_rotation_adjoint_fusion_available",
+        "native_cpu_observable_rotation_boundary_available",
+        "native_cpu_parallel_build_available",
+        "native_cpu_rotation_rzz_fusion_available",
+        "native_cpu_rotation_segment_available",
+        "native_cpu_rotation_tile_qubits",
+        "native_cpu_shared_rotation_gradient_available",
+        "native_cpu_terminal_adjoint_no_restore_available"
+      ],
+      "same_import_path": false,
+      "original_sha256": "024928591eee217b34e4efd055ccb86eec2036aa62ee0dd952b45823acf493ea",
+      "retirement": "Private native owner moved; all operational consumers use simulation.kernels.native_cpu. No old Python package or duplicate extension."
+    },
+    {
+      "group": "native-cpu-kernel-ownership",
+      "old": "flagquantum/simulation/native_cpu/csrc/linear_permutation.h",
+      "new": "flagquantum/simulation/kernels/native_cpu/csrc/linear_permutation.h",
+      "compatibility": "none",
+      "symbols": [],
+      "same_import_path": false,
+      "original_sha256": "d09a76d61265e2a59184c594865fb4a4bba0edf1cd0be8d7e44c7bea4fc97f19",
+      "retirement": "Private native owner moved; all operational consumers use simulation.kernels.native_cpu. No old Python package or duplicate extension."
+    },
+    {
+      "group": "native-cpu-kernel-ownership",
+      "old": "flagquantum/simulation/native_cpu/csrc/module.cpp",
+      "new": "flagquantum/simulation/kernels/native_cpu/csrc/module.cpp",
+      "compatibility": "none",
+      "symbols": [],
+      "same_import_path": false,
+      "original_sha256": "84a452c94048cd4cfa538a9fed98ed8575920e6a54544c1a71f5dc36cf4b6112",
+      "retirement": "Private native owner moved; all operational consumers use simulation.kernels.native_cpu. No old Python package or duplicate extension."
+    },
+    {
+      "group": "native-cpu-kernel-ownership",
+      "old": "flagquantum/simulation/native_cpu/csrc/permutation.cpp",
+      "new": "flagquantum/simulation/kernels/native_cpu/csrc/permutation.cpp",
+      "compatibility": "none",
+      "symbols": [],
+      "same_import_path": false,
+      "original_sha256": "bdec7b9edd94be918dfa35838c0cfd08987560313e9fd49f2d9033ac52a256d0",
+      "retirement": "Private native owner moved; all operational consumers use simulation.kernels.native_cpu. No old Python package or duplicate extension."
+    },
+    {
+      "group": "native-cpu-kernel-ownership",
+      "old": "flagquantum/simulation/native_cpu/csrc/rotation_adjoint.cpp",
+      "new": "flagquantum/simulation/kernels/native_cpu/csrc/rotation_adjoint.cpp",
+      "compatibility": "none",
+      "symbols": [],
+      "same_import_path": false,
+      "original_sha256": "42805c0a254d312b58c0dfe94de8f27e99444b0aed99a7d9ffbe0e1758f5e5ba",
+      "retirement": "Private native owner moved; all operational consumers use simulation.kernels.native_cpu. No old Python package or duplicate extension."
+    },
+    {
+      "group": "native-cpu-kernel-ownership",
+      "old": "flagquantum/simulation/native_cpu/permutation.py",
+      "new": "flagquantum/simulation/kernels/native_cpu/permutation.py",
+      "compatibility": "none",
+      "symbols": [
+        "compact_cpu_cx_adjoint_auxiliary_bytes",
+        "compact_cx_permutation_images",
+        "compact_cx_rzz_swap_images",
+        "fused_clifford_matching_out",
+        "fused_compact_cx_adjoint_gather",
+        "fused_compact_cx_adjoint_inplace_",
+        "fused_compact_cx_gather_out",
+        "fused_compact_cx_rzz_swap_out",
+        "fused_cx_adjoint_gather",
+        "fused_cx_adjoint_inplace_",
+        "fused_cx_gather_out",
+        "native_cpu_clifford_matching_available",
+        "native_cpu_cx_adjoint_cycles_available",
+        "native_cpu_cx_adjoint_gather_available",
+        "native_cpu_cx_adjoint_inplace_available",
+        "native_cpu_cx_gather_available",
+        "native_cpu_cx_rzz_swap_available",
+        "use_compact_cpu_cx_adjoint_cycles",
+        "use_compact_cpu_cx_mapping"
+      ],
+      "same_import_path": false,
+      "original_sha256": "57c3bea04dee8f09f0c74e7a7a42a5b3ea1c9d0c966bd9e3f4841dd1863cdf5c",
+      "retirement": "Private native owner moved; all operational consumers use simulation.kernels.native_cpu. No old Python package or duplicate extension."
+    },
+    {
+      "group": "native-cpu-kernel-ownership",
+      "old": "flagquantum/simulation/native_cpu/rotation.py",
+      "new": "flagquantum/simulation/kernels/native_cpu/rotation.py",
+      "compatibility": "none",
+      "symbols": [
+        "_enabled",
+        "fused_hadamard_block_adjoint_",
+        "fused_hadamard_controlled_phase_graph_",
+        "fused_product_state_initialization_",
+        "fused_rotation_block_adjoint_",
+        "fused_rotation_block_forward_",
+        "fused_static_clifford_layer_",
+        "fused_static_product_state_initialization_",
+        "native_cpu_forward_rotation_tile_qubits",
+        "native_cpu_hadamard_block_adjoint_available",
+        "native_cpu_hadamard_controlled_phase_available",
+        "native_cpu_one_qubit_layer_available",
+        "native_cpu_product_state_initialization_available",
+        "native_cpu_rotation_available",
+        "native_cpu_shared_rzz_forward_fusion_available",
+        "native_cpu_specialized_forward_rotations_available",
+        "native_cpu_static_clifford_layer_available"
+      ],
+      "same_import_path": false,
+      "original_sha256": "e5d46396df316f0047b423ae737c418d4072e8e95ca56e4d98deee9fbd5a1444",
+      "retirement": "Private native owner moved; all operational consumers use simulation.kernels.native_cpu. No old Python package or duplicate extension."
+    },
+    {
+      "group": "native-cpu-kernel-ownership",
+      "old": "flagquantum/simulation/native_cpu/rzz.py",
+      "new": "flagquantum/simulation/kernels/native_cpu/rzz.py",
+      "compatibility": "none",
+      "symbols": [
+        "_enabled",
+        "_shared_phase_lookup_enabled",
+        "fused_rzz_segment_forward_",
+        "native_cpu_rzz_available"
+      ],
+      "same_import_path": false,
+      "original_sha256": "f3107c2c29a7b3b0eeb6a72e6bb20515c45de83a68239dd4c5f8131c70e66194",
+      "retirement": "Private native owner moved; all operational consumers use simulation.kernels.native_cpu. No old Python package or duplicate extension."
     }
   ],
   "retired_namespace_parents": [
     "flagquantum.core.algebra",
-    "flagquantum.simulation.jax"
+    "flagquantum.simulation.jax",
+    "flagquantum.simulation.native_cpu"
   ],
   "retired_directories": [
     "flagquantum/kernels",
@@ -31793,6 +31955,7 @@
     "benchmarks/results",
     "assets",
     "artifacts/development",
-    "docs/development/evidence"
+    "docs/development/evidence",
+    "flagquantum/simulation/native_cpu"
   ]
 }

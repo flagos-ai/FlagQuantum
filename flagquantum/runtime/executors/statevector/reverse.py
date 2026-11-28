@@ -15,7 +15,7 @@ from flagquantum.compute.local import resolve_platform_device
 from flagquantum.runtime.distributed import placement as _placement
 
 from ....core.ir import CircuitIR, ensure_circuit_ir
-from ....simulation.native_cpu import (
+from ....simulation.kernels.native_cpu import (
     compact_cpu_cx_adjoint_auxiliary_bytes,
     native_cpu_cx_adjoint_inplace_available,
     use_compact_cpu_cx_adjoint_cycles,

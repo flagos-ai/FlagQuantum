@@ -160,7 +160,7 @@ def _load_extension() -> bool:
     if _EXTENSION_ERROR is not None:
         return False
     try:
-        import_module("flagquantum.simulation.native_cpu._C")
+        import_module("flagquantum.simulation.kernels.native_cpu._C")
     except (ImportError, OSError) as error:
         _EXTENSION_ERROR = error
         return False
@@ -235,7 +235,7 @@ def native_cpu_parallel_build_available() -> bool:
 
     if not _load_extension():
         return False
-    extension = import_module("flagquantum.simulation.native_cpu._C")
+    extension = import_module("flagquantum.simulation.kernels.native_cpu._C")
     probe = getattr(extension, "parallel_build_available", None)
     return bool(probe is not None and probe())
 
