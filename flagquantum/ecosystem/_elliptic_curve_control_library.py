@@ -67,6 +67,10 @@ from ..compiler.registers.component_control import (
 from ..compiler.registers.control.component_bookkeeping import (
     bookkeeping_scalar_control_adder,
 )
+from ..compiler.registers.control.multi_control_component import (
+    merged_pauli_control_adder,
+    merged_pauli_control_program,
+)
 from ..compiler.registers.elliptic_curve.addition_component import (
     controlled_elliptic_curve_addition_program,
 )
@@ -77,6 +81,8 @@ from ..compiler.registers.elliptic_curve.addition_products_component import (
     addition_products_program,
 )
 from ..compiler.registers.modular.additional_control_component import (
+    _control_calls,
+    _refused_modular_addition_control,
     additional_modular_addition_program,
     additional_modular_subtraction_program,
 )
@@ -140,6 +146,8 @@ def controlled_curve_arithmetic_stage(
     width: int,
     modulus: SymbolicInt,
     window: SymbolicInt = 1,
+    *,
+    control_count: int = 1,
 ) -> ProgramRecord:
     """Compose all source-available positive-controlled coordinate/product calls.
 
@@ -149,6 +157,12 @@ def controlled_curve_arithmetic_stage(
     the source rounded expression for symbolic windows. Concrete constructor
     constraints remain enforced. Unresolved source leaves prevent physical binding.
     """
+    if type(control_count) is not int or control_count < 1:
+        raise ValueError("Curve control count must be a positive integer")
+    if control_count > 1:
+        return _repeated_curve_arithmetic_stage(
+            kind, width, modulus, window, control_count
+        )
     validate_dirty_montgomery_constructor(width, window, modulus)
     add_owner = (
         symbolic_additional_modular_addition_program
@@ -268,34 +282,165 @@ def controlled_curve_arithmetic_stage(
     return program
 
 
+def _repeated_curve_arithmetic_stage(
+    kind: Literal["coordinates", "products"],
+    width: int,
+    modulus: SymbolicInt,
+    window: SymbolicInt,
+    count: int,
+) -> ProgramRecord:
+    """Use explicit source arithmetic and genuine directional frontiers."""
+    previous = controlled_curve_arithmetic_stage(
+        kind, width, modulus, window, control_count=count - 1
+    )
+    add = (
+        symbolic_additional_modular_addition_program
+        if isinstance(modulus, sympy.Expr)
+        else additional_modular_addition_program
+    )
+    subtract = (
+        symbolic_additional_modular_subtraction_program
+        if isinstance(modulus, sympy.Expr)
+        else additional_modular_subtraction_program
+    )
+    double = (
+        symbolic_controlled_modular_doubling_program
+        if isinstance(modulus, sympy.Expr)
+        else controlled_modular_doubling_program
+    )
+    word = montgomery_register_type(width)
+    owners: list[tuple[ProgramRecord, ControlAdder]] = []
+
+    def addition(
+        level: int, cv: int | None = None, inverse: bool = False
+    ) -> ProgramRecord:
+        limit = 2 if cv is None else 1
+        available = level if inverse else min(level, limit)
+        result = add(
+            montgomery_register_type(width, modulus) if cv is None else word,
+            modulus,
+            control_value=cv,
+            adjoint=inverse,
+            control_count=available,
+        )
+        for _ in range(level - available):
+            result = _refused_modular_addition_control(result)
+        return result
+
+    if kind == "coordinates":
+        pairs = [
+            (
+                subtract(word, modulus, control_value=1, control_count=count - 1),
+                subtract(word, modulus, control_value=1, control_count=count),
+            ),
+            (
+                double(word, modulus, control_count=count - 1),
+                double(word, modulus, control_count=count),
+            ),
+            (addition(count - 1), addition(count)),
+            (addition(count - 1, 1), addition(count, 1)),
+            (addition(count - 1, inverse=True), addition(count, inverse=True)),
+            (
+                double(word, modulus, adjoint=True, control_count=count - 1),
+                double(word, modulus, adjoint=True, control_count=count),
+            ),
+        ]
+    else:
+        pairs = [
+            (
+                subtract(word, modulus, control_count=count - 1),
+                subtract(word, modulus, control_count=count),
+            )
+        ]
+    owners.extend((old, component_program_control_adder(new)) for old, new in pairs)
+    for name, inverse in (("multiply", False), ("multiply_inverse", True)):
+        old = _refused_control(
+            f"controlled_{name}_window_{window}",
+            montgomery_product_signature(width, window, modulus, adjoint=inverse),
+        )
+        for _ in range(count - 2):
+            old = _refused_control(
+                "controlled_" + old.functions[0].name,
+                Signature(old.functions[0].registers or ()),
+            )
+        new = _refused_control(
+            "controlled_" + old.functions[0].name,
+            Signature(old.functions[0].registers or ()),
+        )
+        owners.append((old, component_program_control_adder(new)))
+    state = basis_vector_factories()["qualtran.bloqs.basic_gates.z_basis.IntState"](
+        "zero", None, {"bitsize": width, "val": 0}
+    )
+    root = state.functions[0] if isinstance(state, ProgramRecord) else state
+    old = _refused_control("controlled_zero", Signature(root.registers or ()))
+    for _ in range(count - 2):
+        old = _refused_control(
+            "controlled_" + old.functions[0].name,
+            Signature(old.functions[0].registers or ()),
+        )
+    new = _refused_control(
+        "controlled_" + old.functions[0].name,
+        Signature(old.functions[0].registers or ()),
+    )
+    owners.append((old, component_program_control_adder(new)))
+    if count > 2:
+        owners.append(
+            (
+                merged_pauli_control_program((1, 1), "x", scalar_controls=count - 2),
+                merged_pauli_control_adder((1, 1), "x", scalar_controls=count - 2),
+            )
+        )
+    return _control_calls(previous, tuple(owners))
+
+
 def _controlled_stage_or_refusal(
-    kind: str, width: SymbolicInt, modulus: SymbolicInt, window: SymbolicInt
+    kind: str,
+    width: SymbolicInt,
+    modulus: SymbolicInt,
+    window: SymbolicInt,
+    *,
+    control_count: int = 1,
 ) -> ProgramRecord:
     if kind not in {"_ECAddStepThree", "_ECAddStepFour"} or type(width) is not int:
-        return _refused_control("controlled_" + kind, _SIGNATURES[kind](width))
-    try:
-        validate_dirty_montgomery_constructor(width, window, modulus)
-    except (AssertionError, ZeroDivisionError):
-        # The source stage fails while constructing its first dirty multiplier;
-        # its six-call parent remains available and must not lose that layer.
-        return _refused_control("controlled_" + kind, _SIGNATURES[kind](width))
-    return controlled_curve_arithmetic_stage(
-        "coordinates" if kind == "_ECAddStepThree" else "products",
-        width,
-        modulus,
-        window,
-    )
+        signature = _SIGNATURES[kind](width)
+    else:
+        try:
+            validate_dirty_montgomery_constructor(width, window, modulus)
+        except (AssertionError, ZeroDivisionError):
+            signature = _SIGNATURES[kind](width)
+        else:
+            return controlled_curve_arithmetic_stage(
+                "coordinates" if kind == "_ECAddStepThree" else "products",
+                width,
+                modulus,
+                window,
+                control_count=control_count,
+            )
+    result = _refused_control("controlled_" + kind, signature)
+    for _ in range(control_count - 1):
+        result = _refused_control(
+            "controlled_" + result.functions[0].name,
+            Signature(result.functions[0].registers or ()),
+        )
+    return result
 
 
 def controlled_curve_addition(
-    width: SymbolicInt, modulus: SymbolicInt, window: SymbolicInt = 1
+    width: SymbolicInt,
+    modulus: SymbolicInt,
+    window: SymbolicInt = 1,
+    *,
+    control_count: int = 1,
 ) -> ProgramRecord:
-    """Keep the six available root calls and only genuine stage-control refusals."""
+    """Keep all six source stages at each independent scalar control level."""
     stages = tuple(
-        _controlled_stage_or_refusal(kind, width, modulus, window) for kind in _KINDS
+        _controlled_stage_or_refusal(
+            kind, width, modulus, window, control_count=control_count
+        )
+        for kind in _KINDS
     )
     return controlled_elliptic_curve_addition_program(
-        elliptic_curve_addition_signature(width), stages
+        elliptic_curve_addition_signature(width), stages, control_count=control_count
     )
 
 
@@ -308,7 +453,7 @@ def elliptic_curve_control_factories() -> dict[str, ComponentFactory]:
     require concrete n and concrete or unresolved mod; genuine refusal
     declarations retain symbolic metadata.
     """
-    recipes: dict[FunctionRecord, tuple[str, dict[str, ResolvedArgument]]] = {}
+    recipes: dict[FunctionRecord, tuple[str, dict[str, ResolvedArgument], int]] = {}
 
     def reference(
         kind: str,
@@ -334,7 +479,7 @@ def elliptic_curve_control_factories() -> dict[str, ComponentFactory]:
                     "Invalid curve window control reference signature"
                 )
             result = FunctionRecord(name, (), registers=tuple(signature))
-            recipes[result] = kind, dict(arguments)
+            recipes[result] = kind, dict(arguments), 0
             return result
         allowed = {"n", "mod"} | (
             {"window_size"} if kind not in {"_ECAddStepOne", "_ECAddStepSix"} else set()
@@ -351,13 +496,14 @@ def elliptic_curve_control_factories() -> dict[str, ComponentFactory]:
         if registers is not None and registers != tuple(signature):
             raise SerializationError("Invalid curve control reference signature")
         result = FunctionRecord(name, (), registers=tuple(signature))
-        recipes[result] = kind, dict(arguments)
+        recipes[result] = kind, dict(arguments), 0
         return result
 
     def positive(child: FunctionRecord) -> tuple[ProgramRecord, ControlAdder]:
         if child not in recipes:
             raise SerializationError("Missing curve control constructor context")
-        kind, arguments = recipes[child]
+        kind, arguments, count = recipes[child]
+        count += 1
         if kind == "ECWindowAddR":
             width = _integer(arguments, "n")
             window = _integer(arguments, "add_window_size")
@@ -374,19 +520,28 @@ def elliptic_curve_control_factories() -> dict[str, ComponentFactory]:
                 width,
                 point,
                 window,
-                addition=controlled_curve_addition(width, int(point.mod), mul_window),
+                addition=controlled_curve_addition(
+                    width, int(point.mod), mul_window, control_count=count
+                ),
+                control_count=count,
             )
             program = _rename_program(program, child.name + "_positive")
+            recipes[program.functions[0]] = kind, arguments, count
             return program, _stored_control_adder(program.functions[0])
         width, modulus = (_integer(arguments, key) for key in ("n", "mod"))
         window = _integer(
             {"window_size": arguments.get("window_size", 1)}, "window_size"
         )
         if kind == "ECAdd":
-            program = controlled_curve_addition(width, modulus, window)
+            program = controlled_curve_addition(
+                width, modulus, window, control_count=count
+            )
         else:
-            program = _controlled_stage_or_refusal(kind, width, modulus, window)
+            program = _controlled_stage_or_refusal(
+                kind, width, modulus, window, control_count=count
+            )
         program = _rename_program(program, child.name + "_positive")
+        recipes[program.functions[0]] = kind, arguments, count
         return program, _stored_control_adder(program.functions[0])
 
     def controlled(
@@ -408,7 +563,10 @@ def elliptic_curve_control_factories() -> dict[str, ComponentFactory]:
         program, _ = positive(child)
         if registers is not None and registers != program.functions[0].registers:
             raise SerializationError("Invalid controlled curve signature")
-        return _rename_program(program, name)
+        recipe = recipes[program.functions[0]]
+        program = _rename_program(program, name)
+        recipes[program.functions[0]] = recipe
+        return program
 
     return {
         "qualtran.bloqs.cryptography.ecc.ec_add_r.ECWindowAddR": partial(

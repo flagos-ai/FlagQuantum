@@ -39,6 +39,7 @@ def controlled_curve_window_addition(
     window: int,
     *,
     addition: ProgramRecord,
+    control_count: int = 1,
 ) -> ProgramRecord:
     """Keep the five source calls around genuinely refused lookup controls.
 
@@ -47,6 +48,8 @@ def controlled_curve_window_addition(
     Concrete table construction retains original coordinate/domain failures;
     symbolic n uses shape metadata without evaluating point coordinates.
     """
+    if type(control_count) is not int or control_count < 1:
+        raise ValueError("Window control count must be a positive integer")
     logs: tuple[SymbolicInt, ...]
     if type(width) is not int:
         logs = (0,)
@@ -70,6 +73,8 @@ def controlled_curve_window_addition(
     )
 
     def refused(name: str, ports: Signature) -> ProgramRecord:
+        for _ in range(control_count - 1):
+            ports = quantum_control_signature(ports, ((quantum_bit_type(), ()),))
         return ProgramRecord(
             (
                 FunctionRecord(
@@ -87,6 +92,19 @@ def controlled_curve_window_addition(
         "addition": addition,
         "erasure": refused("controlled_point_table_adjoint", signature.adjoint()),
     }
+    if control_count > 1:
+        root_signature = fixed_point_addition_signature(width, window)
+        for _ in range(control_count):
+            root_signature = quantum_control_signature(
+                root_signature, ((quantum_bit_type(), ()),)
+            )
+        return windowed_curve_addition_program(
+            root_signature,
+            lookup=controlled["lookup"],
+            addition=controlled["addition"],
+            erasure=controlled["erasure"],
+            control_count=control_count,
+        )
     ordinary = {
         name: ProgramRecord(
             (
@@ -104,7 +122,10 @@ def controlled_curve_window_addition(
         for name, record in controlled.items()
     }
     program = windowed_curve_addition_program(
-        fixed_point_addition_signature(width, window), **ordinary
+        fixed_point_addition_signature(width, window),
+        lookup=ordinary["lookup"],
+        addition=ordinary["addition"],
+        erasure=ordinary["erasure"],
     )
     adders = {
         name: component_program_control_adder(record)

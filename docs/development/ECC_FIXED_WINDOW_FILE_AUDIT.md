@@ -194,3 +194,57 @@ for that implementation gap; the source refusal is recorded at its actual leaf.
 Symbolic address windows still fail original QROAM construction with a NoneType
 iteration error. Bare ECAddR, symbolic point conversion and inherited finite
 arithmetic defects retain their independently reproduced source dispositions.
+
+
+## Nested scalar-control composition (2026-11-29)
+
+The curve control context now retains generated roots and their scalar-control
+count within each compilation. Two independent controls preserve all available
+source parents: 24 coordinate calls, 28 product calls, six ECAdd stages and five
+window calls. Compiler owns prefix threading and the ordinary window emitter;
+Ecosystem owns only constructor arguments and explicit dependency selection.
+Existing flag names and the window address array remain distinct from the
+source-ordered outer scalar controls.
+
+Original source libraries at depths zero and one round-trip byte-for-byte and
+resolve with Qualtran, Cirq and Kickmix imports blocked. Every available call,
+operand and reachable dependency compares with the unchanged source. Only the
+original directional, symbolic and forward nested CModAdd failures remain
+opaque; the parent layers remain explicit. Both source SDK lanes pass all eight
+new constructor cases and 82 local integration checks pass. Strict typing,
+format, architecture, protected API, compiler/ecosystem scope, language and link
+checks pass. The earlier invalid n=3/modulus=7 window input reproduces the source
+dirty-multiplier width assertion; the complete positive case uses modulus three.
+
+All four previous single-control Programs and the ordinary address-width-one
+and address-width-five window Programs remain exactly equal to 3670adffd.
+Previous complete primitive, complex-amplitude, measurement-history, work-zero
+and resource certificates therefore remain attached to unchanged owners. Full
+controlled quantum execution is still unavailable where the original refuses
+those leaves; no new whole-circuit physical certificate is asserted.
+
+| Owner with two controls | Stored root calls, native/source | Logical signature width, native/source | Original peak-qubit and QEC models |
+| --- | --- | --- | --- |
+| Coordinates | 24 / 24 | 18 / 18 | Refuse nested controlled children |
+| Products | 28 / 28 | 11 / 11 | Refuse nested controlled children |
+| ECAdd | 6 / 6 | 17 / 17 | Refuse nested controlled children |
+| Point window | 5 / 5 | 9 / 9 | Refuse nested controlled children |
+
+Signature width is not physical peak allocation. The unchanged qubit estimator
+raises RuntimeError around an original nested array-index TypeError; the QEC
+estimator raises DecomposeTypeError on atomic controlled And/And-adjoint. These
+are reproduced upstream model failures, not zero gate or zero workspace costs.
+Actual executable primitive counters remain separately documented above.
+Resource receipts: g2-nested-curve-resource-evidence-20261129.json.
+
+### Verified remaining source-success gap
+
+A fresh inherited-protocol audit finds four ordinary adjoint constructors whose
+source parents do decompose: inverse ECAdd has six calls, inverse coordinates
+24, inverse products 28 and inverse window five. Current native factory resolution
+raises No native factory for qualtran._infra.adjoint.Adjoint. This is a real
+missing native call path, not an upstream refusal or a performance follow-up.
+The ECC parents remain open until those complete source adjoint paths and their
+explicit exact leaf ownership are connected. The next batch must reuse the
+existing exact-adjoint framework and must not reverse measurements or infer an
+unknown inverse from an ABI. Receipt: g2-curve-inherited-protocol-intake-20261129.json.
