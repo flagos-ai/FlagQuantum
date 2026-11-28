@@ -54,3 +54,36 @@ Commit Compiler transformation support and Ecosystem constructor binding
 independently. Run concentrated regression and strict checks at the batch end;
 then review the complete existing ECC file audits before closing Q-0457,
 Q-0458 or Q-0460. Do not enter G3 or merge the integration PR.
+
+
+## Next dependency: symbolic modular subtraction
+
+At the published d34c3e8f0 baseline, finite-width symbolic-modulus inverse
+parents remain source successes and native failures. First factor the existing
+ModSub/CModSub symbolic shell without changing its forward Program identity.
+The interface retains MSB-first x/y, an optional leading scalar control at either
+polarity, the exact modulus expression, and an explicit inverse direction.
+Compiler owns the five-call complement/load/add/unload/complement composition;
+no numerical encoding or SDK object belongs here.
+
+The two direct constant declarations are distinct semantic roles even when
+both expose the same word ABI: load uses p+1 and unload its exact inverse.
+Bind their inverse partners by the known five-call constructor positions and
+explicit constant direction. The modular accumulation child uses the existing
+complete symbolic addition/inverse owner; bitwise complement is an exact pair.
+Unknown declarations still fail. These symbolic Programs remain unexecutable at
+the actual original unresolved AddK leaves and are never assigned zero cost.
+Compare every available source layer, both control polarities and exact direction
+witnesses. Prove old forward Program identity before reusing numerical evidence.
+Then connect this dependency to the five outstanding ECC inverse parents and
+retain source-refused multiplier/scaling leaf roles explicitly.
+
+
+The ECC constructor adapter supplies the exact n/mod/window context for two
+additional named leaf roles. The original multiply declaration is paired with
+the opposite dirty-Montgomery direction using the same constructor parameters;
+its directional signature is checked after identifying its source-owned name.
+The controlled_correction declaration is the positive-controlled p+1 AddK from
+ModNeg/CModNeg and receives its explicit adjoint with the same target dtype.
+These identities come from the existing raw constructor owners, not arbitrary
+matching word signatures. Other unknown declarations continue to fail closed.
