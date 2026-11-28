@@ -125,7 +125,7 @@ real GPU diagnostic records remain required before integration or attribution.
 
 ## Historical read-only A800 query compatibility
 
-Before the collection-minimization revision, a [host probe](evidence/gpu-telemetry-query-compatibility.json)
+Before the collection-minimization revision, a [host probe](../../artifacts/validation/gpu-telemetry-query-compatibility.json)
 executed the exact GPU/process query arguments three times on the Linux A800
 host used by the two-GPU lane. All six probes succeeded. GPU query durations
 were 229.692, 220.468 and 198.093 ms; process queries were 74.720, 77.870 and

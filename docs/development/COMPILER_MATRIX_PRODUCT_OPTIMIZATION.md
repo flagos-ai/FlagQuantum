@@ -14,7 +14,7 @@ the compiler, with its existing attribution and boundaries.
 
 ## Correctness evidence
 
-[Raw production-source checks](evidence/compiler-matrix-products.json) record:
+[Raw production-source checks](../../artifacts/validation/compiler-matrix-products.json) record:
 
 - 2,400 deterministic matrix pairs on each of Python 3.10.21, 3.11.16 and 3.12.14.
   Each candidate result has the same packed real/imaginary double bytes as the
@@ -59,7 +59,7 @@ formal resource-qualified execution profile.
 
 ## Preliminary performance observations
 
-[Exploratory raw samples and drivers](evidence/compiler-matrix-product-prototype.json)
+[Exploratory raw samples and drivers](../../artifacts/validation/compiler-matrix-product-prototype.json)
 retain the earlier prototype, its exact driver sources and the separate memory
 observations. On this shared macOS host, with two warmups and seven alternating
 retained samples per variant:
@@ -92,7 +92,7 @@ helper/example diagnostics. No test, threshold or certified lane was changed.
 The selection includes unit composition/synthesis, symbolic and layout cases,
 v1-v4 serialization and tamper cases, native physical evidence, compiler user
 examples and benchmark contracts. Raw test output is retained in
-[the validation record](evidence/compiler-matrix-product-validation.json).
+[the validation record](../../artifacts/validation/compiler-matrix-product-validation.json).
 The benchmark driver also passed focused mypy with imports skipped; this is not
 a whole-repository type certification. Black, Ruff, architecture boundaries,
 dependency policy and the public API migration baseline passed.
@@ -137,7 +137,7 @@ resource limit or variance threshold is waived. Including the integrated worker
 diagnostics makes a subsequent failure observable instead of blindly repeating
 the same diagnostic surface. The original failure remains in the run history.
 
-The [post-merge standard-library check](evidence/compiler-matrix-products-main-sync.json)
+The [post-merge standard-library check](../../artifacts/validation/compiler-matrix-products-main-sync.json)
 completes 2,400 deterministic packed-double comparisons on Python 3.12.14 at
 `466df8dbfb04196d5a50582cc35d2a9f8e21b2da`, with no mismatch. It is numerical
 regression evidence only, not a rerun of the workflow timing or a full CI pass.
@@ -153,7 +153,7 @@ checks: 243 success and three optional skips. Main synchronization is a normal
 merge at `021690dd4d11d32750a484b3634597017b8f70af`; the private matrix-product
 implementation itself is unchanged.
 
-[The synchronized record](evidence/compiler-matrix-products-watchdog-sync.json)
+[The synchronized record](../../artifacts/validation/compiler-matrix-products-watchdog-sync.json)
 retains 2,400 deterministic packed-double comparisons on Python 3.12.14 and all
 60 paired application/topology checks with 120 unchanged independent acceptances.
 Normalized delivered outputs, routing/layout/resource metrics and rewrite

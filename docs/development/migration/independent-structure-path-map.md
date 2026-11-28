@@ -661,3 +661,23 @@ All 13 root `assets/` PNG/SVG images now belong under `docs/assets/` with
 identical suffixes and bytes. Current README/policy/layout references use the
 new owner; the exact file hashes remain in the existing JSON ledger. The old
 root directory is absent. See the [asset declaration](documentation-asset-ownership.md).
+
+## Validation artifact corpus
+
+The2,278 existing development/documentation/root capability records move to
+`artifacts/validation/`, preserving each relative suffix and raw scientific byte.
+The existing JSON ledger lists every file and required exact directory. Current
+writers and repository readers use this owner; frozen historical data identifiers
+resolve through that same ledger. The two old directories and22 root JSON files
+are removed. Live index/README navigation is synchronized with original hashes
+retained; no scientific evidence is regenerated. See the
+[validation artifact declaration](validation-artifact-ownership.md).
+
+## Release archive catalog
+
+The existing immutable `docs/development/evidence-archives.json` catalog belongs
+at `artifacts/releases/evidence-archives.json`. Its bytes, release identities,
+archive roots, counts and hashes remain exact. Current callers/navigation use
+the canonical file; no old-file forwarding is retained. The release metadata
+owner is separate from the complete benchmark/validation measurement walk.
+See the [release ownership declaration](release-artifact-ownership.md).

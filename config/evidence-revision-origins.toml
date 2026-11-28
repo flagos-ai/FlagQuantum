@@ -1,7 +1,7 @@
 schema = "flagquantum.evidence_revision_origins.v1"
 
 [[artifact]]
-path = "docs/development/evidence/compiler-linear-cnot.json"
+path = "artifacts/validation/compiler-linear-cnot.json"
 
 [[artifact.revision]]
 value = "0c26a5a158c4d62b2b303a8c2f3c6eb2b14653b4"
@@ -9,7 +9,7 @@ origin = "external_dependency"
 repository = "Qiskit/qiskit"
 
 [[artifact]]
-path = "docs/development/evidence/compiler-token-restoration.json"
+path = "artifacts/validation/compiler-token-restoration.json"
 
 [[artifact.revision]]
 value = "69d412ad9b915d5f86608c15d6277c6d9195ee0a"
@@ -18,7 +18,7 @@ repository = "Qiskit/rustworkx"
 
 # Exact upstream source for the unadopted compiler invariant experiment.
 [[artifact]]
-path = "docs/development/evidence/cirq-cz-invariant-pruning.json"
+path = "artifacts/validation/cirq-cz-invariant-pruning.json"
 
 [[artifact.revision]]
 value = "de651a7886d1a1383d595f95f36b93ed3ea91685"
@@ -29,7 +29,7 @@ repository = "quantumlib/Cirq"
 # repository cannot obtain, with the origin that accounts for it.
 #
 # `tools/check_evidence_revisions.py` walks `artifacts/`, `benchmarks/results/` and
-# `docs/development/evidence/`, and requires each of these revisions to be listed
+# `artifacts/validation/`, and requires each of these revisions to be listed
 # here. It asks two questions about every full-length revision a walked artifact
 # records, at any depth and under any field name or in prose: whether this repository
 # holds the commit, and whether a ref of this repository reaches it. A reader obtains
@@ -46,7 +46,7 @@ repository = "quantumlib/Cirq"
 # revision this repository does not contain, and thirteen of them said nothing
 # about it. No validator read `benchmarks/results/` at all, which is where seventeen
 # further revisions and the fifty-one artifacts recording them were found.
-# `docs/development/evidence/` was found by asking which tracked JSON outside those
+# `artifacts/validation/` was found by asking which tracked JSON outside those
 # two roots records a revision at all, rather than by waiting for a claim about it:
 # four of the records there held five revisions between them, which are the evidence
 # `docs/guides/JIUDING.md` and the release notes cite. Three more records under that
@@ -106,7 +106,7 @@ repository = "quantumlib/Cirq"
 # that: three MPS environment and dispatch records and one projected-two-site record
 # under `benchmarks/results/local`, the pool-workspace summary under
 # `benchmarks/results/smoke/release_candidates`, and nine Jiuding records under
-# `docs/development/evidence/`. Each of those artifacts now states the revision in
+# `artifacts/validation/`. Each of those artifacts now states the revision in
 # full in the same artifact -- beside each run's value, or once for an aggregate whose
 # runs carry it -- so the same two questions the walk asks of every other
 # revision are asked of these, and the measured answer is `unreferenced_object` rather
@@ -115,7 +115,7 @@ repository = "quantumlib/Cirq"
 # and not in a producing history outside it; the nine Jiuding values were confirmed a
 # second way, by requesting the abbreviation itself and receiving the full revision
 # named below. A fifteenth abbreviated value under the walked roots,
-# `host_commit` in `docs/development/evidence/jiuding_workspace_credentials_20260910.json`,
+# `host_commit` in `artifacts/validation/jiuding_workspace_credentials_20260910.json`,
 # is not in this list and cannot be: the same request answers `404` for it, so no full
 # revision is available to declare and the artifact states `producing_host_history`
 # beside the value instead.
@@ -387,7 +387,7 @@ repository = "quantumlib/Cirq"
 # beside `source.revision`, `base_commit_origin` beside `base_commit`. Six
 # artifacts under `artifacts/` do, and appear below as well. One more does for a
 # value too short to read as a revision:
-# `docs/development/evidence/jiuding_workspace_credentials_20260910.json` states
+# `artifacts/validation/jiuding_workspace_credentials_20260910.json` states
 # `host_commit_origin` as `producing_host_history` beside its `host_commit`, which is
 # the one abbreviated revision-named value under the walked roots whose full revision
 # no measurement here produces, because the remote does not serve it. Both records are
@@ -442,7 +442,7 @@ repository = "quantumlib/Cirq"
 
 
 [[artifact]]
-path = "artifacts/cuda_target_capabilities_a800_jp171_20260906.json"
+path = "artifacts/validation/cuda_target_capabilities_a800_jp171_20260906.json"
 
 [[artifact.revision]]
 value = "2f279cd6278989bf109784a36ca1f5dfcefef41e"
@@ -450,7 +450,7 @@ origin = "unreferenced_object"
 
 
 [[artifact]]
-path = "artifacts/cuda_target_capabilities_a800_jp172_20260906.json"
+path = "artifacts/validation/cuda_target_capabilities_a800_jp172_20260906.json"
 
 [[artifact.revision]]
 value = "8cd803266684cfa42fe2bc11ed42b7d5c035beb8"
@@ -458,7 +458,7 @@ origin = "unreferenced_object"
 
 
 [[artifact]]
-path = "artifacts/development/quafu_auto_mapping_dongling_20260910.json"
+path = "artifacts/validation/quafu_auto_mapping_dongling_20260910.json"
 
 [[artifact.revision]]
 value = "46584efde731aea9eec27b5466919b76fe5f3184"
@@ -476,7 +476,7 @@ repository = "FlagQuantum/FlagQuantum-Compiler-QSteed"
 
 
 [[artifact]]
-path = "artifacts/development/quafu_explicit_mapping_dongling_20260909.json"
+path = "artifacts/validation/quafu_explicit_mapping_dongling_20260909.json"
 
 [[artifact.revision]]
 value = "5cfcd765a72bb8007b5c6f07e9adc4337fc63b10"
@@ -489,7 +489,7 @@ repository = "FlagQuantum/FlagQuantum-Compiler-QSteed"
 
 
 [[artifact]]
-path = "artifacts/development/quafu_golden_path_dongling_20260910.json"
+path = "artifacts/validation/quafu_golden_path_dongling_20260910.json"
 
 [[artifact.revision]]
 value = "46584efde731aea9eec27b5466919b76fe5f3184"
@@ -511,7 +511,7 @@ repository = "FlagQuantum/FlagQuantum-Compiler-QSteed"
 
 
 [[artifact]]
-path = "artifacts/flagos_cuda_reference_a100_20260821.json"
+path = "artifacts/validation/flagos_cuda_reference_a100_20260821.json"
 
 [[artifact.revision]]
 value = "2c3440f3bf2a207a5487ee0690ef3e05ee44eb00"
@@ -524,7 +524,7 @@ repository = "flagos-ai/Torch-FL"
 
 
 [[artifact]]
-path = "artifacts/flagos_cuda_reference_a800_20260824.json"
+path = "artifacts/validation/flagos_cuda_reference_a800_20260824.json"
 
 [[artifact.revision]]
 value = "2e00b393cf80088706b460a187aef185d3a283f4"
@@ -537,7 +537,7 @@ origin = "producing_host_history"
 
 
 [[artifact]]
-path = "artifacts/flagos_distributed_conformance_a800_20260825.json"
+path = "artifacts/validation/flagos_distributed_conformance_a800_20260825.json"
 
 [[artifact.revision]]
 value = "1b19383c24d9aa54637dd23557a5a20ef6d52ec5"
@@ -550,7 +550,7 @@ origin = "producing_host_history"
 
 
 [[artifact]]
-path = "artifacts/flagos_distributed_conformance_a800_f11_20260825.json"
+path = "artifacts/validation/flagos_distributed_conformance_a800_f11_20260825.json"
 
 [[artifact.revision]]
 value = "1b19383c24d9aa54637dd23557a5a20ef6d52ec5"
@@ -563,7 +563,7 @@ origin = "producing_host_history"
 
 
 [[artifact]]
-path = "artifacts/flagos_statevector_capacity_f5_a800_20260827.json"
+path = "artifacts/validation/flagos_statevector_capacity_f5_a800_20260827.json"
 
 [[artifact.revision]]
 value = "1b19383c24d9aa54637dd23557a5a20ef6d52ec5"
@@ -576,7 +576,7 @@ origin = "producing_host_history"
 
 
 [[artifact]]
-path = "artifacts/flagos_statevector_reverse_f31_a800_20260826.json"
+path = "artifacts/validation/flagos_statevector_reverse_f31_a800_20260826.json"
 
 [[artifact.revision]]
 value = "1b19383c24d9aa54637dd23557a5a20ef6d52ec5"
@@ -589,7 +589,7 @@ origin = "producing_host_history"
 
 
 [[artifact]]
-path = "artifacts/flagos_statevector_scale_f2_a800_20260826.json"
+path = "artifacts/validation/flagos_statevector_scale_f2_a800_20260826.json"
 
 [[artifact.revision]]
 value = "1b19383c24d9aa54637dd23557a5a20ef6d52ec5"
@@ -602,7 +602,7 @@ origin = "producing_host_history"
 
 
 [[artifact]]
-path = "artifacts/flagos_statevector_training_f3_a800_20260826.json"
+path = "artifacts/validation/flagos_statevector_training_f3_a800_20260826.json"
 
 [[artifact.revision]]
 value = "1b19383c24d9aa54637dd23557a5a20ef6d52ec5"
@@ -615,7 +615,7 @@ origin = "producing_host_history"
 
 
 [[artifact]]
-path = "artifacts/flagos_transport_observability_f6_a800_20260827.json"
+path = "artifacts/validation/flagos_transport_observability_f6_a800_20260827.json"
 
 [[artifact.revision]]
 value = "1b19383c24d9aa54637dd23557a5a20ef6d52ec5"
@@ -628,7 +628,7 @@ origin = "producing_host_history"
 
 
 [[artifact]]
-path = "artifacts/flagos_workload_capability_f4_20260826.json"
+path = "artifacts/validation/flagos_workload_capability_f4_20260826.json"
 
 [[artifact.revision]]
 value = "1b19383c24d9aa54637dd23557a5a20ef6d52ec5"
@@ -649,7 +649,7 @@ origin = "producing_host_history"
 
 
 [[artifact]]
-path = "artifacts/split_real_imag_device_double_single_a800_20260825.json"
+path = "artifacts/validation/split_real_imag_device_double_single_a800_20260825.json"
 
 [[artifact.revision]]
 value = "2e00b393cf80088706b460a187aef185d3a283f4"
@@ -662,7 +662,7 @@ origin = "producing_host_history"
 
 
 [[artifact]]
-path = "artifacts/split_real_imag_double_single_a800_20260824.json"
+path = "artifacts/validation/split_real_imag_double_single_a800_20260824.json"
 
 [[artifact.revision]]
 value = "2e00b393cf80088706b460a187aef185d3a283f4"
@@ -675,7 +675,7 @@ origin = "producing_host_history"
 
 
 [[artifact]]
-path = "artifacts/split_real_imag_optimizer_a800_20260825.json"
+path = "artifacts/validation/split_real_imag_optimizer_a800_20260825.json"
 
 [[artifact.revision]]
 value = "2e00b393cf80088706b460a187aef185d3a283f4"
@@ -688,7 +688,7 @@ origin = "producing_host_history"
 
 
 [[artifact]]
-path = "artifacts/split_real_imag_precision_a800_20260824.json"
+path = "artifacts/validation/split_real_imag_precision_a800_20260824.json"
 
 [[artifact.revision]]
 value = "2e00b393cf80088706b460a187aef185d3a283f4"
@@ -701,7 +701,7 @@ origin = "producing_host_history"
 
 
 [[artifact]]
-path = "artifacts/split_real_imag_training_a800_20260824.json"
+path = "artifacts/validation/split_real_imag_training_a800_20260824.json"
 
 [[artifact.revision]]
 value = "2e00b393cf80088706b460a187aef185d3a283f4"
@@ -1018,7 +1018,7 @@ origin = "unreferenced_object"
 
 
 [[artifact]]
-path = "docs/development/evidence"
+path = "artifacts/validation"
 
 [[artifact.revision]]
 value = "0a13cfa2cac0e0f341def2cecb7b2fc4457956a6"
@@ -1079,7 +1079,7 @@ origin = "unreferenced_object"
 
 # Pinned upstream used by the exploratory Ising comparison, not FlagQuantum history.
 [[artifact]]
-path = "docs/development/evidence/qec_ai_ising_exploratory_20261024/manifest.json"
+path = "artifacts/validation/qec_ai_ising_exploratory_20261024/manifest.json"
 
 [[artifact.revision]]
 value = "ea7c1bb3b823fc6a38472d0d95974b6d01932288"
@@ -1089,7 +1089,7 @@ repository = "NVIDIA/Ising-Decoding"
 
 # Pinned upstream for the prospective two-host A800 checkpoint comparison.
 [[artifact]]
-path = "docs/development/evidence/qec_ai_ising_a800_20261025"
+path = "artifacts/validation/qec_ai_ising_a800_20261025"
 
 [[artifact.revision]]
 value = "ea7c1bb3b823fc6a38472d0d95974b6d01932288"
@@ -1101,7 +1101,7 @@ repository = "NVIDIA/Ising-Decoding"
 # producer revision, which no current branch or tag reaches. Three fresh
 # repositories fetched the exact commit successfully from the public remote.
 [[artifact]]
-path = "artifacts/development/mps_placement_conformance_cpu_20261028/README.md"
+path = "artifacts/validation/mps_placement_conformance_cpu_20261028/README.md"
 
 [[artifact.revision]]
 value = "4f91e4bbc8762d928193c44e0e350e8321cb4727"
@@ -1111,7 +1111,7 @@ origin = "unreferenced_object"
 # producer's pre-normalization Torch-FL commit shares the recorded Git tree with
 # the published precision-fix commit; the numerical evidence is unchanged.
 [[artifact]]
-path = "artifacts/ascend_910c_20261029.json"
+path = "artifacts/validation/ascend_910c_20261029.json"
 
 [[artifact.revision]]
 value = "704e2822d3bdbbebfe2b78a62b434d5972babc67"
@@ -1124,7 +1124,7 @@ origin = "external_dependency"
 repository = "FlagQuantum/Torch-FL"
 
 [[artifact]]
-path = "artifacts/ascend_910c_20261030.json"
+path = "artifacts/validation/ascend_910c_20261030.json"
 
 [[artifact.revision]]
 value = "3aebd0c888789f35bb281435ddd44d5f1ff8cc55"
@@ -1142,7 +1142,7 @@ origin = "external_dependency"
 repository = "nlohmann/json"
 
 [[artifact]]
-path = "artifacts/development/ascend_910c_20261030"
+path = "artifacts/validation/ascend_910c_20261030"
 
 [[artifact.revision]]
 value = "3aebd0c888789f35bb281435ddd44d5f1ff8cc55"
@@ -1154,7 +1154,7 @@ repository = "FlagQuantum/Torch-FL"
 # artifact entered main through squash-merged #1212. Numerical evidence is
 # unchanged; see docs/development/QEC_EVIDENCE_REVISION_ORIGIN_20261118.md.
 [[artifact]]
-path = "artifacts/development/qec_colour_distance_acceptance_20261118.json"
+path = "artifacts/validation/qec_colour_distance_acceptance_20261118.json"
 
 [[artifact.revision]]
 value = "dc90ce6622b2e6b014a9ae4bc3bf966df13bf1fa"
@@ -1164,7 +1164,7 @@ origin = "unreferenced_object"
 # both serve the producer and full-regression revisions. No fetched remote
 # branch or tag reaches either revision after the toric acceptance was merged.
 [[artifact]]
-path = "artifacts/development/qec_toric_distance_acceptance_20261118.json"
+path = "artifacts/validation/qec_toric_distance_acceptance_20261118.json"
 
 [[artifact.revision]]
 value = "7f89948efd1d6dc63b29d00934cc6738cd440829"
@@ -1181,7 +1181,7 @@ origin = "unreferenced_object"
 # observation remains the original failed CI run; its numerical values and
 # source pin are unchanged.
 [[artifact]]
-path = "docs/development/evidence/runtime-shard-duration-balance.json"
+path = "artifacts/validation/runtime-shard-duration-balance.json"
 
 [[artifact.revision]]
 value = "abde94db5cef007495cc1bce41ce36f673747cff"
@@ -1191,7 +1191,7 @@ origin = "unreferenced_object"
 # Independent compiler acceptance uses this unchanged SDKBench source. The
 # directory scope covers subsequent application evidence with the same harness.
 [[artifact]]
-path = "docs/development/evidence/"
+path = "artifacts/validation/"
 
 [[artifact.revision]]
 value = "9aa9260920984e2ca05bcb293abb885fccd9c144"
@@ -1202,7 +1202,7 @@ repository = "sdkbench-org/sdkbench"
 # external origin in this authoritative table; inline provenance readers accept
 # repository/producing-host history only.
 [[artifact]]
-path = "docs/development/evidence/compiler-installed-wheel-controls.json"
+path = "artifacts/validation/compiler-installed-wheel-controls.json"
 
 [[artifact.revision]]
 value = "9cb8f184825e658f7378763a1f3a39c57720233d"

@@ -10,9 +10,9 @@ nor production compiler policy. Qiskit-derived KAK/Weyl and existing Cirq-relate
 compiler mechanisms retain their [upstream attribution](COMPILER_UPSTREAM_REUSE.md).
 This is a native repeated-work optimization, not a new upstream code port.
 
-[Diagnostic profiles](evidence/native-preview-hotspots.json) include profiler
+[Diagnostic profiles](../../artifacts/validation/native-preview-hotspots.json) include profiler
 overhead and overlapping totals; they are not latency measurements. The
-[untimed census](evidence/native-synthesis-census.json) executes every original
+[untimed census](../../artifacts/validation/native-synthesis-census.json) executes every original
 synthesis. It finds repeated exact matrices but establishes no speedup. These
 observations motivate examining numerical work rather than adopting the rejected
 translation-template experiment. Their production/experimental source bytes
@@ -131,19 +131,19 @@ CI remains required before integration; this is not full-suite certification.
 
 The implementation and protocol were published at
 `97775484b588a856031dfa1ccbaf234f7d4b3661` before application observations.
-The [inspected screen](evidence/native-preview-matrices-inspected-screen.json)
-and [fresh screen](evidence/native-preview-matrices-fresh-screen.json) each retain
+The [inspected screen](../../artifacts/validation/native-preview-matrices-inspected-screen.json)
+and [fresh screen](../../artifacts/validation/native-preview-matrices-fresh-screen.json) each retain
 all 120 observations. Every workflow passes; all 120 old/new pairs have identical
 operations, final layouts, audit records and metrics. No failures, unsupported
 cases or changed output pairs occurred. This is preservation, not improved gate
 quality. Hashed payload chunks reconstruct both original reports byte for byte.
 
-[Producer-free replay](evidence/native-preview-matrices-replay.json) accepts all
+[Producer-free replay](../../artifacts/validation/native-preview-matrices-replay.json) accepts all
 240 delivered outputs. Maximum residuals are `6.072657351995283e-14` and
 `5.442794468418362e-14`. Width-six acceptance uses complete operators;
 widths eight/twelve use only the three existing probes.
 
-[Resource evidence](evidence/native-preview-matrices-resources.json) retains all
+[Resource evidence](../../artifacts/validation/native-preview-matrices-resources.json) retains all
 108 verified warmup, timed and traced observations. The prospective experiment
 filters pass: two new/old median ratios are below 0.90, all three are below 1.05,
 and all allocation limits pass. No repeat was made to seek a favorable result.

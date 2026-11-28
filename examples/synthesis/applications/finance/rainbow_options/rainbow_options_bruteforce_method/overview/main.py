@@ -5,7 +5,7 @@ from pathlib import Path
 from .model import SOURCE_PRICE
 from .workflow import Pricing, run_pricing
 
-OUTPUT = Path("artifacts/development/rainbow-bruteforce")
+OUTPUT = Path("artifacts/validation/rainbow-bruteforce")
 
 
 def report(result: Pricing) -> None:

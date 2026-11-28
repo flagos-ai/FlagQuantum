@@ -17,16 +17,16 @@ reader can obtain the revision from. An undeclared revision that is not obtainab
 fails the gate, so recording a pin and saying nothing about it is no longer a way
 to pass.
 
-A root is listed when its JSON is evidence for a checked-in claim, and three are:
-``artifacts/``, ``artifacts/benchmarks/`` and ``docs/development/evidence/``. The
-third was found by asking which tracked JSON outside the first two records a
-revision at all, rather than by waiting for a claim to be made about it. Two
-directories that question also names are deliberately left out, and the reason is
-in the comment on :data:`EVIDENCE_ROOTS`: ``ci/`` holds a lock file its validators
-read as input rather than a record of what a run produced, and
-``examples/assets/manifest.json`` records the revision of a third-party checkpoint.
-Listing either would have the gate demand that this repository account for a value
-it never produced.
+The two measurement owners are ``artifacts/benchmarks/`` and
+``artifacts/validation/``. Validation includes the original documentation records
+found by asking which tracked JSON outside the earlier artifact root records a
+revision at all, rather than waiting for a claim to be made. Every original
+record remains walked after relocation. ``artifacts/releases/`` holds the frozen
+archive catalog: metadata input to the separate immutable-release validator, not
+a newly measured observation. Root artifact JSON is forbidden by the ownership
+gate. Other metadata inputs also stay outside this measurement walk: the CI lock
+is read by validators rather than produced by a run, and
+``examples/assets/manifest.json`` records a third-party checkpoint revision.
 
 The gate answers the presence question from the checkout it runs in, and that
 answer is not the same in every checkout. A revision absent here may still be an
@@ -168,17 +168,14 @@ SCHEMA = "flagquantum.evidence_revision_origins.v1"
 
 #: Directories whose artifacts are walked. A directory is listed when its
 #: files are evidence for a checked-in claim rather than a tool's output or a
-#: tool's input. ``docs/development/evidence/`` is listed because the Jiuding
+#: tool's input. ``artifacts/validation/`` is listed because the Jiuding
 #: hardware records there are what ``docs/guides/JIUDING.md``,
 #: ``docs/reference/KNOWN_LIMITATIONS.md`` and the release notes cite as their
 #: evidence. ``ci/`` is not listed: its JSON is read *by* the validators as an
 #: input, so a lock file there is not a record of what a run produced.
 #: ``examples/assets/`` is not listed either: that manifest records the revision of
 #: a third-party checkpoint, which this repository cannot be asked to account for.
-EVIDENCE_ROOTS = (
-    ROOT / "artifacts",
-    ROOT / "docs" / "development" / "evidence",
-)
+EVIDENCE_ROOTS = (ROOT / "artifacts" / "benchmarks", ROOT / "artifacts" / "validation")
 
 #: Roots whose citations of a revision must be complete. This answers a different
 #: question from :data:`EVIDENCE_ROOTS`, so it is a different tuple: these are the
@@ -187,8 +184,8 @@ EVIDENCE_ROOTS = (
 #: shortened revision is obtainable only when the file that cites it also gives the
 #: full value, because nothing else tells the reader which commit the prefix names.
 CITATION_ROOTS = (
-    ROOT / "artifacts",
-    ROOT / "docs" / "development" / "evidence",
+    ROOT / "artifacts" / "benchmarks",
+    ROOT / "artifacts" / "validation",
     ROOT / "docs" / "reference",
     ROOT / "docs" / "roadmap",
 )

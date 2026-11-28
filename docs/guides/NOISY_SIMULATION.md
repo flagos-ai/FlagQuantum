@@ -398,7 +398,7 @@ from the sealed raw benchmark JSON files with:
 ```bash
 python benchmarks/build_distributed_noise_selector_calibrations.py \
   --inputs artifacts/benchmarks/local/noisy_statevector_a800_{1,2,4,8}gpu_20260806.json \
-  --output-dir artifacts/development/distributed_selector_calibrations
+  --output-dir artifacts/validation/distributed_selector_calibrations
 ```
 
 ## Reproducible throughput benchmark
@@ -711,7 +711,7 @@ managed route's current 32-trajectory policy. The deployed online simulators
 are reported separately and are not assumed to run this PR's code. Raw counts,
 task IDs, calibration IDs and hashes, mappings, per-circuit TVD, and all claim
 boundaries are preserved in
-[`quafu_noisy_mps_qpu_validation_20260924.json`](../../artifacts/development/quafu_noisy_mps_qpu_validation_20260924.json).
+[`quafu_noisy_mps_qpu_validation_20260924.json`](../../artifacts/validation/quafu_noisy_mps_qpu_validation_20260924.json).
 
 An older Dongling task record that lacks its complete calibration payload is
 not used in these numbers. The paired run instead restores each submission's

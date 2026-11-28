@@ -27,5 +27,5 @@ exist.
 
 Unpromoted implementation evidence: the experimental
 [Jiuding CPU adapter guide](../guides/JIUDING.md) links its concrete task journey
-and limits. Its [Bell-state task record](../development/evidence/jiuding_bell_cpu_20260909.json)
+and limits. Its [Bell-state task record](../../artifacts/validation/jiuding_bell_cpu_20260909.json)
 is development evidence, not a new supported row or a capability promotion.

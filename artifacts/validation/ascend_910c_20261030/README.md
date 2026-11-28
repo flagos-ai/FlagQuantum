@@ -1,7 +1,7 @@
 # Ascend 910C hardware development evidence
 
 These compact reports support the current
-[Ascend capability record](../../ascend_910c_20261030.json) and its
+[Ascend capability record](../ascend_910c_20261030.json) and its
 [installation and validation guide](../../../docs/guides/ASCEND_910C.md).
 They retain per-rank numerical comparisons, gradient ownership, checkpoint
 restart results, operator tests and the regression that motivated the FP64

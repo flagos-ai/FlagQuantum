@@ -86,7 +86,7 @@ python tools/validation/validate_split_real_imag_precision_flagos.py --device fl
 
 The 2026-08-24 NVIDIA A800 native CUDA and Torch-FL reference runs are recorded
 in the checked-in
-[`split_real_imag_precision_a800_20260824.json`](../../artifacts/split_real_imag_precision_a800_20260824.json)
+[`split_real_imag_precision_a800_20260824.json`](../../artifacts/validation/split_real_imag_precision_a800_20260824.json)
 artifact. CI validates its source revision, archive and profile identities,
 full matrix, thresholds, route evidence, and non-promotion claims with
 `tools/validation/validate_split_real_imag_precision_evidence.py`.

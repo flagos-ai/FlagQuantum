@@ -55,6 +55,6 @@ scans.
 ## Archived snapshots
 
 Sealed result snapshots and their verified download metadata are recorded in
-[`docs/development/evidence-archives.json`](../../docs/development/evidence-archives.json). An archived
+[`artifacts/releases/evidence-archives.json`](../releases/evidence-archives.json). An archived
 file keeps its repository-relative path inside the release bundle, so it can be
 inspected or restored without guessing its former location.

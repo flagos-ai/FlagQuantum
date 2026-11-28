@@ -21,7 +21,7 @@ from .workflow import (
 
 
 def run_example() -> None:
-    directory = Path("artifacts/development/gradient_estimation")
+    directory = Path("artifacts/validation/gradient_estimation")
     auxiliary = synth.synthesize(auxiliary_phase, max_workspace=0)
     print("Auxiliary:", verify_auxiliary(auxiliary), auxiliary.report["resources"])
     model = Model(0, 0.5, 0.25)

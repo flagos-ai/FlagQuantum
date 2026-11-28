@@ -20,6 +20,7 @@ from pathlib import Path
 
 import pytest
 
+from tools.architecture.source_relocations import source_path
 from tools.release.evidence_provenance import (
     ORIGIN_PRODUCING_HOST_HISTORY,
     ProvenanceUnavailableError,
@@ -215,7 +216,9 @@ def test_a_repository_that_cannot_answer_fails_closed(tmp_path: Path) -> None:
 def test_every_gated_artifact_discloses_why_its_pin_cannot_resolve(
     artifact: str, _errors: Callable[[dict], tuple[str, ...]]
 ) -> None:
-    source = json.loads((ROOT / artifact).read_text(encoding="utf-8"))["source"]
+    source = json.loads(source_path(ROOT, artifact).read_text(encoding="utf-8"))[
+        "source"
+    ]
 
     assert source["revision_origin"] == ORIGIN_PRODUCING_HOST_HISTORY
     assert source["tree_dirty"] is False
@@ -225,7 +228,7 @@ def test_every_gated_artifact_discloses_why_its_pin_cannot_resolve(
 def test_each_gated_validator_rejects_an_undisclosed_pin(
     artifact: str, errors_for: Callable[[dict], tuple[str, ...]]
 ) -> None:
-    payload = json.loads((ROOT / artifact).read_text(encoding="utf-8"))
+    payload = json.loads(source_path(ROOT, artifact).read_text(encoding="utf-8"))
     # A full clone may contain the artifact's recorded revision. Exercise the
     # missing-revision boundary independently of the checkout's local history.
     payload["source"]["revision"] = ABSENT_REVISION
@@ -241,6 +244,6 @@ def test_each_gated_validator_accepts_a_disclosure_it_cannot_verify(
     # The control for the test above: the same payload passes once the artifact
     # states why its pin is not resolvable here, so the failure is the missing
     # disclosure and not an unrelated complaint.
-    payload = json.loads((ROOT / artifact).read_text(encoding="utf-8"))
+    payload = json.loads(source_path(ROOT, artifact).read_text(encoding="utf-8"))
     payload["source"]["revision"] = ABSENT_REVISION
     assert errors_for(payload) == ()

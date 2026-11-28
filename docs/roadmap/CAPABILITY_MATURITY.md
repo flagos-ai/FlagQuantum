@@ -46,7 +46,7 @@ written into it, so an artifact no validator named was never asked: nineteen
 artifacts under `artifacts/` recorded revisions this repository does not contain,
 and thirteen of them said nothing about it. `tools/release/check_evidence_revisions.py`
 therefore walks every citation file type under `artifacts/`, `artifacts/benchmarks/` and
-`docs/development/evidence/` rather than a list, and asks both questions a reader
+`artifacts/validation/` rather than a list, and asks both questions a reader
 depends on. A revision is obtainable when this repository holds the commit and a ref
 of this repository reaches it, because a clone and a plain fetch obtain exactly the
 commits the refs they fetch reach; of the sixty-three distinct revisions recorded
@@ -80,7 +80,7 @@ declaration names an artifact or a directory, so a bulk evidence surface states 
 origin once instead of repeating it per file. An artifact may also account for its
 own revisions by stating `<field>_origin` beside any field that records one, which
 six artifacts under `artifacts/` do and which
-`docs/development/evidence/jiuding_workspace_credentials_20260910.json` does for the
+`artifacts/validation/jiuding_workspace_credentials_20260910.json` does for the
 one abbreviated value no measurement here expands; both records are read, and a
 revision whose two records disagree fails the gate rather than passing twice.
 
@@ -96,7 +96,7 @@ of this tree rather than a constant, because it includes the pins in this docume
 paragraph that names a revision raises the number it reports, so a reader who repeats
 the method here reads a later count than the one written down.
 
-Adding `docs/development/evidence/` accounted for the largest group of those pairs
+Adding `artifacts/validation/` accounted for the largest group of those pairs
 rather than only reporting it. All fourteen unreferenced revisions that root's
 artifacts record are declared in `config/evidence-revision-origins.toml` -- five written out
 in full by the four Jiuding records that did so when the root was added, and nine that
@@ -210,7 +210,7 @@ every other revision are asked of these for the first time. All fourteen answer
 `artifacts/benchmarks/local` -- environment, environment-channels, one-site and
 projected-two-site -- the pool-workspace summary
 under `artifacts/benchmarks/smoke/release_candidates`, and nine Jiuding records under
-`docs/development/evidence/` -- each an object of this repository's remote that no ref
+`artifacts/validation/` -- each an object of this repository's remote that no ref
 reaches, so a clone obtains none of them, and each was measured with the
 repository-scoped commit request the table's method paragraph states rather than
 inferred from the field it sat in. Four of those artifacts record the value once per
@@ -220,7 +220,7 @@ belongs to the revision rather than to a repetition of it. Writing the revision 
 full is the stronger of the two answers the check accepts, because it lets a reader
 obtain the commit rather than only naming who holds it, and it is what made fourteen
 unchecked pins into fourteen measured ones. The fifteenth, `host_commit` in
-`docs/development/evidence/jiuding_workspace_credentials_20260910.json`, is the one
+`artifacts/validation/jiuding_workspace_credentials_20260910.json`, is the one
 abbreviated revision-named value under the walked roots that no measurement here
 expands: the same request answers `404` for it at both endpoints, so the artifact
 states `producing_host_history` beside the value and the value is kept as the run

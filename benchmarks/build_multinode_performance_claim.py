@@ -53,6 +53,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from tools.architecture.source_relocations import source_path
+
 ROOT = Path(__file__).resolve().parents[1]
 
 SCHEMA = "flagquantum.multinode_performance_claim.v1"
@@ -239,7 +241,7 @@ def _canonical_sha256(evidence: dict[str, Any]) -> str:
 
 
 def _load(relative: str) -> dict[str, Any]:
-    path = ROOT / relative
+    path = source_path(ROOT, relative)
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError as error:
@@ -396,7 +398,9 @@ def _row(workload: Workload) -> dict[str, Any]:
     return {
         "name": workload.name,
         "artifact": relative,
-        "artifact_sha256": hashlib.sha256((ROOT / relative).read_bytes()).hexdigest(),
+        "artifact_sha256": hashlib.sha256(
+            source_path(ROOT, relative).read_bytes()
+        ).hexdigest(),
         "metric_key": workload.metric_key,
         "captured_at": evidence.get("captured_at"),
         "measurement": performance.get("measurement"),

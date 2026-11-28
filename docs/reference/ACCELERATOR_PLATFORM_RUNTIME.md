@@ -96,7 +96,7 @@ NVIDIA A800, Torch-FL commit
 `2e00b393cf80088706b460a187aef185d3a283f4`, and PyTorch `2.11.0+cu130`.
 All 21 P0 requirements were observed, and the complex64/complex128 depth scan
 passed at depths 8/32/128. The complete immutable result is recorded in
-[`artifacts/flagos_cuda_reference_a800_20260824.json`](../../artifacts/flagos_cuda_reference_a800_20260824.json).
+[`artifacts/validation/flagos_cuda_reference_a800_20260824.json`](../../artifacts/validation/flagos_cuda_reference_a800_20260824.json).
 This remains CUDA reference evidence rather than domestic-card certification.
 
 The manually triggered

@@ -127,7 +127,7 @@ FLAGQUANTUM_TEST_ASCEND_910C=1 python -m pytest \
 ```
 
 Quantum state, gradients and optimizer updates remain on `flagos`. The
-[acceptance record](artifacts/ascend_910c_20261030.json) states the measured
+[acceptance record](artifacts/validation/ascend_910c_20261030.json) states the measured
 functions and topology. This is hardware development support; production,
 performance and capacity certification remain outside the claim. Optional
 third-party runtimes retain their own hardware requirements.

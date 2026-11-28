@@ -27,7 +27,7 @@ For the data-only acceptance path, run from the repository root:
 
 ```sh
 python tools/validation/check_domestic_single_card_contract.py
-python tools/validation/validate_flagos_reference_evidence.py artifacts/flagos_cuda_reference_a800_20260824.json
+python tools/validation/validate_flagos_reference_evidence.py artifacts/validation/flagos_cuda_reference_a800_20260824.json
 ```
 
 Both commands validate existing data without measuring hardware or submitting jobs.

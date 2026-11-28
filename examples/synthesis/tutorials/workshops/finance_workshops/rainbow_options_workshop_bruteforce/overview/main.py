@@ -8,7 +8,7 @@ from examples.synthesis.applications.finance.rainbow_options.rainbow_options_bru
 
 from .workflow import SHOTS, Pricing, run_pricing
 
-OUTPUT = Path("artifacts/development/rainbow-workshop")
+OUTPUT = Path("artifacts/validation/rainbow-workshop")
 
 
 def report(result: Pricing) -> None:

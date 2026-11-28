@@ -120,7 +120,9 @@ def test_repository_budgets_fail_closed_when_a_ceiling_is_exceeded() -> None:
 
 
 def test_evidence_archive_index_uses_immutable_verified_releases() -> None:
-    payload = json.loads((ROOT / "docs/development/evidence-archives.json").read_text())
+    payload = json.loads(
+        (ROOT / "artifacts/releases/evidence-archives.json").read_text()
+    )
     assert payload["schema"] == "flagquantum_evidence_archives_v2"
     assert payload["archives"]
 
@@ -272,3 +274,20 @@ def test_result_budget_counts_existing_qualtran_and_other_canonical_families(
     )
     assert len(errors) == 2
     assert all("benchmark results" in error for error in errors)
+
+
+def test_artifact_records_require_a_canonical_owner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import tools.architecture.check_repository_hygiene as hygiene
+
+    for name in ("benchmarks", "validation", "releases"):
+        (tmp_path / "artifacts" / name).mkdir(parents=True)
+    monkeypatch.setattr(hygiene, "tracked_files", lambda root: ())
+    record = tmp_path / "artifacts/validation/record.json"
+    record.write_text("{}\n", encoding="utf-8")
+    assert hygiene.layout_violations(tmp_path) == ()
+    record.rename(tmp_path / "artifacts/record.json")
+    assert hygiene.layout_violations(tmp_path) == (
+        "artifact JSON must live under a canonical owner: artifacts/record.json",
+    )

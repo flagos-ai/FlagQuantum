@@ -10,14 +10,14 @@ not make a depth-only routing objective safe for target-native cost.
 
 The [protocol](COMPILER_SABRE_DEPTH_PROSPECTIVE.md) and runner were committed at
 `61d957a6ec9310f2aa105d94190bdc5e6d5e8ea5` before the single nonce draw. The
-[freeze manifest](evidence/sabre-depth-prospective-freeze.json) retains that
+[freeze manifest](../../artifacts/validation/sabre-depth-prospective-freeze.json) retains that
 commit, runner/protocol/selector hashes and nonce. The candidate selector AST
 is exactly the earlier inspected implementation; no policy was changed after
 the draw. Production source matches parent PR #1272 head
 `553054f4206ff80c9f4d3005556dd2b3329dd567`. Formal SDKBench qualification
 remains user-deferred.
 
-The [complete report](evidence/sabre-depth-prospective-applications.json) contains
+The [complete report](../../artifacts/validation/sabre-depth-prospective-applications.json) contains
 all 120 baseline/candidate pairs and 240 independent semantic acceptances, with
 zero exceptions or unsupported attempts. The maximum semantic residual is
 `4.956510152190599e-14`, below the unchanged `1e-8` threshold. Both variants
@@ -25,7 +25,7 @@ restore identity output placement. Width six uses complete operators up to
 global phase; widths eight and twelve use three probes. These checks do not
 prove universal equivalence for the larger cases.
 
-The [input fingerprints](evidence/sabre-depth-prospective-inputs.json) distinguish
+The [input fingerprints](../../artifacts/validation/sabre-depth-prospective-inputs.json) distinguish
 51 changed source/target inputs from nine repeated QFT controls, before the two
 workflow variants. QFT operations and line/ring/grid edges do not change with
 the nonce. Probe-only changes are not new programs. Accordingly, this run has
@@ -39,7 +39,7 @@ not be reused as unseen qualification.
 | Repeated source/target controls | 5 | 13 | 0 |
 | Complete study | 12 | 107 | 1 |
 
-The [decision record](evidence/sabre-depth-prospective-decision.json) lists every
+The [decision record](../../artifacts/validation/sabre-depth-prospective-decision.json) lists every
 changed pair. Compare `(full_cz_count, two_body_dependency_depth)`
 lexicographically within each workflow/input. Any regression rejects admission;
 aggregate improvements do not override that rule. The diagnostic process exited
@@ -88,7 +88,7 @@ protocol and reports. No remote job or host configuration change was required.
 
 ## Returned-stage replay of the inspected counterexample
 
-A [subsequent captured replay](evidence/sabre-depth-prospective-witness.json)
+A [subsequent captured replay](../../artifacts/validation/sabre-depth-prospective-witness.json)
 executes the same complete target workflow and independent acceptance on the
 already-inspected counterexample, with the same frozen nonce and selector.
 It records the returned native optimization and routing evidence; it changes

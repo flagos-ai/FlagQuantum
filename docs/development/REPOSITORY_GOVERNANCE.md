@@ -59,7 +59,7 @@ with `python tools/release/check_evidence_retention.py --base <revision>`.
 Historical benchmark families, provider batches, paper workspaces, task
 fragments, and agent-specific authoring workflows are stored outside the source
 repository. New compact, non-release artifact outputs use
-`artifacts/development/`. An external migration must preserve any links used by
+`artifacts/validation/`. An external migration must preserve any links used by
 published documents and capability manifests by updating them atomically and
 recording the source revision plus archive checksum.
 

@@ -98,7 +98,7 @@ inactive. Separate-process batch-one/batch-32 latency, throughput and RSS report
 are retained for inspection, without comparison to published GPU latency claims.
 
 The producing directory is `qec-ai-ising-exploratory-20261024`. Checked-in
-[raw records](evidence/qec_ai_ising_exploratory_20261024/results.json), choices,
+[raw records](../../artifacts/validation/qec_ai_ising_exploratory_20261024/results.json), choices,
 manifest and four timing reports retain all outcomes. Binary shots/predictions,
 native checkpoints and official weights remain local. Full-run fingerprints:
 

@@ -63,7 +63,7 @@ record equals the retained result for the parent main tree. The fixed public
 development nonce is `01` repeated 32 times. Six-qubit cases compare complete
 operators up to a global phase; widths 8/12 check three output probes and do not
 prove universal equivalence. Maximum semantic error is
-`6.072657351995283e-14`. The [application records](evidence/two-qubit-fallback-applications.json)
+`6.072657351995283e-14`. The [application records](../../artifacts/validation/two-qubit-fallback-applications.json)
 retain acceptance, audit and numerical fields. No resource qualification or
 cross-SDK comparison is inferred from these checks.
 
@@ -89,7 +89,7 @@ comparison. The final generator uses the repository's established directive
 representation; the 2,400-case result is from that corrected generator. No
 production validation rule or test expectation was relaxed.
 
-The benchmark [report](evidence/two-qubit-fallback-development.json) retains
+The benchmark [report](../../artifacts/validation/two-qubit-fallback-development.json) retains
 complete samples, Python/platform details and both source fingerprints.
 Reproduce with the parent Git object available locally:
 

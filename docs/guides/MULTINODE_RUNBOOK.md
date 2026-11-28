@@ -473,7 +473,7 @@ was never the cost. They are reported here as a shape that runs, not as
 evidence of anything scaling: a wider artifact would need the same numerical
 comparisons the recorded one carries, and none of these was retained.
 
-`artifacts/cuda_multinode_statevector_a800_jp171_jp172_20260930.json` covers
+`artifacts/validation/cuda_multinode_statevector_a800_jp171_jp172_20260930.json` covers
 the amplitude-sharded statevector workload:
 
 - the sharded forward pass, validated against a single-device complex128
@@ -518,7 +518,7 @@ not a full-object gather taken to check an answer, so
 are the pair's own scope and the circuit's own size; no measurement on this
 hardware can retract either.
 
-`artifacts/cuda_multinode_mps_a800_jp171_jp172_20260930.json` covers the
+`artifacts/validation/cuda_multinode_mps_a800_jp171_jp172_20260930.json` covers the
 site-sharded MPS workload. Six qubits at two ranks gives three owned sites per
 rank, so the middle adjacent gate straddles the ownership boundary and an
 ordinary gate exercises the exchange:
@@ -663,7 +663,7 @@ heights of the profile are placed; a wider shape would reach only the heaviest
 height and would report the one crossed width, which the blocker's own rule
 declines to count as a sweep.
 
-`artifacts/cuda_multinode_tn_a800_jp171_jp172_20260930.json` covers the
+`artifacts/validation/cuda_multinode_tn_a800_jp171_jp172_20260930.json` covers the
 slice-sharded tensor-network workload. Five qubits are contracted along a cut of
 two labels, which the workload declares rather than leaving to the automatic
 slicer:
@@ -1139,7 +1139,7 @@ with eager execution. The recorded long-phase budget remains bounded by the
 outer watchdog.
 
 The measured series in
-`artifacts/development/mps_capacity_series_20261023/README.md` records actual OOMs
+`artifacts/validation/mps_capacity_series_20261023/README.md` records actual OOMs
 through eight ranks and completion at sixteen. OOM envelopes are baseline
 provenance, never completed scalability claims. New evidence can use keyless
 SHA-256 v2 integrity; historical HMAC v1 files and their verification rules remain

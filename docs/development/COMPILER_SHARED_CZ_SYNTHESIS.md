@@ -41,7 +41,7 @@ process RSS, statistical significance or dedicated Linux qualification.
 The unchanged SDKBench source is
 `9aa9260920984e2ca05bcb293abb885fccd9c144`. Candidate source hashes, the original
 protocol, exact drivers and patch are retained in the
-[source archive](evidence/shared-cz-synthesis-sources.json) and candidate commit.
+[source archive](../../artifacts/validation/shared-cz-synthesis-sources.json) and candidate commit.
 The source protocol was committed before the first full control; it was not
 published before execution. Inputs had already been inspected, so there is no
 held-out or prospective campaign claim.
@@ -53,16 +53,16 @@ pairs, or 720 executions, passed the unchanged acceptance. Normalized operations
 layouts, metrics, adapter audits, rewrite records and refusal counts were exactly
 equal. Timestamp-bound artifact identities are not compared for equality.
 
-The [screen index](evidence/shared-cz-synthesis-screen.json) references bounded
+The [screen index](../../artifacts/validation/shared-cz-synthesis-screen.json) references bounded
 operation and row files with byte counts and SHA-256 hashes. Deduplication is an
 archive representation only. Every original report can be reconstructed with its
-original byte hash. The [fresh replay](evidence/shared-cz-synthesis-replay.json)
+original byte hash. The [fresh replay](../../artifacts/validation/shared-cz-synthesis-replay.json)
 checks all outputs without importing FlagQuantum, Qiskit or Cirq: 240 full
 operators and 480 three-probe acceptances. Larger-width probes do not prove full
 operator equivalence. The largest accepted residual is approximately
 `6.073e-14`.
 
-The [resource archive](evidence/shared-cz-synthesis-resources.json) retains two
+The [resource archive](../../artifacts/validation/shared-cz-synthesis-resources.json) retains two
 warmups and nine alternating retained samples per variant and control. Both
 variants use AST-cloned functions, the same cached alias patch list and equal
 context lifetimes. Fixture preparation and independent acceptance remain outside
@@ -70,7 +70,7 @@ context lifetimes. Fixture preparation and independent acceptance remain outside
 thread, Python is 3.12.14, and no local tests, profiling or artifact transfers ran
 concurrently with resource samples.
 
-The [stage archive](evidence/shared-cz-synthesis-stages.json) includes all six
+The [stage archive](../../artifacts/validation/shared-cz-synthesis-stages.json) includes all six
 unchanged earlier reduction controls, two warmups and twenty alternating samples.
 Both variants perform exactly one Weyl decomposition in every control. All four
 reducing proposals and both refusal results agree; independent complete-operator
@@ -122,7 +122,7 @@ python -m pytest tests/unit/test_native_block_optimization.py \
 
 ## Follow-up sparse-product pilot
 
-A separate [rejected pilot](evidence/native-block-sparse-product-pilot.json)
+A separate [rejected pilot](../../artifacts/validation/native-block-sparse-product-pilot.json)
 multiplied sparse matrix rows using one or two nonzero coefficients instead of
 all four. Both variants retained the same matrix reader and every operator
 column; the candidate additionally declined nonfinite coefficients. This was a
@@ -140,7 +140,7 @@ medians by earlier runs or claim a speedup from fewer arithmetic operations.
 
 ## Follow-up native-preview translation templates
 
-A separate [rejected pilot](evidence/native-preview-template-pilot.json) translated
+A separate [rejected pilot](../../artifacts/validation/native-preview-template-pilot.json) translated
 each source instruction and the inserted SWAP template once per experimental
 selection, then remapped those native leaves to each candidate's physical
 operands. The existing placement cache stayed call-local. Production routing,
@@ -177,7 +177,7 @@ application quality screen or general semantic certification followed this early
 resource rejection. Neither the pilot implementation nor its implementation-
 specific translation-count assertion remains in executable repository code.
 
-A subsequent [diagnostic profile](evidence/native-cost-current-profile.json)
+A subsequent [diagnostic profile](../../artifacts/validation/native-cost-current-profile.json)
 records one production and one experimental execution of each control on the
 unchanged integration above. All six independent acceptances pass. Each of the
 two six-wire experimental executions calls native route selection three times
@@ -202,7 +202,7 @@ changes no archived source, measurement, or reconstruction digest.
 
 ## Follow-up Jacobi update pilots
 
-The [Jacobi pilot archive](evidence/jacobi-update-pilots.json) retains two
+The [Jacobi pilot archive](../../artifacts/validation/jacobi-update-pilots.json) retains two
 withdrawn private numerical experiments on integration
 `39713983207cef13a7d2ea473a523236b43e4dd4`. Neither changes the default compiler,
 search budgets, native-growth limits, independent replay, or public contracts.

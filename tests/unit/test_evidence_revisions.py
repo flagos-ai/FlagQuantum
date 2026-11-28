@@ -42,6 +42,8 @@ from typing import Any
 
 import pytest
 
+from tools.architecture.source_relocations import source_path
+
 try:
     import tomllib
 except ModuleNotFoundError:  # pragma: no cover - Python 3.10 compatibility
@@ -96,7 +98,7 @@ SHARED_PREFIX = "cafebabe"
 #: that prefix names both and the check has to report it rather than pick one.
 AMBIGUOUS_REVISIONS = (SHARED_PREFIX + "0" * 32, SHARED_PREFIX + "1" * 32)
 
-#: The revisions the four Jiuding records under `docs/development/evidence/` write
+#: The revisions the four Jiuding records under `artifacts/validation/` write
 #: out in full. No ref of this repository reaches any of them, and the public remote
 #: served each to three counted fresh `git fetch origin <revision>` attempts when that
 #: method still answered -- counted under the method
@@ -1174,11 +1176,7 @@ def test_the_unexpandable_abbreviated_revision_states_the_origin_beside_it() -> 
     # rather than described, so a later change cannot drop the statement and leave the
     # abbreviation unaccounted for without a failure.
     credentials = (
-        ROOT
-        / "docs"
-        / "development"
-        / "evidence"
-        / "jiuding_workspace_credentials_20260910.json"
+        ROOT / "artifacts/validation/jiuding_workspace_credentials_20260910.json"
     )
     payload = json.loads(credentials.read_text(encoding="utf-8"))
     leaves = _string_leaves(payload)
@@ -1346,12 +1344,13 @@ def test_checked_in_evidence_accounts_for_every_recorded_revision() -> None:
 def test_the_walked_roots_include_the_jiuding_evidence_directory() -> None:
     # Red before this change: the roots were `artifacts/` and
     # `artifacts/benchmarks/`, so the four Jiuding records under
-    # `docs/development/evidence/` were read by no check at all -- even though
+    # `artifacts/validation/` were read by no check at all -- even though
     # `docs/guides/JIUDING.md` and the release notes cite them as the hardware
     # evidence for the claims they make. The root is asserted rather than assumed,
     # because a root deleted from the tuple would leave the gate passing while
     # reading less.
-    assert ROOT / "docs" / "development" / "evidence" in EVIDENCE_ROOTS
+    evidence = source_path(ROOT, "docs/development/evidence")
+    assert any(evidence == root or root in evidence.parents for root in EVIDENCE_ROOTS)
 
 
 def test_every_walked_root_is_also_asked_about_its_citations() -> None:

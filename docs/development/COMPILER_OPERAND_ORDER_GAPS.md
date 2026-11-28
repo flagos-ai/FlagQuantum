@@ -11,7 +11,7 @@ The prospective study in [PR #1298](https://github.com/flagos-ai/FlagQuantum/pul
 selected twelve-wire QFT on a sparse graph as the next ordinary-workflow witness.
 Its runtime is integrated main `2ea5b78b6449b837db151e0d29c90895f6b51a4e`;
 SDKBench remains unchanged at `9aa9260920984e2ca05bcb293abb885fccd9c144`.
-The retained [stage replay](evidence/compiler-application-stage-replay.json)
+The retained [stage replay](../../artifacts/validation/compiler-application-stage-replay.json)
 records both that witness and six-wire repetition on its sparse graph, using
 that study's single frozen nonce. These are inspected inputs, not a new unseen
 campaign. Wrappers observe the original functions and return their results
@@ -64,7 +64,7 @@ there is no cross-call cache or new dependency.
 This follows the existing Qiskit/Cirq collect/consolidate pattern already owned
 by these modules; it is not a new external compiler port. The complete modified
 sources, source hashes, patch, tests, stage runner and trial diagnostic are in the
-[candidate archive](evidence/compiler-operand-order-candidate.json). Its baseline
+[candidate archive](../../artifacts/validation/compiler-operand-order-candidate.json). Its baseline
 is integrated main `97c8da4690fb7ce3a606a1e24a94277e843b299c`, which has the
 same compiler implementation as the prospective study runtime. The screen
 verifies the two compiler source hashes against that archive. No archived code is
@@ -88,7 +88,7 @@ threshold, test count or application input was reduced.
 
 ## Complete fixed application screen
 
-The [raw screen](evidence/compiler-operand-order-screen.json) retains all 120
+The [raw screen](../../artifacts/validation/compiler-operand-order-screen.json) retains all 120
 outcomes in five independently hashed application-family files: all 60 inspected
 width/family/topology inputs from PR #1298, the same
 ordinary and target-artifact workflows, and seed 11. FlagQuantum does not support
@@ -129,7 +129,7 @@ the default path, nor presented as a remedy for the native target-workflow gap.
 
 A separately started process imports no FlagQuantum, Qiskit or Cirq. It replays
 all 120 archived candidate payloads and all 12 routed stage payloads through the
-unchanged evaluator, with exact metric agreement. Its [proof and complete script](evidence/compiler-operand-order-replay.json)
+unchanged evaluator, with exact metric agreement. Its [proof and complete script](../../artifacts/validation/compiler-operand-order-replay.json)
 retain both original artifact digests. A storage-only reconstruction verifies
 that the family files restore every original screen byte and compact stage JSON
 restores every original pretty-printed stage byte; no numerical values change.
@@ -202,14 +202,14 @@ for all predecessors. Pure two-qubit projection and the existing Cirq-derived
 ranking mechanism remain unchanged. No new dependency or public contract is
 introduced; the existing Cirq Apache-2.0 attribution remains with the source.
 
-The [complete candidate and tests](evidence/compiler-layer-projection-candidate.json)
+The [complete candidate and tests](../../artifacts/validation/compiler-layer-projection-candidate.json)
 are frozen for inspection. All 21 focused tests pass, including 300 seeded
 local-subdivision comparisons across widths 4/6/8, input immutability, classical
 joins, unchanged projection/search caps, existing Cirq source comparisons and
 shared-gradient routing. This is a projection invariant, not proof that delivered
 native compilation improves.
 
-The [complete fixed screen](evidence/compiler-layer-projection-screen.json)
+The [complete fixed screen](../../artifacts/validation/compiler-layer-projection-screen.json)
 uses the same 60 inspected inputs, seed 11, both workflows and unchanged
 SDKBench acceptance. All 120 outputs pass. Ordinary compilation has 59 equal
 results and one improvement: twelve-wire Ising/ring depth 86 to 85, with 168 CZs.
@@ -234,7 +234,7 @@ invariance or the restored-SWAP objective alone does not guarantee a better
 post-synthesis native cost. A prospective release study or resource measurement
 would not cure these already-observed quality regressions.
 
-The [independent replay](evidence/compiler-layer-projection-replay.json)
+The [independent replay](../../artifacts/validation/compiler-layer-projection-replay.json)
 checks all five family-file hashes, complete input/workflow accounting, exact
 reconstruction of the original observation bytes, and all 120 unchanged evaluator
 results without importing producer SDKs. The same inspected-input, probe-only

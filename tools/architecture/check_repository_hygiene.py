@@ -64,7 +64,7 @@ CANONICAL_RESULT_DIRECTORIES = {
     "smoke",
     "qualtran",
 }
-ARTIFACT_CONTAINER_DIRECTORIES = {"development", "benchmarks"}
+ARTIFACT_CONTAINER_DIRECTORIES = {"validation", "benchmarks", "releases"}
 PACKAGE_ROOT_FILES = {
     "__init__.py",
     "_api.py",
@@ -208,6 +208,10 @@ def layout_violations(root: Path) -> tuple[str, ...]:
         f"capability contract must live under contracts/: {path.name}"
         for path in sorted(root.glob("*-contract.toml"))
     ]
+    errors.extend(
+        f"artifact JSON must live under a canonical owner: {path.relative_to(root)}"
+        for path in sorted((root / "artifacts").glob("*.json"))
+    )
     result_directories = {
         path.name
         for path in (root / "artifacts" / "benchmarks").iterdir()
@@ -225,6 +229,8 @@ def layout_violations(root: Path) -> tuple[str, ...]:
         root / "docs" / "reviews",
         root / "paper",
         root / "artifacts" / "legacy",
+        root / "artifacts" / "development",
+        root / "docs" / "development" / "evidence",
         root / "benchmarks" / "results",
         root / "artifacts" / "benchmarks" / "legacy",
         root / "benchmarks" / "internal" / "data",

@@ -20,9 +20,7 @@ def run_example() -> None:
     print("Slater resources:", slater.program.report["resources"])
     print("Pairing resources:", paired.program.report["resources"])
     print(
-        plot_slater(
-            slater, Path("artifacts/development/fermionic-gaussian/orbital.png")
-        )
+        plot_slater(slater, Path("artifacts/validation/fermionic-gaussian/orbital.png"))
     )
 
 

@@ -29,7 +29,7 @@ policy is an FQ experiment, not a new Qiskit or Cirq source port.
 
 ## Complete workflow results
 
-The [generic observations](evidence/sabre-depth-generic.json) contain 80 cases:
+The [generic observations](../../artifacts/validation/sabre-depth-generic.json) contain 80 cases:
 widths 6/8/12/16, line and two-row grid targets, seeds 0–9, and `4 * width` CX
 operations. Both variants pass exact complete GF(2) operator checks, every
 coupling edge check and identity-output restoration. Total SWAPs remain 6694;
@@ -37,7 +37,7 @@ the sum of logical CX/SWAP dependency depths changes from 4576 to 4546, with no
 observed depth regression. That reported depth counts each logical CX and SWAP
 as one, separately from the weighted heuristic used for selection.
 
-The [application observations](evidence/sabre-depth-applications.json) contain
+The [application observations](../../artifacts/validation/sabre-depth-applications.json) contain
 120 paired cases using unchanged SDKBench
 `9aa9260920984e2ca05bcb293abb885fccd9c144`: QAOA, Ising, fermionic hopping,
 QFT and coherent repetition recovery; widths 6/8/12; and line/ring/grid/sparse

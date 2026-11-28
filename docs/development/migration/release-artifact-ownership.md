@@ -8,7 +8,7 @@ archive index is real release material: move its exact bytes from
 `artifacts/releases/evidence-archives.json`. Preserve all release tags, URLs,
 source revisions, archive/manifest hashes, counts, sizes and original archive
 root identities. Do not rewrite an old archive to resemble this checkout.
-Update its two callers, the current artifact index and a concise local README.
+Update the catalog callers, current artifact indexes and a concise local README.
 Use the sole existing move ledger; delete the predecessor with no forwarding.
 
 The archive catalog is release metadata input, not a new benchmark observation
@@ -39,3 +39,9 @@ checks, complete default selection, required static gates and own eventual
 source-bound CI. Retain the original13 failures and their failed scratch. This
 is the existing root closure, not another PR or expanded architecture. No merge,
 force push, runner administration, scientific timeout change or Rust.
+
+The index move preserves its complete original bytes and every original archive
+root. The current benchmark README also links to that catalog; its live link
+and existing documentation-only hash are synchronized while retaining its
+original recorded hash. No result byte ceiling is raised and every scientific
+benchmark record stays byte-identical.

@@ -66,3 +66,51 @@ qualify the eventual published source with its own CI reports and every whole
 executed job below600seconds. Preserve original scientific calls, seeds, budgets,
 clocks, precision and resources. Publish only after the preceding five workflows
 naturally terminate. No rerun, merge, force push, runner administration or Rust.
+
+## Implemented boundary and retained identities
+
+All2,278 records have their canonical owner.2,276 non-navigation files keep
+original Git blobs/SHA256. The moved owner README updates navigation; one study
+README changes only three relative-link bytes. Both original hashes remain in
+the sole ledger. All41 notebook edits change only source output paths, preserving
+original outputs, metadata and cell identities. Current relative documentation
+links use the new owner. All product/native sources, frozen contracts/manifests
+and dependency/build inputs remain byte-identical to published08492e706.
+
+| Retained data identity | Basis and physical reader |
+| --- | --- |
+| Frozen workload/contract evidence paths | Original source/workload hashes and public schemas stay frozen; repository readers resolve exact leaf/directory mappings before reading the same bytes. |
+| F4 evidence_artifacts path fields | The committed scientific payload must regenerate exactly; its producer gets each historical identity from the existing move ledger while reading canonical physical files. |
+| Multinode claim artifact selectors | Original serialized claim selectors stay unchanged. The builder resolves them at its read boundary, including isolated test trees with the same mapping and three original measured inputs. |
+| Raw producer revisions, record statuses and source paths | They describe original observations. No payload normalization or promotion is performed. |
+| Original documentation raw-record privacy classification | Only the exact original hash-bound records retain their prior admission. Changed/missing/ambiguous/retained mappings fail closed; unknown/new records receive the normal scan. |
+
+These are immutable data/reference identities, not executable compatibility
+implementations, old source directories or a second registry. All1,231 original
+revision/origin/string records, their applicable provenance declarations and
+861 original privacy-eligible files retain their values/bytes. The existing
+release catalog is separately owned under artifacts/releases and validated as
+metadata; it adds one safe file to the public privacy scan without promoting
+an observation. Benchmark/validation walk owners retain every original record.
+
+## Verification record
+
+Original failed observations are retained: the first focused run had35 passes
+and one missed relative-link failure; the changed24-module run had337 passes,
+three failures and51 setup errors from a shared old QEC root. After physical
+reader and frozen-identity repairs,188 complete reader-module cases pass.
+Eight static gates passed before the release closeout. The original complete
+benchmark directory run recorded1,088 passes/50 skips, one F4 identity failure,
+one local one-microsecond timing failure and seven local recovery fixture
+timeouts. The F4 failure is repaired without changing the payload. Both original
+local platform/timing observations remain retained without budget/oracle edits.
+
+One complete bound default run executed21,998 passes/864 original skips and13
+failures, all from the same isolated multinode fixture missing the move mapping.
+Its source fingerprint stayed unchanged. That fixture now uses the same three
+original inputs and exact ledger, with every original mutation/rejection
+assertion retained. The release closeout's original106-case run had105 passes
+and one remaining benchmark README link failure; that navigation is fixed and
+its existing documentation hash is synchronized. Final complete default and
+own new-head CI/source/report/resource/timing qualification remain required.
+No failed run is presented as a clean full-suite pass.
