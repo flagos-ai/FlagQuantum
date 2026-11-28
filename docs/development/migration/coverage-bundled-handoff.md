@@ -74,3 +74,24 @@ bounded initial/retry/promotion graph and successful fresh plan output, keeping
 its digest, strict retry, path isolation and two-consumer assertions. Update the
 stale eight-transfer tool documentation. These remain the same declared PR1360
 handoff repair; preserve all current65 observations before another publication.
+
+## Prefer verified API repair before slow Git negotiation
+
+Own344 dependency-bound jobs succeeded but exceeded600seconds. Original job
+141039929360 spent180seconds in Git fetch before the existing API helper
+repaired four missing source objects in about12seconds. Prefer that unchanged
+verified API helper, check the resulting complete Git object graph, then retain
+Git fetch as an independently verified fallback. Keep one120-second API attempt
+and one180-second Git attempt, exact requested commit/FETCH_HEAD/full-tree
+verification and the complete SDK fallback; do not increase total repair time.
+All dependency-bound matrix entries, Torch/development-floor versions, private
+clean environments, installs, gates, scientific inputs and resources stay exact.
+
+The existing policy-test node identifier is historical evidence and stays
+unchanged. Document its current API-first/Git-fallback meaning, retain all five
+original parameter cases and results, and explicitly verify whether each
+transport ran. Add rejection of a nominal API success with incomplete objects.
+Validate the original immutable warm-cache source with the unchanged API
+materializer without invoking container cleanup or runner administration.
+Original over-target logs and durations remain retained. This is the same1360
+CI/source handoff closure, not an additional migration PR or a favourable rerun.
