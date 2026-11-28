@@ -95,3 +95,17 @@ Validate the original immutable warm-cache source with the unchanged API
 materializer without invoking container cleanup or runner administration.
 Original over-target logs and durations remain retained. This is the same1360
 CI/source handoff closure, not an additional migration PR or a favourable rerun.
+
+The same run's Torch2.11 lane had fast source repair but spent about280seconds
+transferring the6.3MB SymPy wheel. Reuse the existing validated immutable-wheel
+HTTP response seeder, already used by Qiskit wheel preparation. Add one explicit
+opt-in input to isolated-python and enable it only for dependency-bounds. Default
+false preserves other callers. Seed only when the provisioned HTTP wheel cache
+exists, into the job's configured pip cache; preserve index/version-discovery
+freshness, URL/hash/freshness checks, normal dependency resolution, all declared
+version bounds and private clean environments. Never copy installed packages or
+index responses, write to the public source cache, change the selected index,
+provision runners, or add another dependency/downloader implementation. Retain
+fail-closed behavior for a corrupt cached wheel and no-op behavior without the
+optional cache. Exercise the actual action shell with valid, disabled, absent
+and corrupt cache inputs and synchronize its exact workflow policy consumer.
