@@ -5,6 +5,7 @@
 """Translate original single and double curve phases without repairing leaves."""
 
 from collections.abc import Mapping
+from functools import partial
 
 from ..algorithms.primitives.elliptic_curve_phase_estimation import (
     elliptic_curve_phase_signature,
@@ -31,8 +32,13 @@ from ..compiler.registers.elliptic_curve.phase_estimation_component import (
 from ..core.ir.program import FunctionRecord, ProgramRecord
 from ..core.ir.program.registers import Register
 from ..errors import SerializationError
+from ._elliptic_curve_phase_adjoint import (
+    double_phase_constructor_inverse,
+    phase_constructor_inverse,
+)
 from ._elliptic_curve_window_library import elliptic_curve_window_factories
 from ._fourier_measurement_library import fourier_measurement_factories
+from ._source_constructor_adjoints import constructor_adjoint_factories
 
 _PHASE = "qualtran.bloqs.cryptography.ecc.ec_phase_estimate_r.ECPhaseEstimateR"
 _DOUBLE = "qualtran.bloqs.cryptography.ecc.find_ecc_private_key.FindECCPrivateKey"
@@ -145,4 +151,11 @@ def elliptic_curve_phase_factories() -> dict[str, ComponentFactory]:
         )
         return _rename_program(graph, name)
 
-    return {_PHASE: phase, _DOUBLE: double}
+    inverse_phase = partial(phase_constructor_inverse, phase)
+    return constructor_adjoint_factories(
+        {_PHASE: phase, _DOUBLE: double},
+        {
+            _PHASE: inverse_phase,
+            _DOUBLE: partial(double_phase_constructor_inverse, double, phase),
+        },
+    )
