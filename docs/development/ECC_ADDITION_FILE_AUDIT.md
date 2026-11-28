@@ -828,3 +828,53 @@ addition pairs retain source XOR loader order. This removes an accidental
 native restriction without changing multiplication's accepted domain. The final
 local integration tier passes 84 cases, and strict17 plus architecture, IR/API,
 format, scope and contract checks pass. See ECC_ADJOINT_BINDING_DESIGN.md.
+
+## Final faithful-source responsibility review (2026-11-29)
+
+This review applies the explicitly approved
+[G2 faithful-migration closure rule](G2_FAITHFUL_MIGRATION_CLOSURE_PROPOSAL.md).
+It supersedes the historical open dependency findings above only where the
+specific delivery below supplies their missing implementation and evidence.
+It does not classify a defective arithmetic result as correct.
+
+| Complete source responsibility | Native owner and acceptance evidence |
+| --- | --- |
+| Seven classes and seven signatures | Existing Algorithms signatures, seven Compiler stage/root owners and Ecosystem constructors; source depths0/1/2, MSB operands, direction and retained-history ownership are recorded above. |
+| Seven `on_classical_vals` methods | Shared affine/Montgomery numerical owners; all504 original slow callback tuples compare across all seven owners, including returned-port order and failure behavior. |
+| Seven `build_composite_bloq` methods | Literal typed stage/root Programs; complete available calls, operands and feedback, corrected directional traversal, exact owned adjoints and explicit refused children. |
+| Seven `build_call_graph` methods | Existing parameterized declarations plus `elliptic_curve_resource_cost.py`; default native terminal prices now compose the shared arithmetic, comparison, Kaliski, Montgomery and control models without supplied reference rates. |
+| `_ec_add`, `_ec_add_small`, doc specification and tutorial | Existing source-shaped examples, symbolic declarations, complete small constructor and accepted Q-0456 notebook/signature/diagram receipts. |
+| Inherited invocation paths | Published ordinary/explicit adjoints, one/two scalar controls, negative/grouped predicate inverses, mixed stored-graph control and symbolic width/modulus/window contexts; constructor transport and SDK-blocked binding retain genuine source failures. |
+| `ec_add_test.py` | Unchanged original1099passes/one expected failure/one notebook deselection, native callback replacement, constructor/trace checks and scoped full-complex branch/work certificates. Original assets and29 direct-dependency blobs are reverified. |
+
+Native default pricing is checked independently at each terminal, each of six
+stages and the root. Concrete widths, full-width multiplication windows,
+symbolic widths, a symbolic width divisible by four and SymPy integer widths
+match all seven original QEC categories. Fixed-width symbolic-modulus and
+symbolic multiplication/address-window queries retain original constructor
+failures. Unknown terminals fail rather than receiving a zero price. This closes
+the previous supplied-price-only gap; no reference SDK is used by native queries.
+
+Run `python -m examples.algorithms.elliptic_curve_resource_estimation` for the
+existing `circuit.append(op.make_on(...))` workflow. At n=3,p=3,w=1 the public
+append path emits7640T/T-dagger,19CCX and1322measurements. The independent source
+model reports1322AND,336CSwap,19Toffoli,8783Clifford and1322measurements. The typed
+Program's separately specified measured-lookup path retains its previously
+reported inventory; these native physical routes and abstract estimates are
+not combined into a fictitious single gate stream. Resource queries make no
+claim about physical peak width or work cleanup beyond their own evidence.
+
+The execution owners are unchanged by this pricing batch. Their previous full
+complex-support checks, exhaustive small histories, local all-history erasure
+certificates, valid-image cleanup, dirty-input coverage and literal primitive
+comparisons are reused with their original scopes. Source model-only QROAM
+adjoints and controlled directional leaves still have no invented gate action.
+No complete physical controlled channel is claimed through those source refusals.
+
+The modulus-five dirty-f1 release, noncanonical coordinate and full-width-window
+reduction witnesses remain source defects with their original inputs and native
+impact recorded above. Symbolic/controlled default estimator failures retain
+explicit dispositions. These are retained source/correction follow-ups under the
+approved rule, rather than missing native implementations. Q-0457 and Q-0460 can
+close as faithful migrations after the local checks and this batch's verified
+publication; neither closure certifies all-input mathematical correctness.

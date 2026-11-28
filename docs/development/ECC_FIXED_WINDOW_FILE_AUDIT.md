@@ -397,3 +397,37 @@ addition pairs retain source XOR loader order. This removes an accidental
 native restriction without changing multiplication's accepted domain. The final
 local integration tier passes 84 cases, and strict17 plus architecture, IR/API,
 format, scope and contract checks pass. See ECC_ADJOINT_BINDING_DESIGN.md.
+
+## Final faithful-source responsibility review (2026-11-29)
+
+The complete source has two classes, nine source methods and three examples;
+the member-ownership table above assigns every definition. ECAddR retains its
+signature, exact classical callback and wire symbols, both examples, and its
+original absence of a quantum body/default QEC decomposition. No physical
+scalar addition or gate price is invented for that source refusal.
+
+ECWindowAddR retains the repeated-point/tangent table, shaped signature, complete
+five-call forward/inverse hierarchy, three-child model, numerical callback and
+wire symbols. Its original sixteen-bit example, blocked tables, original test
+matrix, native complex address/point support, all-history lookup certificates
+and explicit underlying dirty-flag witness remain the existing evidence.
+Ordinary/explicit inverses, positive/nested controls and symbolic target/modulus
+contexts now reuse the delivered curve and lookup dependency owners. Historical
+parent-level opacity is replaced by the actual available graph, stopping only
+where a source child refuses decomposition.
+
+`elliptic_curve_window_addition_qec_cost` now composes the existing native point
+lookup formulas with the independent native ECC default query. Six profiles
+cover the ordinary and blocked fixtures, modulus-five input, symbolic width,
+SymPy integer width and the original sixteen-bit example. Every default QEC
+field matches the unmodified source with SDK imports blocked. The original
+symbolic address-window omitted-log failure is independently reproduced; it
+receives no fabricated successful estimate. The physical measured erase and
+the source model-only erase remain distinct.
+
+Under the approved [faithful-source closure rule](G2_FAITHFUL_MIGRATION_CLOSURE_PROPOSAL.md),
+Q-0458 can close after this batch's verified local checks/publication. The source
+scalar refusal, dirty cleanup/reduction witnesses inherited from ECAdd and
+unsupported symbolic physical execution remain explicit limitations. They are
+not labeled clean work or missing source-defined native bodies. Original test,
+notebook and source assets are preserved; no reference file or public API changes.
