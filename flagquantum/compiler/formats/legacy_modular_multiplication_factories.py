@@ -207,16 +207,40 @@ def modular_multiplication_factories(
         "_DirtyOutOfPlaceMontgomeryModMulImpl",
         "DirtyOutOfPlaceMontgomeryModMul",
     )
-    recipes: dict[FunctionRecord, tuple[dict[str, ResolvedArgument], bool]] = {}
+    recipes: dict[FunctionRecord, tuple[dict[str, ResolvedArgument], bool, int]] = {}
 
     def make(
         name: str,
         registers: tuple[Register, ...] | None,
         arguments: Mapping[str, ResolvedArgument],
         inverse: bool,
+        control_count: int = 0,
     ) -> FunctionRecord | ProgramRecord:
-        result = _modular_factory("ModDbl", name, registers, arguments)
-        if inverse and isinstance(result, ProgramRecord):
+        result = _modular_factory(
+            "ModDbl", name, None if control_count else registers, arguments
+        )
+        if control_count:
+            dtype, modulus = arguments["dtype"], _integer(arguments, "mod")
+            if not isinstance(dtype, RegisterType) or type(dtype.num_qubits) is not int:
+                raise SerializationError(
+                    "Controlled doubling requires a concrete word width"
+                )
+            if isinstance(modulus, sympy.Expr):
+                from .legacy_symbolic_modular_controls import (
+                    symbolic_controlled_modular_doubling_program,
+                )
+
+                result = symbolic_controlled_modular_doubling_program(
+                    dtype, modulus, adjoint=inverse, control_count=control_count
+                )
+            else:
+                result = controlled_modular_doubling_program(
+                    dtype, modulus, adjoint=inverse, control_count=control_count
+                )
+            if registers is not None and registers != result.functions[0].registers:
+                result = restore_montgomery_ports(result, registers)
+            result = _rename_program(result, name)
+        if inverse and not control_count and isinstance(result, ProgramRecord):
             dtype = arguments["dtype"]
             modulus = _integer(arguments, "mod")
             assert isinstance(dtype, RegisterType)
@@ -229,7 +253,7 @@ def modular_multiplication_factories(
                 name,
             )
         root = result.functions[0] if isinstance(result, ProgramRecord) else result
-        recipes[root] = dict(arguments), inverse
+        recipes[root] = dict(arguments), inverse, control_count
         return result
 
     def forward(
@@ -250,8 +274,8 @@ def modular_multiplication_factories(
             and isinstance(child, FunctionRecord)
             and child in recipes
         ):
-            values, direction = recipes[child]
-            return make(name, registers, values, not direction)
+            values, direction, count = recipes[child]
+            return make(name, registers, values, not direction, count)
         if adjoint_factory is not None:
             return adjoint_factory(name, registers, arguments)
         raise SerializationError("Missing exact modular doubling adjoint context")
@@ -264,7 +288,7 @@ def modular_multiplication_factories(
         child = arguments.get("subbloq")
         spec = arguments.get("ctrl_spec")
         if isinstance(child, FunctionRecord) and child in recipes:
-            values, direction = recipes[child]
+            values, direction, count = recipes[child]
             dtype = values["dtype"]
             modulus = _integer(values, "mod")
             if (
@@ -278,21 +302,7 @@ def modular_multiplication_factories(
                 and type(dtype.num_qubits) is int
                 and (type(modulus) is int or isinstance(modulus, sympy.Expr))
             ):
-                if isinstance(modulus, sympy.Expr):
-                    from .legacy_symbolic_modular_controls import (
-                        symbolic_controlled_modular_doubling_program,
-                    )
-
-                    result = symbolic_controlled_modular_doubling_program(
-                        dtype, modulus, adjoint=direction
-                    )
-                else:
-                    result = controlled_modular_doubling_program(
-                        dtype, modulus, adjoint=direction
-                    )
-                if registers is not None and registers != result.functions[0].registers:
-                    result = restore_montgomery_ports(result, registers)
-                return _rename_program(result, name)
+                return make(name, registers, values, direction, count + 1)
         if controlled_factory is not None:
             return controlled_factory(name, registers, arguments)
         raise SerializationError(
@@ -302,26 +312,11 @@ def modular_multiplication_factories(
     def positive(child: FunctionRecord) -> tuple[ProgramRecord, ControlAdder]:
         if child not in recipes:
             raise SerializationError("Missing modular doubling predicate context")
-        values, direction = recipes[child]
-        dtype, modulus = values["dtype"], _integer(values, "mod")
-        if not isinstance(dtype, RegisterType):
-            raise SerializationError("Controlled doubling requires its source dtype")
-        if isinstance(modulus, sympy.Expr):
-            from .legacy_symbolic_modular_controls import (
-                symbolic_controlled_modular_doubling_program,
-            )
-
-            program = symbolic_controlled_modular_doubling_program(
-                dtype, modulus, adjoint=direction
-            )
-        else:
-            program = controlled_modular_doubling_program(
-                dtype, modulus, adjoint=direction
-            )
-        module = _rename_program(
-            program,
-            child.name + "_positive",
-        )
+        values, direction, count = recipes[child]
+        result = make(child.name + "_positive", None, values, direction, count + 1)
+        if not isinstance(result, ProgramRecord):
+            raise SerializationError("Positive doubling requires a stored body")
+        module = result
         return module, _stored_control_adder(module.functions[0])
 
     return {

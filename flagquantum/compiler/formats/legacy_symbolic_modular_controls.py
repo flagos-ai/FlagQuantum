@@ -20,6 +20,7 @@ from ...core.ir.program.signatures import Signature
 from ..registers.bits.bitwise_component import bitwise_word_program
 from ..registers.bits.bitwise_component_control import (
     _controlled_cx,
+    _controlled_toffoli,
     _toffoli_function,
     controlled_bitwise_word_program,
 )
@@ -28,6 +29,10 @@ from ..registers.component_control import (
     ControlAdder,
     component_program_control_adder,
     quantum_control_signature,
+)
+from ..registers.control.multi_control_component import (
+    merged_pauli_control_adder,
+    merged_pauli_control_program,
 )
 from ..registers.modular.additional_control_component import (
     _control_calls,
@@ -241,12 +246,21 @@ def symbolic_controlled_modular_doubling_program(
     modulus: sympy.Expr,
     *,
     adjoint: bool = False,
+    control_count: int = 1,
 ) -> ProgramRecord:
     """Retain all fifteen original calls and the original output/work exchange."""
     width = dtype.num_qubits
     assert type(width) is int
-    record = symbolic_modular_doubling_program(dtype, modulus, adjoint=adjoint)
-    constants = (
+    if type(control_count) is not int or control_count < 1:
+        raise ValueError("Doubling control count must be a positive integer")
+    record = (
+        symbolic_modular_doubling_program(dtype, modulus, adjoint=adjoint)
+        if control_count == 1
+        else symbolic_controlled_modular_doubling_program(
+            dtype, modulus, adjoint=adjoint, control_count=control_count - 1
+        )
+    )
+    constants: tuple[ProgramRecord, ...] = (
         unresolved_constant_addition_program(
             signed_register_type(width + 2),
             -modulus,
@@ -261,10 +275,23 @@ def symbolic_controlled_modular_doubling_program(
             adjoint=adjoint,
         ),
     )
+    for _ in range(control_count - 1):
+        constants = tuple(_extra_control(constant) for constant in constants)
     _, cx = comparison_bit_functions()
-    record = replace(record, functions=(*record.functions, _toffoli_function()))
+    if not any(function.name == "bitwise_toffoli" for function in record.functions):
+        record = replace(record, functions=(*record.functions, _toffoli_function()))
     return _control_calls(
         record,
-        ((ProgramRecord((cx,)), _controlled_cx),),
+        (
+            (ProgramRecord((cx,)), _controlled_cx),
+            (ProgramRecord((_toffoli_function(),)), _controlled_toffoli),
+            *(
+                (
+                    merged_pauli_control_program((1, 1), "x", scalar_controls=prefix),
+                    merged_pauli_control_adder((1, 1), "x", scalar_controls=prefix),
+                )
+                for prefix in range(max(1, control_count - 3), control_count - 1)
+            ),
+        ),
         declarations=_constant_controls(record, constants),
     )
