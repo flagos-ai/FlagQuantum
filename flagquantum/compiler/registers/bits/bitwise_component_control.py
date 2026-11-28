@@ -22,7 +22,10 @@ from ..component_control import ControlAdder, control_component_hierarchy
 from ..component_definition_match import matches_component_definition
 from ..component_gate_function import bit_gate_function
 from ..control.component_bookkeeping import bookkeeping_scalar_control_adder
-from ..control.multi_control_component import merged_pauli_control_program
+from ..control.multi_control_component import (
+    merged_pauli_control_adder,
+    merged_pauli_control_program,
+)
 from .bitwise_component import bitwise_word_program
 
 
@@ -94,72 +97,60 @@ def nested_controlled_xor_constant_program(
     """
     if type(control_count) is not int or control_count < 2:
         raise ValueError("Nested XOR loading requires at least two positive controls")
-    record = (
-        controlled_bitwise_word_program(dtype, "xor_constant", pattern=pattern)
-        if control_count == 2
-        else nested_controlled_xor_constant_program(
-            dtype, pattern, control_count=control_count - 1
-        )
+    return controlled_bitwise_word_program(
+        dtype, "xor_constant", pattern=pattern, control_count=control_count
     )
-    adders: dict[str, ControlAdder] = (
-        {"bitwise_controlled_x": _controlled_cx}
-        if control_count == 2
-        else {"bitwise_toffoli": _controlled_toffoli}
-    )
-    if control_count > 3:
-        previous = merged_pauli_control_program(
-            (1, 1), "x", scalar_controls=control_count - 3
-        )
-        merged = merged_pauli_control_program(
-            (1, 1), "x", scalar_controls=control_count - 2
-        )
-        previous_ports = previous.functions[0].registers
-        assert previous_ports is not None
-        previous_controls = tuple(r.name for r in previous_ports[:-1])
 
-        def add_merged(
-            builder: ComponentProgramBuilder,
-            control: BindingCollection,
-            values: dict[str, BindingCollection],
-        ) -> tuple[BindingCollection, tuple[BindingCollection, ...]]:
-            inputs = {"ctrl1": control, "q": values["q"]}
-            inputs.update(
-                {
-                    f"ctrl{i + 2}": values[name]
-                    for i, name in enumerate(previous_controls)
-                }
-            )
-            outputs = builder.call_program(merged, inputs)
-            return outputs["ctrl1"], (
-                *(outputs[f"ctrl{i + 2}"] for i in range(len(previous_controls))),
-                outputs["q"],
-            )
 
-        adders = {
-            function.name: add_merged
-            for function in record.functions
-            if matches_component_definition(record, function.name, previous)
-        }
-    callees = {
-        operation.callee for operation in record.functions[0].blocks[0].operations
-    }
+def _further_bitwise_control(
+    record: ProgramRecord, count: int, *, from_cnot: bool
+) -> ProgramRecord:
+    from ..comparison._component_gates import comparison_bit_functions
+
+    x, cx = comparison_bit_functions()
+    adders: dict[str, ControlAdder] = {}
+    for function in record.functions:
+        for original, callback in (
+            (x, _controlled_x),
+            (cx, _controlled_cx),
+            (_toffoli_function(), _controlled_toffoli),
+        ):
+            if matches_component_definition(
+                record, function.name, ProgramRecord((original,))
+            ):
+                adders[function.name] = callback
+                break
+    prefix = count - (2 if from_cnot else 3)
+    if prefix > 0:
+        previous = merged_pauli_control_program((1, 1), "x", scalar_controls=prefix)
+        merged_callback = merged_pauli_control_adder(
+            (1, 1), "x", scalar_controls=prefix
+        )
+        for function in record.functions:
+            if matches_component_definition(record, function.name, previous):
+                adders[function.name] = merged_callback
     for function in record.functions:
         if (
-            function.name in callees
-            and function.registers is not None
+            function.registers is not None
             and any(
                 register.side != RegisterSide.THRU for register in function.registers
             )
+            and all(
+                operation.opcode
+                in {
+                    "split_register",
+                    "join_register",
+                    "allocate_register",
+                    "free_register",
+                }
+                for block in function.blocks
+                for operation in block.operations
+            )
         ):
             adders[function.name] = bookkeeping_scalar_control_adder(function)
-    return control_component_hierarchy(
-        (
-            replace(record, functions=(*record.functions, _toffoli_function()))
-            if control_count == 2
-            else record
-        ),
-        adders,
-    )
+    if not any(function.name == "bitwise_toffoli" for function in record.functions):
+        record = replace(record, functions=(*record.functions, _toffoli_function()))
+    return control_component_hierarchy(record, adders)
 
 
 def controlled_bitwise_word_program(
@@ -167,8 +158,19 @@ def controlled_bitwise_word_program(
     operation: Literal["bitwise_not", "xor_constant", "xor"],
     *,
     pattern: int | None = None,
+    control_count: int = 1,
 ) -> ProgramRecord:
     """Control complement, encoded XOR or two-word XOR through actual child calls."""
+    if type(control_count) is not int or control_count < 1:
+        raise ValueError("Bitwise control count must be a positive integer")
+    if control_count > 1:
+        return _further_bitwise_control(
+            controlled_bitwise_word_program(
+                dtype, operation, pattern=pattern, control_count=control_count - 1
+            ),
+            control_count,
+            from_cnot=operation == "xor",
+        )
     record = bitwise_word_program(dtype, operation, pattern=pattern)
     bit = quantum_bit_type()
     cx = bit_gate_function(

@@ -14,23 +14,31 @@ from ....core.ir.program.register_types import opaque_register_type, quantum_bit
 from ....core.ir.program.registers import Register
 from ....core.ir.program.signatures import Signature
 from ..component_builder import BindingCollection, ComponentProgramBuilder
-from ..component_control import control_component_via_predicate
+from ..component_control import ControlAdder, control_component_via_predicate
 from ..component_gate_function import bit_gate_function
 from .control_predicate import ControlRegister
 
 
-def positive_controlled_multi_z_program(values: tuple[int, ...]) -> ProgramRecord:
+def positive_controlled_multi_z_program(
+    values: tuple[int, ...], *, control_count: int = 1
+) -> ProgramRecord:
     """Preserve Controlled(MultiControlZ)'s merged scalar/array control call.
 
     The source generic root calls one ControlledViaAnd(Z) with two clauses;
     it does not replace that call with a flattened control-array wrapper.
     """
-    return _positive_controlled_multi_pauli_program(values, "z")
+    return _positive_controlled_multi_pauli_program(
+        values, "z", control_count=control_count
+    )
 
 
-def positive_controlled_multi_x_program(values: tuple[int, ...]) -> ProgramRecord:
+def positive_controlled_multi_x_program(
+    values: tuple[int, ...], *, control_count: int = 1
+) -> ProgramRecord:
     """Retain the source merged scalar/array control call around MultiControlX."""
-    return _positive_controlled_multi_pauli_program(values, "x")
+    return _positive_controlled_multi_pauli_program(
+        values, "x", control_count=control_count
+    )
 
 
 def merged_pauli_control_program(
@@ -85,30 +93,62 @@ def merged_pauli_control_program(
     )
 
 
+def merged_pauli_control_adder(
+    values: tuple[int, ...], axis: Literal["x", "z"], *, scalar_controls: int
+) -> ControlAdder:
+    """Prepend a scalar to a fully selected merged owner and preserve clause order.
+
+    Callers must establish the original complete owner before selecting this
+    callback. The array remains the last clause; private work stays in the
+    imported predicate module.
+    """
+    merged = merged_pauli_control_program(
+        values, axis, scalar_controls=scalar_controls + 1
+    )
+
+    def add(
+        builder: ComponentProgramBuilder,
+        control: BindingCollection,
+        inputs: dict[str, BindingCollection],
+    ) -> tuple[BindingCollection, tuple[BindingCollection, ...]]:
+        arguments = {"ctrl1": control, "q": inputs["q"]}
+        arguments.update(
+            {f"ctrl{i + 2}": inputs[f"ctrl{i + 1}"] for i in range(scalar_controls + 1)}
+        )
+        outputs = builder.call_program(merged, arguments)
+        return outputs["ctrl1"], (
+            *(outputs[f"ctrl{i + 2}"] for i in range(scalar_controls + 1)),
+            outputs["q"],
+        )
+
+    return add
+
+
 def _positive_controlled_multi_pauli_program(
-    values: tuple[int, ...], axis: Literal["x", "z"]
+    values: tuple[int, ...], axis: Literal["x", "z"], *, control_count: int = 1
 ) -> ProgramRecord:
-    combined = merged_pauli_control_program(values, axis)
+    combined = merged_pauli_control_program(values, axis, scalar_controls=control_count)
     bit = quantum_bit_type()
+    names = (*(f"ctrl{i}" for i in range(control_count, 1, -1)), "ctrl")
     builder = ComponentProgramBuilder(
         Signature(
             (
-                Register("ctrl", bit),
+                *(Register(name, bit) for name in names),
                 Register("controls", bit, (len(values),)),
                 Register("target", bit),
             )
         )
     )
-    outputs = builder.call_program(
-        combined,
-        {
-            "ctrl1": builder.inputs["ctrl"],
-            "ctrl2": builder.inputs["controls"],
-            "q": builder.inputs["target"],
-        },
-    )
+    inputs = {f"ctrl{i + 1}": builder.inputs[name] for i, name in enumerate(names)}
+    inputs[f"ctrl{control_count + 1}"] = builder.inputs["controls"]
+    inputs["q"] = builder.inputs["target"]
+    outputs = builder.call_program(combined, inputs)
     return builder.finalize(
-        {"ctrl": outputs["ctrl1"], "controls": outputs["ctrl2"], "target": outputs["q"]}
+        {
+            **{name: outputs[f"ctrl{i + 1}"] for i, name in enumerate(names)},
+            "controls": outputs[f"ctrl{control_count + 1}"],
+            "target": outputs["q"],
+        }
     )
 
 
