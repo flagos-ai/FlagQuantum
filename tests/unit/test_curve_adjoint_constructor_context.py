@@ -170,6 +170,21 @@ def test_complete_curve_inverse_constructors_and_available_source_dependencies(
     assert_curve_inverse(record, source)
 
 
+def test_flag_inverse_does_not_construct_unrelated_dirty_product() -> None:
+    source = ec_add._ECAddStepOne(3, 5).adjoint()
+    record = resolve_component_program(
+        _library(source, 0), 0, elliptic_curve_adjoint_factories()
+    )
+    assert verify_program_record(record) == ()
+    assert len(record.functions[0].blocks[0].operations) == 20
+    pairs = assert_curve_inverse(record, source)
+    assert len(pairs) > 1
+    assert all(
+        type(child).__name__ != "DirtyOutOfPlaceMontgomeryModMul"
+        for child in pairs.values()
+    )
+
+
 def test_expanded_root_inverse_preserves_original_stage_constructors() -> None:
     source, record = resolved("ECAdd", 1)
     assert len(record.functions[0].blocks[0].operations) == 6

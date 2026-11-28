@@ -25,6 +25,9 @@ from ..compiler.formats.legacy_symbolic_modular_controls import (
     symbolic_modular_subtraction_program,
 )
 from ..compiler.formats.legacy_word_factories import _rename_program
+from ..compiler.registers.arithmetic.constant_addition_component import (
+    constant_addition_program,
+)
 from ..compiler.registers.bits.bitwise_component import bitwise_word_program
 from ..compiler.registers.bits.bitwise_component_control import (
     controlled_bitwise_word_program,
@@ -47,7 +50,10 @@ from ..compiler.registers.modular.modular_subtraction_component import (
 )
 from ..core.ir import CircuitIR, Instruction
 from ..core.ir.program import FunctionRecord, ProgramRecord
-from ..core.ir.program.register_types import montgomery_register_type
+from ..core.ir.program.register_types import (
+    montgomery_register_type,
+    unsigned_register_type,
+)
 from ..core.ir.program.registers import Register, RegisterSide
 from ..core.ir.program.signatures import Signature
 from ..core.value_math import SymbolicInt
@@ -63,7 +69,11 @@ from ._source_constructor_adjoints import constructor_adjoint_factories
 
 
 def curve_arithmetic_adjoint_pairs(
-    width: int, modulus: SymbolicInt, window: SymbolicInt
+    width: int,
+    modulus: SymbolicInt,
+    window: SymbolicInt,
+    *,
+    include_multiplication: bool = True,
 ) -> tuple[tuple[ProgramRecord, ProgramRecord], ...]:
     """Reuse source-defined directions, never reverse a measured instruction list."""
     pairs: list[tuple[ProgramRecord, ProgramRecord]] = []
@@ -96,6 +106,17 @@ def curve_arithmetic_adjoint_pairs(
         ),
     ]
     pairs.extend((owner, owner) for owner in self_adjoint)
+    if type(modulus) is int and 0 <= modulus + 1 < 1 << width:
+        forward, inverse = (
+            constant_addition_program(
+                unsigned_register_type(width),
+                modulus + 1,
+                control_value=1,
+                adjoint=direction,
+            )
+            for direction in (False, True)
+        )
+        pairs.extend(((forward, inverse), (inverse, forward)))
     for kind in ("ModAdd", "CModAdd", "ModDbl"):
         forward = curve_modular_program(kind, dtype, modulus)
         inverse = curve_modular_program(kind, dtype, modulus, adjoint=True)
@@ -123,11 +144,12 @@ def curve_arithmetic_adjoint_pairs(
         for direction in (False, True)
     )
     pairs.extend(((forward, inverse), (inverse, forward)))
-    forward, inverse = (
-        curve_multiplication_program(width, window, modulus, adjoint=direction)
-        for direction in (False, True)
-    )
-    pairs.extend(((forward, inverse), (inverse, forward)))
+    if include_multiplication:
+        forward, inverse = (
+            curve_multiplication_program(width, window, modulus, adjoint=direction)
+            for direction in (False, True)
+        )
+        pairs.extend(((forward, inverse), (inverse, forward)))
     for values in product((0, 1), repeat=2):
         forward, inverse = (
             and_component_program(
@@ -157,10 +179,29 @@ def curve_arithmetic_adjoint_pairs(
 
 
 def literal_curve_stage_adjoint(
-    record: ProgramRecord, width: int, modulus: SymbolicInt, window: SymbolicInt
+    record: ProgramRecord,
+    width: int,
+    modulus: SymbolicInt,
+    window: SymbolicInt,
+    *,
+    components: tuple[tuple[ProgramRecord, ProgramRecord], ...] = (),
+    declared_adjoints: Mapping[str, ProgramRecord] | None = None,
 ) -> ProgramRecord:
     """Derive available typed calls, stopping at complete exact owned subroutines."""
-    pairs = list(curve_arithmetic_adjoint_pairs(width, modulus, window))
+    # A template can only match this exact five-port interface. Do not construct
+    # an unrelated dirty multiplier: its stronger carry-width precondition does
+    # not apply to independently valid flag or cleanup stages.
+    include_multiplication = any(
+        tuple(register.name for register in function.registers or ())
+        == ("x", "y", "target", "qrom_indices", "reduced")
+        for function in record.functions
+    )
+    pairs = [
+        *curve_arithmetic_adjoint_pairs(
+            width, modulus, window, include_multiplication=include_multiplication
+        ),
+        *components,
+    ]
     inverse_gates = {
         "x": "x",
         "y": "y",
@@ -221,7 +262,7 @@ def literal_curve_stage_adjoint(
                     ),
                 )
             )
-    declared: dict[str, ProgramRecord] = {}
+    declared = dict(declared_adjoints or {})
     multipliers = (
         tuple(
             curve_multiplication_program(width, window, modulus, adjoint=direction)
