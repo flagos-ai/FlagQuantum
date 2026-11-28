@@ -8,6 +8,7 @@ on:
       - "refactor/qec-restructure-*"
       - "refactor/compute-local-memory-owner"
       - "refactor/structure-*"
+      - "refactor/root-tool-ownership"
   workflow_dispatch:
 
 # Hosted jobs share eight repository-wide concurrency groups across workflows.

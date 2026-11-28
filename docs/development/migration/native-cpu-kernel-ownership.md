@@ -61,3 +61,14 @@ promise for an internal path.
 The migration is incomplete until these checks pass on its own committed source.
 It introduces no new public abstraction, performance claim, Rust implementation,
 resource requirement, dependency range or scientific evidence allowance.
+
+## Stacked pull-request checks
+
+This independent migration is reviewed against the qualified root-ownership
+branch, `refactor/root-tool-ownership`. Add that exact existing base to the
+existing full-CI pull-request allowlist and its policy assertion, so all original
+checks run automatically before main integration. Preserve the one-run-per-PR
+trigger, manual entry, all jobs, resource admission and budgets. Integration owns
+this branch admission; it can be removed during the existing final G0 cleanup
+once no open dependent PR targets that base. No product compatibility layer is
+introduced by this CI trigger.
