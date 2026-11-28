@@ -28,9 +28,9 @@ from ..compiler.registers.elliptic_curve.window_addition_component import (
 from ..compiler.registers.lookup.qroam_clean_metadata import qroam_clean_signature
 from ..core.ir.program import FunctionRecord, ProgramRecord, verify_program_record
 from ..core.ir.program.register_types import quantum_bit_type
-from ..core.ir.program.signatures import Signature
 from ..core.value_math import SymbolicInt
 from ..errors import SerializationError
+from ._elliptic_curve_control_ports import _refused_control
 
 
 def controlled_curve_window_addition(
@@ -72,25 +72,16 @@ def controlled_curve_window_addition(
         (1 << window,), (width,) * 3, logs, selection_widths=(window,)
     )
 
-    def refused(name: str, ports: Signature) -> ProgramRecord:
-        for _ in range(control_count - 1):
-            ports = quantum_control_signature(ports, ((quantum_bit_type(), ()),))
-        return ProgramRecord(
-            (
-                FunctionRecord(
-                    name,
-                    (),
-                    registers=tuple(
-                        quantum_control_signature(ports, ((quantum_bit_type(), ()),))
-                    ),
-                ),
-            )
-        )
-
     controlled = {
-        "lookup": refused("controlled_point_table", signature),
+        "lookup": _refused_control(
+            "controlled_point_table", signature, control_count=control_count
+        ),
         "addition": addition,
-        "erasure": refused("controlled_point_table_adjoint", signature.adjoint()),
+        "erasure": _refused_control(
+            "controlled_point_table_adjoint",
+            signature.adjoint(),
+            control_count=control_count,
+        ),
     }
     if control_count > 1:
         root_signature = fixed_point_addition_signature(width, window)

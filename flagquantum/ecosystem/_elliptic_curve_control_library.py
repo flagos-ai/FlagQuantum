@@ -14,23 +14,11 @@ import sympy
 from ..algorithms.primitives.elliptic_curve_addition import (
     elliptic_curve_addition_signature,
 )
-from ..algorithms.primitives.elliptic_curve_addition_cleanup import (
-    addition_cleanup_signature,
-)
 from ..algorithms.primitives.elliptic_curve_addition_coordinates import (
     addition_coordinates_signature,
 )
-from ..algorithms.primitives.elliptic_curve_addition_finish import (
-    addition_finish_signature,
-)
-from ..algorithms.primitives.elliptic_curve_addition_flags import (
-    addition_flags_signature,
-)
 from ..algorithms.primitives.elliptic_curve_addition_products import (
     addition_products_signature,
-)
-from ..algorithms.primitives.elliptic_curve_addition_slope import (
-    addition_slope_signature,
 )
 from ..algorithms.primitives.elliptic_curve_fixed_point import (
     fixed_point_addition_signature,
@@ -62,7 +50,6 @@ from ..compiler.registers.component_control import (
     _stored_control_adder,
     component_program_control_adder,
     control_component_program,
-    quantum_control_signature,
 )
 from ..compiler.registers.control.component_bookkeeping import (
     bookkeeping_scalar_control_adder,
@@ -99,46 +86,11 @@ from ..core.ir.program.registers import Register
 from ..core.ir.program.signatures import Signature
 from ..core.value_math import SymbolicInt
 from ..errors import SerializationError
-from ._elliptic_curve_window_control_library import controlled_curve_window_addition
-
-_KINDS = (
-    "_ECAddStepOne",
-    "_ECAddStepTwo",
-    "_ECAddStepThree",
-    "_ECAddStepFour",
-    "_ECAddStepFive",
-    "_ECAddStepSix",
+from ._elliptic_curve_control_ports import _KINDS, _SIGNATURES, _refused_control
+from ._elliptic_curve_inverse_control_library import (
+    CurveInverseControls,
 )
-_SIGNATURES = {
-    kind: signature
-    for kind, signature in zip(
-        _KINDS,
-        (
-            addition_flags_signature,
-            addition_slope_signature,
-            addition_coordinates_signature,
-            addition_products_signature,
-            addition_cleanup_signature,
-            addition_finish_signature,
-        ),
-        strict=True,
-    )
-}
-
-
-def _refused_control(name: str, signature: Signature) -> ProgramRecord:
-    """Declare one explicitly identified constructor's original control refusal."""
-    return ProgramRecord(
-        (
-            FunctionRecord(
-                name,
-                (),
-                registers=tuple(
-                    quantum_control_signature(signature, ((quantum_bit_type(), ()),))
-                ),
-            ),
-        )
-    )
+from ._elliptic_curve_window_control_library import controlled_curve_window_addition
 
 
 def controlled_curve_arithmetic_stage(
@@ -453,7 +405,10 @@ def elliptic_curve_control_factories() -> dict[str, ComponentFactory]:
     require concrete n and concrete or unresolved mod; genuine refusal
     declarations retain symbolic metadata.
     """
-    recipes: dict[FunctionRecord, tuple[str, dict[str, ResolvedArgument], int]] = {}
+    recipes: dict[
+        FunctionRecord, tuple[str, dict[str, ResolvedArgument], int, bool]
+    ] = {}
+    inverse_controls = CurveInverseControls()
 
     def reference(
         kind: str,
@@ -479,7 +434,7 @@ def elliptic_curve_control_factories() -> dict[str, ComponentFactory]:
                     "Invalid curve window control reference signature"
                 )
             result = FunctionRecord(name, (), registers=tuple(signature))
-            recipes[result] = kind, dict(arguments), 0
+            recipes[result] = kind, dict(arguments), 0, False
             return result
         allowed = {"n", "mod"} | (
             {"window_size"} if kind not in {"_ECAddStepOne", "_ECAddStepSix"} else set()
@@ -496,14 +451,12 @@ def elliptic_curve_control_factories() -> dict[str, ComponentFactory]:
         if registers is not None and registers != tuple(signature):
             raise SerializationError("Invalid curve control reference signature")
         result = FunctionRecord(name, (), registers=tuple(signature))
-        recipes[result] = kind, dict(arguments), 0
+        recipes[result] = kind, dict(arguments), 0, False
         return result
 
-    def positive(child: FunctionRecord) -> tuple[ProgramRecord, ControlAdder]:
-        if child not in recipes:
-            raise SerializationError("Missing curve control constructor context")
-        kind, arguments, count = recipes[child]
-        count += 1
+    def render(
+        kind: str, arguments: Mapping[str, ResolvedArgument], count: int, inverse: bool
+    ) -> ProgramRecord:
         if kind == "ECWindowAddR":
             width = _integer(arguments, "n")
             window = _integer(arguments, "add_window_size")
@@ -516,33 +469,63 @@ def elliptic_curve_control_factories() -> dict[str, ComponentFactory]:
             mul_window = _integer(
                 {"window": arguments.get("mul_window_size", 1)}, "window"
             )
-            program = controlled_curve_window_addition(
-                width,
-                point,
-                window,
-                addition=controlled_curve_addition(
-                    width, int(point.mod), mul_window, control_count=count
-                ),
-                control_count=count,
+            addition = (
+                inverse_controls.addition if inverse else controlled_curve_addition
+            )(width, int(point.mod), mul_window, control_count=count)
+            return controlled_curve_window_addition(
+                width, point, window, addition=addition, control_count=count
             )
-            program = _rename_program(program, child.name + "_positive")
-            recipes[program.functions[0]] = kind, arguments, count
-            return program, _stored_control_adder(program.functions[0])
         width, modulus = (_integer(arguments, key) for key in ("n", "mod"))
         window = _integer(
             {"window_size": arguments.get("window_size", 1)}, "window_size"
         )
         if kind == "ECAdd":
-            program = controlled_curve_addition(
-                width, modulus, window, control_count=count
-            )
-        else:
-            program = _controlled_stage_or_refusal(
-                kind, width, modulus, window, control_count=count
-            )
-        program = _rename_program(program, child.name + "_positive")
-        recipes[program.functions[0]] = kind, arguments, count
+            return (
+                inverse_controls.addition if inverse else controlled_curve_addition
+            )(width, modulus, window, control_count=count)
+        return (inverse_controls.stage if inverse else _controlled_stage_or_refusal)(
+            kind, width, modulus, window, control_count=count
+        )
+
+    def positive(child: FunctionRecord) -> tuple[ProgramRecord, ControlAdder]:
+        if child not in recipes:
+            raise SerializationError("Missing curve control constructor context")
+        kind, arguments, count, inverse = recipes[child]
+        count += 1
+        program = _rename_program(
+            render(kind, arguments, count, inverse), child.name + "_positive"
+        )
+        recipes[program.functions[0]] = kind, arguments, count, inverse
         return program, _stored_control_adder(program.functions[0])
+
+    def adjoint(
+        name: str,
+        registers: tuple[Register, ...] | None,
+        arguments: Mapping[str, ResolvedArgument],
+    ) -> FunctionRecord | ProgramRecord:
+        child = arguments.get("subbloq")
+        if (
+            set(arguments) != {"subbloq"}
+            or not isinstance(child, FunctionRecord)
+            or child not in recipes
+        ):
+            raise SerializationError(
+                "Missing curve inverse/control constructor context"
+            )
+        kind, fields, count, inverse = recipes[child]
+        if count:
+            raise SerializationError(
+                "Explicit adjoint of a controlled curve graph requires its own "
+                "source-ordered dependency closure"
+            )
+        inverse = not inverse
+        expected = tuple(Signature(child.registers or ()).adjoint())
+        if registers is not None and registers != expected:
+            raise SerializationError("Invalid curve inverse/control signature")
+        # Ordinary entries in this control-only catalogue are references.
+        result = FunctionRecord(name, (), registers=expected)
+        recipes[result] = kind, fields, count, inverse
+        return result
 
     def controlled(
         name: str,
@@ -577,6 +560,7 @@ def elliptic_curve_control_factories() -> dict[str, ComponentFactory]:
             for kind in (*_KINDS, "ECAdd")
         },
         "qualtran._infra.controlled.Controlled": controlled,
+        "qualtran._infra.adjoint.Adjoint": adjoint,
         **controlled_via_and_factories(
             control_system=positive, allow_symbolic_targets=True
         ),

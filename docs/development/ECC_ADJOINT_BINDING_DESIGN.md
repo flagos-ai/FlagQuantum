@@ -156,3 +156,19 @@ flag cleanup. No self-adjoint action is inferred from matching signatures or a
 mathematical involution alone. Historical shallow-helper passes retain only
 the shape/transport evidence they actually exercised; ECC parents remain open
 until the corrected full comparisons and file audit complete.
+
+## Constructor-resolution lifetime
+
+Inverse control composition keeps its stage, arithmetic and six-stage root
+owners inside one CurveInverseControls instance created by the constructor
+catalogue. Keys contain the complete source fields, exact Python storage types,
+direction, activation and scalar count. An integer and an equal-valued symbolic
+integer cannot alias in this context. Boolean control counts are rejected before
+lookup. Independent catalogues retain independent contexts; no SDK object or
+global IR cache is retained. Namespace import still determines helper ownership.
+
+The shared source-check helper also reuses its existing complete-definition
+matcher within one verified immutable Program. It performs the same literal
+comparison of fields, operands, feedback and physical context, while avoiding
+repeated whole-module validation for each identical constant owner. Neither
+change removes a source comparison or changes an execution promise.

@@ -774,3 +774,43 @@ These are observations of the unchanged source, never zero-cost estimates.
 See g2-symbolic-curve-inverse-resource-evidence-20261129.json. Inverse/control
 constructor composition, symbolic multiplication-window inverse acceptance and
 the final complete-file review remain open; Q-0457/Q-0458/Q-0460 stay unchecked.
+
+
+## Directional traversal and inverse-control disposition (2026-11-29)
+
+The earlier generic leaf utility stopped at directional ECC parents. Its passing
+constructor checks alone therefore did not establish the internal parent call
+graphs. The curve-specific comparison now expands those parents explicitly.
+Exact source self-adjoint XOR, controlled XOR and MultiControlX bodies are
+selected by full-definition matches, including double-width cleanup words.
+Five symbolic-window inverse constructors, seven ordinary inverse constructors
+and both complete numerical image/complex/cleanup cases pass in both SDK
+profiles. Seven symbolic-modulus inverse constructors pass the corrected main
+profile with original byte transport and SDK-blocked reconstruction.
+
+Source-ordered one/two-positive-control product, coordinate, six-stage ECAdd and
+five-call window inverse roots now have all available call/operand comparisons.
+The eight main-profile constructor cases are covered by the completed original
+six-case prefix and the separately completed two-root tier. Negative/grouped
+controls and constructor-context validation pass separately. The initial broad
+control command reached 900 seconds with six cases complete; the scoped root
+and window tier completed both cases. A repeated wide modular regression also
+reached its command ceiling; its completed prefix is not a whole-suite result.
+The separately scoped local integration tier passes all 82 cases.
+
+The constructor catalogue owns one compilation-local inverse dependency context.
+Keys retain source fields and their exact Python numeric types, directions,
+activation and scalar count. Complete double-controlled product Programs are
+literally identical before/after dependency reuse (5741 definitions). The source
+verification helper reuses the existing complete-definition matcher and retains
+all comparisons. No global cache, SDK execution, or resource inference is added.
+
+Opaque controlled source leaves remain genuinely unavailable, so no complete
+physical controlled channel or emitted primitive count is invented. Existing
+ordinary numerical and resource evidence retains its promised input domain.
+The main source primitive/model rows remain separate. Explicit
+Adjoint(Controlled(...)) still requires its own production binding; a native
+product-stage prototype already matches all 28 available source calls after
+retaining the exact declared Montgomery storage metadata. That prototype is
+not production acceptance. This parent remains open for that binding and the
+final complete-file review. Frozen source remains unchanged.

@@ -1,6 +1,7 @@
 """Retain nested modular source context across wire transport and SDK removal."""
 
 import sys
+from collections.abc import Callable
 from functools import cache
 from importlib import import_module
 from typing import Any, Literal
@@ -37,6 +38,7 @@ from flagquantum.compiler.registers.arithmetic.constant_addition_component impor
     constant_addition_program,
 )
 from flagquantum.compiler.registers.component_definition_match import (
+    component_definition_matcher,
     matches_component_definition,
 )
 from flagquantum.compiler.registers.modular.additional_control_component import (
@@ -122,16 +124,21 @@ def case(
     return source.controlled().controlled(), record
 
 
-def assert_available(record: ProgramRecord, source: Any) -> None:
+def assert_available(
+    record: ProgramRecord,
+    source: Any,
+    *,
+    compare: Callable[[ProgramRecord, Any, set[str]], dict[str, Any]] = compare_layers,
+) -> None:
     record = _reachable(record, record.functions[0].name)
     terminals = atomic_leaves(record)
+    match = component_definition_matcher(record)
     for function in record.functions:
         if "constant_always" in function.name:
             assert function.registers is not None
             dtype = function.registers[0].dtype
             assert any(
-                matches_component_definition(
-                    record,
+                match(
                     function.name,
                     base_for_always(
                         constant_addition_program(dtype, 0, adjoint=inverse)
@@ -140,7 +147,7 @@ def assert_available(record: ProgramRecord, source: Any) -> None:
                 for inverse in (False, True)
             )
             terminals.add(function.name)
-    pairs = compare_layers(record, source, terminals)
+    pairs = compare(record, source, terminals)
     functions = {function.name: function for function in record.functions}
     for name, child in pairs.items():
         if not functions[name].blocks:
