@@ -45,7 +45,7 @@ Only six checked-in validators resolved a revision, and each had its artifact pa
 written into it, so an artifact no validator named was never asked: nineteen
 artifacts under `artifacts/` recorded revisions this repository does not contain,
 and thirteen of them said nothing about it. `tools/release/check_evidence_revisions.py`
-therefore walks every citation file type under `artifacts/`, `benchmarks/results/` and
+therefore walks every citation file type under `artifacts/`, `artifacts/benchmarks/` and
 `docs/development/evidence/` rather than a list, and asks both questions a reader
 depends on. A revision is obtainable when this repository holds the commit and a ref
 of this repository reaches it, because a clone and a plain fetch obtain exactly the
@@ -148,9 +148,9 @@ the value quoted as `BERT_TOKENIZER_REVISION` in `examples/training/quantum_tran
 and `e6281661ce1c48d982bc483cf8a173c1bbeb5d31` is the same class in `stanfordnlp/imdb`;
 no FlagQuantum repository contains either and neither is this repository's to account
 for. The class the walk left outside until now -- a revision named in prose by a
-comparison record under `benchmarks/results/` -- is no longer outside:
-`benchmarks/results/comparison/FLAGQUANTUM_QISKIT_AER_CPU_ARM64_20260923.md` and
-`benchmarks/results/comparison/CUDAQ_BACKEND_COMPARE_A800_20260930.md` are asked about
+comparison record under `artifacts/benchmarks/` -- is no longer outside:
+`artifacts/benchmarks/comparison/FLAGQUANTUM_QISKIT_AER_CPU_ARM64_20260923.md` and
+`artifacts/benchmarks/comparison/CUDAQ_BACKEND_COMPARE_A800_20260930.md` are asked about
 the three revisions they name, `aaa3a70c698dc629c37baa2719607444aa3b6381` among them,
 and the three are declared in `config/evidence-revision-origins.toml` against the files that
 name them. Which file type a revision is written in no longer decides whether a reader
@@ -207,9 +207,9 @@ Fifteen values were left, and fourteen of them now have the revision written out
 full in the artifact that records them, so the same two questions the walk asks of
 every other revision are asked of these for the first time. All fourteen answer
 `unreferenced_object`: four MPS dispatch records under
-`benchmarks/results/local` -- environment, environment-channels, one-site and
+`artifacts/benchmarks/local` -- environment, environment-channels, one-site and
 projected-two-site -- the pool-workspace summary
-under `benchmarks/results/smoke/release_candidates`, and nine Jiuding records under
+under `artifacts/benchmarks/smoke/release_candidates`, and nine Jiuding records under
 `docs/development/evidence/` -- each an object of this repository's remote that no ref
 reaches, so a clone obtains none of them, and each was measured with the
 repository-scoped commit request the table's method paragraph states rather than

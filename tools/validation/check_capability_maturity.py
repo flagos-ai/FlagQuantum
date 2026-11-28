@@ -367,11 +367,11 @@ def maturity_errors(data: dict[str, Any], root: Path = ROOT) -> tuple[str, ...]:
             artifact_path = source_path(root, artifact)
             try:
                 artifact_path.resolve().relative_to(
-                    (root / "benchmarks/results").resolve()
+                    (root / "artifacts/benchmarks").resolve()
                 )
             except ValueError:
                 errors.append(
-                    f"{name}/{claim_id}: artifact must be under benchmarks/results"
+                    f"{name}/{claim_id}: artifact must be under artifacts/benchmarks"
                 )
                 continue
             if not artifact_path.is_file():

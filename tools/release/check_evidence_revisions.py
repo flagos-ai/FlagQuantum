@@ -18,7 +18,7 @@ fails the gate, so recording a pin and saying nothing about it is no longer a wa
 to pass.
 
 A root is listed when its JSON is evidence for a checked-in claim, and three are:
-``artifacts/``, ``benchmarks/results/`` and ``docs/development/evidence/``. The
+``artifacts/``, ``artifacts/benchmarks/`` and ``docs/development/evidence/``. The
 third was found by asking which tracked JSON outside the first two records a
 revision at all, rather than by waiting for a claim to be made about it. Two
 directories that question also names are deliberately left out, and the reason is
@@ -110,7 +110,7 @@ revision and not to a repetition of it.
 A revision is also read where a file writes one in prose. The walk opened ``*.json``
 and nothing else, so a comparison record that named the revision its runner ran at in
 a sentence was read by no check at all, even under a root the walk already covered:
-``benchmarks/results/comparison/FLAGQUANTUM_QISKIT_AER_CPU_ARM64_20260923.md``
+``artifacts/benchmarks/comparison/FLAGQUANTUM_QISKIT_AER_CPU_ARM64_20260923.md``
 recorded such a revision and the gate never asked about it, which is the same defect
 as an artifact no validator named, one file type over. So the walk now reads every
 file type that can carry a citation under :data:`EVIDENCE_ROOTS`, and a full-length
@@ -177,7 +177,6 @@ SCHEMA = "flagquantum.evidence_revision_origins.v1"
 #: a third-party checkpoint, which this repository cannot be asked to account for.
 EVIDENCE_ROOTS = (
     ROOT / "artifacts",
-    ROOT / "benchmarks" / "results",
     ROOT / "docs" / "development" / "evidence",
 )
 
@@ -189,7 +188,6 @@ EVIDENCE_ROOTS = (
 #: full value, because nothing else tells the reader which commit the prefix names.
 CITATION_ROOTS = (
     ROOT / "artifacts",
-    ROOT / "benchmarks" / "results",
     ROOT / "docs" / "development" / "evidence",
     ROOT / "docs" / "reference",
     ROOT / "docs" / "roadmap",

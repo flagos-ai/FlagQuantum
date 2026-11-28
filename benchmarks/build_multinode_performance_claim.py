@@ -57,7 +57,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 SCHEMA = "flagquantum.multinode_performance_claim.v1"
 BENCHMARK = "cuda_multinode_two_node_performance"
-DEFAULT_OUTPUT = "benchmarks/results/local/multinode_two_node_performance_20261001.json"
+DEFAULT_OUTPUT = (
+    "artifacts/benchmarks/local/multinode_two_node_performance_20261001.json"
+)
 
 EVIDENCE_CLASS = "local_non_release"
 CLAIM_EVIDENCE_TYPE = "development_smoke"

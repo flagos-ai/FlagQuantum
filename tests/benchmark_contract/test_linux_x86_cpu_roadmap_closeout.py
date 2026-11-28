@@ -9,7 +9,7 @@ import pytest
 pytestmark = pytest.mark.benchmark_contract
 
 ROOT = Path(__file__).resolve().parents[2]
-RESULTS = ROOT / "benchmarks" / "results" / "comparison"
+RESULTS = ROOT / "artifacts" / "benchmarks" / "comparison"
 REPORT = RESULTS / "LINUX_X86_CPU_ROADMAP_CLOSEOUT_20261005.md"
 RAW = RESULTS / "linux_x86_cpu_roadmap_closeout_main_20261005.json"
 STAGE_REPORTS = (

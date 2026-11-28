@@ -714,7 +714,7 @@ origin = "producing_host_history"
 
 
 [[artifact]]
-path = "benchmarks/results/comparison/CUDAQ_BACKEND_COMPARE_A800_20260930.md"
+path = "artifacts/benchmarks/comparison/CUDAQ_BACKEND_COMPARE_A800_20260930.md"
 
 [[artifact.revision]]
 value = "6cfc4c3708227a4bb2c6e35c9f71e502239a2e63"
@@ -722,7 +722,7 @@ origin = "producing_host_history"
 
 
 [[artifact]]
-path = "benchmarks/results/comparison/cudaq_backend_compare_a800_20260930.json"
+path = "artifacts/benchmarks/comparison/cudaq_backend_compare_a800_20260930.json"
 
 [[artifact.revision]]
 value = "6cfc4c3708227a4bb2c6e35c9f71e502239a2e63"
@@ -730,7 +730,7 @@ origin = "producing_host_history"
 
 
 [[artifact]]
-path = "benchmarks/results/comparison/cudaq_gradient_capability_a800_20260930.json"
+path = "artifacts/benchmarks/comparison/cudaq_gradient_capability_a800_20260930.json"
 
 [[artifact.revision]]
 value = "6cfc4c3708227a4bb2c6e35c9f71e502239a2e63"
@@ -738,7 +738,7 @@ origin = "producing_host_history"
 
 
 [[artifact]]
-path = "benchmarks/results/comparison/FLAGQUANTUM_QISKIT_AER_CPU_ARM64_20260923.md"
+path = "artifacts/benchmarks/comparison/FLAGQUANTUM_QISKIT_AER_CPU_ARM64_20260923.md"
 
 [[artifact.revision]]
 value = "4d976abe5c415414846c857616ffce6cbadeeefc"
@@ -750,7 +750,7 @@ origin = "unreferenced_object"
 
 
 [[artifact]]
-path = "benchmarks/results/comparison/flagquantum_qiskit_aer_cpu_arm64_20260923.json"
+path = "artifacts/benchmarks/comparison/flagquantum_qiskit_aer_cpu_arm64_20260923.json"
 
 [[artifact.revision]]
 value = "4d976abe5c415414846c857616ffce6cbadeeefc"
@@ -758,7 +758,7 @@ origin = "unreferenced_object"
 
 
 [[artifact]]
-path = "benchmarks/results/local"
+path = "artifacts/benchmarks/local"
 
 [[artifact.revision]]
 value = "155c8c4ad686287d29caaecce275ad0f55373c6b"
@@ -814,7 +814,7 @@ origin = "unreferenced_object"
 
 
 [[artifact]]
-path = "benchmarks/results/local/mps_observable_adjoint_dispatch_a800.json"
+path = "artifacts/benchmarks/local/mps_observable_adjoint_dispatch_a800.json"
 
 [[artifact.revision]]
 value = "f1e0dbcdb57c5889a7c2ae6a17456b44139667ff"
@@ -822,7 +822,7 @@ origin = "unreferenced_object"
 
 
 [[artifact]]
-path = "benchmarks/results/local/mps_wire_probability_dispatch_a800.json"
+path = "artifacts/benchmarks/local/mps_wire_probability_dispatch_a800.json"
 
 [[artifact.revision]]
 value = "1e01fd975c7d7554769db1a543c65f0129f9945a"
@@ -830,7 +830,7 @@ origin = "unreferenced_object"
 
 
 [[artifact]]
-path = "benchmarks/results/local/mps_sampling_collapse_dispatch_a800.json"
+path = "artifacts/benchmarks/local/mps_sampling_collapse_dispatch_a800.json"
 
 [[artifact.revision]]
 value = "c7b30f379ef57576474ab55ead39b96abadce62b"
@@ -838,7 +838,7 @@ origin = "unreferenced_object"
 
 
 [[artifact]]
-path = "benchmarks/results/local/statevector_control_subspace_pack_dispatch_a800.json"
+path = "artifacts/benchmarks/local/statevector_control_subspace_pack_dispatch_a800.json"
 
 [[artifact.revision]]
 value = "1593550ac8b261838449dcf422e16324dcadcb5e"
@@ -846,7 +846,7 @@ origin = "unreferenced_object"
 
 
 [[artifact]]
-path = "benchmarks/results/local/statevector_control_subspace_unpack_dispatch_a800.json"
+path = "artifacts/benchmarks/local/statevector_control_subspace_unpack_dispatch_a800.json"
 
 [[artifact.revision]]
 value = "5a0c26a8f337ceefdb84597b067479adc7e4a509"
@@ -854,7 +854,7 @@ origin = "unreferenced_object"
 
 
 [[artifact]]
-path = "benchmarks/results/local/statevector_local_2q_dispatch_a800.json"
+path = "artifacts/benchmarks/local/statevector_local_2q_dispatch_a800.json"
 
 [[artifact.revision]]
 value = "9fb7fb6f5405c0c18481ebf36dcb780c2843aeb3"
@@ -862,7 +862,7 @@ origin = "unreferenced_object"
 
 
 [[artifact]]
-path = "benchmarks/results/local/statevector_local_adjoint_vjp_dispatch_a800.json"
+path = "artifacts/benchmarks/local/statevector_local_adjoint_vjp_dispatch_a800.json"
 
 [[artifact.revision]]
 value = "20e48742258c354459a23df5d46eacee5e75fc7b"
@@ -870,7 +870,7 @@ origin = "unreferenced_object"
 
 
 [[artifact]]
-path = "benchmarks/results/local/statevector_local_cx_dispatch_a800.json"
+path = "artifacts/benchmarks/local/statevector_local_cx_dispatch_a800.json"
 
 [[artifact.revision]]
 value = "c7567c3b52fe0206b64d872f6035bdfa065eca4a"
@@ -878,7 +878,7 @@ origin = "unreferenced_object"
 
 
 [[artifact]]
-path = "benchmarks/results/local/statevector_local_cx_segment_dispatch_a800.json"
+path = "artifacts/benchmarks/local/statevector_local_cx_segment_dispatch_a800.json"
 
 [[artifact.revision]]
 value = "eba4394b53fc9ddf2c0b087127932ae05b43216f"
@@ -886,7 +886,7 @@ origin = "unreferenced_object"
 
 
 [[artifact]]
-path = "benchmarks/results/local/statevector_local_diagonal_a800.json"
+path = "artifacts/benchmarks/local/statevector_local_diagonal_a800.json"
 
 [[artifact.revision]]
 value = "d10aa97d8086c9511ffc65540d6a9c4d2481bc32"
@@ -894,7 +894,7 @@ origin = "unreferenced_object"
 
 
 [[artifact]]
-path = "benchmarks/results/local/statevector_marginal_probability_dispatch_a800.json"
+path = "artifacts/benchmarks/local/statevector_marginal_probability_dispatch_a800.json"
 
 [[artifact.revision]]
 value = "842cde7cf91d32f29ab7ab3237d1cee7bdf2df8c"
@@ -902,7 +902,7 @@ origin = "unreferenced_object"
 
 
 [[artifact]]
-path = "benchmarks/results/local/statevector_marginal_probability_kernel_a800.json"
+path = "artifacts/benchmarks/local/statevector_marginal_probability_kernel_a800.json"
 
 [[artifact.revision]]
 value = "d8ee6259428c92c65ca0a4efe3bba462c3b2d760"
@@ -910,7 +910,7 @@ origin = "unreferenced_object"
 
 
 [[artifact]]
-path = "benchmarks/results/local/statevector_pauli_expectation_dispatch_a800.json"
+path = "artifacts/benchmarks/local/statevector_pauli_expectation_dispatch_a800.json"
 
 [[artifact.revision]]
 value = "a408866df3e2a795d3a893cc85afab98bb41d42b"
@@ -918,7 +918,7 @@ origin = "unreferenced_object"
 
 
 [[artifact]]
-path = "benchmarks/results/local/statevector_probability_dispatch_a800.json"
+path = "artifacts/benchmarks/local/statevector_probability_dispatch_a800.json"
 
 [[artifact.revision]]
 value = "e3a636d1915c93877bb9866cfe48c446d832d826"
@@ -926,7 +926,7 @@ origin = "unreferenced_object"
 
 
 [[artifact]]
-path = "benchmarks/results/local/statevector_reversible_vjp_dispatch_a800.json"
+path = "artifacts/benchmarks/local/statevector_reversible_vjp_dispatch_a800.json"
 
 [[artifact.revision]]
 value = "e0638c00870740d9808c64107c3e701252e6e6ce"
@@ -934,7 +934,7 @@ origin = "unreferenced_object"
 
 
 [[artifact]]
-path = "benchmarks/results/local/statevector_rx_rz_sequence_dispatch_a800.json"
+path = "artifacts/benchmarks/local/statevector_rx_rz_sequence_dispatch_a800.json"
 
 [[artifact.revision]]
 value = "34dc62071606fb70f91dac38b4ccc238572d7b8a"
@@ -942,7 +942,7 @@ origin = "unreferenced_object"
 
 
 [[artifact]]
-path = "benchmarks/results/local/statevector_ry_rz_pair_dispatch_a800.json"
+path = "artifacts/benchmarks/local/statevector_ry_rz_pair_dispatch_a800.json"
 
 [[artifact.revision]]
 value = "ca33f94d90cc67cb3e3a7193301428fceeccd2e0"
@@ -950,7 +950,7 @@ origin = "unreferenced_object"
 
 
 [[artifact]]
-path = "benchmarks/results/local/statevector_sharded_adjoint_vjp_dispatch_a800.json"
+path = "artifacts/benchmarks/local/statevector_sharded_adjoint_vjp_dispatch_a800.json"
 
 [[artifact.revision]]
 value = "3cf1437d8bcc7fc049aafa003db5e5e9d9bd90f7"
@@ -958,7 +958,7 @@ origin = "unreferenced_object"
 
 
 [[artifact]]
-path = "benchmarks/results/smoke/mps-single-node-preflight-patent-20260728.json"
+path = "artifacts/benchmarks/smoke/mps-single-node-preflight-patent-20260728.json"
 
 [[artifact.revision]]
 value = "5c08b45c5466a3cc262b7b10300e0fe12dc738b6"
@@ -966,7 +966,7 @@ origin = "producing_host_history"
 
 
 [[artifact]]
-path = "benchmarks/results/smoke/release_candidates"
+path = "artifacts/benchmarks/smoke/release_candidates"
 
 [[artifact.revision]]
 value = "05154c4b89758150c3bcee958135bd62f3b1ad8c"

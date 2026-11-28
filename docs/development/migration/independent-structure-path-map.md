@@ -644,3 +644,13 @@ The [Simulation direct-relay retirement](simulation-direct-relay-retirement.md) 
 | tests | `conftest.py` | `tests/conftest.py` | old file removed; explicit/default selection preserved |
 | tests | `pytest.ini` | `pyproject.toml` | old file removed; explicit/default selection preserved |
 | tests | `.coveragerc` | `pyproject.toml` | old file removed; explicit/default selection preserved |
+
+## Benchmark artifact corpus
+
+The complete285-file `benchmarks/results/` corpus now belongs under
+`artifacts/benchmarks/`, preserving every relative suffix and byte. Each file and
+required exact directory is listed in the existing JSON relocation ledger.
+The two existing Qualtran JSONL records retain their canonical owner. Historical
+public evidence identifiers and frozen manifests retain their original values;
+repository-owned readers resolve them through that ledger. See the
+[artifact ownership declaration](benchmark-result-ownership.md).

@@ -749,7 +749,7 @@ of a narrative.
   the scoreboard; `tools/architecture/parity_matrix.py --check` fails on drift and is wired into
   CI.
 - A probe may claim `measured` only with a landed payload under
-  `benchmarks/results/` that `benchmarks/audit_results.py` accepts, together with
+  `artifacts/benchmarks/` that `benchmarks/audit_results.py` accepts, together with
   the source revision, container image, environment, and methodology recorded
   beside it.
 - Every `supported` row names a `capability-maturity.toml` entry. Traceability runs
@@ -791,4 +791,4 @@ This document is refreshed when the goal statement changes, when an
 dropped, or when a § 6 declination is revisited. It is an intent document and is
 registered as such in [`docs/source_of_truth.json`](../source_of_truth.json);
 capability facts belong in the contract, and measured results belong in
-`benchmarks/results/`.
+`artifacts/benchmarks/`.

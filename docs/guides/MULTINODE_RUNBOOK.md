@@ -871,15 +871,15 @@ still need their original `FQ_EVIDENCE_SIGNING_KEY`; without it the gate adds
 `invalid_or_unsigned_production_artifact`. Mixing v1 and v2 in a campaign does
 not waive that requirement for v1.
 
-With no arguments the gate reads `benchmarks/results/scalability` plus the
+With no arguments the gate reads `artifacts/benchmarks/scalability` plus the
 manifest's declared baseline. That directory now holds seven promoted payloads --
 five statevector and two MPS -- so the gate reports the foreign count:
 
 ```console
 $ python benchmarks/internal/evidence/mps_release_gate.py
 {"capability": "distributed_matrix_product_state", "artifact_count": 8, ...,
- "evaluated": ["benchmarks/results/scalability",
-   "benchmarks/results/smoke/release_candidates/mps_single_gpu_capacity"],
+ "evaluated": ["artifacts/benchmarks/scalability",
+   "artifacts/benchmarks/smoke/release_candidates/mps_single_gpu_capacity"],
  "passed": false, "blockers": ["production_artifact_is_not_mps_evidence"]}
 ```
 
@@ -894,9 +894,9 @@ The lane's own reading is therefore the release set on its own, which is what
 
 ```console
 $ rm -rf /tmp/gate && mkdir -p /tmp/gate/candidates /tmp/gate/baseline
-$ cp benchmarks/results/scalability/mps_matched_speed_2n16g.json \
-     benchmarks/results/scalability/mps_capacity_completion.json /tmp/gate/candidates/
-$ cp benchmarks/results/smoke/release_candidates/mps_single_gpu_capacity/\
+$ cp artifacts/benchmarks/scalability/mps_matched_speed_2n16g.json \
+     artifacts/benchmarks/scalability/mps_capacity_completion.json /tmp/gate/candidates/
+$ cp artifacts/benchmarks/smoke/release_candidates/mps_single_gpu_capacity/\
 mps_single_gpu_capacity.json /tmp/gate/baseline/
 $ python benchmarks/internal/evidence/mps_release_gate.py \
     --candidate /tmp/gate/candidates --baseline-directory /tmp/gate/baseline
@@ -919,8 +919,8 @@ so the refusal path can be exercised against real bytes:
 
 ```console
 $ python benchmarks/internal/evidence/mps_release_gate.py \
-    --candidate benchmarks/results/smoke/release_candidates/mps_matched_speed_4x2 \
-    --baseline-directory benchmarks/results/smoke/release_candidates/mps_matched_speed_4x2
+    --candidate artifacts/benchmarks/smoke/release_candidates/mps_matched_speed_4x2 \
+    --baseline-directory artifacts/benchmarks/smoke/release_candidates/mps_matched_speed_4x2
 {"capability": "distributed_matrix_product_state", "artifact_count": 2, ...,
  "passed": false, "blockers": ["missing_release_world_sizes",
    "missing_multinode_correctness_artifact",
@@ -937,7 +937,7 @@ satisfied by the checked-in baseline. It must never be audited with
 `--require-scalability`.
 
 The enforcement that runs in CI is not this gate but
-`benchmarks/audit_results.py --input benchmarks/results/scalability
+`benchmarks/audit_results.py --input artifacts/benchmarks/scalability
 --require-scalability`, which accepts all seven promoted payloads because it
 validates each against its own capability's schema. The promotion gate is a
 pre-promotion filter and is run against a candidate directory.
@@ -946,10 +946,10 @@ pre-promotion filter and is run against a candidate directory.
 
 `benchmarks/internal/evidence/tensor_network_release_gate.py` takes repeatable
 `--candidate` directories and falls back to `(RESULTS, baseline)` when none is
-given, where `RESULTS` is `benchmarks/results/scalability`. That directory is the
+given, where `RESULTS` is `artifacts/benchmarks/scalability`. That directory is the
 **statevector** capability's declared `release_artifact` and holds the five
 promoted statevector envelopes. The tensor-network lane has never promoted
-anything: `benchmarks/results/smoke/release_candidates/tensor_network_matched_speed`
+anything: `artifacts/benchmarks/smoke/release_candidates/tensor_network_matched_speed`
 and `.../tensor_network_single_gpu_capacity` both exist and are both empty, and
 the sealed payloads the lane produced live outside the tree.
 
@@ -975,7 +975,7 @@ what is actually missing:
 
 ```console
 $ python benchmarks/internal/evidence/tensor_network_release_gate.py \
-    --candidate benchmarks/results/smoke/release_candidates/tensor_network_matched_speed
+    --candidate artifacts/benchmarks/smoke/release_candidates/tensor_network_matched_speed
 {"capability": "distributed_tensor_network", "artifact_count": 0, ...,
  "blockers": ["missing_release_world_sizes", "missing_multinode_correctness_artifact",
               "missing_sharded_training_ownership",
@@ -984,7 +984,7 @@ $ python benchmarks/internal/evidence/tensor_network_release_gate.py \
 ```
 
 A future tensor-network promotion must therefore also pass
-`--release-directory`, because `benchmarks/results/scalability` belongs to the
+`--release-directory`, because `artifacts/benchmarks/scalability` belongs to the
 statevector capability and `tools/release/promote_release_candidates.py` promotes into
 the gate's own `RESULTS` unless told otherwise. Two capabilities do not share a
 release directory.
@@ -1069,7 +1069,7 @@ leg. A capability matrix entry that wants to publish a latency needs an artifact
 whose selectors are stable and whose revision is one a reader can check out, so
 `benchmarks/build_multinode_performance_claim.py` reads the three recorded
 artifacts and writes one much smaller artifact that carries only the measured
-leg: `benchmarks/results/local/multinode_two_node_performance_20261001.json`.
+leg: `artifacts/benchmarks/local/multinode_two_node_performance_20261001.json`.
 
 The builder copies no number it has not checked. It recomputes each recorded
 evidence digest, refuses a run whose performance leg did not measure or was not

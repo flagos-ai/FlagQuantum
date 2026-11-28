@@ -28,7 +28,7 @@ through the release gate.
 
 Every newly added result file (other than a directory README) must declare its
 reason and lifecycle in
-[`benchmarks/evidence-retention.toml`](../evidence-retention.toml). Existing
+[`benchmarks/evidence-retention.toml`](../../benchmarks/evidence-retention.toml). Existing
 results are grandfathered; the registry is a review gate for new accumulation,
 not a demand to delete useful evidence.
 
@@ -41,12 +41,12 @@ exercise sharded or collective code paths.
 Promotion checks:
 
 ```bash
-python benchmarks/audit_results.py --input benchmarks/results
-python benchmarks/audit_results.py --input benchmarks/results/scalability --require-scalability
+python benchmarks/audit_results.py --input artifacts/benchmarks
+python benchmarks/audit_results.py --input artifacts/benchmarks/scalability --require-scalability
 ```
 
 `benchmarks/audit_results.py --require-scalability` is scoped to
-`benchmarks/results/scalability/`. It exits 2 both when a payload fails the
+`artifacts/benchmarks/scalability/`. It exits 2 both when a payload fails the
 release gate and when the directory holds no JSON at all, so a nonzero exit on
 an empty `scalability/` means "nothing is certified yet", not "the tool is
 broken". Generated audit summary JSON files are not inputs to release-gate

@@ -8,6 +8,7 @@ and additional parameters remain visible to the ordinary census.
 from __future__ import annotations
 
 import ast
+import hashlib
 import json
 from functools import lru_cache
 from importlib.util import resolve_name
@@ -93,12 +94,23 @@ def relocation_errors(repository_root: Path) -> tuple[str, ...]:
     errors: list[str] = []
     for row in json.loads(payload)["moves"]:
         old, new = row["old"], row["new"]
-        if not old.endswith(".py"):
-            continue
         if any(
             Path(path).is_absolute() or ".." in Path(path).parts for path in (old, new)
         ):
             errors.append(f"relocation path must stay in the repository: {old}")
+            continue
+        if "artifact_sha256" in row:
+            target = repository_root / new
+            if not target.is_file():
+                errors.append(f"missing relocated artifact: {new}")
+            elif (
+                hashlib.sha256(target.read_bytes()).hexdigest()
+                != row["artifact_sha256"]
+            ):
+                errors.append(f"relocated artifact bytes changed: {new}")
+            if (repository_root / old).exists():
+                errors.append(f"retired artifact still exists: {old}")
+        if not old.endswith(".py"):
             continue
         current, previous = repository_root / new, repository_root / old
         if not current.is_file():

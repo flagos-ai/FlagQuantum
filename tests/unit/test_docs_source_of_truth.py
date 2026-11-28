@@ -85,7 +85,7 @@ def test_contract_mapping_rejects_file_only_and_missing_nodes():
 def test_large_benchmark_authority_uses_its_dedicated_audit() -> None:
     config = DOCS.load(ROOT / "docs/source_of_truth.json")
     assert config["externally_validated_authorities"]["benchmark_evidence"] == (
-        "python benchmarks/audit_results.py --input benchmarks/results"
+        "python benchmarks/audit_results.py --input artifacts/benchmarks"
     )
 
 

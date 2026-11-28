@@ -32,13 +32,14 @@ from benchmarks.internal.evidence.mps_shardable_ceiling import (
     shardable_ceiling_speedup,
 )
 from flagquantum.testing import MPSCapacityCertificationError
+from tools.architecture.source_relocations import source_path
 
 pytestmark = [pytest.mark.benchmark_contract, pytest.mark.release_gate]
 
 RELEASE_MANIFEST = Path("benchmarks/manifests/mps_release_v1.json")
 FROZEN = json.loads(RELEASE_MANIFEST.read_text(encoding="utf-8"))
 CAPACITY = FROZEN["capacity_workload"]
-PREMISE_ARTIFACT = Path(CAPACITY["premise_provenance"]["artifact"])
+PREMISE_ARTIFACT = source_path(Path("."), CAPACITY["premise_provenance"]["artifact"])
 FAILURE_REASON = "CUDA out of memory"
 
 
@@ -1711,6 +1712,6 @@ def test_the_premise_artifact_is_named_the_way_the_checkout_names_it():
     there is no repository name for it and a relative one would name nothing.
     """
 
-    inside = producer.REPO_ROOT / "benchmarks/results/local/example.json"
-    assert producer._repo_relative(inside) == "benchmarks/results/local/example.json"
+    inside = producer.REPO_ROOT / "artifacts/benchmarks/local/example.json"
+    assert producer._repo_relative(inside) == "artifacts/benchmarks/local/example.json"
     assert producer._repo_relative(Path("/tmp/example.json")) == "/tmp/example.json"

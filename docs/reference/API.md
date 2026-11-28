@@ -853,7 +853,7 @@ Qiskit dependencies for a same-workload comparison:
 ```bash
 python benchmarks/dynamic_trajectory.py \
   --shots 100 1000 --mid-circuit-measurements 1 2 4 \
-  --json-output benchmarks/results/smoke/dynamic-trajectory.json
+  --json-output artifacts/benchmarks/smoke/dynamic-trajectory.json
 ```
 
 Use `--flagquantum-strategy trajectory` and `batched` in separate runs for a

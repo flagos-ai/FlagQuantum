@@ -171,7 +171,7 @@ def probe_problems(contract: dict[str, Any]) -> list[str]:
                     f"baseline probe {path_text!r}: status is 'measured' but no "
                     f"{field} names the evidence"
                 )
-            elif not (REPO_ROOT / artifact).is_file():
+            elif not source_path(REPO_ROOT, artifact).is_file():
                 problems.append(
                     f"baseline probe {path_text!r}: {field} {artifact!r} matches no "
                     "file, so the measured status rests on nothing"

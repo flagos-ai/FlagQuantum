@@ -132,7 +132,7 @@ def test_performance_claim_identity_fails_closed(field, value, message):
 def test_performance_claim_fails_closed_when_artifact_or_environment_is_missing():
     data = tomllib.loads((ROOT / "config" / "capability-maturity.toml").read_text())
     claim = data["capabilities"]["sharded_mps_training"]["performance_claims"][0]
-    claim["artifact"] = "benchmarks/results/local/does-not-exist.json"
+    claim["artifact"] = "artifacts/benchmarks/local/does-not-exist.json"
     errors = maturity_errors(data, ROOT)
     assert any("artifact does not exist" in error for error in errors)
 
@@ -140,7 +140,9 @@ def test_performance_claim_fails_closed_when_artifact_or_environment_is_missing(
     claim = data["capabilities"]["sharded_mps_training"]["performance_claims"][0]
     claim["artifact"] = "README.md"
     errors = maturity_errors(data, ROOT)
-    assert any("artifact must be under benchmarks/results" in error for error in errors)
+    assert any(
+        "artifact must be under artifacts/benchmarks" in error for error in errors
+    )
 
     data = tomllib.loads((ROOT / "config" / "capability-maturity.toml").read_text())
     claim = data["capabilities"]["sharded_mps_training"]["performance_claims"][0]
@@ -165,7 +167,7 @@ def _minimal_matrix(root: Path, code_version: str) -> dict:
     decides whether it contains ``code_version``.
     """
 
-    artifact = Path("benchmarks/results/local/claim.json")
+    artifact = Path("artifacts/benchmarks/local/claim.json")
     payload = {"commit": code_version, "value": 1}
     written = root / artifact
     written.parent.mkdir(parents=True, exist_ok=True)

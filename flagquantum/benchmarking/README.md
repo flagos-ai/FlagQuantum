@@ -116,9 +116,9 @@ flagquantum-benchmark run simulator_workload_corpus \
   --workloads random_clifford_statevector dense_nonlocal_statevector \
   --n-wires 18 22 --engines flagquantum_native \
   --threads 1 --warmup 1 --iterations 9 --calls-per-sample 1 \
-  --refresh-from benchmarks/results/comparison/simulator_workload_corpus_cpu_arm64_20260924.json \
-  --json-output benchmarks/results/comparison/simulator_workload_corpus_cpu_arm64_20260924.json \
-  --markdown-output benchmarks/results/comparison/SIMULATOR_WORKLOAD_CORPUS_CPU_ARM64_20260924.md
+  --refresh-from artifacts/benchmarks/comparison/simulator_workload_corpus_cpu_arm64_20260924.json \
+  --json-output artifacts/benchmarks/comparison/simulator_workload_corpus_cpu_arm64_20260924.json \
+  --markdown-output artifacts/benchmarks/comparison/SIMULATOR_WORKLOAD_CORPUS_CPU_ARM64_20260924.md
 ```
 
 The refreshed cases may be a subset of the baseline; every case you do not

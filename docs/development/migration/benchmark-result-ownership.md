@@ -57,3 +57,57 @@ a complete validated change after the preceding PR1360 run is terminal. No new
 PR count is implied. Whole architecture work, incoming1084 integration,
 installable developer tools, native CPU relocation and G0 remain outstanding.
 No merge, force push, runner administration, dependency change or Rust work.
+
+## Implemented ownership and retained identifiers
+
+The old result directory is absent. All284 original scientific files and both
+Qualtran records retain their bytes. The current root README changes only its
+navigation and command paths; its original SHA-256 remains in the existing move
+ledger. The combined corpus has287 files/23,703,866 bytes, leaving142 bytes below
+the unchanged-scope-adjusted23,704,008-byte ceiling. No scientific record was
+regenerated or normalized.
+
+| Historical reference retained | Basis and physical reader |
+| --- | --- |
+| Packaged simulator advisor SOURCE_PATH and returned evidence_source | Existing public evidence identities and SHA-256 remain exact; repository tests resolve the same original bytes through the move ledger. Product code imports no repository tool. |
+| Kernel catalog benchmark_artifacts values and accepted historical reference syntax | Existing public evidence records remain stable; the catalog conformance test resolves each exact historical artifact through the existing ledger. |
+| Frozen workload/release/calibration records and CUDA-Q probe payload/report paths | Their original bytes, source/workload hashes, thresholds and claim statuses remain unchanged. Repository release/calibration/probe readers resolve physical files before checking the original hashes. |
+| Published archive root identities | They describe immutable prior release archives, not the new source layout; archive tests retain those values. |
+| Generated CUDA-Q scoreboard | Its existing frozen contract remains authoritative. The generated document is preserved, not regenerated to change its evidence identities. |
+
+These are historical data identities, not retained executable implementations,
+old directories, runtime forwarding modules or a second mapping registry.
+Current CLI examples, writers, documentation links and operational authorities
+use the canonical artifact location. The product registry changes only existing
+example output strings; numerical product code and native/build inputs remain
+unchanged.
+
+## Local verification scope
+
+The complete affected95-module invocation records1166 passes,5 original skips
+and one old-directory assertion failure. That failure is retained. After the
+last narrow consumer changes, complete replays of both changed test modules and
+the CLI registry consumers pass211 cases. All other tracked source hashes from
+the95-module invocation remain exact. The resulting affected-case union has
+1211 passes/5 original skips. This is combined current-source coverage, not a
+claim of one clean95-module invocation or a new complete default-suite run.
+
+All362 CI policy cases pass. All1097 affected original test definitions retain
+their signatures and decorators; the original parameterized README inputs also
+retain their values and are resolved at the read boundary. The five added cases
+exercise raw-byte drift/missing/duplicate rejection and full canonical budget
+accounting. Eight static checks pass:ownership, architecture, hygiene, document
+sources, links, public API, scoped Ruff and Black. Ruff covers changed tests,
+tools, product and the six changed benchmark read implementations; other
+benchmark files change only paths/formatting. The pre-existing unrelated B905
+in the profiling script is retained, not suppressed or changed scientifically.
+All123 changed Python files pass Black. Three release gates execute standalone
+isolated --help successfully. A fresh setuptools source member list excludes
+both original and canonical benchmark-data roots without changing build or
+dependency manifests; no local wheel/native rebuild is claimed.
+
+All original failed local observations remain retained. The preceding307 CI
+passes443 executed jobs, all under600seconds(max585), with384 original CPU
+reports independently verified. That result belongs only to307: this artifact
+migration requires its own published source, selections, execution reports,
+resource admissions and final job times before CI acceptance.

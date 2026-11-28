@@ -17,7 +17,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SCALABILITY_ROOT = ROOT / "benchmarks" / "results" / "scalability"
+SCALABILITY_ROOT = ROOT / "artifacts" / "benchmarks" / "scalability"
 _COMMIT = re.compile(r"^[0-9a-f]{40}$")
 
 
@@ -26,7 +26,7 @@ def _is_inside(path: Path, root: Path) -> bool:
 
     Both sides are resolved before the comparison, because the answer has to be
     about the file the seal would create rather than about the spelling of the
-    argument: ``benchmarks/results/scalability/../scalability`` and a symlink
+    argument: ``artifacts/benchmarks/scalability/../scalability`` and a symlink
     into the release directory are both inside it, and a lexical prefix test
     would accept both. A path that cannot be resolved is not inside anything.
     """

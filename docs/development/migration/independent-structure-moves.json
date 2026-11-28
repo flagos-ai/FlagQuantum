@@ -10819,6 +10819,2227 @@
       "new": "pyproject.toml",
       "symbols": [],
       "compatibility": "none"
+    },
+    {
+      "old": "benchmarks/results/README.md",
+      "new": "artifacts/benchmarks/README.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "e4a28df42a5b6c5d1306766c8b0a3520a67f3a83b4ce1d497f629428cc585941",
+      "original_sha256": "148e04d800346572cb36b76feec1a7c86211fc5c5e83b97ccb3aeec82d6ccca1",
+      "documentation_only": true
+    },
+    {
+      "old": "benchmarks/results/comparison/ADJOINT_DIFFERENTIABLE_SIMULATOR_CORPUS_CPU_ARM64_20260928.md",
+      "new": "artifacts/benchmarks/comparison/ADJOINT_DIFFERENTIABLE_SIMULATOR_CORPUS_CPU_ARM64_20260928.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "2f08b51a992dddd72470b2fa6701fdfd20d46896262a9a3f82a04bc65f8a2d27"
+    },
+    {
+      "old": "benchmarks/results/comparison/BATCHED_STATEVECTOR_ADAPTIVE_MEMORY_CPU_ARM64_20261003_SCORECARD.md",
+      "new": "artifacts/benchmarks/comparison/BATCHED_STATEVECTOR_ADAPTIVE_MEMORY_CPU_ARM64_20261003_SCORECARD.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "4ea8ba68e9feb53369c32d10cdc7c970ad5b8e6eff013f8cc92264c27da2214b"
+    },
+    {
+      "old": "benchmarks/results/comparison/BATCHED_STATEVECTOR_CHUNKING_CPU_ARM64_20261001_SCORECARD.md",
+      "new": "artifacts/benchmarks/comparison/BATCHED_STATEVECTOR_CHUNKING_CPU_ARM64_20261001_SCORECARD.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "ae7912ad1b4446eb5929fac798211c762c4c9ed66765202d435155c28e10994b"
+    },
+    {
+      "old": "benchmarks/results/comparison/BATCHED_STATEVECTOR_CLIFFORD_PHASE_MAP_CPU_ARM64_20261001_SCORECARD.md",
+      "new": "artifacts/benchmarks/comparison/BATCHED_STATEVECTOR_CLIFFORD_PHASE_MAP_CPU_ARM64_20261001_SCORECARD.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "4f5b4e1b3f3227f8b78735a0ee77e7230b9cd2a7cde1db3d7ca4c59c734e060d"
+    },
+    {
+      "old": "benchmarks/results/comparison/BATCHED_STATEVECTOR_CPU_ARM64_20260930_SCORECARD.md",
+      "new": "artifacts/benchmarks/comparison/BATCHED_STATEVECTOR_CPU_ARM64_20260930_SCORECARD.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "ee04cc44632a1c3d6e28e65c2c4df6014b33fe546b56486a651e9f147f32ccf8"
+    },
+    {
+      "old": "benchmarks/results/comparison/BATCHED_STATEVECTOR_CPU_PHASE_CLOSEOUT_CPU_ARM64_20261003_SCORECARD.md",
+      "new": "artifacts/benchmarks/comparison/BATCHED_STATEVECTOR_CPU_PHASE_CLOSEOUT_CPU_ARM64_20261003_SCORECARD.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "ef682bf5ebfa64ddbf312f34aa1cf31672e4a2af4a935b297a38e01bb9a7cdc5"
+    },
+    {
+      "old": "benchmarks/results/comparison/BATCHED_STATEVECTOR_DENSE_WIDTH_CPU_ARM64_20261002_SCORECARD.md",
+      "new": "artifacts/benchmarks/comparison/BATCHED_STATEVECTOR_DENSE_WIDTH_CPU_ARM64_20261002_SCORECARD.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "c04e44d393e24e21ae8e2bb1eebee5a05dfc25151b843a8676f3f69e8e1b96bd"
+    },
+    {
+      "old": "benchmarks/results/comparison/BATCHED_STATEVECTOR_FRAMEWORK_GATE_CPU_ARM64_20261002_SCORECARD.md",
+      "new": "artifacts/benchmarks/comparison/BATCHED_STATEVECTOR_FRAMEWORK_GATE_CPU_ARM64_20261002_SCORECARD.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "536847e797f2c4f7efe0463f33151ad8e3b519eb6fd6434b0331bdbf4dacd6a8"
+    },
+    {
+      "old": "benchmarks/results/comparison/BATCHED_STATEVECTOR_INPLACE_DIAGONAL_GRAPHS_CPU_ARM64_20261002.md",
+      "new": "artifacts/benchmarks/comparison/BATCHED_STATEVECTOR_INPLACE_DIAGONAL_GRAPHS_CPU_ARM64_20261002.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "4eac2a5deaadcb3bfb53a0e211efce2ca3b798cbf49ed82825d772d9bd9d6e11"
+    },
+    {
+      "old": "benchmarks/results/comparison/BATCHED_STATEVECTOR_INPLACE_DIAGONAL_GRAPHS_CPU_ARM64_20261002_SCORECARD.md",
+      "new": "artifacts/benchmarks/comparison/BATCHED_STATEVECTOR_INPLACE_DIAGONAL_GRAPHS_CPU_ARM64_20261002_SCORECARD.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "ada84b3366933161671f58e18ae8b70672aa3c7d9868305f4bd42d2b7633662c"
+    },
+    {
+      "old": "benchmarks/results/comparison/BATCHED_STATEVECTOR_LAYOUT_LIFETIME_CPU_ARM64_20261001_SCORECARD.md",
+      "new": "artifacts/benchmarks/comparison/BATCHED_STATEVECTOR_LAYOUT_LIFETIME_CPU_ARM64_20261001_SCORECARD.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "b6ffb991fc9607409c027d48fd7e0293e38cc7940e3a75c8b73f78586c015321"
+    },
+    {
+      "old": "benchmarks/results/comparison/BATCHED_STATEVECTOR_MEMORY_CPU_ARM64_20261001_SCORECARD.md",
+      "new": "artifacts/benchmarks/comparison/BATCHED_STATEVECTOR_MEMORY_CPU_ARM64_20261001_SCORECARD.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "8da7d1a51aaacc8d1c20a01e8b9c705f8fd1a61a69fcae2bbfe9123e382c07c1"
+    },
+    {
+      "old": "benchmarks/results/comparison/BATCHED_STATEVECTOR_MEMORY_PREALLOCATION_CPU_ARM64_20261001_SCORECARD.md",
+      "new": "artifacts/benchmarks/comparison/BATCHED_STATEVECTOR_MEMORY_PREALLOCATION_CPU_ARM64_20261001_SCORECARD.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "d2b7caa3488b16d895ade8654f47e5ac5c2a8846f2ecdc2115ef0a0aa4d77a88"
+    },
+    {
+      "old": "benchmarks/results/comparison/BATCHED_STATEVECTOR_NATIVE_CLIFFORD_CPU_ARM64_20261001_SCORECARD.md",
+      "new": "artifacts/benchmarks/comparison/BATCHED_STATEVECTOR_NATIVE_CLIFFORD_CPU_ARM64_20261001_SCORECARD.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "dab3ceec8942604851979d67295b60dc501a3df904aabc7a72df406800664ca0"
+    },
+    {
+      "old": "benchmarks/results/comparison/BATCHED_STATEVECTOR_NATIVE_CLIFFORD_MATCHING_CPU_ARM64_20261001_SCORECARD.md",
+      "new": "artifacts/benchmarks/comparison/BATCHED_STATEVECTOR_NATIVE_CLIFFORD_MATCHING_CPU_ARM64_20261001_SCORECARD.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "5c1112bfeca66bfe1143aa7b95377edd65af3c2ecf1f640f9f6f98534baac0d5"
+    },
+    {
+      "old": "benchmarks/results/comparison/BATCHED_STATEVECTOR_NATIVE_PARAMETERIZED_CPU_ARM64_20261001_SCORECARD.md",
+      "new": "artifacts/benchmarks/comparison/BATCHED_STATEVECTOR_NATIVE_PARAMETERIZED_CPU_ARM64_20261001_SCORECARD.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "910d039b3c2a67f140e0dea90b088abc5c565632118bfa405ecef7645e3496a8"
+    },
+    {
+      "old": "benchmarks/results/comparison/BATCHED_STATEVECTOR_PENNYLANE_NATIVE_BATCH_CPU_ARM64_20261002.md",
+      "new": "artifacts/benchmarks/comparison/BATCHED_STATEVECTOR_PENNYLANE_NATIVE_BATCH_CPU_ARM64_20261002.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "0c4d53ad8d44336931564d697237cc3452297cf61901e0c5a54e29e4f5400be4"
+    },
+    {
+      "old": "benchmarks/results/comparison/BATCHED_STATEVECTOR_PENNYLANE_NATIVE_BATCH_CPU_ARM64_20261002_SCORECARD.md",
+      "new": "artifacts/benchmarks/comparison/BATCHED_STATEVECTOR_PENNYLANE_NATIVE_BATCH_CPU_ARM64_20261002_SCORECARD.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "8ba481db537fd933ed0787ae40894ab90434f24676dfb15c509acf06fe3210cd"
+    },
+    {
+      "old": "benchmarks/results/comparison/BATCHED_STATEVECTOR_PREALLOCATED_ASSEMBLY_CPU_ARM64_20261002_SCORECARD.md",
+      "new": "artifacts/benchmarks/comparison/BATCHED_STATEVECTOR_PREALLOCATED_ASSEMBLY_CPU_ARM64_20261002_SCORECARD.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "1b506d48877471bc4f574ffd28cc7bcbc52b45de2fb163afc00ea738182d7a22"
+    },
+    {
+      "old": "benchmarks/results/comparison/BATCHED_STATEVECTOR_QFT_ADAPTIVE_MEMORY_CPU_ARM64_20261003_SCORECARD.md",
+      "new": "artifacts/benchmarks/comparison/BATCHED_STATEVECTOR_QFT_ADAPTIVE_MEMORY_CPU_ARM64_20261003_SCORECARD.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "48f0b06db639cbc0a8d2e2cc08bff5c41ff2920afc3383fd1596f4e610ce9e62"
+    },
+    {
+      "old": "benchmarks/results/comparison/BATCHED_STATEVECTOR_REGRESSION_GATE_CPU_ARM64_20261001.md",
+      "new": "artifacts/benchmarks/comparison/BATCHED_STATEVECTOR_REGRESSION_GATE_CPU_ARM64_20261001.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "cbf3186243f51837abb36cf6cd8c23d3de26623d9034c3b65bdad3e90281e179"
+    },
+    {
+      "old": "benchmarks/results/comparison/BATCHED_STATEVECTOR_STATIC_CLIFFORD_LAYER_CPU_ARM64_20261001_SCORECARD.md",
+      "new": "artifacts/benchmarks/comparison/BATCHED_STATEVECTOR_STATIC_CLIFFORD_LAYER_CPU_ARM64_20261001_SCORECARD.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "ae5f8a2f8ea7a27a8fc2d0edf5075a2cdb4f022a85c10eff105e601cc3c3c469"
+    },
+    {
+      "old": "benchmarks/results/comparison/BATCHED_STATEVECTOR_TERMINAL_FUSED_ROTATION_CPU_ARM64_20261002.md",
+      "new": "artifacts/benchmarks/comparison/BATCHED_STATEVECTOR_TERMINAL_FUSED_ROTATION_CPU_ARM64_20261002.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "20a694f6858758a85b4d82785bf651331d22c13b22092af4ced4e3ffb7e8dd1e"
+    },
+    {
+      "old": "benchmarks/results/comparison/BATCHED_STATEVECTOR_TERMINAL_FUSED_ROTATION_CPU_ARM64_20261002_SCORECARD.md",
+      "new": "artifacts/benchmarks/comparison/BATCHED_STATEVECTOR_TERMINAL_FUSED_ROTATION_CPU_ARM64_20261002_SCORECARD.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "f79dd3a5f5496893dc5ad29cc0fd5bb6bae0f4bec13448c157c95544cd7d8eed"
+    },
+    {
+      "old": "benchmarks/results/comparison/CPU_PHASE1_SCORECARD_CPU_ARM64_20260930.md",
+      "new": "artifacts/benchmarks/comparison/CPU_PHASE1_SCORECARD_CPU_ARM64_20260930.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "b828e8f4a07ce0977ffdf20cadcf493b2496b0aad87d1e3e7949ed0d309ea6ea"
+    },
+    {
+      "old": "benchmarks/results/comparison/CPU_ROADMAP_CLOSEOUT_CPU_ARM64_20261003.md",
+      "new": "artifacts/benchmarks/comparison/CPU_ROADMAP_CLOSEOUT_CPU_ARM64_20261003.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "0e7fb68d43f25b82967ac1b790ef144072062978653b778114587cabbac53dbd"
+    },
+    {
+      "old": "benchmarks/results/comparison/CUDAQ_BACKEND_COMPARE_A800_20260930.md",
+      "new": "artifacts/benchmarks/comparison/CUDAQ_BACKEND_COMPARE_A800_20260930.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "4897fe25b64c1cf9b7006e2abb51c4d320ef57a73e27a2406b99128fabc6d9fd"
+    },
+    {
+      "old": "benchmarks/results/comparison/DIFFERENTIABLE_SIMULATOR_CORPUS_CPU_ARM64_20260928.md",
+      "new": "artifacts/benchmarks/comparison/DIFFERENTIABLE_SIMULATOR_CORPUS_CPU_ARM64_20260928.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "9f5d0d23bc4b60f5379176a31dc9b61c0c7b79902effa71d60890330a6610f45"
+    },
+    {
+      "old": "benchmarks/results/comparison/FLAGQUANTUM_QISKIT_AER_CPU_ARM64_20260923.md",
+      "new": "artifacts/benchmarks/comparison/FLAGQUANTUM_QISKIT_AER_CPU_ARM64_20260923.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "c8adee91153c4d60bc90cd0a00edfb74fb9595af917dbf58ceccf4fbde8198f9"
+    },
+    {
+      "old": "benchmarks/results/comparison/LINUX_X86_CPU_REGRESSION_GATE_20261004.md",
+      "new": "artifacts/benchmarks/comparison/LINUX_X86_CPU_REGRESSION_GATE_20261004.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "54e4d77b178d0177c5908dcb4933add3003ea5e6c3db936f402af28712181314"
+    },
+    {
+      "old": "benchmarks/results/comparison/LINUX_X86_CPU_ROADMAP_CLOSEOUT_20261005.md",
+      "new": "artifacts/benchmarks/comparison/LINUX_X86_CPU_ROADMAP_CLOSEOUT_20261005.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "3cddbcb8d64d98a347b5120025d18029032b4f922e94f1585b09d84fecb45edb"
+    },
+    {
+      "old": "benchmarks/results/comparison/LINUX_X86_CPU_SCORECARD_20261003.md",
+      "new": "artifacts/benchmarks/comparison/LINUX_X86_CPU_SCORECARD_20261003.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "3d20f9d9f23a3c9a09717e5a2f7ae85c732aaa9855700acca7e7a6c73ab53f83"
+    },
+    {
+      "old": "benchmarks/results/comparison/LINUX_X86_GCC11_NATIVE_CPU_ADJOINT_20261003.md",
+      "new": "artifacts/benchmarks/comparison/LINUX_X86_GCC11_NATIVE_CPU_ADJOINT_20261003.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "d50f4ad9affc6e01491ec47853559066d903875daee2dc48a0ba7d174497613f"
+    },
+    {
+      "old": "benchmarks/results/comparison/NATIVE_CPU_ADJOINT_COMPACT_CX_CPU_ARM64_20260930.md",
+      "new": "artifacts/benchmarks/comparison/NATIVE_CPU_ADJOINT_COMPACT_CX_CPU_ARM64_20260930.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "25c0eaec39b10b66bd3306dc255775eaf3b677dfa922311e3e2592aeeeced7d0"
+    },
+    {
+      "old": "benchmarks/results/comparison/NATIVE_CPU_ADJOINT_EULER_POST_REDUCTION_CPU_ARM64_20261002.md",
+      "new": "artifacts/benchmarks/comparison/NATIVE_CPU_ADJOINT_EULER_POST_REDUCTION_CPU_ARM64_20261002.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "60a4f520a33587fbfbbdaaba192982ce2ea4418533c8c1e7c4d3d74d89d32fbd"
+    },
+    {
+      "old": "benchmarks/results/comparison/NATIVE_CPU_ADJOINT_EULER_TRIPLES_CPU_ARM64_20260929.md",
+      "new": "artifacts/benchmarks/comparison/NATIVE_CPU_ADJOINT_EULER_TRIPLES_CPU_ARM64_20260929.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "4ed17805e60c10c6af8a1ed5d8f14ca50e8a76d027ef8eb64bd265e5059dfbeb"
+    },
+    {
+      "old": "benchmarks/results/comparison/NATIVE_CPU_ADJOINT_MANY_CORE_GRAIN_LINUX_X86_20261003.md",
+      "new": "artifacts/benchmarks/comparison/NATIVE_CPU_ADJOINT_MANY_CORE_GRAIN_LINUX_X86_20261003.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "83be2b65b06f82c3d3ef0dfe900819901aca7a8d8910ee5996d0b86f82cb46a7"
+    },
+    {
+      "old": "benchmarks/results/comparison/NATIVE_CPU_ADJOINT_MEMORY_TIERS_CPU_ARM64_20260930.md",
+      "new": "artifacts/benchmarks/comparison/NATIVE_CPU_ADJOINT_MEMORY_TIERS_CPU_ARM64_20260930.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "4eee31f975bf3ec75c73a675a36cd3b946960f5e06c929fd97dbac014a6a3818"
+    },
+    {
+      "old": "benchmarks/results/comparison/NATIVE_CPU_ADJOINT_OBSERVABLE_BOUNDARY_CPU_ARM64_20260929.md",
+      "new": "artifacts/benchmarks/comparison/NATIVE_CPU_ADJOINT_OBSERVABLE_BOUNDARY_CPU_ARM64_20260929.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "0afb223732f904cf9417289e358a7a7b7894944c3e4600b33e6f261498ea9ab6"
+    },
+    {
+      "old": "benchmarks/results/comparison/NATIVE_CPU_ADJOINT_OBSERVABLE_CACHE_CPU_ARM64_20260929.md",
+      "new": "artifacts/benchmarks/comparison/NATIVE_CPU_ADJOINT_OBSERVABLE_CACHE_CPU_ARM64_20260929.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "1df515f73c933b307bc039ea2ded9913e626bf742896515ed3e2f1aa1fb3bc26"
+    },
+    {
+      "old": "benchmarks/results/comparison/NATIVE_CPU_ADJOINT_PARALLEL_GRAIN_CPU_ARM64_20261002.md",
+      "new": "artifacts/benchmarks/comparison/NATIVE_CPU_ADJOINT_PARALLEL_GRAIN_CPU_ARM64_20261002.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "1914fb8551354bc49d7ea3c87391e55bf20b0b03d8b2d2d8cdccc43bd3f8f525"
+    },
+    {
+      "old": "benchmarks/results/comparison/NATIVE_CPU_ADJOINT_ROTATION_TILES_CPU_ARM64_20260929.md",
+      "new": "artifacts/benchmarks/comparison/NATIVE_CPU_ADJOINT_ROTATION_TILES_CPU_ARM64_20260929.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "83417b15f33da2a6140acebc1ffc0a300e09c7b36e12b5b6e2994ef4938c2dd1"
+    },
+    {
+      "old": "benchmarks/results/comparison/NATIVE_CPU_ADJOINT_SAVED_PARAMETER_VALIDATION_CPU_ARM64_20261002.md",
+      "new": "artifacts/benchmarks/comparison/NATIVE_CPU_ADJOINT_SAVED_PARAMETER_VALIDATION_CPU_ARM64_20261002.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "3e7bef3acb04dc45dda8750134a34a9a3e7cd938f57f18132bb99ea8914a493e"
+    },
+    {
+      "old": "benchmarks/results/comparison/NATIVE_CPU_ADJOINT_TERMINAL_NO_RESTORE_CPU_ARM64_20260929.md",
+      "new": "artifacts/benchmarks/comparison/NATIVE_CPU_ADJOINT_TERMINAL_NO_RESTORE_CPU_ARM64_20260929.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "9383bf8635bbd09a71c3757f92d3b5a8cd0b7c1d67ad8ab011e72e133c94db9c"
+    },
+    {
+      "old": "benchmarks/results/comparison/NATIVE_CPU_ADJOINT_THREAD_SCALING_CPU_ARM64_20260928.md",
+      "new": "artifacts/benchmarks/comparison/NATIVE_CPU_ADJOINT_THREAD_SCALING_CPU_ARM64_20260928.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "df5c028b667a681d6f263835ae968b0f944098ea3e60ba5e6e098ff24dca49a0"
+    },
+    {
+      "old": "benchmarks/results/comparison/NATIVE_CPU_FORWARD_CX_GATHER_CPU_ARM64_20260929.md",
+      "new": "artifacts/benchmarks/comparison/NATIVE_CPU_FORWARD_CX_GATHER_CPU_ARM64_20260929.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "bdc7c432bc8bf2a3f5cb3fb3209db7ca25d79de882302136fd138b34a8ab0686"
+    },
+    {
+      "old": "benchmarks/results/comparison/NATIVE_CPU_FORWARD_RZZ_ROTATION_CPU_ARM64_20260929.md",
+      "new": "artifacts/benchmarks/comparison/NATIVE_CPU_FORWARD_RZZ_ROTATION_CPU_ARM64_20260929.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "e596212be34b4a136210f9cc60a3a6d8b11338548e64dfe1d1eda24bf55e0ee7"
+    },
+    {
+      "old": "benchmarks/results/comparison/NATIVE_CPU_FORWARD_WIDE_ROTATION_TILES_CPU_ARM64_20260929.md",
+      "new": "artifacts/benchmarks/comparison/NATIVE_CPU_FORWARD_WIDE_ROTATION_TILES_CPU_ARM64_20260929.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "4571b5c6f8453b989da414e014a57b9828a8f4829f08c79d5eb23b85350be80a"
+    },
+    {
+      "old": "benchmarks/results/comparison/NATIVE_CPU_OBSERVABLE_ROTATION_CPU_ARM64_20260929.md",
+      "new": "artifacts/benchmarks/comparison/NATIVE_CPU_OBSERVABLE_ROTATION_CPU_ARM64_20260929.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "a78e425222cc6bf96ee400f56fcf5b1fa2c3d43cb0eaabefef69df87a4cfeea7"
+    },
+    {
+      "old": "benchmarks/results/comparison/NATIVE_CPU_PRODUCT_MIXED_CLIFFORD_LINUX_X86_20261004.md",
+      "new": "artifacts/benchmarks/comparison/NATIVE_CPU_PRODUCT_MIXED_CLIFFORD_LINUX_X86_20261004.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "b5d7518059f7ac4fa2c3aed04ea5b5a7b0ab4a73558cfe0c20ed15c7819ed116"
+    },
+    {
+      "old": "benchmarks/results/comparison/NATIVE_CPU_SHARED_RZZ_CPU_ARM64_20260929.md",
+      "new": "artifacts/benchmarks/comparison/NATIVE_CPU_SHARED_RZZ_CPU_ARM64_20260929.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "dd5b586d87e41b2e3bdc2b086793961fe35bc3d3b5e4f8c692652f70207dc74b"
+    },
+    {
+      "old": "benchmarks/results/comparison/NUMA_MEMORY_TRAFFIC_LINUX_X86_20261004.md",
+      "new": "artifacts/benchmarks/comparison/NUMA_MEMORY_TRAFFIC_LINUX_X86_20261004.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "bf5a1c0d55156482717cdcb09f98f441667f0391b79b72d4a62bab8a128ded00"
+    },
+    {
+      "old": "benchmarks/results/comparison/README.md",
+      "new": "artifacts/benchmarks/comparison/README.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "c94c20fc63f609a0528242059ba2ed4f4287742cabb60f6bae3ff4eab073fe3c"
+    },
+    {
+      "old": "benchmarks/results/comparison/SIMULATOR_COMPARISON_CPU_ARM64_20260923.md",
+      "new": "artifacts/benchmarks/comparison/SIMULATOR_COMPARISON_CPU_ARM64_20260923.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "18fe8b271fb9051228955bdfee836c1925ebebcec74bf4dbb372ed88ad25acbc"
+    },
+    {
+      "old": "benchmarks/results/comparison/SIMULATOR_DENSE_NONLOCAL_CPU_ARM64_20260924.md",
+      "new": "artifacts/benchmarks/comparison/SIMULATOR_DENSE_NONLOCAL_CPU_ARM64_20260924.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "efab42e54747ba63e365738c6146bded0032e867183c363241387984f36adc26"
+    },
+    {
+      "old": "benchmarks/results/comparison/SIMULATOR_RANDOM_CLIFFORD_CPU_ARM64_20260924.md",
+      "new": "artifacts/benchmarks/comparison/SIMULATOR_RANDOM_CLIFFORD_CPU_ARM64_20260924.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "f1d26c99e0bb53d5613171e177693fedf38b6e8a3a5403a40e4858d5bd3e4ce6"
+    },
+    {
+      "old": "benchmarks/results/comparison/SIMULATOR_TRUNCATED_QFT_CPU_ARM64_20260924.md",
+      "new": "artifacts/benchmarks/comparison/SIMULATOR_TRUNCATED_QFT_CPU_ARM64_20260924.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "45cf6ba230975bfe56a756b0c68cd39da816535ee7d0e0b0264d06cc1deddf21"
+    },
+    {
+      "old": "benchmarks/results/comparison/SIMULATOR_WORKLOAD_CORPUS_CPU_ARM64_20260924.md",
+      "new": "artifacts/benchmarks/comparison/SIMULATOR_WORKLOAD_CORPUS_CPU_ARM64_20260924.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "8908049cbb64f1cb574d70c5e9fa5e04704e357243e7b0937501390a2419cc33"
+    },
+    {
+      "old": "benchmarks/results/comparison/SOCKET_LOCAL_MULTITASK_THROUGHPUT_LINUX_X86_20261003.md",
+      "new": "artifacts/benchmarks/comparison/SOCKET_LOCAL_MULTITASK_THROUGHPUT_LINUX_X86_20261003.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "49c7c574ae7a5a790dcd5c569d5fc54f443b503a10a1c806ff8e2af3e72c442d"
+    },
+    {
+      "old": "benchmarks/results/comparison/adjoint_differentiable_simulator_corpus_cpu_arm64_20260928.json",
+      "new": "artifacts/benchmarks/comparison/adjoint_differentiable_simulator_corpus_cpu_arm64_20260928.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "f3d203e5cfeb3bf8aa6455bf3e01f595f8faa8bb97fcd5d73063f608c32b9b72"
+    },
+    {
+      "old": "benchmarks/results/comparison/batched_statevector_adaptive_memory_cpu_arm64_20261003.json",
+      "new": "artifacts/benchmarks/comparison/batched_statevector_adaptive_memory_cpu_arm64_20261003.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "2ae35a06204617e94e973b05e65a1eff95abd5067bce4bfd8a07c963927fcb52"
+    },
+    {
+      "old": "benchmarks/results/comparison/batched_statevector_chunking_cpu_arm64_20261001.json",
+      "new": "artifacts/benchmarks/comparison/batched_statevector_chunking_cpu_arm64_20261001.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "7dd4a014b638bc5ffb0e36c059b81f1cef991e34b0ad19bf697776d900713337"
+    },
+    {
+      "old": "benchmarks/results/comparison/batched_statevector_clifford_phase_map_cpu_arm64_20261001.json",
+      "new": "artifacts/benchmarks/comparison/batched_statevector_clifford_phase_map_cpu_arm64_20261001.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "c0cdcc606e05606741975eefccf48877426f7d55b90c0071833aa85396275135"
+    },
+    {
+      "old": "benchmarks/results/comparison/batched_statevector_corpus_cpu_arm64_20260930.json",
+      "new": "artifacts/benchmarks/comparison/batched_statevector_corpus_cpu_arm64_20260930.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "afb0a7cbd84351aedd9f2249a1e09cb7921b14d3220069404e212bc54f4f5765"
+    },
+    {
+      "old": "benchmarks/results/comparison/batched_statevector_corpus_stability_cpu_arm64_20260930.json",
+      "new": "artifacts/benchmarks/comparison/batched_statevector_corpus_stability_cpu_arm64_20260930.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "d7eceb4128c46f6e2c955cf7afa93db3b929d2a057046dc17a22674ef25c869f"
+    },
+    {
+      "old": "benchmarks/results/comparison/batched_statevector_cpu_phase_closeout_cpu_arm64_20261003.json",
+      "new": "artifacts/benchmarks/comparison/batched_statevector_cpu_phase_closeout_cpu_arm64_20261003.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "f547d0388ee50a6ce80222635742973b60f312cde74b79b990f24a19b01a1659"
+    },
+    {
+      "old": "benchmarks/results/comparison/batched_statevector_dense_width_cpu_arm64_20261002.json",
+      "new": "artifacts/benchmarks/comparison/batched_statevector_dense_width_cpu_arm64_20261002.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "3ee8dffafcc9b456d5745204514e8683715101fc7eced93da87c6718c0a29b85"
+    },
+    {
+      "old": "benchmarks/results/comparison/batched_statevector_dynamic_promotion_current_cpu_arm64_20261022.json",
+      "new": "artifacts/benchmarks/comparison/batched_statevector_dynamic_promotion_current_cpu_arm64_20261022.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "ef100bfe5cea0093ae6562cf9320fd18b17977a6cc54a1c8c6669e1852848898"
+    },
+    {
+      "old": "benchmarks/results/comparison/batched_statevector_dynamic_promotion_gate_cpu_arm64_20261022.json",
+      "new": "artifacts/benchmarks/comparison/batched_statevector_dynamic_promotion_gate_cpu_arm64_20261022.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "c43d926d5db773e8e5564087e6424848c27842f7d2a2a9d3420f909a7cabe1c5"
+    },
+    {
+      "old": "benchmarks/results/comparison/batched_statevector_framework_gate_baseline_cpu_arm64_20261002.json",
+      "new": "artifacts/benchmarks/comparison/batched_statevector_framework_gate_baseline_cpu_arm64_20261002.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "121b4d3fb1089672693b42641f2a4ce4ceb85a18d95d8047acbe4df1fdfb02c4"
+    },
+    {
+      "old": "benchmarks/results/comparison/batched_statevector_framework_gate_cpu_arm64_20261002.json",
+      "new": "artifacts/benchmarks/comparison/batched_statevector_framework_gate_cpu_arm64_20261002.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "7b1ab4944b89cc748a78bd17d80d3c11b1439318bc87554160276ab3c6ee41f7"
+    },
+    {
+      "old": "benchmarks/results/comparison/batched_statevector_inplace_diagonal_graphs_cpu_arm64_20261002.json",
+      "new": "artifacts/benchmarks/comparison/batched_statevector_inplace_diagonal_graphs_cpu_arm64_20261002.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "fd9966d8edd8966627260722d855466354ba893bda6b1d312835a74a985df50c"
+    },
+    {
+      "old": "benchmarks/results/comparison/batched_statevector_layout_lifetime_cpu_arm64_20261001.json",
+      "new": "artifacts/benchmarks/comparison/batched_statevector_layout_lifetime_cpu_arm64_20261001.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "88a2f5aa373cadf6d69eb59000cf9a181208c146f24b1d49f2c4ef6281522696"
+    },
+    {
+      "old": "benchmarks/results/comparison/batched_statevector_memory_cpu_arm64_20261001.json",
+      "new": "artifacts/benchmarks/comparison/batched_statevector_memory_cpu_arm64_20261001.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "87a107f5ef7831747e284e5d1d28312e09ad1dde78e1ba5155068c5923f339d9"
+    },
+    {
+      "old": "benchmarks/results/comparison/batched_statevector_memory_preallocation_cpu_arm64_20261001.json",
+      "new": "artifacts/benchmarks/comparison/batched_statevector_memory_preallocation_cpu_arm64_20261001.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "8af6a1115054f251ead2b5476259052e698a39edd6be9eca267e04229b542224"
+    },
+    {
+      "old": "benchmarks/results/comparison/batched_statevector_native_clifford_cpu_arm64_20261001.json",
+      "new": "artifacts/benchmarks/comparison/batched_statevector_native_clifford_cpu_arm64_20261001.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "38a085dd9573412586c759f1eb569a4b4e9c6995a268015630dc1b09c6f36771"
+    },
+    {
+      "old": "benchmarks/results/comparison/batched_statevector_native_clifford_matching_cpu_arm64_20261001.json",
+      "new": "artifacts/benchmarks/comparison/batched_statevector_native_clifford_matching_cpu_arm64_20261001.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "3fb762fc407619b49c26b85ba2b0cdd7259574350d02818e1b79c110072e4ed5"
+    },
+    {
+      "old": "benchmarks/results/comparison/batched_statevector_native_parameterized_cpu_arm64_20261001.json",
+      "new": "artifacts/benchmarks/comparison/batched_statevector_native_parameterized_cpu_arm64_20261001.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "3c7b1e35122317f7d5c4895e461f9ad37ee129123ca952614f1e0030119d9b96"
+    },
+    {
+      "old": "benchmarks/results/comparison/batched_statevector_pennylane_native_batch_cpu_arm64_20261002.json",
+      "new": "artifacts/benchmarks/comparison/batched_statevector_pennylane_native_batch_cpu_arm64_20261002.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "578d6724835b7872924b4eeab5ddb89926bc118612f04e8b807e1eb61ee1dd30"
+    },
+    {
+      "old": "benchmarks/results/comparison/batched_statevector_pennylane_native_batch_gate_cpu_arm64_20261002.json",
+      "new": "artifacts/benchmarks/comparison/batched_statevector_pennylane_native_batch_gate_cpu_arm64_20261002.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "55b948314d30cc0fdfad09393eeac4af3f060aac65eb54f799a6bd97bcc62902"
+    },
+    {
+      "old": "benchmarks/results/comparison/batched_statevector_preallocated_assembly_cpu_arm64_20261002.json",
+      "new": "artifacts/benchmarks/comparison/batched_statevector_preallocated_assembly_cpu_arm64_20261002.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "2dd45e8c7f20dc8dde7c8420e15174f9097e9451848ec14ec41edd6336a8f677"
+    },
+    {
+      "old": "benchmarks/results/comparison/batched_statevector_qft_adaptive_memory_cpu_arm64_20261003.json",
+      "new": "artifacts/benchmarks/comparison/batched_statevector_qft_adaptive_memory_cpu_arm64_20261003.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "b2b116ef083fa541e2cbe36624c5ddb3796eed96957e7a568cb4cb6047655551"
+    },
+    {
+      "old": "benchmarks/results/comparison/batched_statevector_regression_current_cpu_arm64_20261001.json",
+      "new": "artifacts/benchmarks/comparison/batched_statevector_regression_current_cpu_arm64_20261001.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "17a7ba60897e864443d2645154df51ac4902f6264d35c7bd2579f081c7ea71ca"
+    },
+    {
+      "old": "benchmarks/results/comparison/batched_statevector_regression_gate_cpu_arm64_20261001.json",
+      "new": "artifacts/benchmarks/comparison/batched_statevector_regression_gate_cpu_arm64_20261001.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "0c2f2ceaf93740a76e2d4a2ef82ac8939a82daad911f2c32e7b8415bf4be1354"
+    },
+    {
+      "old": "benchmarks/results/comparison/batched_statevector_static_clifford_layer_cpu_arm64_20261001.json",
+      "new": "artifacts/benchmarks/comparison/batched_statevector_static_clifford_layer_cpu_arm64_20261001.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "37ed4f57a3e4205348c124332befdb11dcf4bb8d798f7186b668a979616df047"
+    },
+    {
+      "old": "benchmarks/results/comparison/batched_statevector_terminal_fused_rotation_cpu_arm64_20261002.json",
+      "new": "artifacts/benchmarks/comparison/batched_statevector_terminal_fused_rotation_cpu_arm64_20261002.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "394a86bb5f6c72f47047f0f9d19d6e40927e45d41e6a23f5fe5f16191505148f"
+    },
+    {
+      "old": "benchmarks/results/comparison/cirq_cpu_arm64_20260923.json",
+      "new": "artifacts/benchmarks/comparison/cirq_cpu_arm64_20260923.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "0bb8bf4a56fea2cf731f56a6362c78e7760f8d4a337ad54ee9084a67894dda6f"
+    },
+    {
+      "old": "benchmarks/results/comparison/cpu_phase1_adjoint_cpu_arm64_20260930.json",
+      "new": "artifacts/benchmarks/comparison/cpu_phase1_adjoint_cpu_arm64_20260930.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "d4667e1c108ed41717e1d8c0408d0b55a3ace00e228425c64a220d1f15c0bb75"
+    },
+    {
+      "old": "benchmarks/results/comparison/cpu_phase1_adjoint_gate_cpu_arm64_20260930.json",
+      "new": "artifacts/benchmarks/comparison/cpu_phase1_adjoint_gate_cpu_arm64_20260930.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "e6171dd7ebb16eea823e93e487593bd8a71f31fcdf74816cfdac47e23ae0dcf6"
+    },
+    {
+      "old": "benchmarks/results/comparison/cpu_phase1_forward_cpu_arm64_20260930.json",
+      "new": "artifacts/benchmarks/comparison/cpu_phase1_forward_cpu_arm64_20260930.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "bfa9752cfdcedb9eb3d4f9e4232f8e2c3fa110b8e347f00654353355532543f8"
+    },
+    {
+      "old": "benchmarks/results/comparison/cpu_phase1_forward_gate_cpu_arm64_20260930.json",
+      "new": "artifacts/benchmarks/comparison/cpu_phase1_forward_gate_cpu_arm64_20260930.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "1dacb09192acb9bdb745d10083bb2d4a4b4c6cc8e4b8cfbaa29992ebd714e232"
+    },
+    {
+      "old": "benchmarks/results/comparison/cudaq_backend_compare_a800_20260930.json",
+      "new": "artifacts/benchmarks/comparison/cudaq_backend_compare_a800_20260930.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "cfd63eac0f256c3f3303c51b73c3f76b34941e661cca7360315c687bcb33c75f"
+    },
+    {
+      "old": "benchmarks/results/comparison/cudaq_gradient_capability_a800_20260930.json",
+      "new": "artifacts/benchmarks/comparison/cudaq_gradient_capability_a800_20260930.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "4dab30fa8115e428b0afc1df02e81458b31990c125a7ad203b59f919c461c5d1"
+    },
+    {
+      "old": "benchmarks/results/comparison/differentiable_simulator_corpus_cpu_arm64_20260928.json",
+      "new": "artifacts/benchmarks/comparison/differentiable_simulator_corpus_cpu_arm64_20260928.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "cead3f61d9ea15c307bc50a0d706e9d23908eff6eac72f4ce426f753c892c18a"
+    },
+    {
+      "old": "benchmarks/results/comparison/dynamic_unified_run_cpu_arm64_20261023.json",
+      "new": "artifacts/benchmarks/comparison/dynamic_unified_run_cpu_arm64_20261023.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "8667300a453dc78ca0e7f49c227a22ad09f68fb85d75d6797c4afa9301228594"
+    },
+    {
+      "old": "benchmarks/results/comparison/flagquantum_qiskit_aer_cpu_arm64_20260923.json",
+      "new": "artifacts/benchmarks/comparison/flagquantum_qiskit_aer_cpu_arm64_20260923.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "fe0b50d8303209e1a383641de6986f8001079a1f87e42bfdb4d9c60306735f91"
+    },
+    {
+      "old": "benchmarks/results/comparison/linux_x86_adjoint_grain_22q_32t_20261003.json",
+      "new": "artifacts/benchmarks/comparison/linux_x86_adjoint_grain_22q_32t_20261003.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "d56520427b07aba6e25b2d1ff7849b25fe24d79b473e136a06580e2298d4cb7f"
+    },
+    {
+      "old": "benchmarks/results/comparison/linux_x86_adjoint_grain_22q_32t_node_b_20261003.json",
+      "new": "artifacts/benchmarks/comparison/linux_x86_adjoint_grain_22q_32t_node_b_20261003.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "811c571b339bf73a10955feeb1f2bc68b4df5942774fab9a76f6c6982973ce1a"
+    },
+    {
+      "old": "benchmarks/results/comparison/linux_x86_adjoint_grain_22q_32t_split_numa_20261003.json",
+      "new": "artifacts/benchmarks/comparison/linux_x86_adjoint_grain_22q_32t_split_numa_20261003.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "7ba7cde2c853f7e3c2baf43d91b9422b4ade76d637f4e107da58596820055398"
+    },
+    {
+      "old": "benchmarks/results/comparison/linux_x86_adjoint_grain_22q_64t_dual_socket_20261003.json",
+      "new": "artifacts/benchmarks/comparison/linux_x86_adjoint_grain_22q_64t_dual_socket_20261003.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "c13afaf8cbaa9ae6d2199173fd850d41020f03b9b2e84cd4ea6b6f61903e85c9"
+    },
+    {
+      "old": "benchmarks/results/comparison/linux_x86_cpu_regression_baseline_20261004.json",
+      "new": "artifacts/benchmarks/comparison/linux_x86_cpu_regression_baseline_20261004.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "788764051f1c1d35845cbccd2f1a707a1a35e601f900a3b2e592f62a110b5694"
+    },
+    {
+      "old": "benchmarks/results/comparison/linux_x86_cpu_regression_gate_20261004.json",
+      "new": "artifacts/benchmarks/comparison/linux_x86_cpu_regression_gate_20261004.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "551fec20624f126a84322d509a04c543bce710a33ec532843d2f7a76b1bcbaa4"
+    },
+    {
+      "old": "benchmarks/results/comparison/linux_x86_cpu_regression_gate_pennylane_20261004.json",
+      "new": "artifacts/benchmarks/comparison/linux_x86_cpu_regression_gate_pennylane_20261004.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "b2f2609123aaa4de9034ab92354bba7d33e9094da22fb83a4863863f74713bed"
+    },
+    {
+      "old": "benchmarks/results/comparison/linux_x86_cpu_roadmap_closeout_main_20261005.json",
+      "new": "artifacts/benchmarks/comparison/linux_x86_cpu_roadmap_closeout_main_20261005.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "defca846659270dd399e960f2d3daea47344c214a3bd855b4fd48a7623ef10e1"
+    },
+    {
+      "old": "benchmarks/results/comparison/linux_x86_cpu_scorecard_forward_1t_20261003.json",
+      "new": "artifacts/benchmarks/comparison/linux_x86_cpu_scorecard_forward_1t_20261003.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "a4e937f4c610fe9fda78cbcb2e78d9a4ca01770db51924870b25a1802ce1b534"
+    },
+    {
+      "old": "benchmarks/results/comparison/linux_x86_cpu_scorecard_forward_32t_20261003.json",
+      "new": "artifacts/benchmarks/comparison/linux_x86_cpu_scorecard_forward_32t_20261003.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "cfab4872e2f9b0d07f2a9b1eb6fa66a72e42b343f4b80eb61647863daf38691e"
+    },
+    {
+      "old": "benchmarks/results/comparison/linux_x86_gcc11_adjoint_18q_1t_20261003.json",
+      "new": "artifacts/benchmarks/comparison/linux_x86_gcc11_adjoint_18q_1t_20261003.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "ca3ab9c9aacfbc514ef635d4cb68851713fe6a1586f7ee3381d2d0fc36701641"
+    },
+    {
+      "old": "benchmarks/results/comparison/linux_x86_gcc11_adjoint_22q_1t_20261003.json",
+      "new": "artifacts/benchmarks/comparison/linux_x86_gcc11_adjoint_22q_1t_20261003.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "a2eb6acee65786ed25470f7246b0365299db913c05d7cd238e4c23f99fd238f4"
+    },
+    {
+      "old": "benchmarks/results/comparison/native_cpu_adjoint_budgeted_block_checkpoints_cpu_arm64_20260930.json",
+      "new": "artifacts/benchmarks/comparison/native_cpu_adjoint_budgeted_block_checkpoints_cpu_arm64_20260930.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "44d0073cef983bbdadbcc3c943e8e89cd528cf6c6c8c7c9df0f79f1dd8e28726"
+    },
+    {
+      "old": "benchmarks/results/comparison/native_cpu_adjoint_compact_cx_cpu_arm64_20260930.json",
+      "new": "artifacts/benchmarks/comparison/native_cpu_adjoint_compact_cx_cpu_arm64_20260930.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "1d6ec95df67498f7c54e9afa89b044cb6f28d38ed51dfc61ddd2e8b518008bf8"
+    },
+    {
+      "old": "benchmarks/results/comparison/native_cpu_adjoint_euler_post_reduction_cpu_arm64_20261002.json",
+      "new": "artifacts/benchmarks/comparison/native_cpu_adjoint_euler_post_reduction_cpu_arm64_20261002.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "edcff1d3a1ed3b8f54e7c673d0c139a724072f685aa0183ea2cb31ba4d034806"
+    },
+    {
+      "old": "benchmarks/results/comparison/native_cpu_adjoint_euler_triples_cpu_arm64_20260929.json",
+      "new": "artifacts/benchmarks/comparison/native_cpu_adjoint_euler_triples_cpu_arm64_20260929.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "fc796dbac9cdb71fb4f744a728bdf664ef611756dd8154bb9c5d03f7fd8eb51e"
+    },
+    {
+      "old": "benchmarks/results/comparison/native_cpu_adjoint_memory_tiers_cpu_arm64_20260930.json",
+      "new": "artifacts/benchmarks/comparison/native_cpu_adjoint_memory_tiers_cpu_arm64_20260930.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "d8ca216927758515d382e503fd993a58230f2a7cd7f14a29a79f81dc02af1ffc"
+    },
+    {
+      "old": "benchmarks/results/comparison/native_cpu_adjoint_observable_boundary_cpu_arm64_20260929.json",
+      "new": "artifacts/benchmarks/comparison/native_cpu_adjoint_observable_boundary_cpu_arm64_20260929.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "922b69ba54283c9e8df89c8561977751a1d610c819956a450dccfd95f302349a"
+    },
+    {
+      "old": "benchmarks/results/comparison/native_cpu_adjoint_observable_cache_cpu_arm64_20260929.json",
+      "new": "artifacts/benchmarks/comparison/native_cpu_adjoint_observable_cache_cpu_arm64_20260929.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "73e2a3bb90f801c703f5229188d3b1ae04c0fbe79552640e5d4a454e9d2ea72e"
+    },
+    {
+      "old": "benchmarks/results/comparison/native_cpu_adjoint_parallel_grain_cpu_arm64_20261002.json",
+      "new": "artifacts/benchmarks/comparison/native_cpu_adjoint_parallel_grain_cpu_arm64_20261002.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "447f91a44278bdf766437f2ca9377254c5b9d3a6ed644874d5b3be05ac76e761"
+    },
+    {
+      "old": "benchmarks/results/comparison/native_cpu_adjoint_rotation_tiles_cpu_arm64_20260929.json",
+      "new": "artifacts/benchmarks/comparison/native_cpu_adjoint_rotation_tiles_cpu_arm64_20260929.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "46aee88035015f7062c3f9269aad0ad730f046c1e9dce73c9e8afbbad2d90852"
+    },
+    {
+      "old": "benchmarks/results/comparison/native_cpu_adjoint_saved_parameter_validation_cpu_arm64_20261002.json",
+      "new": "artifacts/benchmarks/comparison/native_cpu_adjoint_saved_parameter_validation_cpu_arm64_20261002.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "decd8034a03cd81b605f7ac275b57ce852613f9536c7d58ee0f2e97087fc9df7"
+    },
+    {
+      "old": "benchmarks/results/comparison/native_cpu_adjoint_terminal_no_restore_cpu_arm64_20260929.json",
+      "new": "artifacts/benchmarks/comparison/native_cpu_adjoint_terminal_no_restore_cpu_arm64_20260929.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "68b9d49d0422b3a03318cf53891419210703f9cabc1a5f85bb8ed8173f3f9719"
+    },
+    {
+      "old": "benchmarks/results/comparison/native_cpu_forward_cx_gather_cpu_arm64_20260929.json",
+      "new": "artifacts/benchmarks/comparison/native_cpu_forward_cx_gather_cpu_arm64_20260929.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "d0030b33fe2511f1b95e1f24daa9b924c0197e8d728661b99b4183efdd20ce2e"
+    },
+    {
+      "old": "benchmarks/results/comparison/native_cpu_forward_rzz_rotation_cpu_arm64_20260929.json",
+      "new": "artifacts/benchmarks/comparison/native_cpu_forward_rzz_rotation_cpu_arm64_20260929.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "2ef9380eeb09bb4758c27ac4242771c3a6d91dc4ac952bcc7be1c652d90c9a22"
+    },
+    {
+      "old": "benchmarks/results/comparison/native_cpu_forward_wide_rotation_tiles_cpu_arm64_20260929.json",
+      "new": "artifacts/benchmarks/comparison/native_cpu_forward_wide_rotation_tiles_cpu_arm64_20260929.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "3d8694f113f9e25e0f42190c16c79678a921a6a4c969c7cc5645beae952c331a"
+    },
+    {
+      "old": "benchmarks/results/comparison/native_cpu_observable_rotation_cpu_arm64_20260929.json",
+      "new": "artifacts/benchmarks/comparison/native_cpu_observable_rotation_cpu_arm64_20260929.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "1f684218bb5068a85fe11d4b2e186cdd96d104927365c6c191f4fa43c5c3dba9"
+    },
+    {
+      "old": "benchmarks/results/comparison/native_cpu_shared_rzz_cpu_arm64_20260929.json",
+      "new": "artifacts/benchmarks/comparison/native_cpu_shared_rzz_cpu_arm64_20260929.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "0ea2f426652970f75d3955113b5e26b07a0962069bc88fb047e1e1a396f88d14"
+    },
+    {
+      "old": "benchmarks/results/comparison/numa_memory_traffic_linux_x86_20261004.json",
+      "new": "artifacts/benchmarks/comparison/numa_memory_traffic_linux_x86_20261004.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "5a1a959167ed6c67344a2ad63d9b1a364a392512eb4e5a32e65f773648bd1be2"
+    },
+    {
+      "old": "benchmarks/results/comparison/pennylane_lightning_cpu_arm64_20260923.json",
+      "new": "artifacts/benchmarks/comparison/pennylane_lightning_cpu_arm64_20260923.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "26c3fb1861a1f5400f79e9d4b37b301960a4c58d088ccb7b17751bb09d463087"
+    },
+    {
+      "old": "benchmarks/results/comparison/random_clifford_product_mixed_linux_x86_20261004.json",
+      "new": "artifacts/benchmarks/comparison/random_clifford_product_mixed_linux_x86_20261004.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "b27b389fe80ce842c78503b79d35da91e882c6f8ada1b34e5572e091dba9a4c6"
+    },
+    {
+      "old": "benchmarks/results/comparison/random_clifford_product_mixed_rollback_linux_x86_20261004.json",
+      "new": "artifacts/benchmarks/comparison/random_clifford_product_mixed_rollback_linux_x86_20261004.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "0b204ea91d0ab9bdaa23308469ec620f3d64a67837f8ba6d61570a97b23bf2e8"
+    },
+    {
+      "old": "benchmarks/results/comparison/simulator_comparison_cpu_arm64_20260923.json",
+      "new": "artifacts/benchmarks/comparison/simulator_comparison_cpu_arm64_20260923.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "e2cc3d087a620b1c9dcf08401eb79a915ac39d156fc23da29c9ff532c407bb06"
+    },
+    {
+      "old": "benchmarks/results/comparison/simulator_dense_nonlocal_cpu_arm64_20260924.json",
+      "new": "artifacts/benchmarks/comparison/simulator_dense_nonlocal_cpu_arm64_20260924.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "98b2f4a00ddb5a627c95298168374c4f30a4291bf37890140b44188f474b2076"
+    },
+    {
+      "old": "benchmarks/results/comparison/simulator_random_clifford_cpu_arm64_20260924.json",
+      "new": "artifacts/benchmarks/comparison/simulator_random_clifford_cpu_arm64_20260924.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "2d393fa2ea2fcc31c148b437a3d7028fdc6f7ee2cc010dd2768bfcec739b7872"
+    },
+    {
+      "old": "benchmarks/results/comparison/simulator_swap_routing_cpu_arm64_20260924.json",
+      "new": "artifacts/benchmarks/comparison/simulator_swap_routing_cpu_arm64_20260924.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "e42e4349b812a64f8c15a6be4ab34decd1284104dc6611d44e2808869d20038f"
+    },
+    {
+      "old": "benchmarks/results/comparison/simulator_workload_corpus_cpu_arm64_20260924.json",
+      "new": "artifacts/benchmarks/comparison/simulator_workload_corpus_cpu_arm64_20260924.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "7288fb0d672574280dc787a70c3d011d00a1f5035a07488b16e25b4f6968e012"
+    },
+    {
+      "old": "benchmarks/results/comparison/socket_local_multitask_throughput_linux_x86_20261003.json",
+      "new": "artifacts/benchmarks/comparison/socket_local_multitask_throughput_linux_x86_20261003.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "6e27dfde366ef47fc48befc7caf53bc249bed251f39e2e173186003ccedcfcc8"
+    },
+    {
+      "old": "benchmarks/results/local/README.md",
+      "new": "artifacts/benchmarks/local/README.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "43f2f77ae740eff553087a7ef8dae74d3ba01dc311f81ca5fd695f0175d63565"
+    },
+    {
+      "old": "benchmarks/results/local/complex_bmm_dispatch_a800.json",
+      "new": "artifacts/benchmarks/local/complex_bmm_dispatch_a800.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "8713b71054b53c60a6d433d915b64729605a1825473cf493a4c0e09aa6da5ecd"
+    },
+    {
+      "old": "benchmarks/results/local/cpu_noisy_mps_counts_20260924.json",
+      "new": "artifacts/benchmarks/local/cpu_noisy_mps_counts_20260924.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "364c35ad94055b0789a485debd9b403095635447e32ab619d78137cc0537bd9b"
+    },
+    {
+      "old": "benchmarks/results/local/flagquantum_1000q_structured_mps_cpu_jax.json",
+      "new": "artifacts/benchmarks/local/flagquantum_1000q_structured_mps_cpu_jax.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "d67208e0a5a398cd6d61c4edfbcfaecf29020ba2069099089bdbe05cc501de20"
+    },
+    {
+      "old": "benchmarks/results/local/flagtree_tle_control_transport_a800.json",
+      "new": "artifacts/benchmarks/local/flagtree_tle_control_transport_a800.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "d3ef2d3f606876e35633fa45444c7fb3ca124252304754accc1e0815568f263b"
+    },
+    {
+      "old": "benchmarks/results/local/flagtree_tle_local_1q_a800.json",
+      "new": "artifacts/benchmarks/local/flagtree_tle_local_1q_a800.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "c392d6efcb6bde92f4359483b19541b4a0fbdef97e364a58c39c9516b5d390ec"
+    },
+    {
+      "old": "benchmarks/results/local/flagtree_tle_sharded_adjoint_a800.json",
+      "new": "artifacts/benchmarks/local/flagtree_tle_sharded_adjoint_a800.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "2ef946749da0e1eace8cc7b4173f48218bddff87416613e653b0368fb0f0c294"
+    },
+    {
+      "old": "benchmarks/results/local/flagtree_tle_transpose_1q_a800.json",
+      "new": "artifacts/benchmarks/local/flagtree_tle_transpose_1q_a800.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "de46fdb23953c8f5ef42a82c5afad2d2af79dc5a973cc56ed981cc0fcbaf0ac4"
+    },
+    {
+      "old": "benchmarks/results/local/heisenberg_hva_forward_tangent_dispatch_a800.json",
+      "new": "artifacts/benchmarks/local/heisenberg_hva_forward_tangent_dispatch_a800.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "4f5983f47812557f0470785ef43ffb3b2be270f3f31291f7460a7b6f784bb5b1"
+    },
+    {
+      "old": "benchmarks/results/local/jax_jit_crossover_a800.json",
+      "new": "artifacts/benchmarks/local/jax_jit_crossover_a800.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "a6997570d13f600413ee4a2346fe5857a8d3c4e570c1e799b1bda86273aebc7f"
+    },
+    {
+      "old": "benchmarks/results/local/jax_jit_vqe_20q_a800.json",
+      "new": "artifacts/benchmarks/local/jax_jit_vqe_20q_a800.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "659db6d1a1d24a0e1595032d12a6140141137f5c2a60721fbdc25a457baa1fdc"
+    },
+    {
+      "old": "benchmarks/results/local/jax_jit_vqe_figures/01_vqe_jax_benefit_map.svg",
+      "new": "artifacts/benchmarks/local/jax_jit_vqe_figures/01_vqe_jax_benefit_map.svg",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "0209cd35b51bd0aea1de977a0102a655ea8637df67386974d55dbf064a830c54"
+    },
+    {
+      "old": "benchmarks/results/local/jax_jit_vqe_figures/02_vqe_compile_cost_map.svg",
+      "new": "artifacts/benchmarks/local/jax_jit_vqe_figures/02_vqe_compile_cost_map.svg",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "83399d2c55f578594f920e37cdf1e40c3fcbb2ca42c9acec8cec11374da48aeb"
+    },
+    {
+      "old": "benchmarks/results/local/jax_jit_vqe_figures/03_vqe_break_even_map.svg",
+      "new": "artifacts/benchmarks/local/jax_jit_vqe_figures/03_vqe_break_even_map.svg",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "dcc18eeb61be0f2712f461218ed19f83c82079912c9d3045d83551ec35a5e2c1"
+    },
+    {
+      "old": "benchmarks/results/local/jax_jit_vqe_figures/04_vqe_backend_decision_map.svg",
+      "new": "artifacts/benchmarks/local/jax_jit_vqe_figures/04_vqe_backend_decision_map.svg",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "f140dd5a898f1e6919c5134df0622077a9f4320bbd3c1068d83ff5d8076f79f8"
+    },
+    {
+      "old": "benchmarks/results/local/jax_jit_vqe_multidepth_a800.json",
+      "new": "artifacts/benchmarks/local/jax_jit_vqe_multidepth_a800.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "b70b591f47d367b22b4cd8740146d6f97205a6e53583f38e0ac6e4bc86751273"
+    },
+    {
+      "old": "benchmarks/results/local/mps_capacity_131072q_chi768_16xa800_complete_20261009.json",
+      "new": "artifacts/benchmarks/local/mps_capacity_131072q_chi768_16xa800_complete_20261009.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "1098b02286f44f6e2d3fd0a6a80d681cda4f333b721e766a68dd67b50870f638"
+    },
+    {
+      "old": "benchmarks/results/local/mps_capacity_131072q_chi768_16xa800_repeat_complete_20260806.json",
+      "new": "artifacts/benchmarks/local/mps_capacity_131072q_chi768_16xa800_repeat_complete_20260806.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "df8c19b74cc173799e3894025fb8e72de72a786d4542a9aa5e67687298f482f5"
+    },
+    {
+      "old": "benchmarks/results/local/mps_capacity_131072q_chi768_16xa800_repeat_gpu_samples_20260806.csv",
+      "new": "artifacts/benchmarks/local/mps_capacity_131072q_chi768_16xa800_repeat_gpu_samples_20260806.csv",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "295bfc657c31e4609fc3bf899f76256147a5d19dc952d484538e05fc72c4c5f5"
+    },
+    {
+      "old": "benchmarks/results/local/mps_capacity_131072q_chi768_16xa800_repeat_raw_20260806.log",
+      "new": "artifacts/benchmarks/local/mps_capacity_131072q_chi768_16xa800_repeat_raw_20260806.log",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "747c81548cf499a986f3172e09452aa9d90902ee5f778933b891c4871f8051e9"
+    },
+    {
+      "old": "benchmarks/results/local/mps_capacity_131072q_chi768_1xa800_oom_20260805.json",
+      "new": "artifacts/benchmarks/local/mps_capacity_131072q_chi768_1xa800_oom_20260805.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "a3aa19c26c5444ce2a054a37efafd5646f377f937b4434cea32f5ca1c5004188"
+    },
+    {
+      "old": "benchmarks/results/local/mps_capacity_131072q_chi768_1xa800_oom_20261009.json",
+      "new": "artifacts/benchmarks/local/mps_capacity_131072q_chi768_1xa800_oom_20261009.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "98705cc99e07b91de8887be231e72343237989c26862eff5b8f06a821117a959"
+    },
+    {
+      "old": "benchmarks/results/local/mps_checkpoint_restart_16xa800_2node_adam_10cycle_20260805.json",
+      "new": "artifacts/benchmarks/local/mps_checkpoint_restart_16xa800_2node_adam_10cycle_20260805.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "6415a8b9659e33d6c20a57c9148c391b5c58f8cbb76098a2e181fc9547b28de6"
+    },
+    {
+      "old": "benchmarks/results/local/mps_checkpoint_restart_16xa800_2node_sgd_10cycle_20260805.json",
+      "new": "artifacts/benchmarks/local/mps_checkpoint_restart_16xa800_2node_sgd_10cycle_20260805.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "2bc1c40d0e81bedaf2beb1801998906e9cdf65f121d3023fee097be362df0802"
+    },
+    {
+      "old": "benchmarks/results/local/mps_checkpoint_restart_8xa800_adam_10cycle_20260805.json",
+      "new": "artifacts/benchmarks/local/mps_checkpoint_restart_8xa800_adam_10cycle_20260805.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "360a8aef2b053b6aff88c0d7dd1e1eae8913b7970f35122bf3b5b531184e7c8b"
+    },
+    {
+      "old": "benchmarks/results/local/mps_checkpoint_restart_8xa800_sgd_10cycle_20260805.json",
+      "new": "artifacts/benchmarks/local/mps_checkpoint_restart_8xa800_sgd_10cycle_20260805.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "a9153093b2b1f518c8b545792e7246fcd88a93d0e60f402d0e0a084dede5ef08"
+    },
+    {
+      "old": "benchmarks/results/local/mps_environment_channels_dispatch_a800.json",
+      "new": "artifacts/benchmarks/local/mps_environment_channels_dispatch_a800.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "aac98561fe24243f58c2c3a64314f8eec0142fac00049d6bc216aef29e46984f"
+    },
+    {
+      "old": "benchmarks/results/local/mps_environment_dispatch_a800.json",
+      "new": "artifacts/benchmarks/local/mps_environment_dispatch_a800.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "94960aa1fe4258fa7ad6ee4a45f5bdd625c19cfcd5c3e721bc1fa8b9d4372f48"
+    },
+    {
+      "old": "benchmarks/results/local/mps_matched_speed_shardability/matched_speed_1024sites_chi64_w1.json",
+      "new": "artifacts/benchmarks/local/mps_matched_speed_shardability/matched_speed_1024sites_chi64_w1.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "4bc5d1e93a26dda1bc6700318f96b821226c092a5bfb2df08c421f039eb4e98e"
+    },
+    {
+      "old": "benchmarks/results/local/mps_matched_speed_shardability/matched_speed_1024sites_chi64_w16.json",
+      "new": "artifacts/benchmarks/local/mps_matched_speed_shardability/matched_speed_1024sites_chi64_w16.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "2b086c26cd82fe40e1e873421817245d73dbd7c19ae0f417b2c895326c8daa6d"
+    },
+    {
+      "old": "benchmarks/results/local/mps_matched_speed_shardability/matched_speed_1024sites_chi64_w8.json",
+      "new": "artifacts/benchmarks/local/mps_matched_speed_shardability/matched_speed_1024sites_chi64_w8.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "5e96061d5dc7936575b1cf30ebd8815b51bc429eddbc28893a90910c57df94f9"
+    },
+    {
+      "old": "benchmarks/results/local/mps_matched_speed_shardability/matched_speed_2048sites_chi64_w1.json",
+      "new": "artifacts/benchmarks/local/mps_matched_speed_shardability/matched_speed_2048sites_chi64_w1.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "652506512608dd516d3476626839301fd66cc4390478b856a809ec9d399d101b"
+    },
+    {
+      "old": "benchmarks/results/local/mps_matched_speed_shardability/matched_speed_2048sites_chi64_w16.json",
+      "new": "artifacts/benchmarks/local/mps_matched_speed_shardability/matched_speed_2048sites_chi64_w16.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "ab32cf488e38b0a8f2d293f5b35eadb5c368e49ab36f639b4d9cfe42cc44801d"
+    },
+    {
+      "old": "benchmarks/results/local/mps_matched_speed_shardability/matched_speed_2048sites_chi64_w8.json",
+      "new": "artifacts/benchmarks/local/mps_matched_speed_shardability/matched_speed_2048sites_chi64_w8.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "6ac4444beb22c961867256da4a3ccec60dc24117c46eecf1fe28858a39f4780f"
+    },
+    {
+      "old": "benchmarks/results/local/mps_matched_speed_shardability/matched_speed_4096sites_chi64_w1.json",
+      "new": "artifacts/benchmarks/local/mps_matched_speed_shardability/matched_speed_4096sites_chi64_w1.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "901c58ed424a25555ee23a55b50640c3e6215495d1829d58257ecc2bae4f56ff"
+    },
+    {
+      "old": "benchmarks/results/local/mps_matched_speed_shardability/matched_speed_4096sites_chi64_w16.json",
+      "new": "artifacts/benchmarks/local/mps_matched_speed_shardability/matched_speed_4096sites_chi64_w16.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "523060f9988ef9c100fe9a78eecbf5413d22c16242d10c452853ca4cbe6b77ff"
+    },
+    {
+      "old": "benchmarks/results/local/mps_matched_speed_shardability/matched_speed_4096sites_chi64_w8.json",
+      "new": "artifacts/benchmarks/local/mps_matched_speed_shardability/matched_speed_4096sites_chi64_w8.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "e4c36883224f2c0bf4bd92d0b6f9f6e898cfe45d2b47e96b4b45fb73fb3c4de1"
+    },
+    {
+      "old": "benchmarks/results/local/mps_matched_speed_shardability/matched_speed_512sites_chi64_w1.json",
+      "new": "artifacts/benchmarks/local/mps_matched_speed_shardability/matched_speed_512sites_chi64_w1.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "ff5ec7d049b506bf9c5640a0ee37681c5ed76f19a9bfd3fa9f3834dfa8d4c678"
+    },
+    {
+      "old": "benchmarks/results/local/mps_matched_speed_shardability/matched_speed_512sites_chi64_w16.json",
+      "new": "artifacts/benchmarks/local/mps_matched_speed_shardability/matched_speed_512sites_chi64_w16.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "26d0bc68aee024466955bc9cee9865032d94ab9e1494e18dc4c83e696a29057c"
+    },
+    {
+      "old": "benchmarks/results/local/mps_matched_speed_shardability/matched_speed_512sites_chi64_w8.json",
+      "new": "artifacts/benchmarks/local/mps_matched_speed_shardability/matched_speed_512sites_chi64_w8.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "cf72df264e4c25b76ad01a2eda563dd2b78d6dc755e876f4febd970b00447abf"
+    },
+    {
+      "old": "benchmarks/results/local/mps_matched_speed_shardability/matched_speed_8192sites_chi64_w1.json",
+      "new": "artifacts/benchmarks/local/mps_matched_speed_shardability/matched_speed_8192sites_chi64_w1.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "c08dffcc045ce6b2156f56204ddd5e84f7fa30b00ab509a58f40f499709058eb"
+    },
+    {
+      "old": "benchmarks/results/local/mps_matched_speed_shardability/matched_speed_8192sites_chi64_w16.json",
+      "new": "artifacts/benchmarks/local/mps_matched_speed_shardability/matched_speed_8192sites_chi64_w16.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "3b08bcb7c1f5c60f9749bd72f5d08dd02d5430d7c33299e0037303b4acb0266e"
+    },
+    {
+      "old": "benchmarks/results/local/mps_matched_speed_shardability/matched_speed_8192sites_chi64_w8.json",
+      "new": "artifacts/benchmarks/local/mps_matched_speed_shardability/matched_speed_8192sites_chi64_w8.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "4baf4c4b7d6fb55f2a0c5bc3a0c805ad049f003efc1f5dad80c3dc0e88cfe467"
+    },
+    {
+      "old": "benchmarks/results/local/mps_matched_speed_shardability/summary.json",
+      "new": "artifacts/benchmarks/local/mps_matched_speed_shardability/summary.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "c8bef248ca41b95a9acf3df9fca6e6ba00f09d38c93c8be91410c300f177790f"
+    },
+    {
+      "old": "benchmarks/results/local/mps_observable_adjoint_dispatch_a800.json",
+      "new": "artifacts/benchmarks/local/mps_observable_adjoint_dispatch_a800.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "5446c918ddbd7c01d8ac90da70f74bffcef4b276046b3efc0571194b300c173d"
+    },
+    {
+      "old": "benchmarks/results/local/mps_one_site_dispatch_a800.json",
+      "new": "artifacts/benchmarks/local/mps_one_site_dispatch_a800.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "ef74213730777a8f89ed1d6c983108439b315ecbfd8e2675a6f2c60ac1c36c91"
+    },
+    {
+      "old": "benchmarks/results/local/mps_parameter_broadcast_16xa800_2node_20260805.json",
+      "new": "artifacts/benchmarks/local/mps_parameter_broadcast_16xa800_2node_20260805.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "5944cc42f0ecea3e2a61f85e108a1bab18ee50d4d2cf760a5eebc2c278dc6790"
+    },
+    {
+      "old": "benchmarks/results/local/mps_parameter_broadcast_8xa800_20260805.json",
+      "new": "artifacts/benchmarks/local/mps_parameter_broadcast_8xa800_20260805.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "6e38bef02e757140fda77307d1b550a4c023408bb622c76d582be5b16b424d0f"
+    },
+    {
+      "old": "benchmarks/results/local/mps_projected_two_site_dispatch_a800.json",
+      "new": "artifacts/benchmarks/local/mps_projected_two_site_dispatch_a800.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "f466d0b2adba8cb1615180262107715b4cdb98600a5d6ce0cd08f4b3bacdb1b6"
+    },
+    {
+      "old": "benchmarks/results/local/mps_sampling_collapse_a800.json",
+      "new": "artifacts/benchmarks/local/mps_sampling_collapse_a800.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "ce27d4e6bfbd66a14639604082ffb8c431592006a0599b16372efd24c2562704"
+    },
+    {
+      "old": "benchmarks/results/local/mps_sampling_collapse_dispatch_a800.json",
+      "new": "artifacts/benchmarks/local/mps_sampling_collapse_dispatch_a800.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "8c78444ed11555b9f7f38e843ce604285d3ec6879fcf256b2bbd320f82bbf1e4"
+    },
+    {
+      "old": "benchmarks/results/local/mps_single_node_certification.json",
+      "new": "artifacts/benchmarks/local/mps_single_node_certification.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "e7c039eae7ced91585985914625eeed5344719946a2c1ae51dc55a044e76347a"
+    },
+    {
+      "old": "benchmarks/results/local/mps_system_id_single_step_acceptance_8xa100.json",
+      "new": "artifacts/benchmarks/local/mps_system_id_single_step_acceptance_8xa100.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "3e35fd568e1c08b6f8a9a30468dd85c95afb705b6f4a338910e1d2d66374bc21"
+    },
+    {
+      "old": "benchmarks/results/local/mps_training_128q_l3_b64_adam_16gpu_exact_prefetch_probe_20260805.json",
+      "new": "artifacts/benchmarks/local/mps_training_128q_l3_b64_adam_16gpu_exact_prefetch_probe_20260805.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "fe0f78231eff26aa845c963c6ffc8f2b72c454f313f000e724222b2144fde62c"
+    },
+    {
+      "old": "benchmarks/results/local/mps_training_128q_l3_b64_adam_1gpu_exact_prefetch_probe_20260805.json",
+      "new": "artifacts/benchmarks/local/mps_training_128q_l3_b64_adam_1gpu_exact_prefetch_probe_20260805.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "89c71f205cfa51d3bdb5d9e9e6d6efc2d3858379bce0009cee2a8ed6bcd4d6df"
+    },
+    {
+      "old": "benchmarks/results/local/mps_training_128q_l3_b64_adam_2gpu_exact_prefetch_probe_20260805.json",
+      "new": "artifacts/benchmarks/local/mps_training_128q_l3_b64_adam_2gpu_exact_prefetch_probe_20260805.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "6304b01b1653c5ae562a3dda96ffe5ff332176b988d7f0bd32ae37af645a6f07"
+    },
+    {
+      "old": "benchmarks/results/local/mps_training_128q_l3_b64_adam_4gpu_exact_prefetch_probe_20260805.json",
+      "new": "artifacts/benchmarks/local/mps_training_128q_l3_b64_adam_4gpu_exact_prefetch_probe_20260805.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "4b9cd1f5b84fad8472a731e638c32e9123f383930b30354746c05091d14666d4"
+    },
+    {
+      "old": "benchmarks/results/local/mps_training_128q_l3_b64_adam_8gpu_exact_prefetch_probe_20260805.json",
+      "new": "artifacts/benchmarks/local/mps_training_128q_l3_b64_adam_8gpu_exact_prefetch_probe_20260805.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "f8ed7d81eb0722a98db83664b6ee08258707470d9a764170ff99cc2ab9f5f39a"
+    },
+    {
+      "old": "benchmarks/results/local/mps_training_128q_l4_b64_adam_16gpu_exact_bond_probe_20260805.json",
+      "new": "artifacts/benchmarks/local/mps_training_128q_l4_b64_adam_16gpu_exact_bond_probe_20260805.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "bf179cbbf4488e7f90b1e4d50a8e99c1f683252328424a88568b99af0822f9bf"
+    },
+    {
+      "old": "benchmarks/results/local/mps_training_128q_l4_b64_adam_8gpu_exact_bond_probe_20260805.json",
+      "new": "artifacts/benchmarks/local/mps_training_128q_l4_b64_adam_8gpu_exact_bond_probe_20260805.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "8350aea22784a5e3db751707fba98c02491c6fb8c5cf83710df883d7ee7127b6"
+    },
+    {
+      "old": "benchmarks/results/local/mps_training_256q_l3_b64_adam_16gpu_exact_prefetch_probe_20260805.json",
+      "new": "artifacts/benchmarks/local/mps_training_256q_l3_b64_adam_16gpu_exact_prefetch_probe_20260805.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "f3c15634ce8b0aa192bc90805f7515cad3eb255fdebac959037793881cca26bf"
+    },
+    {
+      "old": "benchmarks/results/local/mps_training_256q_l3_b64_adam_1gpu_exact_prefetch_probe_20260805.json",
+      "new": "artifacts/benchmarks/local/mps_training_256q_l3_b64_adam_1gpu_exact_prefetch_probe_20260805.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "bfd1b73e75f9079bd07405fdfb781a10d054df33e0af0050792c7dfdabb61881"
+    },
+    {
+      "old": "benchmarks/results/local/mps_training_256q_l3_b64_adam_2gpu_exact_prefetch_probe_20260805.json",
+      "new": "artifacts/benchmarks/local/mps_training_256q_l3_b64_adam_2gpu_exact_prefetch_probe_20260805.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "ebb1f81a45ba3c9bf66e6f5d2b7d8a249bc0ea1a35e1cc1f277bffdc4f14410c"
+    },
+    {
+      "old": "benchmarks/results/local/mps_training_256q_l3_b64_adam_4gpu_exact_prefetch_probe_20260805.json",
+      "new": "artifacts/benchmarks/local/mps_training_256q_l3_b64_adam_4gpu_exact_prefetch_probe_20260805.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "552b3332b696a770b71725298dda810e081bcb04b9e7fd8106365920858ad30b"
+    },
+    {
+      "old": "benchmarks/results/local/mps_training_256q_l3_b64_adam_8gpu_exact_prefetch_probe_20260805.json",
+      "new": "artifacts/benchmarks/local/mps_training_256q_l3_b64_adam_8gpu_exact_prefetch_probe_20260805.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "9a183972f2f8af59d01f12deb3679a24603a1af22e68a8e4faf1908e33ebd5d5"
+    },
+    {
+      "old": "benchmarks/results/local/mps_two_site_dispatch_a800.json",
+      "new": "artifacts/benchmarks/local/mps_two_site_dispatch_a800.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "c1069d7e8c9498e43a6191a4dae3787f5b64db6b3b7e04a5d3701f17bd202f53"
+    },
+    {
+      "old": "benchmarks/results/local/mps_wire_probability_dispatch_a800.json",
+      "new": "artifacts/benchmarks/local/mps_wire_probability_dispatch_a800.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "893a27c66416176a3c5e61a8777bdc9005920d6400150f6d7b5cbcea4548b2fd"
+    },
+    {
+      "old": "benchmarks/results/local/multinode_two_node_performance_20261001.json",
+      "new": "artifacts/benchmarks/local/multinode_two_node_performance_20261001.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "82788f14f3fbbcc7db7743393958fca0426c52304a5d564b795c96bef63d048e"
+    },
+    {
+      "old": "benchmarks/results/local/noise_selector_a800_20260806.json",
+      "new": "artifacts/benchmarks/local/noise_selector_a800_20260806.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "19087566a6f0f8db2ca022eba33f1eff2cc223021406fbd324fc4bcde1639cb0"
+    },
+    {
+      "old": "benchmarks/results/local/noise_selector_a800_calibrated_20260806.json",
+      "new": "artifacts/benchmarks/local/noise_selector_a800_calibrated_20260806.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "966649a85de4e56dc48c542b474839c1acccb97fccc1398c470797f149a3b16f"
+    },
+    {
+      "old": "benchmarks/results/local/noise_selector_calibration_a800_20260806.json",
+      "new": "artifacts/benchmarks/local/noise_selector_calibration_a800_20260806.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "b5f3a0208df7ff439428f95ee4ae2f5aacc7193b65032adc0bf3cf484952b68d"
+    },
+    {
+      "old": "benchmarks/results/local/noise_selector_calibration_a800_20260806.png",
+      "new": "artifacts/benchmarks/local/noise_selector_calibration_a800_20260806.png",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "0ef0d7052f26a4c6ec4a80d8615c6e7496c6689f91db446271fcde9a1d8c961a"
+    },
+    {
+      "old": "benchmarks/results/local/noise_selector_pilot_a800_20260806.json",
+      "new": "artifacts/benchmarks/local/noise_selector_pilot_a800_20260806.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "ad5414222105d4083a5cd2d952244265ad4eca99dc055996a136f36b28fae723"
+    },
+    {
+      "old": "benchmarks/results/local/noise_selector_pilot_curve_a800_20260806.json",
+      "new": "artifacts/benchmarks/local/noise_selector_pilot_curve_a800_20260806.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "c5cc7dfbac89baf7be399dd16a5f3f08d573ef59edbe11a791d0fa403153febd"
+    },
+    {
+      "old": "benchmarks/results/local/noise_selector_pilot_curve_a800_20260806.png",
+      "new": "artifacts/benchmarks/local/noise_selector_pilot_curve_a800_20260806.png",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "c1948cedc39f833b663b38a46ceea5516877c2ecc29a067cb9d068ddf28175d1"
+    },
+    {
+      "old": "benchmarks/results/local/noisy_statevector_a800_8gpu_adaptive_20260806.json",
+      "new": "artifacts/benchmarks/local/noisy_statevector_a800_8gpu_adaptive_20260806.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "87464114301568fb0158dc2b4734c4c85ca00b5889039606fbd7fe370ce39f37"
+    },
+    {
+      "old": "benchmarks/results/local/noisy_statevector_a800_8gpu_checkpoint_resume_20260806.json",
+      "new": "artifacts/benchmarks/local/noisy_statevector_a800_8gpu_checkpoint_resume_20260806.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "7599468ea17ac707481c58e9eb3cb38fad86ebd1d5cc827a5571ed8b0ce30dad"
+    },
+    {
+      "old": "benchmarks/results/local/noisy_statevector_a800_8gpu_failure_isolation_20260806.json",
+      "new": "artifacts/benchmarks/local/noisy_statevector_a800_8gpu_failure_isolation_20260806.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "6edb360bb9b4590a76572d2119104b3fbedba9a0caf4073afb362092d3ed1a26"
+    },
+    {
+      "old": "benchmarks/results/local/noisy_statevector_a800_scaling_20260806.png",
+      "new": "artifacts/benchmarks/local/noisy_statevector_a800_scaling_20260806.png",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "0e47ffb75cfab6d4ba0688a5f1706c016d8f02a4dfcd12c6f4f6f76a7e7c2a4e"
+    },
+    {
+      "old": "benchmarks/results/local/qec_clifford_dem_cpu_arm64_20261024.json",
+      "new": "artifacts/benchmarks/local/qec_clifford_dem_cpu_arm64_20261024.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "6d48d95f264a6514578ac917678121d1fc099497fff83b26aa62b5ba6a75acfa"
+    },
+    {
+      "old": "benchmarks/results/local/representation_agreement_cpu_grid.json",
+      "new": "artifacts/benchmarks/local/representation_agreement_cpu_grid.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "6fdfe301af5c33b786081c9ef598d048ee030b6696d23916b44755803cb5e4bb"
+    },
+    {
+      "old": "benchmarks/results/local/statevector_control_subspace_pack_dispatch_a800.json",
+      "new": "artifacts/benchmarks/local/statevector_control_subspace_pack_dispatch_a800.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "50ab90d8859984d9a11f5257aa9536ba932eddc2da2c81ab07c6c758e39b00ec"
+    },
+    {
+      "old": "benchmarks/results/local/statevector_control_subspace_unpack_dispatch_a800.json",
+      "new": "artifacts/benchmarks/local/statevector_control_subspace_unpack_dispatch_a800.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "6774a167b61679f589047eb237e9096687e8f4f761a460a44e552122e47a67c8"
+    },
+    {
+      "old": "benchmarks/results/local/statevector_local_2q_a800.json",
+      "new": "artifacts/benchmarks/local/statevector_local_2q_a800.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "7e7682b483b032638fdefaf6663a16ddb0fa3431524a77dcedd91c981247891c"
+    },
+    {
+      "old": "benchmarks/results/local/statevector_local_2q_dispatch_a800.json",
+      "new": "artifacts/benchmarks/local/statevector_local_2q_dispatch_a800.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "614c620d13d1fb2e633c56790e2a5789fde4cb67ffcdec4c5045f1a9647a9244"
+    },
+    {
+      "old": "benchmarks/results/local/statevector_local_adjoint_vjp_dispatch_a800.json",
+      "new": "artifacts/benchmarks/local/statevector_local_adjoint_vjp_dispatch_a800.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "180df18358b8ab81497be326a4312991760b3452b153c9e7f64ad83e7a07b026"
+    },
+    {
+      "old": "benchmarks/results/local/statevector_local_cx_dispatch_a800.json",
+      "new": "artifacts/benchmarks/local/statevector_local_cx_dispatch_a800.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "5cb989f029ccd951169d69d0f7878ffa352d7482a8b2d07003043f6615f3bf13"
+    },
+    {
+      "old": "benchmarks/results/local/statevector_local_cx_segment_dispatch_a800.json",
+      "new": "artifacts/benchmarks/local/statevector_local_cx_segment_dispatch_a800.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "5d55a0312625ed1c6d64efa5fd2c33252311e494e716901e4b9f4f27f3cf20c1"
+    },
+    {
+      "old": "benchmarks/results/local/statevector_local_diagonal_a800.json",
+      "new": "artifacts/benchmarks/local/statevector_local_diagonal_a800.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "d35d889f17e67c209d815994be35429229a77b736c8f36189508a75f7e82f66e"
+    },
+    {
+      "old": "benchmarks/results/local/statevector_local_diagonal_dispatch_a800.json",
+      "new": "artifacts/benchmarks/local/statevector_local_diagonal_dispatch_a800.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "b7bd51945f95ae92dee60c35739ae9880f25d0dbef997103db24d855a753cbbf"
+    },
+    {
+      "old": "benchmarks/results/local/statevector_marginal_probability_dispatch_a800.json",
+      "new": "artifacts/benchmarks/local/statevector_marginal_probability_dispatch_a800.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "4525427147f4afda7bd5c03a8a48874fe03e3459637c0f5125b3970aff277bf9"
+    },
+    {
+      "old": "benchmarks/results/local/statevector_marginal_probability_kernel_a800.json",
+      "new": "artifacts/benchmarks/local/statevector_marginal_probability_kernel_a800.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "28225659169180c6674c8f131adc068c3a3cadc9a2fce9ea2d11e270ca997e9d"
+    },
+    {
+      "old": "benchmarks/results/local/statevector_pauli_expectation_dispatch_a800.json",
+      "new": "artifacts/benchmarks/local/statevector_pauli_expectation_dispatch_a800.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "84da98fdf078785e46a8600bdd9fbc7dc74458336949a1dfa13940d9c3bace88"
+    },
+    {
+      "old": "benchmarks/results/local/statevector_pauli_expectation_kernel_a800.json",
+      "new": "artifacts/benchmarks/local/statevector_pauli_expectation_kernel_a800.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "9561ddec4144c82de0385107c7e351e792e58419e0e4476db2d30725e1445e14"
+    },
+    {
+      "old": "benchmarks/results/local/statevector_pauli_rotation_2q_a800.json",
+      "new": "artifacts/benchmarks/local/statevector_pauli_rotation_2q_a800.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "1a9e6f1e7c3ce9d557df3ef27ce9fad47404e2c02af5ff400ff9e9c6e780d54a"
+    },
+    {
+      "old": "benchmarks/results/local/statevector_pauli_rotation_2q_dispatch_a800.json",
+      "new": "artifacts/benchmarks/local/statevector_pauli_rotation_2q_dispatch_a800.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "b240cb8f71f58967c8fddbc3793a0c124364cfd97841b3db9da00f6f44045bbe"
+    },
+    {
+      "old": "benchmarks/results/local/statevector_pauli_rotation_tangent_dispatch_a800.json",
+      "new": "artifacts/benchmarks/local/statevector_pauli_rotation_tangent_dispatch_a800.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "60d4873f6686faa8b076645006c2e60f37aeaaa05557936657ee1f484d25edf7"
+    },
+    {
+      "old": "benchmarks/results/local/statevector_probability_dispatch_a800.json",
+      "new": "artifacts/benchmarks/local/statevector_probability_dispatch_a800.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "dcd33283aced26de11443ecb198dc6805eab7820a03e343a43860c18141bb5a0"
+    },
+    {
+      "old": "benchmarks/results/local/statevector_probability_kernel_a800.json",
+      "new": "artifacts/benchmarks/local/statevector_probability_kernel_a800.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "093c971bd7cf640a74a5e5dad4243acd2b825dc2c2185d6cac4da5d5cc728454"
+    },
+    {
+      "old": "benchmarks/results/local/statevector_reversible_3q_a800.json",
+      "new": "artifacts/benchmarks/local/statevector_reversible_3q_a800.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "50a8b61bcabaa658b31bc0ce3cbdf0c88a7bb3d341fffbf513690868a08c8f66"
+    },
+    {
+      "old": "benchmarks/results/local/statevector_reversible_3q_dispatch_a800.json",
+      "new": "artifacts/benchmarks/local/statevector_reversible_3q_dispatch_a800.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "223a7b8ae6081f684c711307f460e70b5257383134b3583c0b30595044f0f122"
+    },
+    {
+      "old": "benchmarks/results/local/statevector_reversible_vjp_dispatch_a800.json",
+      "new": "artifacts/benchmarks/local/statevector_reversible_vjp_dispatch_a800.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "36c788426ec780d23314154317668ea69898abb2f611d8f90805dd625bc76755"
+    },
+    {
+      "old": "benchmarks/results/local/statevector_rx_rz_sequence_dispatch_a800.json",
+      "new": "artifacts/benchmarks/local/statevector_rx_rz_sequence_dispatch_a800.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "251f8aaf76234635c5f1eb2dca221b686cd63129696f5b1efb5d270264067a9f"
+    },
+    {
+      "old": "benchmarks/results/local/statevector_rx_rz_tangent_dispatch_a800.json",
+      "new": "artifacts/benchmarks/local/statevector_rx_rz_tangent_dispatch_a800.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "d1cfef3782e417c18283e0d84621ad8d90bd7e4aa1938cfc2f972646bc8046fe"
+    },
+    {
+      "old": "benchmarks/results/local/statevector_ry_rz_pair_dispatch_a800.json",
+      "new": "artifacts/benchmarks/local/statevector_ry_rz_pair_dispatch_a800.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "f3a4cbd6b7355bfd51a8eff92641bb10faeb665c4ae4c78fe5a3832fd6a7ec64"
+    },
+    {
+      "old": "benchmarks/results/local/statevector_sharded_adjoint_vjp_dispatch_a800.json",
+      "new": "artifacts/benchmarks/local/statevector_sharded_adjoint_vjp_dispatch_a800.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "8f32e2da0f8d86d09edc158bd52c40ca10692c955939879077e51fea11c31424"
+    },
+    {
+      "old": "benchmarks/results/local/statevector_swap_sequence_a800.json",
+      "new": "artifacts/benchmarks/local/statevector_swap_sequence_a800.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "f5a1a7a82a914a2721743d239b421e1fb673ae16e08bd50bb9fa5c2c8d1cf01e"
+    },
+    {
+      "old": "benchmarks/results/local/statevector_swap_sequence_dispatch_a800.json",
+      "new": "artifacts/benchmarks/local/statevector_swap_sequence_dispatch_a800.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "50350cd0a917bdb7554a6d05fdf5d0632626666f82d0ebc436773182528720fb"
+    },
+    {
+      "old": "benchmarks/results/local/statevector_transpose_1q_dispatch_a800.json",
+      "new": "artifacts/benchmarks/local/statevector_transpose_1q_dispatch_a800.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "4b38d2cd4fa3235ce31bcada3046734ba08ce9b6273d973c7a66c8539f87035f"
+    },
+    {
+      "old": "benchmarks/results/local/tn_layout_contraction_a800.json",
+      "new": "artifacts/benchmarks/local/tn_layout_contraction_a800.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "df2683e112b7cf9bbb6a855e0959b4f942dae66486ff490b099a9c71e6e3224e"
+    },
+    {
+      "old": "benchmarks/results/scalability/README.md",
+      "new": "artifacts/benchmarks/scalability/README.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "8f20d89225232b9d2bccbaa1dd8023448da2cd69925334b45261641e6bf894e9"
+    },
+    {
+      "old": "benchmarks/results/scalability/mps_capacity_completion.json",
+      "new": "artifacts/benchmarks/scalability/mps_capacity_completion.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "408a0704a781ff54597ee168ffdc6684c94ca8fcbb597d355d6a3086decbbded"
+    },
+    {
+      "old": "benchmarks/results/scalability/mps_matched_speed_2n16g.json",
+      "new": "artifacts/benchmarks/scalability/mps_matched_speed_2n16g.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "b4d3c190b0f4aaecd8eff02577668901fafbc7b05696854a4ac9e163eb76f128"
+    },
+    {
+      "old": "benchmarks/results/scalability/statevector_capacity_completion.json",
+      "new": "artifacts/benchmarks/scalability/statevector_capacity_completion.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "08de465fcbc6280cbf758517ee3e20b8044fb589c1ae909ad9849f4fab97da97"
+    },
+    {
+      "old": "benchmarks/results/scalability/statevector_matched_speed_pair.json",
+      "new": "artifacts/benchmarks/scalability/statevector_matched_speed_pair.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "17c80b5b655c990c4fe7ff40fa54706c67a2d6b77a9f7a1a161b5b0a57d849a9"
+    },
+    {
+      "old": "benchmarks/results/scalability/statevector_matched_speed_world2.json",
+      "new": "artifacts/benchmarks/scalability/statevector_matched_speed_world2.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "7f28b32e11fcabfb88860a690965dfeffd3e251b4ba591722fa78f91bd4c8811"
+    },
+    {
+      "old": "benchmarks/results/scalability/statevector_matched_speed_world4.json",
+      "new": "artifacts/benchmarks/scalability/statevector_matched_speed_world4.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "b0c53a596e30360fc67a86a6db3dae84abcae7c16dee84200544e98884283275"
+    },
+    {
+      "old": "benchmarks/results/scalability/statevector_matched_speed_world8.json",
+      "new": "artifacts/benchmarks/scalability/statevector_matched_speed_world8.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "12f6a54d72711eb075dc2ce611b710ffe2b80b40af55ca6423c6ea1d1e29324c"
+    },
+    {
+      "old": "benchmarks/results/smoke/README.md",
+      "new": "artifacts/benchmarks/smoke/README.md",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "ad90251e4f64f11f8bb3603f02a2b431b21906836079c424a37c61d3a8fcd04d"
+    },
+    {
+      "old": "benchmarks/results/smoke/mps-single-node-preflight-patent-20260728.json",
+      "new": "artifacts/benchmarks/smoke/mps-single-node-preflight-patent-20260728.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "ebe8b98113a397590b7018125aaac40637e5f6e042c00e2dc6afeadf87ba3b7f"
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_boundary_transport/summary.json",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_boundary_transport/summary.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "dbb41be52a6a67db86927fc8df02f0ef19a603c1091b1c77ff752dfb7452d975"
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_communication_aware_ownership/summary.json",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_communication_aware_ownership/summary.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "5875a21a20565b4fd8a0615856914a4fa6f17a5e2fcb34f2faa88f6af858099a"
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_contraction_svd_fusion/summary.json",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_contraction_svd_fusion/summary.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "baab2acbc51201dd8c518c3607f4cf74979441e0f144d4064ea7e30cf2f9525e"
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_crossover_sprint1/summary.json",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_crossover_sprint1/summary.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "4ad9555e28edeec2e0f71d30dec871ca75c5f46e88e27bd56f2e7fdf39a1e86d"
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_cuda_graph_probe/summary.json",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_cuda_graph_probe/summary.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "e89686aca027974bb5afdc58be2d514aa0322eeaa96e4abbe42eecc07606af39"
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_gradient_buckets/summary.json",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_gradient_buckets/summary.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "e6ebd85fddc4be291dd316d41f538c28ff46e012a377707b2e8370acde47b5ef"
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_halo_overlap/summary.json",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_halo_overlap/summary.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "6e91fddbed26bba9335440776dcb24a5ff73c1bcdc5b9877e48a6e0fa7eafbe9"
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_large_bond_hybrid/summary.json",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_large_bond_hybrid/summary.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "48f8208204620463805787f34ab1ff218b6de11c08cf7508250e282dbff8d620"
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_large_bond_quarantine/summary.json",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_large_bond_quarantine/summary.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "8399e5d9f68fd16a72591001b299cf2b3fbaf351425c9ea7f15d72cd3f05263d"
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_qr_policy/summary.json",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_qr_policy/summary.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "e745bc59524c3f7c47a2602c5249df347ea7ef9db6bed8414b55686eadf22a73"
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_single_gpu_capacity/mps_single_gpu_capacity.json",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_single_gpu_capacity/mps_single_gpu_capacity.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "9090aa65b31f66b56de936f4f49f03b7e602700c1e9ce60c66a1624650905b51"
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_single_node/1gpu-adam.json",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_single_node/1gpu-adam.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "e9c17fa35697e5520b140cab2b94183508a084d0c4bef2f6bd976bdab0554add"
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_single_node/2gpu-adam.json",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_single_node/2gpu-adam.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "bc6f9107cad77a718695ec35e2a45ab1842d62d776ac23a65c6a8508972df5eb"
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_single_node/4gpu-adam.json",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_single_node/4gpu-adam.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "7d5f1f0d9ebaaa4f9463c9a4fa8a6ed22689eed91704426235d2239998b5793d"
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_single_node/8gpu-adam.json",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_single_node/8gpu-adam.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "d8e06078b3257ea3121cd6f4d1dc5a6389964014924432f39a7a9fbdf9f311f2"
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_single_node/audit_summary.json",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_single_node/audit_summary.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "6a1df7e0c16c6f7cda15316e9bd9792a59805e2d5584a4c58576099cd8be5cd2"
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_site_capacity_calibration_1024q_t8_b256_8xa100/capacity_comparison.json",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_site_capacity_calibration_1024q_t8_b256_8xa100/capacity_comparison.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "04d57f69ffbe2c99df733c09e55e7b5efa2a8db6e68e33c28188f6de13487578"
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_site_capacity_calibration_1024q_t8_b512_8xa100/capacity_comparison.json",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_site_capacity_calibration_1024q_t8_b512_8xa100/capacity_comparison.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "a2c675944a3aa7c5ab42af025ef0f457b7cf3a49dc56a25eceda4f6ea65580d1"
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_site_compiled_24q_8xa100/capacity_comparison.json",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_site_compiled_24q_8xa100/capacity_comparison.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "bc1c291092d1a71de69bafb219ed60b8c9b08f2b481c04f42581bc158a1421e7"
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_site_compiled_24q_8xa100/site_sharded.result.json",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_site_compiled_24q_8xa100/site_sharded.result.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "537abec426de9c79ec1011d48cf95561a0414cfdaec8a34a98165761671c8412"
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_site_probe_1024q_t20_b1024_8xa100/capacity_comparison.json",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_site_probe_1024q_t20_b1024_8xa100/capacity_comparison.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "f63c78c16e0d61e40f1c5c75feefa5a32e69f1c32c77dc8a1800c620a22f60bd"
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_solver_workspace_probe/summary.json",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_solver_workspace_probe/summary.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "1b48e21825b0d5466cf95a5d90f1bd451c9a1d14b5b035f0eead54534b5b04da"
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_sprint2_closeout/summary.json",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_sprint2_closeout/summary.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "2147422616b8b3e2c75b08b078f527d6150ea68dcd5230a851fd36c3308eba60"
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_svd_policy/summary.json",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_svd_policy/summary.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "09d43406831a41af610c65c0f473e58d2b1c2af517dcc24c657d1ada0e22d63a"
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_system_id_science_batch1_8q_8xa100_v2/capacity_comparison.json",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_system_id_science_batch1_8q_8xa100_v2/capacity_comparison.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "7b00fcb741090524b62b4b9ab8e4f859ae0da652c9476b1b4e05d4c8e44695e2"
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_system_id_science_batch1_8q_8xa100_v2/site_sharded.result.json",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_system_id_science_batch1_8q_8xa100_v2/site_sharded.result.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "75d4a9c669b8f14e04493fe1cb3d17f1e963bacdac6996d50e508e85f5ef3a58"
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_workspace_pool/summary.json",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_workspace_pool/summary.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "e5309c3356a02b7736051e596fa0fd939fdb7729cc4ad0ab2ceaebe46a53ec6e"
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/tensor_network_matched_speed_pair/tensor_network_matched_speed_pair.json",
+      "new": "artifacts/benchmarks/smoke/release_candidates/tensor_network_matched_speed_pair/tensor_network_matched_speed_pair.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "b9190783b9a24e0abd801f9b5c7e1343ab4ab5e7a8341864a4f4b9d5a164b883"
+    },
+    {
+      "old": "benchmarks/results/smoke/scalability_audit_summary.json",
+      "new": "artifacts/benchmarks/smoke/scalability_audit_summary.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "38d1332b29472636f6cc05b4d33a584007aea072a31a8ee85d324fbcb1e514b6"
+    },
+    {
+      "old": "benchmarks/results/smoke/statevector_pmap_all_to_all_cpu4_smoke.json",
+      "new": "artifacts/benchmarks/smoke/statevector_pmap_all_to_all_cpu4_smoke.json",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "c86001e8401cc681ad7579050e9f876451c65aedc8205f9c735f54a886958354"
+    },
+    {
+      "old": "benchmarks/results",
+      "new": "artifacts/benchmarks",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_directory": true
+    },
+    {
+      "old": "benchmarks/results/comparison",
+      "new": "artifacts/benchmarks/comparison",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_directory": true
+    },
+    {
+      "old": "benchmarks/results/local",
+      "new": "artifacts/benchmarks/local",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_directory": true
+    },
+    {
+      "old": "benchmarks/results/local/jax_jit_vqe_figures",
+      "new": "artifacts/benchmarks/local/jax_jit_vqe_figures",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_directory": true
+    },
+    {
+      "old": "benchmarks/results/local/mps_matched_speed_shardability",
+      "new": "artifacts/benchmarks/local/mps_matched_speed_shardability",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_directory": true
+    },
+    {
+      "old": "benchmarks/results/scalability",
+      "new": "artifacts/benchmarks/scalability",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_directory": true
+    },
+    {
+      "old": "benchmarks/results/smoke",
+      "new": "artifacts/benchmarks/smoke",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_directory": true
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates",
+      "new": "artifacts/benchmarks/smoke/release_candidates",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_directory": true
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_boundary_transport",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_boundary_transport",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_directory": true
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_communication_aware_ownership",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_communication_aware_ownership",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_directory": true
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_contraction_svd_fusion",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_contraction_svd_fusion",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_directory": true
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_crossover_sprint1",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_crossover_sprint1",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_directory": true
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_cuda_graph_probe",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_cuda_graph_probe",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_directory": true
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_gradient_buckets",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_gradient_buckets",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_directory": true
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_halo_overlap",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_halo_overlap",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_directory": true
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_large_bond_hybrid",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_large_bond_hybrid",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_directory": true
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_large_bond_quarantine",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_large_bond_quarantine",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_directory": true
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_qr_policy",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_qr_policy",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_directory": true
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_single_gpu_capacity",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_single_gpu_capacity",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_directory": true
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_single_node",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_single_node",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_directory": true
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_site_capacity_calibration_1024q_t8_b256_8xa100",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_site_capacity_calibration_1024q_t8_b256_8xa100",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_directory": true
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_site_capacity_calibration_1024q_t8_b512_8xa100",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_site_capacity_calibration_1024q_t8_b512_8xa100",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_directory": true
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_site_compiled_24q_8xa100",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_site_compiled_24q_8xa100",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_directory": true
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_site_probe_1024q_t20_b1024_8xa100",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_site_probe_1024q_t20_b1024_8xa100",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_directory": true
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_solver_workspace_probe",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_solver_workspace_probe",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_directory": true
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_sprint2_closeout",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_sprint2_closeout",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_directory": true
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_svd_policy",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_svd_policy",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_directory": true
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_system_id_science_batch1_8q_8xa100_v2",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_system_id_science_batch1_8q_8xa100_v2",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_directory": true
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/mps_workspace_pool",
+      "new": "artifacts/benchmarks/smoke/release_candidates/mps_workspace_pool",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_directory": true
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/statevector_single_gpu_capacity",
+      "new": "artifacts/benchmarks/smoke/release_candidates/statevector_single_gpu_capacity",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_directory": true
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/tensor_network_matched_speed_pair",
+      "new": "artifacts/benchmarks/smoke/release_candidates/tensor_network_matched_speed_pair",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_directory": true
+    },
+    {
+      "old": "benchmarks/results/smoke/release_candidates/tensor_network_single_gpu_capacity",
+      "new": "artifacts/benchmarks/smoke/release_candidates/tensor_network_single_gpu_capacity",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_directory": true
     }
   ],
   "retired_namespace_parents": [
@@ -10831,6 +13052,7 @@
     "flagquantum/core/algebra",
     "flagquantum/compiler/_torch",
     "flagquantum/compiler/_hybrid/frontend",
-    "flagquantum/compiler/_hybrid/dynamic"
+    "flagquantum/compiler/_hybrid/dynamic",
+    "benchmarks/results"
   ]
 }

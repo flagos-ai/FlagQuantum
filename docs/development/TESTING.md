@@ -48,7 +48,7 @@ unbounded, is still caught.
 Release-grade scalability evidence requires a promoted benchmark payload that
 passes `flagquantum.runtime.audit.release_policy.require_distributed_scalability(...)`
 and the benchmark audit commands
-for `benchmarks/results/scalability/`.
+for `artifacts/benchmarks/scalability/`.
 
 ## Quick Start
 
@@ -523,8 +523,8 @@ performance benchmark generation remains explicit and outside ordinary pytest
 runs. Use these commands before promoting benchmark JSON or release notes:
 
 ```bash
-python benchmarks/audit_results.py --input benchmarks/results
-python benchmarks/audit_results.py --input benchmarks/results/scalability --require-scalability
+python benchmarks/audit_results.py --input artifacts/benchmarks
+python benchmarks/audit_results.py --input artifacts/benchmarks/scalability --require-scalability
 ```
 
 Release-grade scalability requires one logical workload sharded across ranks,
@@ -536,7 +536,7 @@ Before running the single-node MPS NCCL certification matrix, execute:
 
 ```bash
 python tools/validation/check_mps_single_node_certification_environment.py \
-  --json-output benchmarks/results/smoke/mps-single-node-preflight.json
+  --json-output artifacts/benchmarks/smoke/mps-single-node-preflight.json
 ```
 
 The preflight requires a clean tree, eight visible GPUs of one model, PyTorch

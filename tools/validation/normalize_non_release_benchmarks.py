@@ -19,7 +19,7 @@ from typing import Any
 
 from flagquantum.runtime.audit import audit_distributed_scalability
 
-ROOT = Path(__file__).resolve().parents[2] / "benchmarks" / "results"
+ROOT = Path(__file__).resolve().parents[2] / "artifacts" / "benchmarks"
 EVIDENCE_CLASSES = {
     "local": "local_non_release",
     "comparison": "comparison_non_release",

@@ -434,10 +434,10 @@ def test_only_a_full_length_run_is_read_out_of_prose(repository: Path) -> None:
 
 def test_gate_walks_the_benchmark_result_root(repository: Path) -> None:
     # Red before this change: the walked roots named `artifacts/` only, so the pins
-    # under `benchmarks/results/` were never asked however many validators existed.
+    # under `artifacts/benchmarks/` were never asked however many validators existed.
     # That is where the release-candidate artifacts recording revisions no ref
     # reaches were found, so the second root is asserted, not assumed.
-    path = repository / "benchmarks" / "results" / "smoke" / "candidate.json"
+    path = repository / "artifacts" / "benchmarks" / "smoke" / "candidate.json"
     path.parent.mkdir(parents=True)
     path.write_text(
         json.dumps({"source_commit": ABSENT_REVISION}) + "\n", encoding="utf-8"
@@ -457,11 +457,11 @@ def test_gate_walks_the_benchmark_result_root(repository: Path) -> None:
     errors = _errors(
         repository,
         repository / "artifacts",
-        repository / "benchmarks" / "results",
+        repository / "artifacts" / "benchmarks",
     )
 
     assert len(errors) == 1
-    assert "benchmarks/results/smoke/candidate.json" in errors[0]
+    assert "artifacts/benchmarks/smoke/candidate.json" in errors[0]
     assert "source_commit" in errors[0]
 
 
@@ -1330,7 +1330,7 @@ def test_a_shortened_citation_outside_the_declared_roots_is_not_reported(
 
 def test_checked_in_evidence_accounts_for_every_recorded_revision() -> None:
     # The green-after state of this change, asserted against the real tree: every
-    # full-length revision recorded under `artifacts/` or `benchmarks/results/` is
+    # full-length revision recorded under `artifacts/` or `artifacts/benchmarks/` is
     # either obtainable from this repository or declared in
     # `evidence-revision-origins.toml`. This is what fails when a new artifact
     # records a pin nobody can obtain, so the disclosure cannot quietly fall behind
@@ -1345,7 +1345,7 @@ def test_checked_in_evidence_accounts_for_every_recorded_revision() -> None:
 
 def test_the_walked_roots_include_the_jiuding_evidence_directory() -> None:
     # Red before this change: the roots were `artifacts/` and
-    # `benchmarks/results/`, so the four Jiuding records under
+    # `artifacts/benchmarks/`, so the four Jiuding records under
     # `docs/development/evidence/` were read by no check at all -- even though
     # `docs/guides/JIUDING.md` and the release notes cite them as the hardware
     # evidence for the claims they make. The root is asserted rather than assumed,

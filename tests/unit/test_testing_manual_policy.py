@@ -94,8 +94,8 @@ def test_testing_manual_lists_current_commands():
         'python -m pytest -m "distributed_cpu or release_gate or benchmark_contract" -q',
         'python -m pytest -m "distributed_accel and gpu" -q',
         'python -m pytest -m "distributed_multinode" -q',
-        "python benchmarks/audit_results.py --input benchmarks/results",
-        "python benchmarks/audit_results.py --input benchmarks/results/scalability --require-scalability",
+        "python benchmarks/audit_results.py --input artifacts/benchmarks",
+        "python benchmarks/audit_results.py --input artifacts/benchmarks/scalability --require-scalability",
     ):
         assert command in text
 

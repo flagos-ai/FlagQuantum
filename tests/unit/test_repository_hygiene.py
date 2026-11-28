@@ -248,3 +248,26 @@ def test_pinned_upload_bundle_size_ceiling_is_path_specific_and_bounded(
         "tracked file exceeds" in error
         for error in violations(tmp_path, max_file_bytes=DEFAULT_MAX_FILE_BYTES)
     )
+
+
+def test_result_budget_counts_existing_qualtran_and_other_canonical_families(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import tools.architecture.check_repository_hygiene as hygiene
+
+    files = [
+        tmp_path / "artifacts/benchmarks/qualtran/record.jsonl",
+        tmp_path / "artifacts/benchmarks/local/record.json",
+    ]
+    for index, path in enumerate(files):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"x" * (index + 2))
+    monkeypatch.setattr(hygiene, "tracked_files", lambda root: tuple(files))
+    metrics = hygiene.repository_metrics(tmp_path)
+    assert metrics["benchmark_result_files"] == 2
+    assert metrics["benchmark_result_bytes"] == 5
+    errors = hygiene.violations(
+        tmp_path, max_file_bytes=10, max_result_files=1, max_result_bytes=4
+    )
+    assert len(errors) == 2
+    assert all("benchmark results" in error for error in errors)

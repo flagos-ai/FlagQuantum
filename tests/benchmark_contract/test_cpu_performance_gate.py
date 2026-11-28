@@ -11,7 +11,7 @@ from flagquantum.benchmarking.cpu_performance_gate import evaluate
 
 pytestmark = pytest.mark.benchmark_contract
 ROOT = Path(__file__).parents[2]
-RESULTS = ROOT / "benchmarks" / "results" / "comparison"
+RESULTS = ROOT / "artifacts" / "benchmarks" / "comparison"
 
 
 def _payload(*, schema: str = "flagquantum.simulator_workload_corpus.v1") -> dict:

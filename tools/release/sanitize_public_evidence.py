@@ -15,7 +15,7 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PUBLIC_EVIDENCE_ROOTS = (ROOT / "artifacts", ROOT / "benchmarks" / "results")
+PUBLIC_EVIDENCE_ROOTS = (ROOT / "artifacts",)
 
 HOSTNAME = re.compile(r'("hostname"\s*:\s*)"(?!redacted")[^"]*"')
 PRIVATE_IPV4 = re.compile(

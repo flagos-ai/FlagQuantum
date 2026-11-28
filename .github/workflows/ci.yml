@@ -539,7 +539,7 @@ jobs:
       # asked -- which is how nineteen artifacts under `artifacts/` came to record
       # revisions this repository does not contain. This step asks a directory
       # instead of a list, and asks two questions: every full-length revision at
-      # any depth in an artifact under `artifacts/` or `benchmarks/results/` must
+      # any depth in an artifact under `artifacts/` or `artifacts/benchmarks/` must
       # be obtainable here -- this repository holds the commit and a ref reaches
       # it -- or be accounted for by an origin, either declared in
       # `evidence-revision-origins.toml` or stated inside the artifact as

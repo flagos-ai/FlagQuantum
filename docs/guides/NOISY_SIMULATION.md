@@ -213,7 +213,7 @@ and 1,000 output shots. Median end-to-end times over three runs were:
 These timings include planning, noisy evolution, and counts. No truncation was
 observed for this particular rank-2 workload. They are workload-specific
 capacity evidence, not a general performance promise. The raw record is
-[`cpu_noisy_mps_counts_20260924.json`](../../benchmarks/results/local/cpu_noisy_mps_counts_20260924.json).
+[`cpu_noisy_mps_counts_20260924.json`](../../artifacts/benchmarks/local/cpu_noisy_mps_counts_20260924.json).
 
 For dense circuits that fit statevector memory, trajectories can be processed
 in true tensor batches:
@@ -277,7 +277,7 @@ events with maximum Kraus rank 4 and selected `noisy_statevector`. The exact
 density candidate was rejected because trajectories were explicitly
 requested; MPS remained eligible but carried truncation-error semantics. The
 reproducible snapshot is
-`benchmarks/results/local/noise_selector_a800_20260806.json`.
+`artifacts/benchmarks/local/noise_selector_a800_20260806.json`.
 
 The broader A800 calibration artifact covers 8/10/12/16 qubits, depth 4/8,
 and local-only versus full gate-noise placement. Batched statevector timings
@@ -288,10 +288,10 @@ trajectories completed in 3.91 s with about 457 MiB peak allocation. On the
 trajectories. These results demonstrate why memory size alone is not a speed
 model; MPS remains valuable for capacity and low-entanglement regimes.
 
-![A800 selector calibration](../../benchmarks/results/local/noise_selector_calibration_a800_20260806.png)
+![A800 selector calibration](../../artifacts/benchmarks/local/noise_selector_calibration_a800_20260806.png)
 
 Raw measurements are in
-`benchmarks/results/local/noise_selector_calibration_a800_20260806.json`.
+`artifacts/benchmarks/local/noise_selector_calibration_a800_20260806.json`.
 
 The artifact can be supplied as an optional selector cost input:
 
@@ -301,7 +301,7 @@ selection = plan_noise_execution_selection(
     noise,
     trajectories=128,
     trajectory_batch_size=64,
-    calibration="benchmarks/results/local/noise_selector_calibration_a800_20260806.json",
+    calibration="artifacts/benchmarks/local/noise_selector_calibration_a800_20260806.json",
 )
 ```
 
@@ -310,7 +310,7 @@ lowered-channel counts, backend mode, trajectory batch size, and world size
 match. If both eligible trajectory backends match, the measured-time estimate decides; an
 incomplete or mismatched calibration falls back to the analytic policy. The
 8-qubit single-A800 full-noise decision and all candidate evidence are preserved in
-`benchmarks/results/local/noise_selector_a800_calibrated_20260806.json`. Public
+`artifacts/benchmarks/local/noise_selector_a800_calibrated_20260806.json`. Public
 `flagquantum.runtime.run_native(..., noise_performance_calibration=...)` uses
 the same policy.
 
@@ -342,8 +342,8 @@ python benchmarks/export_noise_pilot_selection.py \
   --pilot-trajectories 32 --trajectory-cap 4096 \
   --trajectory-batch-size 64 --target-standard-error 0.02 \
   --seed 20260806 \
-  --calibration benchmarks/results/local/noise_selector_calibration_a800_20260806.json \
-  --output benchmarks/results/local/noise_selector_pilot_a800_20260806.json
+  --calibration artifacts/benchmarks/local/noise_selector_calibration_a800_20260806.json \
+  --output artifacts/benchmarks/local/noise_selector_pilot_a800_20260806.json
 ```
 
 On the documented single-A800 workload, the fixed-ID pilot measured maximum
@@ -362,7 +362,7 @@ stored in the JSON artifact. Runtime stopping still uses observed error.
 
 The fixed-workload A800 curve tests 32, 128, 512, and 2,048 pilot trajectories:
 
-![A800 pilot-size curve](../../benchmarks/results/local/noise_selector_pilot_curve_a800_20260806.png)
+![A800 pilot-size curve](../../artifacts/benchmarks/local/noise_selector_pilot_curve_a800_20260806.png)
 
 The simultaneous variance bound tightened from 1.0 to 0.5745, 0.2394, and
 0.1104. The smallest conservative target count was 599 at a 512-trajectory
@@ -372,7 +372,7 @@ importantly, that 512 pilot took 6.51 s, already exceeding the calibrated
 point. Pilot planning is useful primarily after exact density has become
 ineligible by memory or scale, rather than as mandatory overhead for small
 systems. Raw evidence is in
-`benchmarks/results/local/noise_selector_pilot_curve_a800_20260806.json`; the plotting
+`artifacts/benchmarks/local/noise_selector_pilot_curve_a800_20260806.json`; the plotting
 script exports PNG, PDF, and SVG.
 
 ### Distributed selector calibration
@@ -397,7 +397,7 @@ from the sealed raw benchmark JSON files with:
 
 ```bash
 python benchmarks/build_distributed_noise_selector_calibrations.py \
-  --inputs benchmarks/results/local/noisy_statevector_a800_{1,2,4,8}gpu_20260806.json \
+  --inputs artifacts/benchmarks/local/noisy_statevector_a800_{1,2,4,8}gpu_20260806.json \
   --output-dir artifacts/development/distributed_selector_calibrations
 ```
 
@@ -410,7 +410,7 @@ circuit, noise model, seed, and global trajectory IDs fixed:
 python benchmarks/benchmark_noisy_statevector_trajectories.py \
   --n-wires 12 --depth 8 --trajectories 256 \
   --batch-sizes 1 8 32 64 --repeats 3 --device cuda \
-  --output benchmarks/results/noisy-statevector.json
+  --output artifacts/benchmarks/noisy-statevector.json
 ```
 
 It refuses to report results if a seeded expectation changes with batch size.
@@ -423,10 +423,10 @@ The 2026-08-06 A800 evidence run used 512 fixed global trajectories on a
 A800-SXM4-80GB GPUs. The 8-GPU result is 7.29× the single-GPU throughput
 (91.1% strong-scaling efficiency). Timings include the public `fq.run` planner,
 runtime, and NCCL statistics reduction. These are medians of two executions;
-raw JSON is retained under `benchmarks/results/` and should not be generalized
+raw JSON is retained under `artifacts/benchmarks/` and should not be generalized
 to other circuits or noise densities.
 
-![A800 noisy-statevector scaling](../../benchmarks/results/local/noisy_statevector_a800_scaling_20260806.png)
+![A800 noisy-statevector scaling](../../artifacts/benchmarks/local/noisy_statevector_a800_scaling_20260806.png)
 
 Rank-local semantic execution is available through `rank` and `world_size`.
 `merge_noisy_statevector_results` validates compatible plans, disjoint global
@@ -444,7 +444,7 @@ fail before execution rather than risk mismatched collective ordering. An
 8×A800 validation requested 512 trajectories with minimum 128 and target
 standard error 0.03; it converged and stopped globally after 128 trajectories.
 The raw result is
-`benchmarks/results/local/noisy_statevector_a800_8gpu_adaptive_20260806.json`.
+`artifacts/benchmarks/local/noisy_statevector_a800_8gpu_adaptive_20260806.json`.
 
 Statevector statistics checkpoints are atomic and tensor-only. They bind the
 requested count, base seed, completed global IDs, Welford moments, circuit
@@ -457,7 +457,7 @@ An 8×A800 interruption test wrote 8 rank-local checkpoints after 128/512
 global trajectories and completed 512/512 after a new torchrun launch. Against
 the uninterrupted execution, maximum expectation and variance differences
 were `1.79e-7` and `1.86e-8`. Raw resumed output is
-`benchmarks/results/local/noisy_statevector_a800_8gpu_checkpoint_resume_20260806.json`.
+`artifacts/benchmarks/local/noisy_statevector_a800_8gpu_checkpoint_resume_20260806.json`.
 
 With `continue_on_error=True`, a failed vectorized batch is retried one global
 trajectory at a time. Successful trajectories still contribute to moments;
@@ -466,7 +466,7 @@ and checkpoints. Collective completion gathers explicit ID lists, so holes are
 never inferred from counts. An 8×A800 injected-failure run isolated global ID
 3 on rank 3, completed 127/128 trajectories, reduced global statistics, and
 exited all ranks without a collective hang. Raw evidence is
-`benchmarks/results/local/noisy_statevector_a800_8gpu_failure_isolation_20260806.json`.
+`artifacts/benchmarks/local/noisy_statevector_a800_8gpu_failure_isolation_20260806.json`.
 
 The complete executable version is
 [`examples/simulation/noisy_simulation_v1.py`](../../examples/simulation/noisy_simulation_v1.py).
