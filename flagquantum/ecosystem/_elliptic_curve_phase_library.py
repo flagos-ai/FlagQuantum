@@ -16,13 +16,21 @@ from ..compiler.formats.legacy_basis_vector_factories import (
     basis_vector_factories,
     x_basis_vector_factories,
 )
-from ..compiler.formats.legacy_component_arguments import AffinePointArgument
+from ..compiler.formats.legacy_component_arguments import (
+    AffinePointArgument,
+    ControlSpecification,
+)
 from ..compiler.formats.legacy_component_resolution import (
     ComponentFactory,
     ResolvedArgument,
 )
+from ..compiler.formats.legacy_controlled_factories import controlled_via_and_factories
 from ..compiler.formats.legacy_modular_addition_factories import _integer
 from ..compiler.formats.legacy_word_factories import _rename_program
+from ..compiler.registers.component_control import (
+    ControlAdder,
+    component_program_control_adder,
+)
 from ..compiler.registers.elliptic_curve.double_phase_component import (
     curve_double_phase_program,
 )
@@ -30,12 +38,14 @@ from ..compiler.registers.elliptic_curve.phase_estimation_component import (
     curve_phase_estimation_program,
 )
 from ..core.ir.program import FunctionRecord, ProgramRecord
+from ..core.ir.program.register_types import quantum_bit_type
 from ..core.ir.program.registers import Register
 from ..errors import SerializationError
 from ._elliptic_curve_phase_adjoint import (
     double_phase_constructor_inverse,
     phase_constructor_inverse,
 )
+from ._elliptic_curve_phase_control import control_phase_constructor
 from ._elliptic_curve_window_library import elliptic_curve_window_factories
 from ._fourier_measurement_library import fourier_measurement_factories
 from ._source_constructor_adjoints import constructor_adjoint_factories
@@ -151,11 +161,66 @@ def elliptic_curve_phase_factories() -> dict[str, ComponentFactory]:
         )
         return _rename_program(graph, name)
 
+    records: dict[
+        FunctionRecord, tuple[ProgramRecord, dict[str, ResolvedArgument], bool]
+    ] = {}
+
+    def capture(factory: ComponentFactory, double_phase: bool) -> ComponentFactory:
+        def construct(
+            name: str,
+            registers: tuple[Register, ...] | None,
+            arguments: Mapping[str, ResolvedArgument],
+        ) -> FunctionRecord | ProgramRecord:
+            result = factory(name, registers, arguments)
+            program = _program(result)
+            records[program.functions[0]] = program, dict(arguments), double_phase
+            return result
+
+        return construct
+
+    def positive(child: FunctionRecord) -> tuple[ProgramRecord, ControlAdder]:
+        if child not in records:
+            raise SerializationError("Missing exact forward phase control context")
+        program, fields, double_phase = records[child]
+        controlled = _rename_program(
+            control_phase_constructor(program, fields, double=double_phase),
+            child.name + "_positive",
+        )
+        return controlled, component_program_control_adder(controlled)
+
+    def controlled(
+        name: str,
+        registers: tuple[Register, ...] | None,
+        arguments: Mapping[str, ResolvedArgument],
+    ) -> ProgramRecord:
+        child, spec = arguments.get("subbloq"), arguments.get("ctrl_spec")
+        if (
+            set(arguments) != {"subbloq", "ctrl_spec"}
+            or not isinstance(child, FunctionRecord)
+            or not isinstance(spec, ControlSpecification)
+            or len(spec.clauses) != 1
+            or spec.clauses[0][0] != quantum_bit_type()
+            or spec.clauses[0][1].shape != ()
+            or spec.clauses[0][1].item() != 1
+        ):
+            raise SerializationError("Phase control requires one positive scalar QBit")
+        program, _ = positive(child)
+        if registers is not None and registers != program.functions[0].registers:
+            raise SerializationError("Invalid original controlled phase signature")
+        return _rename_program(program, name)
+
     inverse_phase = partial(phase_constructor_inverse, phase)
-    return constructor_adjoint_factories(
-        {_PHASE: phase, _DOUBLE: double},
+    catalogue = constructor_adjoint_factories(
+        {_PHASE: capture(phase, False), _DOUBLE: capture(double, True)},
         {
             _PHASE: inverse_phase,
             _DOUBLE: partial(double_phase_constructor_inverse, double, phase),
         },
     )
+    return {
+        **catalogue,
+        "qualtran._infra.controlled.Controlled": controlled,
+        **controlled_via_and_factories(
+            control_system=positive, allow_symbolic_targets=True
+        ),
+    }

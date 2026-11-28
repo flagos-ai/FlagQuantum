@@ -121,3 +121,40 @@ cases, strict typing for all three changed Python files, formatting, Algorithms
 scope, architecture, IR and public API checks. The Cirq 1.6.1 lane passed all
 20 selected model and physical phase cases with the native Kickmix extension
 present.
+
+## Exact inverse and forward control constructor ownership (2026-11-29)
+
+The native phase catalogue now binds explicit Adjoint constructors for scalar
+phase, window phase and the double-phase parent. Each parent reverses its actual
+stored calls through explicitly selected state/effect, point-addition and dirty
+allocation owners. Named opaque roles are never selected by equal signatures.
+The original MeasureQFT inverse remains a declaration, as do source-refused
+scalar additions and PlusEffect bodies. No measured instruction list is reversed.
+
+Forward positive controls propagate through the original ordered calls, retaining
+non-THRU controlled-state and measurement refusal declarations. Existing curve
+control owners supply available window bodies. Raw initialization remains raw;
+dirty Free calls retain the original control-pass-through rule. Two different
+point tables receive distinct controlled identities even when their available
+opaque bodies have equal shapes. A full parent/dependency comparison caught and
+fixed an initial accidental merge of these two roles.
+
+Eight inverse constructor transports at depths zero/one and six controlled
+parent/phase comparisons pass. Four scalar inverse/control transports also pass
+independently with Cirq 1.6. The existing forward and local integration selection
+passes 96 cases. Frozen source files and actual Qualtran 0.7.0/Kickmix 0.1 Simulator
+are verified. Reuse the previously accepted selected-window complex columns,
+applicable measurement histories and private-work certificates: no execution
+owner changed. Whole physical phase channels and primitive counts remain
+unavailable at the original refused terminal, independently of model estimates.
+
+Negative and two grouped predicate controls additionally pass their complete
+wrapper and available phase-child comparisons. Their positive helper uses a
+distinct name, retaining the original unmodified child declaration.
+
+The scalar protocol intake records concrete remaining work: reverse-of-control,
+control-of-inverse and second controls.
+Default phase-model bridging and complete file disposition remain open. These
+native gaps are not waived as source defects. Evidence is recorded in
+`g2-phase-remaining-protocol-intake-20261129.json`, alongside the inverse,
+distinct-control-role, Cirq 1.6 and integration logs with the same date.
