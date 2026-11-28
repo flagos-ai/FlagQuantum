@@ -248,3 +248,44 @@ The ECC parents remain open until those complete source adjoint paths and their
 explicit exact leaf ownership are connected. The next batch must reuse the
 existing exact-adjoint framework and must not reverse measurements or infer an
 unknown inverse from an ABI. Receipt: g2-curve-inherited-protocol-intake-20261129.json.
+
+
+## Ordinary window inverse binding (2026-11-29)
+
+The native inverse adapter uses the source's explicit pair: QROAMClean.adjoint()
+returns its adjoint wrapper, and that wrapper.adjoint() returns the original
+QROAMClean. It reverses the five-call window root using that exact pair and the
+owned six-stage ECAdd inverse. It never reverses measurement/reset instructions
+or manufactures a body for the model-only erasure leaf. The original loaded-bank
+input promise and RIGHT/LEFT ownership remain attached to the corresponding
+calls. The existing source constructor recipe owner preserves the direction
+through serialization without SDK imports at resolution.
+
+The finite-width symbolic-modulus/multiplication-window inverse owners and
+inverse/control context composition remain real implementation gaps. The parent
+is not accepted merely because the five-call inverse shell is available. Prior
+forward bank, complex branch, scratch and resource certificates apply only to
+unchanged complete dependency definitions; they do not establish a universal
+whole-window inverse measurement channel.
+
+
+The ordinary adjoint batch completes 14 changed source/constructor/numerical
+cases per SDK across the concentrated and symbolic-window tiers, plus 270 final
+Compiler/local-integration checks per SDK in Cirq 1.7 and 1.6. Original byte
+round trips and SDK-blocked resolution cover shallow and expanded roots.
+The first combined runs exposed a retained-caller refusal-message regression;
+the corrected standalone validation preserves the old behavior and both final
+270-case tiers pass. An oversized intake reached its time bound, and a separate
+profiling process crashed while collecting repeated interpreter stack dumps;
+neither is counted as successful acceptance. Final scoped source paths and
+numerical reruns completed without the profiler. Strict four-file typing,
+formatting, ownership, architecture, IR/API, required/Cirq and documentation
+checks pass. Frozen source blobs and a real Kickmix 0.1 Simulator are required.
+See g2-curve-adjoint-final-cirq17/16-20261129.log,
+g2-curve-adjoint-compiler-retained-callers-cirq17/16-20261129.log and the
+symbolic-window/numerical-final receipts in the reference evidence directory.
+
+The next literal-source intake confirms five still-missing native symbolic
+modulus inverses with 24/24/28/16/6 calls. These are implementation gaps, not
+waived upstream defects; g2-curve-symbolic-inverse-frontier-20261129.json records
+the exact source successes and native failures. The parent checkboxes stay open.

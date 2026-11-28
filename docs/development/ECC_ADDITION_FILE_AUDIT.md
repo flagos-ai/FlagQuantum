@@ -650,3 +650,73 @@ The ECC parents remain open until those complete source adjoint paths and their
 explicit exact leaf ownership are connected. The next batch must reuse the
 existing exact-adjoint framework and must not reverse measurements or infer an
 unknown inverse from an ABI. Receipt: g2-curve-inherited-protocol-intake-20261129.json.
+
+
+## Ordinary exact adjoint constructor closure (2026-11-29)
+
+The next implementation binds the original Adjoint wrapper through the existing
+compilation-local constructor recipe owner. It does not infer an inverse from a
+signature. Concrete ordinary stages retain 20/24/24/28/16/61 calls and ECAdd six.
+Compiler selects full literal arithmetic pairs, derives the remaining typed call
+hierarchy, and reuses authoritative Cast, Split/Join and lifetime inverses.
+Opaque source constructors require explicit named inverse owners; equal through
+signatures never imply a self-adjoint declaration. The immediate-call path now
+preserves a nondefault entry name when embedded in a surrounding constructor.
+
+Source Add-adjoint places two independent Split calls in the opposite order to
+the existing native Add owner. Its complete native definition must match that
+already certified owner before its numerical/gate evidence is reused. No source
+operand, edge, computational call, measurement or feedback difference is waived.
+
+New primitive execution of the coordinate and product inverse constructors
+covers the complete 486/72 input images of the recorded valid forward domains.
+All certified raw erasure histories return the correct columns with zero work;
+separate coherent executions retain absolute complex amplitudes. This is an
+image-domain inverse certificate, not a universal claim for arbitrary dirty or
+out-of-range inputs. Existing forward defect witnesses remain applicable.
+
+| Product inverse, n=3/p=3/window=1 | Observed primitive | Original model |
+| --- | ---: | ---: |
+| Instructions | 3257 | Not a primitive instruction estimate |
+| T/T-dagger | 572 | 572 from 143 modeled ANDs |
+| Measurements | 191 | 143 |
+| Stored root calls | 28 | 28 |
+| Qubits | Pool depends on binding; no new peak claim | 27 |
+
+The extra 48 measurements are the two native measured lookup cleanups; the
+source QROAM adjoint does not provide a primitive decomposition. Estimates and
+actual emissions remain separate. See g2-curve-adjoint-resource-evidence-20261129.json.
+
+Profiling found repeated whole-library verification in every generated child
+adjoint. Hierarchical child construction now verifies only its reachable exact dependency
+closure; the final complete module is still verified. Standalone reversal retains
+its previous caller-validation boundary and refusal diagnostics. This changes verification
+work, not generated SSA, dependency selection or physical instructions.
+
+The parent files remain open pending finite-width symbolic-modulus/window
+inverse dependency owners, composition of inverse and control constructor
+contexts, and the remaining full-file audit. Symbol assumptions in old source
+wire metadata are not newly preserved by this batch. No new public API, frozen
+reference change, G3 work or PR merge is included.
+
+
+The ordinary adjoint batch completes 14 changed source/constructor/numerical
+cases per SDK across the concentrated and symbolic-window tiers, plus 270 final
+Compiler/local-integration checks per SDK in Cirq 1.7 and 1.6. Original byte
+round trips and SDK-blocked resolution cover shallow and expanded roots.
+The first combined runs exposed a retained-caller refusal-message regression;
+the corrected standalone validation preserves the old behavior and both final
+270-case tiers pass. An oversized intake reached its time bound, and a separate
+profiling process crashed while collecting repeated interpreter stack dumps;
+neither is counted as successful acceptance. Final scoped source paths and
+numerical reruns completed without the profiler. Strict four-file typing,
+formatting, ownership, architecture, IR/API, required/Cirq and documentation
+checks pass. Frozen source blobs and a real Kickmix 0.1 Simulator are required.
+See g2-curve-adjoint-final-cirq17/16-20261129.log,
+g2-curve-adjoint-compiler-retained-callers-cirq17/16-20261129.log and the
+symbolic-window/numerical-final receipts in the reference evidence directory.
+
+The next literal-source intake confirms five still-missing native symbolic
+modulus inverses with 24/24/28/16/6 calls. These are implementation gaps, not
+waived upstream defects; g2-curve-symbolic-inverse-frontier-20261129.json records
+the exact source successes and native failures. The parent checkboxes stay open.
