@@ -109,3 +109,42 @@ provision runners, or add another dependency/downloader implementation. Retain
 fail-closed behavior for a corrupt cached wheel and no-op behavior without the
 optional cache. Exercise the actual action shell with valid, disabled, absent
 and corrupt cache inputs and synchronize its exact workflow policy consumer.
+
+## Complete pull-request object coverage across unpublished commits
+
+Own4905 exposed a producer boundary error: its default incremental delta starts
+at HEAD^2^, the immediate parent of the published PR head. A multi-commit update
+can place a large validated migration before that last commit, while consumers
+still cache the preceding published head. Each consumer then requested about189
+objects through GraphQL; their concurrent requests exhausted the installation's
+shared quota. Original coverage-plan/distributed/dependency logs retain that
+error and both120-second complete-artifact download failures. No favourable
+rerun or successful coverage execution is claimed for this attempt.
+
+Keep the original producer delta, explicit-base validation and non-PR/linear
+fallback. For a real PR merge, also pack the exact tree delta against its first
+parent, the PR target tree. The pack is the union of both object walks; existing
+Git packing deduplicates shared objects. This carries all unpublished PR changes
+and main-side additions without requiring deeper history or changing the source
+identity. Preserve the forced bootstrap ancestry/helper, complete cold fallback,
+all hash/tree/commit checks, deadlines, resources and scientific commands. Do not
+add a per-consumer retry or another source/downloader authority.
+
+Retain the historical producer-test name and all five original parameter cases.
+The prior PR case must now contain its earlier PR blob rather than deliberately
+omit it. Add actual multi-commit merge regressions with an older warm consumer,
+with and without a valid but newer producer cache override; require the entire
+requested tree without a remote/alternate/API call, and keep an unchanged large
+blob out of the incremental transfer. Independently replay the original307
+cache plus original4905 source with the candidate pack. Full source verification
+and frozen data values remain independent from transport timing qualification.
+
+The same run also exposed a missed reader in the dynamic unified-run API test:
+its frozen contract records the historical benchmark artifact name. Resolve that
+exact name through the existing relocation ledger before reading; preserve the
+contract bytes, all budget/status assertions and every original test identity.
+Enumerate the other frozen contract references to this retired root and verify
+their actual readers. Run the complete affected API module, source/transport/plan
+policy modules and static gates before the next own CI. The locally completed
+asset ownership remains part of this same root closure; publish only after all
+original4905 workflows are terminal, retaining every failure and missing report.
