@@ -49,3 +49,21 @@ fully qualified source; it does not qualify this later deletion.
 
 This is completion of the original private-forwarder cleanup in existing #1361,
 with no new public facade, dependency, contract, performance claim or Rust work.
+
+## Complete-default reader correction
+
+The first complete default invocation at `6c1eb9854` retained 22,016 passes,
+864 skips and three failures. Two existing tests exposed a dotted module
+authority reader that imported the retired namespace directly; the third
+exposed three old Compiler README links. The failed run and its original
+outputs remain retained; it is not qualification.
+
+Integration declares the following correction before changing the protected
+reader: `tools/validation/check_multi_level_ir_contract.py` must resolve each
+module candidate through the existing whole-file source relocation ledger
+before importing it. It must still import the actual current authority and
+check every requested attribute. No contract, expected result, test body or
+public API changes. `flagquantum/compiler/README.md` will name and link the
+existing structured owner without claiming aliases remain. The existing
+contract readers, full original default selection and packaging acceptance
+must pass for the subsequent source before publication in the same #1361.
