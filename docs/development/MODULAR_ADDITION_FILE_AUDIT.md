@@ -296,3 +296,18 @@ For the one-bit data case with controls=(1,0), actual primitives include four X,
 six H, thirteen CX, four T and four Tdg, plus two each of S/measure/CZ/reset.
 The original model reports Clifford=-1 there; this source model anomaly is
 retained separately and is not a physical negative gate count.
+
+## Independent native default category composition (2026-11-29)
+
+`addition_resource_model.py` now owns all five original default resource
+responsibilities: ModAdd, CModAdd, ModAddK, CModAddK and CtrlScaleModAdd. It reuses
+native Add/CAdd, constant addition, linear comparison and conjunction models.
+The ordinary and controlled roots retain their five correction/comparison calls;
+the two constant owners retain five Add calls and one CModAdd respectively.
+Scaled addition retains its width-many generalized constant child and matching
+conjunction/uncompute calls. It does not substitute an emitted-gate inventory
+for these declarations. Twenty-four cases compare all seven default categories
+at concrete, symbolic and SymPy-integer widths, including both control values.
+The original constructor field order is retained through explicit named fields
+in the reference fixtures. ECC and controlled modular multiplication consume
+these native prices without consulting the original SDK at execution time.
