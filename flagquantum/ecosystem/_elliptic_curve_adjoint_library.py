@@ -21,8 +21,8 @@ from ..compiler.formats.legacy_constant_control_factories import (
     unresolved_constant_addition_program,
 )
 from ..compiler.formats.legacy_modular_addition_factories import _integer
-from ..compiler.formats.legacy_modular_subtraction_factories import (
-    _symbolic_subtraction,
+from ..compiler.formats.legacy_symbolic_modular_controls import (
+    symbolic_modular_subtraction_program,
 )
 from ..compiler.formats.legacy_word_factories import _rename_program
 from ..compiler.registers.component_adjoint import (
@@ -70,8 +70,11 @@ def curve_arithmetic_adjoint_pairs(
     ):
         forward, inverse = (
             (
-                _symbolic_subtraction(
-                    dtype, modulus, "main", controlled=controlled, adjoint=direction
+                symbolic_modular_subtraction_program(
+                    dtype,
+                    modulus,
+                    control_value=1 if controlled else None,
+                    adjoint=direction,
                 )
                 if isinstance(modulus, sympy.Expr)
                 else owner(dtype, modulus, adjoint=direction)

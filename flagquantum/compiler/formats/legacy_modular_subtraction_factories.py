@@ -12,20 +12,16 @@ import sympy
 
 from ...core.ir.program import FunctionRecord, ProgramRecord
 from ...core.ir.program.register_types import (
-    montgomery_register_type,
     quantum_bit_type,
     unsigned_register_type,
 )
 from ...core.ir.program.registers import Register, RegisterType
 from ...errors import SerializationError
-from ..registers.bits.bitwise_component import bitwise_word_program
-from ..registers.component_adjoint import adjoint_component_hierarchy_calls
 from ..registers.modular.controlled_modular_negation_component import (
     controlled_modular_negation_component_program,
     controlled_modular_negation_program,
 )
 from ..registers.modular.controlled_modular_subtraction_component import (
-    controlled_modular_subtraction_component_program,
     controlled_modular_subtraction_program,
 )
 from ..registers.modular.modular_negation_component import (
@@ -33,12 +29,12 @@ from ..registers.modular.modular_negation_component import (
     modular_negation_program,
 )
 from ..registers.modular.modular_subtraction_component import (
-    modular_subtraction_component_program,
     modular_subtraction_program,
 )
 from .legacy_component_resolution import ComponentFactory, ResolvedArgument
 from .legacy_constant_control_factories import unresolved_constant_addition_program
-from .legacy_modular_addition_factories import _integer, _symbolic_addition
+from .legacy_modular_addition_factories import _integer
+from .legacy_symbolic_modular_controls import symbolic_modular_subtraction_program
 from .legacy_word_factories import _rename_program
 
 _Kind = Literal["ModNeg", "CModNeg", "ModSub", "CModSub"]
@@ -68,52 +64,6 @@ def _symbolic_negation(
         else modular_negation_component_program(dtype, correction)
     )
     return _rename_program(program, name)
-
-
-def _symbolic_subtraction(
-    dtype: RegisterType,
-    modulus: sympy.Expr,
-    name: str,
-    *,
-    controlled: bool = False,
-    control_value: int = 1,
-    adjoint: bool = False,
-) -> ProgramRecord:
-    """Retain exact constant roles in the source's five-call symbolic shell."""
-    load = unresolved_constant_addition_program(
-        dtype, modulus + 1, name="load_complement"
-    )
-    unload = unresolved_constant_addition_program(
-        dtype, modulus + 1, name="unload_complement", adjoint=True
-    )
-    word = dtype if controlled else montgomery_register_type(dtype.num_qubits, modulus)
-    addition = _symbolic_addition(
-        word, modulus, controlled=controlled, control_value=control_value
-    )
-    record = (
-        controlled_modular_subtraction_component_program(dtype, load, unload, addition)
-        if controlled
-        else modular_subtraction_component_program(dtype, load, unload, addition)
-    )
-    if adjoint:
-        complement = bitwise_word_program(dtype, "bitwise_not")
-        inverse_addition = _symbolic_addition(
-            word,
-            modulus,
-            controlled=controlled,
-            control_value=control_value,
-            adjoint=True,
-        )
-        # The owned shell fixes these constructor roles independently of ABI.
-        calls = record.functions[0].blocks[0].operations
-        load_name, unload_name = calls[1].callee, calls[3].callee
-        assert load_name is not None and unload_name is not None
-        record = adjoint_component_hierarchy_calls(
-            record,
-            ((complement, complement), (addition, inverse_addition)),
-            declared_adjoints={load_name: unload, unload_name: load},
-        )
-    return _rename_program(record, name)
 
 
 def _modular_factory(
@@ -158,8 +108,11 @@ def _modular_factory(
         and not dtype.is_symbolic()
         and isinstance(modulus, sympy.Expr)
     ):
-        return _symbolic_subtraction(
-            dtype, modulus, name, controlled=controlled, control_value=cv
+        return _rename_program(
+            symbolic_modular_subtraction_program(
+                dtype, modulus, control_value=cv if controlled else None
+            ),
+            name,
         )
     if dtype.is_symbolic() or isinstance(modulus, sympy.Expr):
         return FunctionRecord(name, (), registers=signature)

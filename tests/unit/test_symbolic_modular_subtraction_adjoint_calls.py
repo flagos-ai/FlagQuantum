@@ -3,8 +3,8 @@
 import pytest
 import sympy
 
-from flagquantum.compiler.formats.legacy_modular_subtraction_factories import (
-    _symbolic_subtraction,
+from flagquantum.compiler.formats.legacy_symbolic_modular_controls import (
+    symbolic_modular_subtraction_program,
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program.register_types import montgomery_register_type
@@ -23,12 +23,10 @@ def test_symbolic_inverse_calls_and_explicit_load_unload_roles(
     from qualtran.bloqs.mod_arithmetic.mod_subtraction import CModSub, ModSub
 
     modulus = sympy.Symbol("p")
-    graph = _symbolic_subtraction(
+    graph = symbolic_modular_subtraction_program(
         montgomery_register_type(3),
         modulus,
-        "main",
-        controlled=control is not None,
-        control_value=1 if control is None else control,
+        control_value=control,
         adjoint=True,
     )
     source = (
