@@ -11,7 +11,6 @@ analysis, and then run by ``PassManager`` over ``OPTIMIZATION_PIPELINE``. The
 modules hold the authority; these names are the supported way to reach it.
 """
 
-from flagquantum.compiler.formats.translate import TRANSLATION_FORMATS, translate
 from flagquantum.compiler.lowering.noise import lower_noise_model
 from flagquantum.compiler.optimization.pass_manager import (
     OPTIMIZATION_PIPELINE,
@@ -47,6 +46,9 @@ from .pipeline import (
     route_to_topology,
     schedule_layers,
 )
+
+# Initialize the published submodule before binding the same-named function.
+from .translate import TRANSLATION_FORMATS, translate
 
 __all__ = (
     "CouplingMap",

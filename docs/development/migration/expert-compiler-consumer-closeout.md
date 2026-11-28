@@ -38,3 +38,24 @@ module must not be removed solely because a few definitions moved out of it.
 
 This declaration precedes the implementation commit. Exact-commit CI and final
 G0 acceptance remain required before the complete restructuring is qualified.
+
+## Public translation namespace initialization
+
+The complete default suite exposed a required public initialization boundary.
+Importing `flagquantum.compiler.translate` for the first time sets that child
+module on its parent package. If the parent only imported the function from
+`formats/translate.py`, this overwrites the published `compiler.translate`
+function with a module. The previously qualified installed wheel preserves the
+function after the same explicit child import; the initial closeout commit did
+not. The public docstring examples exercise this supported workflow.
+
+Therefore the Compiler public namespace retains its one existing
+`from .translate import TRANSLATION_FORMATS, translate` initialization, so the
+child is loaded before the function is bound. No new facade or forwarding
+implementation is introduced. The 32 remaining audited imports bind directly
+to implementation owners; this single public namespace binding is not an
+internal numerical or workflow consumer. Two fresh-process regression cases
+exercise implementation-first and published-first imports and call the same
+public translation workflow. Public names, object identities and format output
+remain unchanged. Removal requires a separately approved public API migration,
+not an internal directory cleanup.

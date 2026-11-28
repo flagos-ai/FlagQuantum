@@ -214,6 +214,28 @@ def test_standard_public_import_after_canonical_import_shares_identity(
     subprocess.run([sys.executable, "-c", source], check=True, timeout=30)
 
 
+@pytest.mark.parametrize(
+    "first",
+    (
+        "flagquantum.compiler.formats.translate",
+        "flagquantum.compiler.translate",
+    ),
+    ids=("implementation-first", "published-first"),
+)
+def test_public_translate_remains_callable_after_submodule_import(first: str) -> None:
+    source = f"""
+import importlib
+importlib.import_module({first!r})
+import flagquantum as fq
+import flagquantum.compiler as compiler
+owner = importlib.import_module("flagquantum.compiler.formats.translate")
+published = importlib.import_module("flagquantum.compiler.translate")
+assert compiler.translate is owner.translate is published.translate
+assert "qubit[2] q;" in compiler.translate(fq.Circuit(2).h(0).cx(0, 1))
+"""
+    subprocess.run([sys.executable, "-c", source], check=True, timeout=30)
+
+
 def test_internal_imports_are_absent_even_after_loading_their_replacements() -> None:
     source = """
 import base64
