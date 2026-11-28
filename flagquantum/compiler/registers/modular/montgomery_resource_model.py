@@ -5,6 +5,7 @@
 """Compose default Montgomery category estimates without emitting circuits."""
 
 from dataclasses import fields
+from math import gcd
 
 from ....core.value_math import SymbolicInt
 from ....core.value_parameters import is_symbolic_value
@@ -30,6 +31,7 @@ from ..resources.symbolic_resource_model import (
     SymbolicResourceFormula,
     source_add_resource_formula,
 )
+from .addition_resource_model import source_scaled_modular_addition_qec_cost
 from .montgomery_signature import validate_dirty_montgomery_constructor
 from .single_window_mod_mul import single_window_qroam_table
 
@@ -119,4 +121,22 @@ def source_montgomery_multiplication_qec_cost(
         + comparison
         + QECGateCost(clifford=1)
         + source_single_window_multiplication_qec_cost(width, window, modulus) * windows
+    )
+
+
+def source_controlled_modular_multiplication_qec_cost(
+    width: SymbolicInt, constant: SymbolicInt, modulus: SymbolicInt
+) -> QECGateCost:
+    """Price the two generalized scale-add children and the width-wide swap.
+
+    The source replaces both coefficients with its allocated symbolic constant
+    in build_call_graph. Its concrete positive coprime admission remains a
+    separate constructor condition, retained before category composition.
+    """
+    if not is_symbolic_value(constant, modulus):
+        assert isinstance(constant, int) and isinstance(modulus, int)
+        assert 0 < constant < modulus
+        assert gcd(constant, modulus) == 1
+    return source_scaled_modular_addition_qec_cost(width, modulus) * 2 + QECGateCost(
+        cswap=width
     )

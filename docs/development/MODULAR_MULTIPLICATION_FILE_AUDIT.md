@@ -321,3 +321,15 @@ passes all twelve model cases. Strict typing for three files and the format,
 architecture, IR/API, scope and contract gates pass. This delivers the shared
 Montgomery default model; ECC default pricing still needs its remaining terminal
 owners and native dispatch. No ECC parent is accepted by this dependency alone.
+
+### Complete controlled scale-model dependency
+
+The default CModMulK model now composes two native generalized scale-add models
+and a width-wide controlled swap. Concrete positive/coprime admission precedes
+pricing; symbolic coefficients retain the original deferred validation.
+`source_controlled_modular_multiplication_qec_cost` consumes the shared modular
+addition owner, and the remaining four source model responsibilities use the
+separate doubling and window/product owners. Four full-field cases, including
+the original coefficient123/modulus221 example, and two original constructor
+refusals complete the independent default-model fixture. No coefficient-specific
+optimization is silently substituted for the source's allocated symbolic key.
