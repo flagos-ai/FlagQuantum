@@ -78,7 +78,6 @@ shared_paths = [
     "docs/**",
     # Published or generated content rather than a domain implementation:
     # figures, sealed evidence, and workshop material. Any team may add to them.
-    "assets/**",
     "artifacts/**",
 ]
 

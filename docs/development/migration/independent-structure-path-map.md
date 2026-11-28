@@ -654,3 +654,10 @@ The two existing Qualtran JSONL records retain their canonical owner. Historical
 public evidence identifiers and frozen manifests retain their original values;
 repository-owned readers resolve them through that ledger. See the
 [artifact ownership declaration](benchmark-result-ownership.md).
+
+## Documentation images
+
+All 13 root `assets/` PNG/SVG images now belong under `docs/assets/` with
+identical suffixes and bytes. Current README/policy/layout references use the
+new owner; the exact file hashes remain in the existing JSON ledger. The old
+root directory is absent. See the [asset declaration](documentation-asset-ownership.md).

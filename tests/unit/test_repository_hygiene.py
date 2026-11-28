@@ -145,7 +145,8 @@ def test_repository_root_has_no_generated_benchmark_or_retired_logo() -> None:
     assert not (ROOT / "mps_benchmark").exists()
     assert not (ROOT / "sv_benckend_benchmark_local").exists()
     assert not (ROOT / "assets" / "logo.png").exists()
-    assert (ROOT / "assets" / "logo_flagquantum.png").is_file()
+    assert not (ROOT / "assets").exists()
+    assert (ROOT / "docs" / "assets" / "logo_flagquantum.png").is_file()
 
 
 def test_local_markdown_links_resolve() -> None:

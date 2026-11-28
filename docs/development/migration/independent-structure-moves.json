@@ -13040,6 +13040,97 @@
       "symbols": [],
       "compatibility": "none",
       "artifact_directory": true
+    },
+    {
+      "old": "assets/logo_flagquantum.png",
+      "new": "docs/assets/logo_flagquantum.png",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "9c25e2ebd4dd714dfc454737bc0705313b2f3706d4dafef4f91e6e4a548f8c02"
+    },
+    {
+      "old": "assets/readme/FlagQuantum.png",
+      "new": "docs/assets/readme/FlagQuantum.png",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "96a680674a3e6af4ae40b6741be6176d8d5b30a0a204cf5e915881fe67ed609a"
+    },
+    {
+      "old": "assets/readme/capacity-expansion.png",
+      "new": "docs/assets/readme/capacity-expansion.png",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "cb3d32683ab874a1aa0c67d3d019ae670c870b0d6a9a04b0ac576e4aa0f79e02"
+    },
+    {
+      "old": "assets/readme/capacity-expansion.svg",
+      "new": "docs/assets/readme/capacity-expansion.svg",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "26b2fd74da34adbd61f0193a297a776498354f37e765bfa7ebdddb5f48eeac32"
+    },
+    {
+      "old": "assets/readme/external-comparison.png",
+      "new": "docs/assets/readme/external-comparison.png",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "855340fa4da10a1366ea736dbafc25f757517595b5606c1ce712f5aeefe07ab0"
+    },
+    {
+      "old": "assets/readme/external-comparison.svg",
+      "new": "docs/assets/readme/external-comparison.svg",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "4e1f6b665b0b6bb471f0a322a719c5f36d219664a9121b67dbac913b8452c90a"
+    },
+    {
+      "old": "assets/readme/mps-capacity-131072-scientific.png",
+      "new": "docs/assets/readme/mps-capacity-131072-scientific.png",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "aa31a49e110b818a1569af4744751ef076ac8be23cc1e2d1321d2d896639d887"
+    },
+    {
+      "old": "assets/readme/mps-distributed-capacity-complex64-131072-fp32-relative.png",
+      "new": "docs/assets/readme/mps-distributed-capacity-complex64-131072-fp32-relative.png",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "6c20a7bf26deef0bfb56957d4054d052340c0a9f7b677ca3d9a2ddbd59dad613"
+    },
+    {
+      "old": "assets/readme/mps-distributed-capacity-complex64-131072.png",
+      "new": "docs/assets/readme/mps-distributed-capacity-complex64-131072.png",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "8cfc13eedafca582080fec464f88e61672e5dfc80e428d4d19b6d395f479ef2e"
+    },
+    {
+      "old": "assets/readme/mps-distributed-capacity-complex64.png",
+      "new": "docs/assets/readme/mps-distributed-capacity-complex64.png",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "7d9e5a36a8f3fcdd1298076798067ada4f2e118cb062adb5f86543cc614eef8d"
+    },
+    {
+      "old": "assets/readme/mps-same-workload-comparison.png",
+      "new": "docs/assets/readme/mps-same-workload-comparison.png",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "abedbf3c665e8cf1e153d54a750db2f92261c7fbf5cc49ba28ab5537adad8bef"
+    },
+    {
+      "old": "assets/readme/statevector-scaling.png",
+      "new": "docs/assets/readme/statevector-scaling.png",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "8db93aa7981f4da28d4280370495886b759fa480a727c6ed9b066c978f887651"
+    },
+    {
+      "old": "assets/readme/statevector-scaling.svg",
+      "new": "docs/assets/readme/statevector-scaling.svg",
+      "symbols": [],
+      "compatibility": "none",
+      "artifact_sha256": "ce5c3616ad8db207c7b8a5cad9dfc86724bdd292c36b6a7e9d045330e08cb5fd"
     }
   ],
   "retired_namespace_parents": [
@@ -13053,6 +13144,7 @@
     "flagquantum/compiler/_torch",
     "flagquantum/compiler/_hybrid/frontend",
     "flagquantum/compiler/_hybrid/dynamic",
-    "benchmarks/results"
+    "benchmarks/results",
+    "assets"
   ]
 }
