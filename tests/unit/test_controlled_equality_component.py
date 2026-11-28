@@ -39,7 +39,9 @@ def test_original_calls_primitives_feedback_and_independent_model(
             child, qt.CtrlSpec()
         )
     )
-    compare_layers(graph, source, {f.name for f in graph.functions if f.name != "main"})
+    from tests.unit.test_multi_control_component import atomic_leaves
+
+    compare_layers(graph, source, atomic_leaves(graph))
     inputs = (
         (0,),
         tuple(range(1, width + 1)),

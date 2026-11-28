@@ -15,34 +15,7 @@ from ....core.ir.program.signatures import Signature
 from ..bits.bitwise_component_control import controlled_bitwise_word_program
 from ..component_builder import BindingCollection, ComponentProgramBuilder
 from ..component_gate_function import bit_gate_function
-from ..control.multi_control_component import multi_control_x_program
-
-
-def _controlled_zero_predicate(width: int) -> ProgramRecord:
-    bit = quantum_bit_type()
-    builder = ComponentProgramBuilder(
-        Signature(
-            (
-                Register("ctrl", bit),
-                Register("controls", bit, (width,)),
-                Register("target", bit),
-            )
-        )
-    )
-    word = builder.inputs["controls"]
-    assert isinstance(word, np.ndarray)
-    result = builder.call_program(
-        multi_control_x_program((1, *((0,) * width))),
-        {
-            "controls": np.array([builder.inputs["ctrl"], *word]),
-            "target": builder.inputs["target"],
-        },
-    )
-    controls = result["controls"]
-    assert isinstance(controls, np.ndarray)
-    return builder.finalize(
-        {"ctrl": controls[0], "controls": controls[1:], "target": result["target"]}
-    )
+from ..control.multi_control_component import positive_controlled_multi_x_program
 
 
 def controlled_equality_program(
@@ -81,7 +54,7 @@ def controlled_equality_program(
     assert isinstance(y, RegisterBinding)
     bits = builder.split(y)
     compared = builder.call_program(
-        _controlled_zero_predicate(len(bits)),
+        positive_controlled_multi_x_program((0,) * len(bits)),
         {"ctrl": values["ctrl"], "controls": bits, "target": builder.inputs["target"]},
     )
     controls: BindingCollection = compared["controls"]
