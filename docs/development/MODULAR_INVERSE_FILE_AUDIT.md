@@ -282,3 +282,42 @@ gate counts or proof that unknown constants have executable bodies. Sixteen
 complete finite Programs remain definition-identical to the published baseline;
 finite source-stream, amplitude, measurement-branch and work-zero acceptance
 remains applicable. The original all-ones correction-loader failure is retained.
+
+## Native default category models (2026-11-29)
+
+`modular/inversion/inverse_resource_model.py` now composes all six original
+iteration stages, the six-child iteration, and the eight-child implementation/
+wrapper model. It uses the shared native conjunction, half-comparison,
+controlled-addition, constant-addition and bitwise resource owners. Concrete
+negative controls retain their X costs; symbolic HasLength controls retain
+unknown polarity. `modular/doubling_resource_model.py` independently owns the
+signed subtraction and controlled correction used by stage six. Neither model
+imports an SDK, emits gates, or executes a statevector.
+
+The original Kaliski wrapper delegates both resource directions to its forward
+implementation; the native default model retains that behavior. This does not
+substitute the default model for the independently verified physical inverse.
+Concrete widths zero/one retain the original stage-one MultiAnd refusal, while
+symbolic integer widths keep their distinct source dispatch.
+
+Thirty-eight native/source category and boundary cases pass in each SDK profile,
+including every stage and the complete iteration at concrete widths three/five,
+a symbolic width and a SymPy integer width. Every one of seven QEC fields is
+compared. Both complete wrapper directions and the separate doubling model pass
+with SDK imports blocked. Six original source/test/notebook blobs and actual
+Qualtran0.7.0/Kickmix0.1Simulator are mandatory. Main local integration/model
+selection passes120cases; strict5,format,architecture,IR/API,contracts and owner
+scope checks pass. Existing complex-channel, all-history, work-zero and gate
+inventories are reused because their execution owners are unchanged.
+
+Run `python -m examples.algorithms.register_modular_inverse` for the ordinary
+append workflow. At n=3,p=5 it separately prints the actual1292T/T-dagger and
+176measurements, and the default84CSwap/176AND/1241Clifford/176measurement model.
+The source four-T-per-swap conversion gives1040T, while the existing seven-T
+swap conversion gives1292T. These are different reporting conventions, not a
+new physical gate-count equality claim. The same example still appends the
+matching inverse with the retained twelve-bit history.
+
+This closes these shared default model implementations. ECC default dispatch
+still needs the remaining modular addition/negation/subtraction leaf owners;
+no ECC parent is accepted from this dependency batch alone.

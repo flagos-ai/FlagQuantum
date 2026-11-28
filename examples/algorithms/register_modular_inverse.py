@@ -8,6 +8,9 @@ from collections import Counter
 from dataclasses import dataclass
 
 import flagquantum as fq
+from flagquantum.compiler.registers.modular.inversion.inverse_resource_model import (
+    source_modular_inverse_qec_cost,
+)
 from flagquantum.compiler.registers.modular.modular_inverse import (
     modular_inverse_outputs,
     source_modular_inverse_t_count,
@@ -108,6 +111,7 @@ def main() -> None:
         "bits; supply the same history to uncompute.",
     )
     print("Measured primitive IR:", dict(counts))
+    print("Source default QEC categories:", source_modular_inverse_qec_cost(n, p))
     print(
         "Source models: default",
         source_modular_inverse_t_count(n),
