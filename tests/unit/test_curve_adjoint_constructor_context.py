@@ -276,3 +276,51 @@ def test_symbolic_width_window_inverse_retains_original_five_calls() -> None:
         )
     assert len(record.functions[0].blocks[0].operations) == 5
     compare_layers(record, source, atomic_leaves(record))
+
+
+@pytest.mark.parametrize(
+    "kind,calls",
+    (
+        ("_ECAddStepOne", 20),
+        ("_ECAddStepTwo", 24),
+        ("_ECAddStepThree", 24),
+        ("_ECAddStepFour", 28),
+        ("_ECAddStepFive", 16),
+        ("_ECAddStepSix", 61),
+        ("ECAdd", 6),
+    ),
+)
+def test_symbolic_modulus_inverse_constructor_and_exact_declared_roles(
+    kind: str, calls: int
+) -> None:
+    import sympy
+
+    arguments = {"n": 3, "mod": sympy.Symbol("p")}
+    if kind not in {"_ECAddStepOne", "_ECAddStepSix"}:
+        arguments["window_size"] = 1
+    source = getattr(ec_add, kind)(**arguments).adjoint()
+    previous = None
+    for depth in (0, 1):
+        encoded = serialize_component_library(_library(source, depth))
+        library = deserialize_component_library(encoded)
+        assert serialize_component_library(library) == encoded
+        denied = {
+            name: None
+            for name in sys.modules
+            if name.split(".", 1)[0] in {"qualtran", "cirq", "kickmix"}
+        }
+        with patch.dict(sys.modules, denied):
+            record = resolve_component_program(
+                library, 0, elliptic_curve_adjoint_factories()
+            )
+        if previous is not None:
+            assert component_definition_matcher(record)(
+                record.functions[0].name, previous
+            )
+        previous = record
+    assert len(record.functions[0].blocks[0].operations) == calls
+    assert_curve_inverse(record, source)
+    from flagquantum.compiler.registers.register_binding import bind_register_program
+
+    with pytest.raises(ValueError, match="component bodies"):
+        bind_register_program(_reachable(record, record.functions[0].name), ())

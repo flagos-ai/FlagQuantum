@@ -289,3 +289,57 @@ The next literal-source intake confirms five still-missing native symbolic
 modulus inverses with 24/24/28/16/6 calls. These are implementation gaps, not
 waived upstream defects; g2-curve-symbolic-inverse-frontier-20261129.json records
 the exact source successes and native failures. The parent checkboxes stay open.
+
+
+## Symbolic-modulus ordinary inverse closure (2026-11-29)
+
+The five previously missing symbolic-modulus inverse parents are now bound.
+All seven ordinary source constructors retain 20/24/24/28/16/61 stage calls
+and the six-call ECAdd root with n=3, mod=p and multiplication window one.
+Original source transport at depths zero/one and SDK-blocked native resolution
+retain complete available call/operand graphs. The second transported Program
+must match the complete first root before reusing its traversal evidence.
+
+Compiler factors the old ModSub/CModSub symbolic shell without changing any
+forward Program. Its two constant roles bind explicitly: p+1 load and its exact
+unload; the same word ABI never establishes their inverse identity. Both outer
+control polarities retain their source calls. Ecosystem pairs only the known
+dirty-multiplier constructor directions with identical n/mod/window, and binds
+the named controlled p+1 correction from ModNeg/CModNeg to its explicit inverse.
+Other unknown declarations still fail. Source-refused leaves remain declarations;
+physical binding rejects the reachable unbound Program rather than emitting an
+empty circuit. No numerical phase/workspace guarantee is made for unresolved p.
+
+The symbolic Kaliski dependency reuses complete, exactly matched first-five-step
+owners whose primitive, phase, erasure and work certificates already exist.
+Every observed matched owner must have the exact original step class, width and
+inverse direction. Remaining bodyless observed source children are required to
+refuse original decomposition. An exploratory deeper ordinal trace found an
+independent CNOT/Split schedule difference in the accepted parity inverse;
+it is not reclassified as a source bug or waived without full owner equality.
+
+Twelve complete symbolic forward Programs equal d34c3e8f0 for unsigned and
+Montgomery words, p and 2p+1, ordinary subtraction and both control polarities.
+The complete finite coordinate/product/ECAdd inverse Programs also remain equal;
+the finite window inverse has its own complete equality receipt after the
+combined four-case process reached its time bound. Their measured primitives,
+complex branches and zero-work evidence is therefore reused without rerunning
+unchanged large grids. See g2-symbolic-subtraction-inverse-forward-equality,
+g2-symbolic-curve-inverse-finite-equality and the scoped window-equality receipts.
+
+Seven changed ECC constructors pass per SDK, with four shared dependency cases,
+21 old constructor cases and 82 local integration cases covered by the combined
+accepted tiers. Strict four-file typing, formatting, scopes, architecture, IR/API,
+required/Cirq and documentation checks pass. Original protobuf deprecation
+warnings remain visible. No reference or protected API is changed.
+
+| Original inverse model, n=3/mod=p/window=1 | Available QEC model | Qubit model | Actual primitives |
+| --- | --- | --- | --- |
+| Flags | 28 AND / 28 measurements | 21 | Unbound constant leaf |
+| Flag cleanup | 85 AND / 10 Toffoli / 85 measurements | 26 | Unbound constant leaf |
+| Slope, coordinates, products, slope cleanup, ECAdd | TypeError: NoneType is not iterable | RuntimeError around p>=8 relational truth | Unbound constant/multiplier leaves |
+
+These are observations of the unchanged source, never zero-cost estimates.
+See g2-symbolic-curve-inverse-resource-evidence-20261129.json. Inverse/control
+constructor composition, symbolic multiplication-window inverse acceptance and
+the final complete-file review remain open; Q-0457/Q-0458/Q-0460 stay unchecked.

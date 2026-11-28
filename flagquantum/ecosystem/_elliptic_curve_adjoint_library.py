@@ -9,13 +9,21 @@ from dataclasses import replace
 from functools import partial
 from itertools import product
 
+import sympy
+
 from ..compiler.formats.legacy_basis_vector_factories import basis_vector_factories
 from ..compiler.formats.legacy_component_arguments import AffinePointArgument
 from ..compiler.formats.legacy_component_resolution import (
     ComponentFactory,
     ResolvedArgument,
 )
+from ..compiler.formats.legacy_constant_control_factories import (
+    unresolved_constant_addition_program,
+)
 from ..compiler.formats.legacy_modular_addition_factories import _integer
+from ..compiler.formats.legacy_modular_subtraction_factories import (
+    _symbolic_subtraction,
+)
 from ..compiler.formats.legacy_word_factories import _rename_program
 from ..compiler.registers.component_adjoint import (
     adjoint_component_calls,
@@ -34,6 +42,7 @@ from ..core.ir.program import FunctionRecord, ProgramRecord
 from ..core.ir.program.register_types import montgomery_register_type
 from ..core.ir.program.registers import Register, RegisterSide
 from ..core.ir.program.signatures import Signature
+from ..core.value_math import SymbolicInt
 from ..errors import SerializationError
 from ._elliptic_curve_addition_library import elliptic_curve_addition_factories
 from ._elliptic_curve_arithmetic_library import (
@@ -46,7 +55,7 @@ from ._source_constructor_adjoints import constructor_adjoint_factories
 
 
 def curve_arithmetic_adjoint_pairs(
-    width: int, modulus: int, window: int
+    width: int, modulus: SymbolicInt, window: SymbolicInt
 ) -> tuple[tuple[ProgramRecord, ProgramRecord], ...]:
     """Reuse source-defined directions, never reverse a measured instruction list."""
     pairs: list[tuple[ProgramRecord, ProgramRecord]] = []
@@ -55,9 +64,19 @@ def curve_arithmetic_adjoint_pairs(
         forward = curve_modular_program(kind, dtype, modulus)
         inverse = curve_modular_program(kind, dtype, modulus, adjoint=True)
         pairs.extend(((forward, inverse), (inverse, forward)))
-    for owner in (modular_subtraction_program, controlled_modular_subtraction_program):
+    for controlled, owner in (
+        (False, modular_subtraction_program),
+        (True, controlled_modular_subtraction_program),
+    ):
         forward, inverse = (
-            owner(dtype, modulus, adjoint=direction) for direction in (False, True)
+            (
+                _symbolic_subtraction(
+                    dtype, modulus, "main", controlled=controlled, adjoint=direction
+                )
+                if isinstance(modulus, sympy.Expr)
+                else owner(dtype, modulus, adjoint=direction)
+            )
+            for direction in (False, True)
         )
         pairs.extend(((forward, inverse), (inverse, forward)))
     forward, inverse = (
@@ -99,7 +118,7 @@ def curve_arithmetic_adjoint_pairs(
 
 
 def literal_curve_stage_adjoint(
-    record: ProgramRecord, width: int, modulus: int, window: int
+    record: ProgramRecord, width: int, modulus: SymbolicInt, window: SymbolicInt
 ) -> ProgramRecord:
     """Derive available typed calls, stopping at complete exact owned subroutines."""
     pairs = list(curve_arithmetic_adjoint_pairs(width, modulus, window))
@@ -163,7 +182,51 @@ def literal_curve_stage_adjoint(
                     ),
                 )
             )
-    return adjoint_component_hierarchy_calls(record, tuple(pairs))
+    declared: dict[str, ProgramRecord] = {}
+    multipliers = (
+        tuple(
+            curve_multiplication_program(width, window, modulus, adjoint=direction)
+            for direction in (False, True)
+        )
+        if any(
+            not f.blocks and (f.name == "multiply" or f.name.endswith("_multiply"))
+            for f in record.functions[1:]
+        )
+        else ()
+    )
+    for function in record.functions[1:]:
+        if function.blocks:
+            continue
+        if function.name == "multiply" or function.name.endswith("_multiply"):
+            for direction, multiplier in enumerate(multipliers):
+                if function.registers == multiplier.functions[0].registers:
+                    declared[function.name] = multipliers[1 - direction]
+                    break
+        elif isinstance(modulus, sympy.Expr) and (
+            function.name == "controlled_correction"
+            or function.name.endswith("_controlled_correction")
+        ):
+            ports = function.registers or ()
+            if len(ports) != 2:
+                raise SerializationError("Invalid curve modulus-correction role")
+            correction_program = unresolved_constant_addition_program(
+                ports[1].dtype,
+                modulus + 1,
+                name="controlled_correction",
+                controlled=True,
+            )
+            if function.registers != correction_program.functions[0].registers:
+                raise SerializationError("Invalid curve modulus-correction signature")
+            declared[function.name] = unresolved_constant_addition_program(
+                ports[1].dtype,
+                modulus + 1,
+                name="controlled_correction_inverse",
+                controlled=True,
+                adjoint=True,
+            )
+    return adjoint_component_hierarchy_calls(
+        record, tuple(pairs), declared_adjoints=declared
+    )
 
 
 def _curve_constructor_inverse(
@@ -207,13 +270,9 @@ def _curve_constructor_inverse(
             adjoint_component_hierarchy_calls(record, (), declared_adjoints=declared),
             name,
         )
-    if any(type(value) is not int for value in (width, modulus, window)):
-        raise SerializationError(
-            "Missing exact symbolic curve adjoint dependency owners"
-        )
-    assert (
-        isinstance(width, int) and isinstance(modulus, int) and isinstance(window, int)
-    )
+    if type(width) is not int:
+        raise SerializationError("Missing exact symbolic-width curve inverse owner")
+    assert isinstance(width, int)
     return _rename_program(
         literal_curve_stage_adjoint(record, width, modulus, window), name
     )
