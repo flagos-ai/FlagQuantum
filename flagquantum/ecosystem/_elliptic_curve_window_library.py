@@ -86,6 +86,10 @@ def elliptic_curve_window_factories() -> dict[str, ComponentFactory]:
         "qualtran.bloqs.cryptography.ecc.ec_add.ECAdd"
     ]
 
+    # Reuse immutable arithmetic only within this catalogue resolution. Point
+    # tables remain distinct; Python and symbolic scalar dispatch stay distinct.
+    additions: dict[tuple[tuple[type[object], SymbolicInt], ...], ProgramRecord] = {}
+
     def constructor(
         windowed: bool,
         name: str,
@@ -160,12 +164,16 @@ def elliptic_curve_window_factories() -> dict[str, ComponentFactory]:
             )
             assert isinstance(concrete_erased, ProgramRecord)
             erased = concrete_erased
-        root = addition(
-            "curve_addition",
-            None,
-            {"n": width, "mod": point.mod, "window_size": mul_window},
-        )
-        assert isinstance(root, ProgramRecord)
+        key = tuple((type(value), value) for value in (width, point.mod, mul_window))
+        if key not in additions:
+            root = addition(
+                "curve_addition",
+                None,
+                {"n": width, "mod": point.mod, "window_size": mul_window},
+            )
+            assert isinstance(root, ProgramRecord)
+            additions[key] = root
+        root = additions[key]
         return _rename_program(
             windowed_curve_addition_program(
                 signature, lookup=forward, addition=root, erasure=erased

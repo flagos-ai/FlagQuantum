@@ -431,3 +431,14 @@ scalar refusal, dirty cleanup/reduction witnesses inherited from ECAdd and
 unsupported symbolic physical execution remain explicit limitations. They are
 not labeled clean work or missing source-defined native bodies. Original test,
 notebook and source assets are preserved; no reference file or public API changes.
+
+## Scoped arithmetic dependency reuse (2026-11-29)
+
+A point-window catalogue reuses an immutable ECAdd Program only for the exact
+width, modulus and multiplication-window scalar types and values within that
+catalogue's lifetime. Distinct point tables are still constructed independently.
+An actual repeated-point request checks one arithmetic construction, verifies
+both complete Programs and compares each with a fresh independent catalogue;
+the entire Programs are equal. No global cache, cross-resolution context,
+physical execution change or resource-model substitution is introduced.
+This removes redundant arithmetic construction from composed phase parents.
