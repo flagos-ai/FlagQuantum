@@ -119,7 +119,11 @@ def _control_calls(
             record,
             functions=(
                 *record.functions,
-                replace(cx_gate, name="bitwise_controlled_x"),
+                *(
+                    (replace(cx_gate, name="bitwise_controlled_x"),)
+                    if "bitwise_controlled_x" not in functions
+                    else ()
+                ),
             ),
         ),
         adders,
