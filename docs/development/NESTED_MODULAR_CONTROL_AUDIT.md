@@ -115,3 +115,48 @@ certificate or clean-work promise is inferred from their resource models.
 The source tests are `test_repeated_inverse_addition_source.py` and
 `test_repeated_modular_addition_source.py`. Constructor propagation, unresolved
 modulus routes and the curve compilation context still require the next batch.
+
+## Nested constructor binding and symbolic roles
+
+The modular constructor factory retains the original arguments, inverse
+orientation and positive-control count for every generated controlled root.
+The context is private to one compilation. An additional wrapper reconstructs
+that exact owner, rather than treating an already controlled function as an
+unknown constructor or dropping its previous control. ModAdd's source codec
+omits Montgomery modulus metadata; the existing Cast bridge qualifies only the
+x/y data ports and retains every existing scalar control. Negative outer
+controls retain the original three-call wrapper.
+
+Concrete and symbolic moduli share the same comparison and inverse-addition
+callbacks. Symbolic constants retain their actual -p, p and p+1 roles and
+load/unload directions. The five-call subtraction constructor binds equal-ABI
+load and unload declarations by its explicit source positions, not by an
+arbitrary signature match. Repeated controls preserve these named roles.
+A failed forward ModAdd/CModAdd descendant does not erase a still-available
+higher-controlled subtraction parent. Generic inverse control continues the
+original merged-Pauli callback rather than stopping at a fixed control count.
+
+The constructor tests require source serialization at depths zero and one,
+byte round trips, SDK-blocked native resolution, complete native-owner equality,
+and every available source call/operand layer. Separate higher-control cases
+exercise three-control subtraction frontiers and four-control inverse ModAdd.
+The original declared source leaves remain physically unbound. No whole-circuit
+primitive, complex-amplitude or clean-work claim is inferred from those logical
+artifacts; previous certificates remain attached to their unchanged executable
+leaf owners.
+
+Control propagation also avoids revalidating the same immutable owning Program
+for every candidate match. A compilation-local literal matcher validates that
+owner once, retains complete definition and physical-context comparison, and
+reuses normalized templates only during that local query's lifetime. It has no
+global IR cache. Port inequality only excludes impossible candidates; matching
+ports still require full bodies, sharing, operands, phase, feedback and work
+ownership to agree. Existing single-query validation behavior is unchanged.
+Tests retain phase differences, polarity differences, malformed-template
+refusals, missing entries and successful queries after a failed comparison.
+
+The next remaining ECC gap is the curve constructor/control context itself:
+coordinate/product stages, the six-call ECAdd root and five-call window root
+must consume these owners with source-ordered scalar prefixes. Existing
+single-control and finite numerical evidence is reused only after complete
+owner equality. The ECC parent files remain open until that composition closes.

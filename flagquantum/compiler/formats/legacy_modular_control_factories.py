@@ -14,7 +14,6 @@ import sympy
 from ...core.ir.program import FunctionRecord, ProgramRecord
 from ...core.ir.program.register_types import montgomery_register_type, quantum_bit_type
 from ...core.ir.program.registers import Register, RegisterType
-from ...core.ir.program.signatures import Signature
 from ...core.value_math import SymbolicInt
 from ...errors import SerializationError
 from ..registers.component_control import ControlAdder, _stored_control_adder
@@ -57,7 +56,7 @@ def modular_control_factories(
     controlled_factory: ComponentFactory | None = None,
     adjoint_factory: ComponentFactory | None = None,
 ) -> dict[str, ComponentFactory]:
-    """Resolve finite-width modular source owners and one additional control.
+    """Resolve finite-width modular source owners and repeated additional controls.
 
     Existing forward factories retain their symbolic scope. Added controls and
     exact inverse construction support concrete or unresolved symbolic moduli;
@@ -66,7 +65,9 @@ def modular_control_factories(
     Unknown children delegate only to supplied owners, never signature guesses.
     """
     factories = {**modular_addition_factories(), **modular_subtraction_factories()}
-    recipes: dict[FunctionRecord, tuple[_Kind, dict[str, ResolvedArgument], bool]] = {}
+    recipes: dict[
+        FunctionRecord, tuple[_Kind, dict[str, ResolvedArgument], bool, int]
+    ] = {}
 
     def parameters(
         kind: _Kind, arguments: Mapping[str, ResolvedArgument]
@@ -97,7 +98,44 @@ def modular_control_factories(
         registers: tuple[Register, ...] | None,
         arguments: Mapping[str, ResolvedArgument],
         inverse: bool = False,
+        control_count: int = 0,
     ) -> FunctionRecord | ProgramRecord:
+        if control_count:
+            dtype, modulus, cv = parameters(kind, arguments)
+            if isinstance(modulus, sympy.Expr):
+                program = (
+                    symbolic_additional_modular_addition_program
+                    if kind.endswith("Add")
+                    else symbolic_additional_modular_subtraction_program
+                )(
+                    dtype,
+                    modulus,
+                    control_value=cv,
+                    adjoint=inverse,
+                    control_count=control_count,
+                )
+            else:
+                program = (
+                    additional_modular_addition_program
+                    if kind.endswith("Add")
+                    else additional_modular_subtraction_program
+                )(
+                    dtype,
+                    modulus,
+                    control_value=cv,
+                    adjoint=inverse,
+                    control_count=control_count,
+                )
+            if registers is not None and registers != program.functions[0].registers:
+                program = restore_montgomery_ports(program, registers)
+            program = _rename_program(program, name)
+            recipes[program.functions[0]] = (
+                kind,
+                dict(arguments),
+                inverse,
+                control_count,
+            )
+            return program
         module = "mod_addition" if kind.endswith("Add") else "mod_subtraction"
         result = factories[f"qualtran.bloqs.mod_arithmetic.{module}.{kind}"](
             name, registers, arguments
@@ -138,7 +176,7 @@ def modular_control_factories(
                 program = restore_montgomery_ports(program, registers)
             result = _rename_program(program, name)
         root = result.functions[0] if isinstance(result, ProgramRecord) else result
-        recipes[root] = kind, dict(arguments), inverse
+        recipes[root] = kind, dict(arguments), inverse, control_count
         return result
 
     def inverse(
@@ -152,8 +190,8 @@ def modular_control_factories(
             and isinstance(child, FunctionRecord)
             and child in recipes
         ):
-            kind, values, direction = recipes[child]
-            return make(kind, name, registers, values, not direction)
+            kind, values, direction, count = recipes[child]
+            return make(kind, name, registers, values, not direction, count)
         if adjoint_factory is not None:
             return adjoint_factory(name, registers, arguments)
         raise SerializationError("Missing exact modular adjoint constructor context")
@@ -163,21 +201,11 @@ def modular_control_factories(
             raise SerializationError(
                 "Missing modular positive-control constructor context"
             )
-        kind, values, direction = recipes[child]
-        dtype, modulus, cv = parameters(kind, values)
-        if isinstance(modulus, sympy.Expr):
-            program = (
-                symbolic_additional_modular_addition_program
-                if kind.endswith("Add")
-                else symbolic_additional_modular_subtraction_program
-            )(dtype, modulus, control_value=cv, adjoint=direction)
-        else:
-            program = (
-                additional_modular_addition_program
-                if kind.endswith("Add")
-                else additional_modular_subtraction_program
-            )(dtype, modulus, control_value=cv, adjoint=direction)
-        program = _rename_program(program, child.name + "_positive")
+        kind, values, direction, count = recipes[child]
+        program = make(
+            kind, child.name + "_positive", None, values, direction, count + 1
+        )
+        assert isinstance(program, ProgramRecord)
         return program, _stored_control_adder(program.functions[0])
 
     def controlled(
@@ -202,11 +230,14 @@ def modular_control_factories(
                 "Modular control requires one positive scalar QBit"
             )
         program, _ = positive(child)
+        recipe = recipes[program.functions[0]]
         if registers is not None and registers != program.functions[0].registers:
             program = restore_montgomery_ports(
                 _rename_program(program, "main"), registers
             )
-        return _rename_program(program, name)
+        program = _rename_program(program, name)
+        recipes[program.functions[0]] = recipe
+        return program
 
     predicate_factories = controlled_via_and_factories(control_system=positive)
     predicate_name = "qualtran.bloqs.mcmt.controlled_via_and.ControlledViaAnd"
@@ -222,15 +253,24 @@ def modular_control_factories(
             and child in recipes
             and recipes[child][0] == "ModAdd"
         ):
-            kind, values, direction = recipes[child]
+            kind, values, direction, count = recipes[child]
             dtype, _, _ = parameters(kind, values)
             qualified = replace(
                 child,
                 name=child.name + "_qualified",
                 blocks=(),
-                registers=tuple(Signature.build_from_dtypes(x=dtype, y=dtype)),
+                registers=tuple(
+                    (
+                        Register(
+                            register.name, dtype, register.shape_symbolic, register.side
+                        )
+                        if register.name in {"x", "y"}
+                        else register
+                    )
+                    for register in child.registers or ()
+                ),
             )
-            recipes[qualified] = kind, values, direction
+            recipes[qualified] = kind, values, direction, count
             program = predicate_factories[predicate_name](
                 name, None, {**arguments, "subbloq": qualified}
             )
