@@ -15,6 +15,7 @@ from ..arithmetic.out_of_place_addition_component import out_of_place_addition_p
 from ..bits.bitwise_component import bitwise_word_program
 from ..bits.bitwise_component_control import (
     _controlled_cx,
+    _controlled_toffoli,
     _controlled_x,
     _toffoli_function,
     controlled_bitwise_word_program,
@@ -30,6 +31,8 @@ from ..component_definition_match import matches_component_definition
 from ..control.component_bookkeeping import bookkeeping_scalar_control_adder
 from ..control.conjunction_program import and_component_program
 from ..control.multi_control_component import (
+    merged_pauli_control_adder,
+    merged_pauli_control_program,
     multi_control_x_program,
     positive_controlled_multi_x_program,
 )
@@ -39,7 +42,7 @@ from .linear_component import linear_greater_program
 
 
 def controlled_linear_greater_program(
-    width: int, *, signed: bool = False, adjoint: bool = False
+    width: int, *, signed: bool = False, adjoint: bool = False, control_count: int = 1
 ) -> ProgramRecord:
     """Control the source unsigned-port carry comparator, preserving MSB order.
 
@@ -49,7 +52,15 @@ def controlled_linear_greater_program(
     fail rather than invent a controlled measurement or claim clean workspace.
     The signed flag preserves the original comparator's overflow behavior.
     """
-    record = linear_greater_program(width, signed=signed, adjoint=adjoint)
+    if type(control_count) is not int or control_count < 1:
+        raise ValueError("Comparison control count must be a positive integer")
+    record = (
+        linear_greater_program(width, signed=signed, adjoint=adjoint)
+        if control_count == 1
+        else controlled_linear_greater_program(
+            width, signed=signed, adjoint=adjoint, control_count=control_count - 1
+        )
+    )
     if width == 1:
         calls = record.functions[0].blocks[0].operations
         assert len(calls) == 1 and calls[0].callee is not None
@@ -57,10 +68,31 @@ def controlled_linear_greater_program(
             record,
             {
                 calls[0].callee: component_program_control_adder(
-                    positive_controlled_multi_x_program((1, 0))
+                    positive_controlled_multi_x_program(
+                        (1, 0), control_count=control_count
+                    )
                 )
             },
         )
+    if control_count > 1:
+        refused = tuple(
+            ProgramRecord((function,))
+            for function in record.functions
+            if not function.blocks
+        )
+        owners: tuple[tuple[ProgramRecord, ProgramRecord | ControlAdder], ...] = ()
+        if control_count > 2:
+            owners = (
+                (
+                    merged_pauli_control_program(
+                        (1, 1), "x", scalar_controls=control_count - 2
+                    ),
+                    merged_pauli_control_adder(
+                        (1, 1), "x", scalar_controls=control_count - 2
+                    ),
+                ),
+            )
+        return _control_comparison(record, owners, refused)
     conjunctions = tuple(
         and_component_program((1, 1), name="carry", uncompute=inverse)
         for inverse in (False, True)
@@ -69,7 +101,11 @@ def controlled_linear_greater_program(
 
 
 def nested_controlled_greater_program(
-    dtype: RegisterType, *, control_value: int = 1, adjoint: bool = False
+    dtype: RegisterType,
+    *,
+    control_value: int = 1,
+    adjoint: bool = False,
+    control_count: int = 1,
 ) -> ProgramRecord:
     """Preserve an added positive control on the existing controlled comparator.
 
@@ -78,13 +114,49 @@ def nested_controlled_greater_program(
     controls remain declarations. No numerical or workspace claim covers those
     unresolved declarations; the existing signed-adjoint refusal is retained.
     """
-    record = controlled_greater_program(
-        dtype, control_value=control_value, adjoint=adjoint
+    if type(control_count) is not int or control_count < 1:
+        raise ValueError("Comparison control count must be a positive integer")
+    record = (
+        controlled_greater_program(dtype, control_value=control_value, adjoint=adjoint)
+        if control_count == 1
+        else nested_controlled_greater_program(
+            dtype,
+            control_value=control_value,
+            adjoint=adjoint,
+            control_count=control_count - 1,
+        )
     )
     width = dtype.num_qubits
     assert type(width) is int
     wide = replace(dtype, quantum_bits=width + 1)
     complement_types = (wide, unsigned_register_type(width + 2))
+    if control_count > 1:
+        owners = tuple(
+            (
+                controlled_bitwise_word_program(
+                    word, "bitwise_not", control_count=control_count - 1
+                ),
+                controlled_bitwise_word_program(
+                    word, "bitwise_not", control_count=control_count
+                ),
+            )
+            for word in complement_types
+        ) + (
+            (
+                positive_controlled_multi_x_program(
+                    (control_value, 1), control_count=control_count - 1
+                ),
+                positive_controlled_multi_x_program(
+                    (control_value, 1), control_count=control_count
+                ),
+            ),
+        )
+        refused = tuple(
+            ProgramRecord((function,))
+            for function in record.functions
+            if not function.blocks
+        )
+        return _control_comparison(record, owners, refused)
     owners = tuple(
         (
             bitwise_word_program(word, "bitwise_not"),
@@ -111,7 +183,7 @@ def nested_controlled_greater_program(
 
 def _control_comparison(
     record: ProgramRecord,
-    owners: tuple[tuple[ProgramRecord, ProgramRecord], ...],
+    owners: tuple[tuple[ProgramRecord, ProgramRecord | ControlAdder], ...],
     refused: tuple[ProgramRecord, ...],
 ) -> ProgramRecord:
     x_gate, cx_gate = comparison_bit_functions()
@@ -131,9 +203,17 @@ def _control_comparison(
             None,
         )
         if selected is not None:
-            adders[name] = component_program_control_adder(selected)
+            adders[name] = (
+                component_program_control_adder(selected)
+                if isinstance(selected, ProgramRecord)
+                else selected
+            )
             continue
-        for original, callback in ((x_gate, _controlled_x), (cx_gate, _controlled_cx)):
+        for original, callback in (
+            (x_gate, _controlled_x),
+            (cx_gate, _controlled_cx),
+            (_toffoli_function(), _controlled_toffoli),
+        ):
             if matches_component_definition(record, name, ProgramRecord((original,))):
                 adders[name] = callback
                 break
@@ -157,8 +237,14 @@ def _control_comparison(
             record,
             functions=(
                 *record.functions,
-                replace(cx_gate, name="bitwise_controlled_x"),
-                _toffoli_function(),
+                *(
+                    function
+                    for function in (
+                        replace(cx_gate, name="bitwise_controlled_x"),
+                        _toffoli_function(),
+                    )
+                    if function.name not in functions
+                ),
             ),
         ),
         adders,
