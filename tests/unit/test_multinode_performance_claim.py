@@ -4,6 +4,7 @@ import copy
 import importlib.util
 import json
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -281,3 +282,18 @@ def test_check_mode_reports_a_missing_or_stale_artifact(
 
 def test_check_mode_accepts_the_committed_artifact() -> None:
     assert MODULE.main(["--check", "--output", MODULE.DEFAULT_OUTPUT]) == 0
+
+
+def test_standalone_cli_help_from_an_isolated_working_directory(
+    tmp_path: Path,
+) -> None:
+    completed = subprocess.run(
+        [sys.executable, "-I", str(MODULE_PATH), "--help"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert completed.returncode == 0, completed.stderr
+    assert "--check" in completed.stdout
+    assert "--output" in completed.stdout

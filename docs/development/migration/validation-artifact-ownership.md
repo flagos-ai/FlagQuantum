@@ -114,3 +114,13 @@ and one remaining benchmark README link failure; that navigation is fixed and
 its existing documentation hash is synchronized. Final complete default and
 own new-head CI/source/report/resource/timing qualification remain required.
 No failed run is presented as a clean full-suite pass.
+
+The committed c1d873f20 default invocation passes22,012 cases with864 unchanged
+original skip reasons; every original node/multiplicity and25 declared additions
+are verified. Its isolated CLI check separately exposed a missing entry bootstrap
+in the multinode builder's new repository-helper import. Add the same standard
+repository-root initialization used by existing scripts, preserving every
+original function/class AST. A new subprocess case invokes the original CLI
+with isolated Python from an empty working directory. Preserve the first CLI
+failure; the entry fix still requires its own focused/default verification and
+eventual new-head CI before publication.
