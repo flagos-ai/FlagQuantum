@@ -139,10 +139,16 @@ def test_explicit_reverse_of_controlled_graph_is_not_reordered(
 
 
 @pytest.mark.parametrize("values", (0, (1, 0)), ids=("negative", "grouped"))
+@pytest.mark.parametrize("explicit_reverse", (False, True))
 def test_inverse_predicate_controls_retain_exact_source_constructor(
-    values: int | tuple[int, ...],
+    values: int | tuple[int, ...], explicit_reverse: bool
 ) -> None:
-    source = ec_add._ECAddStepFour(3, 3, 1).adjoint().controlled(CtrlSpec(cvs=values))
+    base = ec_add._ECAddStepFour(3, 3, 1)
+    source = (
+        Adjoint(base.controlled(CtrlSpec(cvs=values)))
+        if explicit_reverse
+        else base.adjoint().controlled(CtrlSpec(cvs=values))
+    )
     encoded = serialize_component_library(_library(source, 0))
     library = deserialize_component_library(encoded)
     assert serialize_component_library(library) == encoded
@@ -224,3 +230,85 @@ def test_additional_control_does_not_replace_explicit_graph_order(kind: str) -> 
     assert verify_program_record(record) == ()
     assert_available(record, source, compare=compare_curve_layers)
     assert_unbound(record)
+
+
+@pytest.mark.parametrize("kind", ("_ECAddStepFour", "_ECAddStepThree"))
+@pytest.mark.parametrize("field", ("modulus", "window"))
+@pytest.mark.parametrize("explicit_reverse", (False, True))
+def test_symbolic_stage_inverse_control_available_source_layers(
+    kind: str, field: str, explicit_reverse: bool
+) -> None:
+    import sympy
+
+    parameter = sympy.Symbol(
+        "p" if field == "modulus" else "w", positive=True, integer=True
+    )
+    base = getattr(ec_add, kind)(
+        3, parameter if field == "modulus" else 3, parameter if field == "window" else 1
+    )
+    source = (
+        Adjoint(base.controlled()) if explicit_reverse else base.adjoint().controlled()
+    )
+    codec = import_module("qualtran.serialization.bloq")
+    original_wire = codec.bloqs_to_proto(source, max_depth=0)
+    # The unchanged source wire itself projects away symbol assumptions.
+    # Compare against its actual reconstructed constructor, retaining that
+    # source boundary rather than weakening register equality.
+    restored_source = codec.bloqs_from_proto(original_wire)[0]
+    assert restored_source != source
+    encoded = original_wire.SerializeToString()
+    library = deserialize_component_library(encoded)
+    assert serialize_component_library(library) == encoded
+    denied = {
+        name: None
+        for name in sys.modules
+        if name.split(".", 1)[0] in {"qualtran", "cirq", "kickmix"}
+    }
+    with patch.dict(sys.modules, denied):
+        record = resolve_component_program(
+            library, 0, elliptic_curve_control_factories()
+        )
+    assert verify_program_record(record) == ()
+    assert len(record.functions[0].blocks[0].operations) == (
+        28 if kind == "_ECAddStepFour" else 24
+    )
+    assert_available(record, restored_source, compare=compare_curve_layers)
+    assert_unbound(record)
+
+
+@pytest.mark.parametrize("window", (False, True))
+@pytest.mark.parametrize("explicit_reverse", (False, True))
+def test_symbolic_width_inverse_control_parents_keep_available_source_calls(
+    window: bool, explicit_reverse: bool
+) -> None:
+    import sympy
+    from qualtran import DecomposeNotImplementedError, DecomposeTypeError
+
+    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from tests.unit.test_multi_control_component import atomic_leaves
+
+    width = sympy.Symbol("n")
+    base = (
+        ECWindowAddR(width, ECPoint(0, 1, 3, 0), 1, 1)
+        if window
+        else ec_add.ECAdd(width, 3, 1)
+    )
+    source = (
+        Adjoint(base.controlled()) if explicit_reverse else base.adjoint().controlled()
+    )
+    record = resolve_component_program(
+        _library(source, 0), 0, elliptic_curve_control_factories()
+    )
+    assert verify_program_record(record) == ()
+    assert len(record.functions[0].blocks[0].operations) == (5 if window else 6)
+    pairs = compare_curve_layers(record, source, atomic_leaves(record))
+    functions = {function.name: function for function in record.functions}
+    for name, child in pairs.items():
+        if not functions[name].blocks:
+            with pytest.raises(
+                (DecomposeTypeError, DecomposeNotImplementedError),
+                match="non-thru|symbolic",
+            ):
+                child.decompose_bloq()
+    with pytest.raises(ValueError, match="component bodies"):
+        bind_register_program(record, ())

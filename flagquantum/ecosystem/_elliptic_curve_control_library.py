@@ -411,6 +411,9 @@ def elliptic_curve_control_factories() -> dict[str, ComponentFactory]:
     programs: dict[FunctionRecord, ProgramRecord] = {}
     reverse_sources: dict[FunctionRecord, FunctionRecord] = {}
     stored_controls: set[FunctionRecord] = set()
+    predicate_recipes: dict[
+        FunctionRecord, tuple[FunctionRecord, ControlSpecification]
+    ] = {}
     inverse_controls = CurveInverseControls()
 
     def reference(
@@ -520,11 +523,24 @@ def elliptic_curve_control_factories() -> dict[str, ComponentFactory]:
         arguments: Mapping[str, ResolvedArgument],
     ) -> FunctionRecord | ProgramRecord:
         child = arguments.get("subbloq")
-        if (
-            set(arguments) != {"subbloq"}
-            or not isinstance(child, FunctionRecord)
-            or child not in recipes
-        ):
+        if set(arguments) != {"subbloq"} or not isinstance(child, FunctionRecord):
+            raise SerializationError(
+                "Missing curve inverse/control constructor context"
+            )
+        if child in predicate_recipes:
+            original, spec = predicate_recipes[child]
+            inverse_owner = adjoint(
+                original.name + "_predicate_inverse", None, {"subbloq": original}
+            )
+            inverse_child = (
+                inverse_owner.functions[0]
+                if isinstance(inverse_owner, ProgramRecord)
+                else inverse_owner
+            )
+            return predicate(
+                name, registers, {"subbloq": inverse_child, "ctrl_spec": spec}
+            )
+        if child not in recipes:
             raise SerializationError(
                 "Missing curve inverse/control constructor context"
             )
@@ -599,6 +615,24 @@ def elliptic_curve_control_factories() -> dict[str, ComponentFactory]:
             stored_controls.add(program.functions[0])
         return program
 
+    predicate_name = "qualtran.bloqs.mcmt.controlled_via_and.ControlledViaAnd"
+    predicate_owner = controlled_via_and_factories(
+        control_system=positive, allow_symbolic_targets=True
+    )[predicate_name]
+
+    def predicate(
+        name: str,
+        registers: tuple[Register, ...] | None,
+        arguments: Mapping[str, ResolvedArgument],
+    ) -> FunctionRecord | ProgramRecord:
+        result = predicate_owner(name, registers, arguments)
+        child, spec = arguments["subbloq"], arguments["ctrl_spec"]
+        assert isinstance(child, FunctionRecord)
+        assert isinstance(spec, ControlSpecification)
+        root = result.functions[0] if isinstance(result, ProgramRecord) else result
+        predicate_recipes[root] = child, spec
+        return result
+
     return {
         "qualtran.bloqs.cryptography.ecc.ec_add_r.ECWindowAddR": partial(
             reference, "ECWindowAddR"
@@ -609,7 +643,5 @@ def elliptic_curve_control_factories() -> dict[str, ComponentFactory]:
         },
         "qualtran._infra.controlled.Controlled": controlled,
         "qualtran._infra.adjoint.Adjoint": adjoint,
-        **controlled_via_and_factories(
-            control_system=positive, allow_symbolic_targets=True
-        ),
+        predicate_name: predicate,
     }

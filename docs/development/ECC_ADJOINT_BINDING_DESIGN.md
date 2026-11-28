@@ -207,3 +207,22 @@ The controlled constant correction uses its existing exact addition pair, retain
 the source self-adjoint XOR loader order even for constants with multiple set bits.
 The corrected full-layer comparison passes this independent-domain regression.
 This does not extend the accepted domain of the multiplier or waive source failures.
+
+
+## Predicate-control inverse ownership
+
+The Ecosystem catalogue records the existing ControlledViaAnd factory's child
+and ordered control specification within the same compilation context. An
+explicit adjoint reconstructs the predicate around the exact child adjoint,
+using the original positive-control provider. This follows the source three-call
+compute/controlled-child/uncompute protocol for negative and grouped controls;
+it does not reverse measured primitive instructions or infer a child inverse
+from its ports. No Compiler contract or public entry point is added.
+
+Symbolic modulus and multiplication-window comparisons use the actual original
+wire's reconstructed constructor. The frozen source codec itself discards
+positive/integer symbol assumptions. The tests assert this source transport
+boundary separately, keep complete register equality, and compare all available
+layers after reconstruction. Symbolic word-width roots retain their available
+six/five calls, with each unavailable child independently reproducing its source
+decomposition refusal and physical binding rejecting missing bodies.
