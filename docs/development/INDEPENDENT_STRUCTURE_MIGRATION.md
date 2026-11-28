@@ -89,11 +89,11 @@ Repeat the overlap and consumer audit if either input advances before integratio
 | Deployment | Remote owns package models and submission validation; Compiler owns routing evidence; Runtime owns deployment planning, dynamic sealing/rematch and measured count extraction. The old package is a facade. |
 | JAX numerics | Statevector, MPS and tensor-network numerical modules live below their engines' `jax/` directories. Shared JAX primitives live in `simulation/numerics/jax.py`. |
 | CPU adjoint numerics | Pure CX permutation/adjoint and scalar rotation VJP/seed functions live in Simulation. Runtime retains policy, shard state, communication, deferred execution and lifecycle dispatch. |
-| Tools | 138 existing root tool implementations are grouped into `tools/ci`, `validation`, `architecture`, `docs` and `release`; old command paths forward to one implementation. |
+| Tools | 138 existing root tool implementations are grouped into `tools/ci`, `validation`, `architecture`, `docs` and `release`; the old root command wrappers are removed and operational callers use their owners. |
 | Root configuration | Architecture/team policies live in `config/`; the Conda recipe lives in `config/environments/`, with its editable path adjusted to the same repository checkout. |
 | Workshops | Executable material lives in `examples/workshops/flagos2026/`; standalone guides live in `docs/guides/workshops/flagos2026/`. The six-notebook localization exception moves with the same notebooks. |
 
-The cumulative 560-row [path map](migration/independent-structure-path-map.md) and
+The cumulative [path map](migration/independent-structure-path-map.md) and
 [machine-readable symbol ledger](migration/independent-structure-moves.json)
 identify every relocated file and every partial extraction. An implementation
 has one owner even when more than one historical public module exports it.
