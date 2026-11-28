@@ -82,3 +82,36 @@ fourteen-call body and must be implemented independently. Available coordinate
 and product stages, six-call ECAdd and five-call window roots must retain their
 actual child graphs. The directional, lookup and dirty-multiplier refusals are
 recorded separately rather than used to hide available source paths.
+
+## Repeated inverse addition and modular shells
+
+The next dependency batch extends the existing generic inverse Add/CAdd owners.
+Both inner CAdd polarities retain literal repeated control callbacks, including
+actual controlled directional-And refusals. Source roots at widths one, two
+and three expose respectively six/sixteen/twenty-four calls for inverse Add
+with one wider target; inverse CAdd exposes ten/twelve/fourteen calls. Two and
+three added controls keep those root structures and all available descendants.
+These Programs are not claimed physically executable when source-refused leaves
+remain.
+
+The modular owner composes those inverse children with the already accepted
+comparison and recursive constant-load owners. A second outer control retains
+seventeen ModAdd calls in both directions and fourteen inverse CModAdd calls
+for either inner polarity. Ordinary forward ModAdd uses the original CAdd
+specialization; generic inverse control never substitutes that specialization.
+Forward nested CModAdd's original array-index TypeError remains unavailable.
+The same distinction is preserved inside the five-call ModSub/CModSub shells:
+the parent shell remains explicit, and a declaration marks only the child whose
+original decomposition fails. No empty executable child replaces that refusal.
+
+The stored Always(Add/inverse) dependencies are reused only after complete
+native definition equality. Their independent Split scheduling does not imply
+ordinal source-call equality, so they are compared as previously accepted exact
+owners. Primitive, complex-amplitude and work-cleanliness evidence for unchanged
+owners is reused. The new wider roots remain call-graph artifacts with genuine
+unresolved leaves; no new whole-circuit primitive count, measurement-branch
+certificate or clean-work promise is inferred from their resource models.
+
+The source tests are `test_repeated_inverse_addition_source.py` and
+`test_repeated_modular_addition_source.py`. Constructor propagation, unresolved
+modulus routes and the curve compilation context still require the next batch.

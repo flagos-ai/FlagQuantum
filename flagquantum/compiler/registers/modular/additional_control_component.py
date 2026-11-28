@@ -10,13 +10,15 @@ from dataclasses import replace
 
 import numpy as np
 
-from ....core.ir.program import ProgramRecord
+from ....core.ir.program import FunctionRecord, ProgramRecord
 from ....core.ir.program.register_types import (
     montgomery_register_type,
+    quantum_bit_type,
     unsigned_register_type,
 )
 from ....core.ir.program.register_verifier import executable_register_width
 from ....core.ir.program.registers import RegisterType
+from ....core.ir.program.signatures import Signature
 from ..arithmetic.addition_component import addition_component_program
 from ..arithmetic.additional_inverse_control_component import (
     additional_inverse_controlled_addition_program,
@@ -32,7 +34,10 @@ from ..arithmetic.specialized_controlled_addition_component import (
 )
 from ..bits.bitwise_component import bitwise_word_program
 from ..bits.bitwise_component_control import (
+    _controlled_cx,
+    _controlled_toffoli,
     _controlled_x,
+    _toffoli_function,
     controlled_bitwise_word_program,
 )
 from ..comparison._component_gates import comparison_bit_functions
@@ -47,6 +52,7 @@ from ..component_control import (
     ControlAdder,
     component_program_control_adder,
     control_component_program,
+    quantum_control_signature,
 )
 from ..component_definition_match import matches_component_definition
 from ..control.component_bookkeeping import bookkeeping_scalar_control_adder
@@ -112,6 +118,12 @@ def _control_calls(
             record, name, ProgramRecord((x_gate,))
         ):
             adders[name] = _controlled_x
+        elif matches_component_definition(record, name, ProgramRecord((cx_gate,))):
+            adders[name] = _controlled_cx
+        elif matches_component_definition(
+            record, name, ProgramRecord((_toffoli_function(),))
+        ):
+            adders[name] = _controlled_toffoli
         else:
             adders[name] = bookkeeping_scalar_control_adder(functions[name])
     return control_component_program(
@@ -122,6 +134,12 @@ def _control_calls(
                 *(
                     (replace(cx_gate, name="bitwise_controlled_x"),)
                     if "bitwise_controlled_x" not in functions
+                    else ()
+                ),
+                *(
+                    (_toffoli_function(),)
+                    if _controlled_cx in adders.values()
+                    and _toffoli_function().name not in functions
                     else ()
                 ),
             ),
@@ -192,6 +210,7 @@ def additional_modular_addition_program(
     *,
     control_value: int | None = None,
     adjoint: bool = False,
+    control_count: int = 1,
 ) -> ProgramRecord:
     """Add one positive scalar control to ModAdd or CModAdd and its inverse.
 
@@ -201,6 +220,16 @@ def additional_modular_addition_program(
     Actual source-refused controlled comparator leaves remain unbound.
     """
     width = executable_register_width(dtype)
+    if type(control_count) is not int or control_count < 1:
+        raise ValueError("Modular addition control count must be a positive integer")
+    if control_count > 1:
+        return _repeated_modular_addition_program(
+            dtype,
+            modulus,
+            control_value=control_value,
+            adjoint=adjoint,
+            control_count=control_count,
+        )
     if control_value is None:
         if dtype != montgomery_register_type(width, modulus):
             raise ValueError(
@@ -240,12 +269,107 @@ def additional_modular_addition_program(
     return _control_calls(record, owners)
 
 
+def _repeated_modular_addition_program(
+    dtype: RegisterType,
+    modulus: int,
+    *,
+    control_value: int | None,
+    adjoint: bool,
+    control_count: int,
+) -> ProgramRecord:
+    """Retain repeated available modular roots without inventing CAdd callbacks."""
+    if not adjoint and (control_value is not None or control_count > 2):
+        raise ValueError(
+            "The original nested forward CAdd array control is unavailable"
+        )
+    previous = additional_modular_addition_program(
+        dtype,
+        modulus,
+        control_value=control_value,
+        adjoint=adjoint,
+        control_count=control_count - 1,
+    )
+    width = executable_register_width(dtype)
+    if control_value is None:
+        word, wide = montgomery_register_type(width), montgomery_register_type(
+            width + 1
+        )
+        if adjoint:
+            addition = controlled_inverse_addition_program(
+                wide, wide, control_count=control_count - 1
+            )
+            next_add = component_program_control_adder(
+                controlled_inverse_addition_program(
+                    wide, wide, control_count=control_count
+                )
+            )
+        else:
+            addition = controlled_addition_program(wide, wide)
+            next_add = _specialized_addition_adder(
+                specialized_controlled_addition_program(wide, wide, values=(1, 1))
+            )
+        comparison = controlled_linear_greater_program(
+            width, adjoint=adjoint, control_count=control_count - 1
+        )
+        next_compare = controlled_linear_greater_program(
+            width, adjoint=adjoint, control_count=control_count
+        )
+    else:
+        word, wide = unsigned_register_type(width), unsigned_register_type(width + 1)
+        addition = additional_inverse_controlled_addition_program(
+            word, wide, control_value=control_value, control_count=control_count - 1
+        )
+        next_add = component_program_control_adder(
+            additional_inverse_controlled_addition_program(
+                word, wide, control_value=control_value, control_count=control_count
+            )
+        )
+        comparison = nested_controlled_greater_program(
+            word,
+            control_value=control_value,
+            adjoint=True,
+            control_count=control_count - 1,
+        )
+        next_compare = nested_controlled_greater_program(
+            word, control_value=control_value, adjoint=True, control_count=control_count
+        )
+
+    def constant(word: RegisterType, value: int, count: int) -> ProgramRecord:
+        if count == 1:
+            return constant_addition_program(
+                word, value, adjoint=adjoint, control_value=1
+            )
+        return nested_controlled_constant_addition_program(
+            word, value, adjoint=adjoint, control_count=count
+        )
+
+    pattern = (-modulus) % (1 << (width + 1))
+    return _control_calls(
+        previous,
+        (
+            (addition, next_add),
+            (comparison, component_program_control_adder(next_compare)),
+            (
+                constant(wide, pattern, control_count - 1),
+                component_program_control_adder(constant(wide, pattern, control_count)),
+            ),
+            (
+                constant(word, modulus, control_count),
+                component_program_control_adder(
+                    constant(word, modulus, control_count + 1)
+                ),
+            ),
+        ),
+    )
+
+
 def additional_modular_subtraction_program(
     dtype: RegisterType,
     modulus: int,
     *,
     control_value: int | None = None,
     adjoint: bool = False,
+    control_count: int = 1,
 ) -> ProgramRecord:
     """Control the five source complement/load/subtract/unload calls literally.
 
@@ -255,6 +379,16 @@ def additional_modular_subtraction_program(
     """
     if type(adjoint) is not bool:
         raise ValueError("Modular subtraction direction must be Boolean")
+    if type(control_count) is not int or control_count < 1:
+        raise ValueError("Modular subtraction control count must be a positive integer")
+    if control_count > 1:
+        return _repeated_modular_subtraction_program(
+            dtype,
+            modulus,
+            control_value=control_value,
+            adjoint=adjoint,
+            control_count=control_count,
+        )
     width = executable_register_width(dtype)
     record = (
         modular_subtraction_program(dtype, modulus, adjoint=adjoint)
@@ -319,3 +453,84 @@ def additional_modular_subtraction_program(
             ),
         ),
     )
+
+
+def _repeated_modular_subtraction_program(
+    dtype: RegisterType,
+    modulus: int,
+    *,
+    control_value: int | None,
+    adjoint: bool,
+    control_count: int,
+) -> ProgramRecord:
+    """Preserve five-call shells, retaining the actual refused forward child."""
+    previous = additional_modular_subtraction_program(
+        dtype,
+        modulus,
+        control_value=control_value,
+        adjoint=adjoint,
+        control_count=control_count - 1,
+    )
+    addition_dtype = (
+        montgomery_register_type(executable_register_width(dtype), modulus)
+        if control_value is None
+        else dtype
+    )
+    addition = additional_modular_addition_program(
+        addition_dtype,
+        modulus,
+        control_value=control_value,
+        adjoint=adjoint,
+        control_count=control_count - 1,
+    )
+    if not adjoint and control_value is not None:
+        registers = addition.functions[0].registers
+        assert registers is not None
+        signature = quantum_control_signature(
+            Signature(registers), ((quantum_bit_type(), ()),)
+        )
+        controlled_addition = ProgramRecord(
+            (
+                FunctionRecord(
+                    "unavailable_nested_forward_modular_addition",
+                    (),
+                    registers=tuple(signature),
+                ),
+            )
+        )
+    else:
+        controlled_addition = additional_modular_addition_program(
+            addition_dtype,
+            modulus,
+            control_value=control_value,
+            adjoint=adjoint,
+            control_count=control_count,
+        )
+    owners = [(addition, component_program_control_adder(controlled_addition))]
+    owners.append(
+        (
+            controlled_bitwise_word_program(
+                dtype, "bitwise_not", control_count=control_count - 1
+            ),
+            component_program_control_adder(
+                controlled_bitwise_word_program(
+                    dtype, "bitwise_not", control_count=control_count
+                )
+            ),
+        )
+    )
+    for inverse in (False, True):
+        load = (
+            constant_addition_program(
+                dtype, modulus + 1, control_value=1, adjoint=inverse
+            )
+            if control_count == 2
+            else nested_controlled_constant_addition_program(
+                dtype, modulus + 1, control_count=control_count - 1, adjoint=inverse
+            )
+        )
+        controlled_load = nested_controlled_constant_addition_program(
+            dtype, modulus + 1, control_count=control_count, adjoint=inverse
+        )
+        owners.append((load, component_program_control_adder(controlled_load)))
+    return _control_calls(previous, tuple(owners))
