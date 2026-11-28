@@ -51,6 +51,8 @@ def _adjoint_function(
     functions: Mapping[str, FunctionRecord],
     adjoints: Mapping[str, str],
     name: str,
+    *,
+    closed_dependencies: bool = False,
 ) -> FunctionRecord:
     assert function.registers is not None
     signature = Signature(function.registers).adjoint()
@@ -73,8 +75,25 @@ def _adjoint_function(
         ) != tuple(expected.rights()):
             raise ValueError(f"incompatible adjoint signature for {callee.name!r}")
 
+    # Hierarchical children validate only reachable targets; the final module
+    # is checked once. Standalone reversal keeps existing caller checks when
+    # changing the entry's directional ports.
+    needed: set[str] = set() if closed_dependencies else set(functions)
+    pending = [adjoints[op.callee or ""] for op in block.operations]
+    for target in pending:
+        if target in needed:
+            continue
+        needed.add(target)
+        pending.extend(
+            op.callee
+            for nested in functions[target].blocks
+            for op in nested.operations
+            if op.callee is not None
+        )
     builder = ComponentProgramBuilder(
-        signature, (f for f in functions.values() if f.name != name), name=name
+        signature,
+        (f for f in functions.values() if f.name in needed and f.name != name),
+        name=name,
     )
     assert block.return_values is not None
     mapped = dict(
@@ -148,7 +167,9 @@ def adjoint_component_hierarchy(
                 next_name += 1
                 name = f"__fq_adjoint_{next_name}"
             next_name += 1
-        inverse = _adjoint_function(function, functions, resolved, name)
+        inverse = _adjoint_function(
+            function, functions, resolved, name, closed_dependencies=True
+        )
         resolved[current] = name
         if current == entry:
             functions[entry] = inverse
@@ -181,9 +202,6 @@ def adjoint_component_calls(
     """
     from .component_definition_match import matches_component_definition
     from .component_graph import _namespace_helpers
-    from .component_rebindings import adjoint_word_rebinding
-    from .layout.component_cast import cast_word_function
-    from .layout.component_workspace import allocate_word_function, free_word_function
 
     definitions = list(record.functions)
     mapping: dict[str, str] = {}
@@ -194,7 +212,6 @@ def adjoint_component_calls(
         name = f"__fq_inverse_call_{index}"
         while any(f.name.startswith(name) for f in definitions):
             name += "_"
-        registers = function.registers or ()
         for forward, inverse in components:
             if matches_component_definition(record, function.name, forward):
                 if inverse == forward:
@@ -205,32 +222,108 @@ def adjoint_component_calls(
                     mapping[function.name] = imported.functions[0].name
                 break
         else:
-            if tuple(reg.name for reg in registers) == ("reg", "reg"):
-                left, right = registers
-                if (
-                    left.shape_symbolic == right.shape_symbolic
-                    and function
-                    == cast_word_function(
-                        function.name, left.dtype, right.dtype, left.shape
-                    )
-                ):
-                    view = cast_word_function(name, right.dtype, left.dtype, left.shape)
-                else:
-                    view = adjoint_word_rebinding(function, name)
-            elif len(registers) == 1 and function == allocate_word_function(
-                function.name, registers[0].dtype, False
-            ):
-                view = free_word_function(name, registers[0].dtype, False)
-            elif len(registers) == 1 and function == free_word_function(
-                function.name, registers[0].dtype, False
-            ):
-                view = allocate_word_function(name, registers[0].dtype, False)
-            else:
-                raise ValueError(
-                    f"Missing exact component adjoint for {function.name!r}"
-                )
+            view = _adjoint_register_view(function, name)
             definitions.append(view)
             mapping[function.name] = name
     return adjoint_component_program(
-        replace(record, functions=tuple(definitions)), mapping
+        replace(record, functions=tuple(definitions)),
+        mapping,
+        entry=record.functions[0].name,
+    )
+
+
+def _adjoint_register_view(function: FunctionRecord, name: str) -> FunctionRecord:
+    """Reverse only literal owned casts, word views and clean lifetimes."""
+    from .component_rebindings import adjoint_word_rebinding
+    from .layout.component_cast import cast_word_function
+    from .layout.component_workspace import allocate_word_function, free_word_function
+
+    registers = function.registers or ()
+    if tuple(reg.name for reg in registers) == ("reg", "reg"):
+        left, right = registers
+        if (
+            left.shape_symbolic == right.shape_symbolic
+            and function
+            == cast_word_function(function.name, left.dtype, right.dtype, left.shape)
+        ):
+            view = cast_word_function(name, right.dtype, left.dtype, left.shape)
+        else:
+            view = adjoint_word_rebinding(function, name)
+    elif len(registers) == 1 and function == allocate_word_function(
+        function.name, registers[0].dtype, False
+    ):
+        view = free_word_function(name, registers[0].dtype, False)
+    elif len(registers) == 1 and function == free_word_function(
+        function.name, registers[0].dtype, False
+    ):
+        view = allocate_word_function(name, registers[0].dtype, False)
+    else:
+        raise ValueError(f"Missing exact component adjoint for {function.name!r}")
+    return view
+
+
+def adjoint_component_hierarchy_calls(
+    record: ProgramRecord,
+    components: tuple[tuple[ProgramRecord, ProgramRecord], ...],
+    *,
+    declared_adjoints: Mapping[str, ProgramRecord] | None = None,
+) -> ProgramRecord:
+    """Reverse a closed hierarchy through literal exact owners and named refusals.
+
+    Matched components stop traversal, preserving their supplied measurement and
+    workspace promises. Unmapped typed-call bodies are derived recursively;
+    casts, word views and clean lifetimes use the same owners as immediate
+    adjoints. Computational atoms require explicit pairs. Declared adjoints are
+    bound by exact callee name, never inferred from an empty signature.
+    """
+    from .component_definition_match import component_definition_matcher
+    from .component_graph import _namespace_helpers
+
+    if not record.functions:
+        raise ValueError("A hierarchical adjoint requires an entry definition")
+    _call_entry(record, record.functions[0].name)
+    functions = {function.name: function for function in record.functions}
+    declarations = dict(declared_adjoints or {})
+    if any(name not in functions or functions[name].blocks for name in declarations):
+        raise ValueError("Named declared adjoints require existing declared callees")
+    match = component_definition_matcher(record)
+    definitions = list(record.functions)
+    mapping: dict[str, str] = {}
+    pending = [op.callee or "" for op in record.functions[0].blocks[0].operations]
+    visited: set[str] = set()
+    for current in pending:
+        if current in visited:
+            continue
+        if current == record.functions[0].name:
+            raise ValueError("A hierarchical adjoint requires an acyclic call graph")
+        visited.add(current)
+        function = functions[current]
+        inverse = declarations.get(current)
+        if inverse is None and function.blocks:
+            for forward, candidate in components:
+                if function.registers == forward.functions[0].registers and match(
+                    current, forward
+                ):
+                    inverse = candidate
+                    break
+        name = f"__fq_hierarchy_inverse_{len(mapping)}"
+        while any(item.name.startswith(name) for item in definitions):
+            name += "_"
+        if inverse is not None:
+            if function.blocks and match(current, inverse):
+                mapping[current] = current
+            else:
+                imported = _namespace_helpers(inverse, name)
+                definitions.extend(imported.functions)
+                mapping[current] = imported.functions[0].name
+        elif _has_call_decomposition(function, functions):
+            pending.extend(op.callee or "" for op in function.blocks[0].operations)
+        else:
+            view = _adjoint_register_view(function, name)
+            definitions.append(view)
+            mapping[current] = view.name
+    return adjoint_component_hierarchy(
+        replace(record, functions=tuple(definitions)),
+        mapping,
+        entry=record.functions[0].name,
     )

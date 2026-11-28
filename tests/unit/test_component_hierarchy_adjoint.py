@@ -413,3 +413,137 @@ def test_generated_array_wrapper_retains_rebindings_and_empty_metadata(
             inverse, source_adjoint(expected).decompose_bloq(), set(mapping.values())
         )
     assert len(inverse.functions) == len(record.functions) + 1
+
+
+@pytest.mark.parametrize("depth", (1, 3))
+def test_literal_pair_hierarchy_reuses_shared_exact_leaves(depth: int) -> None:
+    from flagquantum.compiler.registers.component_adjoint import (
+        adjoint_component_hierarchy_calls,
+    )
+
+    record, source = _hierarchy(depth, repeats=2)
+    leaf = ProgramRecord((next(f for f in record.functions if f.name == "h"),))
+    inverse = adjoint_component_hierarchy_calls(record, ((leaf, leaf),))
+    paired_components(inverse, source_adjoint(source).decompose_bloq(), {"h"})
+    direct = adjoint_component_hierarchy(record, {"h": "h"})
+    assert (
+        bind_register_program(inverse, ((0,),)).circuit
+        == bind_register_program(direct, ((0,),)).circuit
+    )
+
+
+def test_literal_pair_hierarchy_never_reverses_measured_leaf_instructions() -> None:
+    from flagquantum.compiler.registers.component_adjoint import (
+        adjoint_component_hierarchy_calls,
+    )
+    from flagquantum.compiler.registers.control.conjunction_program import (
+        and_component_program,
+    )
+
+    compute = and_component_program((1, 1), name="compute")
+    erase = and_component_program((1, 1), name="erase", uncompute=True)
+    signature = Signature(compute.functions[0].registers or ())
+    builder = ComponentProgramBuilder(signature)
+    outputs = builder.call_program(compute, dict(builder.inputs), entry="compute")
+    record = builder.finalize(outputs)
+    inverse = adjoint_component_hierarchy_calls(record, ((compute, erase),))
+    assert verify_program_record(inverse) == ()
+    assert any(
+        op.opcode == "measure"
+        for f in inverse.functions
+        for b in f.blocks
+        for op in b.operations
+    )
+    with pytest.raises(ValueError, match="Missing exact component adjoint"):
+        adjoint_component_hierarchy_calls(record, ())
+
+
+def test_declared_inverse_requires_named_owner_even_with_identical_signature() -> None:
+    from flagquantum.compiler.registers.component_adjoint import (
+        adjoint_component_hierarchy_calls,
+    )
+
+    record, _ = _hierarchy(1, repeats=2)
+    h = next(f for f in record.functions if f.name == "h")
+    declaration = replace(h, blocks=())
+    record = replace(
+        record,
+        functions=tuple(declaration if f.name == "h" else f for f in record.functions),
+    )
+    exact = ProgramRecord((h,))
+    with pytest.raises(ValueError, match="Missing exact component adjoint"):
+        adjoint_component_hierarchy_calls(
+            record, ((ProgramRecord((declaration,)), exact),)
+        )
+    inverse = adjoint_component_hierarchy_calls(
+        record, (), declared_adjoints={"h": exact}
+    )
+    assert verify_program_record(inverse) == ()
+    with pytest.raises(ValueError, match="existing declared callees"):
+        adjoint_component_hierarchy_calls(
+            record, (), declared_adjoints={"unknown": exact}
+        )
+
+
+def test_named_opaque_inverse_retains_direction_even_with_through_ports() -> None:
+    from flagquantum.compiler.registers.component_adjoint import (
+        adjoint_component_hierarchy_calls,
+    )
+
+    record, _ = _hierarchy(1, repeats=2)
+    h = next(f for f in record.functions if f.name == "h")
+    declaration = replace(h, blocks=())
+    record = replace(
+        record,
+        functions=tuple(declaration if f.name == "h" else f for f in record.functions),
+    )
+    inverse_owner = ProgramRecord((replace(declaration, name="explicit_inverse"),))
+    inverse = adjoint_component_hierarchy_calls(
+        record, (), declared_adjoints={"h": inverse_owner}
+    )
+    assert all(op.callee != "h" for op in inverse.functions[0].blocks[0].operations)
+    assert any(
+        f.name.endswith("explicit_inverse") and not f.blocks for f in inverse.functions
+    )
+
+
+def test_immediate_exact_pairs_preserve_nondefault_entry() -> None:
+    from flagquantum.compiler.registers.component_adjoint import adjoint_component_calls
+
+    record, _ = _hierarchy(1, repeats=2)
+    leaf = ProgramRecord((next(f for f in record.functions if f.name == "h"),))
+    custom = replace(
+        record,
+        functions=(replace(record.functions[0], name="custom"), *record.functions[1:]),
+    )
+    inverse = adjoint_component_calls(custom, ((leaf, leaf),))
+    expected = adjoint_component_calls(record, ((leaf, leaf),))
+    assert inverse.functions[0].name == "custom"
+    assert (
+        bind_register_program(inverse, ((0,),), entry="custom").circuit
+        == bind_register_program(expected, ((0,),)).circuit
+    )
+
+
+def test_adjoint_body_does_not_revalidate_unreachable_sibling_libraries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import flagquantum.compiler.registers.component_adjoint as module
+
+    record, _ = _hierarchy(1, repeats=2)
+    h = next(f for f in record.functions if f.name == "h")
+    sibling = replace(h, name="unreachable_sibling")
+    record = replace(record, functions=(*record.functions, sibling))
+    observed = []
+
+    class InspectBuilder(ComponentProgramBuilder):
+        def finalize(self, *args: Any, **kwargs: Any) -> ProgramRecord:
+            result = super().finalize(*args, **kwargs)
+            observed.append(tuple(f.name for f in result.functions))
+            return result
+
+    monkeypatch.setattr(module, "ComponentProgramBuilder", InspectBuilder)
+    inverse = module.adjoint_component_hierarchy(record, {"h": "h"})
+    assert observed and all("unreachable_sibling" not in names for names in observed)
+    assert sibling in inverse.functions
+    assert verify_program_record(inverse) == ()
