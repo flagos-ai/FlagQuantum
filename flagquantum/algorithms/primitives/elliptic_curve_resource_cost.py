@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Hashable
 from math import prod
 
-from sympy import Expr
+from sympy import Expr, Symbol
 
 from ...compiler._component_trace.qec_gate_cost import QECGateCost, query_qec_gate_cost
 from ...compiler._component_trace.resource_generalization import (
@@ -45,6 +45,7 @@ from ...core.value_parameters import is_symbolic_value
 from .elliptic_curve_addition_model import elliptic_curve_addition_parameterized_graph
 from .elliptic_curve_lookup_resources import windowed_point_lookup_resources
 from .elliptic_curve_point import ECPoint
+from .measure_qft import source_measure_qft_cost, source_measure_qft_symbolic_formula
 
 
 def _integer(value: object) -> SymbolicInt:
@@ -254,3 +255,49 @@ def elliptic_curve_window_addition_qec_cost(
     for formula in lookups.values():
         result = result.plus(formula, 1)
     return result
+
+
+def elliptic_curve_phase_qec_cost(
+    width: SymbolicInt,
+    point: ECPoint,
+    window: SymbolicInt = 1,
+    multiplication_window: SymbolicInt = 1,
+) -> QECGateCost:
+    """Compose the original representative-point phase model, not emitted gates.
+
+    The source omits PlusState calls from this model. Scalar ECAddR has no
+    default decomposition; its absence is retained rather than priced as zero.
+    """
+    if window == 1:
+        raise NotImplementedError("Original scalar ECAddR has no default cost body")
+    addition = elliptic_curve_window_addition_qec_cost(
+        width, point, window, multiplication_window
+    )
+    measurement = (
+        QECGateCost().plus(source_measure_qft_symbolic_formula(width), 1)
+        if is_symbolic_value(width)
+        else query_qec_gate_cost(source_measure_qft_cost(int(width)))
+    )
+    return addition * (width // window) + measurement
+
+
+def elliptic_curve_double_phase_qec_cost(
+    width: SymbolicInt,
+    base_point: ECPoint,
+    public_key: ECPoint,
+    window: SymbolicInt = 1,
+    multiplication_window: SymbolicInt = 1,
+) -> QECGateCost:
+    """Use two generic-point phase queries exactly as the original grouped model.
+
+    Raw initial states and dirty frees belong to the actual constructor, not
+    this declared graph. Concrete generic-point lookup failures remain visible.
+    """
+    if base_point.mod != public_key.mod:
+        raise ValueError("Inconsistent moduli in the two points.")
+    if base_point.curve_a != public_key.curve_a:
+        raise ValueError("Inconsistent curve parameters in the two points.")
+    generic = ECPoint(Symbol("Rx"), Symbol("Ry"), base_point.mod, base_point.curve_a)
+    return (
+        elliptic_curve_phase_qec_cost(width, generic, window, multiplication_window) * 2
+    )

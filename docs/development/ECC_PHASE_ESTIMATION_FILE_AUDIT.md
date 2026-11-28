@@ -173,3 +173,26 @@ Default phase-model bridging and complete file disposition remain open. These
 native gaps are not waived as source defects. Evidence is recorded in
 `g2-phase-remaining-protocol-intake-20261129.json`, alongside the inverse,
 distinct-control-role, Cirq 1.6 and integration logs with the same date.
+
+## Independent native default phase category models (2026-11-29)
+
+The existing Algorithms resource owner now composes default single-phase queries
+from the representative-point window-addition owner and the independently owned
+Fourier-measurement model. Seven QEC categories are compared without importing
+SDKs into the native query or supplying original leaf prices. Concrete, symbolic
+and SymPy-integer widths retain their original dispatch. The original grouped
+model omits PlusState and uses floor division even on a nondividing window;
+these analytical rules do not extend physical constructor admission.
+
+Double-phase defaults query two phases at an original generic symbolic point,
+rather than substituting the two supplied concrete points. Modulus and curve
+consistency remain model properties. Symbolic widths with a concrete modulus
+have matching default prices. Concrete generic-point lookup, symbolic-modulus
+integer conversion, scalar ECAddR and omitted symbolic-window log-block failures
+remain explicit. No unavailable default is replaced by zero or an alternate
+algorithm. The existing selected-window physical receipts remain separate.
+
+These native models remove the previously open default phase price bridge.
+The three remaining available constructor protocols are reverse-of-control,
+control-of-inverse and repeated control; full file acceptance still awaits those
+owners and the final source-member review.
