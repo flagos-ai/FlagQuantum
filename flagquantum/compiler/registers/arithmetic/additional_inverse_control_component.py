@@ -12,7 +12,11 @@ from ....core.ir.program import FunctionRecord, ProgramRecord, ValueRef
 from ....core.ir.program.register_types import quantum_bit_type
 from ....core.ir.program.registers import Register, RegisterType
 from ....core.ir.program.signatures import Signature
-from ..bits.bitwise_component_control import _controlled_cx, _toffoli_function
+from ..bits.bitwise_component_control import (
+    _controlled_cx,
+    _controlled_toffoli,
+    _toffoli_function,
+)
 from ..component_adjoint import adjoint_component_calls
 from ..component_control import (
     ControlAdder,
@@ -27,15 +31,33 @@ from ..control.component_bookkeeping import bookkeeping_scalar_control_adder
 from ..control.component_predicate import control_predicate_program
 from ..control.conjunction_program import and_component_program
 from ..control.control_predicate import ControlRegister
+from ..control.multi_control_component import (
+    merged_pauli_control_adder,
+    merged_pauli_control_program,
+)
 from .addition_component import addition_component_program
 from .controlled_addition_component import controlled_addition_program
 
 
 def controlled_inverse_addition_program(
-    a_dtype: RegisterType, b_dtype: RegisterType | None = None
+    a_dtype: RegisterType,
+    b_dtype: RegisterType | None = None,
+    *,
+    control_count: int = 1,
 ) -> ProgramRecord:
     """Retain literal generic control on Add-adjoint, including refused And leaves."""
     target = a_dtype if b_dtype is None else b_dtype
+    if type(control_count) is not int or control_count < 1:
+        raise ValueError("Inverse addition control count must be a positive integer")
+    if control_count > 1:
+        previous = controlled_inverse_addition_program(
+            a_dtype, target, control_count=control_count - 1
+        )
+        return _control_inverse_calls(
+            previous,
+            tuple(ProgramRecord((f,)) for f in previous.functions if not f.blocks),
+            control_count=control_count,
+        )
     a_width, b_width = a_dtype.num_qubits, target.num_qubits
     if type(a_width) is not int or type(b_width) is not int:
         raise ValueError("Controlled inverse addition requires concrete widths")
@@ -101,9 +123,32 @@ def additional_inverse_controlled_addition_program(
     b_dtype: RegisterType | None = None,
     *,
     control_value: int = 1,
+    control_count: int = 1,
 ) -> ProgramRecord:
     """Control CAdd-adjoint through its generic source body, not the three-call specialization."""
     target = a_dtype if b_dtype is None else b_dtype
+    if type(control_count) is not int or control_count < 1:
+        raise ValueError("Inverse addition control count must be a positive integer")
+    if control_count > 1:
+        previous = additional_inverse_controlled_addition_program(
+            a_dtype,
+            target,
+            control_value=control_value,
+            control_count=control_count - 1,
+        )
+        return _control_inverse_calls(
+            previous,
+            tuple(ProgramRecord((f,)) for f in previous.functions if not f.blocks),
+            (
+                controlled_inverse_addition_program(
+                    a_dtype, target, control_count=control_count - 1
+                ),
+                controlled_inverse_addition_program(
+                    a_dtype, target, control_count=control_count
+                ),
+            ),
+            control_count=control_count,
+        )
     record = controlled_addition_program(
         a_dtype, target, control_value=control_value, adjoint=True
     )
@@ -124,6 +169,8 @@ def _control_inverse_calls(
     record: ProgramRecord,
     refused: tuple[ProgramRecord, ...],
     addition: tuple[ProgramRecord, ProgramRecord] | None = None,
+    *,
+    control_count: int = 1,
 ) -> ProgramRecord:
     functions = {function.name: function for function in record.functions}
     adders: dict[str, ControlAdder] = {}
@@ -133,6 +180,22 @@ def _control_inverse_calls(
         if name in adders:
             continue
         function = functions[name]
+        if control_count > 2 and matches_component_definition(
+            record,
+            name,
+            merged_pauli_control_program(
+                (1, 1), "x", scalar_controls=control_count - 2
+            ),
+        ):
+            adders[name] = merged_pauli_control_adder(
+                (1, 1), "x", scalar_controls=control_count - 2
+            )
+            continue
+        if matches_component_definition(
+            record, name, ProgramRecord((_toffoli_function(),))
+        ):
+            adders[name] = _controlled_toffoli
+            continue
         if (
             addition is not None
             and function.registers == addition[0].functions[0].registers
@@ -175,5 +238,12 @@ def _control_inverse_calls(
         else:
             adders[name] = bookkeeping_scalar_control_adder(function)
     return control_component_program(
-        replace(record, functions=(*record.functions, _toffoli_function())), adders
+        replace(
+            record,
+            functions=(
+                *record.functions,
+                *((_toffoli_function(),) if "bitwise_toffoli" not in functions else ()),
+            ),
+        ),
+        adders,
     )
