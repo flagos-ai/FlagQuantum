@@ -4,9 +4,6 @@
 
 """Bind source-ordered controls around exact curve inverse dependencies."""
 
-from collections.abc import Callable
-from typing import Literal
-
 import sympy
 
 from ..algorithms.primitives.elliptic_curve_addition import (
@@ -59,12 +56,16 @@ from ._elliptic_curve_arithmetic_library import (
     curve_modular_program,
     curve_multiplication_program,
 )
-from ._elliptic_curve_control_ports import _KINDS, _SIGNATURES, _refused_control
+from ._elliptic_curve_control_ports import (
+    _KINDS,
+    _SIGNATURES,
+    _Arithmetic,
+    _ArithmeticOwner,
+    _refused_control,
+)
+from ._elliptic_curve_controlled_adjoint_library import reverse_controlled_curve_stage
+from ._elliptic_curve_stored_control_library import control_stored_curve_stage
 
-_Arithmetic = Literal["add", "subtract", "double"]
-_ArithmeticOwner = Callable[
-    [_Arithmetic, int, SymbolicInt, int | None, bool, int], ProgramRecord
-]
 _SymbolicKey = tuple[type[object], SymbolicInt]
 
 
@@ -286,6 +287,48 @@ class CurveInverseControls:
                 kind, width, modulus, cv, inverse, level
             )
         return self._arithmetic[key]
+
+    def reverse_stage(
+        self,
+        record: ProgramRecord,
+        kind: str,
+        width: SymbolicInt,
+        modulus: SymbolicInt,
+        window: SymbolicInt = 1,
+        *,
+        control_count: int = 1,
+    ) -> ProgramRecord:
+        """Reverse the actual owned graph through the same local dependencies."""
+        return reverse_controlled_curve_stage(
+            record,
+            kind,
+            width,
+            modulus,
+            window,
+            control_count=control_count,
+            arithmetic_owner=self.arithmetic,
+        )
+
+    def control_stage(
+        self,
+        record: ProgramRecord,
+        kind: str,
+        width: SymbolicInt,
+        modulus: SymbolicInt,
+        window: SymbolicInt = 1,
+        *,
+        control_count: int,
+    ) -> ProgramRecord:
+        """Add a control to the actual stored graph, retaining its order."""
+        return control_stored_curve_stage(
+            record,
+            kind,
+            width,
+            modulus,
+            window,
+            control_count=control_count,
+            arithmetic_owner=self.arithmetic,
+        )
 
     def stage(
         self,

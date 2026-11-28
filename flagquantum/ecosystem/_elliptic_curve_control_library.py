@@ -408,6 +408,9 @@ def elliptic_curve_control_factories() -> dict[str, ComponentFactory]:
     recipes: dict[
         FunctionRecord, tuple[str, dict[str, ResolvedArgument], int, bool]
     ] = {}
+    programs: dict[FunctionRecord, ProgramRecord] = {}
+    reverse_sources: dict[FunctionRecord, FunctionRecord] = {}
+    stored_controls: set[FunctionRecord] = set()
     inverse_controls = CurveInverseControls()
 
     def reference(
@@ -491,11 +494,24 @@ def elliptic_curve_control_factories() -> dict[str, ComponentFactory]:
         if child not in recipes:
             raise SerializationError("Missing curve control constructor context")
         kind, arguments, count, inverse = recipes[child]
+        stored = child in reverse_sources or child in stored_controls
+        if stored:
+            program = inverse_controls.control_stage(
+                programs[child],
+                kind,
+                _integer(arguments, "n"),
+                _integer(arguments, "mod"),
+                _integer({"window": arguments.get("window_size", 1)}, "window"),
+                control_count=count,
+            )
+        else:
+            program = render(kind, arguments, count + 1, inverse)
         count += 1
-        program = _rename_program(
-            render(kind, arguments, count, inverse), child.name + "_positive"
-        )
+        program = _rename_program(program, child.name + "_positive")
         recipes[program.functions[0]] = kind, arguments, count, inverse
+        programs[program.functions[0]] = program
+        if stored:
+            stored_controls.add(program.functions[0])
         return program, _stored_control_adder(program.functions[0])
 
     def adjoint(
@@ -513,15 +529,43 @@ def elliptic_curve_control_factories() -> dict[str, ComponentFactory]:
                 "Missing curve inverse/control constructor context"
             )
         kind, fields, count, inverse = recipes[child]
-        if count:
-            raise SerializationError(
-                "Explicit adjoint of a controlled curve graph requires its own "
-                "source-ordered dependency closure"
-            )
-        inverse = not inverse
         expected = tuple(Signature(child.registers or ()).adjoint())
         if registers is not None and registers != expected:
             raise SerializationError("Invalid curve inverse/control signature")
+        if child in reverse_sources:
+            original = reverse_sources[child]
+            program = _rename_program(programs[original], name)
+            recipes[program.functions[0]] = recipes[original]
+            programs[program.functions[0]] = program
+            if original in stored_controls:
+                stored_controls.add(program.functions[0])
+            return program
+        inverse = not inverse
+        if count:
+            if kind in {"ECAdd", "ECWindowAddR"}:
+                # These parent decompositions adjoint each controlled child
+                # through its own source protocol, rather than recursively
+                # reversing the child's already-controlled implementation.
+                program = render(kind, fields, count, inverse)
+            else:
+                program = inverse_controls.reverse_stage(
+                    programs[child],
+                    kind,
+                    _integer(fields, "n"),
+                    _integer(fields, "mod"),
+                    _integer({"window": fields.get("window_size", 1)}, "window"),
+                    control_count=count,
+                )
+            program = _rename_program(program, name)
+            if program.functions[0].registers != expected:
+                raise SerializationError(
+                    "Invalid explicit controlled adjoint signature"
+                )
+            recipes[program.functions[0]] = kind, fields, count, inverse
+            programs[program.functions[0]] = program
+            if kind not in {"ECAdd", "ECWindowAddR"}:
+                reverse_sources[program.functions[0]] = child
+            return program
         # Ordinary entries in this control-only catalogue are references.
         result = FunctionRecord(name, (), registers=expected)
         recipes[result] = kind, fields, count, inverse
@@ -547,8 +591,12 @@ def elliptic_curve_control_factories() -> dict[str, ComponentFactory]:
         if registers is not None and registers != program.functions[0].registers:
             raise SerializationError("Invalid controlled curve signature")
         recipe = recipes[program.functions[0]]
+        stored = program.functions[0] in stored_controls
         program = _rename_program(program, name)
         recipes[program.functions[0]] = recipe
+        programs[program.functions[0]] = program
+        if stored:
+            stored_controls.add(program.functions[0])
         return program
 
     return {

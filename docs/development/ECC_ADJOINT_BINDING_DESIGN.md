@@ -127,8 +127,9 @@ substitution, frozen-source edit or new public entry is permitted.
 The specialized Controlled.adjoint protocol returns control-of-adjoint, whereas
 an explicit Adjoint(Controlled(...)) reverses the already-controlled graph.
 The latter retains different bookkeeping occurrence order and is not replaced
-by the former. Its constructor remains explicitly rejected pending its own
-exact dependency closure; the ECC parent files remain open for this boundary.
+by the former. Its constructor uses the actual stored controlled graph and explicit
+arithmetic/directional owners. Further controls preserve that stored order;
+the ordinary-inverse parity alone never selects a replacement graph.
 
 
 ## Directional-parent audit correction
@@ -172,3 +173,37 @@ matcher within one verified immutable Program. It performs the same literal
 comparison of fields, operands, feedback and physical context, while avoiding
 repeated whole-module validation for each identical constant owner. Neither
 change removes a source comparison or changes an execution promise.
+
+
+## Explicit reverse-of-controlled ownership
+
+The controlled-adjoint module owns reversal of the stored stage graph through
+exact arithmetic pairs and constructor-identified multiplication/state/effect
+roles. Shared port helpers validate every register, history width and direction;
+the only allowed metadata difference is the documented source-codec modulus
+omission. The opposite declaration preserves the original storage metadata.
+Unknown declarations remain unmapped, and no declared action or price is inferred.
+The inverse-control context supplies arithmetic dependencies to both the reverse
+module and the stored-control module; neither selects an execution backend.
+
+The constructor catalogue retains immutable Programs alongside their source
+recipes. A second explicit adjoint restores the complete original owner. A
+subsequent positive control transforms the actual stored graph, and that marker
+survives namespace changes and further adjoints. The six-stage and point-window
+parents follow the source child-adjoint protocols. Their available source layers
+are compared independently; stage-level raw reversal is not substituted by
+ordinary-inverse parity. The Compiler additional-control helper uses the actual
+first function's entry name, matching its existing component-control interface.
+
+
+## Independent flag arithmetic domain
+
+The flag-stage inverse at n=3, modulus=5 has twenty source calls and does not
+use dirty Montgomery multiplication. Exact-adjoint candidate selection excludes
+that unrelated multiplier unless a five-port candidate exists; a complete body
+match remains mandatory before assigning any exact owner. This avoids imposing
+the multiplier's stronger carry-width condition on an independently valid stage.
+The controlled constant correction uses its existing exact addition pair, retaining
+the source self-adjoint XOR loader order even for constants with multiple set bits.
+The corrected full-layer comparison passes this independent-domain regression.
+This does not extend the accepted domain of the multiplier or waive source failures.

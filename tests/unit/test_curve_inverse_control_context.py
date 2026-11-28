@@ -3,7 +3,7 @@
 import sys
 from functools import cache
 from importlib import import_module
-from typing import Any
+from typing import Any, Literal
 from unittest.mock import patch
 
 import pytest
@@ -32,12 +32,12 @@ from flagquantum.compiler.registers.component_definition_match import (
 )
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
 from flagquantum.ecosystem._elliptic_curve_control_library import (
+    controlled_curve_arithmetic_stage,
     elliptic_curve_control_factories,
 )
 from flagquantum.ecosystem._elliptic_curve_inverse_control_library import (
     CurveInverseControls,
 )
-from flagquantum.errors import SerializationError
 from tests.unit.test_curve_adjoint_constructor_context import compare_curve_layers
 from tests.unit.test_ecc_addition_model import frozen_source as frozen_source
 from tests.unit.test_legacy_arithmetic_factories import _library
@@ -101,15 +101,41 @@ def test_inverse_control_complete_root_source_graph_and_constructor_transport(
     assert_unbound(record)
 
 
-def test_explicit_reverse_of_controlled_graph_is_not_reordered() -> None:
-    source = Adjoint(ec_add._ECAddStepFour(3, 3, 1).controlled())
-    assert len(tuple(source.decompose_bloq().iter_bloqsoqs())) == 28
-    with pytest.raises(
-        SerializationError, match="Explicit adjoint of a controlled curve graph"
-    ):
-        resolve_component_program(
-            _library(source, 0), 0, elliptic_curve_control_factories()
+@pytest.mark.parametrize("kind", ("products", "coordinates", "root", "window"))
+@pytest.mark.parametrize("count", (1, 2))
+def test_explicit_reverse_of_controlled_graph_is_not_reordered(
+    kind: str, count: int
+) -> None:
+    original = (
+        ECWindowAddR(3, ECPoint(0, 1, 3, 0), 1, 1)
+        if kind == "window"
+        else getattr(
+            ec_add,
+            {
+                "root": "ECAdd",
+                "products": "_ECAddStepFour",
+                "coordinates": "_ECAddStepThree",
+            }[kind],
+        )(3, 3, 1)
+    )
+    for _ in range(count):
+        original = original.controlled()
+    source = Adjoint(original)
+    encoded = serialize_component_library(_library(source, 1 if count == 2 else 0))
+    library = deserialize_component_library(encoded)
+    assert serialize_component_library(library) == encoded
+    denied = {
+        name: None
+        for name in sys.modules
+        if name.split(".", 1)[0] in {"qualtran", "cirq", "kickmix"}
+    }
+    with patch.dict(sys.modules, denied):
+        record = resolve_component_program(
+            library, 0, elliptic_curve_control_factories()
         )
+    assert verify_program_record(record) == ()
+    assert_available(record, source, compare=compare_curve_layers)
+    assert_unbound(record)
 
 
 @pytest.mark.parametrize("values", (0, (1, 0)), ids=("negative", "grouped"))
@@ -161,3 +187,40 @@ def test_inverse_stage_context_retains_storage_type_and_control_validation() -> 
         context.stage("_ECAddStepOne", 3, 3, control_count=True)
     with pytest.raises(ValueError, match="positive integer"):
         context.addition(3, 3, control_count=False)
+
+
+@pytest.mark.parametrize(
+    "kind,source_kind",
+    (("products", "_ECAddStepFour"), ("coordinates", "_ECAddStepThree")),
+)
+def test_explicit_stored_controlled_stage_reversal_matches_source(
+    kind: Literal["products", "coordinates"], source_kind: str
+) -> None:
+    record = controlled_curve_arithmetic_stage(kind, 3, 3, 1)
+    reverse = CurveInverseControls().reverse_stage(record, source_kind, 3, 3, 1)
+    source = Adjoint(getattr(ec_add, source_kind)(3, 3, 1).controlled())
+    assert verify_program_record(reverse) == ()
+    assert_available(reverse, source, compare=compare_curve_layers)
+    assert_unbound(reverse)
+
+
+def test_double_explicit_controlled_adjoint_restores_complete_original_owner() -> None:
+    original = ec_add._ECAddStepFour(3, 3, 1).controlled()
+    record = resolve_component_program(
+        _library(Adjoint(Adjoint(original)), 0), 0, elliptic_curve_control_factories()
+    )
+    expected = resolve_component_program(
+        _library(original, 0), 0, elliptic_curve_control_factories()
+    )
+    assert component_definition_matcher(record)(record.functions[0].name, expected)
+
+
+@pytest.mark.parametrize("kind", ("_ECAddStepFour", "_ECAddStepThree"))
+def test_additional_control_does_not_replace_explicit_graph_order(kind: str) -> None:
+    source = Adjoint(getattr(ec_add, kind)(3, 3, 1).controlled()).controlled()
+    record = resolve_component_program(
+        _library(source, 0), 0, elliptic_curve_control_factories()
+    )
+    assert verify_program_record(record) == ()
+    assert_available(record, source, compare=compare_curve_layers)
+    assert_unbound(record)
