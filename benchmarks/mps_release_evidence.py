@@ -1341,7 +1341,7 @@ def _premise(
     cannot make this one a capacity claim.
     """
 
-    resolved = source_path(REPO_ROOT, str(path))
+    resolved = source_path(Path("."), str(path))
     payload = json.loads(resolved.read_text(encoding="utf-8"))
     if not isinstance(payload, dict):
         raise SystemExit(f"{path} does not carry a capacity premise")

@@ -1715,3 +1715,12 @@ def test_the_premise_artifact_is_named_the_way_the_checkout_names_it():
     inside = producer.REPO_ROOT / "artifacts/benchmarks/local/example.json"
     assert producer._repo_relative(inside) == "artifacts/benchmarks/local/example.json"
     assert producer._repo_relative(Path("/tmp/example.json")) == "/tmp/example.json"
+
+
+def test_premise_relative_input_is_read_from_caller_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    Path("premise.json").write_text("[]", encoding="utf-8")
+    with pytest.raises(SystemExit, match="does not carry a capacity premise"):
+        producer._premise({}, Path("premise.json"), workload=None)

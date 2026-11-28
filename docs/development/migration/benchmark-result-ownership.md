@@ -94,9 +94,9 @@ claim of one clean95-module invocation or a new complete default-suite run.
 
 All362 CI policy cases pass. All1097 affected original test definitions retain
 their signatures and decorators; the original parameterized README inputs also
-retain their values and are resolved at the read boundary. The five added cases
-exercise raw-byte drift/missing/duplicate rejection and full canonical budget
-accounting. Eight static checks pass:ownership, architecture, hygiene, document
+retain their values and are resolved at the read boundary. The six added cases
+exercise raw-byte drift/missing/duplicate rejection, full canonical budget
+accounting and preservation of caller-relative input files. Eight static checks pass:ownership, architecture, hygiene, document
 sources, links, public API, scoped Ruff and Black. Ruff covers changed tests,
 tools, product and the six changed benchmark read implementations; other
 benchmark files change only paths/formatting. The pre-existing unrelated B905
@@ -111,3 +111,16 @@ passes443 executed jobs, all under600seconds(max585), with384 original CPU
 reports independently verified. That result belongs only to307: this artifact
 migration requires its own published source, selections, execution reports,
 resource admissions and final job times before CI acceptance.
+
+A final pre-publication review caught that the premise reader must preserve
+caller-relative custom paths. Resolve its input against the current directory,
+keeping the existing known historical mapping and ordinary unknown input-file
+semantics. The publication process was stopped before its ref update; the old
+307 ref is verified unchanged before resuming. A new caller-directory regression
+and the complete premise module verify this correction without changing any
+scientific payload or workload.
+
+The final complete premise-module replay passes58 cases, including the new
+caller-relative regression. Replacing that module's earlier outcomes expands
+the final affected-case union to1212 passes/5 original optional skips. The old
+95-module failure and every earlier partial run remain retained.
