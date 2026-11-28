@@ -403,3 +403,16 @@ The separate source model is And=2,Toffoli=0,Clifford=7,measurement=2,
 T-equivalent=8,peak qubits=6. The four measurement histories preserve the full
 complex operator and return both private work bits to zero, including an
 entangled spectator. Source-refused wider roots have no measured full inventory.
+
+## Default linear category ownership (2026-11-29)
+
+`linear_resource_model.py` now independently prices the complete
+`LinearDepthGreaterThan.build_call_graph` and
+`CLinearDepthGreaterThan.build_call_graph` responsibilities. It preserves the
+one-bit predicate, signed versus unsigned declarations, both control values,
+the two widened out-of-place adders, complements and four signed extensions.
+Thirty default-category cases compare every QEC field with the frozen source,
+including Python widths one/two/three, a SymPy integer and symbolic widths.
+These are models, separately from the existing exact comparison Programs,
+complex operators, measurement feedback and workspace certificates. ECC and
+modular-addition pricing consume this shared owner rather than copying rates.
