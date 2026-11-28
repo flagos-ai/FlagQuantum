@@ -141,3 +141,17 @@ Retain every original failed run and expand any further repair only from actual
 failures. This remains the existing PR1360 artifact-ownership closure; it adds no
 architecture scope or migration PR. Current CI must finish naturally before
 publication; no same-source rerun, merge, force push or scientific reduction.
+
+The physical-read repair retains every original assertion and value. The complete
+benchmark_contract directory run reports1,090 passes,50 skips and7 setup errors
+from one unchanged two-rank recovery fixture: its local macOS c10d rendezvous
+exceeded the original240-second timeout while reporting address resolution
+warnings. Retain that original log and XML; do not call this a clean full-suite
+run, skip the cases, change their budgets or infer scientific acceptance. The
+original failing seven-case calibration module passes. All10 historical path
+references in contracts/ and benchmarks/manifests/ were independently checked:
+seven file references retain original bytes, one directory retains its Git tree,
+and two declared output directories were also absent in the qualified307 source.
+The broader run found no additional artifact read failure. Import formatting
+changes no executable test behavior. Current-head CI must still supply its own
+complete reports and timing evidence before acceptance.
