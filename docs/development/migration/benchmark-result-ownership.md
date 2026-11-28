@@ -3,7 +3,10 @@
 ## Integration declaration
 
 Move the complete existing `benchmarks/results/` tree to
-`artifacts/benchmarks/`, preserving every original relative suffix and byte.
+`artifacts/benchmarks/`, preserving every original relative suffix. Preserve every scientific record byte;
+the root README is current navigation, so synchronize its links and example
+commands after the move. Record its original hash and the documentation-only
+delta rather than claiming unchanged README bytes.
 The frozen baseline is 285 tracked files and 23,699,838 bytes. Existing
 `artifacts/benchmarks/qualtran/` already owns two immutable JSONL records,
 1,568 and 2,440 bytes; preserve both. Remove the old result directory, with no
@@ -36,8 +39,10 @@ scalability, smoke and qualtran families; reject the retired root, unknown
 families, and all original forbidden/oversized/cache artifacts. Do not exempt
 Qualtran or silently drop any original file from the measurements.
 
-Verify every move against its original Git blob and SHA-256; all 287 result
-records must remain byte-identical. Independently compare the frozen project,
+Verify every move against its original Git blob and SHA-256; all 286 scientific result
+files (284 original records and the two existing Qualtran records) must remain
+byte-identical. The moved README keeps its source meaning with current links
+and commands within the same combined byte ceiling. Independently compare the frozen project,
 contracts, manifests, packaged catalog/evidence and native inputs. Exercise all
 current operational path readers, including paths assembled with separate Path
 components, and reject a missing or unknown relocation. Test existing release
