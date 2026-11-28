@@ -46,6 +46,37 @@ from tests.unit.test_multi_control_component import atomic_leaves
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
 
+def compare_curve_layers(
+    record: ProgramRecord,
+    source: Any,
+    terminals: set[str],
+    *,
+    certificates: frozenset[str] = frozenset(),
+) -> dict[str, Any]:
+    """Traverse directional curve parents instead of treating them as atoms."""
+    functions = {function.name: function for function in record.functions}
+    while True:
+        pairs = compare_layers(record, source, terminals)
+        expand = set()
+        for name, child in pairs.items():
+            if (
+                name in certificates
+                or name not in terminals
+                or not functions[name].blocks
+            ):
+                continue
+            while type(child).__name__ in {"Adjoint", "Controlled", "ControlledViaAnd"}:
+                child = child.subbloq
+            if type(child).__module__ in {
+                "qualtran.bloqs.cryptography.ecc.ec_add",
+                "qualtran.bloqs.cryptography.ecc.ec_add_r",
+            }:
+                expand.add(name)
+        if not expand:
+            return pairs
+        terminals -= expand
+
+
 def assert_curve_inverse(
     record: ProgramRecord, source: Any, *, root_certificate: ProgramRecord | None = None
 ) -> dict[str, Any]:
@@ -83,7 +114,9 @@ def assert_curve_inverse(
                 terminals.add(function.name)
                 add_directions[function.name] = inverse
                 break
-    pairs = compare_layers(record, source, terminals)
+    pairs = compare_curve_layers(
+        record, source, terminals, certificates=frozenset(certified_roots)
+    )
     for name, inverse in add_directions.items():
         if name not in pairs:
             continue

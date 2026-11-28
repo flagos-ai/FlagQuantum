@@ -87,3 +87,72 @@ The controlled_correction declaration is the positive-controlled p+1 AddK from
 ModNeg/CModNeg and receives its explicit adjoint with the same target dtype.
 These identities come from the existing raw constructor owners, not arbitrary
 matching word signatures. Other unknown declarations continue to fail closed.
+
+
+## Single symbolic-subtraction authority
+
+Control-dependency inspection identifies the existing
+legacy_symbolic_modular_controls.symbolic_modular_subtraction_program as the
+shared authoritative shell. Twenty-four complete reachable definition
+comparisons cover two word kinds, two modulus expressions, both directions and
+all three control choices; they match the newly introduced wrapper literally.
+The ordinary constructor and ECC inverse selector now call the existing owner,
+and the duplicated wrapper is removed. Only unreachable forward definitions
+were different in inverse artifacts. Exact load/unload roles, direct source
+calls, logical outputs and numerical promises are retained. This consolidation
+precedes inverse/control composition so callbacks match one authoritative body
+rather than maintaining equivalent copies.
+
+
+## Control of exact adjoints
+
+Follow the source protocol order: build the ordinary exact adjoint, then apply
+scalar controls to that stored call graph. The initial reverse-of-controlled
+prototype retained different bookkeeping occurrence labels (10 versus 8);
+source-ordered control-of-adjoint prototypes match all 28/24 product/coordinate
+calls and available dependencies. Keep that construction order in production.
+
+Ecosystem owns inverse/control constructor recipes, independent control counts,
+modulus/window context and explicit directional refusals. Compiler continues to
+own typed graph reversal/control and the shared arithmetic bodies. Curve-stage
+signature lookup and declared-control ports have one shared owner reused by
+forward, inverse and window composition. Data remains MSB first; new scalar
+controls prefix existing ports. Stage inverses reverse LEFT/RIGHT ownership,
+including five flags and the slope word; private work belongs to its existing
+arithmetic owner. All six inverse stages compose in reverse stage order. Window
+inverse composition retains source lookup and erasure counterparts and the
+inverse ECAdd child. No measurement/reset reversal, empty-ABI inference, model
+substitution, frozen-source edit or new public entry is permitted.
+
+The specialized Controlled.adjoint protocol returns control-of-adjoint, whereas
+an explicit Adjoint(Controlled(...)) reverses the already-controlled graph.
+The latter retains different bookkeeping occurrence order and is not replaced
+by the former. Its constructor remains explicitly rejected pending its own
+exact dependency closure; the ECC parent files remain open for this boundary.
+
+
+## Directional-parent audit correction
+
+The generic atomic-leaf utility treats any directional signature as a stopping
+boundary. Used unchanged on an ECC inverse stage, it stops at the entire parent
+and cannot prove the internal calls. The curve-specific comparison now expands
+stored ECC stage/root/window parents explicitly, including Adjoint and control
+wrappers, while preserving genuine unavailable leaves and complete exact Add
+certificates. The symbolic-window check independently requires real source
+multiplier leaves and their exact rounded history widths.
+
+This deeper audit found a flattened control-clause wrapper in the shared
+controlled equality predicate. It now delegates to the existing positive
+controlled MultiControlX owner, retaining separate scalar and array ports.
+Both SDK profiles pass the internal call/operand and primitive checks, complex
+channels and work cleanup. Measured primitive counts and source model costs are
+recorded separately in the batch evidence.
+
+The audit also found that literal recursive reversal was applied inside XOR,
+controlled XOR and MultiControlX constructors whose source adjoint protocols
+return the same constructor. Full-definition matches now select those exact
+self-adjoint owners, including the double-width comparison words used by curve
+flag cleanup. No self-adjoint action is inferred from matching signatures or a
+mathematical involution alone. Historical shallow-helper passes retain only
+the shape/transport evidence they actually exercised; ECC parents remain open
+until the corrected full comparisons and file audit complete.

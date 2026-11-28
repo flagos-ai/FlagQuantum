@@ -25,12 +25,20 @@ from ..compiler.formats.legacy_symbolic_modular_controls import (
     symbolic_modular_subtraction_program,
 )
 from ..compiler.formats.legacy_word_factories import _rename_program
+from ..compiler.registers.bits.bitwise_component import bitwise_word_program
+from ..compiler.registers.bits.bitwise_component_control import (
+    controlled_bitwise_word_program,
+)
 from ..compiler.registers.component_adjoint import (
     adjoint_component_calls,
     adjoint_component_hierarchy_calls,
 )
 from ..compiler.registers.component_gate_function import bit_gate_function
 from ..compiler.registers.control.conjunction_program import and_component_program
+from ..compiler.registers.control.multi_control_component import (
+    multi_control_x_program,
+    positive_controlled_multi_x_program,
+)
 from ..compiler.registers.modular.controlled_modular_subtraction_component import (
     controlled_modular_subtraction_program,
 )
@@ -60,6 +68,34 @@ def curve_arithmetic_adjoint_pairs(
     """Reuse source-defined directions, never reverse a measured instruction list."""
     pairs: list[tuple[ProgramRecord, ProgramRecord]] = []
     dtype = montgomery_register_type(width)
+    # These exact source constructors return themselves from adjoint(). Keep
+    # their complete owned bodies instead of reversing independent Split calls
+    # or reversing the internal measured predicate implementation.
+    self_adjoint = [
+        *(
+            owner
+            for word in (dtype, montgomery_register_type(2 * width))
+            for owner in (
+                bitwise_word_program(word, "xor"),
+                bitwise_word_program(word, "bitwise_not"),
+                controlled_bitwise_word_program(word, "xor"),
+                positive_controlled_multi_x_program((0,) * int(word.num_qubits)),
+            )
+        ),
+        *(
+            multi_control_x_program(values)
+            for values in sorted(
+                {
+                    (0,) * (2 * width),
+                    (0, 0, 0),
+                    (0, 1, 1),
+                    (1, 1, 1),
+                    (1, 1),
+                }
+            )
+        ),
+    ]
+    pairs.extend((owner, owner) for owner in self_adjoint)
     for kind in ("ModAdd", "CModAdd", "ModDbl"):
         forward = curve_modular_program(kind, dtype, modulus)
         inverse = curve_modular_program(kind, dtype, modulus, adjoint=True)
