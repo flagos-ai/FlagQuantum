@@ -280,3 +280,44 @@ measurement=5,CZ=5,reset=5 and atomic CCX=5. The separate source estimate is
 And=5,Toffoli=5,Clifford=37,measurement=5,T-equivalent=40 and peak qubits=12.
 The twenty emitted T/Tdg instructions and five atomic CCX therefore match that
 source T convention without claiming forty emitted T instructions.
+
+## Native default Montgomery category composition (2026-11-29)
+
+The earlier notebook catalog retained direct declarations, while the symbolic
+regression queried the original SDK. That evidence alone did not implement a
+native default recursive price. `montgomery_resource_model.py` now owns the
+complete five-child SingleWindowModMul and four-child dirty-product category
+composition. It reuses the existing CAdd, Add, XOR, controlled AddK, constant
+comparison and QROAM models. Concrete correction tables retain their data and
+block choice; symbolic width with concrete window retains the source's explicit
+zero block exponent. It imports no reference SDK and emits no gates.
+
+Both directions preserve the original wrapper's delegation to the same forward
+resource declarations, independently of the executable inverse. The model-only
+erase wrapper retains Toffoli estimates rather than borrowing measurements from
+the independently implemented physical erasure. No peak-workspace certificate is
+implied by a category query.
+
+Twelve cases pass in both SDK profiles. They compare all seven categories for
+single windows and complete products at widths three/six, a full-width window,
+symbolic width and a SymPy integer width. The fixed-width/symbolic-modulus and
+symbolic-window original QROAM constructors raise TypeError because their log
+block tuple is omitted. Native default queries retain that failure; they do not
+silently supply a successful default. The tests verify all three original source,
+test and notebook blobs plus the actual Qualtran/Kickmix dependencies.
+
+The existing runnable example remains:
+
+```bash
+python -m examples.algorithms.register_windowed_mod_mul
+```
+
+It uses `circuit.append(op)`, then prints emitted primitives separately from the
+native source-default QEC model. At n=3,w=1,p=3 it emits 128 T/T-dagger and 44
+measurements, while the source model reports 32 AND, 165 Clifford and 32
+measurements. The categories are estimates, not an emitted instruction inventory.
+Final main-profile integration/model selection passes 94 cases; the second SDK
+passes all twelve model cases. Strict typing for three files and the format,
+architecture, IR/API, scope and contract gates pass. This delivers the shared
+Montgomery default model; ECC default pricing still needs its remaining terminal
+owners and native dispatch. No ECC parent is accepted by this dependency alone.

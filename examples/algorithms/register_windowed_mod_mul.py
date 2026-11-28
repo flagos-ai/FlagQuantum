@@ -7,6 +7,9 @@ from collections import Counter
 from dataclasses import dataclass
 
 import flagquantum as fq
+from flagquantum.compiler.registers.modular.montgomery_resource_model import (
+    source_montgomery_multiplication_qec_cost,
+)
 from flagquantum.compiler.registers.modular.single_window_mod_mul import (
     single_window_qroam_table,
 )
@@ -100,6 +103,10 @@ def main() -> None:
     print(
         "Forward primitive counts:",
         dict(Counter(g.name for g in circuit.to_ir().instructions)),
+    )
+    print(
+        "Source default QEC model (separate from primitives):",
+        source_montgomery_multiplication_qec_cost(op.width, op.window, op.modulus),
     )
     inverse = WindowedMontgomeryMultiplication(adjoint=True)
     circuit.append(inverse)
