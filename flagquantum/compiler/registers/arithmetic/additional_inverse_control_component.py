@@ -24,7 +24,10 @@ from ..component_control import (
     control_component_program,
     quantum_control_signature,
 )
-from ..component_definition_match import matches_component_definition
+from ..component_definition_match import (
+    component_definition_matcher,
+    matches_component_definition,
+)
 from ..component_gate_function import bit_gate_function
 from ..component_rebindings import join_word_function, split_word_function
 from ..control.component_bookkeeping import bookkeeping_scalar_control_adder
@@ -174,37 +177,42 @@ def _control_inverse_calls(
 ) -> ProgramRecord:
     functions = {function.name: function for function in record.functions}
     adders: dict[str, ControlAdder] = {}
+    match_definition = component_definition_matcher(record)
+    toffoli = ProgramRecord((_toffoli_function(),))
+    merged = (
+        merged_pauli_control_program((1, 1), "x", scalar_controls=control_count - 2)
+        if control_count > 2
+        else None
+    )
     for operation in record.functions[0].blocks[0].operations:
         assert operation.callee is not None
         name = operation.callee
         if name in adders:
             continue
         function = functions[name]
-        if control_count > 2 and matches_component_definition(
-            record,
-            name,
-            merged_pauli_control_program(
-                (1, 1), "x", scalar_controls=control_count - 2
-            ),
+        if (
+            merged is not None
+            and function.registers == merged.functions[0].registers
+            and match_definition(name, merged)
         ):
             adders[name] = merged_pauli_control_adder(
                 (1, 1), "x", scalar_controls=control_count - 2
             )
             continue
-        if matches_component_definition(
-            record, name, ProgramRecord((_toffoli_function(),))
+        if function.registers == toffoli.functions[0].registers and match_definition(
+            name, toffoli
         ):
             adders[name] = _controlled_toffoli
             continue
         if (
             addition is not None
             and function.registers == addition[0].functions[0].registers
-            and matches_component_definition(record, name, addition[0])
+            and match_definition(name, addition[0])
         ):
             adders[name] = component_program_control_adder(addition[1])
         elif any(
             function.registers == original.functions[0].registers
-            and matches_component_definition(record, name, original)
+            and match_definition(name, original)
             for original in refused
         ):
             assert function.registers is not None
@@ -220,8 +228,7 @@ def _control_inverse_calls(
         elif (
             function.registers is not None
             and tuple(r.name for r in function.registers) == ("ctrl", "target")
-            and matches_component_definition(
-                record,
+            and match_definition(
                 name,
                 ProgramRecord(
                     (

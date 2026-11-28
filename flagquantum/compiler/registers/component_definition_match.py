@@ -1,5 +1,6 @@
 """Match stored definitions while preserving every field except function names."""
 
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 
 from ...core.ir.program import FunctionRecord, ProgramRecord, verify_program_record
@@ -12,6 +13,12 @@ def _named_definitions(record: ProgramRecord, entry: str) -> tuple[FunctionRecor
     diagnostics = verify_program_record(record)
     if diagnostics:
         raise ValueError(f"Invalid component definitions: {diagnostics}")
+    return _normalized_definitions(functions, entry)
+
+
+def _normalized_definitions(
+    functions: Mapping[str, FunctionRecord], entry: str
+) -> tuple[FunctionRecord, ...]:
     names = {entry: "function_0"}
     pending = [entry]
     result = []
@@ -43,6 +50,41 @@ def _named_definitions(record: ProgramRecord, entry: str) -> tuple[FunctionRecor
             )
         )
     return tuple(result)
+
+
+def component_definition_matcher(
+    record: ProgramRecord,
+) -> Callable[[str, ProgramRecord], bool]:
+    """Validate one immutable owner once for a local batch of literal matches.
+
+    The returned query retains exactly the same definition and physical-context
+    comparison. Template normalization is reused only within this query's local
+    lifetime; no global IR cache or signature-based equivalence is introduced.
+    """
+    diagnostics = verify_program_record(record)
+    if diagnostics:
+        raise ValueError(f"Invalid component definitions: {diagnostics}")
+    functions = {function.name: function for function in record.functions}
+    templates: dict[int, tuple[ProgramRecord, tuple[FunctionRecord, ...]]] = {}
+
+    def matches(entry: str, template: ProgramRecord) -> bool:
+        if not template.functions:
+            raise ValueError("Component template must contain an entry definition")
+        if entry not in functions:
+            raise ValueError(f"Unknown component definition {entry!r}")
+        key = id(template)
+        if key not in templates:
+            templates[key] = (
+                template,
+                _named_definitions(template, template.functions[0].name),
+            )
+        expected = templates[key][1]
+        actual = _normalized_definitions(functions, entry)
+        return (
+            record.physical_context == template.physical_context and actual == expected
+        )
+
+    return matches
 
 
 def matches_component_definition(

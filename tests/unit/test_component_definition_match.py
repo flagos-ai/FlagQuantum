@@ -79,3 +79,57 @@ def test_missing_and_invalid_definitions_are_refused() -> None:
             "multi_and",
             template,
         )
+
+
+def test_local_matching_retains_complete_bodies_after_repeated_queries() -> None:
+    from flagquantum.compiler.registers.component_definition_match import (
+        component_definition_matcher,
+    )
+
+    template = relative_swap_program(2)
+    imported = _namespace_helpers(template, "lookup")
+    match = component_definition_matcher(imported)
+    assert match("lookup_main", template)
+    assert not match("lookup_main", relative_swap_program(3))
+    primitive = next(f for f in template.functions if f.name == "t")
+    block = primitive.blocks[0]
+    changed = replace(
+        primitive,
+        blocks=(
+            replace(
+                block,
+                operations=tuple(
+                    replace(op, opcode="tdg") if op.opcode == "t" else op
+                    for op in block.operations
+                ),
+            ),
+        ),
+    )
+    changed_template = replace(
+        template,
+        functions=tuple(changed if f == primitive else f for f in template.functions),
+    )
+    assert not match("lookup_main", changed_template)
+    assert match("lookup_main", template)
+
+
+def test_local_matching_refuses_invalid_inputs_without_poisoning_later_queries() -> (
+    None
+):
+    from flagquantum.compiler.registers.component_definition_match import (
+        component_definition_matcher,
+    )
+
+    template = conjunction_program((1, 0, 1))
+    invalid = replace(template, functions=(*template.functions, template.functions[0]))
+    with pytest.raises(ValueError, match="Invalid component"):
+        component_definition_matcher(invalid)
+    match = component_definition_matcher(template)
+    with pytest.raises(ValueError, match="Unknown component"):
+        match("missing", template)
+    with pytest.raises(ValueError, match="entry definition"):
+        match("multi_and", ProgramRecord(()))
+    for _ in range(2):
+        with pytest.raises(ValueError, match="Invalid component"):
+            match("multi_and", invalid)
+    assert match("multi_and", template)

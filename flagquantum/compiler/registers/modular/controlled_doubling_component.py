@@ -30,7 +30,9 @@ from ..component_control import (
     component_program_control_adder,
     control_component_program,
 )
-from ..component_definition_match import matches_component_definition
+from ..component_definition_match import (
+    component_definition_matcher,
+)
 from ..control.component_bookkeeping import bookkeeping_scalar_control_adder
 from ..control.multi_control_component import (
     merged_pauli_control_adder,
@@ -98,13 +100,16 @@ def controlled_modular_doubling_program(
     }
     functions = {function.name: function for function in record.functions}
     adders: dict[str, ControlAdder] = {}
+    match_definition = component_definition_matcher(record)
     for operation in record.functions[0].blocks[0].operations:
         assert operation.callee is not None
         name = operation.callee
         if name in adders:
             continue
         for original, controlled in templates:
-            if matches_component_definition(record, name, original):
+            if functions[name].registers == original.functions[
+                0
+            ].registers and match_definition(name, original):
                 adders[name] = (
                     component_program_control_adder(controlled)
                     if isinstance(controlled, ProgramRecord)
@@ -113,7 +118,9 @@ def controlled_modular_doubling_program(
                 break
         else:
             for gate, adder in gates.items():
-                if matches_component_definition(record, name, ProgramRecord((gate,))):
+                if functions[name].registers == gate.registers and match_definition(
+                    name, ProgramRecord((gate,))
+                ):
                     adders[name] = adder
                     break
             else:

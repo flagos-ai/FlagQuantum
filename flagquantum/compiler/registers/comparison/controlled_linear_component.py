@@ -27,7 +27,9 @@ from ..component_control import (
     control_component_program,
     quantum_control_signature,
 )
-from ..component_definition_match import matches_component_definition
+from ..component_definition_match import (
+    component_definition_matcher,
+)
 from ..control.component_bookkeeping import bookkeeping_scalar_control_adder
 from ..control.conjunction_program import and_component_program
 from ..control.multi_control_component import (
@@ -82,15 +84,12 @@ def controlled_linear_greater_program(
         )
         owners: tuple[tuple[ProgramRecord, ProgramRecord | ControlAdder], ...] = ()
         if control_count > 2:
-            owners = (
+            owners = tuple(
                 (
-                    merged_pauli_control_program(
-                        (1, 1), "x", scalar_controls=control_count - 2
-                    ),
-                    merged_pauli_control_adder(
-                        (1, 1), "x", scalar_controls=control_count - 2
-                    ),
-                ),
+                    merged_pauli_control_program((1, 1), "x", scalar_controls=prefix),
+                    merged_pauli_control_adder((1, 1), "x", scalar_controls=prefix),
+                )
+                for prefix in range(max(1, control_count - 3), control_count - 1)
             )
         return _control_comparison(record, owners, refused)
     conjunctions = tuple(
@@ -131,25 +130,35 @@ def nested_controlled_greater_program(
     wide = replace(dtype, quantum_bits=width + 1)
     complement_types = (wide, unsigned_register_type(width + 2))
     if control_count > 1:
-        owners = tuple(
-            (
-                controlled_bitwise_word_program(
-                    word, "bitwise_not", control_count=control_count - 1
-                ),
-                controlled_bitwise_word_program(
-                    word, "bitwise_not", control_count=control_count
+        owners = (
+            tuple(
+                (
+                    controlled_bitwise_word_program(
+                        word, "bitwise_not", control_count=control_count - 1
+                    ),
+                    controlled_bitwise_word_program(
+                        word, "bitwise_not", control_count=control_count
+                    ),
+                )
+                for word in complement_types
+            )
+            + (
+                (
+                    positive_controlled_multi_x_program(
+                        (control_value, 1), control_count=control_count - 1
+                    ),
+                    positive_controlled_multi_x_program(
+                        (control_value, 1), control_count=control_count
+                    ),
                 ),
             )
-            for word in complement_types
-        ) + (
-            (
-                positive_controlled_multi_x_program(
-                    (control_value, 1), control_count=control_count - 1
-                ),
-                positive_controlled_multi_x_program(
-                    (control_value, 1), control_count=control_count
-                ),
-            ),
+            + tuple(
+                (
+                    merged_pauli_control_program((1, 1), "x", scalar_controls=prefix),
+                    merged_pauli_control_adder((1, 1), "x", scalar_controls=prefix),
+                )
+                for prefix in range(max(1, control_count - 3), control_count - 1)
+            )
         )
         refused = tuple(
             ProgramRecord((function,))
@@ -188,6 +197,7 @@ def _control_comparison(
 ) -> ProgramRecord:
     x_gate, cx_gate = comparison_bit_functions()
     adders: dict[str, ControlAdder] = {}
+    match_definition = component_definition_matcher(record)
     functions = {function.name: function for function in record.functions}
     for operation in record.functions[0].blocks[0].operations:
         assert operation.callee is not None
@@ -198,7 +208,8 @@ def _control_comparison(
             (
                 controlled
                 for original, controlled in owners
-                if matches_component_definition(record, name, original)
+                if functions[name].registers == original.functions[0].registers
+                and match_definition(name, original)
             ),
             None,
         )
@@ -214,11 +225,17 @@ def _control_comparison(
             (cx_gate, _controlled_cx),
             (_toffoli_function(), _controlled_toffoli),
         ):
-            if matches_component_definition(record, name, ProgramRecord((original,))):
+            if functions[name].registers == original.registers and match_definition(
+                name, ProgramRecord((original,))
+            ):
                 adders[name] = callback
                 break
         else:
-            if any(matches_component_definition(record, name, c) for c in refused):
+            if any(
+                functions[name].registers == c.functions[0].registers
+                and match_definition(name, c)
+                for c in refused
+            ):
                 registers = functions[name].registers
                 assert registers is not None
                 signature = quantum_control_signature(

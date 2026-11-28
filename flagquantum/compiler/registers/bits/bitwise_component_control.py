@@ -19,7 +19,9 @@ from ....core.ir.program.register_types import quantum_bit_type
 from ....core.ir.program.registers import Register, RegisterSide, RegisterType
 from ..component_builder import BindingCollection, ComponentProgramBuilder
 from ..component_control import ControlAdder, control_component_hierarchy
-from ..component_definition_match import matches_component_definition
+from ..component_definition_match import (
+    component_definition_matcher,
+)
 from ..component_gate_function import bit_gate_function
 from ..control.component_bookkeeping import bookkeeping_scalar_control_adder
 from ..control.multi_control_component import (
@@ -109,14 +111,15 @@ def _further_bitwise_control(
 
     x, cx = comparison_bit_functions()
     adders: dict[str, ControlAdder] = {}
+    match_definition = component_definition_matcher(record)
     for function in record.functions:
         for original, callback in (
             (x, _controlled_x),
             (cx, _controlled_cx),
             (_toffoli_function(), _controlled_toffoli),
         ):
-            if matches_component_definition(
-                record, function.name, ProgramRecord((original,))
+            if function.registers == original.registers and match_definition(
+                function.name, ProgramRecord((original,))
             ):
                 adders[function.name] = callback
                 break
@@ -127,7 +130,9 @@ def _further_bitwise_control(
             (1, 1), "x", scalar_controls=prefix
         )
         for function in record.functions:
-            if matches_component_definition(record, function.name, previous):
+            if function.registers == previous.functions[
+                0
+            ].registers and match_definition(function.name, previous):
                 adders[function.name] = merged_callback
     for function in record.functions:
         if (
