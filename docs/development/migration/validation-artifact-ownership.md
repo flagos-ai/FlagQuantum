@@ -11,8 +11,13 @@ to `artifacts/validation/`, preserving relative suffixes:1,916 files from
 `artifacts/development/`,340 from `docs/development/evidence/`, and22 root
 artifact JSON records. The prepared target set is unique and absent. Keep
 `artifacts/README.md` as the current artifact index; the existing development
-README becomes the validation README. Only these two navigation documents may
-update their prose/links. Preserve every other raw payload byte, source revision,
+README becomes the validation README. These two current navigation documents may update their prose/links. One
+additional study README links to a root capability JSON using its original
+relative path; relocating both owners breaks that rendered link. Change only
+that link target, retain its original Git blob/SHA256 in the existing ledger,
+and independently prove every other README byte and numerical observation
+unchanged. This is document navigation, not regenerated measurement evidence.
+Preserve every other raw payload byte, source revision,
 original approval/status, numerical result, producer metadata and hash. Do not
 invent an empty releases directory or label development records release-grade.
 
