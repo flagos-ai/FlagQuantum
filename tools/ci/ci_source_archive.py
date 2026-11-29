@@ -448,6 +448,104 @@ def _source_artifact_bytes(
     raise RuntimeError("Source artifact retry loop ended unexpectedly")
 
 
+def _source_artifact_range(
+    url: str,
+    token: str,
+    deadline: float,
+    start: int,
+    end: int,
+    total: int,
+) -> tuple[bytes, str]:
+    """Recover one exact range without losing other completed ranges."""
+    for attempt in range(3):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("Source artifact transport deadline exceeded")
+        headers = {"Range": f"bytes={start}-{end}"}
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        request = Request(url, headers=headers)
+        received = 0
+        operation_deadline = min(deadline, time.monotonic() + 15)
+        try:
+            with build_opener(_SourceArtifactRedirect()).open(
+                request, timeout=min(10.0, remaining)
+            ) as response:
+                location = response.geturl()
+                address = urlsplit(location)
+                if (
+                    address.scheme != "https"
+                    or not address.netloc
+                    or address.username
+                    or address.password
+                ):
+                    raise ValueError("Source artifact range must use safe HTTPS")
+                expected = end - start + 1
+                if response.status == 206:
+                    if response.headers.get("Content-Range") != (
+                        f"bytes {start}-{end}/{total}"
+                    ):
+                        raise ValueError("Source artifact range identity differs")
+                elif response.status == 200 and start == 0:
+                    expected = total
+                else:
+                    raise ValueError("Source artifact range response differs")
+                length = response.headers.get("Content-Length")
+                if length is not None and int(length) != expected:
+                    raise ValueError("Source artifact range size differs")
+                chunks: list[bytes] = []
+                while received < expected:
+                    if time.monotonic() >= operation_deadline:
+                        raise TimeoutError("Source artifact range deadline exceeded")
+                    data = response.read1(min(65536, expected - received))
+                    if not data:
+                        raise IncompleteRead(b"", expected - received)
+                    received += len(data)
+                    if received > expected:
+                        raise ValueError("Source artifact range exceeds its byte limit")
+                    chunks.append(data)
+                if time.monotonic() >= operation_deadline:
+                    raise TimeoutError("Source artifact range deadline exceeded")
+                return b"".join(chunks), location
+        except HTTPError as error:
+            error.close()
+            if error.code not in (408, 429, 500, 502, 503, 504) or attempt == 2:
+                raise
+        except (URLError, RemoteDisconnected, IncompleteRead, TimeoutError):
+            if attempt == 2:
+                raise
+        print(
+            f"Retrying source artifact range after {received} bytes ({attempt + 1}/2)",
+            flush=True,
+        )
+        time.sleep(min(attempt + 1, max(0.0, deadline - time.monotonic())))
+    raise RuntimeError("Source artifact range retry loop ended unexpectedly")
+
+
+def _source_artifact_zip(url: str, token: str, deadline: float, size: int) -> bytes:
+    """Bound parallel range reads and verify the assembled archive downstream."""
+    if not 0 < size <= 128 * 1024 * 1024:
+        raise ValueError("Source artifact size exceeds its byte limit")
+    block = 256 * 1024
+    first_end = min(block, size) - 1
+    first, location = _source_artifact_range(url, token, deadline, 0, first_end, size)
+    print(f"Recovered first {len(first)} source artifact bytes", flush=True)
+    if len(first) == size:
+        return first
+    ranges = [
+        (start, min(start + block, size) - 1) for start in range(block, size, block)
+    ]
+
+    def fetch(bounds: tuple[int, int]) -> bytes:
+        start, end = bounds
+        data, _ = _source_artifact_range(location, "", deadline, start, end, size)
+        print(f"Recovered source artifact bytes {start}-{end}", flush=True)
+        return data
+
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        return first + b"".join(executor.map(fetch, ranges))
+
+
 def download_source_artifact(
     api: str,
     repository: str,
@@ -489,6 +587,7 @@ def download_source_artifact(
         raise ValueError("Invalid source artifact identity or existing retry output")
     deadline = time.monotonic() + 75
     base = f"{api.rstrip('/')}/repos/{repository}/actions"
+    print("Verifying source artifact workflow identity", flush=True)
     run = json.loads(
         _source_artifact_bytes(f"{base}/runs/{run_id}", token, deadline, 1048576)
     )
@@ -499,6 +598,7 @@ def download_source_artifact(
         or run.get("run_attempt") != attempt
     ):
         raise ValueError("Source artifact workflow identity differs")
+    print("Selecting exact source artifact metadata", flush=True)
     listing = json.loads(
         _source_artifact_bytes(
             f"{base}/runs/{run_id}/artifacts?per_page=2&name={quote(name, safe='')}",
@@ -537,8 +637,9 @@ def download_source_artifact(
         or workflow.get("head_sha") != head_sha
     ):
         raise ValueError("Source artifact identity or integrity metadata differs")
-    raw = _source_artifact_bytes(
-        f"{base}/artifacts/{identifier}/zip", token, deadline, maximum
+    print("Recovering verified source artifact byte ranges", flush=True)
+    raw = _source_artifact_zip(
+        f"{base}/artifacts/{identifier}/zip", token, deadline, size
     )
     if len(raw) != size or "sha256:" + hashlib.sha256(raw).hexdigest() != digest:
         raise ValueError("Source artifact size or SHA-256 differs")

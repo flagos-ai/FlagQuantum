@@ -9,6 +9,7 @@ import os
 import stat
 import subprocess
 import sys
+import threading
 import time
 import zipfile
 from email.message import Message
@@ -116,6 +117,7 @@ def _download(
         return raw
 
     monkeypatch.setattr(source, "_source_artifact_bytes", fetch)
+    monkeypatch.setattr(source, "_source_artifact_zip", fetch)
     source.download_source_artifact(
         "https://api.github.com",
         "owner/repo",
@@ -404,7 +406,9 @@ def test_actual_precheckout_loader_verifies_blob_before_running_real_source_reco
     class Opener:
         def open(self, request: source.Request, timeout: float) -> io.BytesIO:
             assert not tampered, "tampered helper must not execute"
-            return io.BytesIO(_reply(request.full_url, replies))
+            return _RangeResponse(
+                _reply(request.full_url, replies), 200, request.full_url
+            )
 
     monkeypatch.setattr(urllib.request, "urlopen", query)
     monkeypatch.setattr(urllib.request, "build_opener", lambda *args: Opener())
@@ -434,3 +438,373 @@ def test_actual_precheckout_loader_verifies_blob_before_running_real_source_reco
             assert (output / "source.pack").read_bytes() == bundle["pack"]
     finally:
         sys.argv = original
+
+
+class _RangeResponse(io.BytesIO):
+    def __init__(
+        self,
+        data: bytes,
+        status: int,
+        location: str,
+        content_range: str | None = None,
+    ) -> None:
+        super().__init__(data)
+        self.status = status
+        self.location = location
+        self.headers = Message()
+        self.headers["Content-Length"] = str(len(data))
+        if content_range is not None:
+            self.headers["Content-Range"] = content_range
+
+    def geturl(self) -> str:
+        return self.location
+
+
+def test_ranges_keep_completed_bytes_retry_only_a_broken_range_and_strip_credentials(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    block = 256 * 1024
+    original = b"".join(bytes([i]) * block for i in range(9)) + b"original tail"
+    calls: list[tuple[int, int]] = []
+    lock = threading.Lock()
+    attempts: dict[int, int] = {}
+
+    class Partial(_RangeResponse):
+        def read1(self, size: int = -1) -> bytes:
+            if self.tell():
+                raise IncompleteRead(b"", 1)
+            return super().read1(min(size, 1024))
+
+    class Opener:
+        def open(self, request: source.Request, timeout: float) -> _RangeResponse:
+            start, end = map(
+                int, request.get_header("Range").removeprefix("bytes=").split("-")
+            )
+            assert 0 < timeout <= 10 and end - start < block
+            with lock:
+                calls.append((start, end))
+                attempts[start] = attempts.get(start, 0) + 1
+                attempt = attempts[start]
+            if start == 0:
+                assert request.get_header("Authorization") == "Bearer fixture"
+            else:
+                assert request.full_url == "https://blob.example/signed?secret=fixture"
+                assert request.get_header("Authorization") is None
+            response = (
+                Partial if start == block * 2 and attempt == 1 else _RangeResponse
+            )
+            return response(
+                original[start : end + 1],
+                206,
+                "https://blob.example/signed?secret=fixture",
+                f"bytes {start}-{end}/{len(original)}",
+            )
+
+    monkeypatch.setattr(source, "build_opener", lambda *args: Opener())
+    monkeypatch.setattr(source.time, "sleep", lambda delay: None)
+    result = source._source_artifact_zip(
+        "https://api.example/archive", "fixture", time.monotonic() + 60, len(original)
+    )
+    assert result == original
+    assert attempts[block * 2] == 2
+    assert all(n == 1 for start, n in attempts.items() if start != block * 2)
+    assert set(attempts) == set(range(0, len(original), block))
+
+
+def test_range_requests_never_exceed_four_in_flight(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    block = 256 * 1024
+    original = b"".join(bytes([i]) * block for i in range(9))
+    barrier = threading.Barrier(4)
+    lock = threading.Lock()
+    active = 0
+    peak = 0
+
+    class Response(_RangeResponse):
+        content_start: int = 0
+
+        def read1(self, size: int = -1) -> bytes:
+            nonlocal active, peak
+            if self.tell() == 0 and self.content_start:
+                with lock:
+                    active += 1
+                    peak = max(peak, active)
+                try:
+                    barrier.wait(timeout=5)
+                finally:
+                    with lock:
+                        active -= 1
+            return super().read1(size)
+
+    class Opener:
+        def open(self, request: source.Request, timeout: float) -> Response:
+            start, end = map(
+                int, request.get_header("Range").removeprefix("bytes=").split("-")
+            )
+            result = Response(
+                original[start : end + 1],
+                206,
+                "https://blob.example/archive",
+                f"bytes {start}-{end}/{len(original)}",
+            )
+            result.content_start = start
+            return result
+
+    monkeypatch.setattr(source, "build_opener", lambda *args: Opener())
+    assert (
+        source._source_artifact_zip(
+            "https://api.example/archive",
+            "fixture",
+            time.monotonic() + 60,
+            len(original),
+        )
+        == original
+    )
+    assert peak == 4 and active == 0
+
+
+@pytest.mark.parametrize(
+    "fault", ["offset", "total", "length", "status", "unsafe-origin"]
+)
+def test_ranges_refuse_mismatched_response_identity_without_retry(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    calls = 0
+
+    class Opener:
+        def open(self, request: source.Request, timeout: float) -> _RangeResponse:
+            nonlocal calls
+            calls += 1
+            response = _RangeResponse(
+                b"original", 206, "https://blob.example/archive", "bytes 8-15/24"
+            )
+            if fault == "offset":
+                response.headers.replace_header("Content-Range", "bytes 0-7/24")
+            if fault == "total":
+                response.headers.replace_header("Content-Range", "bytes 8-15/25")
+            if fault == "length":
+                response.headers.replace_header("Content-Length", "9")
+            if fault == "status":
+                response.status = 200
+            if fault == "unsafe-origin":
+                response.location = "http://blob.example/archive"
+            return response
+
+    monkeypatch.setattr(source, "build_opener", lambda *args: Opener())
+    with pytest.raises(ValueError):
+        source._source_artifact_range(
+            "https://blob.example/archive", "", time.monotonic() + 60, 8, 15, 24
+        )
+    assert calls == 1
+
+
+def test_ranges_accept_a_correct_whole_response_without_extra_requests(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    original = b"original whole response" * 40000
+    calls = 0
+
+    class Opener:
+        def open(self, request: source.Request, timeout: float) -> _RangeResponse:
+            nonlocal calls
+            calls += 1
+            return _RangeResponse(original, 200, "https://blob.example/archive")
+
+    monkeypatch.setattr(source, "build_opener", lambda *args: Opener())
+    assert (
+        source._source_artifact_zip(
+            "https://api.example/archive",
+            "fixture",
+            time.monotonic() + 60,
+            len(original),
+        )
+        == original
+    )
+    assert calls == 1
+
+
+def test_partial_range_cannot_extend_the_original_shared_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = 0.0
+    calls = 0
+
+    class Response(_RangeResponse):
+        def read1(self, size: int = -1) -> bytes:
+            nonlocal now
+            now += 8
+            return super().read1(min(size, 1))
+
+    class Opener:
+        def open(self, request: source.Request, timeout: float) -> Response:
+            nonlocal calls
+            calls += 1
+            assert timeout <= 10 and now < 20
+            return Response(
+                b"original", 206, "https://blob.example/archive", "bytes 0-7/8"
+            )
+
+    monkeypatch.setattr(source, "build_opener", lambda *args: Opener())
+    monkeypatch.setattr(source.time, "monotonic", lambda: now)
+    monkeypatch.setattr(source.time, "sleep", lambda delay: None)
+    with pytest.raises(TimeoutError):
+        source._source_artifact_range(
+            "https://api.example/archive", "fixture", 20, 0, 7, 8
+        )
+    assert calls == 2
+
+
+@pytest.mark.parametrize("status", [401, 403, 404])
+def test_range_authorization_and_missing_artifact_refusals_are_not_retried(
+    monkeypatch: pytest.MonkeyPatch, status: int
+) -> None:
+    calls = 0
+
+    class Opener:
+        def open(self, request: source.Request, timeout: float) -> None:
+            nonlocal calls
+            calls += 1
+            raise HTTPError(
+                request.full_url, status, "refused", Message(), io.BytesIO()
+            )
+
+    monkeypatch.setattr(source, "build_opener", lambda *args: Opener())
+    with pytest.raises(HTTPError):
+        source._source_artifact_range(
+            "https://api.example/archive", "fixture", time.monotonic() + 60, 0, 7, 8
+        )
+    assert calls == 1
+
+
+def test_a_persistently_broken_range_has_only_two_retries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = 0
+
+    class Opener:
+        def open(self, request: source.Request, timeout: float) -> None:
+            nonlocal calls
+            calls += 1
+            raise TimeoutError("fixture")
+
+    monkeypatch.setattr(source, "build_opener", lambda *args: Opener())
+    monkeypatch.setattr(source.time, "sleep", lambda delay: None)
+    with pytest.raises(TimeoutError):
+        source._source_artifact_range(
+            "https://api.example/archive", "fixture", time.monotonic() + 60, 0, 7, 8
+        )
+    assert calls == 3
+
+
+def test_a_truncated_range_is_never_accepted_as_complete(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = 0
+
+    class Opener:
+        def open(self, request: source.Request, timeout: float) -> _RangeResponse:
+            nonlocal calls
+            calls += 1
+            result = _RangeResponse(
+                b"short", 206, "https://blob.example/archive", "bytes 0-7/8"
+            )
+            result.headers.replace_header("Content-Length", "8")
+            return result
+
+    monkeypatch.setattr(source, "build_opener", lambda *args: Opener())
+    monkeypatch.setattr(source.time, "sleep", lambda delay: None)
+    with pytest.raises(IncompleteRead):
+        source._source_artifact_range(
+            "https://api.example/archive", "fixture", time.monotonic() + 60, 0, 7, 8
+        )
+    assert calls == 3
+
+
+@pytest.mark.parametrize("corrupt", [False, True])
+def test_large_range_archive_preserves_real_cold_git_or_refuses_mixed_bytes(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    bundle: dict[str, Any],
+    corrupt: bool,
+) -> None:
+    original = b"".join(hashlib.sha256(str(i).encode()).digest() for i in range(80000))
+    repository = tmp_path / "original repo"
+    (repository / "range-payload.bin").write_bytes(original)
+    _git(repository, "add", "range-payload.bin")
+    _git(
+        repository,
+        "-c",
+        "user.name=FlagQuantum",
+        "-c",
+        "user.email=liuwei.chem.phys@gmail.com",
+        "commit",
+        "-qm",
+        "Range source fixture",
+    )
+    bundle["sha"] = _git(repository, "rev-parse", "HEAD").decode().strip()
+    bundle["pack"] = _git(
+        repository,
+        "pack-objects",
+        "--stdout",
+        "--revs",
+        data=(bundle["sha"] + "\n").encode(),
+    )
+    bundle["members"] = {
+        "source.sha": (bundle["sha"] + "\n").encode(),
+        "source.pack": bundle["pack"],
+    }
+    name = "ci-source-incremental-17-2"
+    raw = _zip(bundle["members"])
+    replies = _responses(bundle, name, raw)
+    assert len(raw) > 8 * 256 * 1024
+
+    def metadata(url: str, token: str, deadline: float, maximum: int) -> bytes:
+        assert not url.endswith("/zip")
+        return _reply(url, replies)
+
+    class Opener:
+        def open(self, request: source.Request, timeout: float) -> _RangeResponse:
+            start, end = map(
+                int, request.get_header("Range").removeprefix("bytes=").split("-")
+            )
+            data = raw[start : end + 1]
+            if corrupt and start == 256 * 1024:
+                data = bytes([data[0] ^ 1]) + data[1:]
+            return _RangeResponse(
+                data,
+                206,
+                "https://blob.example/archive",
+                f"bytes {start}-{end}/{len(raw)}",
+            )
+
+    monkeypatch.setattr(source, "_source_artifact_bytes", metadata)
+    monkeypatch.setattr(source, "build_opener", lambda *args: Opener())
+    output = tmp_path / "range output"
+    arguments = (
+        "https://api.example",
+        "owner/repo",
+        17,
+        2,
+        HEAD,
+        bundle["sha"],
+        name,
+        output,
+        "fixture",
+    )
+    if corrupt:
+        with pytest.raises(ValueError, match="SHA-256"):
+            source.download_source_artifact(*arguments)
+        assert not output.exists() and not list(tmp_path.glob(".source-retry-*"))
+    else:
+        source.download_source_artifact(*arguments)
+        cold = tmp_path / "cold ranged Git"
+        cold.mkdir()
+        _git(cold, "init", "-q")
+        _git(cold, "index-pack", "--stdin", data=(output / "source.pack").read_bytes())
+        assert not (cold / ".git/objects/info/alternates").exists()
+        assert _git(cold, "show", bundle["sha"] + ":range-payload.bin") == original
+        assert (
+            _git(cold, "show", bundle["sha"] + ":original.txt")
+            == b"the original source bytes\0\xff"
+        )

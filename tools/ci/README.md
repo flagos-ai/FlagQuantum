@@ -72,3 +72,12 @@ The `source-stage` output and `FQ_CI_SOURCE_DIR` identify that area's canonical
 input. Retries, abandoned partial data and full-source fallback remain isolated
 inside it, so a previous job's retained source directories cannot block or
 contaminate a later job. No older directory is removed or overwritten.
+
+Source artifact recovery uses up to four 256-KiB byte-range reads under the
+existing shared 75-second deadline. It reuses the first safe HTTPS redirect
+without API credentials, retries a failed range at most twice, and checks
+Content-Range, total length and the original whole-archive SHA256 before safe
+extraction and atomic publication. A correct whole response remains accepted
+when a server ignores Range. Fixed phase and byte-count messages identify
+transport stalls without recording signed URLs or tokens. Physical BW success
+requires the new revision's own CI; local transport probes do not qualify it.
