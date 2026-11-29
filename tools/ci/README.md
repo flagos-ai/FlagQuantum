@@ -88,3 +88,8 @@ reported by `IncompleteRead` also advance that offset. Prefixes are not
 trusted independently: the original complete SHA256, source identity and
 Git checks still gate publication. Resume uses the same four-connection
 ceiling, two retries and shared deadline; progress logs contain offsets only.
+
+A one-byte request resolves the safe redirect before payload transfer. Its
+byte is retained; the rest of the first block and every later block enter
+the same four-worker pool. A slow first payload block therefore cannot
+consume the deadline before the other blocks begin.

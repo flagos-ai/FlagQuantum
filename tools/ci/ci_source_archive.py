@@ -548,12 +548,11 @@ def _source_artifact_zip(url: str, token: str, deadline: float, size: int) -> by
     if not 0 < size <= 128 * 1024 * 1024:
         raise ValueError("Source artifact size exceeds its byte limit")
     block = 256 * 1024
-    first_end = min(block, size) - 1
-    first, location = _source_artifact_range(url, token, deadline, 0, first_end, size)
+    first, location = _source_artifact_range(url, token, deadline, 0, 0, size)
     print(f"Recovered first {len(first)} source artifact bytes", flush=True)
     if len(first) == size:
         return first
-    ranges = [
+    ranges = [(1, min(block, size) - 1)] + [
         (start, min(start + block, size) - 1) for start in range(block, size, block)
     ]
 
