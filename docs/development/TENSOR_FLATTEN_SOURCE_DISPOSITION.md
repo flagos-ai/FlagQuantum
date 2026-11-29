@@ -59,7 +59,7 @@ algorithm is introduced by this audit.
 The complete original `_flattening_test.py` already runs unchanged and with its
 classification boundary replaced in `test_tensor_protocol_source_audit.py`.
 This batch supplies missing reflection and lazy-failure disposition, not another
-copy of the production implementation. Q-0889 remains open under closure rule5:
+copy of the production implementation. Historical closure rule5 kept Q-0889 open:
 foreign reflection and deferred decomposition callbacks are intentionally absent,
 and their arbitrary object/error paths are not claimed as supported native APIs.
 No source defect is repaired or reference exception changed to claim equality.
@@ -83,3 +83,29 @@ warnings and default-suite timeout remain; this is not full-suite certification.
 Coverage for the existing tensor-expansion and explicit-provider owners is
 **45 statements and 10 branches at 100%**. This is bounded owner coverage,
 not certification of all Compiler transformations or foreign object types.
+
+## Complete native responsibility acceptance (2026-11-29)
+
+The user-approved faithful-migration rule is applied individually after reviewing
+both original functions and their direct builder, traversal and provider
+owners. Current regression passes 130 cases, including the unchanged original
+test, source classifier/failure cross products, root and composite selection,
+empty decomposition, explicit provider replacement and source-free numerical
+consumers. Strict typing passes all three affected implementation/test files;
+four frozen source/dependency blobs match their inventory.
+
+The native replacement preserves full/partial selection and ordered typed-call
+expansion. Explicit exact-name provider declarations replace foreign method
+reflection; already materialized typed definitions replace lazy foreign object
+factories. No source factory is silently executed, nor is a missing definition
+invented. Classifier failures propagate at the actual native callback boundary.
+These are architectural boundary substitutions, not claims of identical Python
+reflection or arbitrary foreign-object exception timing. Their semantic roles
+have complete native owners and replacement evidence, so they no longer block
+Q-0889 migration acceptance. Unsupported foreign objects remain outside Core.
+
+Q-0889 is accepted with those boundaries retained. Existing full complex
+operator, measured-Add branch/work and exact physical stream evidence is reused
+within its stated domain. Graph selection adds zero primitive gates,
+measurements, feedback or private work and has no independent quantum cost
+model. No production file, protected contract, reference or checker changes.
