@@ -119,15 +119,25 @@ strings and 28 matching refusals. Existing portable native tests reuse the same
 full definition mapping. Native exact-word, KMX, QFT feedback and branch consumers
 are rerun together for this intake.
 
-K-0296 and K-0297 are complete. The implementation parent K-0295 stays open for
-the already recorded smallest-subnormal underflow boundary. The native factory
+K-0295, K-0296 and K-0297 are accepted for complete faithful migration. Under
+the user-approved 2026-11-27 closure rule, the already reproduced
+smallest-subnormal underflow is retained as an upstream defect follow-up. The native factory
 retains that original result, and ordinary below-grid double values retain the
 original refusal. The source implementation is preserved in its locked form.
-The wider `word_ops.h` parent remains independently open even though this
-angle module's limb multiply/divide dependencies are represented by exact Python
-integer arithmetic. Pending Proposals 116 through 119 stay outside this scope.
+The wider `word_ops.h` responsibility has its own acceptance evidence; this
+angle module uses exact Python integer arithmetic for its limb dependencies.
+No pending scalar-phase API proposal is implemented by this disposition.
 
 The complete-file intake passes 342 concentrated exact-angle/QFT checks and
 29 local integration checks. The documentation-only closure passes Integration
 team scope and whitespace validation. Production typing, formatting, API and
 architecture evidence is reused from the accepted unchanged implementations.
+
+## Current faithful-migration verification (2026-11-29)
+
+All 628 current angle/QFT/counter/diagram/KMX regression cases pass without skips.
+The original implementation and direct dependency blobs are reverified in
+`g2-scalar-final-files-frozen-20261129.json`. The existing 23 original tests and
+4,755 source comparisons remain historical source-run evidence, not newly run
+C++ results. The half-first underflow behavior remains unchanged in both owners;
+complex128 consumer execution is not described as 128-bit complex arithmetic.
