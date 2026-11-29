@@ -655,3 +655,43 @@ architecture, multilevel IR and API checks pass. The dependency finding set
 remains the identical 720-entry baseline. The replacement HMR construction runs
 every branch of the accepted complex spectator consumer with measured wires
 zero. Receipt g2-raw-builder-acceptance-20261123.json records this scope.
+
+## Complete implementation acceptance review (2026-11-29)
+
+All 114 implementation definitions and their direct/header dependencies were
+rechecked against the complete responsibility map above. The current source
+hashes match the accepted inventory. Fresh unchanged C++ generation reproduces
+all seven helper-lifecycle fixtures exactly, including their actual three-lane
+execution,phase and observable columns. Current mixed,gate,builder,allocation,
+result and lifecycle regression passes 119 cases. Prior27original builder tests,
+complete scalar/parity/broadcast streams and full complex/work-zero certificates
+remain attributed to their accepted domains rather than rerun by assumption.
+
+Sparse name displacement,positive-X pending false state,failed-arity pending
+conditions and live condition move-assignment leakage remain original defects.
+The native alternatives are explicit:wire-format membership is owned by ID,
+immutable gate resolution has no pending queue,and deterministic contexts own
+condition cleanup. The original malformed/unbalanced scope is refused;it is not
+silently repaired and claimed byte-identical. C++ destructors and pointer arenas
+are replaced by native owners without copying foreign object layout into IR.
+
+Under the user-approved faithful-migration rule K-0005 is accepted. Each valid
+source responsibility has an authoritative native owner;the source defects and
+native failure-boundary differences above remain separately recorded. K-0180
+wrapper behavior and K-0232 lookup-wrapper dependencies retain their own scopes
+and are not closed through this decision. Source-inert skip_validation remains
+unused rather than becoming a new execution-policy switch.
+
+Compiler still owns construction and lowering,Runtime/Simulation own execution,
+and users keep circuit.append(op). Lease operations emit no gates;HMR,guarded
+stores,feedback,debug marks and allocation are accounted by their original
+separate streams. The source provides no single analytical QEC model for the
+builder,and none is invented. No production,Core contract,reference or checker
+is changed by this complete implementation disposition.
+
+Final batch acceptance passes 201 concentrated/local integration cases and
+strict typing on six files. Black/Ruff,Compiler scope and whitespace pass.
+The complete56blob frozen inventory is verified;fresh raw helper generation
+checks its36blob include closure and leaves the committed fixture unchanged.
+Architecture,IR/API and unchanged dependency-policy evidence is reused from
+e1ff7637d;this batch changes only audit prose and equivalent test construction.
