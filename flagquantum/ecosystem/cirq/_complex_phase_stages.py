@@ -34,21 +34,13 @@ from ...compiler.registers.primitives.pauli_rotation_component import z_power_fu
 from ...core.ir.program import FunctionRecord, ProgramRecord
 from ...core.ir.program.register_types import quantum_bit_type
 from ...errors import SerializationError
+from ._complex_phase_ownership import PhaseOwner, predicate_owner
 
 
-def typed_signed_phase(
-    index: int, sign: int, inverse: bool, control_count: int = 0
-) -> ProgramRecord:
-    """Retain S/T specializations, named CZ decomposition and merged predicates."""
+def _phase_atom(
+    index: int, inverse: bool
+) -> tuple[FunctionRecord, PositiveControlProvider]:
     exponent = (-1 if inverse else 1) / 2 ** (1 + index)
-    if sign == 1:
-        return (
-            controlled_z_power_program(-exponent)
-            if control_count == 0
-            else positive_controlled_cz_power_program(
-                -exponent, control_count=control_count
-            )
-        )
     provider: PositiveControlProvider
     if index < 2:
         key = "qualtran.bloqs.basic_gates." + (
@@ -81,6 +73,94 @@ def typed_signed_phase(
             return positive, add
 
         provider = zpow_provider
+
+    return child, provider
+
+
+def typed_phase_children(
+    context: ComplexPhaseContext,
+    encoder: PhaseOwner,
+    precision: int,
+    control_count: int = 0,
+) -> tuple[PhaseOwner, ...]:
+    """Retain each source child's actual control-selection protocol."""
+    from ._complex_phase_library import _arctan_program
+
+    assert context.inverse_phases is not None
+    ports = context.encoder_pair[0].functions[0].registers or ()
+    width = sum(int(r.total_bits()) for r in ports if r.name in context.target_names)
+
+    def lookup(count: int) -> PhaseOwner:
+        module = _arctan_program(width, precision, control_count=count)
+        return PhaseOwner((module, module), lambda: lookup(count + 1))
+
+    def signed(
+        index: int, sign: int, count: int, pair: tuple[ProgramRecord, ProgramRecord]
+    ) -> PhaseOwner:
+        selector: Callable[[ControlSpecification], PhaseOwner] | None = None
+        if not sign:
+            selected_atoms = tuple(
+                _phase_atom(index, direction) for direction in (False, True)
+            )
+            atoms = tuple(atom for atom, _ in selected_atoms)
+            positive = tuple(provider(atom)[0] for atom, provider in selected_atoms)
+            bare = PhaseOwner(
+                (ProgramRecord((atoms[0],)), ProgramRecord((atoms[1],))),
+                lambda: PhaseOwner((positive[0], positive[1]), None),
+            )
+            previous = tuple(
+                (quantum_bit_type(), np.array(value)) for value in (1,) * count + (0,)
+            )
+
+            def select(spec: ControlSpecification) -> PhaseOwner:
+                return predicate_owner(
+                    bare, ControlSpecification((*spec.clauses, *previous))
+                )
+
+            selector = select
+
+        def positive_stage() -> PhaseOwner:
+            return signed(
+                index,
+                sign,
+                count + 1,
+                (
+                    typed_signed_phase(index, sign, False, count + 1),
+                    typed_signed_phase(index, sign, True, count + 1),
+                ),
+            )
+
+        return PhaseOwner(pair, positive_stage, select=selector)
+
+    # Match the actual stored definitions, rather than regenerate the caller's
+    # aliases or infer arithmetic behavior from their signatures.
+    phases = tuple(
+        signed(position // 2, position % 2, control_count, (forward, backward))
+        for position, (forward, backward) in enumerate(
+            zip(context.phases, context.inverse_phases, strict=True)
+        )
+    )
+    return (
+        encoder,
+        PhaseOwner(context.arctan_pair, lambda: lookup(control_count + 1)),
+        *phases,
+    )
+
+
+def typed_signed_phase(
+    index: int, sign: int, inverse: bool, control_count: int = 0
+) -> ProgramRecord:
+    """Retain S/T specializations, named CZ decomposition and merged predicates."""
+    exponent = (-1 if inverse else 1) / 2 ** (1 + index)
+    if sign == 1:
+        return (
+            controlled_z_power_program(-exponent)
+            if control_count == 0
+            else positive_controlled_cz_power_program(
+                -exponent, control_count=control_count
+            )
+        )
+    child, provider = _phase_atom(index, inverse)
 
     factory = controlled_via_and_factories(control_system=provider)[
         "qualtran.bloqs.mcmt.controlled_via_and.ControlledViaAnd"
