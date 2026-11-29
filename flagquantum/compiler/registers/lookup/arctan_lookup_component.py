@@ -5,10 +5,10 @@
 """Store the existing bounded arctangent lookup as a composable native Program."""
 
 from ....core.ir.program import ProgramRecord
-from ....core.ir.program.register_types import quantum_bit_type
-from ....core.ir.program.registers import Register
-from ....core.ir.program.signatures import Signature
+from ....core.ir.program.register_bindings import RegisterBinding
+from ....core.ir.program.register_types import opaque_register_type
 from ..component_builder import ComponentProgramBuilder
+from ..component_control import positive_control_signature
 from .arctan_lookup import _arctan_magnitude_words, arctan_lookup_requirements
 from .arctangent_declaration import ArctangentDeclaration
 from .qrom_component import qrom_program
@@ -16,7 +16,11 @@ from .qrom_table import QromTable
 
 
 def arctan_lookup_program(
-    source_width: int, target_width: int, *, controlled: bool = False
+    source_width: int,
+    target_width: int,
+    *,
+    controlled: bool = False,
+    control_count: int | None = None,
 ) -> ProgramRecord:
     """XOR the exact bounded table into occupied MSB-first sign and target ports.
 
@@ -28,13 +32,11 @@ def arctan_lookup_program(
     """
     if type(controlled) is not bool:
         raise ValueError("Arctangent control mode must be boolean")
+    count = int(controlled) if control_count is None else control_count
     arctan_lookup_requirements(source_width, target_width)
     builder = ComponentProgramBuilder(
-        Signature(
-            (
-                *((Register("ctrl", quantum_bit_type()),) if controlled else ()),
-                *ArctangentDeclaration(source_width, target_width).signature,
-            )
+        positive_control_signature(
+            ArctangentDeclaration(source_width, target_width).signature, count
         )
     )
     if source_width == 0:
@@ -48,7 +50,7 @@ def arctan_lookup_program(
     table = QromTable.from_data(
         *data,
         target_bitsizes=(1, target_width) if target_width else (1,),
-        num_controls=int(controlled),
+        num_controls=count,
     )
     arguments = {
         "selection": builder.inputs["select"],
@@ -56,8 +58,15 @@ def arctan_lookup_program(
     }
     if target_width:
         arguments["target1_"] = builder.inputs["target"]
-    if controlled:
-        arguments["control"] = builder.inputs["ctrl"]
+    names = tuple(builder.inputs)[:count]
+    if count:
+        arguments["control"] = (
+            builder.inputs[names[0]]
+            if count == 1
+            else builder.join(
+                [builder.inputs[n] for n in names], opaque_register_type(count)
+            )
+        )
     result = builder.call_program(
         qrom_program(table, reserve_workspace=True),
         arguments,
@@ -65,6 +74,9 @@ def arctan_lookup_program(
     outputs = {"select": result["selection"], "sign": result["target0_"]}
     if target_width:
         outputs["target"] = result["target1_"]
-    if controlled:
-        outputs = {"ctrl": result["control"], **outputs}
+    if count:
+        control = result["control"]
+        assert isinstance(control, RegisterBinding)
+        returned = [control] if count == 1 else builder.split(control)
+        outputs = {**dict(zip(names, returned, strict=True)), **outputs}
     return builder.finalize(outputs)
