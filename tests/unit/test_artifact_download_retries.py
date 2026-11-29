@@ -90,7 +90,9 @@ def test_coverage_workflow_consumes_only_isolated_download_outputs() -> None:
             assert not any(s.get("id") == "coverage-data-retry" for s in steps)
         else:
             retry, promotion, preserved_plan = steps[index + 1 : index + 4]
-            assert step["uses"] == retry["uses"] == "actions/download-artifact@v8.0.2"
+            assert step["uses"] == "actions/download-artifact@v8.0.2"
+            assert "timeout --kill-after=5s 110s" in retry["run"]
+            assert "--download-artifact" in retry["run"]
             assert step["continue-on-error"] is True
             assert step["timeout-minutes"] == 1
             assert retry["timeout-minutes"] == 2
@@ -101,15 +103,12 @@ def test_coverage_workflow_consumes_only_isolated_download_outputs() -> None:
             )
             assert (
                 step["with"]["name"]
-                == retry["with"]["name"]
+                == retry["env"]["FQ_CI_SOURCE_ARTIFACT"]
                 == "coverage-plan-${{ github.sha }}"
             )
-            assert (
-                step["with"]["digest-mismatch"]
-                == retry["with"]["digest-mismatch"]
-                == "error"
-            )
-            assert step["with"]["path"] != retry["with"]["path"]
+            assert step["with"]["digest-mismatch"] == "error"
+            assert "Git blob SHA" in retry["run"]
+            assert step["with"]["path"] != retry["env"]["FQ_CI_SOURCE_OUTPUT"]
             assert (
                 promotion["if"]
                 == "${{ steps.source-incremental-retry.outcome == 'success' }}"

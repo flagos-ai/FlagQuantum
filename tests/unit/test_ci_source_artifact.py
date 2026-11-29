@@ -6,12 +6,46 @@ import os
 import shutil
 import subprocess
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def _allocate_source_area(
+    job: dict[str, Any], environment: dict[str, str], cwd: Path
+) -> Path:
+    """Execute the workflow allocator without borrowing another job's paths."""
+    stage = next(
+        step["run"] for step in job["steps"] if step.get("id") == "source-stage"
+    )
+    temporary = Path(environment["RUNNER_TEMP"])
+    outputs = temporary / "consumer-stage-output"
+    exports = temporary / "consumer-stage-environment"
+    invocation = {
+        **environment,
+        "GITHUB_OUTPUT": str(outputs),
+        "GITHUB_ENV": str(exports),
+    }
+    subprocess.run(
+        ["bash", "-eo", "pipefail", "-c", stage],
+        cwd=cwd,
+        env=invocation,
+        check=True,
+        capture_output=True,
+        timeout=20,
+    )
+    area = Path(
+        dict(line.split("=", 1) for line in outputs.read_text().splitlines())["path"]
+    )
+    inherited = dict(line.split("=", 1) for line in exports.read_text().splitlines())
+    assert inherited["FQ_CI_SOURCE_DIR"] == str(area)
+    assert area.parent.parent == temporary and not area.exists()
+    environment["FQ_CI_SOURCE_DIR"] = str(area)
+    return area
 
 
 @pytest.mark.skipif(
@@ -140,10 +174,10 @@ def test_source_artifact_restores_the_exact_tree_and_rejects_another_commit(
             key = "incremental-path" if "incremental" in artifact else "full-path"
             assert step["with"]["path"] == f"${{{{ steps.pack-source.outputs.{key} }}}}"
     # Downloaded artifact contents retain their consumer-facing paths.
-    shutil.copytree(full, temporary / "ci-source", dirs_exist_ok=True)
-    shutil.copytree(
-        incremental, temporary / "ci-source-incremental", dirs_exist_ok=True
-    )
+    consumer_source = _allocate_source_area(jobs[job], environment, target)
+    consumer_incremental = consumer_source.parent / "incremental"
+    shutil.copytree(full, consumer_source, dirs_exist_ok=True)
+    shutil.copytree(incremental, consumer_incremental, dirs_exist_ok=True)
     # A failed consumer can rerun without rerunning the successful producer.
     environment["GITHUB_RUN_ATTEMPT"] = "2"
     artifact_key = jobs["prepare-source"]["outputs"]["artifact-key"]
@@ -156,10 +190,10 @@ def test_source_artifact_restores_the_exact_tree_and_rejects_another_commit(
                 "${{ needs.prepare-source.outputs.artifact-key }}"
                 in step["with"]["name"]
             )
-    full_pack = (temporary / "ci-source/source.pack").read_bytes()
+    full_pack = (consumer_source / "source.pack").read_bytes()
     shutil.copyfile(
-        temporary / "ci-source-incremental/source.pack",
-        temporary / "ci-source/source.pack",
+        consumer_incremental / "source.pack",
+        consumer_source / "source.pack",
     )
     if probe:
         shell(probe, target)
@@ -168,7 +202,7 @@ def test_source_artifact_restores_the_exact_tree_and_rejects_another_commit(
             git("show", f"{sha}:tools/ci/ci_source_archive.py", cwd=target)
             == helper.read_text().strip()
         )
-    (temporary / "ci-source/source.pack").write_bytes(full_pack)
+    (consumer_source / "source.pack").write_bytes(full_pack)
 
     for attempt in range(2):
         if attempt:
@@ -177,8 +211,8 @@ def test_source_artifact_restores_the_exact_tree_and_rejects_another_commit(
             (target / "leftover.txt").write_text("stale\n")
         shell(restore, target)
         shutil.copyfile(
-            temporary / "ci-source-incremental/source.pack",
-            temporary / "ci-source/source.pack",
+            consumer_incremental / "source.pack",
+            consumer_source / "source.pack",
         )
         if probe:
             shell(probe, target)
@@ -191,7 +225,7 @@ def test_source_artifact_restores_the_exact_tree_and_rejects_another_commit(
         assert (target / "link").is_symlink()
         assert not (target / "leftover.txt").exists()
 
-    (temporary / "ci-source/source.sha").write_text(parent + "\n")
+    (consumer_source / "source.sha").write_text(parent + "\n")
     assert shell(restore, target, check=False).returncode != 0
     assert git("rev-parse", "HEAD", cwd=target) == sha
 
@@ -341,8 +375,11 @@ def test_dependency_source_repair_verifies_git_transport_before_api_fallback(
     git("commit", "-m", "Fixture source")
     sha = git("rev-parse", "HEAD")
     environment.update(GITHUB_SHA=sha, FIXTURE_ORIGIN=str(source))
-    (tmp_path / "ci-source").mkdir()
-    (tmp_path / "ci-source/source.sha").write_text(sha + "\n")
+    consumer_source = _allocate_source_area(
+        jobs["dependency-bounds"], environment, source
+    )
+    consumer_source.mkdir()
+    (consumer_source / "source.sha").write_text(sha + "\n")
     target = tmp_path / "target"
     subprocess.run(
         ["git", "clone", "--no-checkout", str(source), str(target)],

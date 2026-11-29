@@ -41,7 +41,9 @@ def test_every_source_handoff_has_one_bounded_independent_retry(
             count += 1
             role = identifier.removesuffix("-download")
             retry, promotion = steps[index + 1 : index + 3]
-            assert first["uses"] == retry["uses"] == "actions/download-artifact@v8.0.2"
+            assert first["uses"] == "actions/download-artifact@v8.0.2"
+            assert "timeout --kill-after=5s 110s" in retry["run"]
+            assert "--download-artifact" in retry["run"]
             assert first["timeout-minutes"] == (
                 1 if role == "source-incremental" else 2
             )
@@ -55,13 +57,10 @@ def test_every_source_handoff_has_one_bounded_independent_retry(
                 + identifier
                 + ".outcome == 'failure' }}"
             )
-            assert retry["with"]["name"] == first["with"]["name"]
-            assert (
-                retry["with"]["digest-mismatch"]
-                == first["with"]["digest-mismatch"]
-                == "error"
-            )
-            assert retry["with"]["path"] != first["with"]["path"]
+            assert retry["env"]["FQ_CI_SOURCE_ARTIFACT"] == first["with"]["name"]
+            assert first["with"]["digest-mismatch"] == "error"
+            assert "Git blob SHA" in retry["run"]
+            assert retry["env"]["FQ_CI_SOURCE_OUTPUT"] != first["with"]["path"]
             assert promotion["id"] == role + "-promote"
             assert (
                 promotion["if"]
@@ -183,6 +182,7 @@ def test_plan_bundle_keeps_initial_source_before_full_fallback(
     env = {
         **os.environ,
         "RUNNER_TEMP": str(temporary),
+        "FQ_CI_SOURCE_DIR": str(source),
         "GITHUB_SHA": identity,
         "GITHUB_OUTPUT": str(step_output),
     }
@@ -254,8 +254,8 @@ def test_bundled_plan_survives_full_source_retry_and_refuses_stale_identity(
     env = {
         **os.environ,
         "RUNNER_TEMP": str(temporary),
-        "GITHUB_SHA": identity,
         "FQ_CI_SOURCE_DIR": str(source),
+        "GITHUB_SHA": identity,
         "GITHUB_OUTPUT": str(step_output),
     }
     result = subprocess.run(
@@ -293,3 +293,81 @@ def test_bundled_plan_survives_full_source_retry_and_refuses_stale_identity(
     monkeypatch.setenv("GITHUB_SHA", "b" * 40)
     with pytest.raises(ValueError, match="source"):
         verify_plan(plan, 0)
+
+
+@pytest.mark.parametrize("workflow", ["ci.yml", "local-gpu.yml"])
+def test_fresh_job_stages_preserve_stale_shared_state_and_promote_only_their_retry(
+    tmp_path: Path, workflow: str
+) -> None:
+    temporary = tmp_path / "runner temporary with spaces;$()"
+    temporary.mkdir()
+    retained = {}
+    for name in [
+        "ci-source",
+        "ci-source-incremental-retry",
+        "ci-source-incremental-abandoned",
+    ]:
+        directory = temporary / name
+        directory.mkdir()
+        content = ("earlier job " + name).encode()
+        (directory / "source.pack").write_bytes(content)
+        retained[name] = content
+    steps = next(
+        steps
+        for steps in _steps(workflow)
+        if any(step.get("id") == "source-stage" for step in steps)
+    )
+    allocator = next(step["run"] for step in steps if step.get("id") == "source-stage")
+    promote = next(
+        step["run"] for step in steps if step.get("id") == "source-incremental-promote"
+    )
+    roots = []
+    for index in range(2):
+        outputs, exports = tmp_path / f"outputs-{index}", tmp_path / f"exports-{index}"
+        result = subprocess.run(
+            ["bash", "-eo", "pipefail", "-c", allocator],
+            env={
+                **os.environ,
+                "RUNNER_TEMP": str(temporary),
+                "GITHUB_OUTPUT": str(outputs),
+                "GITHUB_ENV": str(exports),
+            },
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        assert result.returncode == 0, result.stderr
+        source = Path(
+            dict(line.split("=", 1) for line in outputs.read_text().splitlines())[
+                "path"
+            ]
+        )
+        environment = dict(
+            line.split("=", 1) for line in exports.read_text().splitlines()
+        )
+        assert environment["FQ_CI_SOURCE_DIR"] == str(source)
+        assert source.parent.parent == temporary and not source.exists()
+        roots.append(source.parent)
+        source.mkdir()
+        (source / "source.pack").write_bytes(b"partial current job")
+        retry = source.with_name(source.name + "-incremental-retry")
+        retry.mkdir()
+        (retry / "source.pack").write_bytes(b"verified current retry")
+        (retry / "source.sha").write_bytes(b"current source identity")
+        result = subprocess.run(
+            ["bash", "-eo", "pipefail", "-c", promote],
+            env={**os.environ, **environment},
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        assert result.returncode == 0, result.stderr
+        assert (source / "source.pack").read_bytes() == b"verified current retry"
+        assert (source / "source.sha").read_bytes() == b"current source identity"
+        assert (
+            source.with_name(source.name + "-incremental-abandoned") / "source.pack"
+        ).read_bytes() == b"partial current job"
+        assert not retry.exists()
+    assert roots[0] != roots[1]
+    for name, content in retained.items():
+        assert (temporary / name / "source.pack").read_bytes() == content

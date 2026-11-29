@@ -7,14 +7,17 @@ import base64
 import copy
 import gzip
 import hashlib
+import io
 import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import tarfile
 import tempfile
 import time
+import zipfile
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -23,7 +26,7 @@ from http.client import HTTPMessage, IncompleteRead, RemoteDisconnected
 from pathlib import Path, PurePosixPath
 from typing import IO
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
@@ -374,6 +377,258 @@ def _get_json(
         print(f"Retrying transient GitHub API request ({attempt + 1}/2)", flush=True)
         time.sleep(attempt + 1)
     raise RuntimeError("GitHub API retry loop ended unexpectedly")
+
+
+class _SourceArtifactRedirect(_Redirect):
+    """Keep retry credentials on the API origin and require safe HTTPS."""
+
+    def redirect_request(
+        self,
+        req: Request,
+        fp: IO[bytes],
+        code: int,
+        msg: str,
+        headers: HTTPMessage,
+        newurl: str,
+    ) -> Request | None:
+        target = urlsplit(newurl)
+        if target.scheme != "https" or target.username or target.password:
+            raise ValueError("Source artifact redirect must use safe HTTPS")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _source_artifact_bytes(
+    url: str, token: str, deadline: float, maximum: int
+) -> bytes:
+    """Use independent HTTP/1 connections within one total retry deadline."""
+    for attempt in range(3):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("Source artifact transport deadline exceeded")
+        request = Request(
+            url,
+            headers={
+                "Accept": "application/vnd.github+json",
+                "Authorization": f"Bearer {token}",
+                "X-GitHub-Api-Version": "2022-11-28",
+            },
+        )
+        try:
+            with build_opener(_SourceArtifactRedirect()).open(
+                request, timeout=min(10.0, remaining)
+            ) as response:
+                chunks: list[bytes] = []
+                size = 0
+                while True:
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError(
+                            "Source artifact transport deadline exceeded"
+                        )
+                    chunk = response.read1(min(65536, maximum + 1 - size))
+                    if not chunk:
+                        return b"".join(chunks)
+                    size += len(chunk)
+                    if size > maximum:
+                        raise ValueError(
+                            "Source artifact response exceeds its byte limit"
+                        )
+                    chunks.append(chunk)
+        except HTTPError as error:
+            error.close()
+            if error.code not in (408, 429, 500, 502, 503, 504) or attempt == 2:
+                raise
+        except (URLError, RemoteDisconnected, IncompleteRead, TimeoutError):
+            if attempt == 2:
+                raise
+        print(
+            f"Retrying transient source artifact transport ({attempt + 1}/2)",
+            flush=True,
+        )
+        time.sleep(min(attempt + 1, max(0.0, deadline - time.monotonic())))
+    raise RuntimeError("Source artifact retry loop ended unexpectedly")
+
+
+def download_source_artifact(
+    api: str,
+    repository: str,
+    run_id: int,
+    attempt: int,
+    head_sha: str,
+    source_sha: str,
+    name: str,
+    output: Path,
+    token: str,
+) -> None:
+    """Recover the exact source bundle atomically after a stalled first transfer."""
+    address = urlsplit(api)
+    expected_names = {
+        f"ci-source-incremental-{run_id}-{attempt}",
+        f"ci-source-{run_id}-{attempt}",
+        f"coverage-plan-{source_sha}",
+    }
+    maximum = 128 * 1024 * 1024
+    if (
+        address.scheme != "https"
+        or not address.netloc
+        or address.username
+        or address.password
+        or address.query
+        or address.fragment
+        or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository)
+        or type(run_id) is not int
+        or run_id <= 0
+        or type(attempt) is not int
+        or attempt <= 0
+        or not re.fullmatch(r"[0-9a-f]{40}", head_sha)
+        or not re.fullmatch(r"[0-9a-f]{40}", source_sha)
+        or name not in expected_names
+        or output.exists()
+        or output.is_symlink()
+        or not token
+    ):
+        raise ValueError("Invalid source artifact identity or existing retry output")
+    deadline = time.monotonic() + 75
+    base = f"{api.rstrip('/')}/repos/{repository}/actions"
+    run = json.loads(
+        _source_artifact_bytes(f"{base}/runs/{run_id}", token, deadline, 1048576)
+    )
+    if (
+        not isinstance(run, dict)
+        or run.get("id") != run_id
+        or run.get("head_sha") != head_sha
+        or run.get("run_attempt") != attempt
+    ):
+        raise ValueError("Source artifact workflow identity differs")
+    listing = json.loads(
+        _source_artifact_bytes(
+            f"{base}/runs/{run_id}/artifacts?per_page=2&name={quote(name, safe='')}",
+            token,
+            deadline,
+            1048576,
+        )
+    )
+    if (
+        not isinstance(listing, dict)
+        or listing.get("total_count") != 1
+        or not isinstance(listing.get("artifacts"), list)
+        or len(listing["artifacts"]) != 1
+    ):
+        raise ValueError("Source artifact selector is missing or ambiguous")
+    artifact = listing["artifacts"][0]
+    if not isinstance(artifact, dict):
+        raise ValueError("Invalid source artifact metadata")
+    workflow = artifact.get("workflow_run")
+    identifier, digest, size = (
+        artifact.get("id"),
+        artifact.get("digest"),
+        artifact.get("size_in_bytes"),
+    )
+    if (
+        artifact.get("name") != name
+        or type(identifier) is not int
+        or identifier <= 0
+        or artifact.get("expired") is not False
+        or type(size) is not int
+        or not 0 < size <= maximum
+        or not isinstance(digest, str)
+        or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest)
+        or not isinstance(workflow, dict)
+        or workflow.get("id") != run_id
+        or workflow.get("head_sha") != head_sha
+    ):
+        raise ValueError("Source artifact identity or integrity metadata differs")
+    raw = _source_artifact_bytes(
+        f"{base}/artifacts/{identifier}/zip", token, deadline, maximum
+    )
+    if len(raw) != size or "sha256:" + hashlib.sha256(raw).hexdigest() != digest:
+        raise ValueError("Source artifact size or SHA-256 differs")
+    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+        entries = archive.infolist()
+        names = [entry.filename for entry in entries]
+        coverage = name.startswith("coverage-plan-")
+        if (
+            not 2 <= len(entries) <= 1024
+            or len(names) != len(set(names))
+            or not {"source.sha", "source.pack"} <= set(names)
+            or sum(entry.file_size for entry in entries) > 256 * 1024 * 1024
+            or (not coverage and set(names) != {"source.sha", "source.pack"})
+            or (
+                coverage
+                and (
+                    "plan.json" not in names
+                    or not any(re.fullmatch(r"shard-[0-9]+\.txt", n) for n in names)
+                )
+            )
+        ):
+            raise ValueError("Source artifact ZIP member set differs")
+        for entry in entries:
+            mode = entry.external_attr >> 16
+            if (
+                entry.is_dir()
+                or stat.S_IFMT(mode) not in (0, stat.S_IFREG)
+                or entry.flag_bits & 1
+                or not 0 < entry.file_size <= 256 * 1024 * 1024
+                or not (
+                    entry.filename in {"source.sha", "source.pack"}
+                    or (
+                        coverage
+                        and (
+                            entry.filename == "plan.json"
+                            or re.fullmatch(r"shard-[0-9]+\.txt", entry.filename)
+                        )
+                    )
+                )
+            ):
+                raise ValueError("Source artifact ZIP path, type or size differs")
+        if archive.read("source.sha") != (source_sha + "\n").encode():
+            raise ValueError("Source artifact commit differs")
+        output.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(
+            prefix=".source-retry-", dir=output.parent
+        ) as temporary:
+            staging = Path(temporary) / "verified"
+            staging.mkdir()
+            for entry in entries:
+                data = archive.read(entry)
+                if entry.filename == "source.pack" and (
+                    len(data) < 32 or not data.startswith(b"PACK")
+                ):
+                    raise ValueError("Source artifact Git pack is incomplete")
+                (staging / entry.filename).write_bytes(data)
+            if time.monotonic() >= deadline:
+                raise TimeoutError("Source artifact transport deadline exceeded")
+            if output.exists() or output.is_symlink():
+                raise ValueError("Source artifact retry output already exists")
+            staging.rename(output)
+    print("Restored and SHA-256 verified this run's exact source artifact", flush=True)
+
+
+def _download_artifact_main(name: str, output: Path) -> None:
+    try:
+        download_source_artifact(
+            os.environ["GITHUB_API_URL"],
+            os.environ["GITHUB_REPOSITORY"],
+            int(os.environ["GITHUB_RUN_ID"]),
+            int(os.environ["GITHUB_RUN_ATTEMPT"]),
+            os.environ["FQ_CI_HEAD_SHA"],
+            os.environ["GITHUB_SHA"],
+            name,
+            output,
+            os.environ["GH_TOKEN"],
+        )
+    except (
+        HTTPError,
+        URLError,
+        RemoteDisconnected,
+        IncompleteRead,
+        TimeoutError,
+        ValueError,
+        KeyError,
+        zipfile.BadZipFile,
+    ) as error:
+        raise SystemExit(
+            f"Source artifact recovery failed: {type(error).__name__}"
+        ) from None
 
 
 @dataclass(frozen=True)
@@ -735,8 +990,18 @@ def _main() -> None:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--cleanup-containers", action="store_true")
-    if parser.parse_args().cleanup_containers:
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--cleanup-containers", action="store_true")
+    modes.add_argument("--download-artifact", metavar="NAME")
+    parser.add_argument("--artifact-output", type=Path)
+    args = parser.parse_args()
+    if args.download_artifact:
+        if args.artifact_output is None:
+            parser.error("--download-artifact requires --artifact-output")
+        _download_artifact_main(args.download_artifact, args.artifact_output)
+    elif args.artifact_output is not None:
+        parser.error("--artifact-output requires --download-artifact")
+    elif args.cleanup_containers:
         cleanup_runner_containers()
     else:
         _main()
