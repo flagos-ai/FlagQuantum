@@ -96,3 +96,62 @@ history; do not create another PR. Merge only after the current required checks
 pass under the user's explicit ordered-merge authorization. No force push,
 protection bypass, scientific input/oracle relaxation, empty acceptance or Rust
 execution is authorized by this repair.
+
+## Additional observed fault: isolate source state per job
+
+The complete first-run audit retains 25 failed jobs: 22 timed out in Node
+source/plan transport; coverage jobs `141196885616` and `141196888432` successfully
+retried but failed in the existing promotion because a previous
+`ci-source-incremental-abandoned` directory remained on reused
+`fq-bw1100-16-cpu11`; `141202639091` is the correct aggregate refusal of failed
+Runtime dependencies. These failures occurred before numerical tests. Do not
+publish the HTTP-only repair as covering these observed directory collisions.
+Its 22,053-pass/864-original-skip complete default, 398 focused regressions,
+30-case root loader, seven refusal probes and actual 6.98-second recovery are
+retained as evidence for that exact intermediate source, not the amended head.
+
+Before each source-consuming job's first handoff, allocate one fresh directory
+with `mktemp -d` under `RUNNER_TEMP`. Expose the job's canonical source child
+through a step output and `FQ_CI_SOURCE_DIR` via `GITHUB_ENV`. Rebind only the
+source/plan transport and restoration temporary locators to that fresh child;
+keep the original source-cache, repair, full fallback, Git verification, plan
+staging, checkout, resource admission, scientific commands and evidence checks.
+Reuse a standard YAML stage anchor once per consuming job. No merge keys or new
+workflow/job/runner/parallelism entry points are needed. `RUNNER_TEMP` itself
+must not be changed. Unrelated temporary files remain in their existing owners.
+
+Keep the current retry and abandoned directory names inside this fresh job
+area, and preserve every existing refusal for collisions inside that area. Do
+not overwrite, delete or consume an earlier job's first/retry/abandoned data.
+The standalone helper still refuses existing output. New executable Bash tests
+must start with retained stale canonical, retry and abandoned directories and
+prove two job allocations differ, the old bytes remain intact and a successful
+retry is promoted only inside its own fresh area. Existing malicious-path,
+partial-transfer and collision-refusal tests remain required. Workflow
+comparison may normalize only the declared staging step, source temporary
+locators, retry transport and explicit read-only source-job permission maps.
+All non-transport commands, jobs, matrices, resources, thresholds, seeds,
+budgets and tests stay identical.
+
+Preserve all explicitly declared job permissions. Source consumers which
+previously inherited unspecified repository defaults must explicitly request
+only Contents/Packages reads needed by their existing operations and Actions
+read for the new REST endpoint; the GPU workflow's inherited Contents read
+remains read-only. No write permission is introduced. An unspecified default
+must not be represented as an observed read-only grant in evidence: the failed
+summary job log shows the repository can grant writes by default. That summary
+job does not consume source and its permissions are outside this change.
+
+The additional directory isolation adds only
+`tests/unit/test_ci_source_artifact.py` to the original eight paths. Its existing
+real source-restoration scenarios must use the actual new stage allocator and
+its output, preserving all original Git bytes, exact-tree checks and refusal
+assertions while proving old shared source directories are untouched. No
+product capability, public contract, Native owner or developer distribution
+changes. Commit this Integration amendment before implementing it. Then rerun
+the affected existing/new tests, source/workflow equivalence, type/architecture
+and complete default checks; prepare both exact existing-PR variants with their
+Native paths and base triggers preserved. Retain the original 25 failures and
+every later failure or over-target observation. Publish neither variant until
+the complete two-fault transport repair is validated; only new-head all-green
+CI permits the user-authorized cumulative merge.
