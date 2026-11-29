@@ -80,3 +80,17 @@ The native ARM and translated-SSE fixtures independently execute their original
 alias outputs. This header defines no numerical algorithm, gate or backend
 policy beyond those selected owners. K-0280 is accepted with AVX runtime
 certificates still absent and weak source feature guards retained.
+
+## K-0281: complete simd.perf.h
+
+All four benchmark-generation macros were inspected:three optional ISA groups
+and the combined macro. Fresh preprocessor/compile probes preserve every emitted
+variant name and the exact order:AVX512 when enabled,AVX when enabled,SSE when
+enabled,then512/256/128/64polyfills. There are5/6/7variant bodies in the three
+x86 profiles above;each selects the original W type in its own scope.
+
+Native benchmarks and existing consumers use the same explicit width owner.
+This header contains no workload or measurement itself,so registering its full
+variant family does not certify any speed target. Source weak ISA guards and
+unexecuted AVX/AVX512 workloads stay disclosed. K-0281 is accepted for its
+complete benchmark-generation responsibility,with zero quantum resource cost.
