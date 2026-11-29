@@ -181,3 +181,57 @@ These native models remove the previously open default phase price bridge.
 The three remaining available constructor protocols are reverse-of-control,
 control-of-inverse and repeated control; full file acceptance still awaits those
 owners and the final source-member review.
+
+## Complete source-member disposition and shared protocol context
+
+| Original member | FlagQuantum owner and evidence |
+|---|---|
+| signature | Empty `source_signature` and the source-shaped root; caller-owned execution wires are explicit in `make_on`. |
+| mod, curve_a | Existing native consistency checks and default query properties. Source-shaped construction deliberately does not promote these model guards into graph admission. |
+| ec_pe_r | Native phase constructors at the actual base/public points; generic-point `source_callees` preserves both window parameters. |
+| build_composite_bloq | Exact raw IntState pair, actual base/key phase calls and dirty Free pair. Context transformations retain source operands and allocation ownership. |
+| build_call_graph | Caller-owned symbol allocation and two generic-point phase calls; successful defaults and original conversion failures are independently matched. |
+| cost_attrs | Existing native n-width resource column and member regression. |
+| _ecc | Symbolic constructor, original source tests/notebook and the executed native tutorial receipts. |
+
+The shared private source context records actual callee ownership instead of a
+separate flag for every mixed inverse/control expression. Composite transformations
+use existing Compiler SSA operations; point transformations reuse the existing
+curve owner, and raw states use their exact state/effect pair. Dirty release is
+never converted into a reset or clean-work promise. Distinct base/key identities
+survive native helper imports, including opaque controlled point declarations.
+
+The full ordinary forward Program remains literally equal to the previous root
+for scalar and windowed profiles. Available inverse/control root calls and both
+phase children are compared independently against the unmodified source, with
+SDK imports blocked during native construction. Three-operation scalar orders,
+negative/grouped predicate inverses, nested controls and mixed window coverage
+exercise the same shared owner without operation-order substitution.
+
+Source-only failures remain boundaries: scalar ECAddR opacity, non-THRU controlled
+states, model-only erasure, unused terminal CBits, generic-point conversion and
+the wider-domain arithmetic defects already recorded by the accepted dependency
+files. The separate 64-joint-projection and loaded-window histories/work proofs
+are reused at their original domains. They are not whole-source physical-channel
+certificates. Historical open statements above describe earlier deliveries; final
+file disposition follows the current complete-member and protocol/model receipts.
+
+## Current complete-file acceptance evidence
+
+The final actual-window protocol cohort passes all seven cases in 524.32 seconds,
+including both double-phase children and the distinct-point ownership checks.
+The qualified ACA/CAC window cases separately include the available point layer.
+Complete forward Programs remain equal in six profiles; the double-window root
+retains 15,388 definitions. These are logical graph sizes, not primitive counts.
+Shared regression, local integration/models, the independent older SDK profile
+and all mandatory strict/architecture/API/scope checks pass. All 37 locked source
+and direct-dependency blobs are reverified unchanged. Receipts are grouped under
+`g2-phase-context-*` in the reference evidence directory.
+
+Every source member and available parent protocol above now has a native owner.
+Under the explicitly approved faithful-migration closure rule this completes the
+file responsibility. Source-refused physical paths, abstract erasure, inherited
+arithmetic counterexamples and generic-point model failures remain independent
+follow-ups. This acceptance makes no whole-source physical-channel or all-input
+mathematical-correctness claim. Prior selected-column, branch/work and primitive
+receipts are reused only at their recorded domains.

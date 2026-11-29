@@ -196,3 +196,70 @@ These native models remove the previously open default phase price bridge.
 The three remaining available constructor protocols are reverse-of-control,
 control-of-inverse and repeated control; full file acceptance still awaits those
 owners and the final source-member review.
+
+## Complete source-member disposition and shared protocol context
+
+| Original member | FlagQuantum owner and evidence |
+|---|---|
+| signature | `source_signature` and the source constructor's two unsigned THRU ports; symbolic and concrete transport receipts. |
+| ec_add | `source_callees` selects scalar versus windowed constructors with the original parameters; direct partial-constructor/member checks. |
+| num_windows | The original floor multiplicity in `source_callees`; nondividing analytical queries stay distinct from finite construction. |
+| build_composite_bloq | Compiler `curve_phase_estimation_program`, original point powers, scalar/shaped MSB controls and terminal placement. The empty scalar parent now retains its one available call. |
+| build_call_graph | Parameter-preserving native source graph and independent seven-category default queries; no original leaf prices supplied. |
+| __str__ | Native operation retains the original point label, including symbolic coordinates. |
+| _ec_pe, _ec_pe_small | Original constructors and zero/one-depth source libraries; native declarations retain original symbolic refusal boundaries. |
+
+`_elliptic_curve_phase_context.py` replaces separate inverse/control/repeated-control
+state tables. Each immediate callee has an explicit known source owner. Compiler
+alone reverses actual SSA calls and propagates controls. State/effect and dirty
+allocation/free use their established exact pairs; window leaves delegate to the
+existing curve providers. Known source refusals remain declarations, never zero
+costs or fabricated gate bodies. Arbitrary missing child ownership still fails.
+
+This composition supports both control/adjoint orders and further compositions
+without commuting the two operations or reversing measured instructions. The
+three-operation scalar matrix, predicate inverses and nested controls compare
+available source calls, operands and signatures. The available point layer is
+also compared in representative mixed window cases. Original forward Programs
+are literally equal to the previous complete construction in six profiles.
+
+Context data is private to one Ecosystem resolution and never enters canonical
+IR, Core or numerical execution. Unique window references preserve distinct
+points even when opaque signatures coincide. Compiler may retain only a verified
+entry closure after transformation: it first checks all input definitions,
+including unreachable ones, and preserves every reachable operation and payload.
+Scoped literal matching reuses both normalized templates and actual definitions;
+it does not replace equality with a signature or resource-count comparison.
+
+Empty n=0/window=1 construction has one available original parent call. Its
+MeasureQFT child still fails in the original QFT missing-argument path; native
+physical admission is not extended. Nonpositive/oversize and nondividing windows,
+negative storage and symbolic finite-body refusals are recorded separately.
+SymPy integer one retains the original scalar branch; no unknown symbolic window
+is coerced to a concrete shape.
+
+Historical open statements above describe earlier deliveries. Final acceptance
+uses this member disposition, the published direct dependency closure and the
+current protocol/model receipts. Whole original phase physical operators remain
+unavailable; the separate executed readout and loaded-window certificates do not
+claim otherwise. Actual primitives and source analytical categories stay separate.
+
+## Current complete-file acceptance evidence
+
+The final actual-window protocol cohort passes all seven cases in 524.32 seconds,
+including both double-phase children and the distinct-point ownership checks.
+The qualified ACA/CAC window cases separately include the available point layer.
+Complete forward Programs remain equal in six profiles; the double-window root
+retains 15,388 definitions. These are logical graph sizes, not primitive counts.
+Shared regression, local integration/models, the independent older SDK profile
+and all mandatory strict/architecture/API/scope checks pass. All 37 locked source
+and direct-dependency blobs are reverified unchanged. Receipts are grouped under
+`g2-phase-context-*` in the reference evidence directory.
+
+Every source member and available parent protocol above now has a native owner.
+Under the explicitly approved faithful-migration closure rule this completes the
+file responsibility. Source-refused physical paths, abstract erasure, inherited
+arithmetic counterexamples and generic-point model failures remain independent
+follow-ups. This acceptance makes no whole-source physical-channel or all-input
+mathematical-correctness claim. Prior selected-column, branch/work and primitive
+receipts are reused only at their recorded domains.
