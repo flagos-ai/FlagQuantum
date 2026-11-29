@@ -295,7 +295,20 @@ def test_full_array_isometry_complex_append_clean_spectator_and_resources() -> N
 
 
 @pytest.mark.parametrize(
-    "kind", ["bit", "signed", "uint", "ones", "bounded", "sfxp", "large", "field"]
+    "kind",
+    [
+        "bit",
+        "signed",
+        "uint",
+        "ones",
+        "bounded",
+        "sfxp",
+        "large",
+        "field",
+        "ternary",
+        "extension_field",
+        "classical_field",
+    ],
 )
 def test_original_multidimensional_assertions_with_native_numerical_codecs(
     kind: str, monkeypatch: pytest.MonkeyPatch
@@ -304,13 +317,14 @@ def test_original_multidimensional_assertions_with_native_numerical_codecs(
     import qualtran.simulation.classical_sim_test as source
 
     from flagquantum.core.ir.program import register_types as types
-    from flagquantum.simulation.classical_typed_values import (
-        bind_typed_register_values,
-        collect_typed_register_value,
-    )
     from tests.unit.test_finite_field_metadata import field_pair
 
-    field, qfield = field_pair(2, 2, "default", False)
+    p, degree, classical = {
+        "ternary": (3, 1, False),
+        "extension_field": (3, 2, False),
+        "classical_field": (3, 1, True),
+    }.get(kind, (2, 2, False))
+    field, qfield = field_pair(p, degree, "default", classical)
     native_type, source_type = {
         "bit": (types.quantum_bit_type(), q.QBit()),
         "signed": (types.signed_register_type(5), q.QInt(5)),
@@ -320,6 +334,9 @@ def test_original_multidimensional_assertions_with_native_numerical_codecs(
         "sfxp": (types.fixed_point_register_type(5, 3, True), q.QFxp(5, 3, True)),
         "large": (types.signed_register_type(100), q.QInt(100)),
         "field": (field.register_type(), qfield),
+        "ternary": (field.register_type(), qfield),
+        "extension_field": (field.register_type(), qfield),
+        "classical_field": (field.register_type(classical=True), qfield),
     }[kind]
     visits: list[str] = []
 
@@ -327,47 +344,42 @@ def test_original_multidimensional_assertions_with_native_numerical_codecs(
         left = Register("x", native_type, (bloq.n,), RegisterSide.LEFT)
         right = Register("y", native_type, (bloq.n,), RegisterSide.RIGHT)
         signature = Signature((left, right))
-        if kind in {"bit", "uint", "field"}:
-            leaf_builder = ComponentProgramBuilder(signature, name="forward")
-            leaf = leaf_builder.finalize({"y": leaf_builder.inputs["x"]}).functions[0]
-            builder = ComponentProgramBuilder(signature, (leaf,))
-            record = builder.finalize(builder.call_dict("forward", builder.inputs))
-            outputs = simulate_pure_component_calls(
-                record,
-                {"main": (0,)},
-                values,
-                lambda _, inputs: bloq.on_classical_vals(**inputs),
-            )
-            visits.append("native-graph")
-            return (outputs["y"],)
-        # The numerical codecs include types refused by the executable Core
-        # port verifier. Run the original fixture's numerical action for them.
-        with pytest.raises(
-            ValueError, match="unsupported executable register descriptor"
-        ):
-            ComponentProgramBuilder(signature)
-        inputs = collect_typed_register_value(
-            left, bind_typed_register_values(left, values)
+        leaf_builder = ComponentProgramBuilder(signature, name="forward")
+        leaf = leaf_builder.finalize({"y": leaf_builder.inputs["x"]}).functions[0]
+        builder = ComponentProgramBuilder(signature, (leaf,))
+        record = builder.finalize(builder.call_dict("forward", builder.inputs))
+        outputs = simulate_pure_component_calls(
+            record,
+            {"main": (0,)},
+            values,
+            lambda _, inputs: bloq.on_classical_vals(**inputs),
         )
-        outputs = bloq.on_classical_vals(x=inputs)
-        result = collect_typed_register_value(
-            right, bind_typed_register_values(right, outputs)
-        )
-        visits.append("native-codecs")
-        return (result,)
+        visits.append("native-graph")
+        return (outputs["y"],)
 
     monkeypatch.setattr(
         source.TestMultiDimensionalReg, "call_classically", numerical_call
     )
-    if kind == "large":
+    if kind in {"ternary", "extension_field", "classical_field"}:
+        from qualtran.simulation.classical_sim import ClassicalSimState
+
+        elements = source_type.gf_type.elements
+        bloq = source.TestMultiDimensionalReg(
+            source_type, len(elements), (source_type.gf_type,)
+        )
+        expected = ClassicalSimState.from_cbloq(
+            bloq.as_composite_bloq(), {"x": elements}
+        ).simulate()["y"]
+        actual = bloq.call_classically(x=elements)[0]
+        assert type(actual) is type(expected) and actual.dtype == expected.dtype
+        np.testing.assert_equal(actual, expected)
+    elif kind == "large":
         source.test_multidimensional_classical_sim_for_large_int()
     elif kind == "field":
         source.test_multidimensional_classical_sim_for_gqf()
     else:
         source.test_multidimensional_classical_sim_for_dtypes(source_type)
-    assert visits == [
-        "native-graph" if kind in {"bit", "uint", "field"} else "native-codecs"
-    ]
+    assert visits == ["native-graph"]
 
 
 @pytest.mark.parametrize(

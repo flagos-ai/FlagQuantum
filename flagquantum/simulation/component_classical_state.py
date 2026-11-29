@@ -17,16 +17,17 @@ from ..core.ir.program import (
 )
 from ..core.ir.program.registers import Register, RegisterType
 from ..core.ir.program.signatures import Signature
-from .binary_field_encoding import resolve_binary_field_encoding
 from .classical_action import evaluate_classical_action
 from .classical_distributions import ClassicalDistribution, draw_classical_value
 from .classical_measurement import MeasurementOutcomePhase, assert_unit_classical_phase
+from .classical_registers import collect_classical_register_value
 from .classical_typed_values import (
     bind_typed_register_values,
     collect_typed_register_value,
 )
 from .classical_updates import commit_classical_outputs, commit_phased_classical_outputs
 from .finite_field_encoding import FiniteFieldEncoding
+from .finite_field_metadata import resolve_finite_field_encoding
 
 _ValueAction = Callable[[FunctionRecord, dict[str, object]], object]
 _PhaseAction = Callable[
@@ -42,9 +43,9 @@ class ComponentClassicalState:
     visitation order. Value and phase callbacks run in that order; decomposition
     is an explicit callback, not Python method discovery or graph transformation.
 
-    Integer/bit and resolved binary-field ports use existing native
+    Admitted numerical word and field ports use the shared typed value
     validators and storage codecs; opaque ports retain unrestricted values.
-    Other encodings, physical graphs, control flow
+    Unsupported encodings, physical graphs, control flow
     and primitive entry operations are refused before actions. Caller values are not
     rewritten. Assignments and last_position remain inspectable after failures;
     outputs are committed before phase rejection, as in the pinned simulator.
@@ -126,15 +127,29 @@ class ComponentClassicalState:
                 dtype = register.dtype
                 if dtype.encoding == "finite_field":
                     if dtype not in self._fields:
-                        self._fields[dtype] = resolve_binary_field_encoding(dtype)
-                    if self._fields[dtype].register_type() != dtype:
+                        self._fields[dtype] = resolve_finite_field_encoding(dtype)
+                    if (
+                        self._fields[dtype].register_type(
+                            classical=bool(dtype.classical_bits)
+                        )
+                        != dtype
+                    ):
                         raise ValueError(
                             "finite-field encoding differs from declared metadata"
                         )
-                elif dtype.encoding not in {"bit", "opaque", "uint", "signed"}:
+                elif dtype.encoding not in {
+                    "bit",
+                    "opaque",
+                    "uint",
+                    "signed",
+                    "ones_complement",
+                    "fixed_point",
+                    "montgomery",
+                    "finite_field_polynomial",
+                }:
                     raise ValueError(
-                        "classical component ports require integer or bit encodings "
-                        "or a resolved binary-field encoding"
+                        "classical component ports require a supported typed "
+                        "numerical encoding"
                     )
         ids = (
             tuple(range(len(block.operations)))
@@ -208,9 +223,22 @@ class ComponentClassicalState:
             assignments = {
                 index: self.assignments[next(refs)] for index in register.all_idxs()
             }
-            value = collect_typed_register_value(
-                register, assignments, field_encoding=self._fields.get(register.dtype)
-            )
+            if (
+                register.dtype.encoding == "finite_field"
+                and register.dtype.classical_bits
+            ):
+                # The source allocates field-class arrays only for QGF, not CGF.
+                value = collect_classical_register_value(
+                    assignments,
+                    register.shape,
+                    lambda shape: np.empty(shape, dtype=object),
+                )
+            else:
+                value = collect_typed_register_value(
+                    register,
+                    assignments,
+                    field_encoding=self._fields.get(register.dtype),
+                )
             outputs[register.name] = value
         return outputs
 

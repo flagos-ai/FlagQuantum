@@ -4,7 +4,7 @@ Reference: unchanged Qualtran v0.7.0 commit
 `bcb17bb25360ed68ce3bc084645db3e929799389`, complete
 `qualtran/simulation/classical_sim.py`. Existing numerical owners retain
 Apache-2.0 attribution. This maps all definitions to their FlagQuantum owners;
-it does not certify whole-file closure or arbitrary foreign graph execution.
+its initial review did not certify whole-file closure or arbitrary foreign graph execution.
 The execution classification is `single_device_fast_path` numerical inspection.
 
 ## Definition and dependency ownership
@@ -99,7 +99,7 @@ Q-0881 notebook. Its source-only run, native numerical replacements and parallel
 checks are recorded separately. Some numerical codecs support types outside
 Core's executable graph admission.
 
-Q-0882 stays open for source compatibility. The unchanged source translates
+The historical decision kept Q-0882 open for source compatibility. The unchanged source translates
 `DecomposeTypeError` and `DecomposeNotImplementedError` into two different
 messages and retains the original cause. Their direct witnesses use the
 source's actual lazy decomposition dispatch. A missing owned root schedule
@@ -123,3 +123,45 @@ IR, protected API, Bell and measurement examples pass. State owner coverage is
 97% (134 statements, 48 branches; refusal lines 91, 94 and 136 uncovered).
 Three reference blobs match the frozen inventory. Implementation `c629405e`.
 The prior default-suite timeout remains recorded; no full-suite green claim.
+
+## Complete stored-state migration review (2026-11-29)
+
+A current rerun exposed five obsolete construction-refusal assertions after
+approved Core storage admission expanded. The actual state owner still refused
+ones-complement, bounded/fixed-point words and nonbinary fields. The state now
+reuses the existing typed bind/collect codecs for admitted word descriptors and
+the existing general finite-field resolver. This adds no numerical kernel,
+Core admission, public operation or alternate graph. Explicit codec overrides
+remain authoritative and resolution occurs once per descriptor.
+
+All eight original multidimensional numerical domains now execute a real typed
+leaf call rather than falling back to isolated codec checks. The unchanged
+original assertions retain signed/unsigned values, object storage for 100-bit
+words, fixed-point/ones-complement element types and field subclasses. Additional
+GF(3), GF(9) and classical GF(3) calls compare the original state directly. Source
+QGF collects field-class arrays whereas CGF collects object arrays; the state
+preserves that distinction through the existing shared array collector.
+
+The complete source responsibility map above has no remaining missing stored
+finite-domain call. Explicit owned schedules and actions replace foreign lazy
+object discovery. Source dangle identities, empty-return defects and input
+sentinel errors stay explicit; native callback errors retain their native
+context. These are documented architectural or source-defect dispositions,
+not a claim of identical arbitrary foreign-object exceptions. Under the
+user-approved faithful-migration rule Q-0882 is accepted after current local
+checks and publication; arbitrary external objects are not admitted into IR.
+
+The joint current source/native cohort passes 359 cases, including unchanged
+classical simulator and cross-check numerical tests. Full numerical phases,
+RNG states, prefix assignments, recursive error causes and physical measured
+branches remain covered. Existing complete complex array-isometry/append and
+work-zero certificates are reused. Numerical state evaluation adds zero physical
+primitives, measurement slots or private work; fixture physical streams and
+source models remain separate. No reference or protected contract is changed.
+
+Final shared-consumer regression passes 897 cases, including three local
+integration files. Strict typing passes seven implementation/example/test files;
+Black/Ruff, both team scopes, architecture, multi-level IR and protected API
+baseline pass. All twelve reference blobs and real Qualtran0.7.0/Kickmix0.1
+Simulator availability are verified. Dependency diagnostics remain identical to
+b54d5be4d:576findings in367files,with no added findings or checker waiver.

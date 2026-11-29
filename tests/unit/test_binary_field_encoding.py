@@ -208,7 +208,7 @@ def test_graph_resolves_once_per_dtype_and_explicit_override_remains_authoritati
         calls.append(declaration)
         return resolve_binary_field_encoding(declaration)
 
-    monkeypatch.setattr(owner, "resolve_binary_field_encoding", resolve)
+    monkeypatch.setattr(owner, "resolve_finite_field_encoding", resolve)
 
     def action(function: object, values: dict[str, object]) -> object:
         return values
@@ -245,7 +245,7 @@ def test_integer_graph_does_not_request_a_field_codec(
 
     monkeypatch.setattr(
         owner,
-        "resolve_binary_field_encoding",
+        "resolve_finite_field_encoding",
         lambda dtype: pytest.fail("field resolution"),
     )
     record, _ = wrapped_add(1)
