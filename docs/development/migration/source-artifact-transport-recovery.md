@@ -155,3 +155,17 @@ Native paths and base triggers preserved. Retain the original 25 failures and
 every later failure or over-target observation. Publish neither variant until
 the complete two-fault transport repair is validated; only new-head all-green
 CI permits the user-authorized cumulative merge.
+
+## Existing manual-pool reader after source staging
+
+The complete default at `915f2af43` preserved 22,054 passes and 864 original
+skips but found one positional reader in `test_mc550_runner_pool.py`: it
+assumed `steps[0]` was a download. The fresh allocator correctly precedes that
+download. Add only `tests/unit/test_mc550_runner_pool.py` to the declared nine
+paths and select the existing `source-incremental-download` step by ID before
+asserting the same digest requirement. Keep all four hosts, sixteen exact
+slots, opt-in condition/default, selector, source revision and event assertions
+unchanged. No provisioning code, registration, label, quota, resource or
+workflow change belongs to this reader correction. Preserve the first full
+failure and rerun the reader plus complete acceptance; it is not a reason to
+remove staging or relax the digest/physical-slot checks.
