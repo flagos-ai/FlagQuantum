@@ -112,3 +112,14 @@ controls and magnitude indices0/1/2/7/31. In particular, the source's high-index
 zero-sign stage calls a named CZPow; the native stage is matched literally to
 that shared measured component, not to its equal-unitary raw SDK cphase view.
 The complete original generator gate profile stays in its existing owner.
+
+## Zero-precision source estimate follow-up
+
+The original precision-zero query succeeds for the whole phase and its mean
+consumer. Native estimates now admit that case and omit the nonexistent
+phase-And scratch from their peak expression. Three original widths agree in
+all seven categories and peak; the original peak is twice the encoder width
+plus one. Signed mean powers at precision zero pass the same original-model
+comparison. The combined source-stage/direct-consumer cohort passes139cases.
+No physical lookup body or emitted gate is changed. The remaining total-control
+transport gap above stays open.

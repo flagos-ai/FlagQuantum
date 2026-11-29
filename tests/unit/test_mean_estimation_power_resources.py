@@ -42,7 +42,7 @@ def _formula(source: Any) -> SymbolicResourceFormula:
     )
 
 
-@pytest.mark.parametrize("precision", [1, 2, 5, 32, 33, 38, 39, 40, 41, 62, 63])
+@pytest.mark.parametrize("precision", [0, 1, 2, 5, 32, 33, 38, 39, 40, 41, 62, 63])
 @pytest.mark.parametrize("power", [1, 2, 3, -1, -2, -3])
 def test_uncontrolled_powers_match_all_original_gate_categories_and_peak(
     precision: int,

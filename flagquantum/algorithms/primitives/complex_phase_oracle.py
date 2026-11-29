@@ -64,8 +64,8 @@ class ComplexPhaseOracle:
     ) -> SymbolicResourceFormula:
         """Estimate the locked opaque ArcTan and signed Z-power calls."""
         precision = self.arctan_bitsize
-        if type(precision) is not int or precision < 1:
-            raise ValueError("Phase oracle resource model needs positive precision")
+        if type(precision) is not int or precision < 0:
+            raise ValueError("Phase oracle resource model needs nonnegative precision")
         public = self.signature.n_qubits()
         encoded = Signature(self.target_registers).n_qubits()
         phase_registers = precision + 1
@@ -94,7 +94,7 @@ class ComplexPhaseOracle:
                 # Source scheduling frees phase outputs before the final decoder.
                 encoder_adjoint.logical_qubits,
                 public + 4 * precision,
-                public + encoded + phase_registers + 1,
+                public + encoded + phase_registers + int(precision > 0),
             ),
         )
         return SymbolicResourceFormula(
