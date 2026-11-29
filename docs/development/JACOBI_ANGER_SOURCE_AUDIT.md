@@ -70,7 +70,7 @@ termination for every input, SciPy version or injected provider. The source
 still has no nonfinite guard or iteration budget. Coarse-precision assertion
 failure and the heuristic, non-certified truncation criterion remain inherited
 limitations; they are not repaired or used as a global error guarantee. Under
-the frozen rule, implementation parent **Q-0764 remains open**. Test parent
+the former frozen rule, implementation parent **Q-0764 remained open**. Test parent
 **Q-0765 closes** because its entire original surface passes with native bindings.
 
 ### Finite-domain counterexample
@@ -87,7 +87,8 @@ by concrete and symbolic resource declarations. The executable's finite-time
 and positive-precision checks admit this case. A certified numerical path
 would require an independent tail bound and matching degree/cost propagation.
 The regression preserves the observed result of both producers, along with the
-exact source order and exceptions, while Q-0764 remains open.
+exact source order and exceptions. The faithful-migration disposition below
+supersedes the former open status without changing this numerical result.
 
 ## Runnable default path
 
@@ -141,3 +142,40 @@ baseline IDs. A targeted supplemental run reproduces the seventh baseline
 failure, which maxfail did not reach. There are no new observed failures,
 and no unobserved baseline ID after the supplement. This is not a full green
 default-suite result.
+
+## Faithful-migration disposition, 2026-11-29
+
+Q-0764 is accepted individually under the full faithful-migration closure rule
+explicitly approved on 2026-11-27. This accepts the complete three-function
+source responsibility and direct dependency calls. It does not certify the
+source truncation heuristic or improve its mathematical guarantee.
+
+The current checkout passes all 108 coefficient, degree and original-consumer
+replacement cases, including the existing finite J1-zero counterexample,
+exact Bessel visitation, symbolic expressions, dtypes, warnings and optional
+provider replacement. The full original 24-case source test and prior 514-case
+numerical/tensor regression remain reusable at their recorded domains. No
+source function or original test is changed by this closure. Current NumPy
+stubs require a static result cast for the existing complex128 coefficient
+expression; this preserves the exact runtime expression and array dtype.
+Both implementation and test blobs, the symbolics dependency, Qualtran0.7.0,
+SciPy 1.17.1 and the actual loaded Bessel extension hash are reverified against
+the existing evidence. A separate run using that existing locked extension
+passes all 132 native plus unchanged original-source cases. The default
+environment now loads SciPy 1.18.1; its 108-case comparison is a separate profile,
+not evidence that the prior dependency environment was unchanged. The sixteen
+bounded exceptional-input observations remain attributed to their original
+recorded environment.
+
+Simulation retains the follow-up: replace the heuristic only under a separately
+specified certified tail bound, with matching executable degree and resource
+propagation. The source-matching GQSP consumer still admits the approximately
+3.8317059702075125 counterexample and can exceed the requested error by more
+than 0.7. No mathematical-correctness, termination, approximation-quality or
+hardware-performance claim is added. Numerical helpers add zero primitives,
+work, measurements or classical slots; the source defines no QEC model for them.
+
+Current evidence is `g2-jacobi-faithful-closure-evidence-20261129.json` and
+`g2-phase-nondefault-jacobi-locked-final-20261129.log`; the additional default profile
+is `g2-phase-nondefault-jacobi-recheck-20261129.log`. Repository-wide baseline
+dependency/default-suite failures remain separate open workflow responsibilities.

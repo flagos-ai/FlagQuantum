@@ -52,6 +52,25 @@ source owner separately. Missing native implementation, valid-source calls,
 execution, assets and failed mandatory checks remain open. Approval alone
 closes none of the remaining parents.
 
+### Jacobi-Anger individual review, 2026-11-29
+
+Q-0764 is accepted after reviewing the complete three-function source file and
+its direct symbolic/Bessel dependencies. All 108 current native/reference
+coefficient, degree, replacement-consumer and counterexample cases pass. The
+original source/test blobs and loaded SciPy 1.17.1 Bessel binary match the prior
+evidence; a separate 132-case locked-extension run includes the unchanged
+original tests. The default SciPy 1.18.1 comparison is separately labeled.
+Existing full original tests and bounded exceptional-input receipts
+are reused without changing the reference or numerical implementation.
+
+At the first positive J1 zero, approximately 3.8317059702075125 with precision 1e-8,
+both implementations choose degree 0 while the cosine approximation error at
+angle 0 exceeds 0.7. The native GQSP consumer admits this input. Simulation owns
+the separately specified certified-tail-bound follow-up, including degree/cost
+propagation; the current path remains a source-matching heuristic. The complete
+responsibility map, exact observations, resource distinction and current
+evidence are in [the Jacobi-Anger audit](JACOBI_ANGER_SOURCE_AUDIT.md).
+
 Q-0477 is individually reviewed and accepted for complete faithful migration.
 Its [full audit](QROAM_CLEAN_FILE_AUDIT.md#faithful-migration-acceptance-on-2026-11-27)
 retains the source's model-only erasure, omitted selectors, inactive classical
