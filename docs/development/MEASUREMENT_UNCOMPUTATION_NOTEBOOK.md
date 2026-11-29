@@ -141,3 +141,29 @@ Q-0879 moves from pending to audited/in progress but is not closed. Parent
 counts remain 22 closed/1258 open; active parents become 391, with 1184 capability
 records unchanged. Next: Q-0898 complete classical/tensor cross-check source
 ownership and failure-domain audit, reusing existing example/test dispositions.
+
+## Faithful notebook acceptance review (2026-11-29)
+
+The complete 23-cell asset and its direct simulation/feedback dependencies were
+reviewed under the user-approved faithful-migration rule. All seven current
+source/native scenarios pass: every original/native code cell executes, all
+basis/outcome phase traces agree in their recorded domains, stale-variable and
+global-debug failures remain reproduced, and the complete unnormalized complex
+physical branches preserve spectator amplitudes with consumed target zero.
+The native notebook still executes without importing reference SDKs.
+
+Q-0879 is accepted for complete faithful asset migration. The original stale
+assertions and global-state observer are not called correct; the native current
+state checks and read-only observer remain explicit corrections. The unavailable
+full feedback QEC model remains unavailable. Existing ten-code-cell and two-table
+render evidence is reused; no asset or reference was rewritten in this review.
+The emitted H/measurement/conditional-CZ/reset stream, zero T count, and separate
+original model categories remain as listed above. No production or protected
+contract is changed, and no hardware or whole-suite certificate is claimed.
+
+Final shared-consumer regression passes 897 cases, including three local
+integration files. Strict typing passes seven implementation/example/test files;
+Black/Ruff, both team scopes, architecture, multi-level IR and protected API
+baseline pass. All twelve reference blobs and real Qualtran0.7.0/Kickmix0.1
+Simulator availability are verified. Dependency diagnostics remain identical to
+b54d5be4d:576findings in367files,with no added findings or checker waiver.
