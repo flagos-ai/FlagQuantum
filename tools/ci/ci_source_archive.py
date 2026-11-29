@@ -456,23 +456,29 @@ def _source_artifact_range(
     end: int,
     total: int,
 ) -> tuple[bytes, str]:
-    """Recover one exact range without losing other completed ranges."""
+    """Resume a broken range at its first missing byte within one deadline."""
+    chunks: list[bytes] = []
+    received = 0
+    location = url
     for attempt in range(3):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise TimeoutError("Source artifact transport deadline exceeded")
-        headers = {"Range": f"bytes={start}-{end}"}
+        cursor = start + received
+        if cursor > end:
+            return b"".join(chunks), location
+        headers = {"Range": f"bytes={cursor}-{end}"}
         if token:
             headers["Authorization"] = f"Bearer {token}"
-        request = Request(url, headers=headers)
-        received = 0
+        request = Request(location, headers=headers)
         operation_deadline = min(deadline, time.monotonic() + 15)
+        body_started = False
         try:
             with build_opener(_SourceArtifactRedirect()).open(
                 request, timeout=min(10.0, remaining)
             ) as response:
-                location = response.geturl()
-                address = urlsplit(location)
+                target = response.geturl()
+                address = urlsplit(target)
                 if (
                     address.scheme != "https"
                     or not address.netloc
@@ -480,42 +486,57 @@ def _source_artifact_range(
                     or address.password
                 ):
                     raise ValueError("Source artifact range must use safe HTTPS")
-                expected = end - start + 1
+                expected = end - cursor + 1
                 if response.status == 206:
                     if response.headers.get("Content-Range") != (
-                        f"bytes {start}-{end}/{total}"
+                        f"bytes {cursor}-{end}/{total}"
                     ):
                         raise ValueError("Source artifact range identity differs")
-                elif response.status == 200 and start == 0:
+                elif response.status == 200 and cursor == 0:
+                    end = total - 1
                     expected = total
                 else:
                     raise ValueError("Source artifact range response differs")
                 length = response.headers.get("Content-Length")
                 if length is not None and int(length) != expected:
                     raise ValueError("Source artifact range size differs")
-                chunks: list[bytes] = []
-                while received < expected:
+                if urlsplit(location).netloc != address.netloc:
+                    token = ""
+                location = target
+                required = end - start + 1
+                body_started = True
+                while received < required:
                     if time.monotonic() >= operation_deadline:
                         raise TimeoutError("Source artifact range deadline exceeded")
-                    data = response.read1(min(65536, expected - received))
+                    data = response.read1(min(65536, required - received))
                     if not data:
-                        raise IncompleteRead(b"", expected - received)
+                        raise IncompleteRead(b"", required - received)
                     received += len(data)
-                    if received > expected:
+                    if received > required:
                         raise ValueError("Source artifact range exceeds its byte limit")
                     chunks.append(data)
-                if time.monotonic() >= operation_deadline:
-                    raise TimeoutError("Source artifact range deadline exceeded")
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("Source artifact transport deadline exceeded")
                 return b"".join(chunks), location
         except HTTPError as error:
             error.close()
             if error.code not in (408, 429, 500, 502, 503, 504) or attempt == 2:
                 raise
-        except (URLError, RemoteDisconnected, IncompleteRead, TimeoutError):
+        except IncompleteRead as error:
+            if body_started:
+                if len(error.partial) > end - start + 1 - received:
+                    raise ValueError(
+                        "Source artifact range exceeds its byte limit"
+                    ) from error
+                chunks.append(error.partial)
+                received += len(error.partial)
+            if attempt == 2:
+                raise
+        except (URLError, RemoteDisconnected, TimeoutError):
             if attempt == 2:
                 raise
         print(
-            f"Retrying source artifact range after {received} bytes ({attempt + 1}/2)",
+            f"Resuming source artifact range at byte {start + received} ({attempt + 1}/2)",
             flush=True,
         )
         time.sleep(min(attempt + 1, max(0.0, deadline - time.monotonic())))
