@@ -508,14 +508,14 @@ def test_ranges_keep_completed_bytes_retry_only_a_broken_range_and_strip_credent
     assert result == original
     assert attempts[block * 2] == attempts[block * 2 + 1024] == 1
     assert all(n == 1 for n in attempts.values())
-    assert set(attempts) == set(range(0, len(original), block)) | {block * 2 + 1024}
+    assert set(attempts) == set(range(0, len(original), block)) | {1, block * 2 + 1024}
 
 
 def test_range_requests_never_exceed_four_in_flight(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     block = 256 * 1024
-    original = b"".join(bytes([i]) * block for i in range(9))
+    original = b"".join(bytes([i]) * block for i in range(8))
     barrier = threading.Barrier(4)
     lock = threading.Lock()
     active = 0
@@ -910,3 +910,66 @@ def test_incomplete_redirect_bytes_do_not_advance_the_archive_offset(
     )
     assert data == original
     assert calls == [f"bytes=0-{len(original) - 1}"] * 2
+
+
+def test_slow_first_payload_does_not_serialize_other_ranges(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    block = 256 * 1024
+    original = b"".join(bytes([i]) * block for i in range(4))
+    another_payload_started = threading.Event()
+    lock = threading.Lock()
+    requests: list[tuple[int, int]] = []
+
+    class Response(_RangeResponse):
+        content_start: int = 0
+
+        def read1(self, size: int = -1) -> bytes:
+            if self.tell() == 0 and self.content_start == 1:
+                assert another_payload_started.wait(
+                    timeout=5
+                ), "first payload serialized the transfer"
+            return super().read1(size)
+
+    class Opener:
+        def open(self, request: source.Request, timeout: float) -> Response:
+            start, end = map(
+                int, request.get_header("Range").removeprefix("bytes=").split("-")
+            )
+            with lock:
+                requests.append((start, end))
+            if start == 0:
+                assert (
+                    end == 0 and request.get_header("Authorization") == "Bearer fixture"
+                )
+            else:
+                assert request.full_url == "https://blob.example/archive"
+                assert request.get_header("Authorization") is None
+                if start == block:
+                    another_payload_started.set()
+            response = Response(
+                original[start : end + 1],
+                206,
+                "https://blob.example/archive",
+                f"bytes {start}-{end}/{len(original)}",
+            )
+            response.content_start = start
+            return response
+
+    monkeypatch.setattr(source, "build_opener", lambda *args: Opener())
+    assert (
+        source._source_artifact_zip(
+            "https://api.example/archive",
+            "fixture",
+            time.monotonic() + 60,
+            len(original),
+        )
+        == original
+    )
+    assert requests[0] == (0, 0)
+    assert set(requests[1:]) == {
+        (1, block - 1),
+        (block, block * 2 - 1),
+        (block * 2, block * 3 - 1),
+        (block * 3, len(original) - 1),
+    }
