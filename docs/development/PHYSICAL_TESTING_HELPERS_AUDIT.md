@@ -64,7 +64,8 @@ always predicts target one. At 257, 512 and 513 requested shots, respectively
 success. The matching 1-shot and 256-shot cases also pass. Source and extension
 blobs are unchanged.
 
-K-0225 remains open for recorded source defects. The complete native assertion
+K-0225 is accepted for complete helper migration under the user-approved
+2026-11-27 disposition rule. The complete native assertion
 helper is implemented in `_physical_register_fuzz.py`. It validates the current
 chunk, so the later mismatch is caught. This deliberate correction is separate
 from source-equivalence claims. Original sources and the oracle are unchanged.
@@ -117,5 +118,24 @@ The complete native register-fuzz batch passes 1587 concentrated tests,
 checks include all 23 frozen observations and the later-chunk fault injections.
 The new module has 100 percent statement and branch coverage. Black, Ruff,
 Verification scope, architecture, IR and protected API checks pass. The identical
-720 dependency findings remain. K-0225 is still an open source parent with both
-original defects explicitly recorded.
+720 dependency findings remain in that historical run. Both original defects
+remain explicitly recorded; acceptance does not certify the faulty source
+assertion as a correct verifier.
+
+## Complete-file disposition (2026-11-29)
+
+The original helper and its complete two-function/embedded-specification map
+were reviewed again. Fresh execution of the unchanged source helper with the
+real Kickmix extension regenerates all 23 observations byte-for-byte. The
+reference generator verifies version 0.1, Simulator and the source blob; native
+compiler/simulation consumers remain unchanged. Current comparator/fuzz/shared
+fixture regression passes 139 cases without skips.
+
+The native later-chunk assertion is an explicitly corrected implementation,
+separately checked by the 257/512/513-shot fault injections. It is not substituted
+for the original erroneous success in parity claims. Raw original observations
+and the documented mismatching-shot witnesses remain the source evidence. No
+second production mode reproducing a broken verifier is introduced. Exact
+source neg() NameError, correct-domain outputs, phase/work checks and diagnostic
+bytes retain their existing evidence. This source declares no quantum cost
+model; emitted consumer primitives and numerical checks remain separate.
