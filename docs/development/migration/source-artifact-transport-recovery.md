@@ -1,0 +1,171 @@
+# Recover stalled source-artifact transfers without changing execution
+
+Owner: Integration. Commit this declaration before the protected implementation.
+
+## Observed failure and scope
+
+PR #1360 head `cbf1d3a8cbfa6b9c5c76e8bff5095f4437252422`, first Main CI
+`46213895746`: Runtime jobs `141195728158` and `141195728528`, on the admitted
+BW1100 host-14/host-16 cpu12 recipients, failed before executing tests. Both
+Node artifact transfers stalled on the same 2,787,542-byte incremental archive:
+the initial one-minute step and independent two-minute retry both expired.
+Keep their raw logs, metadata, original workflow and complete source artifacts.
+This is a transport observation, not a numerical failure or a reason to change
+recipients, resources, test inventories, scientific workloads or thresholds.
+
+The existing bounds declaration requires identical Node actions for both
+attempts and a byte-exact source-bootstrap body. This declaration supersedes
+only those two implementation restrictions: retain the initial official action,
+but use the existing standalone source owner for an independent standard-library
+HTTP/1 retry. Source restoration remains the responsibility of
+`tools/ci/ci_source_archive.py`; do not create another source owner or forwarding
+entry point. Coverage aggregation keeps its existing distinct owner and behavior.
+
+Implementation paths are `.github/workflows/ci.yml`,
+`.github/workflows/local-gpu.yml`, `tools/ci/ci_source_archive.py`,
+`tools/ci/README.md`, `tests/unit/test_ci_source_artifact_download.py`,
+`tests/unit/test_ci_source_transport_bounds.py`, and
+`tests/unit/test_artifact_download_retries.py`. This declaration is the eighth
+path. The ownership check must pass for team `integration` before editing.
+
+## Retry and identity requirements
+
+Keep every initial source download, original selector, source-cache repair,
+full-pack fallback, source verification, checkout, cleanup and downstream
+scientific command. Replace only the retry transport and explicitly grant the
+source-consuming jobs the read-only Actions permission required by the REST
+artifact endpoint; preserve their existing Contents/Packages permissions.
+No runner, service, registration, label, quota, scientific lease or parallelism
+setting changes. No external dependency or product/public API changes.
+
+Before checkout, obtain the standalone helper for the exact `GITHUB_SHA` through
+the existing GitHub GraphQL blob interface. Check complete text, byte size and
+its Git blob hash before execution. Bound this bootstrap and retry together to
+110 seconds inside the existing two-minute step, with a bounded termination
+grace. The helper has a 75-second total network deadline, bounded socket reads,
+and at most two retries of transient HTTP/connection failures. Do not retry
+identity, digest, authorization, archive-shape or filesystem refusals.
+
+Select exactly one artifact by its exact original name in this run. Validate
+run ID, attempt, head SHA, expiration, size and SHA-256 metadata. Require safe
+HTTPS redirects and strip credentials on an origin change; never print tokens
+or signed URLs. Hash the downloaded ZIP before reading it. Refuse duplicate,
+encrypted, oversized, nested/traversal, special-file or malformed entries;
+require the exact current source SHA and a nonempty Git pack. Coverage-plan
+bundles additionally retain their original plan/shard files, which continue
+through the existing source-bound plan checks. Never substitute a new plan,
+empty shard set, partial archive, checkout or current-directory implementation.
+
+Restore into a fresh directory and publish it atomically only after all checks
+pass. Preserve the existing retry promotion and abandoned-first-directory
+semantics. Existing output paths fail closed. Every Git commit/tree/blob and
+complete-source check remains mandatory after transport.
+
+GitHub documents the REST download endpoint and read-only Actions permission in
+[the artifact API](https://docs.github.com/en/rest/actions/artifacts).
+[Token permissions](https://docs.github.com/en/actions/tutorials/authenticate-with-github_token)
+remain scoped to the source-consuming jobs and read-only operations.
+
+## Required acceptance
+
+Exercise a real Git pack through the transport and original independent Git
+restoration; verify exact source and contents without cached Git objects. Cover
+transient retry, persistent timeout, total deadline, invalid run/head/attempt,
+wrong digest, wrong source, malformed/unsafe ZIP, partial transfer and existing
+output refusal. Exercise both ordinary source and coverage-plan bundles.
+Execute the actual pre-checkout helper-loader code and both promotion scripts,
+including partial-first data and collision refusal; verify helper tampering is
+rejected before execution. Update only obsolete transport-specific assertions
+in the existing tests, preserving their identity, isolation, integrity, bounds,
+failure gating and downstream verification requirements.
+
+Compare expanded old/new workflows: after removing only the declared retry
+steps and read-only Actions permission, all jobs, matrices, conditions, original
+commands, environment, resources, precision, budgets, grids, draws and seeds
+must be identical. Run the relevant existing source, transport, coverage,
+permissions, routing and required-check tests, formatting, typing and
+architecture checks. Revalidate the full original default selection by the
+repository policy; keep every original outcome and skip reason. Qualify actual
+new-head CI and its source/report/scientific/resource evidence, with every
+executed job below 600 seconds including setup/upload/cleanup and excluding
+queue. Retain every preceding failed, cancelled and over-target observation.
+
+Apply the same complete repair to existing cumulative #1360 and dependent
+#1361, preserving their source/migration differences and real dependency
+history; do not create another PR. Merge only after the current required checks
+pass under the user's explicit ordered-merge authorization. No force push,
+protection bypass, scientific input/oracle relaxation, empty acceptance or Rust
+execution is authorized by this repair.
+
+## Additional observed fault: isolate source state per job
+
+The complete first-run audit retains 25 failed jobs: 22 timed out in Node
+source/plan transport; coverage jobs `141196885616` and `141196888432` successfully
+retried but failed in the existing promotion because a previous
+`ci-source-incremental-abandoned` directory remained on reused
+`fq-bw1100-16-cpu11`; `141202639091` is the correct aggregate refusal of failed
+Runtime dependencies. These failures occurred before numerical tests. Do not
+publish the HTTP-only repair as covering these observed directory collisions.
+Its 22,053-pass/864-original-skip complete default, 398 focused regressions,
+30-case root loader, seven refusal probes and actual 6.98-second recovery are
+retained as evidence for that exact intermediate source, not the amended head.
+
+Before each source-consuming job's first handoff, allocate one fresh directory
+with `mktemp -d` under `RUNNER_TEMP`. Expose the job's canonical source child
+through a step output and `FQ_CI_SOURCE_DIR` via `GITHUB_ENV`. Rebind only the
+source/plan transport and restoration temporary locators to that fresh child;
+keep the original source-cache, repair, full fallback, Git verification, plan
+staging, checkout, resource admission, scientific commands and evidence checks.
+Reuse a standard YAML stage anchor once per consuming job. No merge keys or new
+workflow/job/runner/parallelism entry points are needed. `RUNNER_TEMP` itself
+must not be changed. Unrelated temporary files remain in their existing owners.
+
+Keep the current retry and abandoned directory names inside this fresh job
+area, and preserve every existing refusal for collisions inside that area. Do
+not overwrite, delete or consume an earlier job's first/retry/abandoned data.
+The standalone helper still refuses existing output. New executable Bash tests
+must start with retained stale canonical, retry and abandoned directories and
+prove two job allocations differ, the old bytes remain intact and a successful
+retry is promoted only inside its own fresh area. Existing malicious-path,
+partial-transfer and collision-refusal tests remain required. Workflow
+comparison may normalize only the declared staging step, source temporary
+locators, retry transport and explicit read-only source-job permission maps.
+All non-transport commands, jobs, matrices, resources, thresholds, seeds,
+budgets and tests stay identical.
+
+Preserve all explicitly declared job permissions. Source consumers which
+previously inherited unspecified repository defaults must explicitly request
+only Contents/Packages reads needed by their existing operations and Actions
+read for the new REST endpoint; the GPU workflow's inherited Contents read
+remains read-only. No write permission is introduced. An unspecified default
+must not be represented as an observed read-only grant in evidence: the failed
+summary job log shows the repository can grant writes by default. That summary
+job does not consume source and its permissions are outside this change.
+
+The additional directory isolation adds only
+`tests/unit/test_ci_source_artifact.py` to the original eight paths. Its existing
+real source-restoration scenarios must use the actual new stage allocator and
+its output, preserving all original Git bytes, exact-tree checks and refusal
+assertions while proving old shared source directories are untouched. No
+product capability, public contract, Native owner or developer distribution
+changes. Commit this Integration amendment before implementing it. Then rerun
+the affected existing/new tests, source/workflow equivalence, type/architecture
+and complete default checks; prepare both exact existing-PR variants with their
+Native paths and base triggers preserved. Retain the original 25 failures and
+every later failure or over-target observation. Publish neither variant until
+the complete two-fault transport repair is validated; only new-head all-green
+CI permits the user-authorized cumulative merge.
+
+## Existing manual-pool reader after source staging
+
+The complete default at `915f2af43` preserved 22,054 passes and 864 original
+skips but found one positional reader in `test_mc550_runner_pool.py`: it
+assumed `steps[0]` was a download. The fresh allocator correctly precedes that
+download. Add only `tests/unit/test_mc550_runner_pool.py` to the declared nine
+paths and select the existing `source-incremental-download` step by ID before
+asserting the same digest requirement. Keep all four hosts, sixteen exact
+slots, opt-in condition/default, selector, source revision and event assertions
+unchanged. No provisioning code, registration, label, quota, resource or
+workflow change belongs to this reader correction. Preserve the first full
+failure and rerun the reader plus complete acceptance; it is not a reason to
+remove staging or relax the digest/physical-slot checks.
