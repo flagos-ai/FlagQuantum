@@ -43,3 +43,28 @@ snapshots remain valid for that separate protocol.
 This dependency does not close the complex-phase constructor parent. Repeated
 controls, mixed wrapper ownership and symbolic constructor admission require
 their own complete-file disposition. No Core operation or public API changes.
+
+## Repeated controls and directional predicate images
+
+The shared controlled And and CZ owners now accept a finite positive control
+count. Recursive CZ parents retain exactly three available source calls at
+each level. Counts one, two and three are checked directly against those
+parents, including operands and produced/consumed targets. Their independent
+native realizations emit respectively 16/36/64 T or T-adjoint gates and 4/9/16
+measurements. These rows do not replace the source-refused default estimates.
+
+`control/controlled_predicate_component.py` preserves every original predicate
+prefix output, including caller-visible junk. When inactive all produced
+prefixes are zero; when active they equal the unchanged original classical
+callback. Both QBit arrays and packed unsigned words are covered, with one or
+two external controls. Every small forward measurement history is checked.
+Compute/erase compositions and complete phase contexts independently certify
+all histories, complex output and private cleanup. This implementation is an
+explicit native realization of a source-refused controlled directional atom.
+
+`component_control.py` now matches supplied control owners by full stored
+bodies. It preserves only recognized zero-gate lifetimes and views without
+control. Unknown computational actions with the same ABI are rejected. A
+shared constructor renaming fix reuses existing import isolation when a helper
+already has the requested entry name; it neither duplicates names nor discards
+its call body.

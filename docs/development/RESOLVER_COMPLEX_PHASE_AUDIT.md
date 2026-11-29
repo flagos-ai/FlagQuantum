@@ -172,3 +172,14 @@ pairs used by mean estimation already exist; they do not establish constructor
 transport. Q-0564 stays open pending that complete inherited-protocol closure.
 Historical private-encoder and twelve-bit gaps above are superseded; source
 allocation/codec/default-precision failures remain explicitly recorded.
+
+## Scoped typed constructor profile
+
+The [constructor audit](COMPLEX_PHASE_CONSTRUCTOR_AUDIT.md) records the
+separate named Bloq profile, explicit dependency ownership and actual remaining
+nondefault total-control gap. `complex_phase_constructor_factories` uses the
+same resolver and existing append path. Its named child stages preserve the
+available CZ and merged predicate calls; the existing literal SDK generator
+factory remains the authority for its own source protocol. Positive live mean
+contexts now reuse the named stages, including the high-index zero-sign CZ.
+No whole-file acceptance is inferred from equal operators across these profiles.
