@@ -14,6 +14,7 @@ except ModuleNotFoundError as _reference_import_error:
 
 import pytest
 
+from flagquantum.compiler.formats.legacy_component_arguments import ControlSpecification
 from flagquantum.compiler.formats.legacy_component_library import (
     deserialize_component_library,
     serialize_component_library,
@@ -23,6 +24,7 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
 from flagquantum.compiler.formats.legacy_word_factories import _rename_program
+from flagquantum.compiler.registers.component_graph import iter_component_calls
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.ir.program import (
@@ -33,6 +35,10 @@ from flagquantum.core.ir.program import (
 from flagquantum.core.ir.program.registers import Register
 from flagquantum.ecosystem.cirq._complex_phase_constructor_library import (
     complex_phase_constructor_factories,
+)
+from flagquantum.ecosystem.cirq._complex_phase_ownership import (
+    PhaseOwner,
+    predicate_owner,
 )
 from tests.unit.bit_view_call_checks import assert_source_bit_view_calls
 from tests.unit.measurement_certificate import certify_erasure_histories
@@ -45,7 +51,9 @@ from tests.unit.test_legacy_arithmetic_factories import _factories, _library
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
 
-def _resolve(source: Any, encoder: Any, depth: int) -> ProgramRecord:
+def _resolve(
+    source: Any, encoder: Any, depth: int, *, control_owner: bool = True
+) -> ProgramRecord:
     import sys
 
     from qualtran import CtrlSpec
@@ -85,6 +93,28 @@ def _resolve(source: Any, encoder: Any, depth: int) -> ProgramRecord:
                 return positive_pairs[index + 1]
         raise AssertionError("Unknown positive encoder context")
 
+    # ExampleSelect inherits the generic nondefault predicate selection. Capture
+    # that source choice before disabling SDK imports; do not infer it from ABI.
+    try:
+        from qualtran.bloqs.mcmt.controlled_via_and import ControlledViaAnd
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
+
+    assert isinstance(encoder.get_ctrl_system(CtrlSpec(cvs=0))[0], ControlledViaAnd)
+
+    def controlled_encoder(
+        child: FunctionRecord, spec: ControlSpecification
+    ) -> PhaseOwner:
+        pair = owned.get(child)
+        if pair is None:
+            pair = next(
+                pair for pair in positive_pairs if pair[0].functions[0] == child
+            )
+        selected = positive_encoder(child)
+        return predicate_owner(
+            PhaseOwner(pair, lambda: PhaseOwner(selected, None)), spec
+        )
+
     encoded = serialize_component_library(_library(source, depth))
     library = deserialize_component_library(encoded)
     assert serialize_component_library(library) == encoded
@@ -96,6 +126,7 @@ def _resolve(source: Any, encoder: Any, depth: int) -> ProgramRecord:
             encoder_owner=owned.__getitem__,
             positive_encoder_owner=positive_encoder,
             target_names=lambda child: ("target",) if child in owned else (),
+            control_encoder_owner=controlled_encoder if control_owner else None,
         ),
     }
     denied = {
@@ -112,7 +143,7 @@ def _resolve(source: Any, encoder: Any, depth: int) -> ProgramRecord:
 
 
 def _source(mode: str, precision: int) -> tuple[Any, Any, Any]:
-    from qualtran import Controlled, CtrlSpec
+    from qualtran import Controlled, CtrlSpec, QBit, QUInt
     from qualtran._infra.adjoint import Adjoint
     from qualtran.bloqs.mcmt.controlled_via_and import ControlledViaAnd
     from qualtran.bloqs.mean_estimation.complex_phase_oracle import ComplexPhaseOracle
@@ -129,6 +160,19 @@ def _source(mode: str, precision: int) -> tuple[Any, Any, Any]:
                 source = ControlledViaAnd(source, CtrlSpec(cvs=0))
             elif letter == "G":
                 source = ControlledViaAnd(source, CtrlSpec(cvs=np.array([0, 1])))
+            elif letter == "D":
+                source = Controlled(source, CtrlSpec(cvs=0))
+            elif letter == "R":
+                source = Controlled(source, CtrlSpec(cvs=np.array([0, 1])))
+            elif letter == "W":
+                source = Controlled(source, CtrlSpec(qdtypes=QUInt(2), cvs=2))
+            elif letter == "H":
+                source = Controlled(
+                    source,
+                    CtrlSpec(
+                        qdtypes=(QUInt(2), QBit()), cvs=(np.array(2), np.array(0))
+                    ),
+                )
             else:
                 source = Controlled(source, CtrlSpec())
         return source, encoder, base
@@ -191,6 +235,10 @@ def _source(mode: str, precision: int) -> tuple[Any, Any, Any]:
         "word:GCA",
         "word:CGC",
         "word:AGCC",
+        "word:D",
+        "word:R",
+        "word:W",
+        "word:H",
     ),
 )
 def test_actual_wrapper_library_keeps_source_operands_and_complex_channel(
@@ -200,6 +248,31 @@ def test_actual_wrapper_library_keeps_source_operands_and_complex_channel(
     source, encoder, base = _source(mode, precision)
     record = _resolve(source, encoder, depth)
     assert_source_bit_view_calls(source.decompose_bloq(), record)
+    if mode in {"word:D", "word:R", "word:W", "word:H"}:
+        source_stages = [
+            instance.bloq
+            for instance, _, _ in source.decompose_bloq().iter_bloqsoqs()
+            if type(instance.bloq).__name__
+            not in {"Allocate", "Free", "Split", "Join", "Cast", "Partition"}
+        ]
+        functions = {f.name: f for f in record.functions}
+        operations = record.functions[0].blocks[0].operations
+        native_stages = []
+        views = {
+            "allocate_register",
+            "free_register",
+            "split_register",
+            "join_register",
+            "cast_register",
+        }
+        for position, _, _ in iter_component_calls(record):
+            child = functions[operations[position].callee or ""]
+            if not {op.opcode for b in child.blocks for op in b.operations} <= views:
+                native_stages.append(child.name)
+        assert len(source_stages) == len(native_stages) == 4 + 2 * precision
+        for original, callee in zip(source_stages, native_stages, strict=True):
+            assert type(original).__name__ == "ControlledViaAnd"
+            assert_source_bit_view_calls(original.decompose_bloq(), record, callee)
     base_matrix = _reference_operator(base).numpy()
     if mode in {
         "inverse",
@@ -220,8 +293,13 @@ def test_actual_wrapper_library_keeps_source_operands_and_complex_channel(
                 expected = expected.conj().T
                 continue
             size = len(expected)
-            extended = np.eye(size * (4 if letter == "G" else 2), dtype=complex)
-            start = 0 if letter == "N" else size
+            states = 8 if letter == "H" else 4 if letter in {"G", "R", "W"} else 2
+            extended = np.eye(size * states, dtype=complex)
+            start = size * (
+                0
+                if letter in {"N", "D"}
+                else 2 if letter == "W" else 4 if letter == "H" else 1
+            )
             extended[start : start + size, start : start + size] = expected
             expected = extended
         offset = None
@@ -308,7 +386,65 @@ def test_source_refused_controlled_directional_predicates_keep_explicit_native_p
     bind_register_program(record, tuple(ports), clean=tuple(range(cursor, cursor + 40)))
 
 
-def test_actual_mixed_constructor_appends_and_runs_without_source_sdks() -> None:
+@pytest.mark.parametrize(
+    "word", ("AD", "DA", "CD", "DC", "CW", "WC", "WW", "AH", "HA", "WH", "HW", "DR")
+)
+def test_nondefault_controls_retain_current_adjoint_and_nested_child_owners(
+    word: str,
+) -> None:
+    test_actual_wrapper_library_keeps_source_operands_and_complex_channel(
+        "word:" + word, 0, 1
+    )
+
+
+def test_nondefault_encoder_control_requires_explicit_source_ownership() -> None:
+    from flagquantum.errors import SerializationError
+
+    source, encoder, _ = _source("word:D", 1)
+    with pytest.raises(
+        SerializationError, match="Missing exact nondefault encoder control owner"
+    ):
+        _resolve(source, encoder, 0, control_owner=False)
+
+
+@pytest.mark.parametrize("word", ("D", "DA"))
+def test_small_nondefault_total_phase_exhausts_raw_complex_measurement_branches(
+    word: str,
+) -> None:
+    import torch
+
+    from tests.unit.measurement_checks import forced_branch
+    from tests.unit.test_mean_estimation_multiple_controls import bind
+
+    source, encoder, base = _source("word:" + word, 1)
+    bound, logical, clean = bind(_resolve(source, encoder, 0))
+    assert logical == 2
+    ir = bound.circuit
+    measurements = sum(op.name == "measure" for op in ir.instructions)
+    assert measurements <= 9
+    weights = torch.tensor([1 + 2j, 3 - 4j, -2 + 5j, -7 - 3j], dtype=torch.complex128)
+    weights /= weights.norm()
+    operator = torch.eye(4, dtype=torch.complex128)
+    phase = _reference_operator(base)
+    operator[:2, :2] = phase.conj().T if word == "DA" else phase
+    stride = 1 << len(clean)
+    initial = torch.zeros(1 << ir.n_wires, dtype=torch.complex128)
+    initial[::stride] = weights
+    expected = torch.zeros_like(initial)
+    expected[::stride] = operator @ weights
+    for history in product((0, 1), repeat=measurements):
+        torch.testing.assert_close(
+            forced_branch(initial, ir.instructions, history),
+            expected / 2 ** (measurements / 2),
+            rtol=0,
+            atol=2e-12,
+        )
+
+
+@pytest.mark.parametrize("word, active", (("CNC", 10), ("H", 8)))
+def test_actual_mixed_constructor_appends_and_runs_without_source_sdks(
+    word: str, active: int
+) -> None:
     import sys
 
     import torch
@@ -318,10 +454,10 @@ def test_actual_mixed_constructor_appends_and_runs_without_source_sdks() -> None
     from flagquantum.runtime.dynamic.execution import run_dynamic
     from tests.unit.test_mean_estimation_multiple_controls import bind
 
-    source, encoder, base = _source("word:CNC", 1)
+    source, encoder, base = _source("word:" + word, 1)
     record = _resolve(source, encoder, 0)
     operator = torch.eye(16, dtype=torch.complex128)
-    operator[10:12, 10:12] = _reference_operator(base)
+    operator[active : active + 2, active : active + 2] = _reference_operator(base)
     with pytest.MonkeyPatch.context() as blocked:
         for sdk in ("qualtran", "cirq", "kickmix"):
             blocked.setitem(sys.modules, sdk, None)

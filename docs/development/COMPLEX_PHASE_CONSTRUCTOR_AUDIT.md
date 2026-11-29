@@ -58,15 +58,32 @@ An actual mixed constructor runs through normal append and the CPU trajectory
 runtime with source SDK imports disabled. Disabling SDKs restores only the
 patched module entries, preserving PyTorch's valid lazy registrations.
 
-## Remaining complete-file gap
+## Complete-file constructor closure
 
-Q-0564 remains open. Explicit `Controlled(phase, ctrl_spec)` transport currently
-requires one scalar positive QBit. Original noncanonical explicit negative,
-array, integer-word and heterogeneous total-control parents can have available
-stored decompositions; their source per-child control-system choices must be
-bound before accepting the whole file. The ordinary ControlledViaAnd predicate
-constructor is implemented and cannot substitute for this different parent.
-No parent count is added for this dependency batch.
+The former positive-only guard is removed. Explicit negative, array,
+integer-word and heterogeneous total-control parents now retain the original
+per-child control choices. Existing signed-phase predicates merge the new
+clauses; lookup and CZ children use their original selected predicate and
+positive-control components. The parent still traverses the stored calls. It
+does not substitute one whole-oracle predicate for this source parent.
+
+An explicit encoder control owner supplies the custom encoder's selected
+definitions. The resolver never infers that choice from an ABI, and rejects a
+missing owner. Fresh adjoints preserve these owners. Twelve mixed and repeated
+constructor words verify control before/after inverse and existing controls.
+The four descriptor families cover precision zero, one and three, at library
+depth zero and one. Their root and available predicate child graphs retain
+source operands. Complete complex columns include both borrowed spectator
+states and all-history erasure certificates. The small negative-control and
+its inverse exhaust all 128 measurement histories on a complex superposition.
+Actual mixed-word execution also passes ordinary append and CPU trajectories
+with all source SDK imports blocked.
+
+This completes the previously identified Q-0564 constructor gap. Together with
+the published original test, wide-word lookup, private encoder, named stage,
+exact cleanup and model evidence, the file is eligible for faithful-source
+acceptance. Source limitations below remain separate; no original primitive
+body is invented for opaque arithmetic or directional controlled-And atoms.
 
 The shared stored-call transform now accepts ordered quantum control layouts,
 including negative scalar, shaped-bit, packed-word and heterogeneous child
@@ -83,8 +100,8 @@ T/T-adjoint counts are zero, eight, eight and sixteen. Original model And and
 measurement categories agree separately. The existing controlled-H primitive
 is retained; these rows do not claim a primitive decomposition for it.
 The shared-control and local integration cohort passes 113 cases, followed by
-the four resource-model comparisons. This removes the shared layout obstacle,
-but does not yet bind the phase constructor's nondefault selected children.
+the four resource-model comparisons. The subsequent constructor batch binds
+the phase constructor's actual nondefault selected children as described above.
 
 Symbolic precision is outside the source class's declared int field and its
 parent/model fails on p or p+1. The raw library codec still preserves those
@@ -139,5 +156,45 @@ phase-And scratch from their peak expression. Three original widths agree in
 all seven categories and peak; the original peak is twice the encoder width
 plus one. Signed mean powers at precision zero pass the same original-model
 comparison. The combined source-stage/direct-consumer cohort passes139cases.
-No physical lookup body or emitted gate is changed. The remaining total-control
-transport gap above stays open.
+No physical lookup body or emitted gate was changed in that model follow-up.
+The subsequent constructor closure above supersedes its open transport gap.
+
+## Nondefault constructor verification and resources
+
+The concentrated existing constructor/stage/control cohort passes 331 cases.
+The final new family/nested/ownership cohort passes 37, with two exhaustive raw
+branch cases and two actual append cases. The independent Cirq 1.6 profile
+passes all 41 affected cases. The existing component and local integration
+cohort passes 244. Factoring the common phase-atom owner preserves all 60
+published stage Programs literally. Strict typing, formatting, architecture,
+IR and API checks pass; all twelve locked dependencies remain unchanged.
+The existing dependency-policy backlog remains 576 findings in 367 files;
+the comparison against the published test source adds no findings or waiver.
+
+Actual native inventories are separate from original estimates:
+
+| Explicit controls | Precision | Actual T/T-adjoint | Actual measurements | Actual private peak | Original modeled total peak |
+|---|---:|---:|---:|---:|---:|
+| Negative scalar | 0 | 8 | 2 | 3 | 4 |
+| Negative scalar | 1 | 28 | 7 | 5 | 7 |
+| Negative scalar | 3 | 72 | 18 | 7 | 14 |
+| QBit array | 0 | 24 | 6 | 4 | 6 |
+| QBit array | 1 | 52 | 13 | 6 | 9 |
+| QBit array | 3 | 112 | 28 | 8 | 16 |
+| Unsigned word | 0 | 24 | 6 | 4 | 6 |
+| Unsigned word | 1 | 52 | 13 | 6 | 9 |
+| Unsigned word | 3 | 112 | 28 | 8 | 16 |
+| Word plus QBit | 0 | 40 | 10 | 5 | 8 |
+| Word plus QBit | 1 | 76 | 19 | 7 | 11 |
+| Word plus QBit | 3 | 152 | 38 | 9 | 18 |
+
+At precision one and three, original QEC category queries refuse the opaque
+controlled-And model. At precision zero they succeed: all four estimate two
+Toffolis; negative scalar estimates eight Cliffords, array/word estimates four
+Ands, four Cliffords and four measurements, and heterogeneous estimates eight
+Ands, forty Cliffords and eight measurements. Other categories are zero.
+These original opaque arithmetic estimates are not prices of the native lookup
+realization. Actual private peaks exclude public ports; original total peaks
+include them. Source refusals are not zero estimates or primitive-count matches.
+The full gate counters, original estimates and source errors are in
+`g2-phase-nondefault-resource-rows-20261129.json`.

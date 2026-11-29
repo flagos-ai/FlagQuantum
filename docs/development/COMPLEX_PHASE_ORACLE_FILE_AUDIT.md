@@ -72,3 +72,25 @@ pairs used by mean estimation already exist; they do not establish constructor
 transport. Q-0564 stays open pending that complete inherited-protocol closure.
 Historical private-encoder and twelve-bit gaps above are superseded; source
 allocation/codec/default-precision failures remain explicitly recorded.
+
+## Complete constructor disposition
+
+The constructor gaps in the historical paragraphs above are now closed by the
+scoped constructor owner and its explicit child contexts. Ordinary adjoints,
+positive/predicate controls, repeated controls and mixed inverse/control words
+retain source call order. Nondefault literal Controlled parents distribute
+negative, array, word and heterogeneous specs across the actual source child
+control systems. Signed predicates merge clauses; CZ retains its named
+three-call parent; opaque ArcTan retains its declared source role and independent
+native lookup realization. Arbitrary custom encoder controls require an explicit
+selected owner and are never guessed from a signature.
+
+The available source root and predicate child graphs, complete complex columns,
+borrowed spectators, all-history cleanup certificates, small exhaustive raw
+histories and SDK-free actual append are verified. The source test and original
+gate-generator evidence remain unchanged and separate from normalized named
+Bloq evidence. See `COMPLEX_PHASE_CONSTRUCTOR_AUDIT.md` for the final verification
+cohorts, exact unchanged stage Programs, primitive inventories and separately
+reported original models. Q-0564 is eligible for faithful-source acceptance;
+original default-precision accuracy, codec overflow and controlled opaque-model
+refusals remain recorded source limitations rather than missing native calls.

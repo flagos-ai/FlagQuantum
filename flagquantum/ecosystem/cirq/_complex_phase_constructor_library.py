@@ -36,8 +36,12 @@ from ._complex_phase_ownership import (
     controlled_owner,
     exact_pairs,
     predicate_children,
+    reverse_owner,
 )
-from ._complex_phase_stages import typed_complex_phase_library_factories
+from ._complex_phase_stages import (
+    typed_complex_phase_library_factories,
+    typed_phase_children,
+)
 
 _Pair = tuple[ProgramRecord, ProgramRecord]
 _PHASE = "qualtran.bloqs.mean_estimation.complex_phase_oracle.ComplexPhaseOracle"
@@ -62,11 +66,17 @@ def complex_phase_constructor_factories(
     encoder_owner: UnitaryPairOwner,
     positive_encoder_owner: UnitaryPairOwner,
     target_names: Callable[[FunctionRecord], tuple[str, ...]],
+    control_encoder_owner: (
+        Callable[[FunctionRecord, ControlSpecification], _PhaseOwner] | None
+    ) = None,
 ) -> dict[str, ComponentFactory]:
     """Bind known encoder pairs; never infer an inverse from a signature.
 
     The positive encoder owner supplies the actual upstream-selected control
-    specialization. Exact pairs stay private to this catalogue resolution;
+    specialization. Nondefault total controls require control_encoder_owner,
+    including its actual child control choices; they are never guessed from
+    ports. Child contexts are built only when those controls are requested.
+    Exact pairs stay private to this catalogue resolution;
     source objects and wrapper metadata never become canonical IR.
     """
     pairs: dict[FunctionRecord, _Pair] = {}
@@ -85,15 +95,7 @@ def complex_phase_constructor_factories(
 
     def reverse(provider: Callable[[], _PhaseOwner]) -> Callable[[], _PhaseOwner]:
         def build() -> _PhaseOwner:
-            result = provider()
-            forward, backward = result.pair
-            if result.components is not None:
-                backward = adjoint_component_calls(forward, result.components)
-            return _PhaseOwner(
-                (backward, forward),
-                reverse(result.positive) if result.positive is not None else None,
-                result.components,
-            )
+            return reverse_owner(provider())
 
         return build
 
@@ -103,6 +105,7 @@ def complex_phase_constructor_factories(
         pair: _Pair,
         positive: Callable[[], _PhaseOwner] | None,
         components: tuple[_Pair, ...] | None = None,
+        total: Callable[[ControlSpecification], _PhaseOwner] | None = None,
     ) -> ProgramRecord:
         forward, backward = (
             _rename_program(pair[0], name),
@@ -111,12 +114,13 @@ def complex_phase_constructor_factories(
         if registers is not None and forward.functions[0].registers != registers:
             raise SerializationError("Transformed complex phase signature differs")
         owners[forward.functions[0]] = _PhaseOwner(
-            (forward, backward), positive, components
+            (forward, backward), positive, components, total
         )
         owners[backward.functions[0]] = _PhaseOwner(
             (backward, forward),
             reverse(positive) if positive is not None else None,
             components,
+            (lambda spec: reverse_owner(total(spec))) if total is not None else None,
         )
         return forward
 
@@ -138,6 +142,42 @@ def complex_phase_constructor_factories(
         targets = target_names(encoder)
         context = contexts.pop()
 
+        def encoder_dependencies(pair: _Pair) -> _PhaseOwner:
+            def selected(spec: ControlSpecification) -> _PhaseOwner:
+                if control_encoder_owner is None:
+                    raise SerializationError(
+                        "Missing exact nondefault encoder control owner"
+                    )
+                return control_encoder_owner(pair[0].functions[0], spec)
+
+            return _PhaseOwner(
+                pair,
+                lambda: encoder_dependencies(
+                    positive_encoder_owner(pair[0].functions[0])
+                ),
+                select=selected,
+            )
+
+        def with_total(
+            pair: _Pair, current: ComplexPhaseContext, count: int
+        ) -> _PhaseOwner:
+            def total(spec: ControlSpecification) -> _PhaseOwner:
+                children = typed_phase_children(
+                    current,
+                    encoder_dependencies(current.encoder_pair),
+                    precision,
+                    count,
+                )
+                return controlled_owner(result, children, spec)
+
+            result = _PhaseOwner(
+                pair,
+                lambda: build_positive(current.encoder_pair[0].functions[0], count + 1),
+                _context_pairs(current),
+                total,
+            )
+            return result
+
         def build_positive(current_encoder: FunctionRecord, count: int) -> _PhaseOwner:
             received: list[ComplexPhaseContext] = []
             encoder_pair = positive_encoder_owner(current_encoder)
@@ -148,18 +188,16 @@ def complex_phase_constructor_factories(
                 on_context=received.append,
                 control_count=count,
             )
-            return _PhaseOwner(
-                pair,
-                lambda: build_positive(encoder_pair[0].functions[0], count + 1),
-                _context_pairs(received.pop()),
-            )
+            return with_total(pair, received.pop(), count)
 
+        complete = with_total(pairs[root], context, 0)
         return store(
             name,
             registers,
             pairs[root],
-            lambda: build_positive(encoder, 1),
-            _context_pairs(context),
+            complete.positive,
+            complete.components,
+            complete.total,
         )
 
     def adjoint(
@@ -175,12 +213,14 @@ def complex_phase_constructor_factories(
             if child.components is not None
             else child.pair[1]
         )
+        total = child.total
         return store(
             name,
             registers,
             (backward, child.pair[0]),
             reverse(child.positive) if child.positive is not None else None,
             child.components,
+            ((lambda spec: reverse_owner(total(spec))) if total is not None else None),
         )
 
     def positive_pair(child: FunctionRecord) -> _PhaseOwner:
@@ -205,19 +245,34 @@ def complex_phase_constructor_factories(
         arguments: Mapping[str, ResolvedArgument],
     ) -> ProgramRecord:
         spec = arguments.get("ctrl_spec")
-        if (
-            set(arguments) != {"subbloq", "ctrl_spec"}
-            or not isinstance(spec, ControlSpecification)
-            or len(spec.clauses) != 1
-            or spec.clauses[0][0] != quantum_bit_type()
-            or spec.clauses[0][1].shape != ()
-            or spec.clauses[0][1].item() != 1
+        if set(arguments) != {"subbloq", "ctrl_spec"} or not isinstance(
+            spec, ControlSpecification
         ):
-            raise SerializationError("Total phase control requires one positive QBit")
+            raise SerializationError(
+                "Total phase control requires its child and control specification"
+            )
         child = arguments["subbloq"]
         assert isinstance(child, FunctionRecord)
-        result = positive_pair(child)
-        return store(name, registers, result.pair, result.positive, result.components)
+        if (
+            len(spec.clauses) == 1
+            and spec.clauses[0][0] == quantum_bit_type()
+            and spec.clauses[0][1].shape == ()
+            and spec.clauses[0][1].item() == 1
+        ):
+            result = positive_pair(child)
+        else:
+            total = owner(child).total
+            if total is None:
+                raise SerializationError("Missing exact total phase control context")
+            result = total(spec)
+        return store(
+            name,
+            registers,
+            result.pair,
+            result.positive,
+            result.components,
+            result.total,
+        )
 
     def predicate(
         name: str,
@@ -250,6 +305,7 @@ def complex_phase_constructor_factories(
             (forward, backward),
             lambda: controlled_owner(parent, children),
             components,
+            lambda spec: controlled_owner(parent, children, spec),
         )
 
     return {
