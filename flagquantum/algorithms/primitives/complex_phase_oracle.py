@@ -11,6 +11,9 @@ from typing import cast
 from ...circuit import Circuit, _CircuitOperation
 from ...compiler._component_trace.qec_gate_cost import QECGateCost
 from ...compiler.registers.fixed_point.signed_phase import signed_fractional_phase_ir
+from ...compiler.registers.fixed_point.signed_phase_resource import (
+    source_signed_phase_cost,
+)
 from ...compiler.registers.fixed_point.trigonometric_resource_model import (
     ARCTANGENT_PRODUCT_CALLS,
     source_arctangent_t_count,
@@ -76,20 +79,11 @@ class ComplexPhaseOracle:
                 raise ValueError(
                     "Encoder estimates must include their public and target ports"
                 )
-        # At the first two weights the positive S and T wrappers are
-        # atomic rotations. Later pairs both expand through controlled ZPow.
-        second = int(precision > 1)
-        tail = max(0, precision - 2)
-        conjunctions = 1 + second + 2 * tail
         gates = (
             QECGateCost(
                 t=2 * source_arctangent_t_count(precision, ARCTANGENT_PRODUCT_CALLS)
-                + second,
-                and_bloq=conjunctions,
-                clifford=4 + 3 * second + 4 * tail,
-                rotation=conjunctions,
-                measurement=conjunctions,
             )
+            .plus(source_signed_phase_cost(precision), 1)
             .plus(encoder, 1)
             .plus(encoder_adjoint, 1)
         )
