@@ -62,8 +62,8 @@ Finite tolerance intentionally preserves the source approximation. The
 locked modulus-13, tolerance-zero witness sends target seven to fourteen
 where exact doubling would send it to one. The all-literal-ones fallback
 can pass an empty complemented offset. The source inverse failed in the
-recorded probe, and the native path rejects that domain. K-0121 remains
-open for this boundary and its inherited mixed-adder limitations.
+recorded probe, and the native path rejects that domain. The historical
+acceptance kept K-0121 open for this boundary and inherited mixed-adder limits.
 
 Regenerate the source fixture or run the native workloads:
 
@@ -73,3 +73,74 @@ python tests/unit/fixtures/generate_kickmix_modular_doubling_workloads.py \
   --output tests/unit/fixtures/kickmix_modular_doubling_workloads.json
 python -m benchmarks.benchmark_physical_modular_doubling
 ```
+
+## Complete four-function dispatch review (2026-11-29)
+
+| Original definition | Authoritative native owner |
+| --- | --- |
+| gen_imul2_mod_exact | modular/exact_modular_doubling.exact_modular_doubling_ir forward body |
+| gen_imul2_inv_mod_with_subcmp_merged_by_inlining | Same owner, explicit inverse body |
+| gen_imul2_mod | modular/modular_doubling_dispatch.modular_doubling_program forward dispatch |
+| gen_imul2_inv_mod | Same owner, source-ordered inverse dispatch |
+
+All four definitions and direct adder, rotate, comparator, builder and workspace
+dependencies were inspected. Forward tolerance increment, inverse threshold,
+control/literal endpoints, full-capacity modulus, target bit order, saved outer
+measurement and nested feedback stay source-owned. Native exact and fallback
+bodies preserve those choices rather than deriving a mathematical inverse.
+
+Current combined lookup/doubling regression passes 556 cases. Both fresh
+unchanged width256 source workloads reproduce their committed fixtures exactly,
+including all marks and conditions. Existing1068effective-stream and small
+all-history complex/dirty-work certificates remain unchanged;the64sample wide
+basis checks are not promoted to exhaustive large coherent execution. Original
+six-test evidence and its exact blobs are reused at their recorded revision.
+
+K-0121 is accepted under the user-approved faithful-migration rule. Finite
+tolerance remains the original approximation, including13/7to14instead of1.
+All-literal-ones fallback still rejects the source's empty complemented-span
+access;the recorded inverse signal and separate exact entry remain explicit.
+Inherited unsupported work layouts are not counted as successful stream matches.
+Native generation remains slower than the source benchmark;no timing parity is
+claimed. Actual primitive/expanded IR counts are distinct,and this routine has
+no independent analytical cost model. No source,production or contract change
+is made by this individual acceptance review.
+
+## Complete implementation review (2026-11-29)
+
+| Original definition | Native owner |
+| --- | --- |
+| gen_imul2_mod_exact | modular/exact_modular_doubling.exact_modular_doubling_ir, forward |
+| gen_imul2_inv_mod_with_subcmp_merged_by_inlining | Same exact owner, literal inverse schedule |
+| gen_imul2_mod | modular/modular_doubling_dispatch.modular_doubling_program, forward |
+| gen_imul2_inv_mod | Same dispatcher, inverse |
+
+All four functions and direct mixed-adder, bit-rotation, comparator, measured
+predicate and workspace dependencies were reviewed. The shared exact and
+fallback owners preserve source traversal, tolerance arithmetic, saved feedback,
+operand order and caller clean/dirty ownership. Big-endian public words retain
+source span order at the adapter; no mathematical self-inverse substitute is
+used for the explicit source inverse schedule.
+
+Current concentrated regression passes 556 cases and 82 local integration
+cases. Fresh source C++ generation reproduces both published width256 fixtures
+byte for byte. Prior six unchanged source tests,1068stream comparisons and
+64basis-per-workload certificates are reused within their stated domains;
+the complete small complex/dirty-work and all-history evidence is current.
+Twenty-eight source/dependency blobs remain unchanged. Strict typing,formatting,
+Compiler scope,architecture,IR/API and whitespace pass;the576finding dependency
+baseline in367files adds no findings or waiver.
+
+Under the user-approved faithful-migration rule K-0121 is accepted. The
+modulus13/tolerance0 result7-to14 remains the same original approximation,
+not exact doubling. Literal all-ones fallback still has the original empty
+complement undefined access;native refusal is retained and exact mode stays
+available. Inherited adder/comparator boundaries and original rejection probes
+remain explicit. This does not waive missing native behavior or claim arbitrary
+invalid-source inputs are supported.
+
+Emitted records,expanded runtime instructions and analytical estimates remain
+separate. The generator defines no independent full QEC formula;none is
+invented. Native generation remains slower than the recorded C++ timings.
+No new benchmark is claimed from this verification-only review. No reference,
+production arithmetic,protected contract or checker is changed by this closure.
