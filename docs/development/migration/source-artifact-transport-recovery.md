@@ -249,3 +249,17 @@ range to start concurrently, confirms the one-byte bootstrap and credential
 stripping, and checks the exact assembled original bytes. Adjust only the
 synthetic range-fixture partitioning for the additional bootstrap request;
 keep the four-in-flight assertion and all original test node IDs.
+
+### Parallel pre-merge verification
+
+After focused regressions, parent-variant checks and all quality gates pass,
+the complete committed-source local default and the existing PR's own first
+CI may run concurrently. Bind both to their exact committed bytes and retain
+the local running/terminal state explicitly; publishing a draft update does
+not claim that its still-running default has passed. Keep the checkout
+frozen throughout that invocation. Merge still requires both complete
+acceptance results, every original selection/input/resource/skip observation,
+source/science/phase verification and every executed CI job below 600 seconds.
+A failure on either side requires a genuine source repair in the same PR,
+not a favorable same-source rerun. This changes verification scheduling only;
+no test, budget, disk guard, resource or merge requirement is removed.
