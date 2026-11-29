@@ -10,12 +10,12 @@ Apache-2.0. The immutable Qualtran reference remains v0.7.0 at
 
 | Parent | Complete source file | Native owner and disposition |
 | --- | --- | --- |
-| K-0222 | `py/circuit/subs/flip_if_cmp.pybind.cc` | `compiler/registers/comparison/physical_comparison.py` delegates all three relations to existing generators. Full dispatch is verified within the safe workspace domain. Keep the parent open for the original mixed-word empty-workspace crash below. |
+| K-0222 | `py/circuit/subs/flip_if_cmp.pybind.cc` | `compiler/registers/comparison/physical_comparison.py` delegates all three relations to existing generators. Full dispatch is verified within the safe workspace domain. Complete under the approved faithful-migration rule; original empty-workspace crashes and native explicit refusals remain separate below. |
 | K-0223 | `py/circuit/subs/flip_if_cmp.pybind.h` | All three declarations map to the existing physical comparator's relation argument, target, equality, control and tolerance ports. Complete. |
 | K-0224 | `py/circuit/subs/flip_if_cmp_test.py` | All 33 unchanged original tests execute with the actual reference extension. Native complete physical streams, complex branch and append evidence are retained by the existing comparison corpus and the new binding suite. Complete. |
 | K-0185 / K-0186 | `py/circuit/control_helper.pybind.cc` and header | Previously accepted `registers/primitives/control_binding.py` owns Z-enable and X-output resolution. Reused unchanged. `lowering/physical_trace.py` now also preserves the exact nested physical scopes and shifts every descendant call range. Field addition shares this scope owner. The earlier source move-over-live-owner boundary remains in REGISTER_CONTROL_BINDING.md. |
 | K-0261 / K-0262 | `py/val/converted_array.pybind.cc` and header | Previously accepted `registers/layout/operand_word.py` owns scalar/sequence conversion, typed words, integer bounds, singleton distinction and owned immutable views. Reused unchanged. |
-| K-0225 | `py/circuit/subs/fuzz_test_util.py` | Existing independent branch/primitive execution replaces the comparator's immediate test consumer. Full generic helper remains open, including arbitrary reference-code contexts, batch scheduling and diagnostic behavior. |
+| K-0225 | `py/circuit/subs/fuzz_test_util.py` | The complete native helper and source chunk-indexing defect are documented in PHYSICAL_TESTING_HELPERS_AUDIT.md. Its acceptance remains separate from this comparator binding. |
 
 Compiler owns port resolution, deterministic instruction generation, call ranges
 and lowering. Runtime executes the resulting native instructions. Foreign
@@ -56,8 +56,9 @@ The fixture contains 5,520 exact complete record comparisons across widths
 skipped output, quantum/literal/classical/shared-bit control, finite tolerance,
 equality inclusion and full/empty clean pools. There are 2,480 less-than,
 2,480 greater-than and 560 equality cases. Another 480 source workspace
-refusals agree with native ValueError. The 120 unsafe source configurations
-are excluded before calling C++, with the observed witness retained below.
+refusals agree with native ValueError. The original shared-process generator excludes 120 unsafe configurations. A
+2026-11-29 isolated-child intake now executes every excluded configuration,
+with all 120 independently exiting with SIGSEGV; the receipt is retained below.
 The fixture retains operations, ordered operands, marks, resets, HMR, bit IDs
 and nested conditions. Only register declarations and the native transport
 header are excluded. KMX encode/decode round trips preserve every native call.
@@ -99,12 +100,16 @@ The unchanged native extension exits with SIGSEGV for width two, a mixed RHS
 workspace, less-than, exact tolerance and false equality. The source's full
 mixed ladder indexes `Q_clean[0]` after taking an empty span. The native
 comparison already rejects insufficient clean workspace with ValueError.
-No reference source was changed. K-0222 stays open under the ledger's original
-source-defect acceptance policy. Widths four/eight with the same unsafe
-workspace shape are excluded conservatively, together with affected target/
-control/relation variants. Those exclusions are separate from proven crashes.
+No reference source was changed. K-0222 is accepted under the user-approved
+2026-11-27 faithful-migration policy. Fresh isolated source calls cover all 120
+previously excluded width-two/four/eight configurations, both relations, both
+equality flags and every retained target/control variant. Each source child
+exits with signal 11. Every native counterpart raises the existing insufficient
+workspace ValueError. These are explicit safe native refusals, not matching
+source exception semantics or successful quantum execution. The complete
+receipt is g2-comparison-excluded-intake-20261129.json.
 
-Earlier dependency warnings, pending Proposals 116–119, other original source
+Earlier dependency warnings, pending scalar-phase proposals, other original source
 failures and complete G2 acceptance remain independent. The C++ move assignment
 boundary and generic fuzz helper remain as documented by their owning files.
 
@@ -119,3 +124,16 @@ The wrapper must expose the repository and frozen extension paths, and the
 extension must expose version 0.1 and Simulator. The generator checks all eight
 source blobs, runs actual bound methods, checks pool return and rejects silent
 reference absence.
+
+## Current complete-file review (2026-11-29)
+
+All eight frozen source blobs are reverified. Current comparator/fuzz/shared
+fixture regression passes 139 cases without skips. Prior 5,520 exact repeated
+source streams, 480 matching refusals, 33 original tests and exhaustive small
+complex-history/work-cleanup certificates remain attributed to their existing
+receipts. The 120 fresh crash probes close the earlier conservative exclusion
+gap; no source-success path is removed from the acceptance scope.
+
+No production comparator, source reference or public contract changed. Compiler
+ownership, immutable operand identity and caller-owned clean work remain as
+previously accepted. Measured primitives and analytical formulas remain separate.
