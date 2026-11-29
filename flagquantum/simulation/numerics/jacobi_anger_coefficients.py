@@ -6,6 +6,7 @@
 """Laurent coefficients with optional caller-owned Bessel evaluation."""
 
 from collections.abc import Callable
+from typing import cast
 
 import numpy as np
 from numpy.typing import NDArray
@@ -31,8 +32,7 @@ def approx_exp_cos_by_jacobi_anger(
         from scipy.special import jv
 
         evaluator = jv
-    result: NDArray[np.complex128] = 1j**orders * evaluator(orders, t)
-    return result
+    return cast(NDArray[np.complex128], 1j**orders * evaluator(orders, t))
 
 
 def approx_exp_sin_by_jacobi_anger(
