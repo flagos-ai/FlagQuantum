@@ -93,7 +93,7 @@ def test_full_direction_layout_dense_and_leaf_disposition(
 
     source_calls.clear()
     native_calls.clear()
-    labels: dict[tuple[str, int], int] = {}
+    labels: dict[tuple[object, int], int] = {}
     src_in, incoming = source_bindings(source.signature.lefts(), "in", labels)
     src_out, outgoing = source_bindings(source.signature.rights(), "out", labels)
     if classical:

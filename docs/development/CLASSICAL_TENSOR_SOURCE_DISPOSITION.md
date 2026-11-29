@@ -65,8 +65,9 @@ Add and XOR comparisons retain full complex amplitudes and gradients.
 Existing measured-Add execution checks preserve actual gate order, operands,
 feedback, all small measurement branches, clean work and `circuit.append(op)`.
 Those checks are rerun as dependencies; this audit introduces no new physical
-algorithm. Q-0895 remains open under closure rule5 because the classical-index,
-empty-codec and phase-information boundaries remain explicit. Original-test
+algorithm. The historical closure rule5 kept Q-0895 open because of the
+classical-index, empty-codec and phase-information boundaries. These remain
+explicit. Original-test
 parent Q-0896 stays accepted; a new test count does not close the implementation.
 
 ## Resource accounting
@@ -94,3 +95,26 @@ Strict mypy, Black/Ruff, Simulation scope, architecture, IR, protected API and
 Bell example pass. The enumerator owner has **52 statements/10 branches at100%**.
 Three frozen source blobs match the inventory. Acceptance `cd1648e1`. Existing
 source warnings and default timeout remain; this is not full-suite certification.
+
+## Faithful migration acceptance review (2026-11-29)
+
+The user-approved G2 faithful-migration rule now applies individually to this
+complete file. All four source functions and the nested iterator have the
+owners mapped above. Current source/native regression passes 226 cases,
+including all six unchanged original tests and the thirty direction/layout
+comparisons. The original source is unmodified. Existing provider replacement,
+complex measured-Add execution, branch, cleanup and resource evidence remains
+valid within its recorded domains; this review adds no physical algorithm.
+
+The remaining classical-axis rank, empty codec and phase-loss conditions are
+reproduced source limitations. No source-success execution gap was found in
+the supported finite numerical domain. Earlier pure-state leaf refusal is an
+explicit native boundary for source-failing classical-port leaves, not a claim
+of identical failure timing. Phase-bearing callbacks remain outside this
+phase-free table contract. This closes Q-0895 for faithful migration while
+retaining those limitations and the separately labeled validated adaptations.
+
+Enumeration emits zero primitive gates, measurements, feedback or workspace.
+It has no quantum QEC cost model. Dense memory remains 8*2**(left+right) bytes;
+the source forty-bit refusal ceiling is not a capacity guarantee. Existing
+measured dependency inventories and source models are separate evidence.
