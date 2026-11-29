@@ -44,7 +44,18 @@ def pinned_arctangent() -> None:
 
 @pytest.mark.parametrize(
     "source_width,target_width",
-    ((1, 0), (2, 0), (3, 0), (1, 1), (2, 3), (3, 8), (4, 6)),
+    (
+        (1, 0),
+        (2, 0),
+        (3, 0),
+        (1, 1),
+        (2, 3),
+        (3, 8),
+        (4, 6),
+        (13, 4),
+        (1, 33),
+        (2, 62),
+    ),
 )
 def test_stored_lookup_preserves_source_qrom_operands_feedback_and_resources(
     source_width: int, target_width: int

@@ -57,7 +57,7 @@ def test_all_inputs_and_occupied_outputs(n: int, p: int) -> None:
 
 
 @pytest.mark.ftqc_reference
-def test_maximum_supported_table_words_from_literal_source() -> None:
+def test_original_boundary_table_words_from_literal_source() -> None:
     pytest.importorskip("qualtran")
     from qualtran.bloqs.arithmetic.trigonometric.arctan import ArcTan
 
@@ -143,10 +143,9 @@ def test_literal_arctan_matrix_and_source_qrom(n: int, p: int) -> None:
     "n,p,match",
     [
         (-1, 4, "source bits"),
-        (13, 4, "source bits"),
         (True, 4, "source bits"),
         (3, -1, "target bits"),
-        (3, 33, "target bits"),
+        (3, 63, "target bits"),
     ],
 )
 def test_arctan_rejects_excessive_table_formats(n: int, p: int, match: str) -> None:

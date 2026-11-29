@@ -3,9 +3,9 @@
 # ArcTan.apply sign and magnitude contract from Qualtran v0.7.0:
 # https://github.com/quantumlib/Qualtran/blob/bcb17bb25360ed68ce3bc084645db3e929799389/qualtran/bloqs/arithmetic/trigonometric/arctan.py
 
-"""Bounded ArcTan lookup on the shared unary QROM."""
+"""Concrete ArcTan lookup on the shared unary QROM."""
 
-from math import atan, ldexp, pi
+import numpy as np
 
 from ....core.ir import Instruction
 from .source_qrom import source_qrom_ir
@@ -13,18 +13,25 @@ from .source_qrom import source_qrom_ir
 
 def arctan_lookup_requirements(source_width: int, target_width: int) -> tuple[int, int]:
     """Return clean workspace and slots for a concrete ArcTan table."""
-    if type(source_width) is not int or not 0 <= source_width <= 12:
-        raise ValueError("ArcTan lookup requires 0 to 12 source bits")
-    if type(target_width) is not int or not 0 <= target_width <= 32:
-        raise ValueError("ArcTan lookup requires 0 to 32 target bits")
+    if type(source_width) is not int or source_width < 0:
+        raise ValueError("ArcTan lookup requires nonnegative source bits")
+    # The locked binary64/Fxp converter overflows its signed int64 scaling
+    # at 63 fractional bits. Table size otherwise follows the existing QROM.
+    if type(target_width) is not int or not 0 <= target_width <= 62:
+        raise ValueError("ArcTan lookup requires 0 to 62 target bits")
     size = max(0, source_width - 1)
     return size, size
 
 
+def _arctan_magnitude_word(value: int, target_width: int) -> int:
+    """Compile an unsigned entry with the original binary64 and wrapping rules."""
+    magnitude = 2 * np.arctan(value, dtype=np.double) / np.pi
+    return int(np.ldexp(magnitude, target_width)) & ((1 << target_width) - 1)
+
+
 def _arctan_magnitude_words(source_width: int, target_width: int) -> tuple[int, ...]:
-    # QFxp truncates positive values toward zero at the target precision.
     return tuple(
-        int(ldexp(2 * atan(x) / pi, target_width)) for x in range(1 << source_width)
+        _arctan_magnitude_word(x, target_width) for x in range(1 << source_width)
     )
 
 
