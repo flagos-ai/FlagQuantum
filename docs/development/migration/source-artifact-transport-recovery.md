@@ -226,3 +226,40 @@ Adjust the partial-read fixture to demand the exact resumed offset and
 add the physical 261,005-byte-tail scenario. Keep all old scientific
 inputs, resource admission, selectors, workflow steps and test node IDs.
 This is a repair in the same PRs, not a new migration or CI rerun.
+
+## Resolve the redirect without serializing the first payload range
+
+Parent `62222de85` first-run jobs `141236773948` and `141236776262` preserve
+the physical result of exact resume: missing suffixes completed correctly,
+but the first 256-KiB range consumed up to 44 seconds before any other
+payload range started. Later ranges then reached the unchanged shared
+75-second deadline. These logs remain the observation; no successful whole
+job or BW qualification is inferred from successful suffix reads alone.
+
+Integration authorizes the same four-file scope to resolve the safe HTTPS
+redirect with a single-byte request, then schedule every remaining payload
+range through the existing four-worker pool. Keep byte zero and request the
+rest of its block together with subsequent blocks. Preserve exact-offset
+resume, whole-response compatibility, two retries and every original
+shared/outer/step budget, identity/digest/ZIP/Git check and scientific input.
+No matrix, runner, selector, resource or workflow change belongs here.
+
+Add an executable slow-first-payload scenario that requires another payload
+range to start concurrently, confirms the one-byte bootstrap and credential
+stripping, and checks the exact assembled original bytes. Adjust only the
+synthetic range-fixture partitioning for the additional bootstrap request;
+keep the four-in-flight assertion and all original test node IDs.
+
+### Parallel pre-merge verification
+
+After focused regressions, parent-variant checks and all quality gates pass,
+the complete committed-source local default and the existing PR's own first
+CI may run concurrently. Bind both to their exact committed bytes and retain
+the local running/terminal state explicitly; publishing a draft update does
+not claim that its still-running default has passed. Keep the checkout
+frozen throughout that invocation. Merge still requires both complete
+acceptance results, every original selection/input/resource/skip observation,
+source/science/phase verification and every executed CI job below 600 seconds.
+A failure on either side requires a genuine source repair in the same PR,
+not a favorable same-source rerun. This changes verification scheduling only;
+no test, budget, disk guard, resource or merge requirement is removed.
