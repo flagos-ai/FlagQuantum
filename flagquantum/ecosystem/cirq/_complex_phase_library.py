@@ -45,6 +45,7 @@ def complex_phase_library_factories(
     on_pair: (
         Callable[[FunctionRecord, tuple[ProgramRecord, ProgramRecord]], None] | None
     ) = None,
+    on_context: Callable[[ComplexPhaseContext], None] | None = None,
 ) -> dict[str, ComponentFactory]:
     """Select native lookup explicitly; preserve source SDK phase constructors."""
 
@@ -88,13 +89,16 @@ def complex_phase_library_factories(
                         if isinstance(inverse, ProgramRecord)
                         else ProgramRecord((inverse,))
                     )
-        return ComplexPhaseContext(
+        result = ComplexPhaseContext(
             encoder_owner(encoder),
             (lookup, lookup),
             tuple(phases),
             names,
             tuple(inverses) if on_pair is not None else None,
         )
+        if on_context is not None:
+            on_context(result)
+        return result
 
     return complex_phase_factories(context, on_pair=on_pair)
 
@@ -103,12 +107,14 @@ def positive_complex_phase_pair(
     encoder_pair: tuple[ProgramRecord, ProgramRecord],
     target_names: tuple[str, ...],
     precision: int,
+    *,
+    on_context: Callable[[ComplexPhaseContext], None] | None = None,
 ) -> tuple[ProgramRecord, ProgramRecord]:
     """Compose source-positive child calls from an explicit controlled encoder.
 
     The native controlled ArcTan is an explicit bounded lookup replacement for
     the source's opaque arithmetic leaf. Signed phase controls retain the source
-    merged S/T controls and raw controlled-CZPow views, not a whole-phase matrix.
+    merged S/T controls and the three-call controlled-CZPow decomposition.
     """
     import numpy as np
 
@@ -123,6 +129,9 @@ def positive_complex_phase_pair(
     from ...compiler.registers.component_adjoint import adjoint_component_calls
     from ...compiler.registers.phase.complex_phase_component import (
         complex_phase_oracle_program,
+    )
+    from ...compiler.registers.primitives.controlled_rotation_component import (
+        positive_controlled_cz_power_program,
     )
     from ...core.ir.program.register_types import quantum_bit_type
     from ._component_library import cirq_gate_library_factories
@@ -146,7 +155,9 @@ def positive_complex_phase_pair(
 
     def phase(index: int, sign: int, inverse: bool) -> ProgramRecord:
         exponent = (-1 if inverse else 1) / 2 ** (1 + index)
-        if sign == 0 and index < 2:
+        if sign == 1:
+            return positive_controlled_cz_power_program(-exponent)
+        if index < 2:
             kind = "s_gate.SGate" if index == 0 else "t_gate.TGate"
             child = fixed["qualtran.bloqs.basic_gates." + kind](
                 "phase_atom", None, {"is_adjoint": int(inverse)}
@@ -155,19 +166,13 @@ def positive_complex_phase_pair(
                 "qualtran.bloqs.mcmt.controlled_via_and.ControlledViaAnd"
             ]
         else:
-            raw = cirq.Z**exponent if sign == 0 else cirq.CZ**-exponent
+            raw = cirq.Z**exponent
             child = gates["qualtran.cirq_interop._cirq_to_bloq.CirqGateAsBloq"](
                 "phase_atom",
                 None,
                 {"gate": ExternalGatePayload(cirq.to_json_gzip(raw))},
             )
-            factory = gates[
-                (
-                    "qualtran.bloqs.mcmt.controlled_via_and.ControlledViaAnd"
-                    if sign == 0
-                    else "qualtran._infra.controlled.Controlled"
-                )
-            ]
+            factory = gates["qualtran.bloqs.mcmt.controlled_via_and.ControlledViaAnd"]
         root = child.functions[0] if isinstance(child, ProgramRecord) else child
         return program(
             factory(
@@ -179,7 +184,7 @@ def positive_complex_phase_pair(
                         (
                             (
                                 quantum_bit_type(),
-                                np.array([1, 0]) if sign == 0 else np.array(1),
+                                np.array([1, 0]),
                             ),
                         )
                     ),
@@ -191,6 +196,12 @@ def positive_complex_phase_pair(
     inverse_phases = tuple(
         phase(i, sign, True) for i in range(precision) for sign in (0, 1)
     )
+    if on_context is not None:
+        on_context(
+            ComplexPhaseContext(
+                encoder_pair, (lookup, lookup), phases, target_names, inverse_phases
+            )
+        )
     forward = complex_phase_oracle_program(
         *encoder_pair,
         lookup,

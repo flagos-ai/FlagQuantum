@@ -214,11 +214,25 @@ def test_actual_source_control_calls_full_complex_operator_all_histories_and_cle
         initial[::stride] = weights
         expected = torch.zeros_like(initial)
         expected[::stride] = target @ weights
-        assert events <= 8
+        # Source-shaped controlled CZ now contains four measured erasures.
+        # Exhaust the small one-bit-precision histories; the Boolean support
+        # certificate above proves every raw history at all precisions.
+        histories = (
+            product((0, 1), repeat=events)
+            if precision == 1
+            else (
+                (0,) * events,
+                (1,) * events,
+                tuple(i % 2 for i in range(events)),
+                tuple(1 - i % 2 for i in range(events)),
+            )
+        )
+        if precision == 1:
+            assert events <= 9
         with monkeypatch.context() as patch:
             for sdk in ("qualtran", "cirq", "qiskit"):
                 patch.setitem(sys.modules, sdk, None)
-            for history in product((0, 1), repeat=events):
+            for history in histories:
                 torch.testing.assert_close(
                     forced_branch(initial, bound.circuit.instructions, history)
                     * 2 ** (events / 2),
