@@ -33,12 +33,10 @@ def complex_phase_oracle_program(
         raise ValueError("Complex phase control mode must be boolean")
     modules = (encoder, erase_encoder, arctan, erase_arctan, *phases)
     if any(
-        record.physical_context is not None
-        or not record.functions
-        or any(not function.blocks for function in record.functions)
+        record.physical_context is not None or not record.functions
         for record in modules
     ):
-        raise ValueError("Complex phase requires complete logical child Programs")
+        raise ValueError("Complex phase requires logical child Programs")
     ports = encoder.functions[0].registers
     angle_ports = arctan.functions[0].registers
     if (
