@@ -55,8 +55,10 @@ Passing that exact diagram as its expected value still fails after normalization
 The original wrapper reproduces this with BIT_STORE0, guarded BIT_INVERT and
 PUSH_CONDITION/POP_CONDITION. Native raises with the same diagnostic payload.
 The existing direct diagram comparison continues covering this case.
-**K-0293 stays open** for this original normalization defect. K-0294's complete
-declaration scope is accepted. The frozen original sources remain unchanged.
+K-0293 is accepted for complete faithful migration under the user-approved
+2026-11-27 closure rule. The original normalization defect remains an explicit
+follow-up; acceptance does not make the failing assertion correct. K-0294's
+complete declaration scope remains accepted. The frozen original sources remain unchanged.
 
 GoogleTest's failure-expression prefix and final separator newline belong to
 its reporting framework. Native AssertionError carries the exact underlying
@@ -87,3 +89,11 @@ The generator targets the measured macOS/clang host and uses linker dead strippi
 for unused CircuitBuilder dependency routes. Raw source-run, build, regeneration
 and regression receipts are retained alongside the main ledgers under
 ftqc-reference-env/g2-circuit-test-helper-*20261122.*.
+
+## Current faithful-migration verification (2026-11-29)
+
+The current 628-case angle, QFT, population-counter, diagram-helper and KMX
+regression passes without skips. Frozen helper and direct dependency blobs are
+rechecked in `g2-scalar-final-files-frozen-20261129.json`. Existing original two-test
+and 1,081-observation receipts remain attributed to their original source run.
+No production implementation, assertion policy or source reference changed.
