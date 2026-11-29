@@ -2,10 +2,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Dependency ownership follows locked source controlled and adjoint protocols.
 
-# Copyright 2023 Google LLC
-# SPDX-License-Identifier: Apache-2.0
-# Ownership follows the locked source adjoint and controlled protocols.
-
 """Own exact native children of the source phase constructor protocols."""
 
 from __future__ import annotations
@@ -13,13 +9,23 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
+import numpy as np
+
 from ...compiler.formats.legacy_component_arguments import ControlSpecification
 from ...compiler.formats.legacy_control_specs import control_registers_from_spec
+from ...compiler.formats.legacy_controlled_factories import controlled_via_and_factories
+from ...compiler.formats.legacy_word_factories import _rename_program
 from ...compiler.registers.component_adjoint import adjoint_component_calls
+from ...compiler.registers.component_builder import (
+    BindingCollection,
+    ComponentProgramBuilder,
+)
 from ...compiler.registers.component_control import (
+    ControlAdder,
     control_component_calls,
 )
 from ...compiler.registers.component_gate_function import bit_gate_function
+from ...compiler.registers.component_graph import _collections, _elements
 from ...compiler.registers.control.component_predicate import control_predicate_program
 from ...compiler.registers.control.control_predicate import ControlRegister
 from ...compiler.registers.control.controlled_predicate_component import (
@@ -29,7 +35,7 @@ from ...compiler.registers.control.multi_control_component import (
     merged_pauli_control_program,
 )
 from ...core.ir import CircuitIR, Instruction
-from ...core.ir.program import ProgramRecord
+from ...core.ir.program import FunctionRecord, ProgramRecord
 from ...core.ir.program.register_types import quantum_bit_type
 from ...core.ir.program.registers import Register
 from ...core.ir.program.signatures import Signature
@@ -40,9 +46,101 @@ Pair = tuple[ProgramRecord, ProgramRecord]
 
 @dataclass(frozen=True)
 class PhaseOwner:
+    """Exact directions and explicitly selected source control protocols.
+
+    ``total`` distributes a literal Controlled constructor through stored calls;
+    ``select`` implements the child's get-control choice, including merged
+    predicates. Neither is inferred from the pair's signature.
+    """
+
     pair: Pair
     positive: Callable[[], PhaseOwner] | None
     components: tuple[Pair, ...] | None = None
+    total: Callable[[ControlSpecification], PhaseOwner] | None = None
+    select: Callable[[ControlSpecification], PhaseOwner] | None = None
+
+
+def reverse_owner(owner: PhaseOwner) -> PhaseOwner:
+    """Rebuild the current stored inverse, preserving explicit control owners."""
+    backward = (
+        adjoint_component_calls(owner.pair[0], owner.components)
+        if owner.components is not None
+        else owner.pair[1]
+    )
+    positive, total, select = owner.positive, owner.total, owner.select
+    return PhaseOwner(
+        (backward, owner.pair[0]),
+        ((lambda: reverse_owner(positive())) if positive is not None else None),
+        owner.components,
+        ((lambda spec: reverse_owner(total(spec))) if total is not None else None),
+        ((lambda spec: reverse_owner(select(spec))) if select is not None else None),
+    )
+
+
+def predicate_owner(child: PhaseOwner, spec: ControlSpecification) -> PhaseOwner:
+    """Select the original predicate wrapper around an explicitly owned child.
+
+    Only callers that know the source selects ControlledViaAnd use this owner.
+    Further source controls merge clauses, retaining the original positive child.
+    """
+    if child.positive is None:
+        raise SerializationError("Missing predicate positive-control owner")
+    positive = child.positive()
+
+    def build(direction: int) -> ProgramRecord:
+        original = child.pair[direction]
+        selected = _rename_program(positive.pair[direction], "__fq_phase_positive")
+        root = original.functions[0]
+        assert root.registers is not None
+        data_ports = Signature(root.registers)
+        selected_root = selected.functions[0]
+        assert selected_root.registers is not None
+        ports = Signature(selected_root.registers)
+
+        def provider(atom: FunctionRecord) -> tuple[ProgramRecord, ControlAdder]:
+            if atom != root:
+                raise SerializationError("Unknown predicate child definition")
+
+            def add(
+                builder: ComponentProgramBuilder,
+                control: BindingCollection,
+                values: dict[str, BindingCollection],
+            ) -> tuple[BindingCollection, tuple[BindingCollection, ...]]:
+                inputs = _collections(
+                    ports.lefts(), (*_elements((control,)), *_elements(values.values()))
+                )
+                outputs = builder.call_program(
+                    selected, inputs, entry=selected_root.name
+                )
+                returned = tuple(_elements(outputs.values()))
+                data = _collections(data_ports.rights(), returned[1:])
+                return returned[0], tuple(data.values())
+
+            return selected, add
+
+        factory = controlled_via_and_factories(control_system=provider)[
+            "qualtran.bloqs.mcmt.controlled_via_and.ControlledViaAnd"
+        ]
+        result = factory("phase_predicate", None, {"subbloq": root, "ctrl_spec": spec})
+        assert isinstance(result, ProgramRecord)
+        return result
+
+    pair = build(0), build(1)
+    children = predicate_children(spec, positive)
+    components = exact_pairs(children)
+    result = PhaseOwner(
+        pair,
+        lambda: predicate_owner(
+            child,
+            ControlSpecification(((quantum_bit_type(), np.array(1)), *spec.clauses)),
+        ),
+        components,
+        lambda extra: controlled_owner(result, children, extra),
+        lambda extra: predicate_owner(
+            child, ControlSpecification((*extra.clauses, *spec.clauses))
+        ),
+    )
+    return result
 
 
 def exact_pairs(children: tuple[PhaseOwner, ...]) -> tuple[Pair, ...]:
@@ -51,14 +149,26 @@ def exact_pairs(children: tuple[PhaseOwner, ...]) -> tuple[Pair, ...]:
 
 
 def controlled_owner(
-    parent: PhaseOwner, children: tuple[PhaseOwner, ...]
+    parent: PhaseOwner,
+    children: tuple[PhaseOwner, ...],
+    spec: ControlSpecification | None = None,
 ) -> PhaseOwner:
     """Apply each explicitly owned child control to the actual stored parent."""
     if any(child.positive is None for child in children):
         raise SerializationError("Missing exact controlled phase dependency")
-    positive = tuple(
-        child.positive() for child in children if child.positive is not None
-    )
+    if spec is None:
+        positive = tuple(
+            child.positive() for child in children if child.positive is not None
+        )
+    else:
+        positive = tuple(
+            (
+                child.select(spec)
+                if child.select is not None
+                else predicate_owner(child, spec)
+            )
+            for child in children
+        )
     recipes = tuple(
         item
         for child, selected in zip(children, positive, strict=True)
@@ -67,11 +177,19 @@ def controlled_owner(
             (child.pair[1], selected.pair[1]),
         )
     )
-    forward = control_component_calls(parent.pair[0], recipes)
+    layout = (
+        None
+        if spec is None
+        else tuple((dtype, values.shape) for dtype, values in spec.clauses)
+    )
+    forward = control_component_calls(parent.pair[0], recipes, control_layout=layout)
     components = exact_pairs(positive)
     backward = adjoint_component_calls(forward, components)
     result = PhaseOwner(
-        (forward, backward), lambda: controlled_owner(result, positive), components
+        (forward, backward),
+        lambda: controlled_owner(result, positive),
+        components,
+        lambda extra: controlled_owner(result, positive, extra),
     )
     return result
 
