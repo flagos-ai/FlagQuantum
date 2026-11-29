@@ -201,3 +201,28 @@ partial-body failure, exact resume/range assembly, concurrency/deadline caps,
 credential stripping and malformed responses, then use the existing two PRs.
 
 Protocol reference: [Azure Blob byte-range responses](https://learn.microsoft.com/en-us/rest/api/storageservices/specifying-the-range-header-for-blob-service-operations).
+
+## Resume a partially received range at its first missing byte
+
+The first physical BW range attempt is retained at parent `80367c9c9`,
+run `46224610141`, job `141226861795` on `fq-bw1100-15-cpu08`. Metadata
+selection and the first 256-KiB range succeeded. Most remaining ranges
+completed, but a range received 261,005 of 262,144 bytes before timing out.
+The helper discarded those bytes and retried that whole range; the final
+retry exhausted the original shared deadline. This is direct physical
+evidence that whole-range retry loses useful progress. The new logs must
+remain intact; the prior local 11.45-second probe did not qualify BW.
+
+Integration authorizes the same four-file owner boundary for byte-offset
+resume. Keep collected prefixes across transient failures, request exactly
+the missing suffix, check its Content-Range/length, and reuse the safe
+redirect with cross-origin credentials removed. Prefixes remain untrusted
+until the unchanged whole-artifact SHA256 and source/ZIP/Git checks pass;
+atomic publication remains last. Keep at most four in-flight ranges, two
+retries per range and all original shared/outer/step deadlines. Preserve
+a successful whole response and every existing refusal.
+
+Adjust the partial-read fixture to demand the exact resumed offset and
+add the physical 261,005-byte-tail scenario. Keep all old scientific
+inputs, resource admission, selectors, workflow steps and test node IDs.
+This is a repair in the same PRs, not a new migration or CI rerun.
