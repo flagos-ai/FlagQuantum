@@ -106,3 +106,47 @@ uses explicit width/lane profiles rather than importing foreign macro names.
 K-0283 is accepted for complete test-family selection. Compiled AVX variants
 remain unexecuted on this host;their runtime certificates are separate from
 macro expansion. No source test body, assertion or feature guard is rewritten.
+
+## K-0282: complete simd.test.cc
+
+All24original TEST_EACH_SIZE_W definitions were inspected:nonzero;random and
+randomize;u32 access;clear zero/max;compound XOR/AND/OR;value XOR/AND/OR;inversion;
+u32 broadcast;u64 compound/value addition;u32 addition;both shifts at both lane
+sizes;equality;u32 equality masks;and from_u64s. The existing native fixture and
+parameterized packed-word checks cover each responsibility, including every bit
+position, lane wraps, mask patterns and subsequent caller RNG draws.
+
+Original96ARM and120translated-SSE test results are reused with unchanged
+source hashes. Fresh execution independently regenerates4771ARM and5933SSE
+observations byte-identical to the committed fixture. Current267packed/RNG/
+ChaCha/spin/append consumer checks pass. Existing exact phase/counter and complex
+workspace/measurement certificates retain their stated domains. Strict typing
+passes all5selected implementation/test/generator files.
+
+K-0282 is accepted for complete test-asset migration. AVX2 and AVX512 variants
+compile through the full existing scalar probe template and macro selection,
+but their numerical execution and throughput are not claimed. The original
+source tests and frozen13blob closure remain unchanged. Packed helpers emit
+zero primitives/work/measurement and add no analytical QEC estimate.
+
+## Reproduction and retained platform certificates
+
+Use generate_packed_word.py with --x86 for actual ARM/Rosetta observations.
+The source directory and frozen inventory arguments are documented in
+PHYSICAL_PACKED_WORD_AUDIT.md. For compile-only selection,include simd.h,
+simd.test.h and simd.perf.h,assert the alias table above,and instantiate their
+macros using ordinary test/benchmark placeholder function declarations. Compile
+with clang++ -std=c++20 -arch x86_64 and the exact profile flags recorded above.
+
+For full method instantiation,include tests/unit/fixtures/packed_word.cc in a
+translation unit and explicitly instantiate probe<kickmix::b256_avx>() or
+probe<kickmix::b512_avx>(). Compile to an object without running it. The bounded
+profiles and raw receipts are recorded in g2-simd-compile-profiles-20261129.json
+and g2-simd-instantiation-profiles-20261129.json beside the reference workspace.
+Neither object generation nor source inspection is mislabeled as execution.
+
+The remaining AVX2/AVX512 seeded-state,ISA-runtime and throughput certificates
+require a compatible host. Functional G2 acceptance does not complete them.
+Source insufficient feature guards,compiler-dependent argument evaluation and
+native canonical seeded policy remain explicit. No Core API,backend policy,
+source implementation or checker changes are introduced by this review.

@@ -136,3 +136,17 @@ execution changes. Regenerate the fixture with
 `tests/unit/fixtures/generate_packed_word.py`, the frozen CSV and source tree.
 The `--x86` option requires an executable x86_64 environment and its compiler.
 Run strict typing, formatting, scope, architecture, IR and protected API checks.
+
+## Complete remaining source dispositions (2026-11-29)
+
+The six previously open source responsibilities now have individual decisions
+in SIMD_SOURCE_PLATFORM_DISPOSITION.md under the user-approved faithful-migration
+rule. Every AVX256/AVX512 numerical method has the existing shared native owner;
+all architecture aliases,test/benchmark macros and24original test definitions
+are mapped. Fresh ARM/SSE observations are byte-identical,all three x86 compile
+profiles and both complete AVX method probes compile,and267native consumer
+checks plus strict5 pass. Original ISA-runtime/seeded-state/throughput certificates
+remain explicitly missing. No original guard or source test is patched,and
+compile-only evidence is not called hardware execution. The earlier open-parent
+text records the prior rule;the detailed current decisions supersede it without
+removing those platform gaps.
