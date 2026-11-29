@@ -12,11 +12,10 @@ from ...compiler.formats.legacy_complex_phase_factories import (
 )
 from ...compiler.formats.legacy_component_resolution import ComponentFactory
 from ...compiler.formats.legacy_unitary_block_factories import UnitaryPairOwner
-from ...compiler.registers.component_control import quantum_control_signature
+from ...compiler.registers.component_control import positive_control_signature
 from ...compiler.registers.lookup.arctan_lookup_component import arctan_lookup_program
 from ...compiler.registers.lookup.arctangent_declaration import ArctangentDeclaration
 from ...core.ir.program import FunctionRecord, ProgramRecord
-from ...core.ir.program.register_types import quantum_bit_type
 from ...errors import SerializationError
 from ._component_library import _gate_program
 from ._gate_metadata import cirq_gate_signature
@@ -24,15 +23,19 @@ from .conversion import _cirq
 
 
 def _arctan_program(
-    width: int, precision: int, *, controlled: bool = False
+    width: int,
+    precision: int,
+    *,
+    controlled: bool = False,
+    control_count: int | None = None,
 ) -> ProgramRecord:
+    count = int(controlled) if control_count is None else control_count
     if precision <= 62:
-        return arctan_lookup_program(width, precision, controlled=controlled)
+        return arctan_lookup_program(width, precision, control_count=count)
     # Original parents still expose these calls, even when the original scalar
     # codec overflows. Retain the opaque self-inverse leaf and refuse binding.
     signature = ArctangentDeclaration(width, precision).signature
-    if controlled:
-        signature = quantum_control_signature(signature, ((quantum_bit_type(), ()),))
+    signature = positive_control_signature(signature, count)
     return ProgramRecord(
         (FunctionRecord("source_arctan", (), registers=tuple(signature)),)
     )
@@ -109,6 +112,7 @@ def positive_complex_phase_pair(
     precision: int,
     *,
     on_context: Callable[[ComplexPhaseContext], None] | None = None,
+    control_count: int = 1,
 ) -> tuple[ProgramRecord, ProgramRecord]:
     """Compose source-positive child calls from an explicit controlled encoder.
 
@@ -116,107 +120,34 @@ def positive_complex_phase_pair(
     the source's opaque arithmetic leaf. Signed phase controls retain the source
     merged S/T controls and the three-call controlled-CZPow decomposition.
     """
-    import numpy as np
-
-    from ...compiler.formats.legacy_component_arguments import (
-        ControlSpecification,
-        ExternalGatePayload,
-    )
-    from ...compiler.formats.legacy_controlled_factories import (
-        controlled_via_and_factories,
-    )
-    from ...compiler.formats.legacy_fixed_gate_factories import fixed_gate_factories
     from ...compiler.registers.component_adjoint import adjoint_component_calls
     from ...compiler.registers.phase.complex_phase_component import (
         complex_phase_oracle_program,
     )
-    from ...compiler.registers.primitives.controlled_rotation_component import (
-        positive_controlled_cz_power_program,
-    )
-    from ...core.ir.program.register_types import quantum_bit_type
-    from ._component_library import cirq_gate_library_factories
+    from ._complex_phase_stages import typed_phase_context
 
-    if type(precision) is not int or precision < 0:
-        raise SerializationError(
-            "Controlled complex phase requires a concrete precision"
-        )
-    registers = encoder_pair[0].functions[0].registers
-    if registers is None:
-        raise SerializationError("Controlled encoder requires typed ports")
-    width = sum(int(r.total_bits()) for r in registers if r.name in target_names)
-    lookup = _arctan_program(width, precision, controlled=True)
-    cirq = _cirq()
-    fixed = fixed_gate_factories()
-    native_controls = controlled_via_and_factories()
-    gates = cirq_gate_library_factories()
-
-    def program(record: FunctionRecord | ProgramRecord) -> ProgramRecord:
-        return record if isinstance(record, ProgramRecord) else ProgramRecord((record,))
-
-    def phase(index: int, sign: int, inverse: bool) -> ProgramRecord:
-        exponent = (-1 if inverse else 1) / 2 ** (1 + index)
-        if sign == 1:
-            return positive_controlled_cz_power_program(-exponent)
-        if index < 2:
-            kind = "s_gate.SGate" if index == 0 else "t_gate.TGate"
-            child = fixed["qualtran.bloqs.basic_gates." + kind](
-                "phase_atom", None, {"is_adjoint": int(inverse)}
-            )
-            factory = native_controls[
-                "qualtran.bloqs.mcmt.controlled_via_and.ControlledViaAnd"
-            ]
-        else:
-            raw = cirq.Z**exponent
-            child = gates["qualtran.cirq_interop._cirq_to_bloq.CirqGateAsBloq"](
-                "phase_atom",
-                None,
-                {"gate": ExternalGatePayload(cirq.to_json_gzip(raw))},
-            )
-            factory = gates["qualtran.bloqs.mcmt.controlled_via_and.ControlledViaAnd"]
-        root = child.functions[0] if isinstance(child, ProgramRecord) else child
-        return program(
-            factory(
-                f"signed_{index}_{sign}_{int(inverse)}",
-                None,
-                {
-                    "subbloq": root,
-                    "ctrl_spec": ControlSpecification(
-                        (
-                            (
-                                quantum_bit_type(),
-                                np.array([1, 0]),
-                            ),
-                        )
-                    ),
-                },
-            )
-        )
-
-    phases = tuple(phase(i, sign, False) for i in range(precision) for sign in (0, 1))
-    inverse_phases = tuple(
-        phase(i, sign, True) for i in range(precision) for sign in (0, 1)
+    if type(control_count) is not int or control_count < 1:
+        raise SerializationError("Positive phase requires positive control count")
+    context = typed_phase_context(
+        encoder_pair, target_names, precision, control_count=control_count
     )
     if on_context is not None:
-        on_context(
-            ComplexPhaseContext(
-                encoder_pair, (lookup, lookup), phases, target_names, inverse_phases
-            )
-        )
+        on_context(context)
     forward = complex_phase_oracle_program(
-        *encoder_pair,
-        lookup,
-        lookup,
-        phases,
-        target_names=target_names,
-        controlled=True,
+        *context.encoder_pair,
+        *context.arctan_pair,
+        context.phases,
+        target_names=context.target_names,
+        control_count=control_count,
     )
+    assert context.inverse_phases is not None
     inverse = adjoint_component_calls(
         forward,
         (
             encoder_pair,
             (encoder_pair[1], encoder_pair[0]),
-            (lookup, lookup),
-            *tuple(zip(phases, inverse_phases, strict=True)),
+            (context.arctan_pair[0], context.arctan_pair[1]),
+            *tuple(zip(context.phases, context.inverse_phases, strict=True)),
         ),
     )
     return forward, inverse
