@@ -24,8 +24,9 @@ failure. Temporary assets use pathlib with scoped descriptor/path cleanup.
 
 The source temporary-file destructor unlinks its path but leaves its original
 mkstemp descriptor open. The native context closes the descriptor and unlinks
-on scope exit. This ownership correction is explicit. K-0326 remains open for
-the original descriptor leak. The original source remains unchanged.
+on scope exit. This ownership correction is explicit. K-0326 is accepted under
+the user-approved 2026-11-27 complete-migration rule while the original
+descriptor leak remains an explicit source defect. The original source is unchanged.
 
 External random_device results are nondeterministic. The source harness runs
 that route for a shape/success check. Deterministic seed_seq and original
@@ -48,7 +49,7 @@ complex-state, branch, clean-work and actual primitive evidence is reused.
 | read_contents / read_bytes / write_contents | All 256 byte values, complete replacement/truncation and empty files preserve observed bytes. Native filesystem exceptions replace source runtime_error wrappers. |
 | destructor and descriptor | Original path removal plus leaked original descriptor is reproduced. Native context deliberately closes and removes its asset, including failed test scopes and paths already removed. |
 | Static shared RNG state | Explicit fixture-owned stream replaces process mutable globals. Child order is independent of subsequent child consumption order. |
-| Header declarations | All declared routes have an owned native test equivalent. K-0327 is accepted; original defect remains recorded on K-0326. |
+| Header declarations | All declared routes have an owned native test equivalent. K-0327 is accepted; the original defect remains recorded separately from K-0326 migration acceptance. |
 
 The frozen two-file blobs are verified before compiling an include-wrapper of
 the unchanged source. No token substitution or entropy interception is used.
@@ -67,3 +68,18 @@ standard all-zero-state repair branch unobserved. Combined coverage is 98%.
 Black, Ruff, team scope, architecture, internal IR and protected API checks pass.
 Architecture-specific random_device and filesystem portability remain separate
 from this host's observations. No new production dependency is introduced.
+
+## Current complete-file review (2026-11-29)
+
+Both original shared-support blobs are freshly verified against the locked
+inventory. All constructors, output/storage methods, random-stream roles and
+cleanup responsibilities retain the complete mapping above. Current combined
+comparator/fuzz/shared-fixture regression passes 139 cases without skips.
+Original compiled stream/lookup/descriptor observations remain attributed to
+the 2026-11-22 run; this review does not claim a new C++ build or paired OS entropy.
+
+Safe scoped descriptor cleanup and fixture-local RNG ownership are explicit
+FlagQuantum adaptations, not literal reproduction of a leaked descriptor or
+mutable process-global lifetime. Native cleanup after failures remains validated
+independently. No unsupported source-success route is removed, no performance
+claim is added, and no quantum primitive or cost model is introduced.
