@@ -165,6 +165,13 @@ jobs:
       queue: max
     timeout-minutes: 20
     steps:
+      - &source_job_stage
+        name: Allocate an isolated source area for this job
+        id: source-stage
+        run: |
+          root="$(mktemp -d "$RUNNER_TEMP/fq-source.XXXXXXXX")"
+          echo "path=$root/input" >> "$GITHUB_OUTPUT"
+          echo "FQ_CI_SOURCE_DIR=$root/input" >> "$GITHUB_ENV"
       - &source_transport_1
         uses: actions/download-artifact@v8.0.2
         id: source-incremental-download
@@ -173,7 +180,7 @@ jobs:
         with:
           digest-mismatch: error
           name: ci-source-incremental-${{ needs.prepare-source.outputs.artifact-key }}
-          path: ${{ runner.temp }}/ci-source
+          path: ${{ steps.source-stage.outputs.path }}
       - &source_transport_2
         name: Recover source artifact using verified HTTP/1 transport
         id: source-incremental-retry
@@ -183,7 +190,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           FQ_CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           FQ_CI_SOURCE_ARTIFACT: ci-source-incremental-${{ needs.prepare-source.outputs.artifact-key }}
-          FQ_CI_SOURCE_OUTPUT: "${{ runner.temp }}/ci-source-incremental-retry"
+          FQ_CI_SOURCE_OUTPUT: "${{ steps.source-stage.outputs.path }}-incremental-retry"
         run: &source_artifact_retry_loader |
           timeout --kill-after=5s 110s python3 - <<'PYTHON'
           import hashlib
@@ -233,7 +240,7 @@ jobs:
         id: source-incremental-promote
         if: ${{ steps.source-incremental-retry.outcome == 'success' }}
         env:
-          FQ_CI_SOURCE_DIR: "${{ runner.temp }}/ci-source"
+          FQ_CI_SOURCE_DIR: "${{ steps.source-stage.outputs.path }}"
         run: |
           previous="$FQ_CI_SOURCE_DIR-incremental-abandoned"
           retry="$FQ_CI_SOURCE_DIR-incremental-retry"
@@ -245,15 +252,15 @@ jobs:
       - name: Check whether cached Git objects complete the source tree
         id: source-cache
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
           if [ ! -d .git ]; then
             git init .
           fi
-          git index-pack --stdin < "$RUNNER_TEMP/ci-source/source.pack"
+          git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
           if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
-            git show "$sha:tools/ci/ci_source_archive.py" > "$RUNNER_TEMP/ci-source/cleanup-source.py"
-            python3 "$RUNNER_TEMP/ci-source/cleanup-source.py" --cleanup-containers
+            git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/cleanup-source.py"
+            python3 "$FQ_CI_SOURCE_DIR/cleanup-source.py" --cleanup-containers
           fi
           complete=false
           if objects="$(git rev-list --objects --missing=print --no-walk "$sha")"; then
@@ -268,10 +275,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
-          git show "$sha:tools/ci/ci_source_archive.py" > "$RUNNER_TEMP/ci-source/repair-source.py"
-          if timeout --kill-after=15s 120s python3 "$RUNNER_TEMP/ci-source/repair-source.py"; then
+          git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/repair-source.py"
+          if timeout --kill-after=15s 120s python3 "$FQ_CI_SOURCE_DIR/repair-source.py"; then
             echo "complete=true" >> "$GITHUB_OUTPUT"
           else
             echo "complete=false" >> "$GITHUB_OUTPUT"
@@ -285,7 +292,7 @@ jobs:
         with:
           digest-mismatch: error
           name: ci-source-${{ needs.prepare-source.outputs.artifact-key }}
-          path: ${{ runner.temp }}/ci-source
+          path: ${{ steps.source-stage.outputs.path }}
       - &source_transport_5
         name: Recover source artifact using verified HTTP/1 transport
         id: source-full-retry
@@ -295,14 +302,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           FQ_CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           FQ_CI_SOURCE_ARTIFACT: ci-source-${{ needs.prepare-source.outputs.artifact-key }}
-          FQ_CI_SOURCE_OUTPUT: "${{ runner.temp }}/ci-source-full-retry"
+          FQ_CI_SOURCE_OUTPUT: "${{ steps.source-stage.outputs.path }}-full-retry"
         run: *source_artifact_retry_loader
       - &source_transport_6
         name: Use the successful full source retry
         id: source-full-promote
         if: ${{ steps.source-full-retry.outcome == 'success' }}
         env:
-          FQ_CI_SOURCE_DIR: "${{ runner.temp }}/ci-source"
+          FQ_CI_SOURCE_DIR: "${{ steps.source-stage.outputs.path }}"
         run: |
           previous="$FQ_CI_SOURCE_DIR-full-abandoned"
           retry="$FQ_CI_SOURCE_DIR-full-retry"
@@ -313,12 +320,12 @@ jobs:
           mv "$retry" "$FQ_CI_SOURCE_DIR"
       - name: Restore and verify this run's exact source commit
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
           if [ ! -d .git ]; then
             git init .
           fi
-          git index-pack --stdin < "$RUNNER_TEMP/ci-source/source.pack"
+          git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
           printf '%s\n' "$sha" >> .git/shallow
           sort -u .git/shallow -o .git/shallow
           git config --worktree core.sparseCheckout false
@@ -435,21 +442,22 @@ jobs:
     env:
       XLA_PYTHON_CLIENT_PREALLOCATE: "false"
     steps:
+      - *source_job_stage
       - *source_transport_1
       - *source_transport_2
       - *source_transport_3
       - name: Check whether cached Git objects complete the source tree
         id: source-cache
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
           if [ ! -d .git ]; then
             git init .
           fi
-          git index-pack --stdin < "$RUNNER_TEMP/ci-source/source.pack"
+          git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
           if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
-            git show "$sha:tools/ci/ci_source_archive.py" > "$RUNNER_TEMP/ci-source/cleanup-source.py"
-            python3 "$RUNNER_TEMP/ci-source/cleanup-source.py" --cleanup-containers
+            git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/cleanup-source.py"
+            python3 "$FQ_CI_SOURCE_DIR/cleanup-source.py" --cleanup-containers
           fi
           complete=false
           if objects="$(git rev-list --objects --missing=print --no-walk "$sha")"; then
@@ -464,10 +472,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
-          git show "$sha:tools/ci/ci_source_archive.py" > "$RUNNER_TEMP/ci-source/repair-source.py"
-          if timeout --kill-after=15s 120s python3 "$RUNNER_TEMP/ci-source/repair-source.py"; then
+          git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/repair-source.py"
+          if timeout --kill-after=15s 120s python3 "$FQ_CI_SOURCE_DIR/repair-source.py"; then
             echo "complete=true" >> "$GITHUB_OUTPUT"
           else
             echo "complete=false" >> "$GITHUB_OUTPUT"
@@ -477,12 +485,12 @@ jobs:
       - *source_transport_6
       - name: Restore and verify this run's exact source commit
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
           if [ ! -d .git ]; then
             git init .
           fi
-          git index-pack --stdin < "$RUNNER_TEMP/ci-source/source.pack"
+          git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
           printf '%s\n' "$sha" >> .git/shallow
           sort -u .git/shallow -o .git/shallow
           git config --worktree core.sparseCheckout false
@@ -672,21 +680,22 @@ jobs:
         host: [mc550-111, mc550-112, mc550-121, mc550-122]
         slot: [cpu01, cpu02, cpu03, cpu04, cpu05, cpu06, cpu07, cpu08, cpu09, cpu10, cpu11, cpu12, cpu13, cpu14, cpu15, cpu16]
     steps:
+      - *source_job_stage
       - *source_transport_1
       - *source_transport_2
       - *source_transport_3
       - name: Check whether cached Git objects complete the source tree
         id: source-cache
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
           if [ ! -d .git ]; then
             git init .
           fi
-          git index-pack --stdin < "$RUNNER_TEMP/ci-source/source.pack"
+          git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
           if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
-            git show "$sha:tools/ci/ci_source_archive.py" > "$RUNNER_TEMP/ci-source/cleanup-source.py"
-            python3 "$RUNNER_TEMP/ci-source/cleanup-source.py" --cleanup-containers
+            git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/cleanup-source.py"
+            python3 "$FQ_CI_SOURCE_DIR/cleanup-source.py" --cleanup-containers
           fi
           complete=false
           if objects="$(git rev-list --objects --missing=print --no-walk "$sha")"; then
@@ -701,10 +710,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
-          git show "$sha:tools/ci/ci_source_archive.py" > "$RUNNER_TEMP/ci-source/repair-source.py"
-          if timeout --kill-after=15s 120s python3 "$RUNNER_TEMP/ci-source/repair-source.py"; then
+          git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/repair-source.py"
+          if timeout --kill-after=15s 120s python3 "$FQ_CI_SOURCE_DIR/repair-source.py"; then
             echo "complete=true" >> "$GITHUB_OUTPUT"
           else
             echo "complete=false" >> "$GITHUB_OUTPUT"
@@ -714,12 +723,12 @@ jobs:
       - *source_transport_6
       - name: Restore and verify this run's exact source commit
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
           if [ ! -d .git ]; then
             git init .
           fi
-          git index-pack --stdin < "$RUNNER_TEMP/ci-source/source.pack"
+          git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
           printf '%s\n' "$sha" >> .git/shallow
           sort -u .git/shallow -o .git/shallow
           git config --worktree core.sparseCheckout false

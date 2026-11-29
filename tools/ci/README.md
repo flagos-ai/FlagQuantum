@@ -66,3 +66,9 @@ run/head/attempt, artifact SHA-256, safe members and source identity remain
 mandatory. Retry output is isolated and published atomically, and the existing
 Git/source and coverage-plan checks still run. See the
 [source transport recovery declaration](../../docs/development/migration/source-artifact-transport-recovery.md).
+
+Each source-consuming job first allocates its own fresh area under `RUNNER_TEMP`.
+The `source-stage` output and `FQ_CI_SOURCE_DIR` identify that area's canonical
+input. Retries, abandoned partial data and full-source fallback remain isolated
+inside it, so a previous job's retained source directories cannot block or
+contaminate a later job. No older directory is removed or overwritten.
