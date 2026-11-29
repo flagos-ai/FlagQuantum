@@ -124,6 +124,18 @@ still need scoped constructor context. The mean's explicit live child owners
 already cover its relevant direct calls; no nonexistent original code codec is
 added to conceal that independent constructor gap.
 
+### Controlled phase dependency correction
+
+Follow-up constructor inspection found that the positive signed-one phase
+used a raw SDK stream where the typed source provides three logical calls.
+The [shared controlled phase dependency](CONTROLLED_PHASE_DEPENDENCY_AUDIT.md)
+now retains that available parent and explicitly labels its native realization
+of the opaque controlled And. The mean's forward/inverse, predicate controls,
+signed powers, full complex columns, private cleanup and all-history erasure
+obligations have been revalidated. This corrects a dependency of the existing
+Q-0566 acceptance; it does not add another accepted item. The original generator
+stream and its older primitive receipts remain a separate protocol.
+
 ### Current primitive and model receipts
 
 | Encoder width / precision | Typed mean actual instructions | Actual measurements | Actual private peak | Original model measurements | Original model peak |

@@ -62,7 +62,12 @@ operands, classical feedback, angles, instruction counts and per-wire order matc
 The follow-up mean-estimation batch checks every matrix payload exactly as well.
 Single S/T phase aliases are normalized for comparison; no gate is removed,
 fused or resynthesized. Raw controlled phases retain their source-selected SDK
-recipe rather than an equal-unitary named CZPow substitute.
+recipe rather than an equal-unitary named CZPow substitute. This describes
+the original generator protocol. The positive typed Bloq protocol is distinct:
+its signed-one phase has an available three-call Controlled(CZPow)
+decomposition. The native positive-phase owner now retains controlled And,
+CZPow, and controlled And erasure instead of substituting the generator's
+fifteen-call SDK stream. See [controlled phase dependency](CONTROLLED_PHASE_DEPENDENCY_AUDIT.md).
 
 Construction runs with Qualtran blocked. A pre-resolved replacement context
 produces an identical complete Program with both Qualtran and Cirq blocked.
