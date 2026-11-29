@@ -169,3 +169,35 @@ unchanged. No provisioning code, registration, label, quota, resource or
 workflow change belongs to this reader correction. Preserve the first full
 failure and rerun the reader plus complete acceptance; it is not a reason to
 remove staging or relax the digest/physical-slot checks.
+
+## BW range recovery after the first complete repair
+
+The first parent repair `ba427712c`, run `46221967221`, preserves repeated
+BW-only failures in the new recovery step: the initial action reaches its
+60-second limit, then the HTTP/1 helper reaches the shared 75-second limit.
+The existing logs do not identify which helper request consumed that limit;
+local successful downloads do not qualify the physical BW route. Preserve all
+original job logs, the full failure inventory and earlier timing observations.
+
+Integration authorizes an amendment limited to this declaration, the existing
+`tools/ci/ci_source_archive.py` owner, its README and
+`tests/unit/test_ci_source_artifact_download.py`. Add fixed, credential-free
+phase/progress messages and bounded ZIP byte-range recovery within the same
+75-second deadline and original 110-second outer/2-minute step limits.
+The current failed run's exact artifact was probed with first/last 64-KiB
+ranges: both returned 206 with exact Content-Range and byte counts.
+This local capability probe is not a BW performance qualification.
+
+Use at most four in-flight ranges, reuse the first verified HTTPS redirect
+without forwarding API credentials, and retry a failed range at most twice.
+Verify range offsets, total size and bounded bodies, then the original whole
+artifact SHA256 and all existing run/head/attempt/source/ZIP/Git checks before
+atomic publication. Missing, overlapping, reordered, truncated or mixed bytes
+must never be published. Preserve a correct whole response when a server
+ignores Range. Keep the existing workflow order, admission, runner selectors,
+scientific inputs and refusal checks. No new dependency, module, job, PR,
+budget increase or same-source CI rerun belongs to this amendment. Validate
+partial-body failure, exact resume/range assembly, concurrency/deadline caps,
+credential stripping and malformed responses, then use the existing two PRs.
+
+Protocol reference: [Azure Blob byte-range responses](https://learn.microsoft.com/en-us/rest/api/storageservices/specifying-the-range-header-for-blob-service-operations).
