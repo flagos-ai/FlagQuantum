@@ -68,10 +68,10 @@ retirement events for X and Z.
 - Arbitrary external supplier discovery and foreign graph objects remain outside
   native IR. Selected providers are explicit and fail closed when unavailable.
 
-Q-0891 remains open under closure rule5 for the source empty-output, zero-width
-and direct-input discard defects. The native initialized graph's explicit
+The historical closure rule5 kept Q-0891 open for the source empty-output,
+zero-width and direct-input discard defects. The native initialized graph's explicit
 retirement and reset policies are covered. The empty-output negative record
-Q-0891.04 remains unchecked.
+Q-0891.04 was therefore left unchecked in that historical decision.
 
 ## Measured resources and model estimates
 
@@ -115,3 +115,31 @@ The first concentrated attempt recorded two gradient-assertion roundoff failures
 normalized to [0,1], retaining the 5e-16 comparison threshold; the final complete
 concentrated run above passes. The initial log is retained as
 `g2-zero-discard-regression-first.log` in the local reference evidence folder.
+
+## Faithful migration acceptance review (2026-11-29)
+
+The user-approved faithful-migration rule applies individually to all nine
+functions, the discard class, and their direct dependencies above. Current
+regression passes 222 cases, including both unchanged original tests, exact
+custom/idle graph connectivity, initialization call order, complete complex
+measurement branches, gradients, pure discard refusal and mixed trace effects.
+Four source/dependency blobs remain unchanged. Existing physical append and
+allocation/retirement evidence is reused within its recorded input domains.
+
+Empty-output inference and zero-width source preparation failures are retained
+as reproduced upstream defects. Direct-input discard remains a separately
+validated native extension; its malformed original graph is not presented as
+identical nodes or a successful literal contraction. Native integer labels and
+explicit providers replace foreign graph identities and implicit method calls
+at their owning boundaries. No supported source invocation was found missing
+from the complete mapped finite-domain responsibilities.
+
+Q-0891 and its recorded empty-output disposition Q-0891.04 are accepted for
+faithful migration. This does not certify the original failures as correct,
+waive native validation or enable arbitrary external object discovery in IR.
+Classical pure-state ports and unsupported physical dimensions remain explicit
+refusals. No production file, protected API, checker or reference is changed.
+Tensor conversion adds no physical gates or private work; the emitted X/Z
+measurement streams and separate original four-Clifford/one-measurement model
+remain the accounts listed above, with an additional reset only under the
+explicit native reset policy. No hardware-performance claim is introduced.
