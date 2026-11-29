@@ -74,38 +74,6 @@ python tests/unit/fixtures/generate_kickmix_modular_doubling_workloads.py \
 python -m benchmarks.benchmark_physical_modular_doubling
 ```
 
-## Complete four-function dispatch review (2026-11-29)
-
-| Original definition | Authoritative native owner |
-| --- | --- |
-| gen_imul2_mod_exact | modular/exact_modular_doubling.exact_modular_doubling_ir forward body |
-| gen_imul2_inv_mod_with_subcmp_merged_by_inlining | Same owner, explicit inverse body |
-| gen_imul2_mod | modular/modular_doubling_dispatch.modular_doubling_program forward dispatch |
-| gen_imul2_inv_mod | Same owner, source-ordered inverse dispatch |
-
-All four definitions and direct adder, rotate, comparator, builder and workspace
-dependencies were inspected. Forward tolerance increment, inverse threshold,
-control/literal endpoints, full-capacity modulus, target bit order, saved outer
-measurement and nested feedback stay source-owned. Native exact and fallback
-bodies preserve those choices rather than deriving a mathematical inverse.
-
-Current combined lookup/doubling regression passes 556 cases. Both fresh
-unchanged width256 source workloads reproduce their committed fixtures exactly,
-including all marks and conditions. Existing1068effective-stream and small
-all-history complex/dirty-work certificates remain unchanged;the64sample wide
-basis checks are not promoted to exhaustive large coherent execution. Original
-six-test evidence and its exact blobs are reused at their recorded revision.
-
-K-0121 is accepted under the user-approved faithful-migration rule. Finite
-tolerance remains the original approximation, including13/7to14instead of1.
-All-literal-ones fallback still rejects the source's empty complemented-span
-access;the recorded inverse signal and separate exact entry remain explicit.
-Inherited unsupported work layouts are not counted as successful stream matches.
-Native generation remains slower than the source benchmark;no timing parity is
-claimed. Actual primitive/expanded IR counts are distinct,and this routine has
-no independent analytical cost model. No source,production or contract change
-is made by this individual acceptance review.
-
 ## Complete implementation review (2026-11-29)
 
 | Original definition | Native owner |
@@ -118,7 +86,9 @@ is made by this individual acceptance review.
 All four functions and direct mixed-adder, bit-rotation, comparator, measured
 predicate and workspace dependencies were reviewed. The shared exact and
 fallback owners preserve source traversal, tolerance arithmetic, saved feedback,
-operand order and caller clean/dirty ownership. Big-endian public words retain
+operand order and caller clean/dirty ownership. Forward tolerance increment,
+inverse thresholds, literal endpoints and saved nested feedback remain source-ordered.
+Big-endian public words retain
 source span order at the adapter; no mathematical self-inverse substitute is
 used for the explicit source inverse schedule.
 
