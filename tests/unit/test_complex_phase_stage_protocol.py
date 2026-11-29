@@ -1,5 +1,12 @@
 """Named Bloq phase children retain available source decompositions recursively."""
 
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+except ModuleNotFoundError as _reference_import_error:
+    unavailable_reference(_reference_import_error)
+
 import pytest
 
 from flagquantum.compiler.registers.component_definition_match import (
@@ -12,6 +19,97 @@ from flagquantum.ecosystem.cirq._complex_phase_stages import typed_signed_phase
 from tests.unit.bit_view_call_checks import assert_source_bit_view_calls
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
+
+
+@pytest.mark.parametrize("count", (2, 3, 4))
+@pytest.mark.parametrize("kind", ("negative", "array", "word", "heterogeneous"))
+def test_pauli_controls_merge_existing_toffoli_clause_in_source_order(
+    count: int, kind: str
+) -> None:
+    from qualtran import CtrlSpec, QBit, QUInt
+    from qualtran.bloqs.basic_gates import Toffoli
+
+    from flagquantum.compiler.formats.legacy_component_arguments import (
+        ControlSpecification,
+    )
+    from flagquantum.compiler.formats.legacy_word_factories import _rename_program
+    from flagquantum.core.ir.program.register_types import quantum_bit_type
+    from flagquantum.core.ir.program.registers import RegisterType
+    from flagquantum.ecosystem.cirq._complex_phase_ownership import _x_owner
+    from tests.unit.measurement_certificate import certify_erasure_histories
+    from tests.unit.sparse_register_execution import execute_sparse_register
+    from tests.unit.test_mean_estimation_multiple_controls import bind
+
+    values = {
+        "negative": (np.array(0),),
+        "array": (np.array([0, 1]),),
+        "word": (np.array(2),),
+        "heterogeneous": (np.array(2), np.array(0)),
+    }[kind]
+    source_types = (
+        (QUInt(2), QBit())
+        if kind == "heterogeneous"
+        else (QUInt(2),) if kind == "word" else (QBit(),)
+    )
+    native_types = (
+        (RegisterType("uint", 2), quantum_bit_type())
+        if kind == "heterogeneous"
+        else (RegisterType("uint", 2),) if kind == "word" else (quantum_bit_type(),)
+    )
+    spec = CtrlSpec(qdtypes=source_types, cvs=values)
+    source = Toffoli()
+    for _ in range(count - 2):
+        source = source.get_ctrl_system(CtrlSpec())[0]
+    source = source.get_ctrl_system(spec)[0]
+    owner = _x_owner(count)
+    assert owner.select is not None
+    selected = owner.select(
+        ControlSpecification(tuple(zip(native_types, values, strict=True)))
+    )
+    record = _rename_program(selected.pair[0], "main")
+    assert_source_bit_view_calls(
+        source.decompose_bloq(), record, record.functions[0].name
+    )
+    bound, logical, clean = bind(record)
+    ir = bound.circuit
+    events = sum(op.name == "measure" for op in ir.instructions)
+    from qualtran.resource_counting import QECGatesCost, QubitCount, get_cost_value
+
+    assert (
+        events
+        == count
+        + sum(
+            int(dtype.num_bits) * value.size
+            for dtype, value in zip(source_types, values, strict=True)
+        )
+        - 1
+    )
+    assert sum(op.name in {"t", "tdg"} for op in ir.instructions) == 4 * events
+    model = get_cost_value(source, QECGatesCost())
+    assert model.and_bloq == model.measurement == events
+    assert get_cost_value(source, QubitCount()) == ir.n_wires
+    assert (
+        certify_erasure_histories(
+            ir.instructions,
+            n_wires=ir.n_wires,
+            zero_wires=clean,
+            check_clean_output=False,
+        )
+        == events
+    )
+    expected = source.tensor_contract()
+    stride = 1 << len(clean)
+    for column in range(1 << logical):
+        actual = execute_sparse_register(ir, {column * stride: 1 + 0j}, seed=19)
+        target = {
+            row * stride: complex(expected[row, column])
+            for row in range(1 << logical)
+            if abs(expected[row, column]) > 1e-12
+        }
+        assert all(
+            actual.get(key, 0) == pytest.approx(target.get(key, 0), abs=1e-11)
+            for key in actual.keys() | target.keys()
+        )
 
 
 @pytest.mark.parametrize("index", (0, 1, 2, 7, 31))

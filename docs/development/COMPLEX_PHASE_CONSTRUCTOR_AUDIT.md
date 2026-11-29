@@ -198,3 +198,35 @@ realization. Actual private peaks exclude public ports; original total peaks
 include them. Source refusals are not zero estimates or primitive-count matches.
 The full gate counters, original estimates and source errors are in
 `g2-phase-nondefault-resource-rows-20261129.json`.
+
+## Toffoli control-selection dependency correction
+
+A subsequent dependency review found that the source Toffoli control getter
+merges its existing positive two-bit clause with newly supplied control clauses.
+The native phase ownership context previously treated that case as a separate
+predicate. The shared X-family owner now preserves the original array clause,
+prepends additional scalar clauses in source order, and delegates selection to
+the existing exact predicate owner. This changes internal ownership only; no
+Core instruction, public entry point or source file is changed.
+
+Twelve direct cases cover two through four existing controls with negative,
+array, packed-word and heterogeneous extra controls. Root calls and operands,
+all complex operator columns, all-history erasure certificates, zero private
+work, actual T/measurement inventories and separate source And/measurement and
+peak models agree. Two complete phase constructor cases exercise the same
+dependency through the ordinary resolver and exact inverse. These fourteen
+focused cases pass, with strict typing on all three changed Python files.
+
+An additional bounded intake records NN, NNA, NG, NGA, NCN, NCNA, NNC and NNCW
+wrapper paths separately in g2-phase-nested-predicate-intake-20261129.json.
+Seven source-success paths match native root calls. NCNA fails in the unchanged
+source with a missing ctrl1 Soquet; it is not counted as native execution proof.
+Root intake is distinct from the complete amplitude and branch certificates.
+This dependency correction does not add a second acceptance of Q-0564.
+
+The final combined constructor/stage regression passes all 330 cases in
+266.44 seconds. Strict three-file typing, Black/Ruff, ecosystem scope and
+architecture checks pass. Thirty-five frozen reference blobs remain identical;
+the dependency-policy comparison retains the same 576 findings in 367 files
+without adding diagnostics or changing a checker. Original serialization
+deprecation warnings remain visible.

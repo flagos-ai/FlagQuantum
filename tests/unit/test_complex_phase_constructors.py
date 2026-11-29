@@ -52,7 +52,12 @@ pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
 
 def _resolve(
-    source: Any, encoder: Any, depth: int, *, control_owner: bool = True
+    source: Any,
+    encoder: Any,
+    depth: int,
+    *,
+    control_owner: bool = True,
+    positive_depth: int = 3,
 ) -> ProgramRecord:
     import sys
 
@@ -61,7 +66,7 @@ def _resolve(
     original = (_capture(encoder, "encoder"), _capture(encoder.adjoint(), "erase"))
     positive_pairs = []
     positive = encoder
-    for count in range(1, 4):
+    for count in range(1, positive_depth + 1):
         positive = positive.get_ctrl_system(CtrlSpec())[0]
         positive_pairs.append(
             (
@@ -242,13 +247,13 @@ def _source(mode: str, precision: int) -> tuple[Any, Any, Any]:
     ),
 )
 def test_actual_wrapper_library_keeps_source_operands_and_complex_channel(
-    mode: str, depth: int, precision: int
+    mode: str, depth: int, precision: int, positive_depth: int = 3
 ) -> None:
 
     source, encoder, base = _source(mode, precision)
-    record = _resolve(source, encoder, depth)
+    record = _resolve(source, encoder, depth, positive_depth=positive_depth)
     assert_source_bit_view_calls(source.decompose_bloq(), record)
-    if mode in {"word:D", "word:R", "word:W", "word:H"}:
+    if mode in {"word:D", "word:R", "word:W", "word:H", "word:NCCW", "word:NCCWA"}:
         source_stages = [
             instance.bloq
             for instance, _, _ in source.decompose_bloq().iter_bloqsoqs()
@@ -269,7 +274,11 @@ def test_actual_wrapper_library_keeps_source_operands_and_complex_channel(
             child = functions[operations[position].callee or ""]
             if not {op.opcode for b in child.blocks for op in b.operations} <= views:
                 native_stages.append(child.name)
-        assert len(source_stages) == len(native_stages) == 4 + 2 * precision
+        assert (
+            len(source_stages)
+            == len(native_stages)
+            == (3 if mode.startswith("word:NCCW") else 4 + 2 * precision)
+        )
         for original, callee in zip(source_stages, native_stages, strict=True):
             assert type(original).__name__ == "ControlledViaAnd"
             assert_source_bit_view_calls(original.decompose_bloq(), record, callee)
@@ -394,6 +403,15 @@ def test_nondefault_controls_retain_current_adjoint_and_nested_child_owners(
 ) -> None:
     test_actual_wrapper_library_keeps_source_operands_and_complex_channel(
         "word:" + word, 0, 1
+    )
+
+
+@pytest.mark.parametrize("word", ("NCCW", "NCCWA"))
+def test_merged_toffoli_dependency_runs_in_complete_phase_constructor(
+    word: str,
+) -> None:
+    test_actual_wrapper_library_keeps_source_operands_and_complex_channel(
+        "word:" + word, 0, 1, positive_depth=4
     )
 
 

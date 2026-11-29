@@ -251,7 +251,22 @@ def _x_owner(count: int = 0) -> PhaseOwner:
         )
     else:
         module = merged_pauli_control_program((1, 1), "x", scalar_controls=count - 2)
-    return PhaseOwner((module, module), lambda: _x_owner(count + 1))
+    select: Callable[[ControlSpecification], PhaseOwner] | None = None
+    if count >= 2:
+        # Toffoli.get_ctrl_system appends its existing two-bit control clause.
+        # Later ControlledViaAnd selections prepend to that same merged spec.
+        previous = (
+            *((quantum_bit_type(), np.array(1)) for _ in range(count - 2)),
+            (quantum_bit_type(), np.array([1, 1])),
+        )
+
+        def merged(spec: ControlSpecification) -> PhaseOwner:
+            return predicate_owner(
+                _x_owner(), ControlSpecification((*spec.clauses, *previous))
+            )
+
+        select = merged
+    return PhaseOwner((module, module), lambda: _x_owner(count + 1), select=select)
 
 
 def predicate_children(
