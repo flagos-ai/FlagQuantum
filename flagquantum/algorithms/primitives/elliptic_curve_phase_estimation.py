@@ -92,6 +92,9 @@ class EllipticCurvePhaseEstimation:
     window: int
     multiplication_window: int = 1
 
+    def __str__(self) -> str:
+        return f"PE${self.point}$"
+
     @cached_property
     def addition_points(self) -> tuple[ECPoint, ...]:
         return phase_addition_points(self.width, self.window, self.point)
