@@ -60,3 +60,23 @@ direct AVX512 execution, seeded trajectories and hardware timing remain missing
 certificates. K-0277 is accepted for complete functional responsibilities under
 the approved rule, retaining those explicit limits. No optimized backend or
 performance equivalence is introduced.
+
+## K-0280: complete simd.h alias selection
+
+All seven includes and four aliases were reviewed. The existing native width
+argument selects64/128/256/512 numerical storage while preserving FlagQuantum's
+representation and canonical seeded entry. Original C++ aliases are not exported
+as another public value hierarchy. Compile-time feature selection is recorded
+independently of runtime numerical behavior:
+
+| Original compile profile | b64 / b128 / b256 / b512 |
+| --- | --- |
+| x86 SSE | polyfill64 / SSE128 / polyfill256 / polyfill512 |
+| x86 AVX2 | polyfill64 / SSE128 / AVX256 / polyfill512 |
+| x86 AVX512F+DQ with AVX2 | polyfill64 / SSE128 / AVX256 / AVX512 |
+
+Fresh static_assert probes verify all aliases against the unchanged header.
+The native ARM and translated-SSE fixtures independently execute their original
+alias outputs. This header defines no numerical algorithm, gate or backend
+policy beyond those selected owners. K-0280 is accepted with AVX runtime
+certificates still absent and weak source feature guards retained.
