@@ -41,7 +41,9 @@ def test_every_source_handoff_has_one_bounded_independent_retry(
             count += 1
             role = identifier.removesuffix("-download")
             retry, promotion = steps[index + 1 : index + 3]
-            assert first["uses"] == retry["uses"] == "actions/download-artifact@v8.0.2"
+            assert first["uses"] == "actions/download-artifact@v8.0.2"
+            assert "timeout --kill-after=5s 110s" in retry["run"]
+            assert "--download-artifact" in retry["run"]
             assert first["timeout-minutes"] == (
                 1 if role == "source-incremental" else 2
             )
@@ -55,13 +57,10 @@ def test_every_source_handoff_has_one_bounded_independent_retry(
                 + identifier
                 + ".outcome == 'failure' }}"
             )
-            assert retry["with"]["name"] == first["with"]["name"]
-            assert (
-                retry["with"]["digest-mismatch"]
-                == first["with"]["digest-mismatch"]
-                == "error"
-            )
-            assert retry["with"]["path"] != first["with"]["path"]
+            assert retry["env"]["FQ_CI_SOURCE_ARTIFACT"] == first["with"]["name"]
+            assert first["with"]["digest-mismatch"] == "error"
+            assert "Git blob SHA" in retry["run"]
+            assert retry["env"]["FQ_CI_SOURCE_OUTPUT"] != first["with"]["path"]
             assert promotion["id"] == role + "-promote"
             assert (
                 promotion["if"]

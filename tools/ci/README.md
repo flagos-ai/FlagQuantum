@@ -58,3 +58,11 @@ independent retries before checkout. A successful retry replaces the canonical
 input directory; the abandoned partial attempt stays separate. Git SHA/tree/blob
 and complete-source verification remain mandatory. Identical step definitions
 use standard YAML anchors. See the [source transport declaration](../../docs/development/migration/source-transport-bounds.md).
+
+If the initial Node source-artifact action stalls, the independent retry uses
+the same standalone source owner over bounded HTTP/1 REST requests. The helper
+is fetched for the exact source commit and Git-blob verified before checkout;
+run/head/attempt, artifact SHA-256, safe members and source identity remain
+mandatory. Retry output is isolated and published atomically, and the existing
+Git/source and coverage-plan checks still run. See the
+[source transport recovery declaration](../../docs/development/migration/source-artifact-transport-recovery.md).
