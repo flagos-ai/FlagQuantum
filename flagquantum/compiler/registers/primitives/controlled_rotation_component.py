@@ -14,6 +14,7 @@ from ....core.ir.program.signatures import Signature
 from ....core.parameters import Parameter, ParameterExpression
 from ..component_adjoint import adjoint_component_program
 from ..component_builder import ComponentProgramBuilder
+from ..component_control import positive_control_signature
 from ..component_gate_function import bit_gate_function
 from ..control.conjunction_program import and_component_program
 from ..control.controlled_and_component import positive_controlled_and_program
@@ -42,7 +43,9 @@ def controlled_z_power_program(exponent: RotationAngle) -> ProgramRecord:
     return builder.finalize({"q": controls})
 
 
-def positive_controlled_cz_power_program(exponent: RotationAngle) -> ProgramRecord:
+def positive_controlled_cz_power_program(
+    exponent: RotationAngle, *, control_count: int = 1
+) -> ProgramRecord:
     """Retain Controlled(CZPow)'s compute, controlled phase and erase calls.
 
     ctrl and the MSB-first q pair are through ports. Source Controlled(And)
@@ -51,24 +54,42 @@ def positive_controlled_cz_power_program(exponent: RotationAngle) -> ProgramReco
     """
     import numpy as np
 
+    if type(control_count) is not int or control_count < 1:
+        raise ValueError("Controlled CZ requires positive control count")
     builder = ComponentProgramBuilder(
-        Signature(
-            (
-                Register("ctrl", quantum_bit_type()),
-                Register("q", quantum_bit_type(), (2,)),
-            )
+        positive_control_signature(
+            Signature((Register("q", quantum_bit_type(), (2,)),)), control_count
         ),
         (),
     )
-    result = builder.call_program(positive_controlled_and_program(), builder.inputs)
+    names = tuple(builder.inputs)[:control_count]
+    result = builder.call_program(
+        positive_controlled_and_program(control_count=control_count), builder.inputs
+    )
+    middle = (
+        controlled_z_power_program(exponent)
+        if control_count == 1
+        else positive_controlled_cz_power_program(
+            exponent, control_count=control_count - 1
+        )
+    )
+    middle_names = tuple(r.name for r in middle.functions[0].registers or ())[:-1]
     phase = builder.call_program(
-        controlled_z_power_program(exponent),
-        {"q": np.array([result["ctrl"], result["target"]], dtype=object)},
+        middle,
+        {
+            **dict(zip(middle_names, (result[n] for n in names[:-1]), strict=True)),
+            "q": np.array([result[names[-1]], result["target"]], dtype=object),
+        },
     )
     phased = np.asarray(phase["q"])
     result = builder.call_program(
-        positive_controlled_and_program(uncompute=True),
-        {"ctrl": phased[0], "q": result["q"], "target": phased[1]},
+        positive_controlled_and_program(uncompute=True, control_count=control_count),
+        {
+            **dict(zip(names[:-1], (phase[n] for n in middle_names), strict=True)),
+            names[-1]: phased[0],
+            "q": result["q"],
+            "target": phased[1],
+        },
     )
     return builder.finalize(result)
 

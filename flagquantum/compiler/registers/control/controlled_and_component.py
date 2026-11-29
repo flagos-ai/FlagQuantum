@@ -15,11 +15,14 @@ from ....core.ir.program.register_types import quantum_bit_type
 from ....core.ir.program.registers import Register, RegisterSide
 from ....core.ir.program.signatures import Signature
 from ..component_builder import BindingCollection, ComponentProgramBuilder
-from .conjunction_program import and_component_program
+from ..component_control import positive_control_signature
+from .conjunction_program import and_component_program, conjunction_program
 
 
-def positive_controlled_and_program(*, uncompute: bool = False) -> ProgramRecord:
-    """Produce or erase ctrl AND q[0] AND q[1], retaining the three inputs.
+def positive_controlled_and_program(
+    *, uncompute: bool = False, control_count: int = 1
+) -> ProgramRecord:
+    """Produce or erase the conjunction of external controls and the q pair.
 
     q is MSB-first. The temporary prefix is private and erased in both
     directions. The target is RIGHT for computation and LEFT for erasure.
@@ -27,28 +30,49 @@ def positive_controlled_and_program(*, uncompute: bool = False) -> ProgramRecord
     """
     if type(uncompute) is not bool:
         raise ValueError("Controlled And direction must be boolean")
+    if type(control_count) is not int or control_count < 1:
+        raise ValueError("Controlled And requires positive control count")
     bit = quantum_bit_type()
     builder = ComponentProgramBuilder(
-        Signature(
-            (
-                Register("ctrl", bit),
-                Register("q", bit, (2,)),
-                Register(
-                    "target",
-                    bit,
-                    side=RegisterSide.LEFT if uncompute else RegisterSide.RIGHT,
-                ),
-            )
+        positive_control_signature(
+            Signature(
+                (
+                    Register("q", bit, (2,)),
+                    Register(
+                        "target",
+                        bit,
+                        side=RegisterSide.LEFT if uncompute else RegisterSide.RIGHT,
+                    ),
+                )
+            ),
+            control_count,
         ),
         (),
     )
     compute = and_component_program((1, 1), name="compute")
     erase = and_component_program((1, 1), name="erase", uncompute=True)
+    prefix_compute = (
+        compute
+        if control_count == 1
+        else conjunction_program((1,) * (control_count + 1), name="prefix_compute")
+    )
+    prefix_erase = (
+        erase
+        if control_count == 1
+        else conjunction_program(
+            (1,) * (control_count + 1), name="prefix_erase", uncompute=True
+        )
+    )
+    control_names = tuple(builder.inputs)[:control_count]
     q = np.asarray(builder.inputs["q"])
     prefix = builder.call_program(
-        compute,
-        {"ctrl": np.array([builder.inputs["ctrl"], q[0]], dtype=object)},
-        entry="compute",
+        prefix_compute,
+        {
+            "ctrl": np.array(
+                [*(builder.inputs[n] for n in control_names), q[0]], dtype=object
+            )
+        },
+        entry=prefix_compute.functions[0].name,
     )
     arguments: dict[str, BindingCollection] = {
         "ctrl": np.array([prefix["target"], q[1]], dtype=object)
@@ -62,15 +86,19 @@ def positive_controlled_and_program(*, uncompute: bool = False) -> ProgramRecord
     )
     result_ctrl = np.asarray(result["ctrl"])
     prefix_ctrl = np.asarray(prefix["ctrl"])
+    erase_arguments: dict[str, BindingCollection] = {
+        "ctrl": prefix_ctrl,
+        "target": result_ctrl[0],
+    }
+    if "junk" in prefix:
+        erase_arguments["junk"] = prefix["junk"]
     released = builder.call_program(
-        erase,
-        {"ctrl": prefix_ctrl, "target": result_ctrl[0]},
-        entry="erase",
+        prefix_erase, erase_arguments, entry=prefix_erase.functions[0].name
     )
     released_ctrl = np.asarray(released["ctrl"])
     outputs = {
-        "ctrl": released_ctrl[0],
-        "q": np.array([released_ctrl[1], result_ctrl[1]], dtype=object),
+        **dict(zip(control_names, released_ctrl[:control_count], strict=True)),
+        "q": np.array([released_ctrl[control_count], result_ctrl[1]], dtype=object),
     }
     if not uncompute:
         outputs["target"] = result["target"]
