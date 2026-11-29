@@ -220,7 +220,7 @@ def test_complete_wrapper_closed_call_order_and_evaluator_identity(
 
 
 @pytest.mark.parametrize(
-    "case", ["float", "symbolic_value", "numpy_bool", "zero_width", "symbolic_width"]
+    "case", ["float", "symbolic_value", "zero_width", "symbolic_width"]
 )
 def test_source_constructor_acceptance_is_not_native_executable_admission(
     case: str,
@@ -239,8 +239,6 @@ def test_source_constructor_acceptance_is_not_native_executable_admission(
         value = 0.5
     elif case == "symbolic_value":
         value = sympy.Symbol("v", integer=True)
-    elif case == "numpy_bool":
-        value = np.bool_(True)
     elif case == "zero_width":
         width = 0
     else:
@@ -255,3 +253,51 @@ def test_source_constructor_acceptance_is_not_native_executable_admission(
         _add_classical_kets(
             native, [Register("x", RegisterType("uint", width))], {"x": value}, "test_"
         )
+
+
+@pytest.mark.parametrize("value", [False, True])
+def test_numpy_boolean_vectors_match_source_execution_and_owned_cleanup(
+    value: bool,
+) -> None:
+    import torch
+    from qualtran.bloqs.basic_gates import XGate
+    from qualtran.resource_counting import QECGatesCost, get_cost_value
+    from qualtran.simulation.xcheck_classical_quimb import flank_with_classical_vectors
+
+    import flagquantum as fq
+    from examples.algorithms.binary_field_arithmetic import FieldOperation
+    from flagquantum.compiler.registers.component_gate_function import bit_gate_function
+    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.core.ir import CircuitIR, Instruction
+
+    signature = Signature([Register("q", RegisterType("bit", 1))])
+    leaf = bit_gate_function(
+        "flip", tuple(signature), CircuitIR(1, (Instruction("x", (0,)),))
+    )
+    builder = ComponentProgramBuilder(signature, (leaf,))
+    record = builder.finalize(builder.call_dict("flip", builder.inputs))
+    inputs = {"q": np.bool_(value)}
+    outputs = {"q": np.bool_(not value)}
+    native = flank_component_with_classical_vectors(record, inputs, outputs)
+    assert native == flank_component_with_classical_vectors(
+        record, {"q": int(value)}, {"q": int(not value)}
+    )
+    source_inputs: dict[str, Any] = inputs
+    source_outputs: dict[str, Any] = outputs
+    source = flank_with_classical_vectors(XGate(), source_inputs, source_outputs)
+    np.testing.assert_allclose(source.tensor_contract(), 1, atol=1e-15, rtol=0)
+    bound = bind_register_program(native, (), entry="classical_vectors", clean=(0,))
+    assert [op.name for op in bound.circuit.instructions] == ["x", "x"]
+    assert bound.outputs == () and all(not event.dirty for event in bound.events)
+    initial = torch.tensor([1j, 2 - 3j, 0, 0], dtype=torch.complex128)
+    initial /= initial.norm()
+    actual = (
+        fq.Circuit(2, inputs=initial, dtype=torch.complex128)
+        .append(FieldOperation(2, bound.circuit.instructions))
+        .state()
+        .flatten()
+    )
+    torch.testing.assert_close(actual, initial, atol=1e-15, rtol=0)
+    assert torch.count_nonzero(actual[2:]) == 0
+    model = get_cost_value(source, QECGatesCost())
+    assert model.clifford == 3 and model.total_t_count() == 0

@@ -101,3 +101,34 @@ The measurement-uncomputation example also runs successfully. Six relevant
 source blobs, including the implementation and original test file, match the
 frozen inventory. Evidence logs use `g2-classical-vector-source-` in the reference
 workspace. The historical default-suite timeout remains open and was not rerun.
+
+## Executable constructor boundary follow-up (2026-11-29)
+
+A fresh source probe separates successful construction from actual execution.
+The original float0.5 and symbolic-value vectors fail bit validation;zero-width
+vectors fail final dtype consistency;symbolic-width vectors refuse decomposition
+and tensor simulation. NumPy boolean vectors, however, both decompose and
+contract successfully. The native private wrapper now normalizes np.bool_ to a
+built-in integer through the existing basis loader, just as for Python booleans
+and NumPy integral scalars. No Core or loader contract is widened.
+
+Both boolean values match the canonical integer Program exactly and the original
+closed X tensor equals one. The native closed physical graph emits two X gates,
+restores its owned bit and preserves a complex spectator superposition through
+ordinary append. There is one deterministic branch,zero measurement/private
+scratch,and no hidden phase adjustment. The source closed QEC model reports
+three Cliffords,which is separate from the two emitted X instructions. Original
+bra-to-Cirq conversion is not asserted as a supported source physical stream.
+
+The joint regression passes 359 source/native cases. The helper remains open
+as Q-0898 for constructor-only symbolic/width profiles and their logical graph
+representation;successful physical execution is not inferred from constructor
+acceptance. The exact source outcomes are recorded in
+'g2-vector-source-execution-intake-20261129.json'. No frozen reference is edited.
+
+Final shared-consumer regression passes 897 cases, including three local
+integration files. Strict typing passes seven implementation/example/test files;
+Black/Ruff, both team scopes, architecture, multi-level IR and protected API
+baseline pass. All twelve reference blobs and real Qualtran0.7.0/Kickmix0.1
+Simulator availability are verified. Dependency diagnostics remain identical to
+b54d5be4d:576findings in367files,with no added findings or checker waiver.

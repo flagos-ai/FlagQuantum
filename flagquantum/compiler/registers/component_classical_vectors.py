@@ -19,7 +19,7 @@ from .component_builder import BindingCollection, ComponentProgramBuilder
 
 
 def _basis_index(value: object) -> int:
-    if isinstance(value, (bool, np.integer)):
+    if isinstance(value, (bool, np.bool_, np.integer)):
         return int(value)
     if type(value) is not int:
         raise ValueError("classical vectors require concrete integer basis indices")
@@ -102,7 +102,7 @@ def flank_component_with_classical_vectors(
     Original functions and record metadata are retained; canonical_payload is
     invalidated. Generated names avoid existing definitions and the wrapper.
     Existing builder and integer-loader admission apply: finite logical quantum
-    ports and positive word widths. Integral NumPy scalars and bool become
+    ports and positive word widths. Integral NumPy scalars and Python/NumPy bool become
     built-in integers; floating/symbolic basis indices are explicitly refused.
     No numerical execution, decomposition discovery or backend selection occurs.
     """
