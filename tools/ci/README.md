@@ -81,3 +81,10 @@ extraction and atomic publication. A correct whole response remains accepted
 when a server ignores Range. Fixed phase and byte-count messages identify
 transport stalls without recording signed URLs or tokens. Physical BW success
 requires the new revision's own CI; local transport probes do not qualify it.
+
+A transiently broken range resumes from its first missing byte, retaining
+already received prefixes instead of downloading them again. Partial bytes
+reported by `IncompleteRead` also advance that offset. Prefixes are not
+trusted independently: the original complete SHA256, source identity and
+Git checks still gate publication. Resume uses the same four-connection
+ceiling, two retries and shared deadline; progress logs contain offsets only.

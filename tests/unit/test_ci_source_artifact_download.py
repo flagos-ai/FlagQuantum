@@ -506,9 +506,9 @@ def test_ranges_keep_completed_bytes_retry_only_a_broken_range_and_strip_credent
         "https://api.example/archive", "fixture", time.monotonic() + 60, len(original)
     )
     assert result == original
-    assert attempts[block * 2] == 2
-    assert all(n == 1 for start, n in attempts.items() if start != block * 2)
-    assert set(attempts) == set(range(0, len(original), block))
+    assert attempts[block * 2] == attempts[block * 2 + 1024] == 1
+    assert all(n == 1 for n in attempts.values())
+    assert set(attempts) == set(range(0, len(original), block)) | {block * 2 + 1024}
 
 
 def test_range_requests_never_exceed_four_in_flight(
@@ -641,8 +641,14 @@ def test_partial_range_cannot_extend_the_original_shared_deadline(
             nonlocal calls
             calls += 1
             assert timeout <= 10 and now < 20
+            start, end = map(
+                int, request.get_header("Range").removeprefix("bytes=").split("-")
+            )
             return Response(
-                b"original", 206, "https://blob.example/archive", "bytes 0-7/8"
+                b"original"[start : end + 1],
+                206,
+                "https://blob.example/archive",
+                f"bytes {start}-{end}/8",
             )
 
     monkeypatch.setattr(source, "build_opener", lambda *args: Opener())
@@ -706,10 +712,16 @@ def test_a_truncated_range_is_never_accepted_as_complete(
         def open(self, request: source.Request, timeout: float) -> _RangeResponse:
             nonlocal calls
             calls += 1
-            result = _RangeResponse(
-                b"short", 206, "https://blob.example/archive", "bytes 0-7/8"
+            start, end = map(
+                int, request.get_header("Range").removeprefix("bytes=").split("-")
             )
-            result.headers.replace_header("Content-Length", "8")
+            result = _RangeResponse(
+                b"short"[start : end + 1],
+                206,
+                "https://blob.example/archive",
+                f"bytes {start}-{end}/8",
+            )
+            result.headers.replace_header("Content-Length", str(end - start + 1))
             return result
 
     monkeypatch.setattr(source, "build_opener", lambda *args: Opener())
@@ -808,3 +820,93 @@ def test_large_range_archive_preserves_real_cold_git_or_refuses_mixed_bytes(
             _git(cold, "show", bundle["sha"] + ":original.txt")
             == b"the original source bytes\0\xff"
         )
+
+
+@pytest.mark.parametrize("fault", ["timeout", "incomplete"])
+def test_real_bw_tail_progress_resumes_only_missing_bytes(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    original = bytes(range(256)) * 1024
+    cutoff = 261005
+    calls: list[str] = []
+    partial = b""
+
+    class Tail(_RangeResponse):
+        def read1(self, size: int = -1) -> bytes:
+            nonlocal partial
+            remaining = cutoff - self.tell()
+            if remaining:
+                return super().read1(min(size, remaining))
+            if fault == "incomplete":
+                partial = self.read(7)
+                raise IncompleteRead(partial, len(original) - cutoff - len(partial))
+            raise TimeoutError("physical BW tail fixture")
+
+    class Opener:
+        def open(self, request: source.Request, timeout: float) -> _RangeResponse:
+            header = request.get_header("Range")
+            calls.append(header)
+            start, end = map(int, header.removeprefix("bytes=").split("-"))
+            assert 0 < timeout <= 10
+            response = Tail if len(calls) == 1 else _RangeResponse
+            if len(calls) == 1:
+                assert request.get_header("Authorization") == "Bearer fixture"
+            else:
+                assert request.full_url == "https://blob.example/signed?secret=fixture"
+                assert request.get_header("Authorization") is None
+                assert start == cutoff + len(partial)
+            return response(
+                original[start : end + 1],
+                206,
+                "https://blob.example/signed?secret=fixture",
+                f"bytes {start}-{end}/{len(original)}",
+            )
+
+    monkeypatch.setattr(source, "build_opener", lambda *args: Opener())
+    monkeypatch.setattr(source.time, "sleep", lambda delay: None)
+    data, _ = source._source_artifact_range(
+        "https://api.example/archive",
+        "fixture",
+        time.monotonic() + 60,
+        0,
+        len(original) - 1,
+        len(original),
+    )
+    assert data == original
+    assert calls == [
+        f"bytes=0-{len(original) - 1}",
+        f"bytes={cutoff + len(partial)}-{len(original) - 1}",
+    ]
+
+
+def test_incomplete_redirect_bytes_do_not_advance_the_archive_offset(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    original = b"original archive range"
+    calls: list[str] = []
+
+    class Opener:
+        def open(self, request: source.Request, timeout: float) -> _RangeResponse:
+            calls.append(request.get_header("Range"))
+            assert request.get_header("Authorization") == "Bearer fixture"
+            if len(calls) == 1:
+                raise IncompleteRead(b"untrusted redirect response", 1)
+            return _RangeResponse(
+                original,
+                206,
+                "https://blob.example/archive",
+                f"bytes 0-{len(original) - 1}/{len(original)}",
+            )
+
+    monkeypatch.setattr(source, "build_opener", lambda *args: Opener())
+    monkeypatch.setattr(source.time, "sleep", lambda delay: None)
+    data, _ = source._source_artifact_range(
+        "https://api.example/archive",
+        "fixture",
+        time.monotonic() + 60,
+        0,
+        len(original) - 1,
+        len(original),
+    )
+    assert data == original
+    assert calls == [f"bytes=0-{len(original) - 1}"] * 2
