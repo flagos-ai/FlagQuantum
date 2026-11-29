@@ -58,16 +58,14 @@ def recursive_lookup_operations(
     """
     if not output:
         return ()
+    if not table and not address and control is None:
+        raise ValueError(
+            "Empty uncontrolled lookup has a source broadcast length mismatch"
+        )
     if len(address) > 30:
         raise ValueError("Portable source lookup supports at most 30 address bits")
-    if (
-        not table
-        or len(table) > 1 << len(address)
-        or any(len(row) != len(output) for row in table)
-    ):
-        raise ValueError(
-            "Lookup needs nonempty equal-width rows fitting the address space"
-        )
+    if len(table) > 1 << len(address) or any(len(row) != len(output) for row in table):
+        raise ValueError("Lookup needs equal-width rows fitting the address space")
     if pauli not in {"x", "z"}:
         raise ValueError("Lookup pauli must be x or z")
     if type(measurement_bit) is not int or measurement_bit < 0:
@@ -104,7 +102,8 @@ def recursive_lookup_operations(
         start = trace_offset + len(operations)
         children: list[ComponentCall] | None = None if calls is None else []
         if not word:
-            operations.extend(_lookup_leaf(rows[0], source_output, parent, pauli))
+            if rows:
+                operations.extend(_lookup_leaf(rows[0], source_output, parent, pauli))
             if calls is not None:
                 calls.append(
                     ComponentCall("lookup", start, trace_offset + len(operations))

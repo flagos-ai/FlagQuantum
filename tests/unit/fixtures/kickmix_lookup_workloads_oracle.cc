@@ -5,6 +5,26 @@
 using namespace kickmix;
 
 int main(int argc, char **argv) {
+    if (argc == 5 && std::string_view(argv[1]) == "empty") {
+        size_t n = std::stoul(argv[2]);
+        bool controlled = std::string_view(argv[3]) == "1";
+        CircuitBuilder builder;
+        auto address = builder.append_register(n);
+        auto enable = builder.append_register(controlled ? 1 : 0);
+        auto output = builder.append_register(1);
+        auto clean = builder.reserve_qubits(n);
+        CircuitGenCtx ctx{.clean_workspace = clean};
+        builder.mut.clear();
+        try {
+            gen_lookup(builder, ctx, stride_span_z::repeat_false(0), address, output,
+                       argv[4][0], controlled ? QubitOrTrue(enable[0]) : QubitOrTrue(true));
+        } catch (const std::invalid_argument &error) {
+            std::cerr << error.what();
+            return 3;
+        }
+        std::cout << builder.finish_circuit().str();
+        return 0;
+    }
     if (argc != 2) return 2;
     CircuitBuilder builder;
     auto address = builder.append_register(8);

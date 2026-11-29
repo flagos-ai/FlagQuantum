@@ -3,8 +3,10 @@
 import hashlib
 import json
 from collections import Counter
+from collections.abc import Callable
 from itertools import product
 from pathlib import Path
+from typing import Literal
 
 import pytest
 import torch
@@ -63,7 +65,7 @@ def _ideal(
     n: int,
     width: int,
     controlled: bool,
-    pauli: str,
+    pauli: Literal["x", "z"],
     classical: tuple[int, int],
 ) -> torch.Tensor:
     data_width = psi.numel().bit_length() - 1
@@ -101,7 +103,11 @@ def _ideal(
 @pytest.mark.parametrize("controlled", [False, True])
 @pytest.mark.parametrize("classical", [(0, 1), (1, 0)])
 def test_full_tables_every_complex_branch(
-    n: int, mode: int, pauli: str, controlled: bool, classical: tuple[int, int]
+    n: int,
+    mode: int,
+    pauli: Literal["x", "z"],
+    controlled: bool,
+    classical: tuple[int, int],
 ) -> None:
     width = 2 if n == 1 and mode == 3 else 1
     data = n + 1 + width
@@ -237,7 +243,6 @@ def test_source_empty_output_early_return() -> None:
 @pytest.mark.parametrize(
     "table,address,output,work",
     [
-        ((), (0,), (1,), (2,)),
         (((True, False),), (0,), (1,), (2,)),
         (((True,),) * 3, (0,), (1,), (2,)),
         (((True,),), (0,), (1,), ()),
@@ -266,7 +271,7 @@ def test_result_cannot_alias_classical_table_input() -> None:
 @pytest.mark.parametrize("pauli", ["x", "z"])
 @pytest.mark.parametrize("controlled", [False, True])
 def test_native_simulator_full_table_outputs_and_exact_phases(
-    mode: int, pauli: str, controlled: bool
+    mode: int, pauli: Literal["x", "z"], controlled: bool
 ) -> None:
     from fractions import Fraction
     from random import Random
@@ -358,7 +363,7 @@ def test_native_simulator_independently_exposes_low_only_control_phase() -> None
 
 
 @pytest.mark.parametrize("pauli", ["x", "z"])
-def test_user_append_example(pauli: str) -> None:
+def test_user_append_example(pauli: Literal["x", "z"]) -> None:
     from examples.algorithms.recursive_lookup import verify_lookup
 
     verify_lookup(pauli)
@@ -366,8 +371,9 @@ def test_user_append_example(pauli: str) -> None:
 
 @pytest.mark.parametrize("pauli", ["y", "X", ""])
 def test_invalid_pauli(pauli: str) -> None:
+    runtime_call: Callable[..., object] = recursive_lookup_operations
     with pytest.raises(ValueError, match="pauli"):
-        recursive_lookup_operations(((True,),), (), (0,), (), pauli=pauli)
+        runtime_call(((True,),), (), (0,), (), pauli=pauli)
 
 
 @pytest.mark.parametrize("slot", [-1, True, 0.5])
@@ -377,7 +383,97 @@ def test_invalid_measurement_slot(slot: int) -> None:
 
 
 def test_invalid_table_value_and_coherent_control() -> None:
+    runtime_call: Callable[..., object] = recursive_lookup_operations
     with pytest.raises(ValueError, match="entries"):
-        recursive_lookup_operations(((0.5,),), (), (0,), ())
+        runtime_call(((0.5,),), (), (0,), ())
     with pytest.raises(ValueError, match="integer wires"):
         recursive_lookup_operations(((True,),), (), (0,), (), control=True)
+
+
+@pytest.mark.parametrize(
+    "n,controlled,pauli", tuple(product(range(3), (False, True), ("x", "z")))
+)
+def test_empty_table_matches_source_calls_and_every_complex_branch(
+    n: int, controlled: bool, pauli: Literal["x", "z"]
+) -> None:
+    from flagquantum.compiler._component_trace.trace import ComponentTrace
+    from flagquantum.compiler.formats.kmx_block_marks import encode_kmx_block_marks
+
+    fixture = json.loads(
+        (Path(__file__).parents[1] / "fixtures/kickmix_empty_lookup.json").read_text()
+    )
+    assert fixture["source_blob"] == "d527eeeddf06c10ffe69ab6408594c60fd248182"
+    reference = fixture["cases"][f"{n}:{int(controlled)}:{pauli.upper()}"]
+    public = n + int(controlled) + 1
+    work = tuple(range(public, public + n))
+    trace = ComponentTrace()
+    if "source_error" in reference:
+        assert n == 0 and not controlled and "broadcast_c" in reference["source_error"]
+        with pytest.raises(ValueError, match="broadcast length mismatch"):
+            recursive_lookup_operations(
+                (),
+                (),
+                (0,),
+                (),
+                pauli=pauli,
+                control=n if controlled else None,
+                trace=trace,
+            )
+        return
+    operations = recursive_lookup_operations(
+        (),
+        tuple(reversed(range(n))),
+        (public - 1,),
+        work,
+        pauli=pauli,
+        control=n if controlled else None,
+        trace=trace,
+    )
+    program = ReversiblePhaseProgram(public + n + 1, 1, operations)
+    assert encode_kmx(program).splitlines()[1:] == reference["stream"]
+    tagged = encode_kmx_block_marks(program, trace.calls).splitlines()[1:]
+    assert len(tagged) == reference["records"]
+    assert hashlib.sha256("\n".join(tagged).encode()).hexdigest() == reference["sha256"]
+    assert sum(op.opcode == "hmr" for op in operations) == n
+    assert decode_kmx(encode_kmx(program)) == program
+
+    # A low-only source subtree erases with the opposite address predicate.
+    # Its outcome-dependent signs are preserved, rather than replacing an
+    # empty table with an ideal identity channel.
+    gates = expand_reset_branches(
+        bind_reversible_phase_execution(program), first_slot=10
+    )
+    assert sum(g.name == "measure" for g in gates) == 2 * n
+    wires = (*range(public), public + n)
+    logical = len(wires)
+    values = torch.complex(
+        torch.arange(1, 1 + (1 << logical), dtype=torch.float64),
+        torch.arange(1 << logical, dtype=torch.float64) - 3,
+    )
+    values /= values.norm()
+    offsets = [
+        sum(
+            ((column >> (logical - 1 - pos)) & 1) << (program.n_qubits - 1 - wire)
+            for pos, wire in enumerate(wires)
+        )
+        for column in range(1 << logical)
+    ]
+    initial = torch.zeros(1 << program.n_qubits, dtype=torch.complex128)
+    initial[offsets] = values
+    for history in product((0, 1), repeat=2 * n):
+        expected = initial.clone()
+        for column, offset in enumerate(offsets):
+            active = not controlled or bool(column >> (logical - 1 - n) & 1)
+            sign = 0
+            for depth in range(n):
+                sign ^= int(active) & history[2 * n - 1 - depth]
+                active = active and not bool(
+                    column >> (logical - 1 - (n - 1 - depth)) & 1
+                )
+            if sign:
+                expected[offset] *= -1
+        actual = forced_branch(initial, gates, history)
+        torch.testing.assert_close(actual, expected / (2**n), atol=3e-14, rtol=0)
+        mask = torch.zeros_like(actual, dtype=torch.bool)
+        mask[offsets] = True
+        assert torch.count_nonzero(actual[~mask]) == 0

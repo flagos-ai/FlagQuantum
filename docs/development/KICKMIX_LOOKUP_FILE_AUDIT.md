@@ -62,8 +62,8 @@ phase on the parent control in outcome one. The native source-ordered
 emitter reproduces this effect. With a one-bit controlled all-false table
 and coherent control, the affected output can be orthogonal to ideal
 identity, even though workspace clears. Complete tables with explicit
-zero rows support ideal coherent lookup. K-0109 remains open for the
-incomplete-table functional boundary.
+zero rows support ideal coherent lookup. The historical acceptance kept K-0109
+open for this incomplete-table functional boundary.
 
 Run the native workloads or regenerate their source evidence:
 
@@ -73,3 +73,60 @@ python tests/unit/fixtures/generate_kickmix_lookup_workloads.py \
   --source-root <locked-kickmix-root> \
   --output tests/unit/fixtures/kickmix_lookup_workloads.json
 ```
+
+## Complete four-function review and empty tables (2026-11-29)
+
+| Original function | Authoritative native owner |
+| --- | --- |
+| gen_binary_to_unary | bits/binary_unary_conversion.binary_to_unary_operations |
+| gen_unary_to_binary | bits/binary_unary_conversion.unary_to_binary_operations |
+| gen_lookup | lookup/recursive_lookup.recursive_lookup_operations |
+| gen_unlookup | lookup/measured_unlookup.measured_unlookup_operations |
+
+All four definitions and their direct builder, bit/field, workspace, classical
+feedback and lowering dependencies were inspected. Ordered source table/address
+views map to existing big-endian native ports. Caller-provided work stays clean;
+measurement and phase slots retain the documented owners. No new graph,
+executor or public entry replaces circuit.append(op).
+
+This review found and fixed one missing source-success path: zero-row tables
+with nonempty output. The old unconditional nonempty-table check is removed;
+an empty leaf emits no body while the original recursion and feedback still
+execute. Fresh unchanged C++ generation records twelve address0..2/control/X-Z
+cases. Ten successful cases match every primitive, operand, feedback slot and
+component mark. The two zero-address uncontrolled cases throw original broadcast
+length errors; native refusal remains explicit. The harness catches the original
+invalid_argument only to report it and does not alter generator behavior.
+
+Every small measurement/reset branch matches the complete independent complex
+phase formula, including output and spectator superpositions and clean private
+work. Empty controlled tables retain the source low-only feedback defect;
+zero rows are not silently turned into a physical identity. Actual empty-table
+inventories retain n resets, n HMR, 2n address X operations, and n controlled
+compute/feedback pairs. Source model estimates are not invented from them.
+
+Current concentrated regression passes 556 cases. Fresh original lookup and
+unlookup workload fixtures reproduce the published complete streams byte for
+byte;original nine-test and prior480/783/56stream certificates are reused within
+their recorded domains. Twenty-eight source/dependency blobs match the frozen
+inventory. Under the user-approved faithful-migration rule K-0109 is accepted,
+with ideal partial-table coherence and unmet generation speed retained as
+separate follow-ups. No original code is patched or defective phase called
+correct. Source fixtures, zero-row generation mode and full branch evidence
+remain reviewable in tests.
+
+Final acceptance also passes 82 local integration cases,strict typing across
+nine distinct implementation/test/benchmark files,Black/Ruff,Compiler scope,
+architecture,IR/API and whitespace. Dependency diagnostics are identical to
+acbfb4859 (576findings/367files). Fixtures can be independently regenerated:
+
+```sh
+PYTHONPATH=tests/unit/fixtures python tests/unit/fixtures/generate_kickmix_lookup_workloads.py \
+  --source-root /path/to/locked-kickmix --empty \
+  --output tests/fixtures/kickmix_empty_lookup.json
+```
+
+The actual locked generator remains unchanged;only the test harness reports its
+original invalid_argument failures as returncode3. Other failures still fail
+fixture generation. The first probe's uncaught broadcast failure is retained
+separately and is not a successful stream.
