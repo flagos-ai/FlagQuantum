@@ -67,3 +67,16 @@ public API changes. `flagquantum/compiler/README.md` will name and link the
 existing structured owner without claiming aliases remain. The existing
 contract readers, full original default selection and packaging acceptance
 must pass for the subsequent source before publication in the same #1361.
+
+## Import-scanner type correction
+
+The corrected reader's focused and complete default tests pass. Its explicit
+mypy check also follows the existing source relocation helper and exposes
+an un-narrowed AST node access in `retired_import_errors`: only import nodes
+produce candidates, but the type checker cannot infer this from the candidate
+list. Integration declares a control-flow-only correction in
+`tools/architecture/source_relocations.py`: explicitly continue past non-import
+nodes before checking retired names and reporting their line numbers. Keep
+all import paths, relocation rows, errors, test oracles and scientific behavior
+unchanged. Retain the original mypy failure, verify both changed tools and the
+original scanner tests, then qualify the resulting committed source.
