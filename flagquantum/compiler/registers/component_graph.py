@@ -209,3 +209,40 @@ def _namespace_helpers(
             if f.name not in external
         ),
     )
+
+
+def _reachable_component_program(record: ProgramRecord, entry: str) -> ProgramRecord:
+    """Keep a validated entry closure, preserving names, sharing and context.
+
+    Validate the entire input first so invalid unreachable definitions cannot
+    disappear through this view. No operation, parameter or port is rewritten.
+    """
+    diagnostics = verify_program_record(record)
+    if diagnostics:
+        raise ValueError(f"Invalid component closure: {diagnostics}")
+    functions = {function.name: function for function in record.functions}
+    if entry not in functions:
+        raise ValueError(f"Unknown component closure entry {entry!r}")
+    needed: set[str] = set()
+    pending = [entry]
+    for name in pending:
+        if name in needed:
+            continue
+        needed.add(name)
+        pending.extend(
+            operation.callee
+            for block in functions[name].blocks
+            for operation in block.operations
+            if operation.callee is not None
+        )
+    return replace(
+        record,
+        functions=(
+            functions[entry],
+            *(
+                function
+                for function in record.functions
+                if function.name in needed and function.name != entry
+            ),
+        ),
+    )

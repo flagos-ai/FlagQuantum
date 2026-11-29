@@ -133,3 +133,46 @@ def test_local_matching_refuses_invalid_inputs_without_poisoning_later_queries()
         with pytest.raises(ValueError, match="Invalid component"):
             match("multi_and", invalid)
     assert match("multi_and", template)
+
+
+def test_entry_closure_preserves_complete_reachable_definitions_and_source_payload() -> (
+    None
+):
+    from flagquantum.compiler.registers.component_graph import (
+        _reachable_component_program,
+    )
+    from tests.unit.test_component_expansion import _hierarchy
+
+    record, _ = _hierarchy(2, repeats=2)
+    unused = replace(record.functions[-1], name="unused_sibling")
+    record = replace(
+        record,
+        functions=(*record.functions, unused),
+        canonical_payload={"source": "entry-payload"},
+    )
+    result = _reachable_component_program(record, "main")
+    assert result.canonical_payload == record.canonical_payload
+    assert result.physical_context == record.physical_context
+    assert {function.name for function in result.functions} == {
+        function.name for function in record.functions
+    } - {"unused_sibling"}
+    assert all(function in record.functions for function in result.functions)
+    assert matches_component_definition(record, "main", result)
+
+
+def test_entry_closure_refuses_invalid_unreachable_definitions_before_filtering() -> (
+    None
+):
+    from flagquantum.compiler.registers.component_graph import (
+        _reachable_component_program,
+    )
+    from tests.unit.test_component_expansion import _hierarchy
+
+    record, _ = _hierarchy(1)
+    invalid = replace(record.functions[-1], name=record.functions[0].name)
+    with pytest.raises(ValueError, match="Invalid component closure"):
+        _reachable_component_program(
+            replace(record, functions=(*record.functions, invalid)), "main"
+        )
+    with pytest.raises(ValueError, match="Unknown component closure entry"):
+        _reachable_component_program(record, "missing")

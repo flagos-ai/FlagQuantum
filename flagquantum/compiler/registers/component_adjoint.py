@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 
 from ...core.ir.program import FunctionRecord, ProgramRecord, verify_program_record
@@ -200,11 +200,12 @@ def adjoint_component_calls(
     definitions. Every computational child must match a supplied forward
     definition literally. Unknown children fail before constructing an inverse.
     """
-    from .component_definition_match import matches_component_definition
+    from .component_definition_match import component_definition_matcher
     from .component_graph import _namespace_helpers
 
     definitions = list(record.functions)
     mapping: dict[str, str] = {}
+    matcher: Callable[[str, ProgramRecord], bool] | None = None
     used = {op.callee for op in record.functions[0].blocks[0].operations}
     for index, function in enumerate(record.functions[1:]):
         if function.name not in used:
@@ -213,7 +214,9 @@ def adjoint_component_calls(
         while any(f.name.startswith(name) for f in definitions):
             name += "_"
         for forward, inverse in components:
-            if matches_component_definition(record, function.name, forward):
+            if matcher is None:
+                matcher = component_definition_matcher(record)
+            if matcher(function.name, forward):
                 if inverse == forward:
                     mapping[function.name] = function.name
                 else:

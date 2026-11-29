@@ -58,7 +58,7 @@ def component_definition_matcher(
     """Validate one immutable owner once for a local batch of literal matches.
 
     The returned query retains exactly the same definition and physical-context
-    comparison. Template normalization is reused only within this query's local
+    comparison. Definition normalization is reused only within this query's local
     lifetime; no global IR cache or signature-based equivalence is introduced.
     """
     diagnostics = verify_program_record(record)
@@ -66,6 +66,7 @@ def component_definition_matcher(
         raise ValueError(f"Invalid component definitions: {diagnostics}")
     functions = {function.name: function for function in record.functions}
     templates: dict[int, tuple[ProgramRecord, tuple[FunctionRecord, ...]]] = {}
+    definitions: dict[str, tuple[FunctionRecord, ...]] = {}
 
     def matches(entry: str, template: ProgramRecord) -> bool:
         if not template.functions:
@@ -79,7 +80,9 @@ def component_definition_matcher(
                 _named_definitions(template, template.functions[0].name),
             )
         expected = templates[key][1]
-        actual = _normalized_definitions(functions, entry)
+        if entry not in definitions:
+            definitions[entry] = _normalized_definitions(functions, entry)
+        actual = definitions[entry]
         return (
             record.physical_context == template.physical_context and actual == expected
         )
