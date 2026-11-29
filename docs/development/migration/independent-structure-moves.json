@@ -31942,13 +31942,46 @@
       "same_import_path": false,
       "original_sha256": "f3107c2c29a7b3b0eeb6a72e6bb20515c45de83a68239dd4c5f8131c70e66194",
       "retirement": "Private native owner moved; all operational consumers use simulation.kernels.native_cpu. No old Python package or duplicate extension."
+    },
+    {
+      "group": "core-construction-ownership",
+      "old": "flagquantum/core/_gate_methods.py",
+      "new": "flagquantum/compiler/construction/gate_methods.py",
+      "compatibility": "none",
+      "symbols": [
+        "_public_qubit_keywords",
+        "install_gate_method"
+      ],
+      "same_import_path": false,
+      "original_sha256": "5c2179656ab43a179ea77a597b4ae007c8c6b42310f38dd7fd0fa700b30baa6c",
+      "retirement": "Private program-construction implementation; all operational consumers bind the canonical Compiler owner, without an old module or forwarding facade."
+    },
+    {
+      "group": "core-construction-ownership",
+      "old": "flagquantum/core/_composition.py",
+      "new": "flagquantum/compiler/construction/composition.py",
+      "compatibility": "none",
+      "symbols": [
+        "_is_finite_unitary",
+        "inverted_instruction",
+        "powered_instructions",
+        "copy_instruction",
+        "controlled_operand",
+        "_controlled_operand_name",
+        "controlled_instruction"
+      ],
+      "same_import_path": false,
+      "original_sha256": "8f0acc1ecbaf6d83666fc3f56d8f3403814911dbeffdfae6f27435c104dc2f9c",
+      "retirement": "Private program-construction implementation; all operational consumers bind the canonical Compiler owner, without an old module or forwarding facade."
     }
   ],
   "retired_namespace_parents": [
     "flagquantum.core.algebra",
     "flagquantum.simulation.jax",
     "flagquantum.simulation.native_cpu",
-    "flagquantum.compiler._hybrid"
+    "flagquantum.compiler._hybrid",
+    "flagquantum.core._gate_methods",
+    "flagquantum.core._composition"
   ],
   "retired_directories": [
     "flagquantum/kernels",

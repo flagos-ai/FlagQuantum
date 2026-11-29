@@ -110,6 +110,12 @@ def _forbidden(member: str) -> bool:
         or path.suffix in FORBIDDEN_SUFFIXES
         or "/flagquantum/simulation/native_cpu/" in f"/{member}"
         or "/flagquantum/compiler/_hybrid/" in f"/{member}"
+        or f"/{member}".endswith(
+            (
+                "/flagquantum/core/_gate_methods.py",
+                "/flagquantum/core/_composition.py",
+            )
+        )
     )
 
 

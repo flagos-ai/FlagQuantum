@@ -20,8 +20,7 @@ from flagquantum.core.operators.schema import (
     OperatorSchema,
     get_operator_schema,
 )
-
-from ..errors import ValidationError
+from flagquantum.errors import ValidationError
 
 #: Opcodes whose two qubits are a control and a target, so the documented public
 #: keywords are ``control``/``target`` rather than the positional pair.

@@ -697,3 +697,5 @@ The old private package is removed without an import or binary forwarding layer.
 | native-cpu-kernel-ownership | `flagquantum/simulation/native_cpu/permutation.py` | `flagquantum/simulation/kernels/native_cpu/permutation.py` | none; private owner retired |
 | native-cpu-kernel-ownership | `flagquantum/simulation/native_cpu/rotation.py` | `flagquantum/simulation/kernels/native_cpu/rotation.py` | none; private owner retired |
 | native-cpu-kernel-ownership | `flagquantum/simulation/native_cpu/rzz.py` | `flagquantum/simulation/kernels/native_cpu/rzz.py` | none; private owner retired |
+| core-construction-ownership | `flagquantum/core/_gate_methods.py` | `flagquantum/compiler/construction/gate_methods.py` | none; private implementation retired |
+| core-construction-ownership | `flagquantum/core/_composition.py` | `flagquantum/compiler/construction/composition.py` | none; private implementation retired |

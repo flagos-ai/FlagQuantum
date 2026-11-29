@@ -251,6 +251,8 @@ sys.meta_path[:] = [finder for finder in sys.meta_path
 pairs = (
     ('flagquantum.compiler._torch', 'flagquantum.compiler.frontends.torch'),
     ('flagquantum.compiler._hybrid', 'flagquantum.compiler.frontends._structured'),
+    ('flagquantum.core._gate_methods', 'flagquantum.compiler.construction.gate_methods'),
+    ('flagquantum.core._composition', 'flagquantum.compiler.construction.composition'),
     ('flagquantum.simulation.jax', 'flagquantum.simulation.numerics.jax'),
     ('flagquantum.kernels', 'flagquantum.simulation.kernels.catalog'),
     ('flagquantum.core.algebra', 'flagquantum.core.operators.pauli'),

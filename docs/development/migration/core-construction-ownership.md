@@ -60,3 +60,9 @@ The new source needs its own first-attempt CI with every executed job below
 remains separate and does not qualify a later commit. Core IR and the remaining
 #1084 integration, complete developer-distribution union and final G0 retain
 their original closeout requirements; Rust remains deferred.
+
+The explicit type check of the scoped contract reader also exposes loop-local
+names reused for unrelated formula strings, flags, tensor references and counts,
+and a schema lookup reused after a non-optional loop binding. Rename only those
+locals for type clarity; retain every value, comparison, tolerance and refusal
+message. The original type-check observation remains retained.

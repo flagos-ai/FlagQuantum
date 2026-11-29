@@ -386,3 +386,20 @@ the historical `flagquantum.lindblad` facade. Public compatibility scope is
 unchanged. Updated scheduling weights and qualified routing of indivisible heavy
 cases are documented in [the critical-path record](migration/ci-partition-critical-path.md).
 Published candidate CI and the whole-job ten-minute target remain outstanding.
+
+## Complete private construction ownership
+
+The remaining private method installer and program-composition adapters move to
+`compiler/construction/gate_methods.py` and `compiler/construction/composition.py`.
+Core retains its canonical published controlled-form rule and immutable operator
+schemas; it does not import Compiler. Circuit and DynamicCircuit retain their
+public classes, MRO and shared generated method objects. The actual private
+method implementation origin follows Compiler, without forged module tags.
+Historical contract source identifiers resolve through the existing ledger;
+contracts, refusal phrases and original behavior assertions remain intact.
+The two old private modules have no compatibility forwarding files.
+
+This is original independent ownership cleanup inside existing PR #1361. The
+complete declaration and acceptance requirements are recorded in
+[migration/core-construction-ownership.md](migration/core-construction-ownership.md).
+The separately sealed 923e CI qualification does not qualify later source.

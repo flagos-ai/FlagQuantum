@@ -9,7 +9,7 @@ being spread through the circuit type.
 
 The rewrites themselves are declarations rather than opinions. :data:`ADJOINT_RULES`,
 :data:`POWER_RULES`, and :data:`CONTROL_RULES` in
-:mod:`flagquantum.core.operator_schema` say which opcode has which form, and
+:mod:`flagquantum.core.operators.schema` say which opcode has which form, and
 :mod:`flagquantum.core.controlled` builds the controlled expansion. What is left here is
 the per-instruction adapter: read the instruction, pick the route its own record selects
 -- a carried matrix, a channel, a dynamic operation, a conditioned gate, execution
@@ -23,7 +23,7 @@ declaration, a channel is not a unitary, and an instruction's metadata is behavi
 rewrite would drop. A silent approximation would change the program while the instruction
 listing still looked plausible.
 
-The module is private to :mod:`flagquantum.core` and is not part of the exported Core
+The module is private to :mod:`flagquantum.compiler.construction` and is not part of the exported Core
 surface: the three methods on :class:`flagquantum.Circuit` are the public statement of the
 same behaviour, and this module must not grow a second one. It chooses no matrix: what it
 emits is either the instructions :mod:`flagquantum.core.controlled` builds from a
@@ -40,16 +40,15 @@ from typing import Any
 
 import torch
 
+from flagquantum.core.classical_control import is_classical_control_instruction
+from flagquantum.core.controlled import controlled_instructions
+from flagquantum.core.ir import Instruction
 from flagquantum.core.operators.schema import (
     get_operator_schema,
     inverse_operator,
     power_operator,
 )
-
-from ..errors import CapabilityError
-from .classical_control import is_classical_control_instruction
-from .controlled import controlled_instructions
-from .ir import Instruction
+from flagquantum.errors import CapabilityError
 
 
 def _is_finite_unitary(matrix: torch.Tensor) -> bool:

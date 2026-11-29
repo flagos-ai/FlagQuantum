@@ -174,3 +174,13 @@ these shipped entry points during relocation does not promote their stability.
 
 The machine inventory has 102 entries after this batch, including these two
 explicitly unstable facades; this count is not a count of stable guarantees.
+
+## Private construction implementations
+
+The method installer and program-composition adapters now live at
+`compiler/construction/gate_methods.py` and `compiler/construction/composition.py`.
+The old private `core/_gate_methods.py` and `core/_composition.py` modules are
+absent; all operational consumers use their canonical owner. The published
+`core.controlled_instructions` rule remains Core-owned and unchanged, per its
+approved control contract. No retained public inventory entry or public facade
+is added. See [the scoped declaration](core-construction-ownership.md).

@@ -46,6 +46,8 @@
     "flagquantum/compute/flagos.py",
     "flagquantum/compute/pytorch.py",
     "flagquantum/compute/registry.py",
+    "flagquantum/core/_composition.py",
+    "flagquantum/core/_gate_methods.py",
     "flagquantum/core/algebra/README.md",
     "flagquantum/core/algebra/__init__.py",
     "flagquantum/core/algebra/pauli.py",
@@ -5984,5 +5986,14 @@
       "removal_condition": "Removed now; reconcile incoming imports and model/verifier changes into canonical structured owners during actual1084integration.",
       "owner": "Integration"
     }
-  ]
+  ],
+  "construction_ownership": {
+    "qualified_parent": "923e8e26f5386793b08779a3b1140be163a86333",
+    "private_implementation_moves": {
+      "flagquantum/core/_gate_methods.py": "flagquantum/compiler/construction/gate_methods.py",
+      "flagquantum/core/_composition.py": "flagquantum/compiler/construction/composition.py"
+    },
+    "Core_public_controlled_rule_unchanged": true,
+    "no_new_public_compatibility": true
+  }
 }
