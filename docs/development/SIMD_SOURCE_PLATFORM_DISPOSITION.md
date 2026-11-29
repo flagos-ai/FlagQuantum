@@ -94,3 +94,15 @@ This header contains no workload or measurement itself,so registering its full
 variant family does not certify any speed target. Source weak ISA guards and
 unexecuted AVX/AVX512 workloads stay disclosed. K-0281 is accepted for its
 complete benchmark-generation responsibility,with zero quantum resource cost.
+
+## K-0283: complete simd.test.h
+
+All four test-generation macros were inspected. The same fresh three-profile
+probe verifies original test variant names, W bindings and exact order. Test
+and benchmark family lists are compared directly and agree for each profile.
+No variant is silently removed to obtain acceptance. Native test parameterization
+uses explicit width/lane profiles rather than importing foreign macro names.
+
+K-0283 is accepted for complete test-family selection. Compiled AVX variants
+remain unexecuted on this host;their runtime certificates are separate from
+macro expansion. No source test body, assertion or feature guard is rewritten.
