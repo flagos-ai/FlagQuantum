@@ -148,3 +148,22 @@ Bernoulli witness differs from the ideal complex operator by approximately
 does not establish exact default-precision mathematics. This source accuracy
 gap remains open; no source change, global-phase alignment or defect waiver is
 part of the constructor delivery.
+
+## Current wide-domain delivery and remaining constructor gap
+
+The shared lookup no longer has a twelve-bit input ceiling; the locked codec
+profile supports fractions through 62 bits. Thirteen-bit tables match every
+original word at precisions 4/32/62. Wide flat append and typed mean paths
+retain complex amplitudes, occupied-output XOR, exact cleanup and separately
+classified models. At 63/64 bits the parent still contains its opaque ArcTan
+calls and physical binding refuses them; the original scalar codec overflows.
+No source gate body or unlike primitive/model equality is fabricated.
+
+A direct constructor intake confirms four actual gaps still owned by Q-0564:
+serialized Adjoint, positive control, negative predicate control and inverse of
+control. The original parent decompositions are available but the ordinary
+phase catalogue has no scoped wrapper context. Explicit live inverse/positive
+pairs used by mean estimation already exist; they do not establish constructor
+transport. Q-0564 stays open pending that complete inherited-protocol closure.
+Historical private-encoder and twelve-bit gaps above are superseded; source
+allocation/codec/default-precision failures remain explicitly recorded.

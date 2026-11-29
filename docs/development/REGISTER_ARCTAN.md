@@ -7,12 +7,14 @@ fraction. The sign mask is zero at x=0 and one otherwise. Both
 outputs may start occupied. Clean workspace is restored, so repeating
 the operation clears the same masks. [Locked ArcTan source](https://github.com/quantumlib/Qualtran/blob/bcb17bb25360ed68ce3bc084645db3e929799389/qualtran/bloqs/arithmetic/trigonometric/arctan.py)
 
-This concrete path supports 0–12 input bits and 0–32 output fraction
-bits. The table grows exponentially with input width. The emitter
+This concrete path has no fixed input-width ceiling and supports 0–62 output
+fraction bits in the locked codec profile. The table grows exponentially with
+input width; admission is not a performance or capacity guarantee. The emitter
 uses the existing unary QROM with two target words and one shared
 address traversal. The magnitude follows the source's truncating
-QFxp conversion. All 4,096 entries at the maximum target precision
-were compared with the locked method. At this precision, nontrivial
+QFxp conversion. The original 4,096-entry / 32-bit profile was compared with the locked method.
+The expanded 8,192-entry table also matches at precisions 4, 32 and 62. At the
+original 32-bit precision, nontrivial
 entries are at least 5.57e−5 scaled units away from an integer in
 the measured binary64 evaluation. Smaller fractional widths discard
 low bits of the same table.
@@ -87,3 +89,32 @@ Tests certify all measurement histories and arbitrary initial sign
 and magnitude bits in the tested configurations. They also check
 complex trajectories from the IR obtained through `circuit.append(op)`
 and pin the source rounding-boundary differences.
+
+## Wide source paths and declaration-only limits
+
+The same flat and stored QROM owners now admit thirteen-bit encodings and
+33/62-bit fractions. No alternate numerical approximation, Core instruction or
+public constructor is introduced. Unsigned source and occupied sign/magnitude
+ports remain MSB-first; lookup scratch is private and zero on every history.
+Original QROM calls, operands, gates and feedback are compared directly.
+
+The locked NumPy/Fxp codec overflows even on zero at precisions 63 and 64. The
+native scalar callback retains that exception. The physical lookup refuses
+those precisions, while the original complex-phase and mean parent graphs
+retain explicit opaque ArcTan calls. Physical binding still refuses missing
+leaf bodies. Those logical graphs are not executable quantum implementations.
+
+Wide sparse gate verification includes complete complex amplitudes, occupied
+outputs and inverse recovery. The independent measured-And certificate proves
+all erasure branches; every public basis column of the typed mean fixtures is
+checked with private-output residual probability below 1e-24. This is a test
+certificate, not a production sparse backend or large-statevector benchmark.
+
+Compile-time table entries now use the original NumPy binary64 ufunc and
+fixed-width wrap. At sufficiently large integers the normalized angle rounds
+to one; its unsigned fraction wraps to zero, matching the original codec.
+The scalar witnesses at 2**53/2**54 are checked without pretending to allocate
+a 2**54-row table. The original object-to-float casting failure at 2**64 is
+retained. Existing twelve/thirteen-bit table words and ten complete published
+phase/mean Programs remain equal; these are identity proofs, not a capacity
+claim for huge tables.

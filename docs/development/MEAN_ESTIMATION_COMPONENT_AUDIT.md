@@ -215,3 +215,19 @@ snapshots pass. Seven frozen source/test/direct-dependency blobs match the
 locked manifest. Existing original twelve-test and ordinary default-32 evidence
 is reused within its documented scope; concentrated native regressions also
 retain the default-32 counterexample.
+
+## Current wide-domain and resource closure
+
+The current complete-file disposition is recorded in
+[the mean source audit](MEAN_ESTIMATION_FILE_AUDIT.md#current-complete-source-disposition).
+It supersedes the earlier pending-Proposal124 and pre-closure statements here.
+Proposal124 storage is implemented. Wide table binding, complete complex mean
+columns, exact typed inverse, all-history erasure certificates and independent
+Cirq profiles now pass. Source 63/64-bit codec failures retain opaque logical
+children and physical refusal. The old default-32 ideal-operator discrepancy
+remains a source defect, not a tolerance adjustment or reference patch.
+
+The native phase model now delegates each actual sign/weight call to existing
+resource keys. Tiny Z-power leaves become Clifford under the original 1e-12
+classifier while the conjunction and measurement calls remain present. Physical
+primitive counts, literal SDK error and declared categories are separate.

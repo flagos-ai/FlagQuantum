@@ -74,3 +74,77 @@ physical action when private cleanup is not valid; this is an expanded native
 signature, not the smaller source ABI. The same audit retains a default-32
 source SDK phase-decomposition accuracy failure. None of these context checks
 closes the outstanding parent scope or fabricates source code serialization.
+
+## Current complete-source disposition
+
+This section supersedes the historical open statements above under the user's
+approved faithful-migration closure rule. It does not certify ideal accuracy
+of the original SDK decomposition.
+
+| Complete original member | Native responsibility and evidence |
+|---|---|
+| CodeForRandomVariable fields and post-init | Algorithms descriptor validates identical selection metadata; Ecosystem receives explicitly owned PREPARE/encoder pairs instead of retaining source objects. |
+| Mean fields | Existing operation, signature, signed repetitions and concrete precision; source code-object serialization remains unsupported in the original. |
+| reflect | Existing prepared-reflection owner with original coefficient -1 and explicit clean-junk or caller-owned signal-junk contract. |
+| select | Complex phase context, original encoder port order, exact pairs and signed phase recipe. |
+| selection_registers and signature | Original encoder selection descriptors; missing source encoder controls retain the original smaller-ABI refusal. |
+| decompose_from_registers | Exact phase-then-reflection typed root and reverse order through explicit child inverses. Actual positive/mixed/multiword controls and signed powers reuse shared Compiler ownership. |
+| circuit diagram | Existing U_ko labels, order, controls and powers; original diagram and test assets already mapped. |
+| Tests and direct dependencies | Original twelve-test evidence and accepted test parent; complete Bernoulli/Grover complex matrices, applicable raw histories, private/caller junk, source operands, independent SDK profiles and resource comparisons. |
+
+The source-success wide lookup gap is now implemented through the same shared
+QROM, including thirteen-bit encodings and 33/62-bit fractions. Every word of
+the thirteen-bit tables matches at precisions 4, 32 and 62. Complete typed mean
+fixtures retain the actual source-selected signed phase recipes in both
+directions. The measured-And certificate proves every erasure branch is the
+same channel with its raw scalar weight; public basis columns separately check
+complex output and private cleanup, including arbitrary spectators by linearity.
+
+At 63/64 bits the original scalar codec overflows. Native parent declarations
+still retain the opaque ArcTan calls and exact inverse context; physical binding
+refuses those missing bodies. No mathematical arithmetic algorithm is invented
+for an unavailable original gate decomposition. Models remain independent.
+
+Resource pricing now follows existing native ControlledZPower/controlled-S/T
+call keys and the shared source classifier. This retains the original 1e-12
+tiny-angle Clifford rule instead of extrapolating the old rotation formula.
+All seven categories and peaks agree around precisions 38/39/40/41 and through
+62/63 for positive and negative powers. These are explicit child-model queries,
+not measured instructions or a default price for unknown user callbacks.
+
+The retained upstream/default-32 SDK error, controlled C[And] model failure,
+original code-object codec failure and absent control/junk source ports are
+separate from missing native work. Expanded caller-junk contexts remain labeled
+as expanded signatures. Unproven junk is never advertised as clean. Existing
+exact flat arithmetic and literal SDK profiles remain distinct.
+
+This closes the source responsibilities of Q-0566. Q-0564 remains open: actual
+serialized ComplexPhaseOracle Adjoint, positive/negative and mixed wrappers
+still need scoped constructor context. The mean's explicit live child owners
+already cover its relevant direct calls; no nonexistent original code codec is
+added to conceal that independent constructor gap.
+
+### Current primitive and model receipts
+
+| Encoder width / precision | Typed mean actual instructions | Actual measurements | Actual private peak | Original model measurements | Original model peak |
+|---|---:|---:|---:|---:|---:|
+| 13 / 4 | 985 | 38 | 30 | 6 | 20 |
+| 1 / 33 | 813 | 33 | 36 | 64 | 133 |
+| 2 / 62 | 1645 | 66 | 66 | 122 | 249 |
+
+Counts include declared quantum matrix primitives. Full inventories, symbolic
+T formulas and all seven model categories are retained in
+`g2-wide-complex-resource-evidence-20261129.json`. Three explicit native child-model
+queries match those source rows with SDK imports blocked. The fixture supplies
+encoder/PREPARE model inputs; this is not a default oracle for unknown callbacks.
+
+The concentrated affected regression and local integration pass 428 cases. After
+source-exact compile-time saturation/wrap was added, the final 67-case word,
+lookup and wide-consumer cohort passes independently in Cirq 1.7 and 1.6. Ten
+complete earlier Programs and four full table profiles are identical, allowing
+unchanged-body evidence reuse. Both model profiles pass all 73 category/peak
+cases and the older SDK additionally passes the 37-case stage/binding cohort.
+Strict typing of ten changed Python files and format, lint, architecture, IR/API,
+required/Cirq contracts, ownership scopes and English/local links pass. Fifteen
+frozen source/dependency blobs match the immutable inventory. Real Kickmix 0.1
+Simulator is required by the fixtures; native execution is not silently skipped.
