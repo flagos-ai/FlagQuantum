@@ -43,3 +43,20 @@ and intrinsic storage are represented by the native owner rather than copied
 into IR. Original guard errors and the missing AVX platform certificate remain
 separate. Helpers emit zero circuit primitives,measurements or private work and
 have no independent QEC model.
+
+## K-0277: complete b512_avx.h
+
+The same complete responsibility map applies at width512 and eight uint64
+lanes. The source additionally implements u32_eq by expanding a comparison
+mask to full lane masks;equal_u32 supplies exactly that numerical operation.
+All other declarations, compound updates, constructors and diagnostics have
+been inspected, including the eight-draw random construction.
+
+The complete source probe template instantiates for b512_avx with
+`-arch x86_64 -mavx2 -mavx512f -mavx512dq`. This is compilation, not execution.
+The source AVX512F-only guard omits the DQ requirement and is not repaired.
+Native width512 functional tests and original portable512 execution are current;
+direct AVX512 execution, seeded trajectories and hardware timing remain missing
+certificates. K-0277 is accepted for complete functional responsibilities under
+the approved rule, retaining those explicit limits. No optimized backend or
+performance equivalence is introduced.
