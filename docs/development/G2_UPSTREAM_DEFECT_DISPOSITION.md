@@ -71,6 +71,23 @@ propagation; the current path remains a source-matching heuristic. The complete
 responsibility map, exact observations, resource distinction and current
 evidence are in [the Jacobi-Anger audit](JACOBI_ANGER_SOURCE_AUDIT.md).
 
+### Register tensor helpers individual review, 2026-11-29
+
+Q-0893 is accepted after complete review of the six raw tensor-data functions
+and their register/control/symbolic dependencies. Current verification passes
+273 native/reference, controlled-consumer and unchanged original-source cases;
+five original blobs and all three native numerical owners are recorded in the
+current evidence. No numerical implementation or source test changes.
+
+Legal same-named separate directional ports still fail in the raw source's
+all-THRU reconstruction. An empty-signature object matrix containing SymPy I
+still returns an object scalar without shape and raises AttributeError. Both
+raw native behaviors match. Positional renaming in the validated native adapter
+remains separately labeled, and projection follows the source code's actual
+selection sides. Simulation owns these source-limit records. The complete map,
+raw versus validated boundary, numerical/physical resource distinction and
+evidence are in [the register tensor audit](REGISTER_TENSOR_SOURCE_AUDIT.md).
+
 Q-0477 is individually reviewed and accepted for complete faithful migration.
 Its [full audit](QROAM_CLEAN_FILE_AUDIT.md#faithful-migration-acceptance-on-2026-11-27)
 retains the source's model-only erasure, omitted selectors, inactive classical

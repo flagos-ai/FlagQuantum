@@ -123,7 +123,38 @@ then fails at the source result assertion with AttributeError. The raw owner
 preserves both behaviors. The source projection prose also reverses the selected
 LEFT/RIGHT sides; native docs describe the actual code above.
 
-Q-0894 closes for its entire original test file. Q-0893 remains open under the
-frozen source-defect rule despite all six function call chains being mapped.
+Q-0894 closes for its entire original test file. Q-0893 remained open under the
+former frozen source-defect rule despite all six function call chains being mapped.
 Previously recorded QSP, Jacobi-Anger, permutation and other tensor limitations
 remain separate. No new child IDs, parent denominator or G3 work are introduced.
+
+## Individual faithful-migration closure, 2026-11-29
+
+Q-0893 is accepted under the full faithful-migration rule explicitly approved on
+2026-11-27, after review of every source definition and its direct register,
+control and symbolic dependencies. The six-function map above is complete.
+The raw native owner preserves both same-name THRU-reconstruction failure and
+the scalar object AttributeError; the validated native adapter's positional
+renaming remains an explicitly separate behavior. Original projection prose is
+not used to reverse the implemented LEFT/RIGHT selection.
+
+Current verification passes 273 native/reference tensor, controlled-tensor and
+unchanged original-source cases. These include all seven NumPy dtypes across
+all 27 direction combinations, exact complex values and views, zero/empty and
+symbolic shapes, active word indices, source failure order and replacement of
+the actual shared consumers. Strict typing passes for all three numerical
+owners and the source-audit test. Five original source/dependency blobs are
+unchanged, and the six definitions are independently enumerated. No production
+code, original test or protected interface is changed by this disposition.
+
+The prior 585-case regression and measured controlled-X consumer certificates
+remain reusable at their stated domains. Numerical helpers themselves emit no
+quantum gates, measurements, feedback or work; dense allocation and views are
+classical storage costs, and the source defines no QEC model for these helpers.
+The eight physical controlled-X branch checks and separate model rows are
+retained as dependency evidence, rather than counted as tensor-helper gates.
+
+Source failures and exponential-memory use remain explicit follow-ups; no
+corrected source operator, hardware capacity or whole-repository green check is
+claimed. Current receipts are `g2-register-tensor-faithful-evidence-20261129.json`
+and `g2-phase-nondefault-tensor-raw-20261129.log`.
