@@ -14,6 +14,7 @@ import numpy as np
 
 from ...core.ir import CircuitIR, Instruction
 from ...core.ir.program import FunctionRecord, ProgramRecord, verify_program_record
+from ...core.ir.program.register_bindings import RegisterBinding
 from ...core.ir.program.register_types import quantum_bit_type
 from ...core.ir.program.registers import Register, RegisterSide, RegisterType
 from ...core.ir.program.signatures import Signature
@@ -69,6 +70,81 @@ def quantum_control_signature(
             *child,
         )
     )
+
+
+def positive_control_signature(child: Signature, count: int) -> Signature:
+    """Retain collision-free port order for repeated scalar positive controls."""
+    if type(count) is not int or count < 0:
+        raise ValueError("Positive control count must be a nonnegative integer")
+    for _ in range(count):
+        child = quantum_control_signature(child, ((quantum_bit_type(), ()),))
+    return child
+
+
+def control_component_calls(
+    record: ProgramRecord,
+    components: tuple[tuple[ProgramRecord, ProgramRecord], ...],
+) -> ProgramRecord:
+    """Control exact immediate callees, retaining owned zero-gate views.
+
+    Explicit pairs own computational semantics. Their ports may repack QBit
+    arrays into scalar clauses, but ordered element widths must still bind.
+    Unknown atoms fail; declaration-only controlled children remain opaque.
+    """
+    from .component_adjoint import _adjoint_register_view
+    from .component_definition_match import component_definition_matcher
+
+    function = _call_entry(record, record.functions[0].name)
+    matcher = component_definition_matcher(record)
+    used = {op.callee for op in function.blocks[0].operations}
+    adders: dict[str, ControlAdder] = {}
+
+    def explicit(module: ProgramRecord) -> ControlAdder:
+        root = module.functions[0]
+        assert root.registers is not None
+        signature = Signature(root.registers)
+
+        def add(
+            builder: ComponentProgramBuilder,
+            control: BindingCollection,
+            values: dict[str, BindingCollection],
+        ) -> tuple[BindingCollection, tuple[BindingCollection, ...]]:
+            if not isinstance(control, RegisterBinding):
+                raise ValueError("Exact controlled call requires one scalar control")
+            inputs = _collections(
+                signature.lefts(), (control, *_elements(values.values()))
+            )
+            outputs = builder.call_program(module, inputs, entry=root.name)
+            returned = tuple(_elements(outputs.values()))
+            return returned[0], returned[1:]
+
+        return add
+
+    def view(child: FunctionRecord) -> ControlAdder:
+        # The existing adjoint owner is also the literal whitelist for clean
+        # lifetimes and word views. Validate there, then retain the forward view.
+        _adjoint_register_view(child, child.name)
+
+        def add(
+            builder: ComponentProgramBuilder,
+            control: BindingCollection,
+            values: dict[str, BindingCollection],
+        ) -> tuple[BindingCollection, tuple[BindingCollection, ...]]:
+            outputs = builder.call_dict(child.name, values)
+            return control, tuple(_elements(outputs.values()))
+
+        return add
+
+    for child in record.functions[1:]:
+        if child.name not in used:
+            continue
+        for original, controlled in components:
+            if matcher(child.name, original):
+                adders[child.name] = explicit(controlled)
+                break
+        else:
+            adders[child.name] = view(child)
+    return control_component_program(record, adders, entry=function.name)
 
 
 def control_component_program(

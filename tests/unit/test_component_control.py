@@ -495,3 +495,43 @@ def test_array_ports_are_carried_through_without_flattening_word_identity(
         assert _native_trace(result) == _source_trace(source, expected.decompose_bloq())
     assert result.functions[0].registers is not None
     assert result.functions[0].registers[1:] == record.functions[0].registers
+
+
+def test_exact_control_rejects_unknown_action_with_matching_abi() -> None:
+    from flagquantum.compiler.registers.component_control import control_component_calls
+    from flagquantum.compiler.registers.component_gate_function import bit_gate_function
+
+    bit = quantum_bit_type()
+    x = bit_gate_function(
+        "known_x", (Register("q", bit),), CircuitIR(1, (Instruction("x", (0,)),))
+    )
+    z = bit_gate_function(
+        "unknown_z", (Register("q", bit),), CircuitIR(1, (Instruction("z", (0,)),))
+    )
+    positive = bit_gate_function(
+        "known_cx",
+        tuple(Signature.build(ctrl=1, q=1)),
+        CircuitIR(2, (Instruction("cx", (0, 1)),)),
+    )
+    builder = ComponentProgramBuilder(Signature.build(q=1), (z,))
+    record = builder.finalize(builder.call_dict(z.name, builder.inputs))
+    with pytest.raises(ValueError, match="Missing exact component adjoint"):
+        control_component_calls(
+            record, ((ProgramRecord((x,)), ProgramRecord((positive,))),)
+        )
+
+
+def test_constructor_root_rename_keeps_conflicting_helper_calls_distinct() -> None:
+    from flagquantum.compiler.formats.legacy_word_factories import _rename_program
+    from flagquantum.compiler.registers.component_gate_function import bit_gate_function
+
+    x = bit_gate_function(
+        "main", tuple(Signature.build(q=1)), CircuitIR(1, (Instruction("x", (0,)),))
+    )
+    builder = ComponentProgramBuilder(Signature.build(q=1), (x,), name="outer")
+    record = builder.finalize(builder.call_dict(x.name, builder.inputs))
+    renamed = _rename_program(record, "main")
+    assert len([f for f in renamed.functions if f.name == "main"]) == 1
+    assert verify_program_record(renamed) == ()
+    bound = bind_register_program(renamed, ((0,),))
+    assert bound.circuit.instructions == (Instruction("x", (0,)),)

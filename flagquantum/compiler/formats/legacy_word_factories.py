@@ -45,6 +45,12 @@ def _constant_pattern(
 
 
 def _rename_program(program: ProgramRecord, name: str) -> ProgramRecord:
+    if any(function.name == name for function in program.functions[1:]):
+        from ..registers.component_imports import prepare_component_import
+
+        program, _ = prepare_component_import(
+            program, program.functions[0].name, {}, name, include_entry=False
+        )
     program = replace(
         program,
         functions=(replace(program.functions[0], name=name), *program.functions[1:]),
