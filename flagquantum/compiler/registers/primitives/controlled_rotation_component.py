@@ -16,6 +16,7 @@ from ..component_adjoint import adjoint_component_program
 from ..component_builder import ComponentProgramBuilder
 from ..component_gate_function import bit_gate_function
 from ..control.conjunction_program import and_component_program
+from ..control.controlled_and_component import positive_controlled_and_program
 from .global_phase import _finite_angle
 from .pauli_rotation_component import RotationAngle, z_power_function
 
@@ -39,6 +40,37 @@ def controlled_z_power_program(exponent: RotationAngle) -> ProgramRecord:
         "ctrl"
     ]
     return builder.finalize({"q": controls})
+
+
+def positive_controlled_cz_power_program(exponent: RotationAngle) -> ProgramRecord:
+    """Retain Controlled(CZPow)'s compute, controlled phase and erase calls.
+
+    ctrl and the MSB-first q pair are through ports. Source Controlled(And)
+    has no decomposition; its explicit native realization owns private prefix
+    storage. No source primitive-stream or default-cost equivalence is implied.
+    """
+    import numpy as np
+
+    builder = ComponentProgramBuilder(
+        Signature(
+            (
+                Register("ctrl", quantum_bit_type()),
+                Register("q", quantum_bit_type(), (2,)),
+            )
+        ),
+        (),
+    )
+    result = builder.call_program(positive_controlled_and_program(), builder.inputs)
+    phase = builder.call_program(
+        controlled_z_power_program(exponent),
+        {"q": np.array([result["ctrl"], result["target"]], dtype=object)},
+    )
+    phased = np.asarray(phase["q"])
+    result = builder.call_program(
+        positive_controlled_and_program(uncompute=True),
+        {"ctrl": phased[0], "q": result["q"], "target": phased[1]},
+    )
+    return builder.finalize(result)
 
 
 def controlled_rz_program(
