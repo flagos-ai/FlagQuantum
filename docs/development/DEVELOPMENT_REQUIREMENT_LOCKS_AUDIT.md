@@ -103,3 +103,55 @@ its five-entry packaging declaration through
 [the packaging audit](PACKAGING_DEPENDENCY_INPUT_AUDIT.md), actual native sdist,
 fixture wheel, isolated interpreter and existing protobuf execution. These direct
 input acceptances preserve the separate full scientific lock boundaries above.
+
+## Container build and export owners (2026-11-29)
+
+The complete Q-0093 Dockerfile and Q-0111 shell wrapper now have native owners:
+`tools/development/requirement-locks.Dockerfile` and
+`tools/development/requirement_lock_container.py`. The recipe retains Python
+3.10, `/pip-compile`, installation from the owner's exact pip-tools lock and
+all dependency inputs. It runs the already accepted native eight-profile lock
+compiler instead of a second copied shell implementation. Only its four
+standard-library helper modules and package initializer enter the staged image.
+Framework packages and scientific numerical execution are not copied.
+
+The wrapper retains build, create, copy `/pip-compile/envs`, and remove-with-volume
+order. The native image tag belongs to FlagQuantum. Inputs are explicit, with
+MSB order, quantum outputs and work ownership inapplicable to this development
+process. The destination receives all eight exported locks through the existing
+equal-content writer. It receives nothing on build/create/copy/missing-output
+failure. A failure while publishing destination files may still leave a prefix,
+as in the native non-container compiler. Existing source locks seed the image;
+this tool does not rewrite the native framework dependency manifest.
+
+The original shell stops without removal when copy fails. Native removal runs
+in a finally block once a valid container identity exists; cleanup failure is
+reported and prevents publication. Build/create/copy/removal are bounded by
+1200/60/120/60 seconds. Temporary build context and copied exports are scoped.
+Images remain in the daemon cache, as with the source. Concurrent builds using
+the same image tag are not claimed safe; callers can select distinct tags.
+No daemon is started by this command.
+
+An actual subprocess replacement CLI executes both the unchanged original shell
+and native wrapper, verifying the same four command roles, container export path
+and resulting eight files. Native failure injection covers each command, absent
+exported files, missing bootstrap, destination preservation and unchanged-file
+timestamps. This is command/ownership evidence, not real container execution.
+Original recipe and shell blobs are independently checked against inventory.
+
+The host has Docker client 29.6.2, but the read-only version check outside the
+sandbox reports no running daemon at the configured desktop socket. No image
+was pulled and no container was built. Python 3.10 image installation,
+full scientific lock resolution and Linux container runtime remain unverified
+certificates. Q-0093/Q-0111 remain open pending complete platform acceptance;
+this implementation does not close the separately inventoried dependency locks.
+No quantum primitives, measurements, workspace or quantum resource model are
+introduced. Existing circuit.append(op) behavior is unaffected.
+
+The current local batch passes 53 container/lock/process/file tests without skips,
+strict typing for both new Python files, Black, Ruff, Integration scope,
+architecture boundaries, internal IR and whitespace checks. The first typing
+invocation needed explicit namespace-package bases; the final strict invocation
+uses `--explicit-package-bases` without ignoring errors. Q-0093 and Q-0111 remain
+open pending actual container/platform evidence, despite the completed native
+implementation. The denied heavy dependency installation is not retried.

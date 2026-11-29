@@ -618,3 +618,20 @@ recorded in
 [`DEVELOPMENT_PACKAGE_INPUT_AUDIT.md`](../../docs/development/DEVELOPMENT_PACKAGE_INPUT_AUDIT.md).
 Its explicit package list omits the nested reference renderer from the wheel.
 The native checkout namespace above owns contributor access to that renderer.
+
+For an isolated lock compiler with an already running Docker daemon, use:
+
+```bash
+python -m tools.development.requirement_lock_container \
+  --source-root /path/to/owned-requirements --output /path/to/generated-locks
+```
+
+The input contains `deps/*.txt` and `envs/pip-tools.env.txt`. The staged recipe
+uses Python 3.10 and the existing native lock compiler. `--docker` replaces the
+container CLI, and `--image` selects a separate tag for concurrent owners.
+The command builds an image, exports all eight profiles, removes the temporary
+container and preserves equal destination files. It leaves the image cached.
+A running daemon and network/package availability are external prerequisites;
+unit command simulation does not certify container runtime or scientific locks.
+Run `tests/unit/test_development_requirement_container.py` and the existing
+lock-compiler tests after changing this path.
