@@ -219,6 +219,8 @@ def retired_import_errors(repository_root: Path) -> tuple[str, ...]:
                         else node.module or ""
                     )
                     imports = [base, *(base + "." + alias.name for alias in node.names)]
+                else:
+                    continue
                 for name in imports:
                     blocked = next(
                         (
