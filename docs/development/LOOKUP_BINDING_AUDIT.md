@@ -115,3 +115,28 @@ while the native owner normalizes these values first. This explicit source
 boundary keeps K-0183 open. See LOOKUP_TABLE_CONVERSION_AUDIT.md and the
 immutable source conversion observations. The existing K-0232 source-workspace
 and address-portability boundaries remain independently open.
+
+## Current wrapper and wide forward boundary (2026-11-29)
+
+Current wrapper/conversion/builder regression passes169cases,including all
+unchanged33lookup and6builder original cases. The source extension hash and
+Simulator availability remain mandatory. Fresh original builder generation
+reproduces all63transactions and their actual three-lane observations exactly;
+the committed fixtures remain unchanged. Dynamic integer-subclass conversion
+is already delivered by K-0183;the older open utility notes are historical.
+
+A bounded C++ probe now verifies the wide forward boundary without allocating
+billions of rows. stride_span_z::repeat_false uses one static value and zero
+stride,so its declared2**nentries take constant table storage. Original31-bit
+lookup rejects at its30-bit recursive child with2147483648rows versus1073741824
+capacity. Original32-bit lookup is rejected by UndefinedBehaviorSanitizer for a
+32-bit shift exponent at gen_lookup.cc:175. The frozen generator is unchanged.
+Probe source and raw outcomes are retained as g2_lookup_wide_probe_20261129.*
+and g2-lookup-wide-probe-20261129.json in the reference evidence workspace.
+
+These results certify only the original forward behavior. They do not prove
+wide gen_unlookup behavior:its phase table and unfolding have different memory
+and work requirements. K-0232 stays open for that unverified31/32-bit nonempty
+logical scope. Empty outputs through32already match. No huge table was
+allocated,no source refusal was bypassed,and no native width contract is widened.
+This audit does not turn missing execution evidence into faithful acceptance.

@@ -137,3 +137,20 @@ integer subclasses, bounded refusal and builder lifetime behavior retain their
 accepted scenarios. Dynamic table encoding now uses the same scalar size
 admission. This closes the K-0183 dependency, while the other K-0180 gaps remain
 as recorded above.
+
+## Current full-wrapper dependency review (2026-11-29)
+
+All63original builder transactions regenerate byte-for-byte with their actual
+three-lane outputs,phases and counters. Current169case wrapper/binding/conversion
+regression includes all6original builder and33original lookup cases. Raw source
+builder K-0005 and conversion utility K-0183 have since been accepted separately.
+Earlier pending-contract/source-owner labels are historical;they do not waive
+remaining direct dependency evidence.
+
+K-0180 remains open. The full lookup wrapper still lacks a complete31/32-bit
+nonempty erasure disposition in K-0232. New bounded forward probes reproduce
+original31-bit recursive refusal and32-bit undefined shift,but do not certify
+erasure. Failed-validation allocator mutation and the original comparator
+empty-work failure remain explicit source/native boundary records. No successful
+source path is relabeled as a defect without a witness. This batch changes no
+builder semantics,public entry,Core contract or reference implementation.
