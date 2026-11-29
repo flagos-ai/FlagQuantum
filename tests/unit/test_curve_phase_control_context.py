@@ -114,3 +114,135 @@ def test_phase_predicate_control_has_a_distinct_positive_owner(
         ):
             terminals.remove(name)
     compare_layers(record, source, terminals)
+
+
+@pytest.mark.parametrize(
+    "window,double", ((1, False), (1, True), (3, False), (3, True))
+)
+def test_control_of_exact_phase_inverse_retains_source_roles(
+    window: int, double: bool
+) -> None:
+    from qualtran import Controlled, CtrlSpec
+    from qualtran._infra.adjoint import Adjoint
+    from qualtran.bloqs.cryptography.ecc.ec_phase_estimate_r import ECPhaseEstimateR
+    from qualtran.bloqs.cryptography.ecc.ec_point import ECPoint
+    from qualtran.bloqs.cryptography.ecc.find_ecc_private_key import FindECCPrivateKey
+
+    point = ECPoint(0, 1, 3, 0)
+    parent = (
+        FindECCPrivateKey(3, point, 2 * point, window, 1)
+        if double
+        else ECPhaseEstimateR(3, point, window, 1)
+    )
+    source = Controlled(Adjoint(parent), CtrlSpec())
+    library = deserialize_component_library(
+        serialize_component_library(_library(source, 0))
+    )
+    denied = {
+        name: None
+        for name in sys.modules
+        if name.split(".", 1)[0] in {"qualtran", "cirq", "kickmix"}
+    }
+    with patch.dict(sys.modules, denied):
+        record = resolve_component_program(library, 0, elliptic_curve_phase_factories())
+    terminals = {function.name for function in record.functions[1:]}
+    pairs = compare_layers(record, source, terminals)
+    if double:
+        for name, child in tuple(pairs.items()):
+            if (
+                isinstance(child, Controlled)
+                and isinstance(child.subbloq, Adjoint)
+                and isinstance(child.subbloq.subbloq, ECPhaseEstimateR)
+            ):
+                terminals.remove(name)
+        compare_layers(record, source, terminals)
+
+
+@pytest.mark.parametrize(
+    "window,double", ((1, False), (1, True), (3, False), (3, True))
+)
+def test_exact_reverse_of_controlled_phase_keeps_actual_source_order(
+    window: int, double: bool
+) -> None:
+    from qualtran import Controlled
+    from qualtran._infra.adjoint import Adjoint
+    from qualtran.bloqs.cryptography.ecc.ec_phase_estimate_r import ECPhaseEstimateR
+    from qualtran.bloqs.cryptography.ecc.ec_point import ECPoint
+    from qualtran.bloqs.cryptography.ecc.find_ecc_private_key import FindECCPrivateKey
+
+    point = ECPoint(0, 1, 3, 0)
+    parent = (
+        FindECCPrivateKey(3, point, 2 * point, window, 1)
+        if double
+        else ECPhaseEstimateR(3, point, window, 1)
+    )
+    source = Adjoint(parent.controlled())
+    encoded = serialize_component_library(_library(source, 0))
+    library = deserialize_component_library(encoded)
+    assert serialize_component_library(library) == encoded
+    denied = {
+        name: None
+        for name in sys.modules
+        if name.split(".", 1)[0] in {"qualtran", "cirq", "kickmix"}
+    }
+    with patch.dict(sys.modules, denied):
+        record = resolve_component_program(library, 0, elliptic_curve_phase_factories())
+    terminals = {function.name for function in record.functions[1:]}
+    pairs = compare_layers(record, source, terminals)
+    if double:
+        for name, child in tuple(pairs.items()):
+            if (
+                isinstance(child, Adjoint)
+                and isinstance(child.subbloq, Controlled)
+                and isinstance(child.subbloq.subbloq, ECPhaseEstimateR)
+            ):
+                terminals.remove(name)
+        compare_layers(record, source, terminals)
+
+
+@pytest.mark.parametrize(
+    "window,double,count",
+    (
+        (1, False, 2),
+        (1, True, 2),
+        (1, False, 3),
+        (1, True, 3),
+        (3, False, 2),
+        (3, True, 2),
+    ),
+)
+def test_repeated_phase_controls_keep_nested_ports_and_point_identity(
+    window: int, double: bool, count: int
+) -> None:
+    from qualtran import Controlled
+    from qualtran.bloqs.cryptography.ecc.ec_phase_estimate_r import ECPhaseEstimateR
+    from qualtran.bloqs.cryptography.ecc.ec_point import ECPoint
+    from qualtran.bloqs.cryptography.ecc.find_ecc_private_key import FindECCPrivateKey
+
+    point = ECPoint(0, 1, 3, 0)
+    source = (
+        FindECCPrivateKey(3, point, 2 * point, window, 1)
+        if double
+        else ECPhaseEstimateR(3, point, window, 1)
+    )
+    for _ in range(count):
+        source = source.controlled()
+    encoded = serialize_component_library(_library(source, 0))
+    library = deserialize_component_library(encoded)
+    assert serialize_component_library(library) == encoded
+    denied = {
+        name: None
+        for name in sys.modules
+        if name.split(".", 1)[0] in {"qualtran", "cirq", "kickmix"}
+    }
+    with patch.dict(sys.modules, denied):
+        record = resolve_component_program(library, 0, elliptic_curve_phase_factories())
+    terminals = {function.name for function in record.functions[1:]}
+    pairs = compare_layers(record, source, terminals)
+    if double:
+        for name, child in tuple(pairs.items()):
+            while isinstance(child, Controlled):
+                child = child.subbloq
+            if isinstance(child, ECPhaseEstimateR):
+                terminals.remove(name)
+        compare_layers(record, source, terminals)
