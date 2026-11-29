@@ -54,10 +54,10 @@ def test_mixed_addition_cleans_workspace_on_every_complex_branch(
     stride = 1 << clean_count
     initial = torch.zeros(1 << total, dtype=torch.complex128)
     initial[::stride] = amps
+    circuit = DynamicCircuit(total, inputs=initial, dtype=torch.complex128)
+    circuit.append(FieldOperation(total, (setup, *gates)))
     result = run_dynamic(
-        DynamicCircuit(total, inputs=initial, dtype=torch.complex128).append(
-            FieldOperation(total, (setup, *gates))
-        ),
+        circuit,
         shots=192,
         seed=41,
         strategy="trajectory",
@@ -102,12 +102,10 @@ def test_complemented_tolerance_restores_mutable_classical_inputs() -> None:
         lower_reversible_phase(CircuitIR(10, (*setup, *gates)))
     ).splitlines()
     assert text.count("BIT_INVERT b0") == text.count("BIT_INVERT b1") == 3
-    circuit = (
-        DynamicCircuit(10, dtype=torch.complex128)
-        .x(0)
-        .x(4)
-        .append(FieldOperation(10, (*setup, *gates)))
-    )
+    circuit = DynamicCircuit(10, dtype=torch.complex128)
+    circuit.x(0)
+    circuit.x(4)
+    circuit.append(FieldOperation(10, (*setup, *gates)))
     result = run_dynamic(circuit, shots=12, seed=41, strategy="trajectory")
     assert torch.all(result.classical_bits[:, :2] == 1)
     assert torch.all(
@@ -136,11 +134,9 @@ def test_locked_extra_clean_prefix_preserves_the_source_witness() -> None:
         clean=(9, 10, 11, 12, 13),
         classical_bits=(3,),
     )
-    circuit = (
-        DynamicCircuit(14, dtype=torch.complex128)
-        .x(7)
-        .append(FieldOperation(14, (setup, *gates)))
-    )
+    circuit = DynamicCircuit(14, dtype=torch.complex128)
+    circuit.x(7)
+    circuit.append(FieldOperation(14, (setup, *gates)))
     result = run_dynamic(circuit, shots=96, seed=41, strategy="trajectory")
     states = result.final_states.reshape(96, -1)
     # The unmodified native generator and simulator give 0 + 2 -> 6 and both

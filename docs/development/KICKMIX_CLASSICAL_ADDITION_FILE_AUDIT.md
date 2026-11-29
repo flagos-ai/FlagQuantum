@@ -64,3 +64,44 @@ retained. The other benchmark streams match exactly. For example, the
 constant carry stream has 510 CCX, 1,245 CX, 2 X, 1 R, 1 HMR and
 1 CZ plus two marks. These are physical counts. The estimator remains
 separate.
+
+## Complete original test-file review (2026-11-29)
+
+| Original test definition | Native execution evidence |
+| --- | --- |
+| fuzz_gen_ixor_carries_from_addition | test_kickmix_carry_xor and physical_carry_parity, complete source stream and small complex branch comparisons |
+| fuzz_gen_iadd_classical_using_2clean_but_with_vented_carries | test_kickmix_vented_addition, source vent keys, carry XOR and exact phase repair |
+| fuzz_gen_iadd_classical | test_kickmix_mixed_addition and complete physical mixed streams, including explicit extra-clean source defect |
+| fuzz_gen_iadd_classical_simple | physical_mixed_addition simple path and source fingerprints, mixed carry tags retained |
+| isub_classical.fuzz | Same physical mixed owner with the original target-invert/add/invert call sequence and all small branches |
+
+The complete five-test file and its generator, fuzzer, RNG and simulator
+dependencies were reviewed against the unchanged source. All five original
+fuzz tests already passed in their recorded source run;the frozen test blob is
+reverified. Current mixed, vented, carry, builder and lifecycle regression
+passes 119 cases. Full per-gate fingerprints and small complex/reset histories
+reuse their independent accepted evidence without changing the reference.
+
+The extra-clean five-bit witness still maps0+2to6,has outcome-dependent signs,
+and clears all five work bits. This is a reproduced original defect rather than
+an unported native branch. K-0056 and its K-0056.04 defect disposition are
+accepted under the user-approved faithful-migration rule. The defective result
+is not advertised as correct arithmetic. General ideal arithmetic improvement
+remains a separate follow-up;original fuzz success is not an exhaustive proof.
+
+A current strict check also exposed three test annotations where fluent base
+Circuit return types obscured the actual DynamicCircuit. The tests now retain
+an explicit DynamicCircuit variable before append;gates,seeds and assertions
+are unchanged. Numerical and physical execution still use existing owners.
+
+The emitted streams and prior benchmark counts remain the physical accounts
+above. The test harness adds zero gates/work and defines no QEC estimate.
+Original classical-slot aliasing and native reserved-input adaptation remain
+separate. No source,production arithmetic,protected API or checker changes.
+
+Final batch acceptance passes 201 concentrated/local integration cases and
+strict typing on six files. Black/Ruff,Compiler scope and whitespace pass.
+The complete56blob frozen inventory is verified;fresh raw helper generation
+checks its36blob include closure and leaves the committed fixture unchanged.
+Architecture,IR/API and unchanged dependency-policy evidence is reused from
+e1ff7637d;this batch changes only audit prose and equivalent test construction.
