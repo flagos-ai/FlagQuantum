@@ -26,9 +26,23 @@ def curve_phase_estimation_program(
     the separate executable readout operation.
     """
     width = signature.get_left("x").bitsize
-    if type(width) is not int or width < 1 or not additions:
-        raise ValueError("Curve phase composition requires concrete nonempty controls")
+    if (
+        type(width) is not int
+        or width < 0
+        or (width > 0 and not additions)
+        or (width == 0 and additions)
+    ):
+        raise ValueError(
+            "Curve phase composition requires concrete consistent controls"
+        )
     builder = ComponentProgramBuilder(signature)
+    if width == 0:
+        builder.call_program(
+            measurement,
+            {"x": np.empty(0, dtype=object)},
+            entry=measurement.functions[0].name,
+        )
+        return builder.finalize(builder.inputs)
     prepare = builder.import_program(plus, entry=plus.functions[0].name)
     ctrl = np.array(
         [builder.call_dict(prepare, {})["q"] for _ in range(width)], dtype=object
