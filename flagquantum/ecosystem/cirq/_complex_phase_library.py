@@ -12,12 +12,30 @@ from ...compiler.formats.legacy_complex_phase_factories import (
 )
 from ...compiler.formats.legacy_component_resolution import ComponentFactory
 from ...compiler.formats.legacy_unitary_block_factories import UnitaryPairOwner
+from ...compiler.registers.component_control import quantum_control_signature
 from ...compiler.registers.lookup.arctan_lookup_component import arctan_lookup_program
+from ...compiler.registers.lookup.arctangent_declaration import ArctangentDeclaration
 from ...core.ir.program import FunctionRecord, ProgramRecord
+from ...core.ir.program.register_types import quantum_bit_type
 from ...errors import SerializationError
 from ._component_library import _gate_program
 from ._gate_metadata import cirq_gate_signature
 from .conversion import _cirq
+
+
+def _arctan_program(
+    width: int, precision: int, *, controlled: bool = False
+) -> ProgramRecord:
+    if precision <= 62:
+        return arctan_lookup_program(width, precision, controlled=controlled)
+    # Original parents still expose these calls, even when the original scalar
+    # codec overflows. Retain the opaque self-inverse leaf and refuse binding.
+    signature = ArctangentDeclaration(width, precision).signature
+    if controlled:
+        signature = quantum_control_signature(signature, ((quantum_bit_type(), ()),))
+    return ProgramRecord(
+        (FunctionRecord("source_arctan", (), registers=tuple(signature)),)
+    )
 
 
 def complex_phase_library_factories(
@@ -41,7 +59,7 @@ def complex_phase_library_factories(
                 "Source complex phase allocation requires scalar target words"
             )
         width = sum(int(r.total_bits()) for r in encoder.registers if r.name in names)
-        lookup = arctan_lookup_program(width, precision)
+        lookup = _arctan_program(width, precision)
         cirq = _cirq()
         phases = []
         inverses = []
@@ -117,7 +135,7 @@ def positive_complex_phase_pair(
     if registers is None:
         raise SerializationError("Controlled encoder requires typed ports")
     width = sum(int(r.total_bits()) for r in registers if r.name in target_names)
-    lookup = arctan_lookup_program(width, precision, controlled=True)
+    lookup = _arctan_program(width, precision, controlled=True)
     cirq = _cirq()
     fixed = fixed_gate_factories()
     native_controls = controlled_via_and_factories()

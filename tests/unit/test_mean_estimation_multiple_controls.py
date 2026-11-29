@@ -313,7 +313,7 @@ def test_positive_mean_two_stage_calls_and_exact_integer_powers(precision: int) 
                 )
 
 
-@pytest.mark.parametrize("precision", (1, 3))
+@pytest.mark.parametrize("precision", (1, 3, 33, 62, 63))
 def test_positive_phase_recursive_stage_operands_preserve_bit_views(
     precision: int,
 ) -> None:
