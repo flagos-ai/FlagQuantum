@@ -3,7 +3,7 @@
 # Control propagation adapted from Qualtran v0.7.0 Controlled.build_composite_bloq.
 # https://github.com/quantumlib/Qualtran/blob/bcb17bb25360ed68ce3bc084645db3e929799389/qualtran/_infra/controlled.py
 
-"""Thread a positive control through stored typed calls and exact specializations."""
+"""Thread explicit control layouts through stored calls and exact specializations."""
 
 from __future__ import annotations
 
@@ -84,11 +84,17 @@ def positive_control_signature(child: Signature, count: int) -> Signature:
 def control_component_calls(
     record: ProgramRecord,
     components: tuple[tuple[ProgramRecord, ProgramRecord], ...],
+    *,
+    control_layout: (
+        tuple[tuple[RegisterType, tuple[SymbolicInt, ...]], ...] | None
+    ) = None,
 ) -> ProgramRecord:
     """Control exact immediate callees, retaining owned zero-gate views.
 
     Explicit pairs own computational semantics. Their ports may repack QBit
     arrays into scalar clauses, but ordered element widths must still bind.
+    An explicit control layout retains nominal words and array shapes; selected
+    child programs own the activation values and their physical realizations.
     Unknown atoms fail; declaration-only controlled children remain opaque.
     """
     from .component_adjoint import _adjoint_register_view
@@ -109,14 +115,22 @@ def control_component_calls(
             control: BindingCollection,
             values: dict[str, BindingCollection],
         ) -> tuple[BindingCollection, tuple[BindingCollection, ...]]:
-            if not isinstance(control, RegisterBinding):
-                raise ValueError("Exact controlled call requires one scalar control")
-            inputs = _collections(
-                signature.lefts(), (control, *_elements(values.values()))
-            )
+            controls = tuple(_elements((control,)))
+            values_flat = (*controls, *_elements(values.values()))
+            inputs = _collections(signature.lefts(), values_flat)
+            if len(tuple(_elements(inputs.values()))) != len(values_flat):
+                raise ValueError("Exact controlled call has incompatible input arity")
             outputs = builder.call_program(module, inputs, entry=root.name)
             returned = tuple(_elements(outputs.values()))
-            return returned[0], returned[1:]
+            successors = returned[: len(controls)]
+            if len(successors) != len(controls):
+                raise ValueError("Exact controlled call lost control outputs")
+            current = (
+                successors[0]
+                if isinstance(control, RegisterBinding)
+                else np.asarray(successors, dtype=object).reshape(control.shape)
+            )
+            return current, returned[len(controls) :]
 
         return add
 
@@ -144,15 +158,21 @@ def control_component_calls(
                 break
         else:
             adders[child.name] = view(child)
-    return control_component_program(record, adders, entry=function.name)
+    return control_component_program(
+        record, adders, entry=function.name, control_layout=control_layout
+    )
 
 
 def control_component_program(
     record: ProgramRecord,
     controlled: Mapping[str, ControlAdder],
     entry: str = "main",
+    *,
+    control_layout: (
+        tuple[tuple[RegisterType, tuple[SymbolicInt, ...]], ...] | None
+    ) = None,
 ) -> ProgramRecord:
-    """Prepend one positive QBit and propagate it through specialized child calls.
+    """Propagate explicitly selected controls through specialized child calls.
 
     The entry must have only THRU ports. Each used child needs an adder that
     consumes the current control and named inputs, then returns its control and
@@ -161,10 +181,15 @@ def control_component_program(
     own controlled semantics, private workspace and measured cleanup. Invalid
     modules, missing adders and incompatible returned ports raise ValueError.
     Adder exceptions propagate. The changed entry clears canonical_payload.
+    By default the control is one positive QBit. An explicit layout retains
+    descriptor order and shapes; adders then receive the flattened register
+    elements (packed words stay intact) and own their activation semantics.
     """
     function = _call_entry(record, entry)
     functions = {f.name: f for f in record.functions}
-    rebuilt, added = _control_function(function, functions, controlled, entry)
+    rebuilt, added = _control_function(
+        function, functions, controlled, entry, control_layout=control_layout
+    )
     result = replace(
         record,
         canonical_payload=None,
@@ -184,24 +209,39 @@ def _control_function(
     functions: Mapping[str, FunctionRecord],
     controlled: Mapping[str, ControlAdder],
     name: str,
+    *,
+    control_layout: (
+        tuple[tuple[RegisterType, tuple[SymbolicInt, ...]], ...] | None
+    ) = None,
 ) -> tuple[FunctionRecord, tuple[FunctionRecord, ...]]:
     assert function.registers is not None
     if any(register.side != RegisterSide.THRU for register in function.registers):
         raise ValueError("controlled component requires only THRU entry ports")
-    (control_name,) = _control_names(function.registers, 1)
-    control = Register(control_name, quantum_bit_type())
+    layout = ((quantum_bit_type(), ()),) if control_layout is None else control_layout
+    if not layout:
+        raise ValueError("Controlled component requires a control descriptor")
+    signature = quantum_control_signature(Signature(function.registers), layout)
+    control_names = tuple(r.name for r in tuple(signature)[: len(layout)])
     block = function.blocks[0]
     for operation in block.operations:
         if operation.callee not in controlled:
             raise ValueError(f"missing controlled adder for {operation.callee!r}")
 
-    signature = Signature((control, *function.registers))
     builder = ComponentProgramBuilder(
         signature, (f for f in functions.values() if f.name != name), name=name
     )
-    current_control = builder.inputs[control_name]
+    controls = tuple(
+        _elements(builder.inputs[control_name] for control_name in control_names)
+    )
+    if not controls:
+        raise ValueError("Controlled component requires a control element")
+    current_control: BindingCollection = (
+        controls[0] if len(controls) == 1 else np.asarray(controls, dtype=object)
+    )
     data = {
-        name: value for name, value in builder.inputs.items() if name != control_name
+        name: value
+        for name, value in builder.inputs.items()
+        if name not in control_names
     }
     mapped = dict(zip(block.arguments, _elements(data.values()), strict=True))
     for position in local_operation_order(function, functions, logical_graph=True):

@@ -68,6 +68,24 @@ bound before accepting the whole file. The ordinary ControlledViaAnd predicate
 constructor is implemented and cannot substitute for this different parent.
 No parent count is added for this dependency batch.
 
+The shared stored-call transform now accepts ordered quantum control layouts,
+including negative scalar, shaped-bit, packed-word and heterogeneous child
+owners. It carries original register elements without splitting nominal words,
+repacks only at explicitly supplied child interfaces, and restores each root
+shape. The selected child owns activation semantics; the graph transform does
+not infer them. Default scalar control remains unchanged.
+
+Two source-selected Hadamard calls verify each of the four layouts against the
+unchanged total-control parent: exact signatures and call operands, every
+complex operator column, every small measurement history, and zero private
+work. Actual measurements are zero, two, two and four respectively; actual
+T/T-adjoint counts are zero, eight, eight and sixteen. Original model And and
+measurement categories agree separately. The existing controlled-H primitive
+is retained; these rows do not claim a primitive decomposition for it.
+The shared-control and local integration cohort passes 113 cases, followed by
+the four resource-model comparisons. This removes the shared layout obstacle,
+but does not yet bind the phase constructor's nondefault selected children.
+
 Symbolic precision is outside the source class's declared int field and its
 parent/model fails on p or p+1. The raw library codec still preserves those
 values. SymPy Integer precision also retains its recorded raw-object Split

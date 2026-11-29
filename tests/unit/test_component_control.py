@@ -473,6 +473,125 @@ def test_retained_callers_are_rejected_when_entry_gains_control_port() -> None:
         control_component_program(module, {"h": add_h, "p": add_phase})
 
 
+@pytest.mark.parametrize("kind", ["negative", "array", "word", "heterogeneous"])
+def test_nondefault_total_controls_preserve_source_calls_and_all_complex_branches(
+    kind: str,
+) -> None:
+    from qualtran import CtrlSpec, QBit, QUInt
+    from qualtran._infra.controlled import Controlled
+    from qualtran.bloqs.basic_gates.hadamard import Hadamard
+
+    from flagquantum.compiler.registers.component_control import (
+        control_component_calls,
+        control_component_via_predicate,
+        quantum_control_signature,
+    )
+    from flagquantum.compiler.registers.control.control_predicate import ControlRegister
+    from flagquantum.core.ir.program.registers import RegisterType
+
+    bit = quantum_bit_type()
+    layouts = {
+        "negative": (((bit, ()),), (ControlRegister(1, (0,)),)),
+        "array": (((bit, (2,)),), (ControlRegister(1, (0, 1)),)),
+        "word": (((RegisterType("uint", 2), ()),), (ControlRegister(2, (2,)),)),
+        "heterogeneous": (
+            ((RegisterType("uint", 2), ()), (bit, ())),
+            (ControlRegister(2, (2,)), ControlRegister(1, (0,))),
+        ),
+    }
+    layout, patterns = layouts[kind]
+    h = ProgramRecord(
+        body("h", (Register("q", bit),), CircuitIR(1, (Instruction("h", (0,)),)))
+    )
+    ch = ProgramRecord(
+        body(
+            "ch",
+            (Register("ctrl", bit), Register("target", bit)),
+            CircuitIR(2, (Instruction("ch", (0, 1)),)),
+        )
+    )
+    signature = Signature.build(q=1, spectator=1)
+    builder = ComponentProgramBuilder(signature, h.functions)
+    source = _source(signature)
+    outputs = {}
+    source_outputs = {}
+    for name in ("q", "spectator"):
+        outputs[name] = builder.call_dict("h", {"q": builder.inputs[name]})["q"]
+        source_outputs[name] = source.builder.add(Hadamard(), q=source.inputs[name])
+    record = builder.finalize(outputs)
+    controls = tuple(quantum_control_signature(Signature.build(q=1), layout))[:-1]
+
+    def selected_h(
+        builder: ComponentProgramBuilder,
+        control: BindingCollection,
+        values: dict[str, BindingCollection],
+    ) -> tuple[BindingCollection, tuple[BindingCollection, ...]]:
+        result = builder.call_program(
+            ch, {"ctrl": control, "target": values["q"]}, entry="ch"
+        )
+        return result["ctrl"], (result["target"],)
+
+    selected = control_component_via_predicate(
+        h, {"h": selected_h}, controls, patterns, entry="h"
+    )
+    actual = control_component_calls(record, ((h, selected),), control_layout=layout)
+    cvs = tuple(
+        np.asarray(pattern.values).reshape(shape)
+        for (_, shape), pattern in zip(layout, patterns, strict=True)
+    )
+    spec = CtrlSpec(
+        qdtypes=tuple(QBit() if dtype == bit else QUInt(2) for dtype, _ in layout),
+        cvs=cvs,
+    )
+    expected = Controlled(source.builder.finalize(**source_outputs), spec)
+    assert _native_trace(actual) == _source_trace(
+        _source(Signature([])), expected.decompose_bloq()
+    )
+    registers = Signature(actual.functions[0].registers or ())
+    assert tuple(_source(Signature([])).signature(registers)) == tuple(
+        expected.signature
+    )
+    width = int(sum(r.total_qubits() for r in registers))
+    bindings = []
+    offset = 0
+    for register in registers:
+        for _ in register.all_idxs():
+            size = int(register.dtype.num_qubits)
+            bindings.append(tuple(range(offset, offset + size)))
+            offset += size
+    bound = bind_register_program(
+        actual, tuple(bindings), clean=tuple(range(width, width + 2))
+    )
+    private = bound.circuit.n_wires - width
+    measurements = sum(g.name == "measure" for g in bound.circuit.instructions)
+    control_bits = sum(p.width * len(p.values) for p in patterns)
+    assert measurements == 2 * (control_bits - 1)
+    assert (
+        sum(g.name in {"t", "tdg"} for g in bound.circuit.instructions)
+        == 4 * measurements
+    )
+    from qualtran.resource_counting import QECGatesCost, get_cost_value
+
+    model = get_cost_value(expected, QECGatesCost())
+    assert model.and_bloq == measurements
+    assert model.measurement == measurements
+    reference = torch.as_tensor(expected.tensor_contract(), dtype=torch.complex128)
+    for column in range(1 << width):
+        initial = torch.zeros(1 << bound.circuit.n_wires, dtype=torch.complex128)
+        initial[column << private] = 1
+        for history in product((0, 1), repeat=measurements):
+            state = forced_branch(initial, bound.circuit.instructions, history)
+            torch.testing.assert_close(
+                state[:: 1 << private],
+                reference[:, column] / (2 ** (measurements / 2)),
+                rtol=0,
+                atol=2e-12,
+            )
+            assert (
+                torch.count_nonzero(state.reshape(-1, 1 << private)[:, 1:]).item() == 0
+            )
+
+
 @pytest.mark.parametrize("empty_shape", [False, True])
 def test_array_ports_are_carried_through_without_flattening_word_identity(
     empty_shape: bool,
