@@ -61,8 +61,10 @@ The remaining complete SIMD interface definitions stay in their own source scope
 Original observations use the best of four measured complete benchmark loops
 at 10,000 updates. Native observations include the Python state/update workload
 at the same iteration count. These are local observations and retain their
-separate source goals. K-0320 remains open because native performance misses
-those goals. All four final states match the original source. Receipts are
+separate source goals. K-0320 is accepted for complete functional migration
+under the user-approved 2026-11-27 closure rule. Native performance misses those
+goals and remains an explicit optimization follow-up, with no speed-equivalence
+claim. All four final states match the original source. Receipts are
 `ftqc-reference-env/g2-population-counter-source-timings-20261122.log` and
 `g2-population-counter-performance-20261122.json`. There are zero emitted quantum
 primitives, measurements or work qubits, with no declared source quantum model.
@@ -76,3 +78,18 @@ dependency Python files. Black, Ruff, team scope, architecture, multi-level IR
 and public API checks pass. All 960 original states regenerate byte-for-byte.
 Dependency policy retains 720 existing findings and zero touched-path findings.
 Prior whole-default-suite and upstream defect boundaries remain separate.
+
+## Current faithful-migration verification (2026-11-29)
+
+The current 628-case joint regression passes without skips, including all 960
+complete counter-state observations and the four complete benchmark workloads.
+All frozen counter and SIMD dependencies are rechecked in
+`g2-scalar-final-files-frozen-20261129.json`. Timings above remain the historical
+2026-11-22 measurements; this acceptance does not relabel them as current host
+timings or satisfy the original throughput targets. No numerical owner changed.
+
+A fresh unchanged C++ oracle run on 2026-11-29 verifies all 14 dependency blobs
+and regenerates all 960 full-state observations byte-for-byte, including every
+10,000-update benchmark workload. Fresh source timings remain in
+`g2-scalar-final-counter-timings-20261129.log`; the native timing table above
+retains its original observation date and is not a fresh speed measurement.
