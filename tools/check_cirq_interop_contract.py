@@ -25,7 +25,7 @@ CONVERSION = ROOT / "flagquantum/ecosystem/cirq/conversion.py"
 EXPECTED_VERSIONS = ["1.6.1", "1.7.0"]
 EXPECTED_SEMANTICS = {
     "global_phase": "existing_phase_primitives_with_declared_anchor",
-    "artifact": "cirq.Circuit",
+    "artifact": "cirq.Circuit_or_FrozenCircuit",
     "qubit_mapping": "contiguous_line_qubit_index_equals_flagquantum_wire",
     "operation_order": "stable_moment_then_operation_order",
     "moment_packing": "flattened_and_not_preserved",

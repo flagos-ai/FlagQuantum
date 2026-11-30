@@ -6,6 +6,7 @@ from importlib import import_module
 from numbers import Number
 from typing import Any, Literal
 
+from ...compiler.registers.primitives.global_phase import scalar_phase_ir
 from ...core.ir import CircuitIR, Instruction, ensure_circuit_ir
 from ...core.operator_schema import get_operator_schema
 from ...core.parameters import Parameter, ParameterExpression
@@ -144,7 +145,10 @@ def _wire_map(script: Any, issues: list[PennyLaneConversionIssue]) -> dict[Any, 
 
 
 def import_pennylane(
-    quantum_script: Any, *, allow_lossy: bool = False
+    quantum_script: Any,
+    *,
+    allow_lossy: bool = False,
+    wire_order: tuple[Any, ...] | None = None,
 ) -> PennyLaneImportResult:
     """Convert an immutable PennyLane ``QuantumScript`` to canonical IR."""
 
@@ -152,7 +156,24 @@ def import_pennylane(
     if not isinstance(quantum_script, qml.tape.QuantumScript):
         raise TypeError("from_pennylane requires pennylane.tape.QuantumScript")
     issues: list[PennyLaneConversionIssue] = []
-    wires = _wire_map(quantum_script, issues)
+    if wire_order is None:
+        wires = _wire_map(quantum_script, issues)
+    else:
+        if not isinstance(wire_order, tuple) or not wire_order:
+            raise ValueError("wire_order requires a nonempty immutable wire tuple")
+        try:
+            if len(set(wire_order)) != len(wire_order):
+                raise ValueError("wire_order requires distinct wires")
+        except TypeError as error:
+            raise ValueError(
+                "wire_order requires valid hashable wire labels"
+            ) from error
+        labels = qml.wires.Wires(wire_order)
+        if len(labels) != len(wire_order) or not set(quantum_script.wires) <= set(
+            labels
+        ):
+            raise ValueError("wire_order requires distinct wires covering the script")
+        wires = {wire: index for index, wire in enumerate(labels)}
     shots = getattr(quantum_script.shots, "total_shots", None)
     if shots is not None:
         issues.append(
@@ -173,6 +194,13 @@ def import_pennylane(
     instructions: list[Instruction] = []
     for index, operation in enumerate(quantum_script.operations):
         raw_name = str(operation.name)
+        if type(operation) is qml.GlobalPhase:
+            if len(operation.data) != 1:
+                raise ValueError("GlobalPhase requires one scalar parameter")
+            angle = _real_scalar(operation.data[0], issues, index, raw_name)
+            if angle is not None:
+                instructions.extend(scalar_phase_ir(0, -angle))
+            continue
         opcode = _PENNYLANE_TO_FLAGQUANTUM.get(raw_name)
         if raw_name in {"Adjoint(S)", "Adjoint(T)"}:
             base_type = qml.S if raw_name == "Adjoint(S)" else qml.T
@@ -227,7 +255,12 @@ def import_pennylane(
             "interop": {
                 "source": "pennylane",
                 "framework_version": str(qml.__version__),
-                "wire_labels": tuple(str(wire) for wire in quantum_script.wires),
+                "wire_labels": tuple(
+                    str(wire)
+                    for wire in (
+                        quantum_script.wires if wire_order is None else wire_order
+                    )
+                ),
                 "conversion_report": report.to_dict(),
             }
         },
@@ -236,8 +269,15 @@ def import_pennylane(
     return PennyLaneImportResult(ir, report)
 
 
-def from_pennylane(quantum_script: Any, *, allow_lossy: bool = False) -> CircuitIR:
-    return import_pennylane(quantum_script, allow_lossy=allow_lossy).ir
+def from_pennylane(
+    quantum_script: Any,
+    *,
+    allow_lossy: bool = False,
+    wire_order: tuple[Any, ...] | None = None,
+) -> CircuitIR:
+    return import_pennylane(
+        quantum_script, allow_lossy=allow_lossy, wire_order=wire_order
+    ).ir
 
 
 def export_pennylane(

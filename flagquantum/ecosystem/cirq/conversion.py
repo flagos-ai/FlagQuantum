@@ -642,13 +642,31 @@ def _lower_measurement(
     )
 
 
-def import_cirq(circuit: Any, *, allow_lossy: bool = False) -> CirqImportResult:
+def import_cirq(
+    circuit: Any,
+    *,
+    allow_lossy: bool = False,
+    wire_order: tuple[Any, ...] | None = None,
+) -> CirqImportResult:
     """Convert a static Cirq ``Circuit`` to canonical FlagQuantum IR."""
 
     cirq = _cirq()
-    if not isinstance(circuit, cirq.Circuit):
-        raise TypeError("from_cirq requires cirq.Circuit")
-    return _import_static_cirq(cirq, circuit, allow_lossy=allow_lossy)
+    if not isinstance(circuit, (cirq.Circuit, cirq.FrozenCircuit)):
+        raise TypeError("from_cirq requires cirq.Circuit or cirq.FrozenCircuit")
+    if wire_order is not None:
+        if (
+            not isinstance(wire_order, tuple)
+            or not wire_order
+            or any(not isinstance(q, cirq.Qid) or q.dimension != 2 for q in wire_order)
+            or len(set(wire_order)) != len(wire_order)
+            or not circuit.all_qubits() <= set(wire_order)
+        ):
+            raise ValueError(
+                "wire_order requires distinct two-dimensional qubits covering the circuit"
+            )
+    return _import_static_cirq(
+        cirq, circuit, allow_lossy=allow_lossy, wire_order=wire_order
+    )
 
 
 def _import_static_cirq(
@@ -788,8 +806,13 @@ def _import_static_cirq(
     return CirqImportResult(ir, report)
 
 
-def from_cirq(circuit: Any, *, allow_lossy: bool = False) -> CircuitIR:
-    return import_cirq(circuit, allow_lossy=allow_lossy).ir
+def from_cirq(
+    circuit: Any,
+    *,
+    allow_lossy: bool = False,
+    wire_order: tuple[Any, ...] | None = None,
+) -> CircuitIR:
+    return import_cirq(circuit, allow_lossy=allow_lossy, wire_order=wire_order).ir
 
 
 def _export_gate(cirq: Any, instruction: Instruction, params: list[Any]) -> Any:

@@ -12,7 +12,7 @@ runtime_execution_allowed = false
 autograd_bridge_allowed = false
 
 [semantics]
-artifact = "cirq.Circuit"
+artifact = "cirq.Circuit_or_FrozenCircuit"
 qubit_mapping = "contiguous_line_qubit_index_equals_flagquantum_wire"
 operation_order = "stable_moment_then_operation_order"
 moment_packing = "flattened_and_not_preserved"
@@ -22,6 +22,16 @@ parameters = "bound_real_scalars_or_owned_real_expressions"
 global_phase = "existing_phase_primitives_with_declared_anchor"
 measurements = "execution_plan_not_in_ir"
 loss_policy = "fail_closed_unless_allow_lossy_true"
+
+[scalar_carrier_contract]
+proposal = "API_CHANGE_PROPOSAL_132_STATIC_SCALAR_PHASE_CARRIERS"
+approval = "explicit_user_approval_2026-11-30"
+wire_order = "optional_keyword_only_nonempty_distinct_two_dimensional_qubits"
+mapping = "declared_tuple_order_MSB_first"
+coverage = "all_operation_qubits_required_idle_carriers_permitted"
+default_mapping = "unchanged"
+scalar_action = "exp(i*theta)"
+export_idle_extent = "existing_explicit_identity_requirement"
 
 [symbolic_parameter_contract]
 proposal = "API_CHANGE_PROPOSAL_128_PARAMETER_ACOS_FLOOR"

@@ -1,7 +1,33 @@
 # Proposal 132: explicit physical carriers for static SDK scalar phases
 
 Status: explicitly approved by the user on 2026-11-30. Implementation and
-acceptance remain pending.
+whole-parent acceptance remains pending. The scoped implementation is verified
+by 114 SDK and contract cases, with strict typing of four changed Python files.
+
+## Implemented scope and evidence — 2026-11-30
+
+Both static import pairs now accept keyword-only wire_order. Cirq additionally
+accepts FrozenCircuit. Explicit nonempty wire tuples preserve declared MSB order,
+cover all operation wires and can include idle carriers. Duplicate, empty,
+incomplete and invalid two-dimensional Cirq declarations are rejected. PennyLane
+validates labels with its existing Wires constructor. Existing default inference
+remains active when wire_order is absent.
+
+PennyLane GlobalPhase lowers through the existing Compiler scalar owner with
+angle -phi. Seeded positive, negative, zero and pi/2 phases preserve complete
+complex entangled states and each SDK's phase sign. Actual static SDK round trips
+compare the complete operator after explicitly adding identity instructions for
+the declared idle extent, as required by the existing exporters. Import itself
+adds no identity primitives. A nonzero scalar emits two X and two phase gates,
+with zero extra workspace and no measurements. JSON comparison uses canonical
+JSON bytes because the existing decoder normalizes report lists to tuples.
+
+The final 114-case run uses the existing cnot-pennylane dependency directory and
+contains no skips. Its six warnings are existing deprecated execution aliases.
+The earlier run without that directory skipped the PennyLane integration file
+and is not the acceptance receipt. Existing Cirq/PennyLane integration and both
+contract suites pass alongside the new carrier cases. Source-parent acceptance
+and original complete global-phase file review follow separately.
 
 ## Actual source-success and native gaps
 
