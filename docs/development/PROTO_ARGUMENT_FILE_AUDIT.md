@@ -302,3 +302,21 @@ without skips, with 100 existing protobuf warnings. Both complete changed Python
 files pass strict typing. This format work emits zero primitives and allocates
 no work. Existing execution evidence for decoded Piecewise dimensions remains
 applicable. Q-0864 stays open for remaining constructors and root relations.
+
+## Fresnel and spherical Bessel dependency closure — 2026-12-01
+
+The existing bounded AST dispatcher now admits fresnels, fresnelc, jn and yn.
+Four symbolic constructors preserve unchanged-source expression types and wire
+bytes. Four numerical inputs retain exact source values and component-library
+count-map bytes. The complete argument, component and register files, direct
+trigonometric consumer and five unchanged args_test.py cases pass together,
+317cases without skips. Locked Qualtran0.7.0 and real Kickmix0.1 Simulator are
+asserted before collection. Earlier collection attempts exposed marker override
+and missing native extension search paths; the final receipt uses all original
+markers plus the notebook marker and the existing extension directory.
+
+Strict mypy passes both complete changed files. Black/Ruff, Compiler scope,
+architecture, IR/API and diff checks pass. No upstream source is modified.
+No quantum primitives or workspace are emitted by these format constructors;
+existing measured Piecewise complex-state/work receipts remain applicable.
+Q0864 remains open for its broader constructor and relational-root boundaries.

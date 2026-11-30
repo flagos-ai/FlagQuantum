@@ -44,6 +44,10 @@ _CONSTANTS = {
     "zoo",
 }
 _FUNCTIONS = {
+    "fresnels",
+    "fresnelc",
+    "jn",
+    "yn",
     "jacobi",
     "gegenbauer",
     "chebyshevt",
