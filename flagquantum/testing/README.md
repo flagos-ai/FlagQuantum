@@ -76,6 +76,14 @@ state through `circuit.append(op)`. Run its source-differential checks with
 
 ## Register example checks
 
+The private `_component_count_checks.check_component_counts` compares explicitly
+independent declared and decomposed component maps. It reuses Compiler's ordered
+generalizer, preserves symbolic multiplicities and reports missing, unverified,
+passing and conflicting evidence. A self-only declaration supplies no independent
+counts. See `test_component_count_checks.py` for source status comparisons and
+actual Program call-graph consumption. These counts are separate from emitted
+primitive instruction counts in `example_checks.py`.
+
 The private `_component_graph_checks.assert_component_decomposition` invokes a
 decomposition factory, checks the complete parent signature, requires a stored
 entry body and delegates graph validity to the existing Program verifier. It

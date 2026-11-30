@@ -109,3 +109,21 @@ register binding and normal circuit.append(op). All four complex operator
 columns match the original tensor. Its measured stream is one CX with no work
 events. This exercises the existing importer without extending its supported
 source domain. Seven complete graph assertion cases and strict typing pass.
+
+## Independent component count assertion, 2026-11-30
+
+The private `_component_count_checks.check_component_counts` closes the missing
+component-multiplicity comparison responsibility. Explicit independent providers
+replace source method-override introspection. Compiler's existing ordered
+generalizer handles merging and omission, and the existing symbolic integer type
+retains model expressions. The original self-only declaration exclusion, empty
+maps and all four evidence statuses are preserved. Conflicts report both maps
+and calls missing from either side, using native component terminology. Provider
+failures propagate to the caller rather than becoming missing evidence.
+
+Tests compare all status decisions against the unchanged source helper and
+exercise symbolic merging/omission and a stored two-level three-repeat Program
+graph against nine independently declared calls. Stored calls, model expressions
+and physical primitives retain their separate owners and meanings. This checker
+emits no quantum instructions. Existing graph/complex/measurement/work evidence
+is reused. Q-0937 remains open for its complete generic graph audit.
