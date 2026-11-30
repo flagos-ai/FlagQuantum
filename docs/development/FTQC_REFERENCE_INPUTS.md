@@ -482,3 +482,10 @@ Black/Ruff, Simulation scope, architecture, IR/API and whitespace pass. Existing
 append, full complex-state, inverse, feedback, clean-work and resource receipts
 are reused. No primitive/model or parent closure is added. Global findings
 remain470, including the previously measured unchanged integer-codec gate.
+
+
+## Complete block-encoding UI dependency boundary — 2026-12-01
+
+The complete block-encoding UI comparison now routes missing NumPy through the existing optional/mandatory reference boundary. Original26factories, all signatures and nested metadata, actual source sections, fresh interfaces and refusal scenarios are preserved. The complete file passes29cases. Eight selected real absence probes and related shared cases pass, for37total cases. Strict two-file typing, Black/Ruff, Ecosystem scope, architecture, IR/API and whitespace pass. The unchanged global dependency scan decreases470to469findings. This workflow dependency emits no quantum primitives or new estimates and does not close either CI parent.
+
+The initial combined intake also ran the complete Chebyshev external file and found an existing stale physical-count assertion (observed568versus520). Its30strict diagnostics and that execution discrepancy remain independently actionable. That file is unchanged by this accepted UI commit. The first six missing-SDK probes passed before it was separated; the final published selection preserves only the UI change. Original source code, comparison mathematics and checker policy remain unchanged.

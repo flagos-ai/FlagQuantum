@@ -109,6 +109,7 @@ print(json.dumps(result))
         ("test_classical_and", "numpy", None),
         ("test_classical_swap", "numpy", None),
         ("test_classical_swap", "sympy", None),
+        ("test_block_encoding_ui_export", "numpy", None),
         ("test_chebyshev_block_encoding", "numpy", None),
         ("test_bell_tensor_workflow", "numpy", None),
         ("test_bookkeeping_component_control", "numpy", None),
