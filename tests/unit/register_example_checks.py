@@ -4,18 +4,16 @@
 
 """Pytest and classical-action adapters for shared register example checks."""
 
-from collections.abc import Callable, Sequence
-from itertools import product
-from typing import Any
+import pytest
 
 from tests._reference_dependencies import unavailable_reference
 
 try:
-    import numpy as np
-except ModuleNotFoundError as _reference_import_error:
-    unavailable_reference(_reference_import_error)
-import pytest
-
+    from flagquantum.testing._classical_action import (
+        assert_classical_action as assert_classical_action,
+    )
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 from flagquantum.testing.example_checks import (
     CHECKS as CHECKS,
 )
@@ -55,17 +53,3 @@ def apply_pytest_result(kind: CheckKind, result: CheckResult) -> None:
     ):
         pytest.skip(result.message)
     pytest.fail(result.message, pytrace=False)
-
-
-def assert_classical_action(
-    declared: Callable[..., Any],
-    decomposed: Callable[..., Any],
-    **inputs: Sequence[Any],
-) -> None:
-    """Compare both classical paths over their complete Cartesian fixture."""
-    names = tuple(inputs)
-    for values in product(*inputs.values()):
-        arguments = dict(zip(names, values, strict=True))
-        np.testing.assert_equal(
-            declared(**arguments), decomposed(**arguments), err_msg=f"{arguments=}"
-        )

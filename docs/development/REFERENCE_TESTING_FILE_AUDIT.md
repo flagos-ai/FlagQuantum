@@ -144,3 +144,14 @@ against unchanged source type checking. Strict typing covers both complete
 files. No quantum instructions or model estimates are emitted. Existing full
 complex and measured workspace evidence is reused. Mixed primitive bodies and
 arbitrary source graph adaptation remain explicit Q-0937 audit boundaries.
+
+## Shared classical action assertion, 2026-11-30
+
+The existing Cartesian helper now belongs to Testing's private _classical_action
+module. The pytest adapter re-exports that exact function, preserving existing
+callers and optional reference dependency policy. Generic type parameters
+replace the helper's unrestricted Any annotations. NumPy retains array-aware
+equality. Input declaration order, empty domains, the zero-argument singleton
+product and callback failure propagation are verified. Existing complete
+signed-adder source/classical/physical and measurement evidence is reused.
+This move emits no quantum instructions or modeled resource estimates.

@@ -76,6 +76,11 @@ state through `circuit.append(op)`. Run its source-differential checks with
 
 ## Register example checks
 
+`_classical_action.assert_classical_action` owns Cartesian comparison of
+explicit declared and decomposed callbacks, including array results. The pytest
+adapter re-exports the same function. Empty domains produce no calls, while an
+empty parameter list calls each path once. Callback failures propagate.
+
 The private `_component_type_checks.check_component_types` derives actual input
 and return edges from existing finite typed-call traversal. It applies existing
 register compatibility at all three severities. Empty arrays supply no edges.
