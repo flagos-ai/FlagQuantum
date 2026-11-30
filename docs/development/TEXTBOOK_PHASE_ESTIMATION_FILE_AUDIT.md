@@ -110,5 +110,33 @@ graph frees. Native retains these bits; dropping them fails its contract.
 See [the full-degree GQSP proof](HUBBARD_GQSP_FULL_DEGREE.md) for full complex
 amplitude, all-history/private-work and separate resource evidence. This source
 counterexample is not repaired or reclassified as clean QPE workspace. The
-whole-file Q-0634 obligation remains open, with the numerical boundary now
+whole-file Q-0634 obligation remained open in that batch, with the numerical boundary now
 explicit rather than an unverified small-degree extrapolation.
+
+## Complete-file acceptance, 2026-11-30
+
+Q-0634 is accepted under the approved faithful-migration closure rule. The
+original ten cases cover three ZPow estimates, six five-bit uniform-walk
+configurations and the original-parameter GQSP decomposition regression.
+Their original results, native rectangular/LP execution, exact powers,
+named ports, inverse QFT and resource evidence are retained in this audit,
+QPE_ORIGINAL_WALK_CHANNELS.md and the stored-QPE audits. SDK elementary matrix
+recipes now have native owners with exact scalar phases.
+
+The degree-127 regression now has a complete stored three-bit QPE binding.
+Both controlled schedules match source calls and operands. All 510 controlled
+SU2 operators match source tensors. Stored PREPARE and its inverse match all
+1024 source Always columns. Positive reflection matches its full 512-column
+controlled operator. Positive SELECT and its inverse match all 131072 columns
+each, including inactive identity and private cleanup. Packed and mixed controls
+reuse their existing full-operator, erasure-history and operand certificates.
+These dependencies connect the stored graph to the retained QPE witness.
+
+The source frees two outer junk bits with residual probability
+0.3289881219704. That reproduced defect remains explicit. Native retained
+execution exposes those caller-owned bits and restores them under the exact
+inverse. The recorded coherent QPE witness has error below 1.97e-14.
+A dense 32-wire primitive execution and a complete 22-bit input operator were
+not evaluated. The original regression requires decomposition validity.
+Compositional child certificates and the stronger finite coherent witness
+retain their actual scope. Q-0631 large factory paths remain open separately.

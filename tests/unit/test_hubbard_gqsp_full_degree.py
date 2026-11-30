@@ -197,6 +197,25 @@ def test_original_degree127_source_channels_and_freed_outer_junk(
     torch.testing.assert_close(
         source_inverse, source_preparation.mH, atol=8e-12, rtol=0
     )
+    from flagquantum.compiler.registers.preparation.hubbard_prepare_component import (
+        hubbard_prepare_program,
+    )
+    from flagquantum.ecosystem._packed_oracle_component_library import _prepare_angles
+    from tests.unit.test_sparse_chemistry_prepare_component import bind_used_workspace
+
+    angles = _prepare_angles(2, 1, 1)
+    assert angles is not None
+    for adjoint in (False, True):
+        stored, stored_logical = bind_used_workspace(
+            hubbard_prepare_program(2, *angles, adjoint=adjoint)
+        )
+        assert stored_logical == 10
+        torch.testing.assert_close(
+            logical_operator(stored.circuit, stored_logical),
+            source_preparation.mH if adjoint else source_preparation,
+            atol=8e-12,
+            rtol=0,
+        )
     native_inverse = logical_operator(
         CircuitIR(12, prepare._emit(ports, (10, 11), (0, 1), True)), 10
     )
@@ -214,7 +233,28 @@ def test_original_degree127_source_channels_and_freed_outer_junk(
     assert float(clean_reflection.abs().max()) < 8e-12
     reflection_matrix = full_reflection_matrix[::4, ::4]
     source_reflection = source_full_reflection[::4, ::4]
+    from flagquantum.ecosystem._hubbard_walk_component_library import (
+        capture_hubbard_walk_context,
+    )
+
+    context = capture_hubbard_walk_context(original.walk_operator)
+    assert context.positive_reflection_pair is not None
+    stored, stored_logical = bind_used_workspace(context.positive_reflection_pair[0])
+    assert stored_logical == 9
+    expected_reflection = torch.eye(512, dtype=torch.complex128)
+    expected_reflection[256:, 256:] = source_reflection
+    torch.testing.assert_close(
+        logical_operator(stored.circuit, stored_logical),
+        expected_reflection,
+        atol=8e-12,
+        rtol=0,
+    )
     select = SelectHubbard(2)
+    # Connect stored Compiler SELECT to the channel used by the QPE witness.
+    from flagquantum.compiler.registers.control.hubbard_select_component import (
+        hubbard_select_program,
+    )
+
     work, slots = select.requirements()
     native_select = select._emit(
         partition_register(tuple(range(16)), select.layout),
@@ -256,6 +296,20 @@ def test_original_degree127_source_channels_and_freed_outer_junk(
             torch.testing.assert_close(
                 actual_phases, expected_phases, atol=8e-12, rtol=0
             )
+            if value == 1:
+                stored, stored_logical = bind_used_workspace(
+                    hubbard_select_program(2, controlled=True, adjoint=adjoint)
+                )
+                assert stored_logical == 17
+                stored_permutation, stored_phases, _ = monomial_columns(
+                    stored.circuit.instructions,
+                    stored_logical,
+                    stored.circuit.n_wires - stored_logical,
+                )
+                assert torch.equal(stored_permutation, expected_perm)
+                torch.testing.assert_close(
+                    stored_phases, expected_phases, atol=8e-12, rtol=0
+                )
 
     owners: list[HamiltonianGQSP] = []
 

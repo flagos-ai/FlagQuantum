@@ -1,5 +1,18 @@
 # Original Hubbard GQSP degree-127 ancillary boundary
 
+## Stored dependency linkage, 2026-11-30
+
+The original-parameter test now binds the Compiler Programs used by the actual
+controlled GQSP graph. Both PREPARE directions match all 1024 source Always
+columns, including nonzero logical temp. Positive reflection matches its full
+512-column controlled operator. Positive SELECT and its explicit inverse match
+all 131072 columns each through the phase-aware all-history certificate,
+including private cleanup. These checks connect the stored dependencies to the
+complete retained QPE coherent witness. Existing exact packed/mixed controls
+and recursive operand comparisons are reused. Production decompositions and
+separate primitive/model resource rows are unchanged. The source outer-Free
+residual and the recorded finite witness scope remain explicit.
+
 The complete original textbook-QPE test includes a decomposition regression for
 `HamiltonianSimulationByGQSP` on the 2-by-2 Hubbard model, hopping and interaction
 both one, time five and precision `1e-7`. This batch verifies that exact case and
