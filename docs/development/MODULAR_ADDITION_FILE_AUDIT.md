@@ -378,3 +378,23 @@ reference dependency findings decrease from 487 to 483 and the global policy
 still fails. Existing complex-amplitude, erasure-history, source stream and clean
 work assertions remain active. No quantum primitive or analytical cost model is
 added, and incomplete parent acceptance remains unchanged.
+
+## Complete bitwise and classical control verification consumers — 2026-12-01
+
+The complete bitwise, control-activation and control-pattern verification files
+now share the optional/mandatory NumPy/SymPy reference boundary. Ten actual
+missing-dependency probes cover both modes. Strict callback types retain raw
+foreign-value boundaries for heterogeneous fixtures, symbolic descriptors,
+iterators and deliberately invalid values. Explicit array assertions narrow
+symbolic-array unions before item access. Source grouping, identity, short-circuit
+order, single-pass iteration and replacement-consumer assertions remain intact.
+
+All three complete files pass 211 cases without skips in 2.14s, retaining eight
+original/native unsigned overflow warnings. Ten dependency probes pass in 2.17s.
+Strict typing covers all four modified Python files. Black/Ruff, Simulation scope,
+architecture, IR/API and whitespace checks pass. Global reference dependency
+findings decrease from 483 to 480 and the global policy still fails. Existing
+source gates, full complex states, feedback histories, private-work cleanup and
+separate observed/model resource assertions remain active. This verification
+change introduces no primitive gates or analytical model and closes no incomplete
+G2 parent source file.

@@ -1,10 +1,18 @@
 """Original classical values and complex-state bit-pattern consistency."""
 
+from collections.abc import Callable
 from itertools import product
+from typing import Any
 
-import numpy as np
 import pytest
 import torch
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.circuit import Circuit
@@ -22,7 +30,7 @@ from flagquantum.simulation.classical_bitwise import (
 pytestmark = pytest.mark.unit
 
 
-def equal(actual, expected):
+def equal(actual: Any, expected: Any) -> None:
     assert type(actual) is type(expected)
     np.testing.assert_array_equal(actual, expected)
     if isinstance(actual, np.ndarray):
@@ -38,7 +46,9 @@ def equal(actual, expected):
         )
     ),
 )
-def test_scalar_types_values_and_source_exceptions(kind, scalar_type):
+def test_scalar_types_values_and_source_exceptions(
+    kind: str, scalar_type: Callable[[int], Any]
+) -> None:
     from qualtran import QUInt
     from qualtran.bloqs.arithmetic.bitwise import BitwiseNot, Xor, XorK
 
@@ -72,7 +82,7 @@ def test_scalar_types_values_and_source_exceptions(kind, scalar_type):
 @pytest.mark.ftqc_reference
 @pytest.mark.parametrize("dtype", ("QAny", "QUInt", "QInt", "QMontgomeryUInt"))
 @pytest.mark.parametrize("array_type", (np.int8, np.int64, np.uint8))
-def test_array_broadcasting_and_input_ownership(dtype, array_type):
+def test_array_broadcasting_and_input_ownership(dtype: str, array_type: Any) -> None:
     import qualtran
     from qualtran.bloqs.arithmetic.bitwise import BitwiseNot, Xor, XorK
 
@@ -99,7 +109,9 @@ def test_array_broadcasting_and_input_ownership(dtype, array_type):
 @pytest.mark.ftqc_reference
 @pytest.mark.parametrize("dtype", ("QAny", "QUInt", "QInt", "QMontgomeryUInt"))
 @pytest.mark.parametrize("width", (1, 2, 3, 4))
-def test_every_classical_word_and_full_complex_ir_consistency(dtype, width):
+def test_every_classical_word_and_full_complex_ir_consistency(
+    dtype: str, width: int
+) -> None:
     import qualtran
     from qualtran.bloqs.arithmetic.bitwise import BitwiseNot, XorK
 
@@ -142,7 +154,7 @@ def test_every_classical_word_and_full_complex_ir_consistency(dtype, width):
 
 
 @pytest.mark.ftqc_reference
-def test_symbolic_constants_remain_rejected_including_integer_literals():
+def test_symbolic_constants_remain_rejected_including_integer_literals() -> None:
     import sympy
     from qualtran import QUInt
     from qualtran.bloqs.arithmetic.bitwise import XorK
@@ -157,7 +169,7 @@ def test_symbolic_constants_remain_rejected_including_integer_literals():
 @pytest.mark.parametrize(
     "width,unsigned", ((0, True), (-1, True), (True, True), (3, 1))
 )
-def test_invalid_width_and_encoding(width, unsigned):
+def test_invalid_width_and_encoding(width: Any, unsigned: Any) -> None:
     with pytest.raises(ValueError):
         bitwise_not_classical_value(0, width, unsigned=unsigned)
 
@@ -165,7 +177,9 @@ def test_invalid_width_and_encoding(width, unsigned):
 @pytest.mark.ftqc_reference
 @pytest.mark.parametrize("dtype", ("QAny", "QUInt", "QInt", "QMontgomeryUInt"))
 @pytest.mark.parametrize("width", (1, 2, 3))
-def test_xor_every_classical_pair_and_complete_complex_ir(dtype, width):
+def test_xor_every_classical_pair_and_complete_complex_ir(
+    dtype: str, width: int
+) -> None:
     import qualtran
     from qualtran.bloqs.arithmetic.bitwise import Xor
 

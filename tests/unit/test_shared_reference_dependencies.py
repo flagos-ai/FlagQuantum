@@ -56,6 +56,11 @@ print(json.dumps(result))
     "module,root,entry",
     [
         ("bit_view_call_checks", "numpy", None),
+        ("test_classical_bitwise", "numpy", None),
+        ("test_classical_control_activation", "numpy", None),
+        ("test_classical_control_patterns", "numpy", None),
+        ("test_classical_control_activation", "sympy", None),
+        ("test_classical_control_patterns", "sympy", None),
         ("test_classical_addition", "numpy", None),
         ("test_classical_controlled_addition", "numpy", None),
         ("test_classical_subtraction", "numpy", None),

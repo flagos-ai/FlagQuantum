@@ -1,10 +1,17 @@
 """Source activation short circuits and a shared measured quantum consumer."""
 
 from itertools import product
+from typing import Any, NoReturn
 
-import numpy as np
 import pytest
-import sympy
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+    import sympy
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 
 from flagquantum.simulation.classical_control_activation import (
     classical_controls_active,
@@ -40,7 +47,9 @@ VALUES = [
 
 @pytest.mark.parametrize("patterns", PATTERNS)
 @pytest.mark.parametrize("values", VALUES)
-def test_original_bound_activation_shapes_types_and_first_mismatch(patterns, values):
+def test_original_bound_activation_shapes_types_and_first_mismatch(
+    patterns: Any, values: tuple[Any, ...]
+) -> None:
     from qualtran import CtrlSpec, QBit
 
     source = CtrlSpec(qdtypes=(QBit(),) * len(patterns), cvs=patterns)
@@ -53,7 +62,9 @@ def test_original_bound_activation_shapes_types_and_first_mismatch(patterns, val
 
 @pytest.mark.parametrize("width", [2, np.int64(2), sympy.Integer(2), sympy.Symbol("n")])
 @pytest.mark.parametrize("values", [(), (0,), (1,), (np.array([1]),)])
-def test_native_symbolic_parameters_preserve_original_dtype_guard_order(width, values):
+def test_native_symbolic_parameters_preserve_original_dtype_guard_order(
+    width: Any, values: tuple[Any, ...]
+) -> None:
     from qualtran import CtrlSpec, QUInt
 
     patterns = (np.array(1),)
@@ -67,11 +78,11 @@ def test_native_symbolic_parameters_preserve_original_dtype_guard_order(width, v
     )
 
 
-def test_inactive_first_clause_does_not_touch_later_array_conversion():
+def test_inactive_first_clause_does_not_touch_later_array_conversion() -> None:
     from qualtran import CtrlSpec, QBit
 
     class NeverArray:
-        def __array__(self, *args, **kwargs):
+        def __array__(self, *args: object, **kwargs: object) -> NoReturn:
             raise AssertionError("Later control must not be converted")
 
     patterns = (np.array(0), np.array([1, 0]))
@@ -86,12 +97,14 @@ def test_inactive_first_clause_does_not_touch_later_array_conversion():
             call()
 
 
-def test_real_symbolic_classifier_replacement_precedes_value_count(monkeypatch):
+def test_real_symbolic_classifier_replacement_precedes_value_count(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     import flagquantum.simulation.classical_control_activation as module
 
-    calls = []
+    calls: list[tuple[object, ...]] = []
 
-    def classifier(*values):
+    def classifier(*values: object) -> bool:
         calls.append(values)
         return True
 
@@ -101,7 +114,9 @@ def test_real_symbolic_classifier_replacement_precedes_value_count(monkeypatch):
     assert calls == [("width",)]
 
 
-def test_word_activation_original_stream_full_complex_branches_and_resource_counts():
+def test_word_activation_original_stream_full_complex_branches_and_resource_counts() -> (
+    None
+):
     import torch
     from qualtran import CtrlSpec, QUInt
     from qualtran.bloqs.basic_gates import XGate

@@ -1,10 +1,17 @@
 """Control grouping follows original conversion before numerical evaluation."""
 
 from collections.abc import Sequence
+from typing import Any
 
-import numpy as np
 import pytest
-import sympy
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+    import sympy
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 
 from flagquantum.simulation.classical_control_activation import (
     classical_controls_active,
@@ -55,7 +62,9 @@ pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
         np.ma.array([0, 1], mask=[False, True]),
     ],
 )
-def test_conversion_grouping_dtype_identity_and_failures_match_original(value):
+def test_conversion_grouping_dtype_identity_and_failures_match_original(
+    value: Any,
+) -> None:
     from qualtran._infra.controlled import _cvs_convert
 
     try:
@@ -80,14 +89,14 @@ def test_conversion_grouping_dtype_identity_and_failures_match_original(value):
 @pytest.mark.parametrize("shape", [(), (2, 2), (sympy.Symbol("n"),)])
 @pytest.mark.parametrize("nested", [False, True])
 def test_unknown_array_identity_is_preserved_without_object_array_conversion(
-    shape, nested
-):
+    shape: tuple[int | sympy.Expr, ...], nested: bool
+) -> None:
     from qualtran._infra.controlled import _cvs_convert
     from qualtran.symbolics import Shaped
 
     source, native = Shaped(shape), SymbolicArrayShape(shape)
     svalue = [source, np.array([1])] if nested else source
-    nvalue = [native, np.array([1])] if nested else native
+    nvalue: Any = [native, np.array([1])] if nested else native
     expected, actual = _cvs_convert(svalue), normalize_control_patterns(nvalue)
     assert len(expected) == len(actual)
     assert expected[0] is source and actual[0] is native
@@ -98,29 +107,32 @@ def test_unknown_array_identity_is_preserved_without_object_array_conversion(
         classical_controls_active(tuple(0 for _ in actual), actual)
 
 
-def test_other_symbolic_objects_are_not_mistaken_for_array_descriptors():
+def test_other_symbolic_objects_are_not_mistaken_for_array_descriptors() -> None:
     from qualtran._infra.controlled import _cvs_convert
     from qualtran.symbolics import HasLength
 
-    for source, native in [(HasLength(3), SymbolicSequenceLength(3))]:
+    for source_length, native_length in [(HasLength(3), SymbolicSequenceLength(3))]:
         with pytest.raises(TypeError):
-            _cvs_convert(source)
+            _cvs_convert(source_length)
+        invalid_length: Any = native_length
         with pytest.raises(TypeError):
-            normalize_control_patterns(native)
+            normalize_control_patterns(invalid_length)
 
     class OpaqueSymbolic:
-        def is_symbolic(self):
+        def is_symbolic(self) -> bool:
             return True
 
+    opaque_values: Any = [OpaqueSymbolic()]
     source, native = _cvs_convert([OpaqueSymbolic()]), normalize_control_patterns(
-        [OpaqueSymbolic()]
+        opaque_values
     )
+    assert isinstance(native[0], np.ndarray)
     assert source[0].shape == native[0].shape == ()
     assert type(source[0].item()) is type(native[0].item()) is OpaqueSymbolic
 
 
 @pytest.mark.parametrize("items", [[], [0, 1], [[0, 1], 0, 1], [0, [1], [0]]])
-def test_original_single_pass_iterable_consumption_is_retained(items):
+def test_original_single_pass_iterable_consumption_is_retained(items: Any) -> None:
     from qualtran._infra.controlled import _cvs_convert
 
     source_input, native_input = iter(items), iter(items)
@@ -129,6 +141,7 @@ def test_original_single_pass_iterable_consumption_is_retained(items):
     assert len(actual) == len(expected)
     for a, e in zip(actual, expected, strict=True):
         if e.shape == () and e.item() is source_input:
+            assert isinstance(a, np.ndarray)
             assert a.shape == () and a.item() is native_input
         else:
             same_value(a, e)
@@ -145,7 +158,9 @@ def test_original_single_pass_iterable_consumption_is_retained(items):
     ],
 )
 @pytest.mark.parametrize("active", [False, True])
-def test_normalized_groups_feed_existing_controlled_callback(pattern, values, active):
+def test_normalized_groups_feed_existing_controlled_callback(
+    pattern: Any, values: tuple[Any, ...], active: bool
+) -> None:
     from qualtran import CtrlSpec, QBit
     from qualtran._infra.controlled import Controlled, _cvs_convert
     from qualtran.bloqs.basic_gates import XGate
@@ -166,8 +181,8 @@ def test_normalized_groups_feed_existing_controlled_callback(pattern, values, ac
 
 
 def test_append_consumer_uses_replaceable_converter_before_existing_emitter(
-    monkeypatch,
-):
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from qualtran import CtrlSpec
     from qualtran.bloqs.basic_gates import XGate
 
@@ -176,9 +191,9 @@ def test_append_consumer_uses_replaceable_converter_before_existing_emitter(
     from tests.unit.test_register_constant_addition import reference_arithmetic_gates
     from tests.unit.test_register_subtraction import assert_source
 
-    seen = []
+    seen: list[object] = []
 
-    def convert(value):
+    def convert(value: object) -> tuple[np.ndarray[Any, np.dtype[np.int_]], ...]:
         seen.append(value)
         return (np.ones((2, 2), dtype=int),)
 
