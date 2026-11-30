@@ -1,6 +1,7 @@
 """Close actual Hamiltonian controls through owned GQSP and Always boundaries."""
 
 import sys
+from collections import Counter
 from collections.abc import Callable, Mapping
 from importlib import import_module
 from typing import Any
@@ -43,6 +44,7 @@ from flagquantum.compiler.formats.legacy_su2_factories import _positive_su2_prog
 from flagquantum.compiler.formats.legacy_word_factories import _rename_program
 from flagquantum.compiler.registers.component_control import _stored_control_adder
 from flagquantum.compiler.registers.phase.generalized_qsp_component import (
+    controlled_gqsp_component_pair,
     controlled_gqsp_component_program,
 )
 from flagquantum.compiler.registers.preparation.qubitization_walk_component import (
@@ -103,7 +105,12 @@ def locked_hamiltonian_source() -> None:
 
 
 def contexts(
-    source: Any, walk_context: WalkContext, selection: ExactPair, preparation: ExactPair
+    source: Any,
+    walk_context: WalkContext,
+    selection: ExactPair,
+    preparation: ExactPair,
+    *,
+    inverse_controlled: bool = False,
 ) -> tuple[HamiltonianGQSPContext, HamiltonianGQSPContext]:
     ports = (Register("signal", quantum_bit_type()), *tuple(walk_context.signature))
     coefficients = hamiltonian_qsp_coefficients(
@@ -178,6 +185,29 @@ def contexts(
             },
         )
         assert isinstance(mixed, ProgramRecord)
+        inverse_forward = _rename_program(positive[1], "mixed_inverse_walk")
+        inverse_via = controlled_via_and_factories(
+            control_system=lambda _: (
+                inverse_forward,
+                _stored_control_adder(inverse_forward.functions[0]),
+            )
+        )
+        mixed_inverse = inverse_via[
+            "qualtran.bloqs.mcmt.controlled_via_and.ControlledViaAnd"
+        ](
+            "mixed_inverse",
+            None,
+            {
+                "subbloq": walk[1].functions[0],
+                "ctrl_spec": ControlSpecification(
+                    (
+                        (quantum_bit_type(), np.array(1)),
+                        (quantum_bit_type(), np.array(0)),
+                    )
+                ),
+            },
+        )
+        assert isinstance(mixed_inverse, ProgramRecord)
         rotations = tuple(
             _positive_su2_program(
                 "positive_" + str(i),
@@ -192,17 +222,35 @@ def contexts(
         )
         remaining = degree
         controlled_calls = {}
+        controlled_pairs = {}
         for index, operation in enumerate(ordinary.functions[0].blocks[0].operations):
             assert operation.callee is not None
             if index < 2 * len(rotations) - 1 and index % 2 == 0:
                 child = rotations[index // 2]
+                rotation_index = index // 2
+                inverse_child = _positive_su2_program(
+                    "inverse_positive_" + str(rotation_index),
+                    {
+                        "theta": float(theta[rotation_index]),
+                        "phi": -float(lambd) if rotation_index == 0 else 0,
+                        "lambd": -float(phi[rotation_index]),
+                        "eps": synthesis_precision / (len(left) + 1),
+                    },
+                )
             elif index < 2 * len(rotations) - 1:
                 child = double[1] if remaining else mixed
+                inverse_child = double[0] if remaining else mixed_inverse
                 remaining -= int(remaining > 0)
             else:
                 child = positive[1]
+                inverse_child = positive[0]
             controlled_calls[operation.callee] = child
-        controlled = controlled_gqsp_component_program(ordinary, controlled_calls)
+            controlled_pairs[operation.callee] = child, inverse_child
+        controlled = (
+            controlled_gqsp_component_pair(ordinary, controlled_pairs)[1]
+            if inverse_controlled
+            else controlled_gqsp_component_program(ordinary, controlled_calls)
+        )
     junk = tuple(
         register.name for register in source.walk_operator.prepare.junk_registers
     )
@@ -445,3 +493,169 @@ def test_actual_hubbard_controlled_hamiltonian_available_graphs_and_symbolic_ref
         assert len(pairs) >= 348
         # Available graph equality never certifies the original dirty-Free
         # Hubbard domain. The clean fixture supplies the numerical certificate.
+
+
+def test_owned_controlled_gqsp_inverse_preserves_complex_channel() -> None:
+    from qualtran.bloqs.hamiltonian_simulation.hamiltonian_simulation_by_gqsp import (
+        HamiltonianSimulationByGQSP,
+    )
+
+    from tests.unit.test_multiplexed_source_binding import logical_operator
+
+    oracles = _oracles()
+    with patch(
+        "tests.unit.test_legacy_qubitization_walk_factories._oracles",
+        return_value=oracles,
+    ):
+        walk, context, _ = context_fixture(False)
+    source = HamiltonianSimulationByGQSP(walk, t=0.02, precision=0.01)
+    forward = contexts(source, context, oracles[4], oracles[2])[1].gqsp
+    inverse = contexts(
+        source, context, oracles[4], oracles[2], inverse_controlled=True
+    )[1].gqsp
+    forward_bound, logical = bind_used_workspace(forward)
+    inverse_bound, inverse_logical = bind_used_workspace(inverse)
+    assert inverse_logical == logical
+    expected = torch.as_tensor(
+        source.gqsp.controlled().tensor_contract(), dtype=torch.complex128
+    )
+    actual = logical_operator(forward_bound.circuit, logical)
+    erased = logical_operator(inverse_bound.circuit, logical)
+    torch.testing.assert_close(actual, expected, atol=3e-11, rtol=0)
+    torch.testing.assert_close(erased, expected.mH, atol=3e-11, rtol=0)
+    torch.testing.assert_close(
+        erased @ actual,
+        torch.eye(1 << logical, dtype=torch.complex128),
+        atol=5e-11,
+        rtol=0,
+    )
+
+
+def test_original_degree127_controlled_pair_and_retained_qpe_graph(
+    record_property: Callable[[str, object], None],
+) -> None:
+    from qualtran.bloqs.chemistry.hubbard_model.qubitization import (
+        get_walk_operator_for_hubbard_model,
+    )
+    from qualtran.bloqs.hamiltonian_simulation.hamiltonian_simulation_by_gqsp import (
+        HamiltonianSimulationByGQSP,
+    )
+
+    from flagquantum.compiler.registers.component_power import power_word_program
+    from flagquantum.compiler.registers.control.hubbard_select_component import (
+        hubbard_select_program,
+    )
+    from flagquantum.compiler.registers.phase.hamiltonian_gqsp_component import (
+        retained_hamiltonian_gqsp_pair,
+    )
+    from flagquantum.compiler.registers.phase.phase_estimation_component import (
+        phase_estimation_program,
+    )
+    from flagquantum.compiler.registers.phase.textbook_qft_component import (
+        textbook_qft_program,
+    )
+    from flagquantum.compiler.registers.phase.window_component import (
+        rectangular_window_program,
+    )
+    from flagquantum.compiler.registers.preparation.hubbard_prepare_component import (
+        hubbard_prepare_program,
+    )
+    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.core.ir.program import verify_program_record
+    from flagquantum.ecosystem._hubbard_walk_component_library import (
+        capture_hubbard_walk_context,
+    )
+    from flagquantum.ecosystem._packed_oracle_component_library import _prepare_angles
+
+    source = HamiltonianSimulationByGQSP(
+        get_walk_operator_for_hubbard_model(2, 2, 1, 1), t=5, precision=1e-7
+    )
+    assert source.degree == 127
+    context = capture_hubbard_walk_context(source.walk_operator)
+    angles = _prepare_angles(2, 1, 1)
+    assert angles is not None
+    preparation = (
+        hubbard_prepare_program(2, *angles),
+        hubbard_prepare_program(2, *angles, adjoint=True),
+    )
+    selection = (
+        hubbard_select_program(2, controlled=True),
+        hubbard_select_program(2, controlled=True, adjoint=True),
+    )
+    forward = contexts(source, context, selection, preparation)[1]
+    inverse = contexts(
+        source, context, selection, preparation, inverse_controlled=True
+    )[1]
+    for native, original in (
+        (forward.gqsp, source.gqsp.controlled()),
+        (inverse.gqsp, source.gqsp.controlled().adjoint()),
+    ):
+        matched = compare_layers(
+            native, original, source_terminals(native) | scalar_terminals(native)
+        )
+        assert len(matched) > 500
+    pair = retained_hamiltonian_gqsp_pair(
+        (forward.gqsp, inverse.gqsp), preparation, junk_names=forward.junk_names
+    )
+    inventories = []
+    for direction, native in enumerate(pair):
+        bound, logical = bind_used_workspace(native)
+        assert logical == 20
+        assert bound.circuit.n_wires == 30
+        inventory = Counter(g.name for g in bound.circuit.instructions)
+        inventories.append(inventory)
+        record_property(
+            f"direction_{direction}_primitive_inventory",
+            dict(inventory),
+        )
+        assert not verify_program_record(native)
+    controlled = _rename_program(pair[0], "controlled_evolution")
+    powers = tuple(
+        power_word_program(
+            controlled.functions[0], 2**i, definitions=controlled.functions[1:]
+        )
+        for i in range(3)
+    )
+    targets = controlled.functions[0].registers
+    assert targets is not None
+    qpe = phase_estimation_program(
+        rectangular_window_program(3),
+        powers,
+        textbook_qft_program(3, adjoint=True),
+        targets[1:],
+    )
+    assert not verify_program_record(qpe)
+    assert len(qpe.functions) > 17000
+    assert len(qpe.functions[0].blocks[0].operations) == 7
+    inputs = []
+    cursor = 3
+    for register in targets[1:]:
+        size = int(register.total_bits())
+        inputs.append(tuple(range(cursor, cursor + size)))
+        cursor += size
+    assert cursor == 22
+    bound_qpe = bind_register_program(
+        qpe,
+        tuple(inputs),
+        clean=(*range(3), *range(22, 32)),
+        allow_workspace_outputs=True,
+    )
+    assert bound_qpe.outputs[0] == (0, 1, 2)
+    assert len(bound_qpe.circuit.instructions) > 7 * 265000
+    fourier_bound = bind_register_program(
+        textbook_qft_program(3, adjoint=True), ((0, 1, 2),), clean=(3,)
+    )
+    expected_inventory = Counter(
+        {name: 7 * count for name, count in inventories[0].items()}
+    )
+    expected_inventory.update(g.name for g in fourier_bound.circuit.instructions)
+    expected_inventory.update({"h": 3})
+    assert Counter(g.name for g in bound_qpe.circuit.instructions) == expected_inventory
+    record_property(
+        "qpe_primitive_inventory",
+        dict(Counter(g.name for g in bound_qpe.circuit.instructions)),
+    )
+    record_property("qpe_physical_wires", bound_qpe.circuit.n_wires)
+    record_property("degree", 127)
+    record_property("source_power_call_model", (1, 2, 4))
+    record_property("retained_logical_target_bits", 19)

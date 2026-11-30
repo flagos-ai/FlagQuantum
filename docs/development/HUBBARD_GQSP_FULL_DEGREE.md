@@ -174,3 +174,31 @@ This closes the retained-unitary pair and small stored GQSP/QPE composition
 boundary. Q-0634 remains open for the actual degree-127 Hubbard stored QPE graph
 and its full dependency ownership. The source clean-Free defect above remains
 explicit. Q-0631 large factories remain a separate open parent.
+
+## Degree-127 controlled stored graph and exact inverse
+
+The shared controlled GQSP owner now accepts exact forward/inverse pairs for
+its source-selected child calls. It preserves the forward schedule and derives
+the inverse by reversing typed calls. The owner never reverses measurement
+instructions to infer an erasure implementation.
+
+At the original Hubbard parameters, both controlled processor directions match
+the unmodified source recursively through named operands, rotation parameters,
+control recipes and measurement-owning descendants. Each retained Hamiltonian
+direction binds to 20 logical bits, 30 physical bits and 265,907 instructions.
+The complete primitive inventory agrees between the two directions. The exact
+controlled inverse is additionally verified as a full complex matrix against
+the source adjoint on the small fixture.
+
+The original three-bit QPE graph now constructs and physically binds using these
+actual native child definitions. It retains 19 target bits, including two outer
+junk bits, and uses 32 physical bits. Actual counts are verified to equal seven
+controlled evolutions plus rectangular preparation and the inverse QFT. JUnit
+keeps that primitive inventory separate from the source power-call model 1,2,4.
+The existing degree-127 full-channel/source-Free counterexample and its detailed
+child proofs are rerun in the same concentrated regression.
+
+The large QPE graph has not yet received a complete coherent channel certificate
+across its seven retained evolutions and Fourier transform. Q-0634 therefore
+remains open. Structural and physical binding evidence alone does not certify
+its complete state or restore the source's defective clean-Free contract.

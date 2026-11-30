@@ -11,6 +11,7 @@ from ....core.ir.program import ProgramRecord
 from ....core.ir.program.register_types import quantum_bit_type
 from ....core.ir.program.registers import Register
 from ....core.ir.program.signatures import Signature
+from ..component_adjoint import adjoint_component_calls
 from ..component_builder import BindingCollection, ComponentProgramBuilder
 from ..component_control import (
     ControlAdder,
@@ -18,6 +19,25 @@ from ..component_control import (
     quantum_control_signature,
 )
 from ..component_graph import _collections, _elements
+
+
+def controlled_gqsp_component_pair(
+    record: ProgramRecord,
+    controlled_pairs: Mapping[str, tuple[ProgramRecord, ProgramRecord]],
+) -> tuple[ProgramRecord, ProgramRecord]:
+    """Control the stored schedule and reverse exact source-selected children.
+
+    Each callee owns both controlled directions, including its measurement
+    feedback and private-work contract. Inversion reverses stored calls instead
+    of reversing emitted measurement/reset instructions.
+    """
+    forward = controlled_gqsp_component_program(
+        record, {name: pair[0] for name, pair in controlled_pairs.items()}
+    )
+    if not forward.functions[0].blocks:
+        raise ValueError("An exact controlled GQSP pair requires a stored body")
+    inverse = adjoint_component_calls(forward, tuple(controlled_pairs.values()))
+    return forward, inverse
 
 
 def controlled_gqsp_component_program(
