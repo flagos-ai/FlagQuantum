@@ -143,6 +143,12 @@ INTEGERS = (
     sympy.factorial(x),
     sympy.EulerGamma,
     x + sympy.EulerGamma,
+    sympy.gamma(x),
+    sympy.sinh(x),
+    sympy.cosh(x),
+    sympy.atan2(x, 2),
+    sympy.erf(x),
+    sympy.Piecewise((sympy.gamma(x), x > 0), (sympy.erf(x), True)),
 )
 
 
@@ -255,6 +261,7 @@ def test_unsupported_symbolic_code_missing_value_and_overflow() -> None:
     for text, match in (
         ("Piecewise((2**99999999, x < 0), (1, True))", "exponent"),
         ("factorial(10**100)", "factorial"),
+        ("gamma(10**100)", "gamma"),
         ("binomial(2**1000, 10000)", "binomial"),
     ):
         with pytest.raises(SerializationError, match=match):

@@ -47,6 +47,11 @@ _FUNCTIONS = {
     "asin",
     "acos",
     "atan",
+    "atan2",
+    "sinh",
+    "cosh",
+    "erf",
+    "gamma",
     "sign",
     "Mod",
     "KroneckerDelta",
@@ -87,11 +92,11 @@ def _check_power_budget(left: Expr | int | float, right: Expr | int | float) -> 
 def _check_combinatorial_budget(name: str, values: tuple[Expr, ...]) -> None:
     from sympy import Integer, Rational
 
-    if name == "factorial" and len(values) == 1:
+    if name in {"factorial", "gamma"} and len(values) == 1:
         value = values[0]
         if isinstance(value, Integer) and value > _MAX_INTEGER_BITS:
             raise SerializationError(
-                "Legacy symbolic factorial exceeds the decode budget"
+                f"Legacy symbolic {name} exceeds the decode budget"
             )
     if name == "binomial" and len(values) == 2:
         n, k = values

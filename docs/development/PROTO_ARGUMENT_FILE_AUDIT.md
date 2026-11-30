@@ -97,3 +97,24 @@ regression exposed two obsolete refusal fixtures for already accepted 13-bit
 inputs and 33-bit targets. Their rejection assertions were removed to match
 the published wide-domain implementation and existing execution certificates.
 Negative widths, Boolean width, signature and symbolic binding refusals remain.
+
+## Numeric constructor follow-up — 2026-11-30
+
+The existing bounded AST decoder now admits gamma, sinh, cosh, atan2 and erf
+through the same explicit SymPy constructor dispatch as its existing numeric
+functions. No external callable lookup is introduced. Standalone expressions
+and a Piecewise containing gamma and erf compare exact source wire bytes,
+decoded expression types and values. Positive-symbol assumption loss remains
+the original text-format behavior. Gamma shares the existing factorial
+integer-argument budget before eager evaluation. Unknown calls, attributes,
+subscripts and root relations keep their existing refusal assertions.
+
+The concentrated argument/trigonometric regression passes 80 cases with eight
+original protobuf warnings. Strict typing covers both changed Python files;
+Black, Ruff, Compiler scope and whitespace checks pass. The direct eight-value
+source/native intake now matches every decoded result, including EulerGamma.
+Complete Q-0864 stays open for broader source numeric constructors and root
+relational transport. This follow-up does not claim arbitrary parse_expr
+compatibility. These format operations emit no quantum primitives and own no
+work bits. Existing Piecewise width/count consumers retain their exact gate,
+feedback, full-complex-branch and work-zero certificates.
