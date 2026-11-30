@@ -403,12 +403,14 @@ class CheckedExecution:
 
     def verify_result(self, result: ExecutionResult) -> ResourceEstimate:
         """Verify association and actual executable costs without planning or running."""
-        self._check(self.plan)
+        checked_program = self._check(self.plan)
         if not isinstance(result.plan, ExecutionPlan):
             raise ExecutionContractError(
                 "execution.identity", "result has no matching executable plan"
             )
-        program = self._check(result.plan)
+        program = (
+            checked_program if result.plan is self.plan else self._check(result.plan)
+        )
         state = result.state
         expected_dtype = (
             torch.complex128
