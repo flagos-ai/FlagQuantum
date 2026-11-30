@@ -32,3 +32,16 @@ records build/read 6.241/7.121 seconds before and 5.972/6.193 after. This is
 one macOS observation, not a stable performance certificate. Black and Ruff
 pass. The autoencoder density file skips at collection because NumPy is absent
 in this local environment; density remote qualification remains outstanding.
+
+The full local pr-default run terminated after 1414.43 seconds with 22072
+passed, 18 failed, 865 skipped and 16030 deselected. This is not a passing
+default verification. Five admission failures reflect absent installed package
+entry-point metadata; six subprocess/parallel failures require missing
+pytest-xdist. One distributed TN numerical failure reproduces with the actual
+original _program. The remaining six metric/Hessian/variational numerical
+failures also reproduce with that original function (78 other cases pass in
+the paired baseline run). The local Torch is 2.15.0, outside the declared
+less-than-2.15 range. No assertions, precision witnesses or tolerances were
+changed. Exact-head locked-environment CI remains required. An independent
+reset-after-entanglement density/named-output case passes among 57 service
+checks and agrees with the explicit mixed-state diagonal.
