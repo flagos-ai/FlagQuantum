@@ -1,7 +1,9 @@
 # Proposal 133 — Value-bearing logical basis-vector declarations
 
-Status pending explicit user approval. No implementation is authorized by this
-proposal alone.
+Status explicitly approved by the user on 2026-12-01. Implementation and complete
+parent acceptance remain subject to the verification requirements below. The
+approval question used the descriptive VALUE_BEARING filename; this existing
+LOGICAL_BASIS_VECTOR_DECLARATIONS document is the complete approved draft.
 
 ## Source and observed gap
 
