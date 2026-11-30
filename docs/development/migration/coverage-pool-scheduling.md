@@ -31,3 +31,11 @@ selection unions and reject missing qualification. Remote acceptance requires
 actual recipient records, unchanged selected-node lists, resource outcomes and
 whole-job durations. Existing running jobs cannot adopt new routing without a
 new run and must retain their original outcomes.
+
+Local implementation verification: all 119 currently online BW pool members
+match the 126 recorded qualified registrations. The complete existing seven
+file routing/resource/capacity suite passes 224 cases. Two additional cases
+execute the actual workflow guard with qualified and unqualified recipients;
+the guard accepts only the former. Coverage planning retains the same shard
+files and changes only the seven qualified singleton runner selectors. Black
+and Ruff pass. Remote workload and duration acceptance remains outstanding.

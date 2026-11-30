@@ -3113,6 +3113,21 @@ jobs:
           git checkout --force --detach "$sha"
           git clean -ffdx
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Verify the selected BW pool recipient qualification
+        if: runner.environment == 'self-hosted' && matrix.runner == 'flagquantum-bw1100-cpu'
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          proof = json.loads(Path('docs/development/migration/ci-cpu-cache-qualification.json').read_text())
+          if 'coverage-py3.12' not in proof['profiles']:
+              raise SystemExit('Missing locked coverage profile qualification')
+          if os.environ['RUNNER_NAME'] not in {row['runner'] for row in proof['qualified_slots']}:
+              raise SystemExit('BW recipient has no recorded locked-image qualification')
+          print('Qualified BW coverage recipient:', os.environ['RUNNER_NAME'])
+          PY
       - uses: ./.github/actions/offline-cpu
         with:
           profile: coverage-py3.12

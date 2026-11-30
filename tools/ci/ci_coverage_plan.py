@@ -25,8 +25,9 @@ MAX_FILE_BATCH_TESTS = 16
 MAX_FILE_BATCH_SECONDS = 60.0
 DEFAULT_TIMEOUT_MINUTES = 60
 # Original embedding reports used 1.09 CPU cores out of twelve admitted.
-# Map only independently verified complete workloads to existing BW services;
+# Map only independently verified complete workloads to the existing BW pool;
 # keep Maxwell on A800 because its original run actually used seven cores.
+# The named slots below retain qualification provenance, not scheduler affinity.
 _EMBEDDING_TEST = "tests/integration/test_synthesis_projection_embedding_notebook.py::"
 _SERIAL_BW_RUNNERS: dict[str, str] = {
     _EMBEDDING_TEST
@@ -164,7 +165,11 @@ def write_plan(nodeids: tuple[str, ...], directory: Path, requested: int) -> int
             )
     entries = []
     for i, nodes in enumerate(shards):
-        runner = bw_runners.get(nodes[0], "") if len(nodes) == 1 else ""
+        runner = (
+            "flagquantum-bw1100-cpu"
+            if len(nodes) == 1 and nodes[0] in bw_runners
+            else ""
+        )
         a800 = (
             len(nodes) == 1
             and hints.get(nodes[0], default) >= 300.0
