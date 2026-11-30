@@ -3,12 +3,56 @@
 from dataclasses import replace
 
 import pytest
+import torch
 
+from examples.algorithms.binary_field_arithmetic import FieldOperation
+from flagquantum import Circuit
+from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord, ValueRef
+from flagquantum.ecosystem.cirq._register_graph import import_register_graph
 from flagquantum.testing._component_graph_checks import assert_component_decomposition
 from tests.unit.test_reference_testing_file import parallel_example
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
+
+
+def test_shaped_source_graph_reaches_assertion_and_normal_append() -> None:
+    from qualtran import BloqBuilder, QBit, Register, Signature
+    from qualtran.bloqs.basic_gates import CNOT
+    from qualtran.testing import assert_valid_cbloq
+
+    builder, values = BloqBuilder.from_signature(
+        Signature((Register("q", QBit(), shape=(2,)),))
+    )
+    word = values["q"]
+    word[0], word[1] = builder.add(CNOT(), ctrl=word[0], target=word[1])
+    source = builder.finalize(q=word)
+    assert_valid_cbloq(source)
+    record = import_register_graph(source)
+    registers = record.functions[0].registers
+    assert registers is not None and registers[0].shape == (2,)
+    verified = assert_component_decomposition(registers, lambda: record)
+    bound = bind_register_program(verified, ((0,), (1,)))
+    circuit = Circuit(2)
+    circuit.append(FieldOperation(2, bound.circuit.instructions))
+    columns = torch.stack(
+        [
+            Circuit.from_ir(
+                circuit.to_ir(),
+                inputs=column,
+                dtype=torch.complex128,
+            )
+            .state()
+            .flatten()
+            for column in torch.eye(4, dtype=torch.complex128)
+        ],
+        dim=1,
+    )
+    torch.testing.assert_close(
+        columns, torch.as_tensor(source.tensor_contract()), rtol=0, atol=1e-12
+    )
+    assert tuple(gate.name for gate in bound.circuit.instructions) == ("cx",)
+    assert not bound.events
 
 
 def test_complete_native_graph_and_original_parallel_decomposition() -> None:

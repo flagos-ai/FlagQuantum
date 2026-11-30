@@ -102,3 +102,10 @@ invalid returns, missing entry, absent body and atomic factory failure. Existing
 complete complex-state and measurement/work/resource evidence is reused. This
 entry produces no primitives or model estimates. Arbitrary source graph
 translation and the full helper-by-helper graph audit remain open for Q-0937.
+
+A live shaped two-bit source graph now passes the unchanged source structural
+assertion, the existing Ecosystem graph importer, the new native assertion,
+register binding and normal circuit.append(op). All four complex operator
+columns match the original tensor. Its measured stream is one CX with no work
+events. This exercises the existing importer without extending its supported
+source domain. Seven complete graph assertion cases and strict typing pass.
