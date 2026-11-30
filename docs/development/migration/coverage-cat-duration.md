@@ -1,6 +1,6 @@
 # Logical-cat coverage duration investigation
 
-Owner: Integration. Status: open; no scientific workload reduction approved.
+Owner: Integration. Status: implementation under validation; remote duration acceptance open.
 
 CPU run [46363015784](https://github.com/flagos-ai/FlagQuantum/actions/runs/46363015784)
 on published PR #1349 head `bf6939e9f00a49dd416ae2e2b84bfaf685ecec32`
@@ -37,3 +37,25 @@ Acceptance requires unchanged scientific assertions and full selection,
 focused regression tests, exact-head complete CI, and measured whole-job
 durations below 600 seconds. The historical 603-second outcome remains
 recorded even if a later run meets the target.
+
+## Implemented subtraction
+
+Extract the existing two-rotation loop into example-local `rotation_examples()`.
+The complete `run()` invokes that same function and retains its Result fields,
+all grid points, samples, channel execution, and state preparation checks.
+The rotation test invokes the loop directly with the original error, depth,
+gate-count and iteration assertions, plus independent NumPy and Torch global
+RNG preservation assertions. The complete-grid test retains its original
+fixture and every assertion; no collected test is removed or marked slow.
+No duration hints are rewritten based on this local measurement.
+
+An isolated final rotation-test process passes in 0.12 seconds (0.07 seconds
+test call) on local macOS/Python 3.12. This is local behavioral and diagnostic
+evidence, not a comparison of equivalent CI hosts or proof of whole-job timing.
+The preliminary full file run passes all eight tests in 136.10 seconds, including
+128.81 seconds of complete-grid fixture setup and the unmerged density oracle.
+The final file run after adding independent RNG assertions passes all eight
+tests in 132.21 seconds: complete-grid fixture setup 125.40 seconds and the
+unmerged density oracle 6.74 seconds. All 1,960 Markdown files pass local link
+and anchor validation; the language scan checks 11,986 paths with zero violations.
+Exact-head remote CI remains required before closing acceptance.
