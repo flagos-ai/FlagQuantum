@@ -522,3 +522,28 @@ scope, architecture, IR/API and whitespace checks pass. No source file is edited
 This format dependency emits zero primitive gates and owns no analytical gate
 model; existing execution, measurement and workspace evidence is reused. Q0864
 remains open for the complete source grammar and relational-root disposition.
+
+## Number-theoretic and integer-sequence argument closure — 2026-12-01
+
+A fresh unchanged-source constructor survey identifies supported frac, marcumq,
+stieltjes, riemann_xi, mobius, totient, reduced_totient, divisor_sigma, primeomega,
+primenu, primepi, partition, tribonacci, genocchi, andre and carmichael values
+that native text decoding previously refused. The existing explicit dispatcher
+now retains these constructors. Symbolic parameters, second-argument sequence
+polynomials and Piecewise values retain source bytes and exact expression types.
+Numeric fixtures retain source values and complex evaluation; special-function
+values also roundtrip through deterministic component-library count fields.
+
+The existing eager-evaluation budget covers the added integer sequence and
+number-theory constructors plus stieltjes, with both signs of excessive integer
+arguments checked before construction. This preserves bounded native decoding
+while retaining original values inside its admitted budget. No arbitrary callable
+lookup or reference edit is introduced.
+
+Eight complete native consumers and seven unchanged original serialization files
+pass 515 cases in 14.80s, with 41 original warnings retained. Strict typing covers
+both changed Python files. Black/Ruff, Compiler scope, architecture, IR/API and
+whitespace checks pass. These wire functions emit zero quantum primitives and
+own no analytical gate model. Existing full complex, measured-history and
+workspace certificates remain authoritative. Q0864 remains open for further
+source grammar and relational-root disposition.
