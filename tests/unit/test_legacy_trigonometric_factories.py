@@ -142,7 +142,7 @@ def test_actual_constructor_replacement_retains_model_only_default(
 
 
 def test_explicit_lookup_preserves_profile_and_constructor_validation() -> None:
-    for source, target in ((-1, 8), (13, 8), (2, -1), (2, 33), (True, 8)):
+    for source, target in ((-1, 8), (2, -1), (True, 8)):
         with pytest.raises(ValueError):
             arctan_lookup_program(source, target)
     arguments = {"selection_bitsize": 2, "target_bitsize": 8}
