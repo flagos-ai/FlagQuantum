@@ -355,3 +355,5 @@ channel and exact dependency graph. The complete 15.8-million instruction
 stream is not numerically simulated as one flat circuit, and arbitrary target
 inputs or remaining large factory paths are not certified here. Q-0631 remains
 open. Existing complete-stream inventory and source QEC estimates stay separate.
+
+The concentrated LP14/source-walk/register integration batch passes 93 cases in 71.70 seconds. Strict typing, Black, Ruff and Compiler scope pass. A separate general-target ordinary-walk reachability probe reached 260 states before its 256-state bound, so that subspace remains unclosed. Register labels are taken from the captured signature because source signature order can vary between processes.
