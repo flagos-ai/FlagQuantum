@@ -145,6 +145,67 @@ def test_original_ising_factory_binds_complete_retained_native_dependencies() ->
         check_clean_output=False,
     )
     assert inverse_events == events
+    from tests.unit.test_sparse_chemistry_prepare import _branch
+
+    def branch_gates(ir: CircuitIR) -> tuple[Instruction, ...]:
+        # The existing sparse evaluator accepts CX but has no SWAP atom.
+        return tuple(
+            emitted
+            for gate in ir.instructions
+            for emitted in (
+                (
+                    Instruction("cx", gate.wires),
+                    Instruction("cx", tuple(reversed(gate.wires))),
+                    Instruction("cx", gate.wires),
+                )
+                if gate.name == "swap"
+                else (gate,)
+            )
+        )
+
+    initial = {0: 1 / sqrt(6), 1: 1j / sqrt(3), 3: -1 / sqrt(2)}
+    work = bound.circuit.n_wires - target_width
+    evolved = _branch(
+        branch_gates(bound.circuit),
+        bound.circuit.n_wires,
+        (0,) * events,
+        {key << work: value for key, value in initial.items()},
+        normalize_measurements=True,
+    )
+    output_wires = tuple(wire for word in bound.outputs for wire in word)
+    output_masks = tuple(
+        1 << (bound.circuit.n_wires - 1 - wire) for wire in output_wires
+    )
+    output_mask = sum(output_masks)
+    assert all(key & ~output_mask == 0 for key in evolved)
+    inverse_work = backward.circuit.n_wires - inverse_width
+    decoded = {
+        sum(
+            int(bool(key & mask)) << (inverse_width - 1 - i)
+            for i, mask in enumerate(output_masks)
+        ): value
+        for key, value in evolved.items()
+    }
+    restored = _branch(
+        branch_gates(backward.circuit),
+        backward.circuit.n_wires,
+        (1,) * inverse_events,
+        {key << inverse_work: value for key, value in decoded.items()},
+        normalize_measurements=True,
+    )
+    restored_wires = tuple(wire for word in backward.outputs for wire in word)
+    expected_state = {
+        sum(
+            ((key >> (target_width - 1 - i)) & 1)
+            << (backward.circuit.n_wires - 1 - wire)
+            for i, wire in enumerate(restored_wires)
+        ): value
+        for key, value in initial.items()
+    }
+    for key in restored.keys() | expected_state.keys():
+        assert restored.get(key, 0) == pytest.approx(
+            expected_state.get(key, 0), abs=2e-9
+        )
     import sys
     from unittest.mock import patch
 

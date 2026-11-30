@@ -14,8 +14,18 @@ direction satisfies the existing arbitrary-input all-history certificate.
 The existing Pauli-walk full complex/source and joint-inverse evidence is reused.
 The consumer appends the resulting operation with all upstream packages blocked.
 
-This closes the actual Ising stored-binding gap within Q-0631. Full numerical
-execution of this four-bit QPE instance is still pending. Small and large
+This closes the actual Ising stored-binding gap within Q-0631. The complete
+four-bit primitive forward and inverse now execute on a normalized three-term
+complex superposition. Forward all-zero and inverse all-one measurement
+histories restore every complex input amplitude within 2e-9. The output map is
+decoded from actual bound ports, all private output wires are zero, and inverse
+consumption clears the four phase bits. Existing arbitrary-input erasure
+certificates cover the other applicable histories. The sparse evaluator lacks
+a SWAP atom, so its test input expands each unconditional SWAP into three CX
+gates. The original bound circuit and its primitive inventory are retained.
+The focused complete primitive witness passes in 196.99 seconds.
+An independent complete source-channel forward comparison remains pending.
+Small and large
 Hubbard, THC and sparse factory physical composition also remain open.
 The original factory declaration subprocess needs the existing independent
 OpenFermion reference directory in its dependency path. That environment path
