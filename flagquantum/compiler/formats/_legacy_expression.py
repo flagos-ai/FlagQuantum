@@ -44,6 +44,9 @@ _CONSTANTS = {
     "zoo",
 }
 _FUNCTIONS = {
+    "Heaviside",
+    "DiracDelta",
+    "SingularityFunction",
     "fresnels",
     "fresnelc",
     "jn",

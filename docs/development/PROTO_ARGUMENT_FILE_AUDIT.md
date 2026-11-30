@@ -320,3 +320,22 @@ architecture, IR/API and diff checks pass. No upstream source is modified.
 No quantum primitives or workspace are emitted by these format constructors;
 existing measured Piecewise complex-state/work receipts remain applicable.
 Q0864 remains open for its broader constructor and relational-root boundaries.
+
+## Distribution constructor dependency — 2026-12-01
+
+Heaviside, DiracDelta and SingularityFunction now use the existing bounded Expr
+constructor dispatcher. The complete argument file compares symbolic nodes,
+derivative orders, alternate zero values and mixed Piecewise expressions with
+the unchanged source. Seven numeric inputs preserve exact source result types
+and values, including zero-valued distribution evaluations. Actual component
+count-map serialization remains byte-identical. No foreign parser or numerical
+kernel enters Compiler. Existing expression/integer/exponent bounds remain.
+
+Complete argument/component/register files, the direct trigonometric consumer
+and five unchanged source argument tests pass330cases without skips in2.14s.
+Locked Qualtran0.7.0 and Kickmix0.1 Simulator are verified before collection.
+Strict mypy passes both modified files. Black/Ruff, Compiler scope,
+architecture, IR/API and diff checks pass. This format implementation emits
+zero quantum primitives and owns no work registers. Prior measured Piecewise
+complex-branch and cleanup evidence is reused. Frozen sources are unchanged.
+Q0864 remains open for complete grammar and relational-root disposition.
