@@ -145,6 +145,11 @@ without importing pytest into the shared implementation.
 
 ## Notebook execution
 
+Count and serialization example-reporting checks wrap explicit providers and
+format-owned codecs. Unexpected factory/provider/equality errors return ERROR,
+codec stages retain FAIL, and cancellation propagates. The complete five-check
+report scenario is in tests/unit/test_example_protocol_checks.py.
+
 `notebook_execution.execute_notebook(name)` resolves a notebook beside the
 calling Python file and delegates to the same executor with the source defaults
 of 600 seconds and the python3 kernel. It preserves read and execution failures.

@@ -13,6 +13,18 @@ from .example_checks import CheckResult, CheckStatus
 Component = TypeVar("Component")
 
 
+def check_component_example_serialization(
+    example: ComponentExample[Component],
+    encode: Callable[[Component], bytes],
+    decode: Callable[[bytes], Component],
+) -> CheckResult:
+    """Report unexpected factory and equality errors at the example boundary."""
+    try:
+        return check_component_serialization(example, encode, decode)
+    except Exception as error:
+        return CheckResult(CheckStatus.ERROR, f"{example.name}: {error}")
+
+
 def check_component_serialization(
     example: ComponentExample[Component],
     encode: Callable[[Component], bytes],

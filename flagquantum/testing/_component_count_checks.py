@@ -12,9 +12,32 @@ from flagquantum.compiler._component_trace.call_graph import (
 )
 from flagquantum.core.value_math import SymbolicInt
 
+from .component_examples import ComponentExample
 from .example_checks import CheckResult, CheckStatus
 
 Node = TypeVar("Node", bound=Hashable)
+
+
+def check_component_example_counts(
+    example: ComponentExample[Node],
+    declared: Callable[[Node], Mapping[Node, SymbolicInt]] | None,
+    decomposed: Callable[[Node], Mapping[Node, SymbolicInt]] | None,
+    generalizer: (
+        Callable[[Node], Node | None] | Sequence[Callable[[Node], Node | None]] | None
+    ) = None,
+) -> CheckResult:
+    """Report provider and factory errors using the source example status."""
+    try:
+        component = example.make()
+        return check_component_counts(
+            example.name,
+            component,
+            None if declared is None else lambda: declared(component),
+            None if decomposed is None else lambda: decomposed(component),
+            generalizer,
+        )
+    except Exception as error:
+        return CheckResult(CheckStatus.ERROR, f"{example.name}: {error}")
 
 
 def check_component_counts(

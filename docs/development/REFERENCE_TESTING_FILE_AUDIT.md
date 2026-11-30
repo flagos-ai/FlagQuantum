@@ -1,5 +1,36 @@
 # Register example testing source audit
 
+## Example reporting boundaries, 2026-11-30
+
+Count and serialization example checks now report unexpected factory, provider
+and equality exceptions as ERROR with the original example-name diagnostic.
+Codec-stage failures remain FAIL and unavailable counts remain MISSING or
+UNVERIFIED. Cancellation propagates. The existing report consumer runs all five
+checks with a stored hierarchy and real JSON roundtrip. No primitives, workspace
+allocations or model costs are emitted by these inspection helpers.
+
+| Frozen source definition family | Native owner |
+| --- | --- |
+| Parent registers and valid decomposition | _component_graph_checks and Program verifier |
+| Dangling registers, connection compatibility/types, membership, uses and valid composite | _component_connection_checks |
+| Wire symbols | _wire_symbols and Drawer |
+| Caller-relative execute_notebook | notebook_execution |
+| BloqCheckResult and BloqCheckException factories | Existing CheckStatus/CheckResult and pytest adapter |
+| Assert/check example make | _example_make |
+| Assert/check example decomposition | _example_protocol_checks |
+| Assert example counts, convenience counts and check example counts | _component_count_checks |
+| Assert/check example serialization | _example_serialization |
+| Assert/check example quantum typing | _component_type_checks and _example_protocol_checks |
+| Consistent classical action | _classical_action |
+
+Q-0937 remains open for the concrete mixed primitive/typed-call executable
+typing context. Current traversal accepts finite typed-call bodies and rejects
+mixed primitive entry bodies. Interchange connection assertions can already
+inspect those connections independently of executable admission. The remaining
+obligation needs successful and failing mixed-body evidence through the existing
+traversal boundary. Existing shaped CNOT full complex-operator, count, source
+decomposition and real notebook execution evidence is reused.
+
 The reference is Qualtran v0.7.0 at
 `bcb17bb25360ed68ce3bc084645db3e929799389`. The frozen files are
 `qualtran/conftest.py` (`9699d1a2feb3497898606342ef711f94f2a8f596`),
