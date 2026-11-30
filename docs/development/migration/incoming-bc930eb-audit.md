@@ -29,3 +29,22 @@ Small/large Hubbard, THC and sparse factory physical composition remain open.
 This inspection neither approves incoming acceptance claims nor closes the
 integrated G0 gate. The remaining five architecture families and final G0
 scope are unchanged. No partial extraction or Rust implementation is admitted.
+
+## Follow-up 29b9d12
+
+Two subsequent commits through `29b9d12422cfa227b6c294e06c6cd7885167ccbe`
+change five files; every Git blob was independently hash-verified. The call
+expander now yields mapped SSA operations incrementally and returns mapped
+root values through generator completion. The materializing inliner consumes
+the same iterator; physical register binding emits each operation as received.
+Preserve both production changes and their ordering, feedback, lifecycle and
+delayed-error tests in the complete register/lowering migration.
+
+Incoming tracemalloc reports 54450296 versus 112424 peak bytes for 131072
+identical expanded SSA operations. This is call-expansion memory only; emitted
+physical instructions, workspace events and value maps remain retained. The
+actual LP14 root stores 6539 populated functions; its ordinary-walk child has
+963 primitives and 16382 occurrences imply 15775866 primitives before other
+bodies. This source inventory is separate from QEC estimates and does not
+close physical complex-channel or private-workspace acceptance. Q-0631 and
+integrated G0 remain open. This audit does not execute incoming tests.
