@@ -76,6 +76,11 @@ state through `circuit.append(op)`. Run its source-differential checks with
 
 ## Register example checks
 
+`_example_make.check_component_example_make` verifies a lazy ComponentExample
+against its declared native class, preserving PASS, FAIL and factory ERROR
+outcomes. Cancellation propagates. The declared class defines the component
+boundary because native components have several domain-owned representations.
+
 `_component_connection_checks.py` inspects existing interchange connection
 records before Program admission. It retains source boundary, direction, dtype,
 index, declaration-membership and duplicate-use checks. Source testing's absent

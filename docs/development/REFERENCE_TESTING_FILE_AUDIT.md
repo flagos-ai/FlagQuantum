@@ -179,3 +179,14 @@ These assertions emit no primitives and own no workspace. Existing exact
 append/complex-state, measured-branch and cleanup evidence is reused. Complete
 Q-0937 still requires the final definition-by-definition audit of all wrappers
 and supported source-to-native graph contexts.
+
+## Complete native example make check, 2026-11-30
+
+The private _example_make.check_component_example_make checks the actual lazy
+factory result against ComponentExample.component_type. The native declared
+class replaces both the foreign Bloq base and bloq_cls checks. There is no
+common native component base because Program, model and format records have
+different domain owners. PASS, wrong-class FAIL and factory ERROR outcomes
+compare against the unchanged source checker, including the exact factory
+error message. Cancellation propagates. No public export or RegisterExample
+behavior changes. This reporting helper emits no primitives or model costs.
