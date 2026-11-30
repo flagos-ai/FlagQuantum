@@ -37,3 +37,20 @@ calls (8.468 seconds). These are overlapping instrumented measurements, not
 whole-job acceptance. Repeated independent Program validation, plan identity
 access and Compiler passes remain significant. Preserve fresh boundary checks
 while investigating reuse limited to one validated operation.
+
+## Full optimizer terminal results for #1366
+
+The exact #1366 head `5c0ae4fb4a1530d49f7ed289f383f86207398617` completed
+both original full optimizer cases successfully, with their unchanged iteration,
+evaluation, input, seed and scientific assertion settings. The induced-coloring
+job `141814807893` ran from 11:24:33 to 12:33:36 UTC (4,143 whole-job seconds).
+Its pytest quota wall time was 4,002.20 seconds, with 3,890.59 seconds in the
+real optimizer setup fixture and 108.21 seconds in the test call.
+
+The 100-iteration minimum-coloring job `141814808699` ran from 11:25:52 to
+12:51:23 UTC (5,131 whole-job seconds). Pytest quota wall time was 4,973.62
+seconds; setup took 4,902.24 seconds and the test call 68.24 seconds. The setup
+includes the actual complete optimizer execution and is not an import-only
+measurement. Both successful results exceed the less-than-600-second whole-job
+goal by a wide margin. Preserve those misses as timing failures; do not reduce
+optimizer budgets or treat successful scientific assertions as timing acceptance.
