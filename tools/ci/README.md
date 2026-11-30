@@ -93,3 +93,9 @@ A one-byte request resolves the safe redirect before payload transfer. Its
 byte is retained; the rest of the first block and every later block enter
 the same four-worker pool. A slow first payload block therefore cannot
 consume the deadline before the other blocks begin.
+
+A healthy range retains its connection while reads make progress. The shared
+75-second deadline and at-most-10-second socket timeout bound every attempt;
+there is no additional 15-second wall clock that interrupts a healthy stream.
+Only actual transient transport failures resume the missing suffix, with at
+most two retries and the same exact-byte verification.
