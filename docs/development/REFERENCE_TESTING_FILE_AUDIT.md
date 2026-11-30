@@ -43,10 +43,9 @@ model declares two And operations and two measurements.
 
 ## Open scope
 
-The generic source testing helper remains open for arbitrary source
-example-object serialization and arbitrary
-source typed-graph fixtures. The native checks above cover owned register
-programs and the explicit circuit serialization contract.
+The generic source testing helper remains open for arbitrary source typed-graph
+fixtures. The native checks cover owned register programs, the explicit circuit
+serialization contract and the format-owned object check described below.
 
 ## Complete register wire-symbol assertion dependency, 2026-11-30
 
@@ -70,3 +69,19 @@ testing-file complex/measurement/work/resource evidence runs in the same batch.
 The complete Q-0937 parent remains open for its other original generic graph
 and example-object serialization responsibilities. This closes the recorded
 wire-symbol assertion gap without changing the five-check or execution APIs.
+
+## Complete example-object serialization assertion dependency, 2026-11-30
+
+The private `_example_serialization.check_component_serialization` ports the
+complete original assertion with existing ComponentExample and CheckResult
+records. Explicit format-owned byte codecs replace the original implicit Bloq
+protobuf codec. The native component-library codec exercises actual complex
+argument metadata. Encoding and decoding failures retain exact source stage
+messages. Equality uses the original assertion semantics, including an
+AssertionError raised by equality. Factory errors and cancellation propagate.
+Object names in equality diagnostics use native representation names.
+
+This dependency produces no primitives, model cost or quantum work. Existing
+complete testing-file execution evidence covers complex states, measurement
+histories and cleanup. Generic graph assertion coverage remains a separate
+Q-0937 obligation. No parent is closed by this module alone.

@@ -76,6 +76,12 @@ state through `circuit.append(op)`. Run its source-differential checks with
 
 ## Register example checks
 
+The private `_example_serialization.check_component_serialization` checks an
+actual `ComponentExample` object through explicit format-owned byte codecs. It
+reports encoding, decoding and equality failures separately. Factory failures
+and cancellation propagate. See `test_component_serialization_checks.py` for
+the existing component-library codec and unchanged source diagnostics.
+
 The private `_wire_symbols.assert_register_wire_symbols` assertion consumes Core
 registers and an existing Drawer register-symbol callback. It compares text or
 complete native symbol records in source declaration/index order. Run
