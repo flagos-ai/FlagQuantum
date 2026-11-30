@@ -159,3 +159,28 @@ and the remaining source-defined constructor domains. No parent is accepted by
 this partial implementation receipt. Declarations emit zero primitives and own
 no executable workspace; existing primitive and source model evidence stays
 separate. Frozen reference sources remain unchanged.
+
+## Constructor boundary and descriptor transport receipt — 2026-12-01
+
+Core 9e0b13346 validates concrete int/float ranges using the original constructor
+boundary and explicitly rejects logical descriptors in native physical JSON.
+Compiler 7357cfbbd retains SymPy widths, including constant SymPy integers, as
+logical declarations. NumPy float16/32/64 normalize exactly to owned Python
+floats. Extended-precision NumPy scalars retain explicit unsupported admission.
+
+The restored existing reference environment executed 138 concentrated cases,
+including unchanged-source comparisons, complete complex execution and cleanup
+regressions. After expanding serialized transport to empty width, symbolic value
+and symbolic width, all 82 targeted cases passed with no skips. Strict mypy
+passed all seven changed Python files under the repository configuration.
+Black, Ruff, integration scope, architecture, multi-level IR, API baseline and
+diff checks passed. No reference source was modified or dependency installed.
+Declarations emit zero primitives and own no physical work. Existing primitive
+counts and upstream model estimates remain separate and unchanged.
+
+The original component-library codec drops Symbol assumptions. Serialized tests
+use source-representable symbols and retain that codec boundary explicitly.
+Q-0898 stays open. Remaining review includes one-bit numeric float execution,
+constant SymPy constructor values through basis factories, and complete consumer
+coverage. Current evidence establishes constructor and graph transport behavior,
+not those remaining executable domains.
