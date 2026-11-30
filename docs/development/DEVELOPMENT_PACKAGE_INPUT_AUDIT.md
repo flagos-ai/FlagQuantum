@@ -28,9 +28,10 @@ loads the shell helper directly from the wheel and executes a bounded command.
 
 The explicit source package list omits the nested `make_reference_docs` package.
 That directory exists in the original checkout but is absent from the wheel.
-An isolated import-spec probe confirms the omission. This retained packaging
-counterexample keeps Q-0053 open under the current source-defect acceptance
-policy. The original declaration and package source are unchanged.
+An isolated import-spec probe confirms the omission. The original declaration
+and package source retain that packaging defect. The user-approved complete
+faithful-migration rule of 2026-11-27 permits individual acceptance with this
+defect and its native layout adaptation recorded separately.
 
 A separate isolated native subprocess receives the explicit optional dependency
 paths, imports the existing reference renderer and file/process helpers, writes
@@ -57,3 +58,31 @@ walk warnings. All 29 integration cases pass. Strict typing for the new file,
 Black, Ruff, Integration scope, architecture, internal IR, protected API baseline
 and whitespace checks pass. These results retain the source wheel omission and
 the existing API-renderer setter refusal as explicit counterexamples.
+
+
+## Individual faithful-migration review, 2026-11-30
+
+The complete declaration maps to the root native distribution policy and the
+existing checkout developer namespace. Every source key, packaged top-level
+module, metadata field and direct build dependency has recorded verification.
+The actual source wheel executes its included helper in an isolated interpreter.
+The native checkout executes the file/process helpers and reference renderer
+through their existing owners. These responsibilities cover the complete file.
+
+Q-0053 is accepted under the approved
+[G2 closure rule](G2_FAITHFUL_MIGRATION_CLOSURE_PROPOSAL.md).
+The source wheel still omits its nested documentation renderer. Contributors
+using that source wheel cannot import the renderer. Developer tooling owns the
+follow-up to the original explicit setuptools package list. Native contributors
+use the documented checkout namespace, which executes the renderer through the
+existing optional dependency environment. Standalone native developer packaging
+has its own future release contract. The checkout layout is an explicit native
+adaptation, and the omitted source module remains a reproduced upstream defect.
+
+The 2026-11-22 strict, format, architecture, internal IR and protected API checks
+remain applicable because this disposition changes only this audit document.
+The current complete package/helper/setup/template/package regression passes
+58 cases with zero skips and 1,029 visible parser/package warnings. The existing 29-case integration receipt remains historical.
+Source and native implementation files and their original references are intact.
+Development packaging has no quantum primitive, model, measurement or work-bit
+accounting. Algorithm execution evidence remains with the respective owners.
