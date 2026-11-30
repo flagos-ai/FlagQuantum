@@ -9,7 +9,7 @@ This is the complete 303-key snapshot of Qualtran v0.7.0
 
 The current inventory checks every public factory provider defined under
 Compiler formats and Ecosystem, including Cirq. Required callbacks are
-nonexecuting sentinels; the LinearCombination context map is empty. No source
+nonexecuting sentinels. Context and forward/inverse recipe maps are empty. No source
 constructor or child callback executes during discovery. All providers load
 successfully. Defining modules are independently checked against the unchanged
 source registry, rather than inferred from package aliases.
@@ -17,11 +17,11 @@ source registry, rather than inferred from package aliases.
 | Verified fact | Count |
 | --- | ---: |
 | Frozen source keys | 303 |
-| Exact Compiler format registrations | 203 |
+| Exact Compiler format registrations | 216 |
 | Keys reachable through Ecosystem providers | 101 |
-| Union of exact native registrations | 260 |
-| Keys without an exact factory in these providers | 43 |
-| Stale Compiler registration rows corrected in this update | 14 |
+| Union of exact native registrations | 273 |
+| Keys without an exact factory in these providers | 30 |
+| Fixture keys added since the previous 260-key snapshot | 13 |
 
 The Ecosystem count overlaps Compiler for 44 keys. CirqGateAsBloq, twenty-nine
 finite first-quantization constructors, five single-factorization, six double-
@@ -44,14 +44,14 @@ reconciled against independently published source-module receipts, including
 admitted metadata, original failures and the complete execution path. A factory
 mapping or a large test count alone cannot close a parent checklist item.
 
-The 43 keys without exact factories have these distinct source roles:
+The 30 keys without exact factories have these distinct source roles:
 
 | Source role | Count | Disposition |
 | --- | ---: | --- |
 | CompositeBloq graph and CtrlSpec descriptor | 2 | Existing graph/argument parsing; not ordinary constructors |
 | Abstract source interfaces | 5 | No instantiable source constructor; inherited abstract methods checked |
 | Original module-valued registry entry | 1 | Source registry defect; not a class constructor |
-| Concrete source classes | 35 | No exact shallow factory here; existing native algorithms and connected graph evidence must be assessed separately |
+| Concrete source classes | 22 | No exact shallow factory here; existing native algorithms and connected graph evidence must be assessed separately |
 
 The module-valued source key is
 `qualtran.bloqs.chemistry.trotter.trotterized_unitary`, not the
@@ -81,6 +81,23 @@ external-gate limits remain in [the gate audit](EXTERNAL_GATE_LIBRARY_AUDIT.md).
 Four modular package aliases reuse the authoritative arithmetic factories;
 [their audit](MODULAR_PACKAGE_EXPORT_AUDIT.md) retains the source canonical-name
 failures and the exact ModAdd modulus-view boundary.
+
+## Published fixture reconciliation — 2026-11-30
+
+Six published source groups add thirteen exact fixture constructors through
+df28d6d90. Atomic, composition, interior workspace, declared graph, cast
+addition and shaped register groups each have source and direct-dependency
+audits. Registration discovery passes all provider imports with empty context
+and forward/inverse recipe mappings and nonexecuting callback sentinels.
+The 273 registered keys measure dispatch presence. Whole Q-0876 remains open
+and each accepted domain retains its audit's physical and symbolic limits.
+
+Fresh unchanged source example probes at depths zero and one reproduce
+AutoPartition heterogeneous partition-array failures and TensorProduct and
+Product object-array encoding failures with pickle disabled. The eight
+example paths are recorded in g2-next-constructor-intake-20261130.json.
+They do not prove all possible constructor domains impossible. Existing
+direct graph owners retain their separately verified execution evidence.
 
 ## One-to-one inventory
 
@@ -303,20 +320,20 @@ replacement global completion counter derived from registrations.
 | `qualtran.bloqs.cryptography.ecc.ec_add.ECAdd` | `qualtran/bloqs/cryptography/ecc/ec_add.py` | No exact factory | Concrete source class; no exact shallow factory in this inventory; connected graph support is separate |
 | `qualtran.bloqs.cryptography.rsa.rsa_phase_estimate.RSAPhaseEstimate` | `qualtran/bloqs/cryptography/rsa/rsa_phase_estimate.py` | `ecosystem/_rsa_component_library.py:rsa_component_factories` | Literal finite root and symbolic metadata; original terminal CBit failure remains a bodyless declaration; [audit](RSA_PHASE_FILE_AUDIT.md) |
 | `qualtran.bloqs.cryptography.rsa.rsa_mod_exp.ModExp` | `qualtran/bloqs/cryptography/rsa/rsa_mod_exp.py` | `compiler/formats/legacy_modular_exponentiation_factories.py:modular_exponentiation_factories` | Factory mapping verified; published constructor-scope receipts still require reconciliation |
-| `qualtran.bloqs.for_testing.atom.TestAtom` | `qualtran/bloqs/for_testing/atom.py` | No exact factory | Concrete source class; no exact shallow factory in this inventory; connected graph support is separate |
-| `qualtran.bloqs.for_testing.atom.TestGWRAtom` | `qualtran/bloqs/for_testing/atom.py` | No exact factory | Concrete source class; no exact shallow factory in this inventory; connected graph support is separate |
-| `qualtran.bloqs.for_testing.atom.TestTwoBitOp` | `qualtran/bloqs/for_testing/atom.py` | No exact factory | Concrete source class; no exact shallow factory in this inventory; connected graph support is separate |
-| `qualtran.bloqs.for_testing.casting.TestCastToFrom` | `qualtran/bloqs/for_testing/casting.py` | No exact factory | Concrete source class; no exact shallow factory in this inventory; connected graph support is separate |
-| `qualtran.bloqs.for_testing.interior_alloc.InteriorAlloc` | `qualtran/bloqs/for_testing/interior_alloc.py` | No exact factory | Concrete source class; no exact shallow factory in this inventory; connected graph support is separate |
-| `qualtran.bloqs.for_testing.many_registers.TestBoundedQUInt` | `qualtran/bloqs/for_testing/many_registers.py` | No exact factory | Concrete source class; no exact shallow factory in this inventory; connected graph support is separate |
-| `qualtran.bloqs.for_testing.many_registers.TestMultiRegister` | `qualtran/bloqs/for_testing/many_registers.py` | No exact factory | Concrete source class; no exact shallow factory in this inventory; connected graph support is separate |
-| `qualtran.bloqs.for_testing.many_registers.TestMultiTypedRegister` | `qualtran/bloqs/for_testing/many_registers.py` | No exact factory | Concrete source class; no exact shallow factory in this inventory; connected graph support is separate |
-| `qualtran.bloqs.for_testing.many_registers.TestQFxp` | `qualtran/bloqs/for_testing/many_registers.py` | No exact factory | Concrete source class; no exact shallow factory in this inventory; connected graph support is separate |
+| `qualtran.bloqs.for_testing.atom.TestAtom` | `qualtran/bloqs/for_testing/atom.py` | `compiler/formats/legacy_atomic_fixture_factories.py:atomic_fixture_factories` | Scoped source-file and dependency evidence in [constructor audit](RESOLVER_ATOMIC_FIXTURE_AUDIT.md), including original refusals |
+| `qualtran.bloqs.for_testing.atom.TestGWRAtom` | `qualtran/bloqs/for_testing/atom.py` | `compiler/formats/legacy_atomic_fixture_factories.py:atomic_fixture_factories` | Scoped source-file and dependency evidence in [constructor audit](RESOLVER_ATOMIC_FIXTURE_AUDIT.md), including original refusals |
+| `qualtran.bloqs.for_testing.atom.TestTwoBitOp` | `qualtran/bloqs/for_testing/atom.py` | `compiler/formats/legacy_atomic_fixture_factories.py:atomic_fixture_factories` | Scoped source-file and dependency evidence in [constructor audit](RESOLVER_ATOMIC_FIXTURE_AUDIT.md), including original refusals |
+| `qualtran.bloqs.for_testing.casting.TestCastToFrom` | `qualtran/bloqs/for_testing/casting.py` | `compiler/formats/legacy_cast_addition_factories.py:cast_addition_factories` | Scoped source-file and dependency evidence in [constructor audit](RESOLVER_CAST_ADDITION_AUDIT.md), including original refusals |
+| `qualtran.bloqs.for_testing.interior_alloc.InteriorAlloc` | `qualtran/bloqs/for_testing/interior_alloc.py` | `compiler/formats/legacy_interior_workspace_factories.py:interior_workspace_factories` | Scoped source-file and dependency evidence in [constructor audit](RESOLVER_INTERIOR_WORKSPACE_AUDIT.md), including original refusals |
+| `qualtran.bloqs.for_testing.many_registers.TestBoundedQUInt` | `qualtran/bloqs/for_testing/many_registers.py` | `compiler/formats/legacy_shaped_fixture_factories.py:shaped_fixture_factories` | Scoped source-file and dependency evidence in [constructor audit](RESOLVER_SHAPED_FIXTURE_AUDIT.md), including original refusals |
+| `qualtran.bloqs.for_testing.many_registers.TestMultiRegister` | `qualtran/bloqs/for_testing/many_registers.py` | `compiler/formats/legacy_shaped_fixture_factories.py:shaped_fixture_factories` | Scoped source-file and dependency evidence in [constructor audit](RESOLVER_SHAPED_FIXTURE_AUDIT.md), including original refusals |
+| `qualtran.bloqs.for_testing.many_registers.TestMultiTypedRegister` | `qualtran/bloqs/for_testing/many_registers.py` | `compiler/formats/legacy_shaped_fixture_factories.py:shaped_fixture_factories` | Scoped source-file and dependency evidence in [constructor audit](RESOLVER_SHAPED_FIXTURE_AUDIT.md), including original refusals |
+| `qualtran.bloqs.for_testing.many_registers.TestQFxp` | `qualtran/bloqs/for_testing/many_registers.py` | `compiler/formats/legacy_shaped_fixture_factories.py:shaped_fixture_factories` | Scoped source-file and dependency evidence in [constructor audit](RESOLVER_SHAPED_FIXTURE_AUDIT.md), including original refusals |
 | `qualtran.bloqs.for_testing.matrix_gate.MatrixGate` | `qualtran/bloqs/for_testing/matrix_gate.py` | `compiler/formats/legacy_matrix_factories.py:matrix_factories` | Explicit matrix execution or opaque Clifford declaration, respectively; [constructor audit](RESOLVER_EXPLICIT_LEAF_AUDIT.md); protected/source boundaries retained |
-| `qualtran.bloqs.for_testing.with_call_graph.TestBloqWithCallGraph` | `qualtran/bloqs/for_testing/with_call_graph.py` | No exact factory | Concrete source class; no exact shallow factory in this inventory; connected graph support is separate |
-| `qualtran.bloqs.for_testing.with_decomposition.TestIndependentParallelCombo` | `qualtran/bloqs/for_testing/with_decomposition.py` | No exact factory | Concrete source class; no exact shallow factory in this inventory; connected graph support is separate |
-| `qualtran.bloqs.for_testing.with_decomposition.TestParallelCombo` | `qualtran/bloqs/for_testing/with_decomposition.py` | No exact factory | Concrete source class; no exact shallow factory in this inventory; connected graph support is separate |
-| `qualtran.bloqs.for_testing.with_decomposition.TestSerialCombo` | `qualtran/bloqs/for_testing/with_decomposition.py` | No exact factory | Concrete source class; no exact shallow factory in this inventory; connected graph support is separate |
+| `qualtran.bloqs.for_testing.with_call_graph.TestBloqWithCallGraph` | `qualtran/bloqs/for_testing/with_call_graph.py` | `compiler/formats/legacy_declared_fixture_factories.py:declared_fixture_factories` | Scoped source-file and dependency evidence in [constructor audit](RESOLVER_DECLARED_FIXTURE_AUDIT.md), including original refusals |
+| `qualtran.bloqs.for_testing.with_decomposition.TestIndependentParallelCombo` | `qualtran/bloqs/for_testing/with_decomposition.py` | `compiler/formats/legacy_composition_fixture_factories.py:composition_fixture_factories` | Scoped source-file and dependency evidence in [constructor audit](RESOLVER_COMPOSITION_FIXTURE_AUDIT.md), including original refusals |
+| `qualtran.bloqs.for_testing.with_decomposition.TestParallelCombo` | `qualtran/bloqs/for_testing/with_decomposition.py` | `compiler/formats/legacy_composition_fixture_factories.py:composition_fixture_factories` | Scoped source-file and dependency evidence in [constructor audit](RESOLVER_COMPOSITION_FIXTURE_AUDIT.md), including original refusals |
+| `qualtran.bloqs.for_testing.with_decomposition.TestSerialCombo` | `qualtran/bloqs/for_testing/with_decomposition.py` | `compiler/formats/legacy_composition_fixture_factories.py:composition_fixture_factories` | Scoped source-file and dependency evidence in [constructor audit](RESOLVER_COMPOSITION_FIXTURE_AUDIT.md), including original refusals |
 | `qualtran.bloqs.hamiltonian_simulation.guided_hamiltonian.GuidedHamiltonian` | `qualtran/bloqs/hamiltonian_simulation/guided_hamiltonian.py` | No exact factory | Concrete source class; no exact shallow factory in this inventory; connected graph support is separate |
 | `qualtran.bloqs.hamiltonian_simulation.guided_hamiltonian.GuidedHamiltonianPhaseEstimation` | `qualtran/bloqs/hamiltonian_simulation/guided_hamiltonian.py` | No exact factory | Concrete source class; no exact shallow factory in this inventory; connected graph support is separate |
 | `qualtran.bloqs.hamiltonian_simulation.hamiltonian_simulation_by_gqsp.HamiltonianSimulationByGQSP` | `qualtran/bloqs/hamiltonian_simulation/hamiltonian_simulation_by_gqsp.py` | `compiler/formats/legacy_hamiltonian_gqsp_factories.py:hamiltonian_gqsp_factories`, `ecosystem/_hamiltonian_gqsp_component_library.py:hamiltonian_gqsp_library_factories` | Finite typed PREPARE/GQSP/erasure root with existing native numerical model and explicit directional owners; [audit](HAMILTONIAN_GQSP_CONSTRUCTOR_AUDIT.md); symbolic, source codec and nonzero-junk release boundaries retained |
