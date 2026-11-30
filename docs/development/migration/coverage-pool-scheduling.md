@@ -45,3 +45,20 @@ A paired planner comparison uses the actual pre-change implementation and
 complete plan.json are byte-identical. The only seven matrix differences are
 the declared singleton runner selectors. This proves planner equivalence for
 that complete fixture; remote actual-workload selection remains required.
+
+## Actual seven-workload qualification
+
+Run 46408397820 at e27ed7d370dbc95cb01a8ec27ead8f330c458e9e passes all
+seven changed singleton routes. Whole-job durations are 255/237/202/206 seconds
+for embedding shards 14/15/16/17, 204/205 seconds for autocallable shards
+37/38, and 224 seconds for wide-state shard 45. Each used a different pool
+registration from its former fixed recipient.
+
+All seven original report ZIPs are independently SHA-256 verified against the
+GitHub artifact digests. Their complete timing-node sets equal their original
+planned singleton selections exactly; selected and recorded counts are one,
+reports are complete and execution exit status is zero. Every resource report
+retains four CPUs, 24 GiB and the exclusive-test profile. Embedding work occurs
+in the original module setup fixture; setup is retained and is not misreported
+as a scientific test-call duration. This qualifies the seven changed routes,
+not the still-running full workflow or its long optimizer workloads.
