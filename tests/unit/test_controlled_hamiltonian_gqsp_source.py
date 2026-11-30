@@ -594,6 +594,47 @@ def test_original_degree127_controlled_pair_and_retained_qpe_graph(
             native, original, source_terminals(native) | scalar_terminals(native)
         )
         assert len(matched) > 500
+        rotations_checked = 0
+        definitions = {function.name: function for function in native.functions}
+        for name, child in matched.items():
+            if (
+                type(child).__name__ != "Controlled"
+                or type(child.subbloq).__name__ != "SU2RotationGate"
+            ):
+                continue
+            pending = [name]
+            needed = set()
+            for dependency in pending:
+                if dependency in needed:
+                    continue
+                needed.add(dependency)
+                pending.extend(
+                    operation.callee
+                    for block in definitions[dependency].blocks
+                    for operation in block.operations
+                    if operation.callee is not None
+                )
+            rotation_program = ProgramRecord(
+                (
+                    definitions[name],
+                    *(
+                        function
+                        for key, function in definitions.items()
+                        if key in needed and key != name
+                    ),
+                )
+            )
+            rotation_bound = bind_register_program(
+                rotation_program, ((0,), (1,)), entry=name
+            )
+            torch.testing.assert_close(
+                logical_operator(rotation_bound.circuit, 2),
+                torch.as_tensor(child.tensor_contract(), dtype=torch.complex128),
+                atol=8e-12,
+                rtol=0,
+            )
+            rotations_checked += 1
+        assert rotations_checked == 255
     pair = retained_hamiltonian_gqsp_pair(
         (forward.gqsp, inverse.gqsp), preparation, junk_names=forward.junk_names
     )

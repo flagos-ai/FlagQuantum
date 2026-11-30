@@ -202,3 +202,36 @@ The large QPE graph has not yet received a complete coherent channel certificate
 across its seven retained evolutions and Fourier transform. Q-0634 therefore
 remains open. Structural and physical binding evidence alone does not certify
 its complete state or restore the source's defective clean-Free contract.
+
+## Complete retained three-bit QPE channel witness
+
+The degree-127 full-channel test now composes the verified native and source
+PREPARE, SELECT, reflection and all 255 signal-rotation channels across seven
+complete retained evolutions. Reversed-MSB phase controls with powers 1,2,4
+produce U**k in phase sector k. All eight sectors are retained coherently through
+the actual native three-bit inverse QFT, whose complete operator is compared
+independently with Cirq. The normalized complex input is the same three-term
+superposition used by the original degree-127 cleanup counterexample.
+
+The complete output agrees with the independently composed source channels,
+with maximum complex error about 1.97e-14 in the first run. Every sector is then
+recovered with its exact inverse powers. Applying the inverse rectangular window
+checks final phase-zero storage and restoration of the entire input, including
+retained junk. Full private-work and measurement-history proofs for each child
+are reused from the preceding checks. No extra clean-Free or zero projection is
+inserted between evolutions.
+
+This is a child-channel composition witness on a specified coherent input, plus
+full child operators and structural power ownership. It does not execute the
+entire 32-wire primitive stream as a dense statevector or exhaust all 2**19
+logical target inputs. The stored controlled graph, both inverse directions,
+physical binding and exact primitive-count closure remain independently checked
+in test_controlled_hamiltonian_gqsp_source.py. Further review must connect each
+controlled dependency channel to this complete witness before whole Q-0634
+acceptance. The original nonzero clean-Free counterexample remains unchanged.
+
+The controlled stored-graph review additionally evaluates every one of its 255
+controlled SU2 rotations in each direction as a full complex two-bit operator
+against the matched original child. The entire graph is validated first. Each
+rotation then uses its complete dependency closure to avoid repeatedly verifying
+unrelated definitions. All scalar phases and inverse parameters remain visible.

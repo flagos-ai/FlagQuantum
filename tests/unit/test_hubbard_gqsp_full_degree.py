@@ -362,6 +362,8 @@ def test_original_degree127_source_channels_and_freed_outer_junk(
     expected = apply_preparation(state, source_preparation)
     stream = list(owner.prepare.emit(tuple(range(1, 9)), (17, 18), (21, 22), (0, 1)))
     max_rotation_error = 0.0
+    native_rotations = []
+    source_rotations = []
     for index, rotation in enumerate(original.gqsp.signal_rotations):
         assert stages[2 * index] == rotation.on(qubits[0])
         if index:
@@ -393,6 +395,8 @@ def test_original_degree127_source_channels_and_freed_outer_junk(
         source_matrix = torch.as_tensor(
             rotation.rotation_matrix, dtype=torch.complex128
         )
+        native_rotations.append(native_matrix)
+        source_rotations.append(source_matrix)
         max_rotation_error = max(
             max_rotation_error, float((native_matrix - source_matrix).abs().max())
         )
@@ -409,6 +413,22 @@ def test_original_degree127_source_channels_and_freed_outer_junk(
     assert float(actual.abs().square().sum()) == pytest.approx(1, abs=2e-11)
     leaked = float(actual[:, :, :, 1:].abs().square().sum())
     assert leaked == pytest.approx(0.3289881219704135, abs=2e-11)
+    verify_retained_qpe_channel(
+        state,
+        preparation_matrix,
+        native_inverse,
+        reflection_matrix,
+        permutation,
+        phases,
+        tuple(native_rotations),
+        source_preparation,
+        source_inverse,
+        source_reflection,
+        source_permutation,
+        source_phases,
+        tuple(source_rotations),
+        record_property,
+    )
     with pytest.raises(ValueError):
         operation.make_on(
             signal=0,
@@ -452,4 +472,149 @@ def test_original_degree127_source_channels_and_freed_outer_junk(
     record_property(
         "native_emitted_instruction_inventory",
         dict(Counter(g.name for g in bound.instructions)),
+    )
+
+
+def retained_evolution(
+    state: torch.Tensor,
+    prepare: torch.Tensor,
+    unprepare: torch.Tensor,
+    reflection: torch.Tensor,
+    permutation: torch.Tensor,
+    phases: torch.Tensor,
+    rotations: tuple[torch.Tensor, ...],
+    *,
+    adjoint: bool = False,
+) -> torch.Tensor:
+    """Apply the verified full child channels with explicit retained junk."""
+    state = apply_preparation(state, prepare)
+    indices = range(len(rotations) - 1, -1, -1) if adjoint else range(len(rotations))
+    for index in indices:
+        if not adjoint and index:
+            state = apply_walk(
+                state,
+                reflection,
+                permutation,
+                phases,
+                int(index <= 127),
+                index <= 127,
+            )
+        rotation = rotations[index].mH if adjoint else rotations[index]
+        state = (rotation @ state.reshape(2, -1)).reshape_as(state)
+        if adjoint and index:
+            state = apply_walk(
+                state,
+                reflection,
+                permutation,
+                phases,
+                int(index <= 127),
+                index > 127,
+            )
+    return apply_preparation(state, unprepare)
+
+
+def verify_retained_qpe_channel(
+    initial: torch.Tensor,
+    prepare: torch.Tensor,
+    unprepare: torch.Tensor,
+    reflection: torch.Tensor,
+    permutation: torch.Tensor,
+    phases: torch.Tensor,
+    rotations: tuple[torch.Tensor, ...],
+    source_prepare: torch.Tensor,
+    source_unprepare: torch.Tensor,
+    source_reflection: torch.Tensor,
+    source_permutation: torch.Tensor,
+    source_phases: torch.Tensor,
+    source_rotations: tuple[torch.Tensor, ...],
+    record_property: Callable[[str, object], None],
+) -> None:
+    """Verify every phase sector, preserving the complete retained-junk state."""
+    import cirq
+
+    from flagquantum.compiler.registers.phase.textbook_qft_component import (
+        textbook_qft_program,
+    )
+    from flagquantum.compiler.registers.register_binding import bind_register_program
+
+    native_orbit = [initial]
+    source_orbit = [initial]
+    for _ in range(7):
+        native_orbit.append(
+            retained_evolution(
+                native_orbit[-1],
+                prepare,
+                unprepare,
+                reflection,
+                permutation,
+                phases,
+                rotations,
+            )
+        )
+        source_orbit.append(
+            retained_evolution(
+                source_orbit[-1],
+                source_prepare,
+                source_unprepare,
+                source_reflection,
+                source_permutation,
+                source_phases,
+                source_rotations,
+            )
+        )
+        torch.testing.assert_close(
+            native_orbit[-1], source_orbit[-1], atol=2e-10, rtol=0
+        )
+    native = torch.stack(native_orbit).reshape(8, -1) / sqrt(8)
+    expected = torch.stack(source_orbit).reshape(8, -1) / sqrt(8)
+    # Reversed-MSB controls with powers 1,2,4 create exactly U**k in phase sector k.
+    qft_bound = bind_register_program(
+        textbook_qft_program(3, adjoint=True),
+        ((0, 1, 2),),
+        clean=(3,),
+    )
+    native_qft = logical_operator(qft_bound.circuit, 3)
+    q = cirq.LineQubit.range(3)
+    source_qft = torch.as_tensor(
+        cirq.Circuit(cirq.qft(*q, inverse=True)).unitary(qubit_order=q),
+        dtype=torch.complex128,
+    )
+    torch.testing.assert_close(native_qft, source_qft, atol=8e-12, rtol=0)
+    actual = native_qft @ native
+    desired = source_qft @ expected
+    torch.testing.assert_close(actual, desired, atol=2e-10, rtol=0)
+    assert float(actual.abs().square().sum()) == pytest.approx(1, abs=5e-10)
+    restored_sectors = native_qft.mH @ actual
+    recovered_sectors = []
+    # Execute the inverse powers on each coherent sector, retaining all junk.
+    for sector in range(8):
+        recovered = restored_sectors[sector].reshape_as(initial) * sqrt(8)
+        for _ in range(sector):
+            recovered = retained_evolution(
+                recovered,
+                prepare,
+                unprepare,
+                reflection,
+                permutation,
+                phases,
+                rotations,
+                adjoint=True,
+            )
+        torch.testing.assert_close(recovered, initial, atol=4e-10, rtol=0)
+        recovered_sectors.append(recovered.reshape(-1) / sqrt(8))
+    hadamard = torch.tensor([[1, 1], [1, -1]], dtype=torch.complex128) / sqrt(2)
+    inverse_window = torch.kron(torch.kron(hadamard, hadamard), hadamard)
+    recovered_qpe = inverse_window @ torch.stack(recovered_sectors)
+    desired_input = torch.zeros_like(recovered_qpe)
+    desired_input[0] = initial.reshape(-1)
+    torch.testing.assert_close(recovered_qpe, desired_input, atol=4e-10, rtol=0)
+    record_property("qpe_complete_complex_error", float((actual - desired).abs().max()))
+    record_property("qpe_phase_sectors", 8)
+    record_property("qpe_retained_logical_bits", 22)
+    record_property(
+        "qpe_channel_method", "Verified child-channel composition on every phase sector"
+    )
+    record_property(
+        "qpe_large_dense_primitive_runtime",
+        "Not executed; 32 physical wires use child-channel proof",
     )
