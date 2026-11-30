@@ -112,12 +112,12 @@ round trip and topology verification while all source SDK imports are blocked.
 The caller's `circuit.append(op)` execution path remains authoritative.
 
 This completes Q-0795's original-test and larger-instance replay responsibility.
-Q-0794 remains open under the existing source-failure acceptance rule: its
-connected CompositeBloq call-graph exporter clears ports before connections,
-raising QREF assignment validation. The existing native exporter clears both
-together and yields a valid schema. That reproduced difference is neither
-silently patched in the reference nor covered by the approved three-parent
-defect exception. Captured historical costs are distinguished from independent
+Q-0794 retains a reproduced source failure. Its connected CompositeBloq
+call-graph exporter clears ports before connections, raising QREF assignment
+validation. The existing native exporter clears both together and yields a
+valid schema. This native correction is independently verified and explicitly
+distinguished from the original exporter. The full G2 closure rule approved
+on 2026-11-27 permits individual acceptance with this defect retained. Captured historical costs are distinguished from independent
 native algorithm price models and from actual emitted primitive inventories.
 
 When a component is unfolded, its exported resources come from the actual
@@ -137,3 +137,28 @@ Black/Ruff, Compiler/Ecosystem/verification scopes, English/links, architecture,
 IR, API and diff checks pass. Dependency policy retains 724 repository findings
 and none on the touched paths. Initial environment, fixture, scalar-type and
 strict-check failures are recorded separately from the final accepted receipts.
+
+
+## Individual complete-file acceptance, 2026-11-30
+
+Q-0794 is accepted under the approved
+[G2 faithful-migration rule](G2_FAITHFUL_MIGRATION_CLOSURE_PROPOSAL.md).
+The complete 25-definition and leaf-alias map above covers source metadata,
+port expansion, leaf/selective decomposition, connected graphs, resource
+projection and symbolic repetitions. The 19 complete schema comparisons,
+28 unchanged original tests, native consumer replacement in both recorded SDK
+profiles, isolated SDK-free round trip and complex CNOT consumers provide the
+existing whole-file evidence. Its export role does not imply physical execution
+of the symbolic RSA or QROM examples. All earlier strict and architecture
+receipts retain their original dates and scopes.
+
+The connected-graph assignment failure remains a source defect owned by the
+QREF format adapter follow-up. The native simultaneous-field update is a
+separately verified correction. Historical resource values, native resource
+models and physical gate inventories remain distinct. Current concentrated
+QREF and documentation-authoring regressions verify the unchanged owners for
+this disposition. No production exporter or frozen reference is edited.
+
+Current review verification passes 54 concentrated QREF and authoring cases
+with zero skips after loading the existing optional QREF environment.
+Integration scope, repository language, local links and whitespace checks pass.
