@@ -398,3 +398,22 @@ source gates, full complex states, feedback histories, private-work cleanup and
 separate observed/model resource assertions remain active. This verification
 change introduces no primitive gates or analytical model and closes no incomplete
 G2 parent source file.
+
+## Complete half and greater comparison verification consumers — 2026-12-01
+
+Both complete verification files now share the optional/mandatory NumPy/SymPy
+reference boundary. Eight actual missing-dependency subprocess probes pass in
+0.90s. The raw foreign fixtures retain unsupported scalar, array and deliberately
+invalid comparison values. The replacement-add witness retains operand casts and
+symbolic width. The source signed callback/physical disagreement remains explicit.
+
+The complete files pass 633 cases without skips in 2.28s, retaining 576 original
+and native NumPy scalar-conversion warnings. Strict typing covers all three
+changed Python files. Black/Ruff, Simulation scope, architecture, IR/API and
+whitespace checks pass. The first regression caught an incorrect source fixture
+attribute introduced during annotation; the final fixture retains the original
+literal relation and passes. Global dependency findings decrease 480 to 478 and
+the global check still fails. Existing gate, full complex, measurement-history,
+workspace and observed-versus-model resource assertions remain active. This
+verification-only batch adds no quantum primitive or analytical model and does
+not close an incomplete G2 source parent.

@@ -1,10 +1,17 @@
 """Distinct source greater-than target updates and activation policies."""
 
 from itertools import product
+from typing import Any
 
-import numpy as np
 import pytest
-import sympy
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+    import sympy
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 
 from flagquantum.simulation.classical_greater_comparison import (
     controlled_linear_greater_classical_values,
@@ -19,8 +26,8 @@ pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 @pytest.mark.parametrize("left,right", PAIRS)
 @pytest.mark.parametrize("target", TARGETS)
 def test_binary_assert_then_conditional_add_modulo_matches_original(
-    signed, left, right, target
-):
+    signed: bool, left: Any, right: Any, target: Any
+) -> None:
     from qualtran.bloqs.arithmetic.comparison import LinearDepthGreaterThan
 
     original = LinearDepthGreaterThan(3, signed=signed)
@@ -33,7 +40,9 @@ def test_binary_assert_then_conditional_add_modulo_matches_original(
 
 @pytest.mark.parametrize("signed", [False, True])
 @pytest.mark.parametrize("width", [0, 1, 3, -1, sympy.Integer(3), sympy.Symbol("n")])
-def test_unused_source_width_and_signed_mode_do_not_normalize_values(width, signed):
+def test_unused_source_width_and_signed_mode_do_not_normalize_values(
+    width: Any, signed: bool
+) -> None:
     from qualtran.bloqs.arithmetic.comparison import LinearDepthGreaterThan
 
     original = LinearDepthGreaterThan(width, signed=signed)
@@ -61,8 +70,8 @@ def test_unused_source_width_and_signed_mode_do_not_normalize_values(width, sign
 )
 @pytest.mark.parametrize("target", TARGETS)
 def test_controlled_exact_activation_and_no_extra_target_validation(
-    control, cv, target
-):
+    control: Any, cv: int, target: Any
+) -> None:
     from qualtran import QUInt
     from qualtran.bloqs.arithmetic.comparison import CLinearDepthGreaterThan
 
@@ -77,7 +86,7 @@ def test_controlled_exact_activation_and_no_extra_target_validation(
         )
 
 
-def test_inactive_branch_preserves_unchecked_objects_and_assertion_order():
+def test_inactive_branch_preserves_unchecked_objects_and_assertion_order() -> None:
     from qualtran import QUInt
     from qualtran.bloqs.arithmetic.comparison import (
         CLinearDepthGreaterThan,
@@ -85,10 +94,12 @@ def test_inactive_branch_preserves_unchecked_objects_and_assertion_order():
     )
 
     class Operand:
-        def __gt__(self, other):
+        def __gt__(self, other: object) -> bool:
             raise RuntimeError("comparison must not run")
 
-    left, right, target = Operand(), Operand(), object()
+    left: Any = Operand()
+    right: Any = Operand()
+    target: Any = object()
     actual = controlled_linear_greater_classical_values(0, left, right, target)
     original = tuple(
         CLinearDepthGreaterThan(QUInt(3))
@@ -109,14 +120,14 @@ def test_inactive_branch_preserves_unchecked_objects_and_assertion_order():
             function(left, right, 1)
 
 
-def test_boolean_target_add_modulo_type_differs_from_controlled_xor():
+def test_boolean_target_add_modulo_type_differs_from_controlled_xor() -> None:
     from qualtran import QUInt
     from qualtran.bloqs.arithmetic.comparison import (
         CLinearDepthGreaterThan,
         LinearDepthGreaterThan,
     )
 
-    target = np.bool_(True)
+    target: Any = np.bool_(True)
     direct = linear_greater_classical_values(2, 1, target)[-1]
     controlled = controlled_linear_greater_classical_values(1, 2, 1, target)[-1]
     assert type(direct) is type(
@@ -130,7 +141,9 @@ def test_boolean_target_add_modulo_type_differs_from_controlled_xor():
 
 
 @pytest.mark.parametrize("cv", [0, 1])
-def test_controlled_native_values_full_complex_states_all_histories_and_work(cv):
+def test_controlled_native_values_full_complex_states_all_histories_and_work(
+    cv: int,
+) -> None:
     import torch
 
     from flagquantum.compiler.registers.comparison.controlled_comparison import (
@@ -168,7 +181,7 @@ def test_controlled_native_values_full_complex_states_all_histories_and_work(cv)
         assert torch.count_nonzero(actual.reshape(16, 1 << q, 2)[:, 1:, :]) == 0
 
 
-def test_signed_root_numerical_gate_disagreement_is_preserved_not_repaired():
+def test_signed_root_numerical_gate_disagreement_is_preserved_not_repaired() -> None:
     import torch
     from qualtran.bloqs.arithmetic.comparison import LinearDepthGreaterThan
 
@@ -185,7 +198,7 @@ def test_signed_root_numerical_gate_disagreement_is_preserved_not_repaired():
     )
     gates = linear_greater_ir((0, 1), (2, 3), 4, (5,), (40,), signed=True)
     initial = torch.zeros(64, dtype=torch.complex128)
-    initial[3 << 4] = 1j
+    initial[3 << 4] = torch.tensor(1j, dtype=torch.complex128)
     for history in ((0,), (1,)):
         actual = forced_branch(initial, gates, history)
         torch.testing.assert_close(actual, initial / 2**0.5, rtol=0, atol=2e-12)

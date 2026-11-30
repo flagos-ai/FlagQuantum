@@ -1,10 +1,17 @@
 """Source half-comparison difference, target and logical erasure contracts."""
 
 from itertools import product
+from typing import Any, Literal
 
-import numpy as np
 import pytest
-import sympy
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+    import sympy
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 
 from flagquantum.simulation.classical_half_comparison import (
     half_comparison_classical_values,
@@ -22,10 +29,15 @@ WIDTHS = [
     sympy.Symbol("n", integer=True),
     3.0,
 ]
-RELATIONS = {">": "gt", ">=": "ge", "<": "lt", "<=": "le"}
+RELATIONS: dict[str, Literal["gt", "ge", "lt", "le"]] = {
+    ">": "gt",
+    ">=": "ge",
+    "<": "lt",
+    "<=": "le",
+}
 
 
-def source(width, kind, relation, uncompute=False):
+def source(width: Any, kind: str, relation: str, uncompute: bool = False) -> Any:
     from qualtran import QInt, QMontgomeryUInt, QUInt
     from qualtran.bloqs.arithmetic.comparison import (
         LinearDepthHalfGreaterThan,
@@ -46,14 +58,16 @@ def source(width, kind, relation, uncompute=False):
     return cls(dtype, uncompute=uncompute)
 
 
-def packed(values):
+def packed(values: dict[str, Any]) -> tuple[Any, ...]:
     return (tuple(values), *values.values())
 
 
 @pytest.mark.parametrize("width", WIDTHS)
 @pytest.mark.parametrize("kind", ["unsigned", "signed", "montgomery"])
 @pytest.mark.parametrize("relation", RELATIONS)
-def test_original_compute_cast_order_modulus_types_and_errors(width, kind, relation):
+def test_original_compute_cast_order_modulus_types_and_errors(
+    width: Any, kind: str, relation: Any
+) -> None:
     original = source(width, kind, relation)
     for left, right in PAIRS:
         compare_calls(
@@ -68,7 +82,9 @@ def test_original_compute_cast_order_modulus_types_and_errors(width, kind, relat
 @pytest.mark.parametrize("width", WIDTHS)
 @pytest.mark.parametrize("kind", ["unsigned", "signed", "montgomery"])
 @pytest.mark.parametrize("relation", RELATIONS)
-def test_original_erase_checks_correct_wrong_and_missing_outputs(width, kind, relation):
+def test_original_erase_checks_correct_wrong_and_missing_outputs(
+    width: Any, kind: str, relation: Any
+) -> None:
     original = source(width, kind, relation)
     erase = original.adjoint()
     values = original.on_classical_vals(2, 1)
@@ -102,8 +118,8 @@ def test_original_erase_checks_correct_wrong_and_missing_outputs(width, kind, re
     "difference,target", [(0, None), (None, 0), (0, 0), (False, False)]
 )
 def test_forward_outputs_must_be_absent_after_difference_arithmetic(
-    relation, difference, target
-):
+    relation: Any, difference: Any, target: Any
+) -> None:
     original = source(3, "unsigned", relation)
     compare_calls(
         lambda a, b, c, t: packed(original.on_classical_vals(a, b, c, t)),
@@ -117,13 +133,14 @@ def test_forward_outputs_must_be_absent_after_difference_arithmetic(
 
 
 def test_shared_add_replacement_retains_integer_operand_casts_and_symbolic_width(
-    monkeypatch,
-):
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     import flagquantum.simulation.classical_half_comparison as native
 
-    marker, calls = np.int64(7), []
+    marker = np.int64(7)
+    calls: list[tuple[int, int, Any, bool]] = []
 
-    def add(left, right, *, num_bits, signed):
+    def add(left: int, right: int, *, num_bits: Any, signed: bool) -> Any:
         calls.append((left, right, num_bits, signed))
         assert type(left) is type(right) is int
         assert type(num_bits) is sympy.Integer
@@ -149,22 +166,25 @@ def test_shared_add_replacement_retains_integer_operand_casts_and_symbolic_width
     assert calls == [(3, -1, sympy.Integer(4), False)] * 2
 
 
-def test_invalid_private_source_relation_keeps_original_else_branch():
+def test_invalid_private_source_relation_keeps_original_else_branch() -> None:
     from qualtran import QUInt
     from qualtran.bloqs.arithmetic.comparison import _LinearDepthHalfComparisonBase
 
-    original = _LinearDepthHalfComparisonBase(QUInt(3), op_symbol="unexpected")
+    relation: Any = "unexpected"
+    original = _LinearDepthHalfComparisonBase(QUInt(3), op_symbol=relation)
     compare_calls(
         lambda a, b: packed(original.on_classical_vals(a, b)),
         lambda a, b: packed(
-            half_comparison_classical_values(a, b, 3, relation="unexpected")
+            half_comparison_classical_values(a, b, 3, relation=relation)
         ),
         (2, 1),
     )
 
 
 @pytest.mark.parametrize("relation", [">=", "<"])
-def test_original_classical_erase_and_physical_port_aliases_remain_distinct(relation):
+def test_original_classical_erase_and_physical_port_aliases_remain_distinct(
+    relation: Any,
+) -> None:
     from flagquantum.compiler.registers.comparison.half_ordering import (
         half_compare_outputs,
     )
@@ -191,8 +211,8 @@ def test_original_classical_erase_and_physical_port_aliases_remain_distinct(rela
 
 @pytest.mark.parametrize("relation", RELATIONS)
 def test_value_outputs_drive_full_complex_half_compute_and_all_erase_histories(
-    relation,
-):
+    relation: Any,
+) -> None:
     import torch
     from qualtran.resource_counting import QECGatesCost, get_cost_value
 

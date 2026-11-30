@@ -56,6 +56,10 @@ print(json.dumps(result))
     "module,root,entry",
     [
         ("bit_view_call_checks", "numpy", None),
+        ("test_classical_half_comparison", "numpy", None),
+        ("test_classical_half_comparison", "sympy", None),
+        ("test_classical_greater_comparison", "numpy", None),
+        ("test_classical_greater_comparison", "sympy", None),
         ("test_classical_bitwise", "numpy", None),
         ("test_classical_control_activation", "numpy", None),
         ("test_classical_control_patterns", "numpy", None),
