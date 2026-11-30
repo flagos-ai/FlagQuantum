@@ -56,6 +56,11 @@ print(json.dumps(result))
     "module,root,entry",
     [
         ("bit_view_call_checks", "numpy", None),
+        ("test_classical_addition", "numpy", None),
+        ("test_classical_controlled_addition", "numpy", None),
+        ("test_classical_subtraction", "numpy", None),
+        ("test_classical_negation", "numpy", None),
+        ("test_classical_subtraction", "sympy", None),
         ("test_auto_partition_signatures", "numpy", None),
         ("test_auto_partition_signatures", "cirq", None),
         ("test_black_box_prepare_file", "numpy", None),

@@ -2,9 +2,15 @@
 
 from itertools import product
 
-import numpy as np
 import pytest
 import torch
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 
 from flagquantum.compiler.registers.arithmetic.controlled_addition import (
     controlled_add_ir,
@@ -22,7 +28,9 @@ pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
     "name,width,cv",
     tuple(product(("QUInt", "QInt", "QMontgomeryUInt"), (1, 2, 3), (0, 1))),
 )
-def test_both_activations_all_small_source_domains(name, width, cv):
+def test_both_activations_all_small_source_domains(
+    name: str, width: int, cv: int
+) -> None:
     import qualtran
     from qualtran.bloqs.arithmetic.controlled_addition import CAdd
 
@@ -40,7 +48,7 @@ def test_both_activations_all_small_source_domains(name, width, cv):
 
 
 @pytest.mark.parametrize("cv", (0, 1))
-def test_inactive_symbolic_target_returns_original_array_objects(cv):
+def test_inactive_symbolic_target_returns_original_array_objects(cv: int) -> None:
     import sympy
     from qualtran import QUInt
     from qualtran.bloqs.arithmetic.controlled_addition import CAdd
@@ -61,7 +69,9 @@ def test_inactive_symbolic_target_returns_original_array_objects(cv):
 @pytest.mark.parametrize(
     "kind,signed", tuple(product(("int8", "uint8", "int64", "array"), (False, True)))
 )
-def test_active_numpy_type_promotion_matches_original_without_add_casts(kind, signed):
+def test_active_numpy_type_promotion_matches_original_without_add_casts(
+    kind: str, signed: bool
+) -> None:
     from qualtran import QInt, QUInt
     from qualtran.bloqs.arithmetic.controlled_addition import CAdd
 
@@ -85,7 +95,9 @@ def test_active_numpy_type_promotion_matches_original_without_add_casts(kind, si
         for c in (0, 1)
     ),
 )
-def test_every_coherent_control_input_and_work_erasure_history(m, n, signed, cv):
+def test_every_coherent_control_input_and_work_erasure_history(
+    m: int, n: int, signed: bool, cv: int
+) -> None:
     a, b, loaded, carry, lbits, cbits = layout(m, n)
     gates = controlled_add_ir(0, a, b, loaded, carry, lbits, cbits, control_value=cv)
     work = m + n - 1
@@ -118,7 +130,9 @@ def test_every_coherent_control_input_and_work_erasure_history(m, n, signed, cv)
         )
 
 
-def test_original_unequal_signed_classical_decomposition_disagreement_remains_explicit():
+def test_original_unequal_signed_classical_decomposition_disagreement_remains_explicit() -> (
+    None
+):
     from qualtran import QInt
     from qualtran.bloqs.arithmetic.controlled_addition import CAdd
 

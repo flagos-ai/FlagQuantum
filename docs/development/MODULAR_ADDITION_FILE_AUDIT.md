@@ -359,3 +359,22 @@ architecture, IR/API and whitespace checks pass. Global dependency diagnostics
 decrease from 496 to 493 and the global policy check still fails. This batch
 changes verification consumers only and introduces no quantum gates or resource
 model. Existing parent acceptance remains 1258/1280 with 22 open source files.
+
+## Complete integer arithmetic verification consumers — 2026-12-01
+
+The complete classical addition, controlled addition, subtraction and negation
+verification files now share the optional/mandatory reference import boundary.
+Ten fresh missing-NumPy/SymPy probes cover both modes. Callback and test inputs
+have precise width, signedness, direction and control types. Any is retained for
+heterogeneous source numerical fixtures and the original untyped callback result.
+The negation replacement witness types its distinct four/five-field stage records
+without changing stage order, arguments or arithmetic assertions.
+
+All four complete files pass 224 cases without skips in 2.30s, retaining 28
+original/native NumPy conversion and overflow warnings. Ten dependency probes
+pass in 5.78s. Strict typing covers five modified Python files. Black/Ruff,
+Simulation scope, architecture, IR/API and whitespace checks pass. Global
+reference dependency findings decrease from 487 to 483 and the global policy
+still fails. Existing complex-amplitude, erasure-history, source stream and clean
+work assertions remain active. No quantum primitive or analytical cost model is
+added, and incomplete parent acceptance remains unchanged.

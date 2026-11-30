@@ -1,10 +1,17 @@
 """Original integer conversions, source classical ports and coherent gate checks."""
 
 from itertools import product
+from typing import Any
 
-import numpy as np
 import pytest
 import torch
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 
 from flagquantum.compiler.registers.arithmetic.addition import add_ir
 from flagquantum.compiler.registers.arithmetic.out_of_place_addition import (
@@ -21,7 +28,7 @@ from tests.unit.measurement_checks import forced_branch
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
 
-def equal(actual, expected):
+def equal(actual: Any, expected: Any) -> None:
     assert type(actual) is type(expected)
     np.testing.assert_array_equal(actual, expected)
     if isinstance(actual, np.ndarray):
@@ -38,9 +45,13 @@ def equal(actual, expected):
         )
     ),
 )
-def test_original_shared_add_ints_types_and_overflow(width, signed, kind):
+def test_original_shared_add_ints_types_and_overflow(
+    width: int | None, signed: bool, kind: str
+) -> None:
     from qualtran.simulation.classical_sim import add_ints
 
+    left: Any
+    right: Any
     if kind == "array":
         left = np.array([0, 1, 7], dtype=np.int64)
         right = np.array([1, 3, 4], dtype=np.int64)
@@ -59,7 +70,7 @@ def test_original_shared_add_ints_types_and_overflow(width, signed, kind):
 @pytest.mark.parametrize(
     "name,width", tuple(product(("QUInt", "QInt", "QMontgomeryUInt"), (1, 2, 3)))
 )
-def test_all_legal_classical_add_and_constant_values(name, width):
+def test_all_legal_classical_add_and_constant_values(name: str, width: int) -> None:
     import qualtran
     from qualtran.bloqs.arithmetic.addition import Add, AddK
 
@@ -83,7 +94,9 @@ def test_all_legal_classical_add_and_constant_values(name, width):
 @pytest.mark.parametrize(
     "width,msb,adjoint", tuple(product((0, 1, 2, 3), (False, True), (False, True)))
 )
-def test_out_of_place_classical_right_and_left_ports(width, msb, adjoint):
+def test_out_of_place_classical_right_and_left_ports(
+    width: int, msb: bool, adjoint: bool
+) -> None:
     from qualtran.bloqs.arithmetic.addition import OutOfPlaceAdder
 
     source = OutOfPlaceAdder(
@@ -98,7 +111,7 @@ def test_out_of_place_classical_right_and_left_ports(width, msb, adjoint):
         assert actual == expected
 
 
-def test_source_integer_casts_symbolic_boundaries_and_unchecked_sum_erase():
+def test_source_integer_casts_symbolic_boundaries_and_unchecked_sum_erase() -> None:
     import sympy
     from qualtran import QUInt
     from qualtran.bloqs.arithmetic.addition import Add, AddK, OutOfPlaceAdder
@@ -129,7 +142,9 @@ def test_source_integer_casts_symbolic_boundaries_and_unchecked_sum_erase():
 
 
 @pytest.mark.parametrize("adjoint,output", ((False, 0), (True, None)))
-def test_original_assertion_contract_on_sum_output(adjoint, output):
+def test_original_assertion_contract_on_sum_output(
+    adjoint: bool, output: int | None
+) -> None:
     from qualtran.bloqs.arithmetic.addition import OutOfPlaceAdder
 
     with pytest.raises(AssertionError):
@@ -152,8 +167,8 @@ def test_original_assertion_contract_on_sum_output(adjoint, output):
     ),
 )
 def test_full_complex_add_output_matches_classical_model_and_every_work_branch(
-    m, n, signed
-):
+    m: int, n: int, signed: bool
+) -> None:
     left = tuple(range(m))
     right = tuple(range(m, m + n))
     work = tuple(range(m + n, m + 2 * n - 1))
@@ -185,7 +200,9 @@ def test_full_complex_add_output_matches_classical_model_and_every_work_branch(
 
 
 @pytest.mark.parametrize("n,msb", tuple(product((1, 2, 3), (False, True))))
-def test_correct_sum_classical_ports_and_quantum_erase_all_branches(n, msb):
+def test_correct_sum_classical_ports_and_quantum_erase_all_branches(
+    n: int, msb: bool
+) -> None:
     from examples.algorithms.binary_field_arithmetic import FieldOperation
     from flagquantum.circuit import Circuit
 
@@ -240,7 +257,9 @@ def test_correct_sum_classical_ports_and_quantum_erase_all_branches(n, msb):
     "kind,constant",
     tuple(product(("int8", "uint8", "int64", "array1", "array2"), (False, True))),
 )
-def test_add_consumers_keep_original_python_cast_policy(kind, constant):
+def test_add_consumers_keep_original_python_cast_policy(
+    kind: str, constant: bool
+) -> None:
     from qualtran import QUInt
     from qualtran.bloqs.arithmetic.addition import Add, AddK
 
@@ -251,12 +270,12 @@ def test_add_consumers_keep_original_python_cast_policy(kind, constant):
     )
     original = AddK(QUInt(3), 2) if constant else Add(QUInt(3))
 
-    def source():
+    def source() -> Any:
         return original.on_classical_vals(
             **({"x": value} if constant else {"a": value, "b": 2})
         )
 
-    def native():
+    def native() -> dict[str, Any]:
         return (
             {"x": add_constant_classical_value(value, 2, 3)}
             if constant
@@ -276,7 +295,9 @@ def test_add_consumers_keep_original_python_cast_policy(kind, constant):
             equal(result[name], expected[name])
 
 
-def test_add_unresolved_width_conversion_and_zero_classical_word_remain_source_paths():
+def test_add_unresolved_width_conversion_and_zero_classical_word_remain_source_paths() -> (
+    None
+):
     import sympy
     from qualtran import QUInt
     from qualtran.bloqs.arithmetic.addition import Add

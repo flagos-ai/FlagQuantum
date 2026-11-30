@@ -2,10 +2,16 @@
 
 from itertools import product
 
-import numpy as np
 import pytest
-import sympy
 import torch
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+    import sympy
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 
 from flagquantum.compiler.registers.arithmetic.subtraction import (
     subtract_from_ir,
@@ -25,7 +31,9 @@ pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
     "name,width,reverse",
     tuple(product(("QUInt", "QInt", "QMontgomeryUInt"), (1, 2, 3), (False, True))),
 )
-def test_every_small_classical_pair_in_both_source_directions(name, width, reverse):
+def test_every_small_classical_pair_in_both_source_directions(
+    name: str, width: int, reverse: bool
+) -> None:
     import qualtran
     from qualtran.bloqs.arithmetic.subtraction import Subtract, SubtractFrom
 
@@ -52,8 +60,8 @@ def test_every_small_classical_pair_in_both_source_directions(name, width, rever
     ),
 )
 def test_numpy_order_of_arithmetic_and_integer_cast_is_not_unified(
-    signed, reverse, kind
-):
+    signed: bool, reverse: bool, kind: str
+) -> None:
     from qualtran import QInt, QUInt
     from qualtran.bloqs.arithmetic.subtraction import Subtract, SubtractFrom
 
@@ -86,8 +94,8 @@ def test_numpy_order_of_arithmetic_and_integer_cast_is_not_unified(
     ),
 )
 def test_original_symbolic_literal_and_unresolved_width_failures(
-    width, signed, reverse
-):
+    width: sympy.Expr, signed: bool, reverse: bool
+) -> None:
     from qualtran import QInt, QUInt
     from qualtran.bloqs.arithmetic.subtraction import Subtract, SubtractFrom
 
@@ -117,8 +125,8 @@ def test_original_symbolic_literal_and_unresolved_width_failures(
     ),
 )
 def test_complete_complex_value_models_and_all_prefix_carry_cleanup(
-    m, n, signed, reverse
-):
+    m: int, n: int, signed: bool, reverse: bool
+) -> None:
     a, b, prefix, carry, bits = registers(m, n)
     gates = (
         subtract_from_ir(a, b, carry, bits)

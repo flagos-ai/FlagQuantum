@@ -2,9 +2,15 @@
 
 from itertools import product
 
-import numpy as np
 import pytest
 import torch
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 
 from flagquantum.compiler.registers.arithmetic.addition import negate_ir
 from flagquantum.simulation.classical_negation import negate_classical_value
@@ -17,7 +23,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 @pytest.mark.parametrize(
     "name,width", tuple(product(("QUInt", "QInt", "QMontgomeryUInt"), (1, 2, 3, 4)))
 )
-def test_negate_entire_source_classical_composite_domain(name, width):
+def test_negate_entire_source_classical_composite_domain(name: str, width: int) -> None:
     import qualtran
     from qualtran.bloqs.arithmetic.negate import Negate
 
@@ -36,7 +42,9 @@ def test_negate_entire_source_classical_composite_domain(name, width):
 @pytest.mark.parametrize(
     "signed,kind", tuple(product((False, True), ("int8", "uint8", "int64", "array")))
 )
-def test_typed_source_intermediate_failures_remain_visible(signed, kind):
+def test_typed_source_intermediate_failures_remain_visible(
+    signed: bool, kind: str
+) -> None:
     from qualtran import QInt, QUInt
     from qualtran.bloqs.arithmetic.negate import Negate
 
@@ -54,7 +62,9 @@ def test_typed_source_intermediate_failures_remain_visible(signed, kind):
 
 @pytest.mark.parametrize("width", (1, 2, 3, 4))
 @pytest.mark.parametrize("signed", (False, True))
-def test_every_complex_amplitude_and_clean_negation_branch(width, signed):
+def test_every_complex_amplitude_and_clean_negation_branch(
+    width: int, signed: bool
+) -> None:
     target, constant, carry, bits = layout(width)
     gates = negate_ir(target, constant, carry, bits)
     work = 2 * width - 1
@@ -87,7 +97,9 @@ def test_every_complex_amplitude_and_clean_negation_branch(width, signed):
         )
 
 
-def test_source_zero_symbolic_and_one_bit_signed_gate_boundaries_remain_distinct():
+def test_source_zero_symbolic_and_one_bit_signed_gate_boundaries_remain_distinct() -> (
+    None
+):
     import sympy
     from qualtran import QInt, QUInt
     from qualtran.bloqs.arithmetic.negate import Negate
@@ -112,19 +124,21 @@ def test_source_zero_symbolic_and_one_bit_signed_gate_boundaries_remain_distinct
         source_gates(1, 1, source=Negate(QInt(1)))
 
 
-def test_negation_replaces_each_existing_stage_without_shortcut_arithmetic(monkeypatch):
+def test_negation_replaces_each_existing_stage_without_shortcut_arithmetic(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     import flagquantum.simulation.classical_negation as module
 
-    seen = []
+    seen: list[tuple[str, int, int, bool] | tuple[str, int, int, int, bool]] = []
 
-    def validate(value, width, *, signed):
+    def validate(value: int, width: int, *, signed: bool) -> None:
         seen.append(("validate", value, width, signed))
 
-    def complement(value, width, *, unsigned):
+    def complement(value: int, width: int, *, unsigned: bool) -> int:
         seen.append(("complement", value, width, unsigned))
         return 3
 
-    def increment(value, constant, width, *, signed):
+    def increment(value: int, constant: int, width: int, *, signed: bool) -> int:
         seen.append(("add", value, constant, width, signed))
         return 2
 
