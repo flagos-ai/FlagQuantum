@@ -77,3 +77,21 @@ user-workflow suites pass 144 cases locally. The regression accesses the same
 Program repeatedly and checks refusal after state-allocation and instruction
 layer mutation. Existing detached/shared circuit-mutation refusals also pass.
 The reduction does not resolve the full optimizer timing obligation.
+
+## Complete optimizer runner admission
+
+The two full optimizer node IDs are absent from the measured duration-hint
+mapping. Their explicit long-test declarations already reserve indivisible
+shards and finite timeout budgets, but the runner selector previously ignored
+those declarations and considered only the missing duration hints. Actual
+run 46435280358 therefore placed induced coloring on MC and minimum coloring
+on BW rather than the existing A800 CPU pool.
+
+Use the same long-test declarations when selecting the A800 CPU pool for a
+singleton. Preserve exact node lists, timeout budgets, optimizer settings,
+inputs, seeds and scientific assertions. Mixed partitions retain existing
+routing; no runner labels or quotas change. The planner regression exercises
+the real absent-hint case and requires both original full-workload singletons
+to select A800. Planner/resource tests pass 68 cases locally. The larger pool
+does not itself establish the less-than-600-second outcome; full remote
+execution and terminal whole-job timings remain required.

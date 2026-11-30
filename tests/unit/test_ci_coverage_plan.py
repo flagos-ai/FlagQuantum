@@ -219,6 +219,8 @@ def test_original_optimization_workloads_receive_only_their_finite_budgets(
         ]
         assert len(owners) == 2
         assert all(rows[i]["timeout-minutes"] == 120 for i in owners)
+        assert all(rows[i]["a800"] is True for i in owners)
+        assert all(rows[i]["runner"] == "" for i in owners)
         assert all(
             rows[i]["timeout-minutes"] == 60 for i in range(count) if i not in owners
         )

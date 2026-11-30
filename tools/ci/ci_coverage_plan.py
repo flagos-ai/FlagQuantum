@@ -174,7 +174,9 @@ def write_plan(nodeids: tuple[str, ...], directory: Path, requested: int) -> int
         a800 = (
             len(nodes) == 1
             and (
-                hints.get(nodes[0], default) >= 300.0 or nodes[0] == _WIDE_STATE_ORACLE
+                hints.get(nodes[0], default) >= 300.0
+                or nodes[0] in LONG_TEST_TIMEOUT_MINUTES
+                or nodes[0] == _WIDE_STATE_ORACLE
             )
             and nodes[0] not in bw_runners
         )
