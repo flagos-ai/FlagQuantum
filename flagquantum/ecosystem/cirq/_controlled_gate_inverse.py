@@ -147,9 +147,7 @@ def controlled_inverse_program(
         and spec.clauses[0][1].shape == ()
         and bits == (1,)
     )
-    if not default_control and any(
-        not set(child.qubits) <= set(data) for child in children
-    ):
+    if len(bits) != 1 and any(not set(child.qubits) <= set(data) for child in children):
         return None
     definitions: dict[Any, FunctionRecord] = {}
     operations = []
@@ -283,7 +281,7 @@ def controlled_inverse_program(
                     fallback_decomposer=fallback,
                 )
             )
-            if not default_control and any(
+            if len(bits) != 1 and any(
                 not set(leaf.qubits) <= set(operation.qubits) for leaf in leaves
             ):
                 return None

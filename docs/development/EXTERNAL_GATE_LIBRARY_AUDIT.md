@@ -878,3 +878,17 @@ Earlier 352/348 failure records above describe superseded baseline runs.
 Negative/grouped decompositions that allocate additional private wires remain
 outside this batch until their own literal source stream is verified. Q-0866
 therefore remains open for its complete serialization acceptance range.
+
+
+## Negative single-control private workspace — 2026-12-01
+
+The existing controlled exact-direction owner now retains clean private work for both single-control polarities. The same nested allocation fixture covers depths one and two in both directions. Literal source per-wire primitives, operands, counts and allocation/free lifetimes agree. Full complex logical operators and zero work support agree after source-free circuit.append(op), JSON round-trip and native replay. Grouped private workspace and borrowed workspace retain explicit refusals pending their own acceptance.
+
+| Control | Work depth | Observed primitive count, either direction | Original QEC model |
+|---|---|---|---|
+| Positive | 1 | 3 (2 ccx, 1 cphase) | 2 Toffoli, 1 rotation |
+| Positive | 2 | 5 (4 ccx, 1 cphase) | 4 Toffoli, 1 rotation |
+| Negative | 1 | 200 | 2 Toffoli, 1 rotation, 6 Clifford |
+| Negative | 2 | 380 | 4 Toffoli, 1 rotation, 6 Clifford |
+
+Each SDK profile (Cirq 1.6 and 1.7) passes 50 focused and complete register import/lifetime cases, with 514 unrelated cases deselected. The Cirq 1.6 run emits 1052 upstream warnings. The immediately preceding complete five-file regression passes 574 cases per SDK and is reused for the unchanged leaf normalization. Neighbor and integration receipts retain 608 and 96 passes respectively. Strict typing, formatting, scope, architecture, IR and API checks pass for this change. No measured branch is introduced by this unitary fixture. Q-0866 remains open for grouped private-work and its remaining full-file requirements.

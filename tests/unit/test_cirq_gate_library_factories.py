@@ -995,9 +995,11 @@ def test_symbolic_controlled_ccx_retains_unavailable_source_execution(
         resolve_component_program(_library(source, 0), 0, cirq_gate_library_factories())
 
 
+@pytest.mark.parametrize("control_bit", (0, 1))
 @pytest.mark.parametrize("depth", (1, 2))
 @pytest.mark.parametrize("inverse", (False, True))
 def test_controlled_private_work_retains_source_lifetimes_and_complex_operator(
+    control_bit: int,
     depth: int,
     inverse: bool,
     locked_source: Any,
@@ -1028,11 +1030,13 @@ def test_controlled_private_work_retains_source_lifetimes_and_complex_operator(
     from tests.unit.test_cirq_register_leaf_closure import _NestedWork
 
     raw = _NestedWork(depth)
-    spec = ControlSpecification(((quantum_bit_type(), np.asarray(1)),))
+    spec = ControlSpecification(((quantum_bit_type(), np.asarray(control_bit)),))
     signature = quantum_control_signature(
         cirq_gate_signature(raw), ((quantum_bit_type(), ()),)
     )
-    source: Bloq = Controlled(locked_source.CirqGateAsBloq(raw), CtrlSpec())
+    source: Bloq = Controlled(
+        locked_source.CirqGateAsBloq(raw), CtrlSpec(cvs=control_bit)
+    )
     if inverse:
         source = Adjoint(source)
     reference = import_register_emitter(source).snapshots[0]
@@ -1055,7 +1059,8 @@ def test_controlled_private_work_retains_source_lifetimes_and_complex_operator(
     model = get_cost_value(source, QECGatesCost())
     assert model.toffoli == 2 * depth
     assert model.rotation == 1
-    assert model.t == model.clifford == model.and_bloq == model.cswap == 0
+    assert model.clifford == (6 if control_bit == 0 else 0)
+    assert model.t == model.and_bloq == model.cswap == 0
     assert model.measurement == 0
     with monkeypatch.context() as patch:
         patch.setitem(sys.modules, "qualtran", None)
@@ -1094,7 +1099,7 @@ def test_controlled_private_work_rejects_borrowed_workspace() -> None:
         controlled_inverse_program(raw, spec, signature, "main")
 
 
-def test_negative_controlled_private_work_keeps_unverified_stream_refusal() -> None:
+def test_grouped_private_work_keeps_unverified_stream_refusal() -> None:
     import numpy as np
 
     from flagquantum.compiler.formats.legacy_component_arguments import (
@@ -1111,8 +1116,8 @@ def test_negative_controlled_private_work_keeps_unverified_stream_refusal() -> N
     from tests.unit.test_cirq_register_leaf_closure import _NestedWork
 
     raw = _NestedWork(1)
-    spec = ControlSpecification(((quantum_bit_type(), np.asarray(0)),))
+    spec = ControlSpecification(((quantum_bit_type(), np.asarray([0, 1])),))
     signature = quantum_control_signature(
-        cirq_gate_signature(raw), ((quantum_bit_type(), ()),)
+        cirq_gate_signature(raw), ((quantum_bit_type(), (2,)),)
     )
     assert controlled_inverse_program(raw, spec, signature, "main") is None
