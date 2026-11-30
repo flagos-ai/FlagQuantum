@@ -429,6 +429,46 @@ def test_core_recipients_are_qualified_and_do_not_share_fixed_workloads() -> Non
     assert all(recipient not in coverage_source for recipient in recipients)
 
 
+def test_full_older_python_selections_cover_all_four_shards_on_qualified_slots() -> (
+    None
+):
+    jobs = yaml.safe_load((WORKFLOWS / "ci.yml").read_text())["jobs"]
+    job = jobs["cpu-core-integration-tests"]
+    rows = job["strategy"]["matrix"]["include"]
+    assert {(row["python-version"], row["shard"]) for row in rows} == set(
+        product(("3.10", "3.11"), range(4))
+    )
+    recipients = {row["runner"] for row in rows}
+    assert len(rows) == len(recipients) == 8
+    record = json.loads(
+        (
+            ROOT / "docs/development/migration/ci-cpu-cache-qualification.json"
+        ).read_text()
+    )
+    assert recipients <= {row["selector"] for row in record["qualified_slots"]}
+    fixed_runtime = {
+        row["runner"] for row in jobs["cpu-runtime"]["strategy"]["matrix"]["include"]
+    }
+    assert not recipients & fixed_runtime
+    source = (ROOT / "tools/ci/ci_coverage_plan.py").read_text()
+    assert all(recipient not in source for recipient in recipients)
+    assert all(
+        recipient not in jobs["cpu-core-3-12-tests"]["runs-on"]
+        for recipient in recipients
+    )
+    assert "cpu-core-integration-tests" in jobs["ci-complete"]["needs"]
+    assert "if" not in job
+    attach = next(
+        step
+        for step in job["steps"]
+        if step.get("uses") == "./.github/actions/offline-cpu"
+    )
+    assert attach["with"]["profile"] == "core-py${{ matrix.python-version }}"
+    assert (
+        attach["with"]["require-cached"] == "${{ runner.environment == 'self-hosted' }}"
+    )
+
+
 @pytest.mark.parametrize(
     "workflow,name",
     [

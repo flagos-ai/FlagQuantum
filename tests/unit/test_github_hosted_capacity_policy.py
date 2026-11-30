@@ -184,7 +184,12 @@ def test_cpu_pytest_tiers_use_sixteen_bounded_work_stealing_workers() -> None:
         if not definition.get("needs")
     ] == ["pre-commit", "prepare-source"]
     tier_steps = []
-    for job in ("cpu-core", "cpu-core-3-12-tests", "cpu-runtime"):
+    for job in (
+        "cpu-core",
+        "cpu-core-integration-tests",
+        "cpu-core-3-12-tests",
+        "cpu-runtime",
+    ):
         definition = _document("ci.yml")["jobs"][job]
         assert definition["timeout-minutes"] == (60 if job == "cpu-runtime" else 30)
         assert definition["needs"] == "prepare-source"
@@ -330,10 +335,7 @@ def test_pull_requests_use_compatibility_smoke_on_older_python() -> None:
         if "pytest -m smoke" in str(step.get("run", ""))
         or "ci_tier.py pr-default" in str(step.get("run", ""))
     }
-    assert commands == {
-        "github.event_name == 'pull_request'": "python -m pytest -m smoke -q",
-        "github.event_name != 'pull_request'": "python tools/ci/ci_tier.py pr-default",
-    }
+    assert commands == {"": "python -m pytest -m smoke -q"}
 
 
 def test_python_312_required_check_aggregates_parallel_suites() -> None:
@@ -769,11 +771,16 @@ def test_queue_uses_full_integration_suites_and_preserves_required_check_names()
     for name, job in jobs.items():
         expected = "${{ always() }}" if name == "ci-complete" else "${{ !cancelled() }}"
         assert job.get("if") in (None, expected)
-    core_steps = _steps("ci.yml", "cpu-core")
     full = next(
-        s for s in core_steps if s.get("run") == "python tools/ci/ci_tier.py pr-default"
+        step
+        for step in _steps("ci.yml", "cpu-core-integration-tests")
+        if str(step.get("run", "")).startswith("python tools/ci/ci_tier.py pr-default")
     )
-    assert full["if"] == "github.event_name != 'pull_request'"
+    assert (
+        full["run"]
+        == "python tools/ci/ci_tier.py pr-default --shard-count 4 --shard-index ${{ matrix.shard }}"
+    )
+    assert "if" not in full
     coverage = next(
         s
         for s in _steps("ci.yml", "coverage-shard")
