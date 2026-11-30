@@ -32,3 +32,8 @@ including preparation/upload. Their original 22,804 identities per interpreter
 reconcile to 22,814 current identities with only the declared reference and
 routing additions. This separate result does not resolve these two full
 optimizer duration misses or close architecture acceptance.
+
+Job 141768626888 subsequently succeeds at 11:12:31 UTC after starting at
+09:58:35 UTC: 4436 seconds for the complete whole job. This preserves full
+induced-coloring correctness while failing the less-than-600-second target.
+The original hundred-iteration job remains live at the time of this update.
