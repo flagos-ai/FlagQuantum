@@ -3,10 +3,17 @@
 from collections import Counter
 from copy import deepcopy
 from itertools import combinations_with_replacement, product
+from typing import Any
 
-import numpy as np
 import pytest
-import sympy
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+    import sympy
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 
 from flagquantum.simulation.classical_sorted_duplicates import (
     sorted_duplicates_classical_values,
@@ -51,14 +58,16 @@ FLAGS = [
 ]
 
 
-def source(length=2, width=3, signed=False, controlled=False):
+def source(
+    length: Any = 2, width: Any = 3, signed: bool = False, controlled: bool = False
+) -> Any:
     from qualtran import QInt, QUInt
     from qualtran.bloqs.arithmetic.lists.has_duplicates import HasDuplicates
 
     return HasDuplicates(length, (QInt if signed else QUInt)(width), controlled)
 
 
-def compare_registers(original, registers):
+def compare_registers(original: Any, registers: dict[str, Any]) -> None:
     original_inputs, native_inputs = deepcopy(registers), deepcopy(registers)
     try:
         expected = original.on_classical_vals(**original_inputs)
@@ -82,8 +91,8 @@ def compare_registers(original, registers):
 @pytest.mark.parametrize("xs", ARRAYS)
 @pytest.mark.parametrize("flag", FLAGS)
 def test_original_sort_assertion_adjacency_flag_types_and_mutation(
-    controlled, xs, flag
-):
+    controlled: bool, xs: Any, flag: Any
+) -> None:
     compare_registers(
         source(controlled=controlled), {"xs": xs, "flag": flag, "ctrl": 0}
     )
@@ -102,8 +111,8 @@ def test_original_sort_assertion_adjacency_flag_types_and_mutation(
 )
 @pytest.mark.parametrize("signed,controlled", list(product((False, True), repeat=2)))
 def test_unused_signature_metadata_does_not_change_raw_callback(
-    length, width, signed, controlled
-):
+    length: Any, width: Any, signed: bool, controlled: bool
+) -> None:
     compare_registers(
         source(length, width, signed, controlled),
         {"xs": np.array([0, 0, 1]), "flag": 0, "ctrl": 0, "extra": np.array([9])},
@@ -113,13 +122,14 @@ def test_unused_signature_metadata_does_not_change_raw_callback(
 @pytest.mark.parametrize(
     "registers", [{}, {"flag": 0}, {"xs": np.array([0, 1])}, {"xs": np.array([0, 0])}]
 )
-def test_missing_keys_follow_source_evaluation_order(registers):
+def test_missing_keys_follow_source_evaluation_order(registers: dict[str, Any]) -> None:
     compare_registers(source(), registers)
 
 
-def test_shallow_dictionary_copy_preserves_original_xs_and_flag_aliases():
-    xs, flag, extra = [0, 0], np.array([0, 1]), object()
-    registers = {"xs": xs, "flag": flag, "extra": extra}
+def test_shallow_dictionary_copy_preserves_original_xs_and_flag_aliases() -> None:
+    xs: Any = [0, 0]
+    flag, extra = np.array([0, 1]), object()
+    registers: dict[str, Any] = {"xs": xs, "flag": flag, "extra": extra}
     result = sorted_duplicates_classical_values(registers)
     assert result is not registers
     assert result["xs"] is xs and result["flag"] is flag and result["extra"] is extra
@@ -131,17 +141,20 @@ def test_shallow_dictionary_copy_preserves_original_xs_and_flag_aliases():
     np.testing.assert_array_equal(flag, [1, 0])
 
 
-def test_multidimensional_adjacency_and_sortedness_are_not_flattened():
+def test_multidimensional_adjacency_and_sortedness_are_not_flattened() -> None:
     # Original sorting is along the last axis; adjacency is between rows.
     xs = np.array([[0, 0], [1, 2]])
     assert sorted_duplicates_classical_values({"xs": xs, "flag": 0})["flag"] == 0
     xs = np.array([[0, 1], [0, 2]])
     assert sorted_duplicates_classical_values({"xs": xs, "flag": 0})["flag"] == 1
     with pytest.raises(AssertionError):
-        sorted_duplicates_classical_values({"xs": np.array([2, 1]), "flag": None})
+        invalid: dict[str, Any] = {"xs": np.array([2, 1]), "flag": None}
+        sorted_duplicates_classical_values(invalid)
 
 
-def test_flag_array_alias_can_change_xs_after_the_original_sortedness_assertion():
+def test_flag_array_alias_can_change_xs_after_the_original_sortedness_assertion() -> (
+    None
+):
     original_data, native_data = np.array([0, 1, 1]), np.array([0, 1, 1])
     expected = source().on_classical_vals(xs=original_data, flag=original_data)
     actual = sorted_duplicates_classical_values(
@@ -155,8 +168,8 @@ def test_flag_array_alias_can_change_xs_after_the_original_sortedness_assertion(
 
 @pytest.mark.parametrize("signed,controlled", list(product((False, True), repeat=2)))
 def test_original_callback_values_drive_active_complex_channel_and_clean_work(
-    signed, controlled
-):
+    signed: bool, controlled: bool
+) -> None:
     import torch
     from qualtran.resource_counting import QECGatesCost, get_cost_value
 
@@ -180,7 +193,7 @@ def test_original_callback_values_drive_active_complex_channel_and_clean_work(
     initial = torch.zeros(1 << (total + 1), dtype=torch.complex128)
     expected = torch.zeros_like(initial)
     for index, (values, target, spectator) in enumerate(states):
-        fields = {"xs": np.array(values), "flag": target}
+        fields: dict[str, Any] = {"xs": np.array(values), "flag": target}
         if controlled:
             fields["ctrl"] = 1
         output = sorted_duplicates_classical_values(fields)
@@ -209,7 +222,9 @@ def test_original_callback_values_drive_active_complex_channel_and_clean_work(
     assert sorted_duplicate_requirements(2, 1, controlled=controlled)[0] == len(work)
 
 
-def test_original_controlled_callback_ignores_control_but_decomposition_does_not():
+def test_original_controlled_callback_ignores_control_but_decomposition_does_not() -> (
+    None
+):
     import torch
 
     from flagquantum.compiler.registers.sorting.sorted_duplicates import (
@@ -219,7 +234,11 @@ def test_original_controlled_callback_ignores_control_but_decomposition_does_not
     from tests.unit.test_sorted_duplicates import layout
 
     original = source(2, 2, controlled=True)
-    fields = {"xs": np.array([1, 1], dtype=np.uint8), "flag": 0, "ctrl": 0}
+    fields: dict[str, Any] = {
+        "xs": np.array([1, 1], dtype=np.uint8),
+        "flag": 0,
+        "ctrl": 0,
+    }
     assert (
         original.on_classical_vals(**fields)["flag"]
         == sorted_duplicates_classical_values(fields)["flag"]
@@ -233,7 +252,9 @@ def test_original_controlled_callback_ignores_control_but_decomposition_does_not
         words, flag, work, slots, control=control, source_aliases=True
     )
     initial = torch.zeros(1 << total, dtype=torch.complex128)
-    initial[20 << len(work)] = 1j  # Two raw 01 words, flag=0, ctrl=0.
+    initial[20 << len(work)] = torch.tensor(
+        1j, dtype=torch.complex128
+    )  # Two raw 01 words, flag=0, ctrl=0.
     measurements = Counter(g.name for g in gates)["measure"]
     for history in product((0, 1), repeat=measurements):
         torch.testing.assert_close(

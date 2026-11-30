@@ -1,8 +1,16 @@
 """Original square value semantics, including checked erasure and errors."""
 
-import numpy as np
+from typing import Any
+
 import pytest
-import sympy
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+    import sympy
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 
 from flagquantum.simulation.classical_square import square_classical_values
 from tests.unit.test_classical_product_accumulation import same_value
@@ -26,7 +34,9 @@ pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
         {"a": sympy.Integer(3), "result": sympy.Integer(9)},
     ],
 )
-def test_square_forward_extra_output_and_adjoint_assertion(values, uncompute):
+def test_square_forward_extra_output_and_adjoint_assertion(
+    values: dict[str, Any], uncompute: bool
+) -> None:
     from qualtran.bloqs.arithmetic.multiplication import Square
 
     source = Square(8, uncompute=uncompute)

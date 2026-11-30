@@ -417,3 +417,21 @@ the global check still fails. Existing gate, full complex, measurement-history,
 workspace and observed-versus-model resource assertions remain active. This
 verification-only batch adds no quantum primitive or analytical model and does
 not close an incomplete G2 source parent.
+
+## Complete square and sorted duplicate verification consumers — 2026-12-01
+
+Both complete files now share the optional/mandatory NumPy/SymPy reference
+boundary. Eight real missing-dependency subprocess probes pass in 0.88s.
+Strict fixture types retain raw foreign values, deliberately unsupported fields,
+shallow dictionary identity and caller-visible in-place array mutation. Original
+sortedness, missing-field order and controlled callback/decomposition disagreement
+remain explicit. Existing complete complex branches and work cleanup stay active.
+
+Both complete files pass 524 cases without skips or warnings in 1.96s. Strict
+three files, Black/Ruff, Simulation scope, architecture, IR/API and whitespace
+pass. The initial lint run caught one import-group blank line, corrected before
+final checks. Global dependency findings decrease 478 to 476, and the global gate
+still fails. Existing primitive-versus-model assertions remain separate. This
+verification change emits no quantum primitive or analytical model and closes
+no incomplete G2 source parent. Pending Proposal135 concerns standalone Boolean
+argument decoding and is independent of these verification consumers.
