@@ -44,6 +44,29 @@ model declares two And operations and two measurements.
 ## Open scope
 
 The generic source testing helper remains open for arbitrary source
-example-object serialization, low-level wire-symbol comparison, and arbitrary
+example-object serialization and arbitrary
 source typed-graph fixtures. The native checks above cover owned register
 programs and the explicit circuit serialization contract.
+
+## Complete register wire-symbol assertion dependency, 2026-11-30
+
+The private Testing owner _wire_symbols.assert_register_wire_symbols ports the
+complete source assertion using existing Core registers and the existing Drawer
+callback and symbol records. Scalar callbacks receive (0,), shaped registers
+use row-major indices, empty axes produce no calls, surplus expectations are
+ignored, and missing expectations raise IndexError at the first shortage. Text
+checks retain exact source mismatch messages. Full symbol checks compare native
+Drawer records, an explicit representation adaptation. No foreign symbol class
+or generic component reflection enters Testing.
+
+Differential tests call the unchanged source assertion for scalar, vector,
+matrix and empty layouts, record every register/index visit, and exercise
+surplus/shortage and text mismatch behavior. Actual Hadamard presentation passes
+through its existing Drawer owner. The complete new helper and existing testing
+file regression pass 28 cases. Strict typing covers both complete new Python
+files. This assertion emits zero primitives and owns no quantum work. Existing
+testing-file complex/measurement/work/resource evidence runs in the same batch.
+
+The complete Q-0937 parent remains open for its other original generic graph
+and example-object serialization responsibilities. This closes the recorded
+wire-symbol assertion gap without changing the five-check or execution APIs.

@@ -76,6 +76,13 @@ state through `circuit.append(op)`. Run its source-differential checks with
 
 ## Register example checks
 
+The private `_wire_symbols.assert_register_wire_symbols` assertion consumes Core
+registers and an existing Drawer register-symbol callback. It compares text or
+complete native symbol records in source declaration/index order. Run
+`tests/unit/test_register_wire_symbol_checks.py` for scalar, shaped and empty
+registers, actual Hadamard presentation and source diagnostic comparisons.
+
+
 `example_checks.py` owns the existing five register-example checks and their
 status records. `RegisterExample` explicitly supplies its program factory,
 physical lowerer, independent instruction counts and optional register-type
