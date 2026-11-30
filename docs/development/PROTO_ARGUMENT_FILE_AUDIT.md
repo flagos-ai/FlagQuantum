@@ -547,3 +547,33 @@ whitespace checks pass. These wire functions emit zero quantum primitives and
 own no analytical gate model. Existing full complex, measured-history and
 workspace certificates remain authoritative. Q0864 remains open for further
 source grammar and relational-root disposition.
+
+## Public scalar-function inventory and remaining grammar — 2026-12-01
+
+A concentrated survey of the installed locked reference's public symbolic
+function constructors identifies nine genuinely missing source-encoded forms:
+legendre_symbol, jacobi_symbol, kronecker_symbol, Rem, erf2, erf2inv, LeviCivita,
+hn1 and hn2. They now reuse the explicit bounded symbolic dispatcher. Symbolic
+values and a mixed Piecewise value retain exact source bytes and expression
+classes. Eleven numerical wire inputs retain values, classes, complex evaluation
+and deterministic component-library count transport.
+
+The same survey distinguishes canonical aliases from missing implementation.
+Scalar transpose(x) becomes x, adjoint(x) becomes conjugate(x), digamma/trigamma
+become polygamma and multigamma(x,2) becomes a gamma product. Numeric motzkin(5)
+becomes Integer(9); its symbolic domain fails in the source. Symbolic-index
+Chebyshev-root construction also fails in the unchanged source. These observations
+are not additional native factories or exemptions. General undefined functions,
+standalone Boolean roots and constructor syntax remain separate open grammar
+boundaries. The public-function inventory does not prove arbitrary parse_expr
+compatibility.
+
+All eight complete native consumers and seven unchanged original serialization
+files pass 536 cases without skips in 14.91s, retaining 41 original warnings.
+The complete argument file independently passes 388 cases in 2.05s. Strict two
+files, Black/Ruff, Compiler scope, architecture, IR/API and whitespace pass.
+Source files remain unchanged. The wire layer emits zero quantum primitives and
+owns no analytical gate model or work registers. Existing executable Piecewise,
+measurement-history and cleanup evidence is reused. Q0864 remains open for the
+explicit remaining grammar obligations rather than being inferred complete from
+this constructor inventory.

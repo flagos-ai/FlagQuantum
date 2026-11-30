@@ -57,6 +57,15 @@ _CONSTANTS = {
     "zoo",
 }
 _FUNCTIONS = {
+    "legendre_symbol",
+    "jacobi_symbol",
+    "kronecker_symbol",
+    "Rem",
+    "erf2",
+    "erf2inv",
+    "LeviCivita",
+    "hn1",
+    "hn2",
     "frac",
     "marcumq",
     "stieltjes",
