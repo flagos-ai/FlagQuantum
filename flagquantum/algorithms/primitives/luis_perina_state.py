@@ -139,6 +139,20 @@ def luis_perina_state_program(width: int) -> ProgramRecord:
     reflection work are private. This is the source forward preparation; it
     does not identify the source's generic adjoint with a corrected inverse.
     """
+    return _luis_perina_state_program(width, adjoint=False)
+
+
+def luis_perina_state_inverse_program(width: int) -> ProgramRecord:
+    """Consume a prepared phase word through the exact mathematical inverse.
+
+    This explicit owner preserves the source's generic-adjoint defect separately.
+    The phase word is caller-transferred LEFT storage. Every private allocation
+    and the consumed phase word must return to zero before release.
+    """
+    return _luis_perina_state_program(width, adjoint=True)
+
+
+def _luis_perina_state_program(width: int, *, adjoint: bool) -> ProgramRecord:
     if type(width) is not int or width < 1:
         raise ValueError("LP Program requires a concrete positive width")
     state = LuisPerinaState(width)
@@ -160,34 +174,62 @@ def luis_perina_state_program(width: int) -> ProgramRecord:
         (Register("q1", quantum_bit_type()), Register("q2", quantum_bit_type())),
         CircuitIR(2, (Instruction("cz", (0, 1)),)),
     )
-    builder = ComponentProgramBuilder(state.signature, (rotate, unrotate, flip, mark))
-    m: BindingCollection = builder.allocate(dtype=state.m_qdtype)
+    builder = ComponentProgramBuilder(
+        state.signature.adjoint() if adjoint else state.signature,
+        (rotate, unrotate, flip, mark),
+    )
+    m: BindingCollection = (
+        builder.inputs["qpe_reg"] if adjoint else builder.allocate(dtype=state.m_qdtype)
+    )
     anc: BindingCollection = builder.allocate(dtype=quantum_bit_type())
     flag: BindingCollection = builder.allocate(dtype=quantum_bit_type())
-    flag = builder.call_dict(rotate.name, {"q": flag})["q"]
+    if adjoint:
+        flag = builder.call_dict(flip.name, {"q": flag})["q"]
+        anc = builder.call_dict(flip.name, {"q": anc})["q"]
+        flag = builder.call_dict(unrotate.name, {"q": flag})["q"]
+    else:
+        flag = builder.call_dict(rotate.name, {"q": flag})["q"]
     interim = luis_perina_interim_program(width)
     inverse = luis_perina_interim_program(width, adjoint=True)
+    if adjoint:
+        interim, inverse = inverse, interim
     values = builder.call_program(interim, {"m": m, "anc": anc})
     m, anc = values["m"], values["anc"]
-    values = builder.call_dict(mark.name, {"q1": flag, "q2": anc})
-    flag, anc = values["q1"], values["q2"]
-    values = builder.call_program(inverse, {"m": m, "anc": anc})
-    m, anc = values["m"], values["anc"]
-    flag = builder.call_dict(unrotate.name, {"q": flag})["q"]
+    if not adjoint:
+        values = builder.call_dict(mark.name, {"q1": flag, "q2": anc})
+        flag, anc = values["q1"], values["q2"]
+        values = builder.call_program(inverse, {"m": m, "anc": anc})
+        m, anc = values["m"], values["anc"]
+        flag = builder.call_dict(unrotate.name, {"q": flag})["q"]
     reflection = zero_state_reflection_program(
-        PreparedStateReflection.around_zero((1, 1, width), global_phase=1j)
+        PreparedStateReflection.around_zero(
+            (1, 1, width), global_phase=-1j if adjoint else 1j
+        )
     )
     values = builder.call_program(reflection, {"reg0_": flag, "reg1_": anc, "reg2_": m})
     flag, anc, m = values["reg0_"], values["reg1_"], values["reg2_"]
-    values = builder.call_program(interim, {"m": m, "anc": anc})
+    if adjoint:
+        flag = builder.call_dict(rotate.name, {"q": flag})["q"]
+    values = builder.call_program(inverse if adjoint else interim, {"m": m, "anc": anc})
     m, anc = values["m"], values["anc"]
-    flag = builder.call_dict(rotate.name, {"q": flag})["q"]
-    flag = builder.call_dict(flip.name, {"q": flag})["q"]
-    anc = builder.call_dict(flip.name, {"q": anc})["q"]
+    if adjoint:
+        values = builder.call_dict(mark.name, {"q1": flag, "q2": anc})
+        flag, anc = values["q1"], values["q2"]
+        values = builder.call_program(interim, {"m": m, "anc": anc})
+        m, anc = values["m"], values["anc"]
+    flag = builder.call_dict(unrotate.name if adjoint else rotate.name, {"q": flag})[
+        "q"
+    ]
+    if not adjoint:
+        flag = builder.call_dict(flip.name, {"q": flag})["q"]
+        anc = builder.call_dict(flip.name, {"q": anc})["q"]
     assert isinstance(flag, RegisterBinding) and isinstance(anc, RegisterBinding)
     builder.free(flag)
     builder.free(anc)
     assert isinstance(m, RegisterBinding)
+    if adjoint:
+        builder.free(m)
+        return builder.finalize({})
     return builder.finalize({"qpe_reg": m})
 
 

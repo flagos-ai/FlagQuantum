@@ -29,6 +29,62 @@ from tests.unit.test_controlled_unitary_synthesis import assert_source_stream
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
 
+@pytest.mark.parametrize("width", (1, 2, 3, 14))
+def test_stored_window_exact_inverse_returns_phase_and_private_work_to_zero(
+    width: int,
+) -> None:
+    from flagquantum.algorithms.primitives.luis_perina_state import (
+        luis_perina_state_inverse_program,
+        luis_perina_state_program,
+    )
+    from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
+    from flagquantum.core.ir.program import verify_program_record
+    from flagquantum.core.ir.program.signatures import Signature
+    from tests.unit.test_sparse_chemistry_prepare import _branch
+    from tests.unit.test_sparse_chemistry_prepare_component import bind_used_workspace
+
+    forward = luis_perina_state_program(width)
+    inverse = luis_perina_state_inverse_program(width)
+    assert not verify_program_record(inverse)
+    assert (
+        Signature(inverse.functions[0].registers or ())
+        == LuisPerinaState(width).signature.adjoint()
+    )
+    builder = ComponentProgramBuilder(Signature(()))
+    phase = builder.call_program(forward, {})
+    assert builder.call_program(inverse, phase) == {}
+    record = builder.finalize({})
+    bound, _ = bind_used_workspace(record)
+    assert not bound.outputs
+    instructions = bound.circuit.instructions
+    measurements = sum(g.name == "measure" for g in instructions)
+    assert measurements == 2 * (width + 1)
+    assert (
+        certify_erasure_histories(
+            instructions,
+            n_wires=bound.circuit.n_wires,
+            zero_wires=tuple(range(bound.circuit.n_wires)),
+            check_clean_output=False,
+        )
+        == measurements
+    )
+    if width <= 3:
+        histories = (
+            product((0, 1), repeat=measurements)
+            if width <= 2
+            else ((bit,) * measurements for bit in (0, 1))
+        )
+        for history in histories:
+            actual = _branch(
+                instructions,
+                bound.circuit.n_wires,
+                tuple(history),
+                {0: 1},
+                normalize_measurements=True,
+            )
+            assert actual == pytest.approx({0: 1}, abs=2e-11)
+
+
 @pytest.mark.parametrize("width", (0, -1, True))
 def test_historical_cost_requires_a_resolved_positive_width(width: int) -> None:
     with pytest.raises(ValueError, match="positive width"):

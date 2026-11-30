@@ -1,5 +1,28 @@
 # Complete qubitization phase-estimation source audit
 
+## Exact stored Luis–Perina inverse dependency — 2026-11-30
+
+The Algorithms window owner now supplies an explicit mathematical inverse
+Program. It consumes the LEFT phase word, allocates private ancilla and flag,
+reverses the actual amplification stages, conjugates the reflection scalar,
+and releases phase and work after reversal. The source generic-adjoint defect
+remains independently recorded. The forward constructor retains its original
+signature and source schedule.
+
+Widths one and two exhaust every forward/inverse measurement history. Width
+three checks all-zero and all-one histories. These complex roundtrips restore
+the all-zero state within 2e-11. Width fourteen builds and physically binds the
+complete forward/inverse pair with thirty erasure measurements, certified for
+all raw histories. Its complete numerical channel remains an open obligation.
+The actual small Hubbard LP14 QPE now constructs and verifies both directional
+root graphs, including all thirteen exact power pairs and inverse Fourier body.
+
+The window, catalogue, textbook-QPE and register integration regression passes
+248 cases. A temporary copy of pytest configuration registers the unchanged
+upstream notebook marker for four original catalogue scenarios. Strict typing
+passes three changed Python files. Black, Ruff, Algorithms scope, architecture,
+IR and public API checks pass. Complete LP14 numerical execution remains Q-0631.
+
 ## Independent retained Hubbard source channel — 2026-11-30
 
 The actual small Hubbard factory's ordinary and positive-controlled walk now
