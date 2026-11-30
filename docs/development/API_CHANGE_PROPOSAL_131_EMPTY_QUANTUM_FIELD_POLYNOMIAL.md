@@ -1,6 +1,9 @@
 # Proposal 131: empty quantum field-polynomial storage and views
 
-Status: proposed; not approved. No protected implementation has been changed.
+Status: explicitly approved by the user on 2026-11-30. Implementation and
+acceptance remain pending. The approval question used the shortened filename
+API_CHANGE_PROPOSAL_131_EMPTY_FIELD_POLYNOMIAL_STORAGE.md; this document is the
+existing Proposal 131 draft whose complete scope was approved.
 
 ## Verified source success and native gap
 

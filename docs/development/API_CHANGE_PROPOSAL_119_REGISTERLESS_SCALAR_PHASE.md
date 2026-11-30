@@ -2,7 +2,8 @@
 
 ## Review status
 
-Pending explicit user approval.
+Approved explicitly by the user on 2026-11-30. Implementation and acceptance
+remain pending. Approval covers the contract described below.
 
 ## Source requirement
 
