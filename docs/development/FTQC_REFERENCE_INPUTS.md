@@ -1,5 +1,18 @@
 # Frozen reference inputs for local and hosted tests
 
+## Shared classical check collection boundary, 2026-11-30
+
+The complete shared classical-action consumer now guards its NumPy and typing
+imports through unavailable_reference. The current full policy scan was547
+findings before this correction and545 afterward, with no added findings. The
+two new unguarded imports came from the shared-check migration and are resolved
+here. Historical545 observations predated those imports. Nine complete
+consumer/dependency-mode cases pass without skips, including real optional and
+mandatory subprocesses. Strict typing, Black/Ruff and scope pass. Existing
+100-case source/testing closure and architecture/IR/API evidence is reused.
+The global policy still fails on the remaining545 findings. No policy rule,
+comparison assertion, resource model or numerical path is weakened.
+
 Integration owns source acquisition and validation through
 `tools/ftqc_source_inputs.py`. Verification consumers read the existing native
 `docs/development/ftqc_source_inventory.csv`; it is the sole source of file IDs,

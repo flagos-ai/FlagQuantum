@@ -1,8 +1,14 @@
 """Shared array-valued classical checks retain Cartesian traversal and failure."""
 
-import numpy as np
 import pytest
-from numpy.typing import NDArray
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+    from numpy.typing import NDArray
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 
 from flagquantum.testing._classical_action import assert_classical_action
 from tests.unit.register_example_checks import assert_classical_action as pytest_check
