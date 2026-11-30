@@ -1287,14 +1287,14 @@ jobs:
           PYTEST_ADDOPTS: -n ${{ env.FQ_PYTEST_WORKERS }} --dist=worksteal --durations=50 --junitxml=${{ env.FQ_CI_REPORT_DIR }}/pytest.xml
         run: python tools/ci/ci_tier.py pr-runtime --shard-count 128 --shard-index ${{ matrix.shard }} --plan-shard
       - name: Prove native distributed runtime does not require JAX
-        if: matrix.shard == 0
+        if: matrix.shard == 8
         env:
           OMP_NUM_THREADS: "1"
           MKL_NUM_THREADS: "1"
           OPENBLAS_NUM_THREADS: "1"
         run: torchrun --standalone --nproc-per-node=2 tests/distributed/runtime_modes.py
       - name: Run the launched distributed tests under a real launcher
-        if: matrix.shard == 0
+        if: matrix.shard == 8
         env:
           OMP_NUM_THREADS: "1"
           MKL_NUM_THREADS: "1"

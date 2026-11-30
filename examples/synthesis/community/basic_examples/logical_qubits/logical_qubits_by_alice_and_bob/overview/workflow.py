@@ -76,7 +76,8 @@ def observe(circuit: fq.Circuit, parameters: Parameters, seed: int) -> Observati
     )
 
 
-def run() -> Result:
+def rotation_examples() -> tuple[Rotation, ...]:
+    """Execute the original two rotation studies without the noise grid."""
     single = fq.Circuit(1, dtype=torch.complex128).rx(0, theta=0.1)
     rotations = []
     for iterations in (2, 3):
@@ -85,6 +86,11 @@ def run() -> Result:
         rotations.append(
             Rotation(iterations, resources.n_operations, resources.depth, max(errors))
         )
+    return tuple(rotations)
+
+
+def run() -> Result:
+    rotations = rotation_examples()
     exact = quantum.swap_test()
     state = exact.state().reshape(-1)
     values = torch.tensor(quantum.amplitudes(), dtype=torch.complex128)
@@ -116,5 +122,5 @@ def run() -> Result:
                 grid.append(point)
                 print(f"Executed original cat grid point {len(grid)}/105", flush=True)
     return Result(
-        tuple(rotations), noiseless, configured, tuple(grid), error, max(errors)
+        rotations, noiseless, configured, tuple(grid), error, max(errors)
     )
