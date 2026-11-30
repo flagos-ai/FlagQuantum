@@ -53,8 +53,6 @@ def _basis_factory(
         width = _integer(arguments, "bitsize")
         dtype = quantum_bit_type() if width == 1 else opaque_register_type(width)
         signature = (Register("val", dtype, side=side),)
-        if isinstance(value, sympy.Integer):
-            value = int(value)
         if type(value) is int and type(width) is int and not 0 <= value < 2**width:
             raise SerializationError("Integer basis value does not fit its width")
         if isinstance(width, sympy.Expr) or type(value) is not int or width == 0:

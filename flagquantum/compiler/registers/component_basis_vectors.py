@@ -110,6 +110,8 @@ def integer_basis_function(
         width = None
     if type(dtype.quantum_bits) is not int:
         width = None
+    if width == 1 and value in (0, 1):
+        value = int(value)
     if width is None or width == 0 or type(value) is not int:
         return declaration
     gates = int_state_ir(tuple(range(width)), value)

@@ -16,7 +16,7 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program
-from flagquantum.core.ir.program import verify_program_record
+from flagquantum.core.ir.program import ProgramRecord, verify_program_record
 from flagquantum.errors import SerializationError
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_legacy_arithmetic_factories import _library
@@ -134,3 +134,23 @@ def test_empty_source_failures_remain_declarations(state: bool) -> None:
     assert not record.functions[0].blocks
     with pytest.raises(BloqError if state else IndexError):
         _library(source, 1)
+
+
+@pytest.mark.parametrize("state", (False, True))
+def test_factory_retains_constant_symbolic_multibit_constructor_value(
+    state: bool,
+) -> None:
+    from qualtran.bloqs.basic_gates import IntEffect, IntState
+
+    value = sympy.Integer(1)
+    source = IntState(value, 2) if state else IntEffect(value, 2)
+    with pytest.raises(ValueError, match="should be an integer"):
+        source.decompose_bloq()
+    factory = basis_vector_factories()[
+        "qualtran.bloqs.basic_gates.z_basis.Int" + ("State" if state else "Effect")
+    ]
+    result = factory("constant", None, {"val": value, "bitsize": 2})
+    assert not isinstance(result, ProgramRecord)
+    assert result.basis_vector is not None
+    assert result.basis_vector.value is value
+    assert not result.blocks

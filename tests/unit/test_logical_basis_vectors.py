@@ -239,3 +239,42 @@ def test_symbolic_width_keeps_a_concrete_overflow_as_a_source_declaration() -> N
     function = integer_basis_function("wide", opaque_register_type(width), 8)
     assert function.basis_vector is not None
     assert function.basis_vector.value == 8
+
+
+@pytest.mark.parametrize("value", (0.0, 1.0, sympy.Integer(0), sympy.Integer(1)))
+@pytest.mark.parametrize("state", (False, True))
+def test_one_bit_numeric_basis_uses_existing_exact_loader(
+    value: float | sympy.Expr, state: bool
+) -> None:
+    import torch
+    from qualtran.bloqs.basic_gates import IntEffect, IntState
+
+    from tests.unit.measurement_checks import forced_branch
+
+    original = IntState(value, 1) if state else IntEffect(value, 1)
+    original.decompose_bloq()
+    function = integer_basis_function(
+        "numeric", opaque_register_type(1), value, state=state
+    )
+    assert function == integer_basis_function(
+        "numeric", opaque_register_type(1), int(value), state=state
+    )
+    bound = bind_register_program(
+        ProgramRecord((function,)),
+        () if state else ((0,),),
+        entry="numeric",
+        clean=(0,) if state else (),
+        allow_workspace_outputs=state,
+        input_ownership=() if state else ((0, False),),
+    )
+    initial = torch.zeros(2, dtype=torch.complex128)
+    initial[0 if state else int(value)] = torch.tensor(1j, dtype=torch.complex128)
+    expected = torch.zeros_like(initial)
+    expected[int(value) if state else 0] = torch.tensor(1j, dtype=torch.complex128)
+    torch.testing.assert_close(
+        forced_branch(initial, bound.circuit.instructions, ()), expected
+    )
+    assert [gate.name for gate in bound.circuit.instructions] == (
+        ["x"] if value == 1 else []
+    )
+    assert bound.outputs == (((0,),) if state else ())
