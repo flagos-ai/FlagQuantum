@@ -747,6 +747,8 @@ def test_complex_projection_wire_matches_unchanged_source(text: str) -> None:
         "mathieus(2, 0, 0)",
         "mathieucprime(2, 0, 0)",
         "mathieusprime(2, 0, 0)",
+        "RootSum(t**3 + t + 3, Lambda(t, exp(t)))",
+        "RootSum(t**5 - t + 1, Lambda(t, sin(t)))",
         "CRootOf(x**3 - x + 1, 0)",
         "CRootOf(x**5 - x + 1, 1)",
         "CRootOf(x**3 - x + 1, -1)",
@@ -825,6 +827,8 @@ def test_special_function_numeric_and_library_transport(text: str) -> None:
 @pytest.mark.parametrize(
     "text",
     (
+        "RootSum(t**3 + t + 3, Lambda(t, exp(t)))",
+        "RootSum(t**5 - t + 1, Lambda(t, sin(t)))",
         "CRootOf(x**3 - x + 1, 0)",
         "CRootOf(x**5 - x + 1, 1)",
         "x + CRootOf(y**3 - y + 1, 2)",
@@ -846,6 +850,9 @@ def test_algebraic_root_source_bytes_and_exact_node(text: str) -> None:
 @pytest.mark.parametrize(
     "text",
     (
+        "RootSum(x**65 + x + 1, Lambda(x, exp(x)))",
+        "RootSum(x*y + 1, Lambda(x, exp(x)))",
+        "RootSum(x**3 + x + 1, exp(x))",
         "CRootOf(x**65 + x + 1, 0)",
         "CRootOf(x**3 - x + 1, y)",
         "CRootOf(x*y + 1, 0)",

@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, TypeAlias
 from ...errors import SerializationError
 
 if TYPE_CHECKING:
-    from sympy import Expr
+    from sympy import Expr, Poly
     from sympy.logic.boolalg import Boolean
 
 _ConstructorArgument: TypeAlias = "Expr | tuple[_ConstructorArgument, ...]"
@@ -344,6 +344,22 @@ def _check_combinatorial_budget(name: str, values: tuple[Expr, ...]) -> None:
                 )
 
 
+def _algebraic_polynomial(value: Expr) -> Poly:
+    import sympy
+
+    if len(value.free_symbols) != 1:
+        raise SerializationError(
+            "Legacy algebraic root requires one polynomial variable"
+        )
+    variable = next(iter(value.free_symbols))
+    poly = sympy.Poly(value, variable)
+    if poly.domain not in (sympy.ZZ, sympy.QQ):
+        raise SerializationError("Legacy algebraic root requires a rational polynomial")
+    if poly.degree() > 64:
+        raise SerializationError("Legacy algebraic root exceeds the decode budget")
+    return poly
+
+
 def parse_legacy_expression(text: str) -> Expr:
     """Build trusted SymPy nodes from syntax without evaluating Python calls."""
     import sympy
@@ -467,25 +483,17 @@ def parse_legacy_expression(text: str) -> Expr:
                     raise SerializationError(
                         "Legacy algebraic root index must be an integer"
                     )
-                if len(polynomial.free_symbols) != 1:
-                    raise SerializationError(
-                        "Legacy algebraic root requires one polynomial variable"
-                    )
-                variable = next(iter(polynomial.free_symbols))
-                poly = sympy.Poly(polynomial, variable)
-                if poly.domain not in (sympy.ZZ, sympy.QQ):
-                    raise SerializationError(
-                        "Legacy algebraic root requires a rational polynomial"
-                    )
-                if poly.degree() > 64:
-                    raise SerializationError(
-                        "Legacy algebraic root exceeds the decode budget"
-                    )
+                poly = _algebraic_polynomial(polynomial)
                 if not -poly.degree() <= root_index < poly.degree():
                     raise SerializationError(
                         "Legacy algebraic root index is outside the polynomial degree"
                     )
                 return sympy.CRootOf(poly, int(root_index))
+            if name == "RootSum" and len(node.args) == 2:
+                polynomial, function = (evaluate(arg) for arg in node.args)
+                if not isinstance(function, sympy.Lambda):
+                    raise SerializationError("Legacy root sum requires a Lambda")
+                return sympy.RootSum(_algebraic_polynomial(polynomial), function)
             if name == "log2" and len(node.args) == 1:
                 from sympy.codegen.cfunctions import log2
 
