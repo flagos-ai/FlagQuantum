@@ -1,9 +1,18 @@
 """Source-packed PREPARE ports and real alias/reflection consumption."""
 
 from math import sqrt
+from typing import Any, NoReturn
 
 import pytest
 import torch
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import cirq
+    import numpy as np
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.algorithms.primitives.alias_preparation import (
@@ -30,10 +39,7 @@ pytestmark = pytest.mark.unit
 
 @pytest.mark.ftqc_reference
 @pytest.mark.parametrize("sparse", [False, True])
-def test_locked_black_box_partition_and_alias_complex_state(sparse):
-    pytest.importorskip("qualtran")
-    import cirq
-    import numpy as np
+def test_locked_black_box_partition_and_alias_complex_state(sparse: bool) -> None:
     from qualtran.bloqs.bookkeeping.auto_partition import AutoPartition
     from qualtran.bloqs.state_preparation.black_box_prepare import (
         BlackBoxPrepare as SourceBlackBox,
@@ -103,7 +109,7 @@ def test_locked_black_box_partition_and_alias_complex_state(sparse):
             )
 
 
-def test_bound_alias_preparation_consumed_by_reflection():
+def test_bound_alias_preparation_consumed_by_reflection() -> None:
     table = alias_sampling_table((1, 3), precision=1)
     prepare = alias_black_box_prepare(table)
     bound, row = layout(table)
@@ -129,12 +135,12 @@ def test_bound_alias_preparation_consumed_by_reflection():
         circuit, shots=4, seed=4, strategy="trajectory"
     ).final_states.reshape(4, -1)
     expected = torch.zeros_like(final)
-    expected[:, 0] = -1j
+    expected[:, 0] = torch.tensor(-1j, dtype=expected.dtype)
     torch.testing.assert_close(final, expected, atol=3e-12, rtol=0)
 
 
-def test_zero_selection_shortcut_and_bad_bindings():
-    def unreachable(*args):
+def test_zero_selection_shortcut_and_bad_bindings() -> None:
+    def unreachable(*args: object) -> NoReturn:
         pytest.fail("Zero-selection source bypasses the child")
 
     empty = BlackBoxPrepare((("empty", 0),), (("junk", 1),), unreachable)
@@ -142,7 +148,8 @@ def test_zero_selection_shortcut_and_bad_bindings():
         empty.emit((), (5,), (), ()) == empty.emit((), (5,), (), (), adjoint=True) == ()
     )
     with pytest.raises(ValueError, match="direction must be boolean"):
-        empty.emit((), (5,), (), (), adjoint=1)
+        invalid_direction: Any = 1
+        empty.emit((), (5,), (), (), adjoint=invalid_direction)
     with pytest.raises(ValueError, match="names must be distinct"):
         BlackBoxPrepare((("dup", 1),), (("dup", 1),), unreachable).emit(
             (0,), (1,), (), ()

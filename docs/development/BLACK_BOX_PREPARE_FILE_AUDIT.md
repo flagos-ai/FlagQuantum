@@ -180,3 +180,23 @@ frozen source/dependency blobs are unchanged. Fourteen actual dependency-absence
 cases distinguish optional skips from mandatory propagation of the original
 error. The dependency-policy scan still has 570 existing findings in 362 files;
 none belongs to the new test consumer. That workflow remains open.
+
+## Complete packed PREPARE verification dependency closure — 2026-12-01
+
+The complete AutoPartition signature, black-box alias/reflection and packed
+Hubbard PREPARE verification consumers now use the shared optional/mandatory
+reference boundary. NumPy, Cirq and SymPy are checked before indirect consumers
+can import them. The initial missing-NumPy probe exposed an indirect import
+before a function-local guard. Moving that guard before the consumer imports
+fixes the observed optional-mode collection failure; mandatory mode still raises.
+
+All three complete files pass 25 cases without skips in 2.94s, retaining three
+original autoray numerical warnings. Fourteen actual missing-dependency probes
+pass in 6.24s. Strict typing covers all four modified Python files. The fixed
+pair of serialized circuit snapshots retains its two-element tuple contract,
+and invalid adjoint input remains tested at an explicit raw-value boundary.
+Black/Ruff, Simulation scope, architecture, IR/API and whitespace checks pass.
+Global dependency findings decrease from 493 to 487 and the global policy still
+fails. Existing complex-state, source stream, branch and work-zero assertions
+remain active. This verification change adds no gates or analytical resource
+model and closes no incomplete G2 source parent.

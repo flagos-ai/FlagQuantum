@@ -9,10 +9,17 @@ from math import sqrt
 from pathlib import Path
 from typing import Any
 
-import numpy as np
 import pytest
 import torch
-from sympy import Symbol
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import cirq
+    import numpy as np
+    from sympy import Symbol
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 
 from examples.algorithms.hubbard_lcu_catalog import (
     HubbardLCUExample,
@@ -92,7 +99,10 @@ def test_original_packed_object_roundtrip_replaces_native_hubbard(
     assert emitter.requirements() == (4, 3)
     restored = replace(
         emitter,
-        snapshots=tuple(CircuitIR.from_json(ir.to_json()) for ir in emitter.snapshots),
+        snapshots=(
+            CircuitIR.from_json(emitter.snapshots[0].to_json()),
+            CircuitIR.from_json(emitter.snapshots[1].to_json()),
+        ),
     )
     native = BlackBoxPrepare(
         (("selection", 8),), (("junk", 2),), restored, source.l1_norm_of_coeffs
@@ -161,7 +171,6 @@ def compare_signature(
 def pinned_packed_vector(
     source: Any, logical: int
 ) -> np.ndarray[Any, np.dtype[np.complex128]]:
-    import cirq
     from qualtran.bloqs.mod_arithmetic import ModAddK
 
     wires = cirq.LineQubit.range(logical)

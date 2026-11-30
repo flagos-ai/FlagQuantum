@@ -56,6 +56,21 @@ print(json.dumps(result))
     "module,root,entry",
     [
         ("bit_view_call_checks", "numpy", None),
+        ("test_auto_partition_signatures", "numpy", None),
+        ("test_auto_partition_signatures", "cirq", None),
+        ("test_black_box_prepare_file", "numpy", None),
+        ("test_black_box_prepare_file", "cirq", None),
+        ("test_black_box_prepare_file", "sympy", None),
+        (
+            "test_black_box_prepare",
+            "numpy",
+            ("test_locked_black_box_partition_and_alias_complex_state", (False,)),
+        ),
+        (
+            "test_black_box_prepare",
+            "cirq",
+            ("test_locked_black_box_partition_and_alias_complex_state", (False,)),
+        ),
         ("test_classical_comparison", "numpy", None),
         ("test_classical_comparison", "sympy", None),
         ("test_classical_and", "numpy", None),

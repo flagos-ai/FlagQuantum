@@ -5,6 +5,14 @@ from pathlib import Path
 
 import pytest
 
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import cirq
+    import numpy as np
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
+
 from flagquantum.compiler.registers.layout.auto_partition import AutoPartition
 from flagquantum.compiler.registers.layout.component_auto_partition import (
     auto_partition_component_program,
@@ -18,7 +26,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
 
 @pytest.fixture(scope="module", autouse=True)
-def frozen_source():
+def frozen_source() -> None:
     from qualtran.bloqs.bookkeeping import auto_partition
 
     raw = Path(auto_partition.__file__).read_bytes()
@@ -37,7 +45,9 @@ def frozen_source():
         (True, 0, RegisterSide.RIGHT),
     ],
 )
-def test_typed_outer_signature_matches_source(symbolic, left_only, padding, side):
+def test_typed_outer_signature_matches_source(
+    symbolic: bool, left_only: bool, padding: int, side: RegisterSide
+) -> None:
     from qualtran import QUInt, Side
     from qualtran import Register as SourceRegister
     from qualtran.bloqs.arithmetic.bitwise import BitwiseNot
@@ -70,9 +80,9 @@ def test_typed_outer_signature_matches_source(symbolic, left_only, padding, side
 
 
 @pytest.mark.parametrize("left_only", [False, True])
-def test_typed_packed_entry_binds_and_appends_original_bitwise_not(left_only):
-    import cirq
-    import numpy as np
+def test_typed_packed_entry_binds_and_appends_original_bitwise_not(
+    left_only: bool,
+) -> None:
     import torch
     from qualtran import QUInt, Side
     from qualtran import Register as SourceRegister
