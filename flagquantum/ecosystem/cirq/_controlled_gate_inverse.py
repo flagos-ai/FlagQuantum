@@ -155,6 +155,8 @@ def controlled_inverse_program(
     operations = []
 
     def admitted(op: Any) -> bool:
+        if isinstance(op.gate, cirq.MatrixGate) and len(op.qubits) == 1:
+            return False
         return bool(
             isinstance(op.gate, cirq.GlobalPhaseGate)
             or _has_explicit_matrix(cirq, op.gate)
@@ -292,7 +294,8 @@ def controlled_inverse_program(
             anchored = []
             scalar_definitions: dict[Any, FunctionRecord] = {}
             scalar_ports = Signature.build(bit0=1)
-            for leaf in leaves:
+            normalized_leaves = tuple(_eigen_phase_operations(cirq, leaves))
+            for leaf_index, leaf in enumerate(normalized_leaves):
                 if not isinstance(leaf.gate, cirq.GlobalPhaseGate):
                     anchored.append(leaf)
                     continue
@@ -304,7 +307,7 @@ def controlled_inverse_program(
                 )
                 carrier = RegisterCirqGate(scalar, scalar_ports)
                 scalar_definitions[carrier] = bit_gate_function(
-                    f"scalar_{len(scalar_definitions)}", tuple(scalar_ports), scalar
+                    f"scalar_{leaf_index}", tuple(scalar_ports), scalar
                 )
                 anchored.append(carrier.on(controls[0]))
             leaves = tuple(anchored)

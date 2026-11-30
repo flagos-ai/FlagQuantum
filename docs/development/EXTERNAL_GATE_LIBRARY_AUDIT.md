@@ -841,3 +841,40 @@ per-wire order checks remain mandatory. The eight explicit-adjoint cases pass
 on the default SDK profile, including the two cases previously stopped by the
 missing lease. Controlled-child comparisons retain their existing exact stream
 requirements and their unresolved failures.
+
+## Controlled SDK leaf normalization — 2026-12-01
+
+The complete serialized-gate factory regression is green after correcting two
+shared leaf-boundary decisions in the controlled exact-direction owner.
+Single-qubit MatrixGate leaves now follow the same finite SDK decomposition as
+source capture. Eigen-gate scalar phases are extracted before native import,
+then anchored through the existing typed scalar recipe at their actual leaf
+position. This preserves the source ordering when later primitive import splits
+a shifted rotation. Scalar helper names use the original leaf index, avoiding
+collisions when equal scalar carriers share a gate value.
+
+No reference source or comparison assertion changes in this batch. The complete
+five-file regression passes 574 cases, with three existing source model
+DeprecationWarnings. It resolves all 348 failures in the preceding published
+five-file run, without new failures. The separate four complete named-gate,
+resource-key, control and graph files pass 608 cases, and two local integration
+files pass 96 cases. Both changed-file strict typing and all format, scope,
+architecture, IR and API checks pass.
+
+The 574 cases include positive, negative, control arrays and integer control
+words, explicit adjoint depths one through three, zero/identity cases and
+symbolic powers. They compare source per-wire primitive sequence, operands,
+feedback and physical cardinality. Small logical columns and all applicable
+measurement histories compare full unnormalized complex amplitudes and private
+zero-work support. SDK/source imports are blocked during append and IR replay.
+Original QEC model availability and refusal evidence remains separate from the
+observed physical basis. Source hash fixtures and the native Kickmix Simulator
+availability check remain mandatory.
+
+Receipts are g2-normalized-controlled-gate-regression-20261201.log,
+g2-normalized-controlled-neighbors-20261201.log and
+g2-normalized-controlled-integration-20261201.log in ftqc-reference-env.
+Earlier 352/348 failure records above describe superseded baseline runs.
+Negative/grouped decompositions that allocate additional private wires remain
+outside this batch until their own literal source stream is verified. Q-0866
+therefore remains open for its complete serialization acceptance range.
