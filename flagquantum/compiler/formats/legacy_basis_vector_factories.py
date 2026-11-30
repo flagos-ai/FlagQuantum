@@ -44,16 +44,22 @@ def _basis_factory(
             raise SerializationError(
                 "Integer basis constructor requires val and bitsize"
             )
-        value, width = _integer(arguments, "val"), _integer(arguments, "bitsize")
+        value = arguments["val"]
+        if type(value) not in (int, float) and not isinstance(value, sympy.Expr):
+            raise SerializationError(
+                "Integer basis value requires owned scalar metadata"
+            )
+        assert isinstance(value, (int, float, sympy.Expr))
+        width = _integer(arguments, "bitsize")
         dtype = quantum_bit_type() if width == 1 else opaque_register_type(width)
         signature = (Register("val", dtype, side=side),)
         if isinstance(value, sympy.Integer):
             value = int(value)
         if type(value) is int and type(width) is int and not 0 <= value < 2**width:
             raise SerializationError("Integer basis value does not fit its width")
-        if isinstance(width, sympy.Expr) or isinstance(value, sympy.Expr) or width == 0:
-            result: FunctionRecord | ProgramRecord = FunctionRecord(
-                name, (), registers=signature
+        if isinstance(width, sympy.Expr) or type(value) is not int or width == 0:
+            result: FunctionRecord | ProgramRecord = integer_basis_function(
+                name, dtype, value, state=state
             )
         else:
             result = integer_basis_program(name, dtype, value, state=state)

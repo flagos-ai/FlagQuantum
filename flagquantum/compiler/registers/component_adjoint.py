@@ -241,6 +241,16 @@ def _adjoint_register_view(function: FunctionRecord, name: str) -> FunctionRecor
     from .layout.component_cast import cast_word_function
     from .layout.component_workspace import allocate_word_function, free_word_function
 
+    if function.basis_vector is not None:
+        assert function.registers is not None
+        return replace(
+            function,
+            name=name,
+            registers=tuple(Signature(function.registers).adjoint()),
+            basis_vector=replace(
+                function.basis_vector, state=not function.basis_vector.state
+            ),
+        )
     registers = function.registers or ()
     if tuple(reg.name for reg in registers) == ("reg", "reg"):
         left, right = registers

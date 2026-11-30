@@ -69,7 +69,7 @@ def test_all_small_states_effects_and_owned_roundtrip(width: int) -> None:
         assert closed.outputs == ()
 
 
-@pytest.mark.parametrize("width,value", [(0, 0), (2, -1), (2, 4), (2, 0.5), (2, True)])
+@pytest.mark.parametrize("width,value", [(2, -1), (2, 4), (2, True)])
 def test_native_loader_refusals(width: int, value: Any) -> None:
     with pytest.raises(ValueError):
         integer_basis_function("state", RegisterType("uint", width), value)

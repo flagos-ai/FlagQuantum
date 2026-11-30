@@ -9,20 +9,23 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
 
 import numpy as np
+import sympy
 
 from ...core.ir.program import ProgramRecord, verify_program_record
 from ...core.ir.program.register_bindings import RegisterBinding
 from ...core.ir.program.registers import Register
 from ...core.ir.program.signatures import Signature
+from ...core.value_math import SymbolicReal
 from .component_basis_vectors import integer_basis_function
 from .component_builder import BindingCollection, ComponentProgramBuilder
 
 
-def _basis_index(value: object) -> int:
+def _basis_index(value: object) -> SymbolicReal:
     if isinstance(value, (bool, np.bool_, np.integer)):
         return int(value)
-    if type(value) is not int:
-        raise ValueError("classical vectors require concrete integer basis indices")
+    if type(value) not in (int, float) and not isinstance(value, sympy.Expr):
+        raise ValueError("classical vectors require owned scalar basis indices")
+    assert isinstance(value, (int, float, sympy.Expr))
     return value
 
 
@@ -101,9 +104,9 @@ def flank_component_with_classical_vectors(
 
     Original functions and record metadata are retained; canonical_payload is
     invalidated. Generated names avoid existing definitions and the wrapper.
-    Existing builder and integer-loader admission apply: finite logical quantum
-    ports and positive word widths. Integral NumPy scalars and Python/NumPy bool become
-    built-in integers; floating/symbolic basis indices are explicitly refused.
+    Integral NumPy scalars and Python/NumPy bool become built-in integers.
+    Floating/symbolic values and empty/symbolic widths retain value-bearing
+    logical declarations. Physical lowering requires executable definitions.
     No numerical execution, decomposition discovery or backend selection occurs.
     """
     diagnostics = verify_program_record(record)

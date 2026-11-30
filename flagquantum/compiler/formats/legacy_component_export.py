@@ -9,11 +9,12 @@ from collections import Counter
 from collections.abc import Mapping
 from dataclasses import replace
 
-from ...core.ir.program import ProgramRecord, ValueRef
+from ...core.ir.program import FunctionRecord, ProgramRecord, ValueRef
 from ...core.ir.program.signatures import Signature
 from ...core.value_math import SymbolicInt
 from ...errors import SerializationError
 from ..registers.component_graph import _call_entry
+from .legacy_component_arguments import ComponentArgument
 from .legacy_component_library import (
     ComponentConnection,
     ComponentDeclaration,
@@ -24,6 +25,27 @@ from .legacy_component_library import (
     LibraryBoundary,
     _indexed_ports,
 )
+
+
+def _basis_declaration(
+    function: FunctionRecord, declaration: ComponentDeclaration
+) -> ComponentDeclaration:
+    descriptor = function.basis_vector
+    if descriptor is None:
+        return declaration
+    assert function.registers is not None
+    expected = "qualtran.bloqs.basic_gates.z_basis.Int" + (
+        "State" if descriptor.state else "Effect"
+    )
+    if declaration.name != expected:
+        raise SerializationError("Basis declaration requires its original constructor")
+    return replace(
+        declaration,
+        arguments=(
+            ComponentArgument("val", descriptor.value),
+            ComponentArgument("bitsize", function.registers[0].dtype.quantum_bits),
+        ),
+    )
 
 
 def component_entry_from_program(
@@ -140,7 +162,8 @@ def component_library_from_program(
                 ComponentLibraryEntry(
                     identifier,
                     replace(
-                        declarations[callee], registers=functions[callee].registers
+                        _basis_declaration(functions[callee], declarations[callee]),
+                        registers=functions[callee].registers,
                     ),
                 )
                 for callee, identifier in identifiers.items()

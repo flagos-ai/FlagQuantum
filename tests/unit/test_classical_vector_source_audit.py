@@ -248,11 +248,18 @@ def test_source_constructor_acceptance_is_not_native_executable_admission(
     assert set(result) == {"x"}
     # This checks constructor acceptance only: the upstream graph is neither
     # contracted nor claimed executable for these values or widths.
-    native = ComponentProgramBuilder(Signature(()))
-    with pytest.raises(ValueError):
-        _add_classical_kets(
-            native, [Register("x", RegisterType("uint", width))], {"x": value}, "test_"
+    native = ComponentProgramBuilder(
+        Signature(
+            (Register("x", RegisterType("uint", width), side=RegisterSide.RIGHT),)
         )
+    )
+    bindings = _add_classical_kets(
+        native, [Register("x", RegisterType("uint", width))], {"x": value}, "test_"
+    )
+    assert set(bindings) == {"x"}
+    leaf = native.finalize({"x": bindings["x"]})
+    assert leaf.functions[-1].basis_vector is not None
+    assert leaf.functions[-1].basis_vector.value == value
 
 
 @pytest.mark.parametrize("value", [False, True])

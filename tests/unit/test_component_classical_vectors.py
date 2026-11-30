@@ -163,7 +163,7 @@ def test_native_entry_refusals_and_name_collision(
         flank_component_with_classical_vectors(record, {}, name="main")
     with pytest.raises(ValueError, match="classical ports"):
         flank_component_with_classical_vectors(identity_record((), classical=True), {})
-    for value in [0.5, -1, 2]:
+    for value in [-1, 2]:
         with pytest.raises(ValueError):
             flank_component_with_classical_vectors(record, {"x": value}, {"x": 0})
     renamed = replace(

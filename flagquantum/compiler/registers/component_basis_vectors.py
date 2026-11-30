@@ -15,11 +15,16 @@ from ...core.ir.program import (
     ProgramRecord,
     ValueRef,
 )
+from ...core.ir.program.model import BasisVectorDescriptor
 from ...core.ir.program.register_bindings import RegisterBinding
 from ...core.ir.program.register_types import quantum_bit_type
-from ...core.ir.program.register_verifier import executable_register_width
+from ...core.ir.program.register_verifier import (
+    executable_register_width,
+    logical_register_width,
+)
 from ...core.ir.program.registers import Register, RegisterSide, RegisterType
 from ...core.ir.program.signatures import Signature
+from ...core.value_math import SymbolicReal
 from .component_builder import ComponentProgramBuilder
 from .layout.int_vector import int_state_ir
 from .layout.register_bits import split_integer
@@ -71,7 +76,7 @@ def integer_basis_function_data(function: FunctionRecord) -> tuple[int, bool] | 
 
 
 def integer_basis_function(
-    name: str, dtype: RegisterType, value: int, *, state: bool = True
+    name: str, dtype: RegisterType, value: SymbolicReal, *, state: bool = True
 ) -> FunctionRecord:
     """Represent a concrete unsigned ket/effect in existing owned-word IR.
 
@@ -79,12 +84,31 @@ def integer_basis_function(
     An effect applies the same X gates then releases the clean word. The latter
     is a projection in tensor inspection; physical binding requires the caller's
     explicit owned pool and clean-release promise. It is never a reset or trace.
-    Widths must be positive and constants built-in integers, as in int_state_ir.
-    The original symbolic, NumPy-scalar and zero-width interfaces are wider.
+    Positive concrete integer inputs retain the existing executable loader.
+    Empty/symbolic widths and floating/symbolic indices retain their value in
+    a logical declaration whose physical lowering requires a body.
     """
-    width = executable_register_width(dtype)
     if type(state) is not bool:
         raise ValueError("integer basis direction requires a built-in boolean")
+    descriptor = BasisVectorDescriptor(value, state)
+    logical_register_width(dtype)
+    try:
+        width = executable_register_width(dtype)
+    except ValueError:
+        width = None
+    if width is None or width == 0 or type(value) is not int:
+        return FunctionRecord(
+            name,
+            (),
+            registers=(
+                Register(
+                    "val",
+                    dtype,
+                    side=RegisterSide.RIGHT if state else RegisterSide.LEFT,
+                ),
+            ),
+            basis_vector=descriptor,
+        )
     gates = int_state_ir(tuple(range(width)), value)
     word = ValueRef("entry", 0, "register")
     bits = tuple(ValueRef("entry", 1 + i, "qubit") for i in range(width))

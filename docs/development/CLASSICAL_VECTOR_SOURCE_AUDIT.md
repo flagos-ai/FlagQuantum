@@ -132,3 +132,30 @@ Black/Ruff, both team scopes, architecture, multi-level IR and protected API
 baseline pass. All twelve reference blobs and real Qualtran0.7.0/Kickmix0.1
 Simulator availability are verified. Dependency diagnostics remain identical to
 b54d5be4d:576findings in367files,with no added findings or checker waiver.
+
+## Approved value-bearing logical declarations — 2026-12-01
+
+Proposal 133 is explicitly approved. Core now retains a BasisVectorDescriptor
+on bodyless scalar quantum val functions, with exact owned value and state/effect
+direction. Unannotated FunctionRecord hashing preserves the previous contract.
+Compiler integer basis construction retains floating/symbolic values and
+empty/symbolic widths as logical declarations. Classical vector wrappers retain
+those values element by element; NumPy integer/boolean normalization remains.
+Concrete integer execution continues through the existing loader.
+
+Exact declaration adjoints flip ports and direction together. Graph copies retain
+the descriptor. Component-library export reconstructs val/bitsize arguments from
+the descriptor and rejects an incompatible constructor identity. Library round
+trips compare actual producer/consumer connections because independent call
+scheduling can differ. Physical lowering retains the missing-body diagnostic.
+No declaration implies reset, preparation, release or numerical execution.
+
+The current five-file concentrated regression passes 83 cases, including the
+existing full measured Add branch consumer and normal append execution. Core and
+existing vector regression passes 87 cases. Strict typing covers nine Compiler
+and test files and four Core/test files. These are scoped receipts; Q-0898 stays
+open pending complete review of descriptor consumers, symbolic/empty graph export
+and the remaining source-defined constructor domains. No parent is accepted by
+this partial implementation receipt. Declarations emit zero primitives and own
+no executable workspace; existing primitive and source model evidence stays
+separate. Frozen reference sources remain unchanged.
