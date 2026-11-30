@@ -6,15 +6,16 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
-from ...compiler import compile as compile_program
-from ...compiler import lower_noise_model as lower_noise_model
-from ...compiler import schedule_layers as schedule_layers
-from ...compiler.select_lowering import (
+from flagquantum.compiler.lowering.select_lowering import (
     SELECT_REPORT,
     is_structured_select,
     lower_select_program,
     supports_dynamic_select,
 )
+
+from ...compiler import compile as compile_program
+from ...compiler import lower_noise_model as lower_noise_model
+from ...compiler import schedule_layers as schedule_layers
 from ...core.classical_control import (
     is_classical_control_instruction,
     validate_classical_control,

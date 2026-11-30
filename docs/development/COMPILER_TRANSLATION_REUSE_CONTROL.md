@@ -65,7 +65,7 @@ CPU compilation and offline target-artifact workflows; it adds no public API.
 
 This declaration was published at
 `3761d6de0f888e983179b9e0fe8dc0bccefa505e` before execution.
-[The retained exact record](evidence/compiler-translation-reuse.json) contains
+[The retained exact record](../../artifacts/validation/compiler-translation-reuse.json) contains
 the driver, complete proposed module, baseline hash, all first-run observations
 and the balanced observer configuration. The bounded supervisor completed once
 with status zero. No local test run or artifact transfer overlapped execution.

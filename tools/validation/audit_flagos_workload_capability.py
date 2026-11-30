@@ -28,11 +28,17 @@ from flagquantum.runtime.distributed.workload_capability import (  # noqa: E402
 )
 
 DEFAULT_CONFORMANCE = (
-    ROOT / "artifacts/flagos_distributed_conformance_a800_f11_20260825.json"
+    ROOT / "artifacts/validation/flagos_distributed_conformance_a800_f11_20260825.json"
 )
-DEFAULT_SCALE = ROOT / "artifacts/flagos_statevector_scale_f2_a800_20260826.json"
-DEFAULT_TRAINING = ROOT / "artifacts/flagos_statevector_training_f3_a800_20260826.json"
-DEFAULT_OUTPUT = ROOT / "artifacts/flagos_workload_capability_f4_20260826.json"
+DEFAULT_SCALE = (
+    ROOT / "artifacts/validation/flagos_statevector_scale_f2_a800_20260826.json"
+)
+DEFAULT_TRAINING = (
+    ROOT / "artifacts/validation/flagos_statevector_training_f3_a800_20260826.json"
+)
+DEFAULT_OUTPUT = (
+    ROOT / "artifacts/validation/flagos_workload_capability_f4_20260826.json"
+)
 
 
 def load_evidence(path: Path) -> tuple[dict[str, Any], dict[str, str]]:
@@ -44,6 +50,17 @@ def load_evidence(path: Path) -> tuple[dict[str, Any], dict[str, str]]:
         relative = path.resolve().relative_to(ROOT.resolve()).as_posix()
     except ValueError:
         relative = str(path.resolve())
+    manifest = ROOT / "docs/development/migration/independent-structure-moves.json"
+    if manifest.is_file():
+        identities = {
+            row["old"]
+            for row in json.loads(manifest.read_text(encoding="utf-8"))["moves"]
+            if row["new"] == relative and row.get("artifact_sha256")
+        }
+        if len(identities) > 1:
+            raise ValueError(f"evidence has ambiguous recorded identity: {relative}")
+        if identities:
+            relative = identities.pop()
     environment = payload.get("environment", {})
     return payload, {
         "path": relative,

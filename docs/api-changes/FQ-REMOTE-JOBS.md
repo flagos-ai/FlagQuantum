@@ -88,13 +88,13 @@ submission. New contracts record only the authorized additions; the historical
 baseline is not regenerated. No deprecation or removal applies. Tests using fake
 clients establish lifecycle semantics, not hardware or cluster availability.
 
-A [Quafu hardware check](../development/evidence/remote_jobs_quafu_20260911.json)
+A [Quafu hardware check](../../artifacts/validation/remote_jobs_quafu_20260911.json)
 completed submission and separate-process restoration for one counts task.
-A [native Jiuding A100 job](../development/evidence/remote_jobs_jiuding_20260911.json) also completed with exact two-qubit X counts (1024
+A [native Jiuding A100 job](../../artifacts/validation/remote_jobs_jiuding_20260911.json) also completed with exact two-qubit X counts (1024
 shots), using HTTP submission and separate-process log retrieval without SSH.
 This is a small correctness check, not a performance or scalability claim.
 
-A [session-credential Jiuding check](../development/evidence/jiuding_explicit_credentials_20260920.json)
+A [session-credential Jiuding check](../../artifacts/validation/jiuding_explicit_credentials_20260920.json)
 then submitted a fresh A100 job while environment and injected-file discovery
 were deliberately blocked. It completed with exact two-qubit X counts (1024
 shots), demonstrating that explicit credentials alone cover submission, polling

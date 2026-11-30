@@ -29,8 +29,8 @@ pytestmark = pytest.mark.unit
 _ROOT = Path(__file__).resolve().parents[2]
 _ARTIFACT = (
     _ROOT
+    / "artifacts"
     / "benchmarks"
-    / "results"
     / "local"
     / "statevector_pauli_rotation_2q_a800.json"
 )

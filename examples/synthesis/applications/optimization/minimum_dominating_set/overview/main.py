@@ -23,7 +23,7 @@ def run_example() -> None:
     print("Exact decision minima:", result.classical)
     print(
         "Figures:",
-        draw_results(result, Path("artifacts/development/minimum-dominating-set")),
+        draw_results(result, Path("artifacts/validation/minimum-dominating-set")),
     )
 
 

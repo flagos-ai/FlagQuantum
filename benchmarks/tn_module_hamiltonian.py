@@ -28,7 +28,7 @@ Examples
 Write a development artifact payload::
 
     OMP_NUM_THREADS=1 python benchmarks/tn_module_hamiltonian.py \
-        --output artifacts/development/tn_module_hamiltonian_cpu_20261027/summary.json
+        --output artifacts/validation/tn_module_hamiltonian_cpu_20261027/summary.json
 
 A single-width smoke run::
 

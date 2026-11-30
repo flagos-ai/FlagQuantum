@@ -11,7 +11,7 @@ import torch
 
 from flagquantum.core.operators.schema import canonical_opcode
 
-from ..native_cpu.permutation import (
+from ..kernels.native_cpu.permutation import (
     compact_cx_rzz_swap_images,
     fused_compact_cx_rzz_swap_out,
 )

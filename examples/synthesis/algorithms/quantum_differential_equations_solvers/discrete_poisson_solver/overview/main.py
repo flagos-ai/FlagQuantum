@@ -7,7 +7,7 @@ from .workflow import extract_solution, plot_solution, plot_source, verify_progr
 
 
 def run_example() -> None:
-    directory = Path("artifacts/development/discrete_poisson")
+    directory = Path("artifacts/validation/discrete_poisson")
     program = build_program()
     print(verify_program(program))
     solution = extract_solution(program)

@@ -8,8 +8,9 @@ from typing import Literal, NoReturn, SupportsIndex
 
 import torch
 
+from flagquantum.compiler.topology.layout import Layout
+
 from ...circuit import Circuit
-from ...compiler.layout import Layout
 from ...core.ir import CircuitIR, ensure_circuit_ir
 from ...errors import CapabilityError
 from ...simulation.stabilizer._record_conversion import (

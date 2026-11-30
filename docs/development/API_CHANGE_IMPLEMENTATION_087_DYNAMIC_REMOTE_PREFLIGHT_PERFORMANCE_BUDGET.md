@@ -83,7 +83,7 @@ only; the versioned runner and budget logic are the durable regression mechanism
 - No positive remote DynamicCircuit path is admitted.
 - The reference observation is comparison-only, non-release local evidence.
 - Raw samples are reproducible output and are not retained in the source
-  repository; users choose an output path outside `benchmarks/results/`.
+  repository; users choose an output path outside `artifacts/benchmarks/`.
 - Provider-owned snapshot acquisition, post-routing rematch, task semantics,
   live evidence, and provider-slice promotion remain future gates.
 

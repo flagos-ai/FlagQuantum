@@ -22,7 +22,7 @@ The check read `SCALABILITY_ROOT.rglob("*.json")` and refused when the result he
 any file other than the audit summary. That is a proxy for the invariant the
 campaign needs, and it is wrong in both directions.
 
-**It fails open.** `benchmarks/results/scalability/` is empty before the first
+**It fails open.** `artifacts/benchmarks/scalability/` is empty before the first
 campaign seals. In exactly that state the check admits any destination, including
 a destination inside the release directory. The first campaign in a fresh checkout
 could therefore seal straight into the release directory and pass its own
@@ -43,7 +43,7 @@ audit
 ```
 
 The destination in that invocation was
-`benchmarks/results/smoke/release_candidates/mps_single_gpu_capacity/` -- a
+`artifacts/benchmarks/smoke/release_candidates/mps_single_gpu_capacity/` -- a
 candidate directory, which is what the message asks for. The rule was reading the
 state of a directory the command does not write to.
 
@@ -61,10 +61,10 @@ measures anything.
 ### 2. The check resolves both paths before comparing them
 
 The answer has to be about the file the seal would create rather than about the
-spelling of the argument. `benchmarks/results/scalability/../scalability/leg.json`
+spelling of the argument. `artifacts/benchmarks/scalability/../scalability/leg.json`
 and a symlink into the release directory are both inside it, and a lexical prefix
 test accepts both; conversely
-`benchmarks/results/scalability_candidates/leg.json` is not inside it, and a
+`artifacts/benchmarks/scalability_candidates/leg.json` is not inside it, and a
 comparison without a path separator would call it one. Both cases have a test.
 
 ### 3. `promoted_json` is removed rather than kept beside the new check
@@ -106,7 +106,7 @@ between two promotions.
 - [x] The check was exercised against the real release directory at the real
       revision: `python tools/release/check_release_evidence_environment.py
       --world-size 1 --seal-destination
-      benchmarks/results/scalability/leg.json` exits 2 naming the destination,
+      artifacts/benchmarks/scalability/leg.json` exits 2 naming the destination,
       and the same command with a candidate destination names no destination
       error
 - [x] `ruff check` passes on the three touched files

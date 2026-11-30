@@ -62,7 +62,7 @@ The existing output label `relative` denotes the working-tree implementation;
 the baseline already includes relative scoring. Neither side invokes another
 SDK. Both use the same fixed CX circuits, line topology, native planner and
 restored-layout contract. One warmup precedes five alternating timed samples.
-The [raw result](evidence/compiler-frontier-lookahead-development-20261120.json)
+The [raw result](../../artifacts/validation/compiler-frontier-lookahead-development-20261120.json)
 retains every sample, source hash and host description. All 18 complete plans
 match, including operation sequence, placements, SWAPs, anchors and layouts.
 

@@ -74,8 +74,8 @@ from flagquantum.compiler.lowering.native_gate_legalization import (
 from flagquantum.compiler.lowering.target_legalization import (
     legalize_circuit_for_target,
 )
-from flagquantum.compiler.routing import CouplingMap
 from flagquantum.compiler.topology.directed_topology import DirectedCouplingMap
+from flagquantum.compiler.topology.routing import CouplingMap
 from flagquantum.compute.local.cpu_target_capabilities import (
     probe_local_cpu_target_capabilities,
 )

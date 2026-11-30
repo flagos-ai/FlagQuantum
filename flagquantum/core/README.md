@@ -18,7 +18,8 @@ Compute, Remote, ecosystem frameworks, gateways, and infrastructure libraries.
 - `ir/`: canonical circuit representation, validation, and serialization. The
   public IR is `ir/__init__.py`; the internal level boundary behind it, and the
   shortest path for changing a level, are in `ir/README.md`.
-- `operator_schema.py`: canonical operation names and schemas.
+- `operators/schema.py`: canonical operation names and schemas.
+  `operator_schema.py` retains the existing published Core import boundary.
 - `ir/state_space.py`: internal finite product dimensions and ordered explicit
   basis labels shared by dynamics. Explicit labels do not infer tensor factors
   or certify physical sectors; no circuit or root export is added.
@@ -45,12 +46,12 @@ Compute, Remote, ecosystem frameworks, gateways, and infrastructure libraries.
 - `target_capabilities.py`: vendor-neutral target capability vocabulary.
 - `numerics.py`: precision and accuracy requirements, not numerical kernels.
 - `contracts.py`: versioned cross-domain execution and evidence records.
-- `controlled.py` and `_composition.py`: the per-instruction adapters behind
-  `Circuit.adjoint`, `Circuit.power`, and `Circuit.control`. `operator_schema.py`
-  declares each opcode's adjoint, power, and control rule; `controlled.py` emits a
-  controlled expansion; `_composition.py` reads one recorded instruction, picks the
-  route its own record selects, and refuses by name when no route applies. The three
-  public methods are the only caller-facing statement of this behaviour.
+- `controlled.py`: the published backend-neutral controlled-form rule. It reads
+  the canonical operator schema and produces the IR instruction form shared by
+  its consumers, with no Compiler import. The approved control proposal requires
+  this single semantic authority. Program-specific inverse/power/control adapters
+  and mutable Circuit spelling installation belong to
+  [Compiler construction](../compiler/construction/README.md).
 - `_artifacts.py`: internal artifact construction shared by stable public types.
   The approved v2 circuit payload budget is 65,536 mapping/list entries, separate
   from the 4,096-entry structured envelope budget. Upgrade receiving readers
@@ -77,7 +78,7 @@ contract test, and run:
 python -m pytest tests/team/core tests/api_contract \
   tests/integration/test_cpu_vertical_slice.py -q
 python tools/architecture/check_architecture.py
-python tools/check_dependency_policy.py
+python tools/architecture/check_dependency_policy.py
 ```
 
 Before changing an exported type, serialized schema, IR version, or protected

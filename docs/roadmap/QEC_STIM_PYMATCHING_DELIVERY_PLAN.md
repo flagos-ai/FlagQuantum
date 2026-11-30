@@ -17,7 +17,7 @@ SDK and no-SDK installed acceptance passed. Full smoke/unit acceptance accounts
 for 21,162 passed and 344 runtime-skipped nodes; full integration accounts for
 12,183 passed and 276 runtime-skipped nodes. Completed records were merged
 without repeating completed tests. The per-configuration and source evidence is
-recorded in [the acceptance artifact](../../artifacts/development/qec_sdk_free_memory_export_20261119.json).
+recorded in [the acceptance artifact](../../artifacts/validation/qec_sdk_free_memory_export_20261119.json).
 
 ## Toric distance implementation candidate — 2026-11-18
 
@@ -33,7 +33,7 @@ consume captured original noisy text; exporting that text still requires the
 SDK. Recorded logical residuals are observations, not suppression or threshold
 claims. Final-head regressions and automatic CI remain publication gates;
 actual-main acceptance requires a separately authorized merge.
-See [the configuration records](../../artifacts/development/qec_toric_distance_acceptance_20261118.json).
+See [the configuration records](../../artifacts/validation/qec_toric_distance_acceptance_20261118.json).
 
 
 Status: phase one accepted; continuing compatibility/performance delivery,

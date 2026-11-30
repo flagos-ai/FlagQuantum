@@ -103,7 +103,7 @@ the unchanged development gates. Absolute baseline medians range from about
 Do not present this observation as statistical significance or a default-auto
 compiler speedup.
 
-The [complete record](evidence/compiler-sabre-trial-dependencies.json) retains
+The [complete record](../../artifacts/validation/compiler-sabre-trial-dependencies.json) retains
 every sample, source/driver text and digest, exact implementation and baseline
 commits, host, limits and completion state. No failed timing case was dropped
 or rerun. The 311 focused routing/conformance tests pass after restoring the

@@ -5,7 +5,7 @@ does not fit on a single A800 but completes when sharded across eight A800s
 through FlagQuantum's public `backend="flagos"` and `device="flagos"` boundary.
 
 The authoritative artifact is
-[`artifacts/flagos_statevector_capacity_f5_a800_20260827.json`](../../artifacts/flagos_statevector_capacity_f5_a800_20260827.json),
+[`artifacts/validation/flagos_statevector_capacity_f5_a800_20260827.json`](../../artifacts/validation/flagos_statevector_capacity_f5_a800_20260827.json),
 with SHA-256
 `128a6e7db8eee153d1bf1577d16ca55a38a7f7718d6da4661576ff9a759903cb`.
 
@@ -64,7 +64,7 @@ On an isolated eight-device FlagOS environment, run:
 ```bash
 python tools/validation/validate_flagos_statevector_capacity.py \
   --manifest benchmarks/manifests/flagos_statevector_capacity_f5.json \
-  --output artifacts/flagos_statevector_capacity_f5_a800_20260827.json \
+  --output artifacts/validation/flagos_statevector_capacity_f5_a800_20260827.json \
   --timeout-seconds 900
 ```
 

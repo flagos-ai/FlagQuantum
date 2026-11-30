@@ -144,7 +144,7 @@ launching the extension. It is an explicit internal entry point and is not
 selected by the default runtime.
 
 The checked-in
-[`flagtree_tle_local_1q_a800.json`](../../../benchmarks/results/local/flagtree_tle_local_1q_a800.json)
+[`flagtree_tle_local_1q_a800.json`](../../../artifacts/benchmarks/local/flagtree_tle_local_1q_a800.json)
 artifact records 30 synchronized groups of 10 invocations for four fixed
 complex64 state sizes on `jp-a800-171` and `jp-a800-172` with FlagTree 0.7.0.
 The TLE wrapper reaches `0.866x` to `0.942x` the speed of the same gate using
@@ -175,7 +175,7 @@ basis indices or a dense gate matrix. Runtime dispatch is enabled by default
 only for a contiguous CUDA `complex64` shard with shape `(1, 2**24)`. Set
 `FQ_STATEVECTOR_TRITON_LOCAL_CX=0` to use the PyTorch path, or set it to `1` to
 opt into the catalog implementation for another supported shape. The checked-in
-[`statevector_local_cx_dispatch_a800.json`](../../../benchmarks/results/local/statevector_local_cx_dispatch_a800.json)
+[`statevector_local_cx_dispatch_a800.json`](../../../artifacts/benchmarks/local/statevector_local_cx_dispatch_a800.json)
 artifact records 30 synchronized groups of 10 invocations for three CNOT
 addressing patterns in the default window, plus an excluded `2**20` boundary
 case, on `jp-a800-171` and `jp-a800-172` under stock Triton 3.7.1 and FlagTree
@@ -199,7 +199,7 @@ least two adjacent local CNOTs. Set `FQ_STATEVECTOR_TRITON_CX_SEGMENT=0` to
 disable it, or set it to `1` to opt into another supported shape.
 
 The checked-in
-[`statevector_local_cx_segment_dispatch_a800.json`](../../../benchmarks/results/local/statevector_local_cx_segment_dispatch_a800.json)
+[`statevector_local_cx_segment_dispatch_a800.json`](../../../artifacts/benchmarks/local/statevector_local_cx_segment_dispatch_a800.json)
 artifact records 30 synchronized groups of 10 invocations for 2-, 4-, and
 8-CNOT sequences in the default window, plus an excluded four-CNOT `2**20`
 boundary, on `jp-a800-171` and `jp-a800-172` under stock Triton 3.7.1 and
@@ -219,7 +219,7 @@ statevector pass. Automatic dispatch is enabled only for contiguous CUDA
 supported shape.
 
 The checked-in
-[`statevector_ry_rz_pair_dispatch_a800.json`](../../../benchmarks/results/local/statevector_ry_rz_pair_dispatch_a800.json)
+[`statevector_ry_rz_pair_dispatch_a800.json`](../../../artifacts/benchmarks/local/statevector_ry_rz_pair_dispatch_a800.json)
 artifact records 30 synchronized groups of 10 invocations for three wire
 positions at `2**20` amplitudes and one at `2**24`, plus an excluded `2**8`
 boundary, on `jp-a800-171` and `jp-a800-172` under stock Triton 3.7.1 and
@@ -240,7 +240,7 @@ persistent kernel launch. Circuit IR fusion selects it for contiguous CUDA
 the existing PyTorch fallback and supports forward and backward execution.
 
 The checked-in
-[`statevector_rx_rz_sequence_dispatch_a800.json`](../../../benchmarks/results/local/statevector_rx_rz_sequence_dispatch_a800.json)
+[`statevector_rx_rz_sequence_dispatch_a800.json`](../../../artifacts/benchmarks/local/statevector_rx_rz_sequence_dispatch_a800.json)
 artifact records 30 synchronized groups of 10 invocations across six fixed
 shapes: the absolute one-amplitude-pair boundary, shallow and deep sequences,
 large pair counts, and a batched deep sequence. It covers `jp-a800-171` and
@@ -259,7 +259,7 @@ statevector runtime selects this shared Triton path by default when Triton is
 available; `FQ_STATEVECTOR_TRITON_TRANSPOSE_1Q=0` retains the PyTorch fallback.
 
 The checked-in
-[`statevector_transpose_1q_dispatch_a800.json`](../../../benchmarks/results/local/statevector_transpose_1q_dispatch_a800.json)
+[`statevector_transpose_1q_dispatch_a800.json`](../../../artifacts/benchmarks/local/statevector_transpose_1q_dispatch_a800.json)
 artifact records 30 synchronized groups of 10 invocations across six fixed
 cases: the two-amplitude boundary, small and large shards, both exchanged bit
 values, varied bit positions, and a batched large shard. It covers
@@ -282,7 +282,7 @@ received layouts before probing FlagTree, and default distributed dispatch
 continues to select the shared Triton implementation.
 
 The checked-in
-[`flagtree_tle_transpose_1q_a800.json`](../../../benchmarks/results/local/flagtree_tle_transpose_1q_a800.json)
+[`flagtree_tle_transpose_1q_a800.json`](../../../artifacts/benchmarks/local/flagtree_tle_transpose_1q_a800.json)
 artifact records 30 synchronized groups of 10 invocations for both exchanged
 bit values and four fixed state sizes from `2**10` through `2**24` amplitudes
 on `jp-a800-171` and `jp-a800-172` with FlagTree 0.7.0. TLE reaches `0.875x`
@@ -302,7 +302,7 @@ statevectors when the catalog and compiler capability checks pass, while
 preserving the indexed PyTorch fallback.
 
 The checked-in
-[`statevector_control_subspace_pack_dispatch_a800.json`](../../../benchmarks/results/local/statevector_control_subspace_pack_dispatch_a800.json)
+[`statevector_control_subspace_pack_dispatch_a800.json`](../../../artifacts/benchmarks/local/statevector_control_subspace_pack_dispatch_a800.json)
 artifact records 30 synchronized groups of 10 invocations across six fixed
 cases: the one-element boundary, full and offset compressed ranges, varied
 control-bit positions, state sizes through `2**24`, and a batched large state.
@@ -323,7 +323,7 @@ contiguous CUDA `complex64` buffers when the catalog and compiler capability
 checks pass, while preserving the indexed PyTorch fallback.
 
 The checked-in
-[`statevector_control_subspace_unpack_dispatch_a800.json`](../../../benchmarks/results/local/statevector_control_subspace_unpack_dispatch_a800.json)
+[`statevector_control_subspace_unpack_dispatch_a800.json`](../../../artifacts/benchmarks/local/statevector_control_subspace_unpack_dispatch_a800.json)
 artifact records 30 synchronized groups of 10 invocations across the same six
 fixed boundary, offset, large-state, and batched cases as SV-007. It covers
 `jp-a800-171` and `jp-a800-172` under stock Triton 3.7.1 and FlagTree 0.7.0.
@@ -345,7 +345,7 @@ validate the address range before probing FlagTree, and remain outside default
 dispatch.
 
 The checked-in
-[`flagtree_tle_control_transport_a800.json`](../../../benchmarks/results/local/flagtree_tle_control_transport_a800.json)
+[`flagtree_tle_control_transport_a800.json`](../../../artifacts/benchmarks/local/flagtree_tle_control_transport_a800.json)
 artifact records the same 30 synchronized groups of 10 invocations for pack and
 unpack across four fixed state sizes from `2**10` through `2**24` amplitudes on
 `jp-a800-171` and `jp-a800-172` with FlagTree 0.7.0. Against the existing shared
@@ -375,7 +375,7 @@ keep the general PyTorch layout/BMM path. Set
 `FQ_TRITON_TWO_QUBIT_MATRIX=0` to disable the route explicitly.
 
 The checked-in
-[`statevector_local_2q_a800.json`](../../../benchmarks/results/local/statevector_local_2q_a800.json)
+[`statevector_local_2q_a800.json`](../../../artifacts/benchmarks/local/statevector_local_2q_a800.json)
 artifact records 30 counterbalanced, synchronized groups of 10 invocations for
 five fixed shapes spanning 65,536 through 16,777,216 amplitudes, adjacent and
 distant ordered bit pairs, and batch sizes one and four. It covers
@@ -390,7 +390,7 @@ Reproduce or validate it with
 [`benchmarks/internal/evidence/statevector_local_2q_probe.py`](../../../benchmarks/internal/evidence/statevector_local_2q_probe.py).
 
 The public-path
-[`statevector_local_2q_dispatch_a800.json`](../../../benchmarks/results/local/statevector_local_2q_dispatch_a800.json)
+[`statevector_local_2q_dispatch_a800.json`](../../../artifacts/benchmarks/local/statevector_local_2q_dispatch_a800.json)
 artifact repeats that five-shape matrix through `_apply_matrix`, including
 catalog authorization and rollout checks, against the exact public fallback.
 It records 30 counterbalanced, synchronized groups of 10 invocations on both
@@ -412,7 +412,7 @@ aliasing is safe because every amplitude is independent. It rejects gradient
 inputs rather than silently detaching them.
 
 The checked-in
-[`statevector_local_diagonal_a800.json`](../../../benchmarks/results/local/statevector_local_diagonal_a800.json)
+[`statevector_local_diagonal_a800.json`](../../../artifacts/benchmarks/local/statevector_local_diagonal_a800.json)
 artifact records 30 counterbalanced, synchronized groups of 10 invocations for
 five fixed shapes spanning 65,536 through 16,777,216 amplitudes, one- and
 two-qubit operators, distant ordered qubits, shared and batch-resolved
@@ -432,7 +432,7 @@ batches one and four, and one- or two-qubit diagonal matrices. Shared matrices
 and batch-resolved matrices are supported. Requests outside that measured
 window, including gradient-bearing inputs, retain the established PyTorch path;
 `FQ_TRITON_DIAGONAL_MATRIX=0` is the rollout kill switch. The checked-in
-[`statevector_local_diagonal_dispatch_a800.json`](../../../benchmarks/results/local/statevector_local_diagonal_dispatch_a800.json)
+[`statevector_local_diagonal_dispatch_a800.json`](../../../artifacts/benchmarks/local/statevector_local_diagonal_dispatch_a800.json)
 artifact exercises the real catalog-authorized public call across both A800
 hosts and both compiler lanes. All 20 cases meet the `1.0x` performance floor,
 with public speedups from `1.431x` through `7.083x`; maximum absolute and
@@ -455,7 +455,7 @@ distinct output buffer. It is forward-only and fails closed for gradient
 inputs.
 
 The checked-in
-[`statevector_pauli_rotation_2q_a800.json`](../../../benchmarks/results/local/statevector_pauli_rotation_2q_a800.json)
+[`statevector_pauli_rotation_2q_a800.json`](../../../artifacts/benchmarks/local/statevector_pauli_rotation_2q_a800.json)
 artifact records 30 counterbalanced, synchronized groups of 10 invocations for
 five fixed cases on `jp-a800-171` and `jp-a800-172` under stock Triton 3.7.1
 and FlagTree 0.7.0. It covers XX, YY, and ZZ; adjacent, reversed, and distant
@@ -482,7 +482,7 @@ the existing dense-matrix route. Set `FQ_TRITON_PAULI_ROTATION_2Q=0` to
 disable the route without changing circuit semantics.
 
 The checked-in
-[`statevector_pauli_rotation_2q_dispatch_a800.json`](../../../benchmarks/results/local/statevector_pauli_rotation_2q_dispatch_a800.json)
+[`statevector_pauli_rotation_2q_dispatch_a800.json`](../../../artifacts/benchmarks/local/statevector_pauli_rotation_2q_dispatch_a800.json)
 artifact records the public catalog dispatch against the product path starting
 from the same angle inputs. It contains 30 counterbalanced, synchronized groups
 of 10 invocations for four fixed cases on both A800 hosts under stock Triton
@@ -507,7 +507,7 @@ three distinct ordered local qubits and contiguous CUDA `complex64`
 statevectors. It is forward-only and fails closed for gradient-bearing inputs.
 
 The checked-in
-[`statevector_reversible_3q_a800.json`](../../../benchmarks/results/local/statevector_reversible_3q_a800.json)
+[`statevector_reversible_3q_a800.json`](../../../artifacts/benchmarks/local/statevector_reversible_3q_a800.json)
 artifact records 30 counterbalanced, synchronized groups of 10 invocations for
 five fixed cases on `jp-a800-171` and `jp-a800-172` under stock Triton 3.7.1
 and FlagTree 0.7.0. It covers CCX and controlled-SWAP, adjacent, reversed, and
@@ -523,7 +523,7 @@ The public statevector route is enabled by default only for the evidenced
 distinct in-range qubits, no gradient-bearing state, and opcode `ccx` or
 `cswap`. `FQ_TRITON_REVERSIBLE_3Q=0` restores the dense reference path. The
 checked-in
-[`statevector_reversible_3q_dispatch_a800.json`](../../../benchmarks/results/local/statevector_reversible_3q_dispatch_a800.json)
+[`statevector_reversible_3q_dispatch_a800.json`](../../../artifacts/benchmarks/local/statevector_reversible_3q_dispatch_a800.json)
 artifact applies the same 30-by-10 counterbalanced protocol to four public
 dispatch cases on both hosts and compiler lanes. All 16 comparisons are
 bitwise exact and win by `1.571x` through `5.125x`; its aggregate decision is
@@ -547,7 +547,7 @@ It is forward-only, requires a distinct output buffer, and rejects shorter
 sequences because the measured launch overhead does not beat the product path.
 
 The checked-in
-[`statevector_swap_sequence_a800.json`](../../../benchmarks/results/local/statevector_swap_sequence_a800.json)
+[`statevector_swap_sequence_a800.json`](../../../artifacts/benchmarks/local/statevector_swap_sequence_a800.json)
 artifact records 30 counterbalanced, synchronized groups of 10 invocations for
 five fixed cases on `jp-a800-171` and `jp-a800-172` under stock Triton 3.7.1
 and FlagTree 0.7.0. It covers four, five, six, and eight ordered SWAPs,
@@ -562,7 +562,7 @@ eight adjacent SWAPs. Default dispatch additionally requires an evidenced
 `complex64` state with no gradient-bearing input. Shorter and longer sequences
 retain the existing gate-by-gate route, and `FQ_TRITON_SWAP_SEQUENCE=0`
 disables both the compiler fusion and kernel selection. The checked-in
-[`statevector_swap_sequence_dispatch_a800.json`](../../../benchmarks/results/local/statevector_swap_sequence_dispatch_a800.json)
+[`statevector_swap_sequence_dispatch_a800.json`](../../../artifacts/benchmarks/local/statevector_swap_sequence_dispatch_a800.json)
 artifact applies the same 30-by-10 counterbalanced protocol to the five public
 dispatch cases on both hosts and compiler lanes. All 20 comparisons are
 bitwise exact and win by `1.234x` through `2.438x`; its aggregate decision is
@@ -584,7 +584,7 @@ preallocated adjoint output, while the kernel computes both that output and
 the reduced real gradient without materializing the derivative state.
 
 The checked-in
-[`statevector_local_adjoint_vjp_dispatch_a800.json`](../../../benchmarks/results/local/statevector_local_adjoint_vjp_dispatch_a800.json)
+[`statevector_local_adjoint_vjp_dispatch_a800.json`](../../../artifacts/benchmarks/local/statevector_local_adjoint_vjp_dispatch_a800.json)
 artifact records 30 synchronized groups of 10 invocations across six fixed
 cases: the one-pair boundary, varied local-bit positions, state sizes through
 `2**24`, and a batched large state. It covers `jp-a800-171` and
@@ -606,7 +606,7 @@ and reduces the real gradient, avoiding separate inverse-gate and derivative
 state materialization.
 
 The checked-in
-[`statevector_reversible_vjp_dispatch_a800.json`](../../../benchmarks/results/local/statevector_reversible_vjp_dispatch_a800.json)
+[`statevector_reversible_vjp_dispatch_a800.json`](../../../artifacts/benchmarks/local/statevector_reversible_vjp_dispatch_a800.json)
 artifact records 30 synchronized single invocations across the same six fixed
 boundary, local-bit, large-state, and batched cases as GR-001. Because this is
 an in-place operator, every sample restores its ket and adjoint work buffers
@@ -629,7 +629,7 @@ chunks once, emits the next local adjoint, and reduces that rank's real
 gradient contribution without materializing the reconstructed two-row state.
 
 The checked-in
-[`statevector_sharded_adjoint_vjp_dispatch_a800.json`](../../../benchmarks/results/local/statevector_sharded_adjoint_vjp_dispatch_a800.json)
+[`statevector_sharded_adjoint_vjp_dispatch_a800.json`](../../../artifacts/benchmarks/local/statevector_sharded_adjoint_vjp_dispatch_a800.json)
 artifact records five fixed chunk shapes, both rank-basis branches, a batched
 large chunk, both A800 hosts, and both stock Triton 3.7.1 and FlagTree 0.7.0.
 Maximum next-adjoint absolute error is `5.34e-7` and maximum local-gradient
@@ -652,7 +652,7 @@ chunks and a binary rank basis before probing FlagTree. Default distributed
 reverse execution continues to select the shared Triton implementation.
 
 The checked-in
-[`flagtree_tle_sharded_adjoint_a800.json`](../../../benchmarks/results/local/flagtree_tle_sharded_adjoint_a800.json)
+[`flagtree_tle_sharded_adjoint_a800.json`](../../../artifacts/benchmarks/local/flagtree_tle_sharded_adjoint_a800.json)
 artifact records 30 synchronized groups of 10 invocations for both rank-basis
 values and four fixed chunk sizes from `2**10` through `2**24` elements on
 `jp-a800-171` and `jp-a800-172` with FlagTree 0.7.0. TLE reaches `0.903x` to
@@ -672,7 +672,7 @@ Jacobian building block used by QNG-style metric construction and by other
 workflows that need explicit tangents rather than one reverse-mode VJP.
 
 The checked-in
-[`statevector_rx_rz_tangent_dispatch_a800.json`](../../../benchmarks/results/local/statevector_rx_rz_tangent_dispatch_a800.json)
+[`statevector_rx_rz_tangent_dispatch_a800.json`](../../../artifacts/benchmarks/local/statevector_rx_rz_tangent_dispatch_a800.json)
 artifact records six fixed batch, pair-count, and depth shapes, including the
 depth-one boundary, depth 64, and a batched large case, on `jp-a800-171` and
 `jp-a800-172` under stock Triton 3.7.1 and FlagTree 0.7.0. The independent
@@ -693,7 +693,7 @@ the explicit-Jacobian building block for two-qubit Pauli ansatz layers used by
 Hamiltonian simulation, VQE-family workflows, and quantum geometric methods.
 
 The checked-in
-[`statevector_pauli_rotation_tangent_dispatch_a800.json`](../../../benchmarks/results/local/statevector_pauli_rotation_tangent_dispatch_a800.json)
+[`statevector_pauli_rotation_tangent_dispatch_a800.json`](../../../artifacts/benchmarks/local/statevector_pauli_rotation_tangent_dispatch_a800.json)
 artifact records six fixed batch, group-count, and depth shapes, including the
 depth-one boundary, depth 32, a `2**14`-group case, and a batched case, on
 `jp-a800-171` and `jp-a800-172` under stock Triton 3.7.1 and FlagTree 0.7.0.
@@ -715,7 +715,7 @@ the explicit Jacobian used by quantum natural-gradient metric construction
 without replaying one reverse-mode pass per parameter.
 
 The checked-in
-[`heisenberg_hva_forward_tangent_dispatch_a800.json`](../../../benchmarks/results/local/heisenberg_hva_forward_tangent_dispatch_a800.json)
+[`heisenberg_hva_forward_tangent_dispatch_a800.json`](../../../artifacts/benchmarks/local/heisenberg_hva_forward_tangent_dispatch_a800.json)
 artifact records six fixed wire-count and depth shapes from the two-wire,
 depth-one boundary through ten wires on `jp-a800-171` and `jp-a800-172` under
 stock Triton 3.7.1 and FlagTree 0.7.0. The independent baseline propagates the
@@ -750,7 +750,7 @@ aggregate authorizes runtime dispatch only when every shape wins on both
 lanes. A partial forward win is diagnostic evidence, not dispatch authority.
 
 The checked-in
-[`complex_bmm_dispatch_a800.json`](../../../benchmarks/results/local/complex_bmm_dispatch_a800.json)
+[`complex_bmm_dispatch_a800.json`](../../../artifacts/benchmarks/local/complex_bmm_dispatch_a800.json)
 artifact records 30 synchronized groups of 10 invocations after 20 warmups for
 ten fixed right- and left-going canonical-transfer shapes. It covers both A800
 hosts under stock Triton 3.7.1 and FlagTree 0.7.0. Maximum forward and gradient
@@ -770,7 +770,7 @@ conjugate or negative view bits, and the complete canonical wire order. Set
 `FQ_TRITON_STATEVECTOR_PROBABILITIES=0` to use the PyTorch reference path
 explicitly. All other shapes, layouts, devices, dtypes, and wire orders return
 to the existing reference path before importing Triton. The checked-in
-[`statevector_probability_kernel_a800.json`](../../../benchmarks/results/local/statevector_probability_kernel_a800.json)
+[`statevector_probability_kernel_a800.json`](../../../artifacts/benchmarks/local/statevector_probability_kernel_a800.json)
 artifact records 30 synchronized groups of 10 invocations for five fixed
 complex64 shapes from 1,024 through 16,777,216 amplitudes on `jp-a800-171` and
 `jp-a800-172` with stock Triton 3.7.1. Maximum probability and gradient absolute
@@ -783,7 +783,7 @@ dispatch. Reproduce or validate the direct kernel evidence with
 [`benchmarks/statevector_probability_kernel.py`](../../../benchmarks/statevector_probability_kernel.py).
 
 The checked-in
-[`statevector_probability_dispatch_a800.json`](../../../benchmarks/results/local/statevector_probability_dispatch_a800.json)
+[`statevector_probability_dispatch_a800.json`](../../../artifacts/benchmarks/local/statevector_probability_dispatch_a800.json)
 artifact measures the complete public full-probability path for the exact
 default window on `jp-a800-171` and `jp-a800-172`, under stock Triton 3.7.1 and
 FlagTree 0.7.0. Across all four host/compiler runs, public forward dispatch is
@@ -810,7 +810,7 @@ bits, and the Pauli product must be exactly `X0 * Y12 * Z23`. Set
 `FQ_TRITON_STATEVECTOR_PAULI_EXPECTATION=0` to use the PyTorch reference path
 explicitly. All other shapes, layouts, devices, dtypes, and Pauli products
 return to the existing reference path before importing Triton. The checked-in
-[`statevector_pauli_expectation_kernel_a800.json`](../../../benchmarks/results/local/statevector_pauli_expectation_kernel_a800.json)
+[`statevector_pauli_expectation_kernel_a800.json`](../../../artifacts/benchmarks/local/statevector_pauli_expectation_kernel_a800.json)
 artifact records 30 synchronized groups of 10 invocations for five fixed
 three-factor Pauli products over complex64 shapes from 1,024 through 16,777,216
 amplitudes on `jp-a800-171` and `jp-a800-172` with stock Triton 3.7.1. Maximum
@@ -825,7 +825,7 @@ kernel evidence with
 [`benchmarks/statevector_pauli_expectation_kernel.py`](../../../benchmarks/statevector_pauli_expectation_kernel.py).
 
 The checked-in
-[`statevector_pauli_expectation_dispatch_a800.json`](../../../benchmarks/results/local/statevector_pauli_expectation_dispatch_a800.json)
+[`statevector_pauli_expectation_dispatch_a800.json`](../../../artifacts/benchmarks/local/statevector_pauli_expectation_dispatch_a800.json)
 artifact measures the complete public `Circuit.expectation_ps` path for the
 exact default window on `jp-a800-171` and `jp-a800-172`, under stock Triton
 3.7.1 and FlagTree 0.7.0. Across all four host/compiler runs, public forward
@@ -854,7 +854,7 @@ shape `(1, 2**24)` and exactly four selected wires. Set
 `FQ_TRITON_STATEVECTOR_MARGINAL_PROBABILITIES=0` to use the PyTorch reference
 path explicitly. All other shapes, devices, dtypes, and selections return to
 the existing reference path before importing Triton. The checked-in
-[`statevector_marginal_probability_kernel_a800.json`](../../../benchmarks/results/local/statevector_marginal_probability_kernel_a800.json)
+[`statevector_marginal_probability_kernel_a800.json`](../../../artifacts/benchmarks/local/statevector_marginal_probability_kernel_a800.json)
 artifact records 30 synchronized groups of 10 invocations for five fixed
 complex64 workloads from 1,048,576 through 16,777,216 total amplitudes on
 `jp-a800-171` and `jp-a800-172` with stock Triton 3.7.1. Maximum probability
@@ -869,7 +869,7 @@ kernel evidence with
 [`benchmarks/statevector_marginal_probability_kernel.py`](../../../benchmarks/statevector_marginal_probability_kernel.py).
 
 The checked-in
-[`statevector_marginal_probability_dispatch_a800.json`](../../../benchmarks/results/local/statevector_marginal_probability_dispatch_a800.json)
+[`statevector_marginal_probability_dispatch_a800.json`](../../../artifacts/benchmarks/local/statevector_marginal_probability_dispatch_a800.json)
 artifact measures the complete public marginal-probability path for the exact
 default window on `jp-a800-171` and `jp-a800-172`, under stock Triton 3.7.1 and
 FlagTree 0.7.0. Across all four host/compiler runs, public forward dispatch is
@@ -919,7 +919,7 @@ factorization. Catalog authorization is cached by device and dtype, and the
 Triton launch is autotuned by contraction shape and gate batching.
 
 The checked-in
-[`mps_two_site_dispatch_a800.json`](../../../benchmarks/results/local/mps_two_site_dispatch_a800.json)
+[`mps_two_site_dispatch_a800.json`](../../../artifacts/benchmarks/local/mps_two_site_dispatch_a800.json)
 artifact preserves 50 synchronized groups of 10 invocations for each of four
 fixed contraction shapes after 100 warmups on `jp-a800-171` and
 `jp-a800-172`, under stock Triton 3.7.1 and FlagTree 0.7.0. Across all 16 host,
@@ -952,7 +952,7 @@ The public fixed-rank path performs the same QR and reduced contraction after
 either projection implementation.
 
 The checked-in
-[`mps_projected_two_site_dispatch_a800.json`](../../../benchmarks/results/local/mps_projected_two_site_dispatch_a800.json)
+[`mps_projected_two_site_dispatch_a800.json`](../../../artifacts/benchmarks/local/mps_projected_two_site_dispatch_a800.json)
 artifact preserves 30 synchronized groups of 10 invocations for each of four
 fixed shapes and ranks on `jp-a800-171` and `jp-a800-172`, under stock Triton
 3.7.1 and FlagTree 0.7.0. Version 2 times all seven paths in alternating forward
@@ -991,7 +991,7 @@ autograd boundary preserves tensor and gate gradients; disabled or unsupported
 calls retain the existing eager or compiled real/imaginary PyTorch contraction.
 
 The checked-in
-[`mps_one_site_dispatch_a800.json`](../../../benchmarks/results/local/mps_one_site_dispatch_a800.json)
+[`mps_one_site_dispatch_a800.json`](../../../artifacts/benchmarks/local/mps_one_site_dispatch_a800.json)
 artifact preserves 30 synchronized groups of 10 invocations for each of five
 fixed site-bucket shapes on `jp-a800-171` and `jp-a800-172`, under stock Triton
 3.7.1 and FlagTree 0.7.0. Across all 20 host, compiler, and shape combinations,
@@ -1020,7 +1020,7 @@ without gradients, bond dimensions at most 32, and contraction work at most
 and route counts are exposed through `site_kernel_stats()`.
 
 The checked-in
-[`mps_environment_dispatch_a800.json`](../../../benchmarks/results/local/mps_environment_dispatch_a800.json)
+[`mps_environment_dispatch_a800.json`](../../../artifacts/benchmarks/local/mps_environment_dispatch_a800.json)
 artifact preserves 30 synchronized groups of 10 invocations for each Identity
 and Pauli-Z case on `jp-a800-171` and `jp-a800-172`, under stock Triton 3.7.1
 and FlagTree 0.7.0. Across the fixed eight-case support matrix, the direct
@@ -1046,7 +1046,7 @@ exact MPS-005 catalog entry and are reported separately through
 `site_kernel_stats()`.
 
 The checked-in
-[`mps_environment_channels_dispatch_a800.json`](../../../benchmarks/results/local/mps_environment_channels_dispatch_a800.json)
+[`mps_environment_channels_dispatch_a800.json`](../../../artifacts/benchmarks/local/mps_environment_channels_dispatch_a800.json)
 artifact preserves 30 synchronized groups of 10 invocations for each of five
 fixed channel-transfer shapes on `jp-a800-171` and `jp-a800-172`, under stock
 Triton 3.7.1 and FlagTree 0.7.0. Across all 20 host, compiler, and shape
@@ -1078,7 +1078,7 @@ counts are exposed by `site_kernel_stats()`, while catalog-route events report
 the exact semantic and implementation IDs plus the active Triton or FlagTree
 compiler provenance.
 The checked-in
-[`mps_observable_adjoint_dispatch_a800.json`](../../../benchmarks/results/local/mps_observable_adjoint_dispatch_a800.json)
+[`mps_observable_adjoint_dispatch_a800.json`](../../../artifacts/benchmarks/local/mps_observable_adjoint_dispatch_a800.json)
 artifact preserves all 30 synchronized samples per case, peak memory, accuracy,
 compiler identity, and environment metadata from `jp-a800-171` and
 `jp-a800-172`. Its fixed four-shape matrix records a `5.20x` to `24.84x`
@@ -1106,7 +1106,7 @@ it directly and enqueues finite-value validation with `torch._assert_async`
 instead of synchronizing the host for every wire.
 
 The checked-in
-[`mps_wire_probability_dispatch_a800.json`](../../../benchmarks/results/local/mps_wire_probability_dispatch_a800.json)
+[`mps_wire_probability_dispatch_a800.json`](../../../artifacts/benchmarks/local/mps_wire_probability_dispatch_a800.json)
 artifact preserves 30 synchronized groups of 100 invocations for each case on
 `jp-a800-171` and `jp-a800-172`, under stock Triton 3.7.1 and FlagTree 0.7.0.
 Across the fixed sequential-sampling shape matrix, the direct kernel wrapper is
@@ -1134,7 +1134,7 @@ authorize the exact MPS-008 catalog entry before importing Triton, and route
 and fallback counts are exposed through `site_kernel_stats()`.
 
 The checked-in
-[`mps_sampling_collapse_a800.json`](../../../benchmarks/results/local/mps_sampling_collapse_a800.json)
+[`mps_sampling_collapse_a800.json`](../../../artifacts/benchmarks/local/mps_sampling_collapse_a800.json)
 artifact preserves 30 synchronized groups of 10 invocations for five fixed
 sampling-step shapes on `jp-a800-171` and `jp-a800-172`, under stock Triton
 3.7.1 and FlagTree 0.7.0. Across all 20 host, compiler, and shape cases, the
@@ -1146,7 +1146,7 @@ routing, a release gate, or a scalability claim. Reproduce or validate it with
 [`benchmarks/internal/evidence/mps_sampling_collapse_probe.py`](../../../benchmarks/internal/evidence/mps_sampling_collapse_probe.py).
 
 The checked-in
-[`mps_sampling_collapse_dispatch_a800.json`](../../../benchmarks/results/local/mps_sampling_collapse_dispatch_a800.json)
+[`mps_sampling_collapse_dispatch_a800.json`](../../../artifacts/benchmarks/local/mps_sampling_collapse_dispatch_a800.json)
 artifact measures the direct wrapper and complete `_collapse_sampled_wire`
 route with a balanced Latin-square order across all four measured operations.
 It preserves 32 synchronized groups of 10 invocations for the same five shapes
@@ -1165,7 +1165,7 @@ validate it with
 NUM-002 contracts the explicit non-view layout `azcb,czdb->zad` as a strided
 complex batched matrix multiplication, avoiding canonical input
 materialization. The checked-in
-[`tn_layout_contraction_a800.json`](../../../benchmarks/results/local/tn_layout_contraction_a800.json)
+[`tn_layout_contraction_a800.json`](../../../artifacts/benchmarks/local/tn_layout_contraction_a800.json)
 artifact preserves 30 synchronized groups of 10 invocations for each of four
 fixed contraction shapes on `jp-a800-171` and `jp-a800-172`, under stock
 Triton 3.7.1 and FlagTree 0.7.0. Each six-sample cycle uses a balanced Latin

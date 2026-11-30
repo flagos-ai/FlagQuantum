@@ -4,7 +4,7 @@ Reusing numeric matrices within native block analysis reduced matrix-reader call
 but increased traced peak allocation on all three inspected workflows and did not
 consistently reduce compilation time. The production implementation is unchanged.
 The rejected patch and exact diagnostic driver are retained in the
-[raw evidence](evidence/native-matrix-reads.json), together with every paired
+[raw evidence](../../artifacts/validation/native-matrix-reads.json), together with every paired
 observation. This is a `single_device_fast_path` development result, not a
 qualified performance, SDK ranking or scalability claim.
 

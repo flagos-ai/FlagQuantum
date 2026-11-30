@@ -13,7 +13,7 @@ from flagquantum.simulation.statevector.cx_adjoint import (
 )
 
 from ....core.ir import Instruction
-from ....simulation.native_cpu import (
+from ....simulation.kernels.native_cpu import (
     fused_cx_rotation_segment_adjoint,
     fused_rotation_segment_adjoint_,
     native_cpu_adjoint_rzz_h_fusion_available,

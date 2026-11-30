@@ -31,7 +31,7 @@ conclusion follows. These are inspected development controls, not prospective
 SDKBench inputs or an SDK comparison. Full-source CI and formal qualification
 remain separate requirements.
 
-The [raw archive](evidence/routing-complete-operator-controls.json) retains all
+The [raw archive](../../artifacts/validation/routing-complete-operator-controls.json) retains all
 inputs/outcomes, exact drivers, original failed attempt, helper digest and source
 identities. The inspected source has byte-identical production `flagquantum/`
 content to integration baseline `02bacc099cdcd1ac08510c8cf944df6e018c94c9`.

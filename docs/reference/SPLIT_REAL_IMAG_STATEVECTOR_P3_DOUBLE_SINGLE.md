@@ -84,7 +84,7 @@ python tools/validation/validate_split_real_imag_double_single_flagos.py --devic
 ```
 
 The checked-in A800 native-CUDA and `flagos:0` portability record is
-[`split_real_imag_double_single_a800_20260824.json`](../../artifacts/split_real_imag_double_single_a800_20260824.json).
+[`split_real_imag_double_single_a800_20260824.json`](../../artifacts/validation/split_real_imag_double_single_a800_20260824.json).
 It is fail-closed by
 `tools/validation/validate_split_real_imag_double_single_evidence.py` and does not promote
 the experimental path to a hardware, convergence, performance, vendor, or

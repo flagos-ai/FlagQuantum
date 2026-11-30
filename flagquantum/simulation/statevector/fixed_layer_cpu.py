@@ -12,7 +12,7 @@ from flagquantum.core.operators.schema import canonical_opcode
 
 from ...core.ir import Instruction
 from ..gate_matrix import gate_matrix
-from ..native_cpu.rotation import (
+from ..kernels.native_cpu.rotation import (
     fused_product_state_initialization_,
     fused_rotation_block_forward_,
     fused_static_clifford_layer_,

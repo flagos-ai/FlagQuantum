@@ -7,12 +7,14 @@ from typing import Any
 import torch
 
 from ....core.ir import Instruction
-from ....simulation.native_cpu import (
+from ....simulation.kernels.native_cpu import (
     fused_rotation_block_forward_,
     fused_rzz_segment_forward_,
     native_cpu_shared_rzz_forward_fusion_available,
 )
-from ....simulation.native_cpu.rotation import native_cpu_forward_rotation_tile_qubits
+from ....simulation.kernels.native_cpu.rotation import (
+    native_cpu_forward_rotation_tile_qubits,
+)
 from ....simulation.statevector import operations as _statevector_operations
 
 

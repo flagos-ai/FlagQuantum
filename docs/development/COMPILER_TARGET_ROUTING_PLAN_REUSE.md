@@ -61,7 +61,7 @@ checks. Focused local tests do not establish their completion.
 
 The [runner](../../benchmarks/compiler_target_routing_plan_reuse.py) uses unchanged
 SDKBench at `9aa9260920984e2ca05bcb293abb885fccd9c144` and its existing independent
-evaluator and limits. The [raw report](evidence/compiler-target-routing-plan-reuse.json)
+evaluator and limits. The [raw report](../../artifacts/validation/compiler-target-routing-plan-reuse.json)
 retains 60 paired target-artifact cases: five application families, widths
 6/8/12, and line/ring/grid/sparse topologies. The inspected nonce is `01` repeated
 32 times. All 120 executions passed, with identical normalized operation/layout
@@ -93,7 +93,7 @@ removes proven duplicate search, but does not resolve broader target compilation
 costs or establish parity with Qiskit/Cirq. Formal SDKBench qualification remains
 deferred, and this work requires no machine reboot.
 
-The [preliminary report](evidence/compiler-target-routing-plan-reuse-unguarded.json)
+The [preliminary report](../../artifacts/validation/compiler-target-routing-plan-reuse-unguarded.json)
 is retained separately at `cae2aaa17cdf798b7773bdafe143cba803481b18`. It passed the
 same normalized-output acceptance but predates the release-valve regression and
 guard, and cannot qualify the final implementation. Its medians were 206.772 /
@@ -148,7 +148,7 @@ that exact main revision without conflicts. The combined source is
 `9b9fa76a11632d740a6cbdac180da319b9002a50`; earlier independent observations above
 are retained with their original scope and are not relabeled as combined runs.
 
-The [combined raw report](evidence/compiler-target-routing-plan-reuse-integrated.json)
+The [combined raw report](../../artifacts/validation/compiler-target-routing-plan-reuse-integrated.json)
 uses the unchanged runner and SDKBench pin above. All 60 application pairs pass
 independent acceptance with identical normalized output digests and evaluator
 metrics. It retains 120 application observations and 84 measured latency

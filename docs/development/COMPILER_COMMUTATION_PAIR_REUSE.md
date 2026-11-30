@@ -83,7 +83,7 @@ qualified Linux comparison.
 | Simon grid, six wires | 0.975 |
 | Simon line, six wires | 0.987 |
 
-The [complete local evidence](evidence/compiler-commutation-pair-reuse.json)
+The [complete local evidence](../../artifacts/validation/compiler-commutation-pair-reuse.json)
 retains every sample and exact driver, including both rejected alternatives.
 Instrumented ordinary-workflow predicate calls fell from 5348 to 609 on DNN
 line and from 1398 to 475 on QAOA line. Logical pair counters remain unchanged.

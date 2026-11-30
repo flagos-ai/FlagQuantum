@@ -64,11 +64,11 @@ from flagquantum.compiler._construction.verification.profile import uint_type
 from flagquantum.compiler._construction.verification.register_profile import (
     register_ports,
 )
-from flagquantum.compiler.basis_conversion import require_basis
 from flagquantum.compiler.frontends._structured.verifier import (
     Diagnostic,
     HybridVerificationError,
 )
+from flagquantum.compiler.lowering.basis_conversion import require_basis
 from flagquantum.compiler.synthesis.programs.preparation import (
     prepare_inputs as _prepare_inputs,
 )

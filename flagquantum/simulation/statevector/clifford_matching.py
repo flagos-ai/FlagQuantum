@@ -10,7 +10,7 @@ import torch
 from flagquantum.core.operators.schema import canonical_opcode
 
 from ...core.ir import Instruction
-from ..native_cpu.permutation import (
+from ..kernels.native_cpu.permutation import (
     compact_cx_permutation_images,
     fused_clifford_matching_out,
     native_cpu_clifford_matching_available,

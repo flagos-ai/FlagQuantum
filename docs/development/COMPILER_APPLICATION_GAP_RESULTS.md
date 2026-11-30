@@ -11,7 +11,7 @@ qualification or a claim that all larger operators are equivalent.
 
 The [protocol](COMPILER_APPLICATION_GAPS.md) and runner were published at
 `db244bf28f86810ee3439054c6243df0202f86a4` before the single nonce draw.
-The [freeze manifest](evidence/compiler-application-gaps-freeze.json) retains
+The [freeze manifest](../../artifacts/validation/compiler-application-gaps-freeze.json) retains
 that commit, exact configuration/version/hash records and nonce. Runtime code
 equals integrated main `2ea5b78b6449b837db151e0d29c90895f6b51a4e`; clean
 SDKBench is pinned at `9aa9260920984e2ca05bcb293abb885fccd9c144`.
@@ -33,7 +33,7 @@ new probes. The 51 count means changed relative to that specific reference,
 not proven disjointness from every historical development draw. All drawn inputs
 are now inspected development cases and cannot be reused as unseen qualification.
 
-The [raw observations](evidence/compiler-application-gaps.json) retain every
+The [raw observations](../../artifacts/validation/compiler-application-gaps.json) retain every
 row and all 298 distinct normalized payloads as canonical JSON strings keyed
 by SHA-256. The index refers to ten separately hashed payload files, each below
 the repository's unchanged 1.8 MB per-file ceiling. Joining them reconstructs the
@@ -43,12 +43,12 @@ payload keys, reconstructs those exact bytes, and replays all 1,200 observations
 A row's original compile-wall value reconstructs the complete acceptance payload. An independently started process imported no FlagQuantum,
 Qiskit or Cirq and replayed all 1,200 rows through the unchanged evaluator,
 checking fixture/payload hashes, complete combination accounting, layouts and
-exact metric agreement. Its [proof and script](evidence/compiler-application-gaps-replay.json)
+exact metric agreement. Its [proof and script](../../artifacts/validation/compiler-application-gaps-replay.json)
 retain the original observation digest and complete replay scope.
 
 ## Quality comparisons without independent-seed inflation
 
-The [derived analysis](evidence/compiler-application-gaps-analysis.json)
+The [derived analysis](../../artifacts/validation/compiler-application-gaps-analysis.json)
 contains every paired result, changed/reference-control groups, source script,
 all positive Qiskit gaps and the prescribed next witness. Compare CZ count and
 two-body dependency depth jointly. A workflow dominates only when neither

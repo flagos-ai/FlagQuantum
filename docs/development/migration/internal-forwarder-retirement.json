@@ -6,6 +6,8 @@
     "flagquantum/_import_compat.py",
     "flagquantum/algorithms/_diagonal_objective.py",
     "flagquantum/compiler/_hybrid/IMPLEMENTATION.md",
+    "flagquantum/compiler/_hybrid/README.md",
+    "flagquantum/compiler/_hybrid/__init__.py",
     "flagquantum/compiler/_hybrid/analysis.py",
     "flagquantum/compiler/_hybrid/capture.py",
     "flagquantum/compiler/_hybrid/diagnostics.py",
@@ -23,6 +25,7 @@
     "flagquantum/compiler/_hybrid/frontend/quantum.py",
     "flagquantum/compiler/_hybrid/frontend/source.py",
     "flagquantum/compiler/_hybrid/lowering.py",
+    "flagquantum/compiler/_hybrid/model.py",
     "flagquantum/compiler/_hybrid/passes.py",
     "flagquantum/compiler/_hybrid/rewrites.py",
     "flagquantum/compiler/_hybrid/runtime_inputs.py",
@@ -30,6 +33,7 @@
     "flagquantum/compiler/_hybrid/specialize.py",
     "flagquantum/compiler/_hybrid/transforms.py",
     "flagquantum/compiler/_hybrid/unitary_effects.py",
+    "flagquantum/compiler/_hybrid/verifier.py",
     "flagquantum/compiler/_torch/README.md",
     "flagquantum/compiler/_torch/__init__.py",
     "flagquantum/compiler/_torch/module_builder.py",
@@ -42,6 +46,8 @@
     "flagquantum/compute/flagos.py",
     "flagquantum/compute/pytorch.py",
     "flagquantum/compute/registry.py",
+    "flagquantum/core/_composition.py",
+    "flagquantum/core/_gate_methods.py",
     "flagquantum/core/algebra/README.md",
     "flagquantum/core/algebra/__init__.py",
     "flagquantum/core/algebra/pauli.py",
@@ -293,7 +299,8 @@
     "flagquantum/core/algebra",
     "flagquantum/compiler/_torch",
     "flagquantum/compiler/_hybrid/frontend",
-    "flagquantum/compiler/_hybrid/dynamic"
+    "flagquantum/compiler/_hybrid/dynamic",
+    "flagquantum/compiler/_hybrid"
   ],
   "retained_public": [
     {
@@ -3588,50 +3595,7 @@
       "retained_private_globals": []
     }
   ],
-  "pr1084_internal_dependencies": [
-    {
-      "path": "flagquantum/compiler/_hybrid/__init__.py",
-      "owners": [
-        "flagquantum/compiler/frontends/_structured/__init__.py"
-      ],
-      "classification": "1084 integration dependency, not public API",
-      "consumers": [
-        "tests/team/compiler/test_construction_register_width_model.py",
-        "tests/unit/test_drawer_register_score.py"
-      ],
-      "basis": "audited #1084 base-to-head changed-source imports",
-      "removal_condition": "update the two incoming test files to compiler.frontends._structured during #1084 integration; remove model.py, verifier.py and their import parent together",
-      "owner": "Integration"
-    },
-    {
-      "path": "flagquantum/compiler/_hybrid/model.py",
-      "owners": [
-        "flagquantum/compiler/frontends/_structured/model.py"
-      ],
-      "classification": "1084 integration dependency, not public API",
-      "consumers": [
-        "tests/team/compiler/test_construction_register_width_model.py",
-        "tests/unit/test_drawer_register_score.py"
-      ],
-      "basis": "audited #1084 base-to-head changed-source imports",
-      "removal_condition": "update the two incoming test files to compiler.frontends._structured during #1084 integration; remove model.py, verifier.py and their import parent together",
-      "owner": "Integration"
-    },
-    {
-      "path": "flagquantum/compiler/_hybrid/verifier.py",
-      "owners": [
-        "flagquantum/compiler/frontends/_structured/verifier.py"
-      ],
-      "classification": "1084 integration dependency, not public API",
-      "consumers": [
-        "tests/team/compiler/test_construction_register_width_model.py",
-        "tests/unit/test_drawer_register_score.py"
-      ],
-      "basis": "audited #1084 base-to-head changed-source imports",
-      "removal_condition": "update the two incoming test files to compiler.frontends._structured during #1084 integration; remove model.py, verifier.py and their import parent together",
-      "owner": "Integration"
-    }
-  ],
+  "pr1084_internal_dependencies": [],
   "retired_private_forwarding_statements": [
     [
       "flagquantum/algorithms/amplitude_estimation.py",
@@ -5978,5 +5942,58 @@
     "new_serialization_locators": 1,
     "new_retained_types": 2,
     "incoming_source_snapshot": "11fd9fa27ec31e74f03277010762e8d25d17c105"
+  },
+  "retired_1084_merge_buffers": [
+    {
+      "path": "flagquantum/compiler/_hybrid/__init__.py",
+      "owners": [
+        "flagquantum/compiler/frontends/_structured/__init__.py"
+      ],
+      "classification": "retired unused private merge buffer",
+      "consumers": [
+        "tests/team/compiler/test_construction_register_width_model.py",
+        "tests/unit/test_drawer_register_score.py"
+      ],
+      "basis": "No current operational callers or public namespace identity; incoming tests are absent current and require their own implementation integration.",
+      "removal_condition": "Removed now; reconcile incoming imports and model/verifier changes into canonical structured owners during actual1084integration.",
+      "owner": "Integration"
+    },
+    {
+      "path": "flagquantum/compiler/_hybrid/model.py",
+      "owners": [
+        "flagquantum/compiler/frontends/_structured/model.py"
+      ],
+      "classification": "retired unused private merge buffer",
+      "consumers": [
+        "tests/team/compiler/test_construction_register_width_model.py",
+        "tests/unit/test_drawer_register_score.py"
+      ],
+      "basis": "No current operational callers or public namespace identity; incoming tests are absent current and require their own implementation integration.",
+      "removal_condition": "Removed now; reconcile incoming imports and model/verifier changes into canonical structured owners during actual1084integration.",
+      "owner": "Integration"
+    },
+    {
+      "path": "flagquantum/compiler/_hybrid/verifier.py",
+      "owners": [
+        "flagquantum/compiler/frontends/_structured/verifier.py"
+      ],
+      "classification": "retired unused private merge buffer",
+      "consumers": [
+        "tests/team/compiler/test_construction_register_width_model.py",
+        "tests/unit/test_drawer_register_score.py"
+      ],
+      "basis": "No current operational callers or public namespace identity; incoming tests are absent current and require their own implementation integration.",
+      "removal_condition": "Removed now; reconcile incoming imports and model/verifier changes into canonical structured owners during actual1084integration.",
+      "owner": "Integration"
+    }
+  ],
+  "construction_ownership": {
+    "qualified_parent": "923e8e26f5386793b08779a3b1140be163a86333",
+    "private_implementation_moves": {
+      "flagquantum/core/_gate_methods.py": "flagquantum/compiler/construction/gate_methods.py",
+      "flagquantum/core/_composition.py": "flagquantum/compiler/construction/composition.py"
+    },
+    "Core_public_controlled_rule_unchanged": true,
+    "no_new_public_compatibility": true
   }
 }

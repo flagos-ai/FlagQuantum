@@ -10,7 +10,7 @@ workflows finds 719 commutation-analysis calls. In the ordinary workflow,
 same fixed-point optimization call. The target-artifact workflow has no such
 repeat among its 431 calls. Every census output and audit matches the prior
 unchanged-main quality archive. See
-[evidence](evidence/commutation-duplicate-census.json). These are work counts,
+[evidence](../../artifacts/validation/commutation-duplicate-census.json). These are work counts,
 not a resource result or a universal proportion for quantum programs.
 
 Reuse the existing parameter-blind analysis inside the native optimization
