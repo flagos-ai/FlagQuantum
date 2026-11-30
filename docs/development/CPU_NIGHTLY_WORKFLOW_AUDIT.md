@@ -82,3 +82,30 @@ readers and the preparation steps. The complete PR workflow remains Q-0011.
 This procedural module defines no quantum primitive stream, resource model,
 complex state, measurement history or private work register. Those remain owned
 by the algorithm tests selected by the existing tier.
+
+## Complete integer and bit encoding dependency boundary, 2026-11-30
+
+The complete integer, bit, bounded integer, bounded value, one's-complement,
+fixed-point, vectorized integer and array-value encoding test files now route
+missing NumPy through the existing unavailable_reference policy. The bounded
+SELECT consumer also routes missing Cirq through that policy. Optional runs
+explicitly skip unavailable references, while mandatory reference execution
+preserves the original ModuleNotFoundError. The runtime dependency witness
+introduced in the preceding batch now applies the same NumPy policy.
+
+Actual missing-SDK injection covers all eight modules and both affected
+consumer calls in both policy modes. The eight complete encoding files pass
+1,967 cases with eleven retained original numerical warnings. The final
+runtime/dependency-boundary collection passes 23 selected cases with one
+dependency deprecation warning. Strict typing passes the two typed dependency
+witness files. Existing untyped encoding test functions have no whole-file
+strict certificate. Black, Ruff, Integration scope, architecture, IR, protected
+API and whitespace checks pass.
+
+The unchanged global dependency-policy scanner reports 545 findings after this
+batch, compared with 555 before it. These ten resolved references are actual
+dependency handling changes. Remaining findings and the hosted frozen-input
+preparation gap keep Q-0009 and Q-0011 open. The complete existing quantum gate,
+complex-state, measured-history, work cleanup and separate resource assertions
+ran through their original test entry points. No physical algorithm or resource
+model was changed by this dependency-boundary repair.

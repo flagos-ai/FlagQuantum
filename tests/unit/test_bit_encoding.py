@@ -1,7 +1,13 @@
 """Original quantum/classical single-bit value, identity and array semantics."""
 
-import numpy as np
 import pytest
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 
 from flagquantum.simulation.bit_encoding import (
     bit_array_from_bits,

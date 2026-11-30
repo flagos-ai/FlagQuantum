@@ -2,9 +2,15 @@
 
 from itertools import islice
 
-import numpy as np
 import pytest
 import sympy
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 
 from flagquantum.simulation.fixed_point_encoding import (
     fixed_point_array_from_bits,

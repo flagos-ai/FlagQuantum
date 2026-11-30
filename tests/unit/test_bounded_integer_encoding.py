@@ -3,9 +3,15 @@
 from collections import Counter
 from itertools import product
 
-import numpy as np
 import pytest
 import sympy
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 
 from flagquantum.simulation.bounded_integer_encoding import (
     bounded_integer_array_from_bits,
@@ -126,7 +132,10 @@ def test_bounded_array_calls_shared_scalar_owners_and_default_vectorizer(monkeyp
 
 
 def test_valid_bounded_addresses_source_stream_all_histories_and_complex_cleanup():
-    import cirq
+    try:
+        import cirq
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
     import torch
     from qualtran.bloqs.multiplexers.select_pauli_lcu import (
         SelectPauliLCU as SourceSelect,

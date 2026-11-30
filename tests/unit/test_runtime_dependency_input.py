@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._reference_dependencies import unavailable_reference
 from tests.unit.test_development_tools import REFERENCE
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
@@ -107,7 +108,10 @@ def test_isolated_notebook_application(tmp_path: Path) -> None:
 
 @pytest.mark.usefixtures("runtime_paths")
 def test_pyzx_unitary_prefix_and_measured_export_boundary() -> None:
-    import numpy as np
+    try:
+        import numpy as np
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
 
     import flagquantum as fq
     from flagquantum.compiler.openqasm import emit_openqasm

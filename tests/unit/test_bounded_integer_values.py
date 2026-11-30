@@ -1,8 +1,14 @@
 """Bounded values retain source shape, type and comparison-order differences."""
 
-import numpy as np
 import pytest
 import sympy
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 
 from flagquantum.simulation.bounded_integer_values import (
     bounded_integer_default_bound,
