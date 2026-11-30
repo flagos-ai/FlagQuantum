@@ -5,7 +5,11 @@ from dataclasses import replace
 from ...core.ir.program import ProgramRecord, verify_program_record
 from ...core.ir.program.register_verifier import executable_register_width
 from .entry_bindings import entry_input_layout
-from .register_binding import BoundRegisterProgram, bind_register_program
+from .register_binding import (
+    BoundRegisterProgram,
+    WorkspaceEvent,
+    bind_register_program,
+)
 
 
 def _bind_local_register_program(
@@ -63,6 +67,22 @@ def _bind_local_register_program(
         allow_workspace_outputs=True,
         input_ownership=tuple((wire, False) for wire in range(offset)),
     )
+    if not offset and not sum(capacity.values()) and bound.circuit.instructions:
+        # A registerless scalar still needs a physical SDK carrier lease.
+        # Record its lifetime so export can map it through the qubit manager.
+        bound = replace(
+            bound,
+            events=(
+                WorkspaceEvent(0, "allocate", (0,), False, instruction_offset=0),
+                WorkspaceEvent(
+                    1,
+                    "free",
+                    (0,),
+                    False,
+                    instruction_offset=len(bound.circuit.instructions),
+                ),
+            ),
+        )
     used = set(range(offset))
     used.update(wire for gate in bound.circuit.instructions for wire in gate.wires)
     used.update(wire for event in bound.events for wire in event.wires)

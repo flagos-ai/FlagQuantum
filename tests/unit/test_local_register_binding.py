@@ -147,3 +147,41 @@ def test_local_empty_component_retains_scalar_carrier() -> None:
     assert bound.circuit.instructions == ()
     assert bound.outputs == ()
     assert bound.events == ()
+
+
+def test_registerless_scalar_records_physical_carrier_lease() -> None:
+    from flagquantum.compiler.registers.primitives.global_phase_component import (
+        scalar_phase_program,
+    )
+
+    bound = _bind_local_register_program(scalar_phase_program(0.37), "main")
+    assert bound.outputs == ()
+    assert len(bound.circuit.instructions) == 4
+    assert [
+        (event.kind, event.wires, event.instruction_offset) for event in bound.events
+    ] == [
+        ("allocate", (0,), 0),
+        ("free", (0,), 4),
+    ]
+
+
+def test_registerless_scalar_export_replays_its_clean_lease() -> None:
+    import numpy as np
+    import torch
+
+    from flagquantum.compiler.registers.primitives.global_phase_component import (
+        scalar_phase_program,
+    )
+    from flagquantum.ecosystem.cirq._register_gate import RegisterCirqGate
+
+    cirq = pytest.importorskip("cirq")
+    bound = _bind_local_register_program(scalar_phase_program(0.37), "main")
+    gate = RegisterCirqGate(bound, Signature(()), feedback_key_prefix="scalar")
+    operations = cirq.decompose_once(gate.on())
+    assert len(operations) == 4
+    qubits = sorted({q for op in operations for q in op.qubits})
+    assert len(qubits) == 1
+    matrix = cirq.Circuit(operations).unitary(qubit_order=qubits)
+    np.testing.assert_allclose(matrix, np.exp(0.37j) * np.eye(2), atol=1e-12, rtol=0)
+    state = torch.tensor([1, 0], dtype=torch.complex128)
+    assert torch.count_nonzero(torch.as_tensor(matrix) @ state) == 1

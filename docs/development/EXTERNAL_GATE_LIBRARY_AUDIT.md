@@ -814,3 +814,21 @@ g2-controlled-private-work-full-baseline-20261201.log and
 g2-controlled-private-work-full-20261201.log in ftqc-reference-env. The JSON
 g2-controlled-private-work-baseline-comparison-20261201.json records the exact
 failure-set comparison.
+
+## Registerless scalar SDK lease correction — 2026-12-01
+
+The local finite binder now records allocation and release for the existing
+physical carrier of a registerless scalar body. The logical signature and
+outputs stay empty. The carrier owns one clean lease covering exactly the four
+X/phase/X/phase primitives. SDK export can therefore replay these gates with
+its qubit manager instead of accessing an unbound physical wire. Numerical
+phase, call-local scheduling and source code remain unchanged.
+
+Both local-binding and registerless-effect complete files plus the two complete
+register import/lifetime files pass 54 cases. An SDK export regression checks
+the complete two-by-two complex operator against exp(0.37i) times identity and
+the returned clean-state support. Strict two-file typing, Black, Ruff, scope,
+architecture, IR and API checks pass. The two MatrixGate source-graph cases
+previously raising a lease error now reach the independent old carrier-position
+assertion. That assertion and the broader 352-case gate-stream baseline remain
+open, so this correction does not close the external-gate parent.
