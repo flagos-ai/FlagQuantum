@@ -81,8 +81,8 @@ identity leaves in that stream.
 Ten directional resource rows in
 `g2-chebyshev-constructor-resources-20261125.json` separate actual primitive
 inventories and private/live peaks from original QEC/logical-peak estimates.
-For the ordinary even example, execution emits 88 T-family, 196 CX, 56 H,
-8 measurements, 12 CZ, 8 reset, 8 phase, 104 X and explicit identity/atomic
+For the ordinary even example, execution emits 88 T-family, 204 CX, 56 H,
+8 measurements, 8 CZ, 8 reset, 40 phase, 128 X and explicit identity/atomic
 controlled-H leaves, with two private/eight live wires. Its source model
 reports eight CSwap, eight And, 192 Clifford, eight rotations, eight
 measurements and peak eight. Model CSwap/rotation counts are not emitted
@@ -121,3 +121,22 @@ sparse-large numerical checks above retain their explicit scope rather than
 claiming those deselected source tests ran. Fourteen implementation/test files
 pass strict typing. Black, Ruff, team scopes, language, architecture, IR and
 public API checks pass; dependency findings match the existing 720-line baseline.
+
+## Complete consumer recertification on 2026-12-01
+
+The ordinary-even captured stream contains 568 instructions in each direction
+on Cirq 1.6.1 and 1.7.0. A bounded historical module probe reproduces 520 before
+0c9292773 and 568 at that commit and the current head. Twelve opaque matrix
+leaves become the unchanged SDK finite recipes, adding 24 X, 32 phase and four
+Z instructions while removing twelve any instructions. All other inventory
+entries remain identical. The prior 196 CX / 12 CZ prose was inconsistent
+with the actual historical capture, which already had 204 CX / eight CZ.
+The complete consumer now checks the full primitive inventory in both
+directions. Analytical source estimates remain separate and unchanged.
+
+The source hashes, actual Kickmix Simulator admission, complete complex branch
+checks, private-work cleanup and scaled-root sparse comparisons remain active.
+Strict typing uses defining source modules and concrete union narrowing.
+Optional Cirq absence follows the existing shared dependency policy.
+
+Final verification passes 420 complete consumer/shared absence cases with four original protobuf warnings, 45 Cirq 1.6 consumer/matrix cases with 51 original warnings, 55 native neighbors and 100 register/integration cases. Strict three-file typing, Black/Ruff, Ecosystem scope, architecture, IR/API and whitespace pass. The global dependency gate remains failed with 467 findings, down from 469. The full shared run exposed an obsolete scalar test entry name and an unguarded compatibility import, both corrected before acceptance. Receipts use the g2-chebyshev-recertification-20261201 prefix in ftqc-reference-env. Parent G2 counts remain unchanged.

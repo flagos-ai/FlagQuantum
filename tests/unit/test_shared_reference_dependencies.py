@@ -111,6 +111,11 @@ print(json.dumps(result))
         ("test_classical_swap", "sympy", None),
         ("test_block_encoding_ui_export", "numpy", None),
         ("test_chebyshev_block_encoding", "numpy", None),
+        (
+            "test_chebyshev_external_file",
+            "cirq",
+            ("test_atomic_source_fredkin_uses_its_literal_clifford_t_recipe", ()),
+        ),
         ("test_bell_tensor_workflow", "numpy", None),
         ("test_bookkeeping_component_control", "numpy", None),
         ("test_bookkeeping_component_control", "cirq", None),
@@ -311,7 +316,7 @@ print(json.dumps(result))
         (
             "test_global_phase_source_binding",
             "cirq",
-            "test_original_external_scalar_conventions_and_static_refusal",
+            "test_original_external_scalar_conventions_and_explicit_carriers",
         ),
         (
             "test_foreign_phase_addition",

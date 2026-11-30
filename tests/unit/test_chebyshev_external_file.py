@@ -13,15 +13,19 @@ from flagquantum.core.ir import CircuitIR
 from flagquantum.ecosystem.cirq._block_encoding import import_block_encoding
 from flagquantum.ecosystem.cirq._feedback_import import import_cirq_feedback
 from flagquantum.simulation.unitary import get_unitary
+from tests._reference_dependencies import unavailable_reference
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
 
 def test_atomic_source_fredkin_uses_its_literal_clifford_t_recipe() -> None:
-    import cirq
-    from qualtran.bloqs.basic_gates import TwoBitCSwap
+    try:
+        import cirq
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
     from qualtran.bloqs.basic_gates import swap as source_module
-    from qualtran.bloqs.block_encoding import Unitary
+    from qualtran.bloqs.basic_gates.swap import TwoBitCSwap
+    from qualtran.bloqs.block_encoding.unitary import Unitary
 
     raw = Path(source_module.__file__).read_bytes()
     assert (
@@ -55,8 +59,11 @@ def test_atomic_source_fredkin_uses_its_literal_clifford_t_recipe() -> None:
 def test_original_controlled_comparator_has_no_partial_register_decomposition(
     adjoint: bool,
 ) -> None:
-    import cirq
-    from qualtran import DecomposeTypeError
+    try:
+        import cirq
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
+    from qualtran._infra.bloq import DecomposeTypeError
     from qualtran.bloqs.arithmetic.comparison import SingleQubitCompare
 
     leaf = SingleQubitCompare(is_adjoint=adjoint).controlled()
@@ -67,9 +74,10 @@ def test_original_controlled_comparator_has_no_partial_register_decomposition(
 
 @pytest.fixture(scope="module", autouse=True)
 def frozen_chebyshev_sources() -> None:
+    from importlib import import_module
     from importlib.metadata import version
 
-    import kickmix
+    kickmix = import_module("kickmix")
     from qualtran.bloqs.block_encoding import chebyshev_polynomial
 
     assert version("qualtran") == "0.7.0"
@@ -92,7 +100,9 @@ def test_actual_original_child_replaces_chebyshev_consumer(odd: bool) -> None:
         _chebyshev_poly_even,
         _chebyshev_poly_odd,
     )
-    from qualtran.resource_counting import QECGatesCost, QubitCount, get_cost_value
+    from qualtran.resource_counting._bloq_counts import QECGatesCost
+    from qualtran.resource_counting._costing import get_cost_value
+    from qualtran.resource_counting._qubit_counts import QubitCount
 
     from flagquantum.algorithms.primitives.chebyshev_block_encoding import (
         ChebyshevBlockEncoding,
@@ -183,13 +193,13 @@ def test_symbolic_packed_declaration_resolves_to_actual_external_children(
     order: int, scaled: bool
 ) -> None:
 
-    from qualtran import DecomposeTypeError
-    from qualtran.bloqs.basic_gates import Identity
-    from qualtran.bloqs.block_encoding import (
+    from qualtran._infra.bloq import DecomposeTypeError
+    from qualtran.bloqs.basic_gates.identity import Identity
+    from qualtran.bloqs.block_encoding.chebyshev_polynomial import (
         ChebyshevPolynomial,
         ScaledChebyshevPolynomial,
-        Unitary,
     )
+    from qualtran.bloqs.block_encoding.unitary import Unitary
     from sympy import Symbol, sympify
 
     from flagquantum.algorithms.primitives._block_metadata import (
@@ -217,7 +227,11 @@ def test_symbolic_packed_declaration_resolves_to_actual_external_children(
     declaration = source_cls(symbolic_child, order)
     # The source's explicit guard is on symbolic signal width. No physical
     # source or native circuit is claimed for an unresolved declaration.
-    guarded = declaration.linear_combination if scaled else declaration
+    guarded = (
+        declaration.linear_combination
+        if isinstance(declaration, ScaledChebyshevPolynomial)
+        else declaration
+    )
     with pytest.raises(DecomposeTypeError, match="Cannot decompose symbolic"):
         guarded.decompose_bloq()
     substitutions = {s: 1, a: 1, r: 1}
@@ -229,7 +243,11 @@ def test_symbolic_packed_declaration_resolves_to_actual_external_children(
         if scaled
         else ChebyshevBlockEncoding(external, order)
     )
-    lowered = native.linear_combination if scaled else native
+    lowered = (
+        native.linear_combination
+        if isinstance(native, ScaledChebyshevBlockEncoding)
+        else native
+    )
     if isinstance(lowered, LinearCombinationBlockEncoding):
         symbolic_signature = source_linear_combination_signature(
             s,
@@ -304,23 +322,32 @@ def test_symbolic_packed_declaration_resolves_to_actual_external_children(
 
         return bind
 
+    operation: _CircuitOperation
     for adjoint in (False, True):
         if isinstance(lowered, ChebyshevBlockEncoding):
             nw, nb = lowered.reflection_requirements()
             work = tuple(range(logical, logical + nw))
             operation = lowered.make_on(
                 plain,
-                **ports,
+                system=ports["system"],
+                ancilla=ports["ancilla"],
+                resource=ports["resource"],
                 reflection_workspace=work,
                 reflection_classical_bits=tuple(range(nb)),
                 adjoint=adjoint,
             )
         else:
+            terms = lowered.block_encodings
+            assert all(isinstance(term, ChebyshevBlockEncoding) for term in terms)
+            binders = []
+            for term in terms:
+                assert isinstance(term, ChebyshevBlockEncoding)
+                binders.append(controlled_term(term))
             scratch = _lcu_scratch(lowered, False)
             work = tuple(range(logical, logical + scratch))
             operation = _bind_lcu(
                 lowered,
-                tuple(controlled_term(term) for term in lowered.block_encodings),
+                tuple(binders),
                 ports,
                 work,
                 tuple(range(scratch)),
@@ -339,9 +366,12 @@ def test_symbolic_packed_declaration_resolves_to_actual_external_children(
 def test_symbolic_chebyshev_fallback_counts_and_zero_count_callee_peaks(
     order: int, adjoint: bool, legacy: bool
 ) -> None:
-    from qualtran.bloqs.basic_gates import TGate
-    from qualtran.bloqs.block_encoding import ChebyshevPolynomial, Unitary
-    from qualtran.resource_counting import QECGatesCost, QubitCount, get_cost_value
+    from qualtran.bloqs.basic_gates.t_gate import TGate
+    from qualtran.bloqs.block_encoding.chebyshev_polynomial import ChebyshevPolynomial
+    from qualtran.bloqs.block_encoding.unitary import Unitary
+    from qualtran.resource_counting._bloq_counts import QECGatesCost
+    from qualtran.resource_counting._costing import get_cost_value
+    from qualtran.resource_counting._qubit_counts import QubitCount
     from sympy import Symbol, simplify
 
     from flagquantum.algorithms.primitives.chebyshev_block_encoding import (
@@ -420,7 +450,7 @@ def test_all_original_factory_serialization_outcomes_and_capture_admission() -> 
     from tests.unit.measurement_certificate import certify_erasure_histories
 
     for example, diagnostic, physical in (
-        (_chebyshev_poly_even, "SpecializeOnCtrlBit.ONE", (8, 520)),
+        (_chebyshev_poly_even, "SpecializeOnCtrlBit.ONE", (8, 568)),
         (_chebyshev_poly_odd, "", (1, 5)),
         (_scaled_chebyshev_poly_even, "Unable to find a Bloq", None),
         (_scaled_chebyshev_poly_odd, "Unable to find a Bloq", (32, 989)),
@@ -438,6 +468,24 @@ def test_all_original_factory_serialization_outcomes_and_capture_admission() -> 
             )
             for ir in block.snapshots[:2]:
                 assert (ir.n_wires, len(ir.instructions)) == physical
+                if example is _chebyshev_poly_even:
+                    # Finite source MatrixGate recipes replace twelve opaque
+                    # leaves. Scalar phases remain explicit in both directions.
+                    assert Counter(g.name for g in ir.instructions) == {
+                        "i": 8,
+                        "x": 128,
+                        "s": 12,
+                        "phase": 40,
+                        "cx": 204,
+                        "z": 4,
+                        "h": 56,
+                        "t": 48,
+                        "tdg": 40,
+                        "measure": 8,
+                        "cz": 8,
+                        "reset": 8,
+                        "ch": 4,
+                    }
                 assert CircuitIR.from_json(ir.to_json()).to_json() == ir.to_json()
                 events = certify_erasure_histories(
                     ir.instructions,
@@ -499,11 +547,13 @@ def test_actual_scaled_odd_root_matches_native_full_sparse_outputs() -> None:
 def test_symbolic_integer_reflection_diagnostics_match_source_admission(
     width: int,
 ) -> None:
-    from qualtran import BloqError
+    from qualtran._infra.composite_bloq import BloqError
     from qualtran.bloqs.reflections.reflection_using_prepare import (
         ReflectionUsingPrepare,
     )
-    from qualtran.resource_counting import QECGatesCost, QubitCount, get_cost_value
+    from qualtran.resource_counting._bloq_counts import QECGatesCost
+    from qualtran.resource_counting._costing import get_cost_value
+    from qualtran.resource_counting._qubit_counts import QubitCount
     from sympy import Integer
 
     from flagquantum.compiler._component_trace.resource_model import GateCost
