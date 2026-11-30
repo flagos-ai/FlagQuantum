@@ -140,3 +140,27 @@ and work requirements. K-0232 stays open for that unverified31/32-bit nonempty
 logical scope. Empty outputs through32already match. No huge table was
 allocated,no source refusal was bypassed,and no native width contract is widened.
 This audit does not turn missing execution evidence into faithful acceptance.
+
+## Original 32-bit nonempty erasure boundary — 2026-11-30
+
+The unchanged generator's 32-bit erasure path is now executed separately from
+forward lookup. A one-output-bit, one-row false table reaches gen_unlookup's
+initial maximum-row calculation. UndefinedBehaviorSanitizer diagnoses the
+32-bit signed-int shift at gen_lookup.cc:93 before phase-table allocation.
+This proves a separate original erasure defect. The source blob remains
+ d527eeeddf06c10ffe69ab6408594c60fd248182.
+
+The probe reuses the original builder and its real allocation/generator
+owners, compiled with clang++ C++20 and undefined sanitizer without recovery.
+No source modification or large phase table is involved. Raw source, command
+harness and receipt are retained as g2_unlookup_wide_probe_20261130.cc/.py and
+g2-unlookup-wide-probe-20261130.json in the external reference workspace.
+Its nonzero sanitizer exit is the expected diagnostic, not successful quantum
+execution. No amplitudes, cleanup, measured gate counts or model equivalence
+are inferred from this refused path.
+
+K-0232 and K-0180 retain the 31-bit nonempty erasure boundary. That path attempts
+2**31 classical phase leases before unfolding, so the current constant-table
+probe cannot establish its complete execution within available memory. The
+native portable 30-bit limit remains explicit. Existing complete finite stream,
+measurement-branch and ownership evidence is reused within its verified domain.
