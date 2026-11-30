@@ -87,7 +87,9 @@ def _program(plan: ExecutionPlan) -> CircuitIR:
     program_fingerprint = fingerprints["program"]
     # Decode this freshly validated snapshot once. Independent public calls
     # still validate their own payload and all live controls below.
-    sealed_program = CircuitIR.from_dict(payload["program"])
+    program_payload = payload["program"]
+    assert isinstance(program_payload, Mapping)
+    sealed_program = CircuitIR.from_dict(program_payload)
     del payload, fingerprints
     if plan.state_bytes != decision["state_bytes"]:
         raise ExecutionContractError(
