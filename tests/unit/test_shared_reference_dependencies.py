@@ -57,6 +57,10 @@ print(json.dumps(result))
     [
         ("bit_view_call_checks", "numpy", None),
         ("test_logical_basis_descriptor", "sympy", None),
+        ("test_classical_tensor_arrays", "numpy", None),
+        ("test_classical_tensor_source_disposition", "numpy", None),
+        ("test_component_tensor_providers", "numpy", None),
+        ("test_conjunction_tensors", "numpy", None),
         ("test_legacy_basis_vector_factories", "sympy", None),
         (
             "test_register_int_vector",

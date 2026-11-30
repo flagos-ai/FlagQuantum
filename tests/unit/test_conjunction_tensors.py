@@ -6,18 +6,26 @@ from dataclasses import replace
 from itertools import product
 from typing import Any
 
-import numpy as np
 import pytest
 import torch
 
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+except ModuleNotFoundError as _reference_import_error:
+    unavailable_reference(_reference_import_error)
+
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from examples.algorithms.conjunction_tensors import (
-    conjunction_program,
     conjunction_providers,
     main,
 )
 from flagquantum.circuit import Circuit
 from flagquantum.compiler.registers.component_graph import iter_component_calls
+from flagquantum.compiler.registers.control.conjunction_program import (
+    conjunction_program,
+)
 from flagquantum.compiler.registers.control.multi_control import multi_and_ir
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import FunctionRecord

@@ -5,9 +5,15 @@ from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
 
-import numpy as np
 import pytest
 import torch
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+except ModuleNotFoundError as _reference_import_error:
+    unavailable_reference(_reference_import_error)
 
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.component_graph import iter_component_calls
@@ -125,7 +131,7 @@ def test_directional_array_leaf_source_quantum_composition_codecs_and_append(
     record, source, sig = fixtures(shape)
     count = int(np.prod(shape))
     like = torch.empty((), dtype=dtype)
-    labels: dict[tuple[str, int], int] = {}
+    labels: dict[tuple[object, int], int] = {}
     src_in, inc = source_bindings(source.signature.lefts(), "in", labels)
     src_out, out = source_bindings(source.signature.rights(), "out", labels)
     expected = my_tensors_from_classical_action(source, src_in, src_out)[0]
@@ -228,7 +234,7 @@ def test_empty_array_original_codec_failure_remains_visible(
     from tests.unit.test_register_tensor_binding import source_bindings
 
     _, source, sig = fixtures(shape)
-    labels: dict[tuple[str, int], int] = {}
+    labels: dict[tuple[object, int], int] = {}
     src_in, inc = source_bindings(source.signature.lefts(), "in", labels)
     src_out, out = source_bindings(source.signature.rights(), "out", labels)
     with pytest.raises(ValueError) as expected:

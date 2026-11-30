@@ -328,3 +328,29 @@ three changed files. Black/Ruff, Compiler scope, architecture, IR/API and diff
 checks pass. No source reference, production algorithm or checker rule changes.
 This closes the two files' required-reference failure behavior. Whole G2 parents
 remain subject to their existing source-role and constructor-width obligations.
+
+## Complete classical-array and conjunction tensor dependency batch — 2026-12-01
+
+Four complete source comparison files now guard NumPy through the established
+required-reference owner. These files cover directional classical arrays,
+original classical tensor disposition, explicit component tensor providers and
+measured conjunction tensors. Eight actual missing-NumPy subprocess cases pass
+in optional and mandatory modes. The complete116case regression passes without
+skips, retaining48source numerical warnings in And tensor contractions. Complex
+states, source call order, measurement branches, work cleanup, provider
+replacement/gradients and separate primitive/model assertions are unchanged.
+
+Two invariant label-map annotations now match the shared source-binding owner.
+The conjunction fixture imports its Program constructor from its authoritative
+Compiler module instead of an incidental example re-export. Strict mypy passes
+four files under normal configuration. The classical-array fixture additionally
+uses the locked source as MYPYPATH with follow-imports=silent so its real Bloq
+base class is resolved; it passes separately. This is a scoped five-file receipt,
+not whole-repository type certification. No cast, ignore or checker suppression
+is introduced. Black/Ruff, Simulation scope, architecture, IR/API and diff pass.
+
+The unchanged global dependency scan now reports510findings, down from514.
+The four removed findings are exactly the four touched source comparison files.
+The global check still fails. This dependency closure does not accept the whole
+workflow parent. Production numerical functions and frozen references remain
+unchanged. Original warnings remain visible.
