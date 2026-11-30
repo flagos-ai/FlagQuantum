@@ -1,5 +1,45 @@
 # Development requirement lock compiler audit
 
+## Current container migration disposition — 2026-11-30
+
+Q-0093 and Q-0111 satisfy the approved faithful-migration closure rule after
+complete recipe and wrapper review. Their native implementation was published
+in e7e5a753d. Earlier open status below records the stricter real-container
+certificate requirement before this individual disposition. The unavailable
+platform certificate is retained separately from functional migration acceptance.
+
+The complete Dockerfile responsibility map is Python 3.10 base selection,
+/pip-compile working directory, owner-supplied pip-tools bootstrap installation,
+complete dependency input copy and invocation of the accepted eight-profile
+compiler. Native staging additionally supplies existing output pins and only
+the four required standard-library helper modules and initializer. The original
+shell responsibility map is build, acquire container identity, copy all eight
+environment files from /pip-compile/envs, and remove the container with volumes.
+Each role has an authoritative owner in requirement_lock_container.py.
+
+Current source/native subprocess replacement and actual offline pip-compile
+regression passes all 53 cases without skips in 17.38 seconds. It verifies both
+frozen source blobs, command order, all eight outputs, staging cleanup, repeated
+equal-content publication, build/create/copy/removal failures, absent bootstrap
+and incomplete exports. Strict typing passes the three complete container,
+compiler and container-test files. The first command used a nonexistent test
+filename and collected zero cases; only the corrected run supplies evidence.
+Existing process/file ownership and architecture/IR/API evidence is reused.
+
+Read-only Docker inspection again reports client 29.6.2 on darwin/arm64, context
+desktop-linux, Server null and no daemon at the configured desktop socket. No
+daemon was started, image pulled or scientific dependency installed. Linux
+Python 3.10 image execution, package resolution and real export remain missing
+platform certificates. The separate scientific declaration/lock parents remain
+open. There is no claim of Linux runtime, scientific lock or performance parity.
+
+Native removal in finally after copy/read failure intentionally improves the
+original copy-failure leak. Publication can still leave a prefix on a filesystem
+write error; complete rerun is supported. Concurrency requires distinct image
+tags. These explicit adaptations are preserved, not represented as identical
+source failure behavior. Quantum primitives, amplitudes and work registers do
+not apply to these development process modules.
+
 ## Complete source and ownership
 
 Q-0099 and Q-0107 cover the complete pip-tools input declaration and its
