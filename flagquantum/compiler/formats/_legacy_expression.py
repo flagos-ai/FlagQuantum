@@ -95,6 +95,13 @@ _FUNCTIONS = {
     "subfactorial",
     "RisingFactorial",
     "FallingFactorial",
+    "catalan",
+    "harmonic",
+    "fibonacci",
+    "lucas",
+    "bernoulli",
+    "euler",
+    "bell",
 }
 _CURVE_FUNCTIONS = {"ec_times_x", "ec_times_y"}
 _MAX_EXPRESSION_LENGTH = 4096
@@ -154,6 +161,22 @@ def _check_combinatorial_budget(name: str, values: tuple[Expr, ...]) -> None:
             value > _MAX_INTEGER_BITS
             or name == "factorial2"
             and value < -_MAX_INTEGER_BITS
+        ):
+            raise SerializationError(
+                f"Legacy symbolic {name} exceeds the decode budget"
+            )
+    if name in {
+        "catalan",
+        "harmonic",
+        "fibonacci",
+        "lucas",
+        "bernoulli",
+        "euler",
+        "bell",
+    }:
+        if any(
+            isinstance(value, Integer) and abs(value) > _MAX_INTEGER_BITS
+            for value in values
         ):
             raise SerializationError(
                 f"Legacy symbolic {name} exceeds the decode budget"

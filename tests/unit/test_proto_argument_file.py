@@ -140,6 +140,19 @@ INTEGERS = (
     sympy.Mod(x, y),
     sympy.binomial(x, 2),
     sympy.KroneckerDelta(x, y),
+    sympy.catalan(x),
+    sympy.harmonic(x),
+    sympy.harmonic(x, y),
+    sympy.fibonacci(x),
+    sympy.fibonacci(x, y),
+    sympy.lucas(x),
+    sympy.bernoulli(x),
+    sympy.bernoulli(x, y),
+    sympy.euler(x),
+    sympy.euler(x, y),
+    sympy.bell(x),
+    sympy.bell(x, y),
+    sympy.Piecewise((sympy.catalan(x), x > 0), (sympy.harmonic(y), True)),
     sympy.factorial(x),
     sympy.factorial2(x),
     sympy.subfactorial(x),
@@ -459,6 +472,43 @@ def test_combinatorial_products_retain_eager_evaluation_budget(text: str) -> Non
     ),
 )
 def test_combinatorial_numeric_wire_matches_unchanged_source(text: str) -> None:
+    source = import_module("qualtran.serialization.args")
+    proto = import_module("qualtran.protos.args_pb2").IntOrSympy(sympy_expr=text)
+    original = source.int_or_sympy_from_proto(proto)
+    decoded = native.deserialize_integer_argument(proto.SerializeToString())
+    assert decoded == original
+    assert type(decoded) is type(original)
+
+
+@pytest.mark.parametrize(
+    "name", ("catalan", "harmonic", "fibonacci", "lucas", "bernoulli", "euler", "bell")
+)
+def test_combinatorial_sequences_bound_eager_evaluation(name: str) -> None:
+    source = import_module("qualtran.protos.args_pb2")
+    for argument in ("20000", "-20000"):
+        wire = source.IntOrSympy(sympy_expr=f"{name}({argument})").SerializeToString()
+        with pytest.raises(SerializationError, match="decode budget"):
+            native.deserialize_integer_argument(wire)
+
+
+@pytest.mark.parametrize(
+    "text",
+    (
+        "catalan(6)",
+        "harmonic(7)",
+        "harmonic(5, 2)",
+        "fibonacci(-7)",
+        "fibonacci(5, x)",
+        "lucas(-5)",
+        "bernoulli(6)",
+        "bernoulli(4, x)",
+        "euler(6)",
+        "euler(4, x)",
+        "bell(5)",
+        "bell(4, x)",
+    ),
+)
+def test_combinatorial_sequences_numeric_and_polynomial_wire(text: str) -> None:
     source = import_module("qualtran.serialization.args")
     proto = import_module("qualtran.protos.args_pb2").IntOrSympy(sympy_expr=text)
     original = source.int_or_sympy_from_proto(proto)

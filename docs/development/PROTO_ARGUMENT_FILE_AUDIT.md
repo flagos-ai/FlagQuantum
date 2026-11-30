@@ -190,3 +190,29 @@ stays open. Architecture, IR and public API baseline checks pass.
 The final concentrated regression passes 134 cases in 4.23 seconds with four
 retained source protobuf warnings. Strict typing passes both complete Python
 files. Black, Ruff, Compiler scope and whitespace checks pass.
+
+## Complete probed combinatorial sequence family — 2026-11-30
+
+The seven remaining successful constructors from the eleven-value intake are
+implemented in the same explicit numeric owner: catalan, harmonic, fibonacci,
+lucas, bernoulli, euler and bell. Source-printed symbolic roots and polynomial
+variants retain exact bytes, expression classes and values. Numeric wire probes
+also cover finite negative Fibonacci/Lucas indices, generalized harmonic values
+and Bernoulli/Euler/Bell polynomials. Mixed Piecewise consumers use the existing
+predicate grammar. All integer constructor arguments obey the existing decode
+budget before eager evaluation. No reference file or public type is changed.
+
+The complete native argument file, direct trigonometric and component consumers,
+and five unchanged source tests pass together: 171 cases in 3.95 seconds with
+four retained original protobuf warnings. Strict typing passes both complete
+changed Python files. Black, Ruff, Compiler scope and whitespace checks pass.
+This closes all eleven concrete combinatorial gaps from the recorded intake.
+Format conversion has zero primitive instructions and zero quantum workspace;
+existing complex measured Piecewise consumer evidence is retained unchanged.
+
+The whole argument parent remains open. The source decoder accepts arbitrary
+SymPy parse_expr inputs, including Boolean-valued roots outside the existing
+int-or-Expr contract and further numeric constructors. Passing these concrete
+families does not prove unrestricted grammar equivalence. Symbol assumption
+loss remains the original text wire limitation. Further intake must identify a
+source-success path and its native owner before extending this grammar.
