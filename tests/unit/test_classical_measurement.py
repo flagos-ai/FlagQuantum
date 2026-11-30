@@ -1,10 +1,17 @@
 """Measured numerical phases follow the unchanged original execution path."""
 
 from dataclasses import asdict
+from typing import Any, NoReturn
 
-import numpy as np
 import pytest
-import sympy
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+    import sympy
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 
 from flagquantum.simulation.classical_distributions import draw_classical_value
 from flagquantum.simulation.classical_measurement import (
@@ -41,7 +48,9 @@ pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
         "1",
     ],
 )
-def test_measure_x_raw_callbacks_retain_source_guards_and_phase_descriptors(value):
+def test_measure_x_raw_callbacks_retain_source_guards_and_phase_descriptors(
+    value: Any,
+) -> None:
     from qualtran.bloqs.basic_gates import MeasureX
     from qualtran.simulation.classical_sim import MeasurementPhase
 
@@ -92,13 +101,17 @@ def test_measure_x_raw_callbacks_retain_source_guards_and_phase_descriptors(valu
 )
 @pytest.mark.parametrize("atol", [0, 1e-8])
 def test_unit_phase_validation_matches_original_including_nan_and_array_errors(
-    phase, atol
-):
+    phase: Any, atol: float
+) -> None:
     from qualtran.simulation.classical_sim import _assert_valid_phase
+
+    def validate(p: Any) -> tuple[None]:
+        assert_unit_classical_phase(p, atol=atol)
+        return (None,)
 
     compare_calls(
         lambda p: (_assert_valid_phase(p, atol=atol),),
-        lambda p: (assert_unit_classical_phase(p, atol=atol),),
+        validate,
         (phase,),
     )
 
@@ -109,8 +122,8 @@ def test_unit_phase_validation_matches_original_including_nan_and_array_errors(
 )
 @pytest.mark.parametrize("outcome", [0, 1])
 def test_bound_phase_update_matches_original_state_without_revalidating_accumulator(
-    current, contribution, outcome
-):
+    current: complex, contribution: Any, outcome: int
+) -> None:
     from qualtran.bloqs.basic_gates import MeasureX
     from qualtran.simulation.classical_sim import (
         MeasurementPhase,
@@ -142,8 +155,8 @@ def test_bound_phase_update_matches_original_state_without_revalidating_accumula
 @pytest.mark.parametrize("value", [0, 1])
 @pytest.mark.parametrize("seed", [0, 91])
 def test_rng_and_fixed_measurement_sequences_match_original_complete_leaf_graph(
-    value, seed
-):
+    value: int, seed: int
+) -> None:
     from qualtran.bloqs.basic_gates import MeasureX
     from qualtran.simulation.classical_sim import do_phased_classical_simulation
 
@@ -177,7 +190,9 @@ def test_rng_and_fixed_measurement_sequences_match_original_complete_leaf_graph(
         )
 
 
-def test_phase_resolution_uses_exact_index_and_preserves_short_circuit(monkeypatch):
+def test_phase_resolution_uses_exact_index_and_preserves_short_circuit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     import flagquantum.simulation.classical_measurement as native
 
     index = (1, 2)
@@ -187,15 +202,15 @@ def test_phase_resolution_uses_exact_index_and_preserves_short_circuit(monkeypat
     with pytest.raises(KeyError):
         apply_classical_phase(1j, descriptor, {})
 
-    class Forbidden(dict):
-        def __getitem__(self, key):
+    class Forbidden(dict[tuple[str, tuple[int, ...]], object]):
+        def __getitem__(self, key: tuple[str, tuple[int, ...]]) -> NoReturn:
             pytest.fail("Numeric phases must not read measurement results")
 
     assert apply_classical_phase(1j, None, Forbidden()) == 1j
     assert apply_classical_phase(1j, -1, Forbidden()) == -1j
-    called = []
+    called: list[tuple[complex, float]] = []
 
-    def validate(value, *, atol):
+    def validate(value: complex, *, atol: float) -> NoReturn:
         called.append((value, atol))
         raise ValueError("replacement validator")
 
@@ -209,8 +224,8 @@ def test_phase_resolution_uses_exact_index_and_preserves_short_circuit(monkeypat
 @pytest.mark.parametrize("control,value", [(0, 0), (0, 1), (1, 0), (1, 1)])
 @pytest.mark.parametrize("include_output", [False, True])
 def test_controlled_measurement_retains_original_right_port_callback_failures(
-    control, value, include_output
-):
+    control: int, value: int, include_output: bool
+) -> None:
     from qualtran import CtrlSpec
     from qualtran._infra.controlled import Controlled
     from qualtran.bloqs.basic_gates import MeasureX
@@ -227,12 +242,14 @@ def test_controlled_measurement_retains_original_right_port_callback_failures(
     if include_output:
         named["c"] = 0
 
-    def child(q):
+    def child(q: object) -> int | MeasurementOutcomePhase:
         return measure_x_basis_phase(q)
 
-    def native():
+    callback: Any = child
+
+    def native() -> Any:
         return controlled_basis_phase(
-            named, ("ctrl",), ("q", "c"), normalize_control_patterns(1), child
+            named, ("ctrl",), ("q", "c"), normalize_control_patterns(1), callback
         )
 
     try:
@@ -244,7 +261,7 @@ def test_controlled_measurement_retains_original_right_port_callback_failures(
         same_value(native(), expected)
 
 
-def test_complete_complex_measurement_channels_and_copy_erasure_all_branches():
+def test_complete_complex_measurement_channels_and_copy_erasure_all_branches() -> None:
     import torch
     from qualtran.bloqs.basic_gates import MeasureX
     from qualtran.resource_counting import QECGatesCost, get_cost_value

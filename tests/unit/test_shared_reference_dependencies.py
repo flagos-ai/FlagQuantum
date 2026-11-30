@@ -56,6 +56,9 @@ print(json.dumps(result))
     "module,root,entry",
     [
         ("bit_view_call_checks", "numpy", None),
+        ("test_classical_distributions", "numpy", None),
+        ("test_classical_measurement", "numpy", None),
+        ("test_classical_measurement", "sympy", None),
         ("test_classical_square", "numpy", None),
         ("test_classical_square", "sympy", None),
         ("test_classical_sorted_duplicates", "numpy", None),

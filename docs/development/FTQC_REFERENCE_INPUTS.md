@@ -354,3 +354,23 @@ The four removed findings are exactly the four touched source comparison files.
 The global check still fails. This dependency closure does not accept the whole
 workflow parent. Production numerical functions and frozen references remain
 unchanged. Original warnings remain visible.
+
+## Complete sampling and measured-phase consumers — 2026-12-01
+
+The complete classical-distribution and measurement-phase verification files
+now share the optional/mandatory NumPy/SymPy import boundary. Six fresh actual
+absence probes pass in0.68s. Required mode retains the original missing-package
+exception. Optional mode explicitly skips the unavailable reference consumer.
+No original phase, random-state, fixed-value precedence, exception-order,
+complete complex branch, copied-work erasure or primitive/model assertion is
+removed. The fixed-signature callback remains an intentional external callback
+boundary so surplus measurement ports retain the actual Python arity failure.
+
+Both complete files pass147cases without skips/warnings in1.70s. Strict typing
+covers all three changed Python files. Black/Ruff, Simulation scope,
+architecture, IR/API and whitespace checks pass. Global dependency findings
+decrease476to474, and the unchanged global gate still fails. This verification
+batch emits no quantum primitives and adds no analytical cost model. Existing
+G2 parent acceptance remains1258/1280 with22open and9active. Proposal135 is a
+separate pending standalone relational argument contract; Proposal134 remains
+pending. Scientific installation remains declined and ReadTheDocs deferred.

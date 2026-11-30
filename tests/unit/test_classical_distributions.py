@@ -1,9 +1,16 @@
 """Random and fixed numerical outcomes preserve the original handler rules."""
 
 from types import SimpleNamespace
+from typing import Any, NoReturn
 
-import numpy as np
 import pytest
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 
 from flagquantum.simulation.classical_distributions import (
     ClassicalDistribution,
@@ -36,8 +43,8 @@ pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 )
 @pytest.mark.parametrize("seed", [0, 197])
 def test_rng_values_types_sequence_errors_and_state_match_original(
-    choices, probabilities, seed
-):
+    choices: Any, probabilities: Any, seed: int
+) -> None:
     from qualtran.simulation.classical_sim import (
         ClassicalValDistribution,
         _RandomClassicalValHandler,
@@ -63,7 +70,9 @@ def test_rng_values_types_sequence_errors_and_state_match_original(
 
 
 @pytest.mark.parametrize("fixed", [0, 1, -1, 1j, None, np.array([1, 0]), object()])
-def test_fixed_value_identity_ignores_invalid_distribution_and_missing_id(fixed):
+def test_fixed_value_identity_ignores_invalid_distribution_and_missing_id(
+    fixed: Any,
+) -> None:
     from qualtran.simulation.classical_sim import (
         ClassicalValDistribution,
         _FixedClassicalValHandler,
@@ -90,12 +99,12 @@ def test_fixed_value_identity_ignores_invalid_distribution_and_missing_id(fixed)
     )
 
 
-def test_rng_precedence_matches_original_phased_simulator_factory():
+def test_rng_precedence_matches_original_phased_simulator_factory() -> None:
     from qualtran.bloqs.basic_gates import MeasureX
     from qualtran.simulation.classical_sim import do_phased_classical_simulation
 
-    class ForbiddenFixed(dict):
-        def __getitem__(self, key):
+    class ForbiddenFixed(dict[int, object]):
+        def __getitem__(self, key: int) -> NoReturn:
             pytest.fail("The RNG must be selected ahead of the fixed mapping")
 
     mapping = ForbiddenFixed()
@@ -114,7 +123,7 @@ def test_rng_precedence_matches_original_phased_simulator_factory():
         assert phase == 1
 
 
-def test_no_handler_rejects_and_empty_fixed_mapping_does_not_fall_back():
+def test_no_handler_rejects_and_empty_fixed_mapping_does_not_fall_back() -> None:
     from qualtran.simulation.classical_sim import (
         ClassicalValDistribution,
         _BannedClassicalValHandler,
@@ -135,11 +144,11 @@ def test_no_handler_rejects_and_empty_fixed_mapping_does_not_fall_back():
         draw_classical_value(ClassicalDistribution(2), instance_id=0, fixed_values={})
 
 
-def test_distribution_is_immutable_and_unhashable_like_original():
+def test_distribution_is_immutable_and_unhashable_like_original() -> None:
     from qualtran.simulation.classical_sim import ClassicalValDistribution
 
     for value in (ClassicalValDistribution(2), ClassicalDistribution(2)):
         with pytest.raises(TypeError):
             hash(value)
         with pytest.raises(AttributeError):
-            value.p = None
+            setattr(value, "p", None)
