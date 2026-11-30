@@ -357,3 +357,31 @@ inputs or remaining large factory paths are not certified here. Q-0631 remains
 open. Existing complete-stream inventory and source QEC estimates stay separate.
 
 The concentrated LP14/source-walk/register integration batch passes 93 cases in 71.70 seconds. Strict typing, Black, Ruff and Compiler scope pass. A separate general-target ordinary-walk reachability probe reached 260 states before its 256-state bound, so that subspace remains unclosed. Register labels are taken from the captured signature because source signature order can vary between processes.
+
+## Named exchange-sector extension — 2026-11-30
+
+The full-width witness now also uses an antisymmetric imaginary superposition
+of a nontrivial two-state walk exchange sector. Input words are assembled from
+register names and widths rather than assuming process-dependent source
+signature order. Ordinary forward and inverse primitive channels have eigenvalue
+-1 on this state. Both controlled sectors and both histories retain its complex
+amplitudes. Reflection inputs are projected by register name, combining the
+same signal word only once and normalizing the independent signal witness.
+
+The original native-only two-sector case passes in 92.28 seconds. A final batch
+adds independent unchanged-source ordinary and controlled channel comparisons
+for this exchange sector before the full fourteen-bit window and Fourier
+composition. Its final outcome is recorded below. All arbitrary-input erasure
+certificates and exact root dependency receipts remain reusable. This widens
+Q-0631 evidence without claiming complete operator enumeration or acceptance
+of the remaining Hubbard/THC/sparse factory paths.
+
+Git transport recovered. Nine prior local commits were pushed, and an
+independent ls-remote confirms ff951e9a52348d453df5f7cc244e1633a9459f84.
+
+The final source-backed exchange-sector and integration batch passes 86 cases
+in 99.05 seconds. Independent original ordinary and controlled forward channels
+match the antisymmetric complex witness in both measurement histories. Strict
+typing, Black, Ruff, Compiler scope and whitespace checks pass. The existing
+architecture, IR and API evidence is reused because this extension changes
+only verification and its audit, without modifying any production contract.
