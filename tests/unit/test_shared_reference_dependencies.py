@@ -56,6 +56,8 @@ print(json.dumps(result))
     "module,root,entry",
     [
         ("bit_view_call_checks", "numpy", None),
+        ("test_integer_values", "numpy", None),
+        ("test_integer_values", "sympy", None),
         ("test_classical_registers", "numpy", None),
         ("test_classical_registers", "sympy", None),
         ("test_classical_register_outputs", "numpy", None),

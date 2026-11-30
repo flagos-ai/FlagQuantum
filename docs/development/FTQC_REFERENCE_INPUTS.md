@@ -433,3 +433,18 @@ This verification closure adds no primitive or model and closes no incomplete
 G2 parent. The previous three pending commits are now published, independently
 verified throughbc0a284283a92a32145dd7d4ba7a7802d339fe91. Proposal134/135
 remain pending. Scientific installation remains declined.
+
+## Complete integer validation consumer — 2026-12-01
+
+The complete scalar/array integer validation consumer now shares explicit
+optional/mandatory NumPy/SymPy handling. All functions are strictly annotated;
+raw external width fixtures retain their original diagnostic types. The source
+range-only array behavior, noninteger diagnostic values, zero/symbolic widths
+and NumPy width overflow are preserved. Six complete validation, binding,
+assembly, sampling and measurement consumers pass453cases in2.44s with no
+skips. Two original/native overflow warnings are retained. Four actual missing
+package probes pass in0.48s. Strict2, Black/Ruff, Simulation scope, architecture,
+IR/API and whitespace pass. Existing complete complex-state, feedback, clean
+work and independent primitive/model receipts are reused in this regression.
+This consumer adds no quantum primitive/model and closes no incomplete parent.
+Global dependency findings decrease471to470 and the global gate still fails.
