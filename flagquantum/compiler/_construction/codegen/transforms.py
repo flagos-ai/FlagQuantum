@@ -2,7 +2,8 @@
 
 import math
 
-from ....core._composition import controlled_instruction
+from flagquantum.compiler.construction.composition import controlled_instruction
+
 from ....core.ir import Instruction
 
 

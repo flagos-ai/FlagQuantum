@@ -88,7 +88,7 @@ native target-artifact compilation; it introduces no public entry point.
 
 The declaration was published at
 `9e23002afc78de142e113f6e7e81e365e6a843ff` before the first full control.
-[The exact archive](evidence/cirq-cz-invariant-pruning.json) retains the proposed
+[The exact archive](../../artifacts/validation/cirq-cz-invariant-pruning.json) retains the proposed
 source, balanced driver, all observations and reconstruction hashes. All 120
 pairs and 240 independent acceptances preserve normalized outputs, evaluator
 metrics and adapter audits. The supervisor completed once with status zero.

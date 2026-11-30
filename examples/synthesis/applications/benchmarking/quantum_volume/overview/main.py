@@ -32,7 +32,7 @@ def run_example() -> None:
             for t in experiment.trials
         ),
     )
-    plot_experiment(experiment, Path("artifacts/development/quantum_volume"))
+    plot_experiment(experiment, Path("artifacts/validation/quantum_volume"))
 
 
 if __name__ == "__main__":

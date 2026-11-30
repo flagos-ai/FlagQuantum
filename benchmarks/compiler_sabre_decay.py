@@ -140,7 +140,7 @@ def main() -> None:
     args = parser.parse_args()
     if "decay" not in inspect.signature(sabre._plan_sabre_trial).parameters:
         parser.error(
-            "Apply docs/development/evidence/sabre-decay.patch in a disposable checkout first"
+            "Apply artifacts/validation/sabre-decay.patch in a disposable checkout first"
         )
     if args.suite == "applications":
         if args.sdkbench_root is None:

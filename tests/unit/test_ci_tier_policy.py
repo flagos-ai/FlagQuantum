@@ -91,9 +91,9 @@ def test_scheduled_hardware_tiers_do_not_block_default_pr():
 def test_release_tier_runs_fail_closed_benchmark_audits():
     lines = CI_TIERS["release"].command_lines()
     assert "python -m pytest -m not scalability -q" in lines
-    assert "python benchmarks/audit_results.py --input benchmarks/results" in lines
+    assert "python benchmarks/audit_results.py --input artifacts/benchmarks" in lines
     assert (
-        "python benchmarks/audit_results.py --input benchmarks/results/scalability --require-scalability"
+        "python benchmarks/audit_results.py --input artifacts/benchmarks/scalability --require-scalability"
         in lines
     )
 

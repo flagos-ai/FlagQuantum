@@ -2,7 +2,7 @@
 """Require an explicit lifecycle for newly added benchmark evidence.
 
 Existing evidence is deliberately grandfathered. The gate reads the files added
-by a change, then requires each new artifact under ``benchmarks/results/`` to be
+by a change, then requires each new artifact under ``artifacts/benchmarks/`` to be
 registered in ``benchmarks/evidence-retention.toml``. This keeps the decision
 about retaining evidence reviewable without turning repository size into a
 deletion target.
@@ -31,7 +31,7 @@ except ModuleNotFoundError:  # pragma: no cover - Python 3.10 compatibility
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST_PATH = Path("benchmarks/evidence-retention.toml")
-RESULTS_PREFIX = "benchmarks/results/"
+RESULTS_PREFIX = "artifacts/benchmarks/"
 SCHEMA = "flagquantum.benchmark_evidence_retention.v1"
 RETENTION_CLASSES = frozenset({"temporary", "current_claim", "regression_baseline"})
 

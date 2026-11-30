@@ -1,27 +1,52 @@
 # Independent structure migration
 
-## Current result-reader ownership package
+## Current qualified baseline and next complete package
 
-PR #1353 at `557f25c127e52a237e05aea9ad4c50196d81158f` is independently
-qualified on all three workflows. Its one 603-second test partition remains
-explicitly above the preferred 600-second target; the other 393 test partitions
-are below it. The next [complete named-result ownership package](migration/runtime-named-result-ownership.md)
-consolidates the reader and native admission in Runtime, removes two private
-modules and three relays, and retains public methods and existing numerics.
-Its 606-row ledger is the target for this package; implementation, original
-outcome replay, packaging and own-head CI must close together before acceptance.
-The original 140 helper and separate 62 complete-reader outcomes are sealed.
-The package and the whole #1084-coupled architecture migration are not yet
-qualified. Historical inputs and inventories below retain their original scope.
+The latest published independent closures are:
 
+- [#1360](https://github.com/flagos-ai/FlagQuantum/pull/1360), root/tool and
+  validation-evidence ownership, head `35224e403`: 443 successful jobs and four
+  original conditional skips, with every executed job below 600 seconds
+  (maximum 586 seconds).
+- [#1361](https://github.com/flagos-ai/FlagQuantum/pull/1361),
+  [native CPU kernel ownership](migration/native-cpu-kernel-ownership.md), head
+  `b232722f828abe24646c473eb9c8027099e2dcda`: 443 successful jobs and four original
+  conditional skips, maximum 567 seconds. Its own source, original test
+  selections, real wheel/sdist builds, independent installation and native
+  numerical tests were verified; preceding-head CI was not substituted.
+
+Both remain unmerged. These qualifications apply to those exact published
+sources, not subsequent local G0 changes. The local
+[expert Compiler consumer closeout](migration/expert-compiler-consumer-closeout.md)
+removes internal reliance on retained public facades without changing their
+exports or definitions. Documentation and acceptance fixes do not create new
+migration work packages or change the approved final scope.
+
+The remaining scope is the integrated #1084 Core/Compiler/Simulation/Drawer
+families, the complete 56-module main/incoming developer-distribution union,
+and final all-domain G0 acceptance. The current 46-module subset is not an
+acceptable replacement for that union; incoming product dependencies and its
+ten additional developer modules must be integrated before extraction. Rust
+continues to wait for #1084 closeout and architecture acceptance.
+
+For context, the earlier named-result stage
+[#1354](https://github.com/flagos-ai/FlagQuantum/pull/1354), head
+`f46fccce160da3efaadaeee73c13c5e3ecb7ad8c`, had 430 successful checks, three
+existing conditions and 394 test partitions below 600 seconds; quality, one
+dependency-bounds cell and package were above the preference at that stage.
+The subsequent [query/aggregation closure](migration/runtime-query-aggregation-retirement.md)
+and [CI execution graph](migration/ci-gate-parallelism.md) removed the two
+prepared Runtime relays and parallelized complete acceptance. Historical inputs
+and inventories below retain their original scope; they are not current-head
+integration qualifications.
 
 The implementation now covers the independently auditable structure migration,
 including product modules, development tools and repository configuration. The
 allocator move in commit `08549f62` was the first package, not the scope limit.
-The implementation migration and internal-forwarder retirement have passed final local acceptance. The retirement inventory records the retained public boundary and the only #1084-dependent internal files. This is a
+The implementation migration and internal-forwarder retirement have passed final local acceptance. The retirement inventory records the retained public boundary and the removal of unused private merge buffers. This is a
 structure change: it introduces no Rust implementation or performance claim.
 
-## Frozen integration inputs
+## Original frozen integration inputs
 
 | Input | Revision |
 | --- | --- |
@@ -64,11 +89,11 @@ Repeat the overlap and consumer audit if either input advances before integratio
 | Deployment | Remote owns package models and submission validation; Compiler owns routing evidence; Runtime owns deployment planning, dynamic sealing/rematch and measured count extraction. The old package is a facade. |
 | JAX numerics | Statevector, MPS and tensor-network numerical modules live below their engines' `jax/` directories. Shared JAX primitives live in `simulation/numerics/jax.py`. |
 | CPU adjoint numerics | Pure CX permutation/adjoint and scalar rotation VJP/seed functions live in Simulation. Runtime retains policy, shard state, communication, deferred execution and lifecycle dispatch. |
-| Tools | 138 existing root tool implementations are grouped into `tools/ci`, `validation`, `architecture`, `docs` and `release`; old command paths forward to one implementation. |
+| Tools | 138 existing root tool implementations are grouped into `tools/ci`, `validation`, `architecture`, `docs` and `release`; the old root command wrappers are removed and operational callers use their owners. |
 | Root configuration | Architecture/team policies live in `config/`; the Conda recipe lives in `config/environments/`, with its editable path adjusted to the same repository checkout. |
 | Workshops | Executable material lives in `examples/workshops/flagos2026/`; standalone guides live in `docs/guides/workshops/flagos2026/`. The six-notebook localization exception moves with the same notebooks. |
 
-The cumulative 560-row [path map](migration/independent-structure-path-map.md) and
+The cumulative [path map](migration/independent-structure-path-map.md) and
 [machine-readable symbol ledger](migration/independent-structure-moves.json)
 identify every relocated file and every partial extraction. An implementation
 has one owner even when more than one historical public module exports it.
@@ -97,12 +122,12 @@ the frozen PR snapshot while its consumers are reconciled.
 | Rotation synthesis mathematics | #1084 directly changes/adds Synth rings, lattices, rotation protocols and Clifford+T implementations. Move this connected mathematical family to Compiler synthesis after integration; the independent public workflow move is already implemented. |
 | Density-matrix, classical/basis and new numerical families | #1084 changes density-matrix implementation and adds extensive classical, basis, encoding and numerical components. Migrate their complete integrated family. Do not create absent implementations or overwrite PR additions with main's smaller family. |
 | Drawer | #1084 substantially adds/changes diagrams, symbols, viewers and assets. Consolidate the integrated renderer family and asset paths together. |
-| Native CPU ABI and build closure | `setup.py` keeps the current native module name/source paths. #1084 changes `MANIFEST.in`, installation/source-manifest tests and distribution verification. Relocate native sources only with the integrated ABI, wheel, sdist and installed-artifact acceptance. |
+| Native CPU ABI and build closure | Implemented and independently qualified in #1361 at `simulation/kernels/native_cpu/`, with one private extension and no old package. Preserve this owner while reconciling incoming source-manifest and installation readers; do not repeat the completed move or restore its old path. |
 | Benchmarking and testing distribution | #1084 changes benchmarking implementations and introduces testing-tool consumers. The maintained benchmark console entry lives in `pyproject.toml`, which #1084 also changes. Move into the optional developer distribution together with metadata, installed entry points and independent-wheel tests. |
-| Root `ci/` data and remaining policies | #1084 consumers include `.github/workflows/local-gpu.yml`, lane-dependency tests, Compiler documentation, CI and evidence documentation. Dependency policy itself is modified. Move these JSON/TOML files with all integrated readers; no duplicate policy files are introduced. |
-| Compose and container closure | The PR tree's `.github/workflows/publish-dev-container.yml` refers to `compose.dev.yaml`. Its presence matters even if that file is unchanged from the PR base. Move Compose with workflow filters, project directory/name, build context, bind mounts and environment behavior verified. |
-| Standalone source bootstrap | CI downloads `tools/ci_source_archive.py` and executes it before the repository exists. Keep its standalone implementation until the #1084 CI download/filter closure moves atomically; an import facade cannot bootstrap an absent package. |
-| Existing root tools directly modified by #1084 | `check_cirq_interop_contract.py`, `check_dependency_policy.py`, `check_multi_level_ir_contract.py`, and `verify_distribution_artifacts.py` retain their current implementations. The PR additionally introduces `audit_register_component_scope.py` and `tools/development/`; place those against the integrated source. |
+| Root data and dependency policy | Maturity/origin and dependency policies are in `config/`; all three root CI JSON files are in `tools/ci/`, with unchanged data and synchronized default consumers. Historical contracts/evidence and arbitrary explicit policy arguments are preserved. Standalone bootstrap and directly coupled tooling are completed in the qualified #1360 root/tool closure; incoming semantic reader changes still require reconciliation. See the [dependency policy declaration](migration/dependency-policy-location.md). |
+| Compose and container closure | Implemented in `docker/compose.dev.yaml` with explicit repository project directory in every documented command. Both workflow filters and ownership are synchronized. Latest incoming retains the same YAML/README/Dockerfile and an old-base publication workflow already evolved by main; retain this migration at reconciliation. See the [Integration declaration](migration/development-compose-location.md). This is no longer a deferred family. |
+| Standalone source bootstrap | `tools/ci/ci_source_archive.py` is the unchanged standalone implementation. Pre-checkout API fetches, object repair, all callers, complete incremental-pack ancestors and fallback fixtures use its canonical location, without a package-import facade. See the [Integration declaration](migration/root-tool-ownership.md). |
+| Existing tools directly modified by #1084 | Current dependency, Cirq, multi-level IR and distribution-verifier implementations move to architecture, validation and release owners with every operational caller synchronized. Incoming semantic changes and new development tools remain separate integrated-source work; no old-root forwarder is retained. |
 | Rust | Implementation, dependencies and experiments wait for #1084 closeout and architecture acceptance. Existing Rust priorities, boundaries and numerical/performance acceptance remain unchanged. |
 
 A file retaining its current owner because it implements orchestration is not an
@@ -115,7 +140,7 @@ partial rows never redirect the entire original module.
 
 The [itemized retirement inventory](migration/internal-forwarder-retirement.md)
 and its JSON identify every removed path, all 100 public compatibility entries (including 16 pre-existing expert Compiler facades),
-and the only three internal files awaiting #1084 consumer reconciliation.
+and the subsequent retirement of the three unused structured merge-buffer files.
 They supersede the initial blanket facade policy of commit `5f8e97c77`.
 
 283 tracked files, including all 138 historical root tool wrappers, are removed.
@@ -131,11 +156,13 @@ The approved exact importer/name constraints remain; the intermediate compiler
 module/training facades are removed. Frozen interface records are historical
 contracts; path resolution maps their source identities without editing them.
 
-The only internal leftovers are `compiler/_hybrid/model.py`, `verifier.py` and
-their import parent: the audited #1084 tests explicitly import them. The incoming
-callers must be reconciled at integration and those three files removed together.
-They are not public API. Root command wrappers are not retained for future merge
-conflicts; the map provides the deterministic incoming command replacements.
+The old `compiler/_hybrid/` namespace is removed, including its three import-only
+files and README. Their future incoming test consumers are reconciled through
+the existing mapping at #1084 integration; they are absent from current main and
+create no runtime or public compatibility requirement. See the
+[retirement declaration](migration/private-structured-namespace-retirement.md).
+The feature branch's model/verifier semantics still require their complete
+integration; no current facade is kept merely as a merge buffer.
 
 Public compatibility follows exact API, maintained namespace and serialization
 obligations, itemized per file. Actual pickle bytes written by the pre-retirement
@@ -359,3 +386,20 @@ the historical `flagquantum.lindblad` facade. Public compatibility scope is
 unchanged. Updated scheduling weights and qualified routing of indivisible heavy
 cases are documented in [the critical-path record](migration/ci-partition-critical-path.md).
 Published candidate CI and the whole-job ten-minute target remain outstanding.
+
+## Complete private construction ownership
+
+The remaining private method installer and program-composition adapters move to
+`compiler/construction/gate_methods.py` and `compiler/construction/composition.py`.
+Core retains its canonical published controlled-form rule and immutable operator
+schemas; it does not import Compiler. Circuit and DynamicCircuit retain their
+public classes, MRO and shared generated method objects. The actual private
+method implementation origin follows Compiler, without forged module tags.
+Historical contract source identifiers resolve through the existing ledger;
+contracts, refusal phrases and original behavior assertions remain intact.
+The two old private modules have no compatibility forwarding files.
+
+This is original independent ownership cleanup inside existing PR #1361. The
+complete declaration and acceptance requirements are recorded in
+[migration/core-construction-ownership.md](migration/core-construction-ownership.md).
+The separately sealed 923e CI qualification does not qualify later source.

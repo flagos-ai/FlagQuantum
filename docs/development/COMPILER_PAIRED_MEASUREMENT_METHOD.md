@@ -88,7 +88,7 @@ separate retained reproduction, without rewriting the original archive.
 
 The declaration above was published at
 `b864121b459ef2aa37cde8320c59d23228996348` before the balanced execution.
-[The exact archive](evidence/compiler-balanced-synthesis-products.json) retains
+[The exact archive](../../artifacts/validation/compiler-balanced-synthesis-products.json) retains
 both the original asymmetric control and the first completed balanced control,
 with their reconstruction hashes. Proposed helper source, baseline source and
 SDKBench pins match across the two controls. Source and case selection were not

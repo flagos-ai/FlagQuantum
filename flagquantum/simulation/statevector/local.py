@@ -26,8 +26,8 @@ from ...core.ir import CircuitIR
 from ...core.operators.schema import canonical_opcode
 from ...core.runtime_config import runtime_config
 from ..gate_matrix import gate_matrix as _gate_matrix
-from ..native_cpu.permutation import native_cpu_cx_rzz_swap_available
-from ..native_cpu.rotation import native_cpu_hadamard_controlled_phase_available
+from ..kernels.native_cpu.permutation import native_cpu_cx_rzz_swap_available
+from ..kernels.native_cpu.rotation import native_cpu_hadamard_controlled_phase_available
 from .batching import (
     _cpu_statevector_batch_budget_for_program,
     _cpu_statevector_batch_chunk_size,

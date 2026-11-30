@@ -230,7 +230,7 @@ evidence, not SDKBench resource-isolated performance evidence.
   available history/origin declarations. It has not been waived or repaired in
   this compiler change. No full-suite passing claim is made.
 - Authorization PR #1218's Linux `quality` job reported 92 passed and one
-  failure: `artifacts/development/qec_colour_distance_acceptance_20261118.json`
+  failure: `artifacts/validation/qec_colour_distance_acceptance_20261118.json`
   records a producing revision without an obtainable reference or an origin
   declaration. This is a separate observed CI failure, not a waived gate.
 - The broad runtime tier exceeded its earlier 600-second budget and was

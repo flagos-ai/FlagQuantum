@@ -113,11 +113,11 @@ not allowed to make a scalability claim, or only plan/preflight evidence.
 Use the benchmark scanner before promoting JSON files:
 
 ```bash
-python benchmarks/audit_results.py --input benchmarks/results
-python benchmarks/audit_results.py --input benchmarks/results/scalability --require-scalability
+python benchmarks/audit_results.py --input artifacts/benchmarks
+python benchmarks/audit_results.py --input artifacts/benchmarks/scalability --require-scalability
 ```
 
-The second command should pass only for `benchmarks/results/scalability/`
+The second command should pass only for `artifacts/benchmarks/scalability/`
 payloads with `claim_evidence_type="production_training_benchmark"` or an
 explicit `release_payload`, `single_gpu_expected_oom=True`, capacity baseline
 failure details, and sharded optimizer-update evidence. Generated audit summary

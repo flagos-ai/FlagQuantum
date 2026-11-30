@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 pytestmark = [pytest.mark.benchmark_contract, pytest.mark.release_gate]
-ROOT = Path("benchmarks/results/local")
+ROOT = Path("artifacts/benchmarks/local")
 NAME = (
     "mps_training_256q_l3_b64_adam_{world_size}gpu_exact_prefetch_probe_20260805.json"
 )

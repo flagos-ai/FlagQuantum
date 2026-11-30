@@ -15,7 +15,7 @@ snapshot, compiled the logical circuit, and returned the same mapping in the
 returned physical circuit contained `H Q3` followed by `Cnot(Q3, Q10)`.
 
 The complete compact record is
-[`quafu_explicit_mapping_dongling_20260909.json`](../../artifacts/development/quafu_explicit_mapping_dongling_20260909.json).
+[`quafu_explicit_mapping_dongling_20260909.json`](../../artifacts/validation/quafu_explicit_mapping_dongling_20260909.json).
 It connects:
 
 1. FlagQuantum source revision `734cdeae7d380af1b15cf5c86911820f4c20c99b` and QSteed plugin revision `a5142274c6730e718e56708e7cfe9165cb6f6485`;

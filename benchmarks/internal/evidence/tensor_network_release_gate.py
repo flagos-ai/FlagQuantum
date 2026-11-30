@@ -23,6 +23,12 @@ set that is one shape-specific blocker away from passing.
 
 from __future__ import annotations
 
+import sys as _entry_sys
+from pathlib import Path as _EntryPath
+
+if __package__ in (None, ""):
+    _entry_sys.path.insert(0, str(_EntryPath(__file__).resolve().parents[3]))
+
 import argparse
 import hashlib
 import json
@@ -33,9 +39,10 @@ from typing import Any
 
 from flagquantum.runtime.audit.vocabulary import TENSOR_NETWORK_STATE_MODES
 from flagquantum.runtime.observability.evidence import verify_evidence_artifact
+from tools.architecture.source_relocations import source_path
 
 MANIFEST = Path("benchmarks/manifests/tensor_network_release_v1.json")
-RESULTS = Path("benchmarks/results/scalability")
+RESULTS = Path("artifacts/benchmarks/scalability")
 
 
 def load_manifest(path: Path = MANIFEST) -> dict[str, Any]:
@@ -317,6 +324,7 @@ def baseline_results(manifest: Mapping[str, Any]) -> Path:
     declared = Path(
         str(manifest["capacity_workload"]["single_gpu_baseline"]["results_path"])
     )
+    declared = source_path(Path("."), str(declared))
     if declared == RESULTS or RESULTS in declared.parents:
         raise ValueError(
             f"the single-device baseline must be read outside {RESULTS}; a "

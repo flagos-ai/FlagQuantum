@@ -125,7 +125,7 @@ verified canonical payload digest as the identical CircuitIR content digest.
 The preliminary implementation and observations remain in the evidence file;
 the final rerun follows this encoding-order change, not a favorable-sample rule.
 
-The [raw resource observations](../development/evidence/program-artifact-circuit-capacity.json)
+The [raw resource observations](../../artifacts/validation/program-artifact-circuit-capacity.json)
 retain 66 final fresh-process runs and all 66 preliminary runs, the complete driver, baseline/current source
 hashes, source revision, fixture hashes, outcomes, construction/serialization/read
 times and peak process RSS. Each of eleven cases ran three times for both the
@@ -177,7 +177,7 @@ limits and formal SDKBench acceptance remain independent release blockers.
 
 ## Delivered target-workflow regression check
 
-The [complete outcomes](../development/evidence/program-artifact-delivered-workflows.json)
+The [complete outcomes](../../artifacts/validation/program-artifact-delivered-workflows.json)
 run the unchanged SDKBench target-artifact adapter and routing acceptance on six
 previously inspected inputs at candidate revision
 `64c381a467685dc4e198411195ae0bea9df4d9b0`. SDKBench is pinned to
@@ -188,7 +188,7 @@ held-out comparisons, qualified resource evidence, or superiority claims.
 
 Both DNN inputs pass source-artifact admission and then fail closed in the v4
 physical-plan constructor: `native_input_instructions exceeds record limit
-4096`. A [read-only diagnostic](../development/evidence/program-artifact-v4-record-counts.json)
+4096`. A [read-only diagnostic](../../artifacts/validation/program-artifact-v4-record-counts.json)
 observes array lengths and calls the original unchanged validator. It does not
 raise any limit or bypass validation.
 

@@ -6,7 +6,7 @@ from pathlib import Path
 from .model import SHOTS
 from .workflow import MAX_ITERATIONS, MAX_QUERIES, Run, run_workflow
 
-OUTPUT = Path("artifacts/development/qaoa-clique-benchmark")
+OUTPUT = Path("artifacts/validation/qaoa-clique-benchmark")
 
 
 def historical_energies() -> tuple[float, ...]:

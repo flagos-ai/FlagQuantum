@@ -84,7 +84,7 @@ The published corrected driver at `e4df4fa5c20730f8ef38ddf1ada3c18d5f48a71e`
 completed once within its 600-second budget. The prior setup failures are not
 performance samples. Every timed and traced routed output matched its baseline
 content hash. Seven retained samples per variant and all failure logs are in
-[evidence/compiler-sabre-incidence.json](evidence/compiler-sabre-incidence.json).
+[evidence/compiler-sabre-incidence.json](../../artifacts/validation/compiler-sabre-incidence.json).
 
 | Family | Wires | Baseline median ms | Candidate median ms | Time ratio | Traced peak ratio |
 | --- | ---: | ---: | ---: | ---: | ---: |

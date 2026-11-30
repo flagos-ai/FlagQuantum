@@ -9,10 +9,10 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from typing import Any
 
-from flagquantum.compiler.openqasm import emit_openqasm
-from flagquantum.compiler.operator_lowering import DEFAULT_LOWERING_REGISTRY
-from flagquantum.compiler.qcis import emit_qcis
-from flagquantum.compiler.qir import emit_qir
+from flagquantum.compiler.formats.openqasm import emit_openqasm
+from flagquantum.compiler.formats.qcis import emit_qcis
+from flagquantum.compiler.formats.qir import emit_qir
+from flagquantum.compiler.lowering.operator_lowering import DEFAULT_LOWERING_REGISTRY
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.operators.channels import (
     amplitude_damping_channel,

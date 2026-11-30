@@ -34,7 +34,7 @@ from flagquantum.simulation.statevector.adjoint import _is_diagonal_instruction
 
 from ....core.ir import Instruction, ensure_circuit_ir
 from ....core.runtime_config import get_runtime_config, runtime_config
-from ....simulation.native_cpu import (
+from ....simulation.kernels.native_cpu import (
     compact_cx_permutation_images,
     fused_compact_cx_gather_out,
     fused_cx_gather_out,
@@ -43,7 +43,9 @@ from ....simulation.native_cpu import (
     native_cpu_one_qubit_layer_available,
     use_compact_cpu_cx_mapping,
 )
-from ....simulation.native_cpu.rotation import native_cpu_forward_rotation_tile_qubits
+from ....simulation.kernels.native_cpu.rotation import (
+    native_cpu_forward_rotation_tile_qubits,
+)
 from ....simulation.statevector import operations as _statevector_operations
 from ....simulation.statevector.operations import (
     _apply_cx_sequence_gather,

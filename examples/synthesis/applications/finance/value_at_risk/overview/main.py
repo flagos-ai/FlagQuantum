@@ -20,7 +20,7 @@ def run_example(seed: int = 6200) -> None:
     print(
         "The0.007search tolerance is tighter than the0.05estimation precision; convergence is not promised."
     )
-    print(plot_distribution(model, Path("artifacts/development/value_at_risk")))
+    print(plot_distribution(model, Path("artifacts/validation/value_at_risk")))
 
 
 if __name__ == "__main__":

@@ -10,6 +10,9 @@ inputs:
   self-hosted-pypi-index:
     description: PyPI mirror for this job on self-hosted Linux runners
     default: ""
+  seed-wheel-responses:
+    description: Reuse validated immutable wheel responses without caching index metadata
+    default: "false"
 runs:
   using: composite
   steps:
@@ -18,6 +21,7 @@ runs:
         FQ_SELF_HOSTED_PYPI_INDEX: ${{ inputs.self-hosted-pypi-index }}
         FQ_TORCH_SPEC: ${{ inputs.torch-spec }}
         FQ_INHERIT_INSTALLED_DEPENDENCIES: ${{ inputs.inherit-installed-dependencies }}
+        FQ_SEED_WHEEL_RESPONSES: ${{ inputs.seed-wheel-responses }}
       run: |
         # Keep build and installer scratch space on the runner's job volume.
         job_tmp="$(mktemp -d "$RUNNER_TEMP/fq-build.XXXXXX")"
@@ -73,7 +77,11 @@ runs:
           echo "PIP_DEFAULT_TIMEOUT=60" >> "$GITHUB_ENV"
           echo "PIP_RETRIES=2" >> "$GITHUB_ENV"
           # Reuse wheel downloads across job-local virtual environments.
-          echo "PIP_CACHE_DIR=${PIP_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/pip}" >> "$GITHUB_ENV"
+          pip_cache="${PIP_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/pip}"
+          echo "PIP_CACHE_DIR=$pip_cache" >> "$GITHUB_ENV"
+          if [ "${FQ_SEED_WHEEL_RESPONSES:-false}" = true ] && [ -d "$wheel_cache/pip-http/http-v2" ]; then
+            python tools/ci/ci_pip_wheel_cache.py "$wheel_cache/pip-http" "$pip_cache"
+          fi
           echo "PIP_NO_CACHE_DIR=" >> "$GITHUB_ENV"
         fi
         echo "PIP_INDEX_URL=$index" >> "$GITHUB_ENV"

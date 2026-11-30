@@ -6,7 +6,7 @@ from .model import majority_errors
 from .plots import save_graph, save_scores
 from .workflow import run_workflow
 
-FOLDER = Path("artifacts/development/dqi-workflow")
+FOLDER = Path("artifacts/validation/dqi-workflow")
 
 
 def main() -> None:

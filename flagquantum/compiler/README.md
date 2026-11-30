@@ -5,8 +5,8 @@ share `CircuitIR` where their entry points require it.
 
 | Stage | Implementation | Output |
 | --- | --- | --- |
-| Source capture and adaptation | [`_construction/`](_construction/) and [`_hybrid/`](_hybrid/) | Internal `HybridProgram` |
-| Circuit construction and lowering | [`_construction/codegen/`](_construction/codegen/README.md) and [`_hybrid/`](_hybrid/) | `CircuitIR` or a template with bindings |
+| Source capture and adaptation | [`_construction/`](_construction/) and [`frontends/_structured/`](frontends/_structured/) | Internal `HybridProgram` |
+| Circuit construction and lowering | [`_construction/codegen/`](_construction/codegen/README.md) and [`frontends/_structured/`](frontends/_structured/) | `CircuitIR` or a template with bindings |
 | Circuit optimization | [`optimization/`](optimization/) | Optimized `CircuitIR` |
 | Target adaptation | [`lowering/`](lowering/) and [`topology/`](topology/) | Target-legal circuit and scheduling evidence, as required by the selected path |
 | Code generation and interchange | [`formats/`](formats/) | OpenQASM, QCIS, or QIR text |
@@ -101,10 +101,10 @@ The private hybrid stages also have explicit implementation owners.
 
 | Existing hybrid entry or helper | Implementation owner |
 | --- | --- |
-| `_hybrid.specialize.specialize_program`, `TraceGate`, `SpecializedTrace` | [_hybrid/specialize.py](frontends/_structured/specialize.py) |
-| `_hybrid.specialize` input metadata and signature helpers | [_hybrid/runtime_inputs.py](frontends/_structured/runtime_inputs.py), with direct aliases at the old path |
-| `_hybrid.SpecializationError`, `_hybrid.specialize.SpecializationError` | [_hybrid/diagnostics.py](frontends/_structured/diagnostics.py) |
-| `_hybrid.lower_dynamic_program` | [_hybrid/dynamic/program.py](frontends/_structured/dynamic/program.py), with entry aliases in `_hybrid/dynamic_lowering.py` |
+| `frontends._structured.specialize.specialize_program`, `TraceGate`, `SpecializedTrace` | [frontends/_structured/specialize.py](frontends/_structured/specialize.py) |
+| `frontends._structured.specialize` input metadata and signature helpers | [frontends/_structured/runtime_inputs.py](frontends/_structured/runtime_inputs.py) |
+| `frontends._structured.SpecializationError`, `frontends._structured.specialize.SpecializationError` | [frontends/_structured/diagnostics.py](frontends/_structured/diagnostics.py) |
+| `frontends._structured.lower_dynamic_program` | [frontends/_structured/dynamic/program.py](frontends/_structured/dynamic/program.py) |
 
 The [hybrid contributor guide](frontends/_structured/README.md#input-validation-and-specialization-ownership)
 describes the shared input boundary and its local accepted/rejected workflow.
@@ -264,9 +264,9 @@ python -m pytest -q tests/integration/test_routed_artifact_preflight_example.py 
 | Dependency scheduling | [schedule_legalization.py](lowering/schedule_legalization.py) |
 | Emission and round-trip checks | [target_emission.py](formats/target_emission.py), [target_conformance.py](artifacts/target_conformance.py) |
 | OpenQASM interchange | [openqasm.py](formats/openqasm.py), [openqasm_gates.py](formats/openqasm_gates.py), [openqasm_import.py](formats/openqasm_import.py) |
-| Structured hybrid programs | [_hybrid/](_hybrid/README.md) |
-| Measurement-feedback traversal and CircuitIR emission | [_hybrid/dynamic/program.py](frontends/_structured/dynamic/program.py) |
-| Measurement predicates and condition-partitioned values | [_hybrid/dynamic/expressions.py](frontends/_structured/dynamic/expressions.py) |
+| Structured hybrid programs | [frontends/_structured/](frontends/_structured/README.md) |
+| Measurement-feedback traversal and CircuitIR emission | [frontends/_structured/dynamic/program.py](frontends/_structured/dynamic/program.py) |
+| Measurement predicates and condition-partitioned values | [frontends/_structured/dynamic/expressions.py](frontends/_structured/dynamic/expressions.py) |
 | Static resource estimation | [resource_estimation.py](optimization/resource_estimation.py) |
 | QIR base-profile emission | [qir.py](formats/qir.py) |
 

@@ -39,7 +39,9 @@ from flagquantum.runtime.executors.statevector.reverse_template import (
     _clear_adjoint_ir_template_cache,
     prepare_adjoint_ir_template,
 )
-from flagquantum.simulation.native_cpu import native_cpu_cx_adjoint_inplace_available
+from flagquantum.simulation.kernels.native_cpu import (
+    native_cpu_cx_adjoint_inplace_available,
+)
 
 pytestmark = pytest.mark.unit
 

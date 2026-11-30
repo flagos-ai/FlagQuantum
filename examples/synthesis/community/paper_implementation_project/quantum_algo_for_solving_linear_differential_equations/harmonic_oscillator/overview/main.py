@@ -5,7 +5,7 @@ from pathlib import Path
 from .plots import save_comparison
 from .workflow import run_workflow, show_observations
 
-OUTPUT = Path("artifacts/development/harmonic-oscillator/solution.png")
+OUTPUT = Path("artifacts/validation/harmonic-oscillator/solution.png")
 
 
 def main() -> None:

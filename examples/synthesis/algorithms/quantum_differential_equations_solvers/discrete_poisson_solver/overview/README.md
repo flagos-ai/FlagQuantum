@@ -15,5 +15,5 @@ source integer reciprocal table is retained while the native QPE register expose
 normalized fractional phases; zero postselection is unchanged. Static transform
 views use explicit unitary matrices within the current public contract.
 
-Outputs: `artifacts/development/discrete_poisson/`. The frozen quantum-program
+Outputs: `artifacts/validation/discrete_poisson/`. The frozen quantum-program
 counterpart is unchanged. See `provenance.json` for reviewed source stages.

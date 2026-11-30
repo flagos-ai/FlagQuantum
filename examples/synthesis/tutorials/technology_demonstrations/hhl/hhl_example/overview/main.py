@@ -15,7 +15,7 @@ def run_example() -> None:
     )
     for point in points:
         print(point)
-    print(plot_study(points, Path("artifacts/development/hhl_precision")))
+    print(plot_study(points, Path("artifacts/validation/hhl_precision")))
 
 
 if __name__ == "__main__":

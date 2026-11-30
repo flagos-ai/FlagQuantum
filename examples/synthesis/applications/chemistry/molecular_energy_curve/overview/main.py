@@ -4,7 +4,7 @@ from pathlib import Path
 
 from .workflow import ITERATION_LIMIT, Point, run_workflow
 
-OUTPUT = Path("artifacts/development/hydrogen-energy-curve")
+OUTPUT = Path("artifacts/validation/hydrogen-energy-curve")
 
 
 def report(points: tuple[Point, ...]) -> None:

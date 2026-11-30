@@ -105,8 +105,8 @@ The evidence archive will include its exact source.
 
 The frozen implementation was published at
 `1f4719cd49f957fd9b2cbd19c2cd0b128dc8c568` before application observations.
-The [inspected archive](evidence/native-preview-templates-inspected-screen.json)
-and [fresh archive](evidence/native-preview-templates-fresh-screen.json) retain
+The [inspected archive](../../artifacts/validation/native-preview-templates-inspected-screen.json)
+and [fresh archive](../../artifacts/validation/native-preview-templates-fresh-screen.json) retain
 120 complete workflow observations each. Their hashed payload chunks reconstruct
 the original report bytes exactly. All 120 old/new pairs have identical
 operation/layout payloads, audits and evaluator metrics; there are no failures,
@@ -114,11 +114,11 @@ unsupported cases or changed payload pairs. This demonstrates preservation, not
 improved compilation quality. The fresh draw was frozen after publication and
 is not an independently blinded held-out test.
 
-[Producer-free replay](evidence/native-preview-templates-replay.json) accepts all
+[Producer-free replay](../../artifacts/validation/native-preview-templates-replay.json) accepts all
 240 outputs, with maximum semantic residuals `6.072657351995283e-14` and
 `5.954448375747785e-14`. The existing full-operator/three-probe scope applies.
 
-[Complete resource observations](evidence/native-preview-templates-resources.json)
+[Complete resource observations](../../artifacts/validation/native-preview-templates-resources.json)
 retain every warmup, timed and traced output and audit. All memory and per-case
 nonregression filters pass, but zero controls meet the predeclared `0.90` median
 ratio, below the required two. Do not relax that threshold after observation.

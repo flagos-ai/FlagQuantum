@@ -51,7 +51,7 @@ replace the default and runtime CI tiers.
 
 ## Local engineering observation
 
-The [raw samples and source fingerprints](evidence/native-hash-reuse-development.json)
+The [raw samples and source fingerprints](../../artifacts/validation/native-hash-reuse-development.json)
 compare the exact baseline functions from
 `cf5fc36c29c3f9162b6b58054f8163c98944e33d` with the candidate, keeping result
 classes and consumers unchanged. Two warmups precede 41 direct-pass samples or

@@ -74,33 +74,53 @@ def test_stage_refuses_ambiguous_selectors_and_keeps_retry_directory_clean(
 def test_coverage_workflow_consumes_only_isolated_download_outputs() -> None:
     jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
     for job, artifact_id, environment in [
-        ("coverage-shard", "coverage-plan-download", "FQ_COVERAGE_PLAN"),
+        ("coverage-shard", "source-incremental-download", "FQ_COVERAGE_PLAN"),
         ("coverage", "coverage-data", "FQ_COVERAGE_INPUTS"),
     ]:
         steps = jobs[job]["steps"]
         index, step = next(
             (i, step) for i, step in enumerate(steps) if step.get("id") == artifact_id
         )
-        assert step["uses"] == "./.github/actions/download-artifact"
+        expected_path = "${{ steps." + artifact_id + ".outputs.path }}"
         if job == "coverage":
-            retry = next(s for s in steps if s.get("id") == "coverage-data-retry")
-            assert step["timeout-minutes"] == 2
-            assert step["continue-on-error"] is True
-            assert retry["timeout-minutes"] == 3
-            assert not retry.get("continue-on-error", False)
-            assert retry["uses"] == step["uses"]
-            assert retry["with"] == step["with"]
-            assert retry["if"] == (
-                "${{ !cancelled() && steps.coverage-data.outcome == 'failure' }}"
-            )
-            expected_path = (
-                "${{ steps.coverage-data.outcome == 'success' && "
-                "steps.coverage-data.outputs.path || steps.coverage-data-retry.outputs.path }}"
-            )
-        else:
-            assert step["timeout-minutes"] == 6
+            assert step["timeout-minutes"] == 4
             assert not step.get("continue-on-error", False)
-            expected_path = "${{ steps." + artifact_id + ".outputs.path }}"
+            assert "python3 -I tools/ci/ci_coverage_artifacts.py" in step["run"]
+            assert "timeout --kill-after=10s 240s" in step["run"]
+            assert not any(s.get("id") == "coverage-data-retry" for s in steps)
+        else:
+            retry, promotion, preserved_plan = steps[index + 1 : index + 4]
+            assert step["uses"] == "actions/download-artifact@v8.0.2"
+            assert "timeout --kill-after=5s 110s" in retry["run"]
+            assert "--download-artifact" in retry["run"]
+            assert step["continue-on-error"] is True
+            assert step["timeout-minutes"] == 1
+            assert retry["timeout-minutes"] == 2
+            assert not retry.get("continue-on-error", False)
+            assert (
+                retry["if"]
+                == "${{ !cancelled() && steps.source-incremental-download.outcome == 'failure' }}"
+            )
+            assert (
+                step["with"]["name"]
+                == retry["env"]["FQ_CI_SOURCE_ARTIFACT"]
+                == "coverage-plan-${{ github.sha }}"
+            )
+            assert step["with"]["digest-mismatch"] == "error"
+            assert "Git blob SHA" in retry["run"]
+            assert step["with"]["path"] != retry["env"]["FQ_CI_SOURCE_OUTPUT"]
+            assert (
+                promotion["if"]
+                == "${{ steps.source-incremental-retry.outcome == 'success' }}"
+            )
+            assert promotion["env"]["FQ_CI_SOURCE_DIR"] == step["with"]["path"]
+            assert (
+                preserved_plan["name"]
+                == "Preserve the verified coverage plan before source fallback"
+            )
+            assert not preserved_plan.get("continue-on-error", False)
+            assert preserved_plan["id"] == "coverage-plan-stage"
+            expected_path = "${{ steps.coverage-plan-stage.outputs.path }}"
         consumers = [
             step for step in steps[index + 1 :] if environment in step.get("env", {})
         ]

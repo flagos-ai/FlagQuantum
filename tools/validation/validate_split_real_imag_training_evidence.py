@@ -34,7 +34,9 @@ except ModuleNotFoundError:  # direct script execution
     )
 
 ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_ARTIFACT = ROOT / "artifacts/split_real_imag_training_a800_20260824.json"
+DEFAULT_ARTIFACT = (
+    ROOT / "artifacts/validation/split_real_imag_training_a800_20260824.json"
+)
 CONTRACT = ROOT / "contracts" / "split-real-imag-statevector-p1-contract.toml"
 
 

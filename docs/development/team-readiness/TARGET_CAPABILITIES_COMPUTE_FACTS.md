@@ -123,10 +123,10 @@ absence of host execution.
 | `artifacts/cuda_target_capabilities_a800_jp17{1,2}_20260906.json` | Comparable observable PyTorch CUDA complex128 evidence on one A800 per node; equivalent contracts/metrics after replacement | Certification or other devices/versions/workloads |
 | `tests/team/compute/test_target_capability_facts.py` | Three-axis separation, missing fields unknown, no declaration promotion/object leakage | Hardware capability; test fixtures are not Core contracts |
 | `runtime/operator_probes.py` + `CapabilityEvidence` | Provider/device/profile/operator/dtype forward/backward probes | Unprobed operators, communication, topology, physical routes, production level |
-| `artifacts/flagos_cuda_reference_a800_20260824.json` | Single flagos:0 CUDA-backed Torch-FL reference on A800 | Domestic/native FlagOS hardware, no host fallback |
-| `artifacts/flagos_workload_capability_f4_20260826.json` | Single-node 2/4/8-card FlagOS-on-A800 matrix and reduce-scatter gap | FlagCX routes, host staging, multinode, certification/release |
-| `artifacts/flagos_statevector_capacity_f5_a800_20260827.json` | Scoped 32-qubit complex128 single/replicated OOM versus eight-rank completion | General/backward/optimizer capacity, domestic hardware, production scalability |
-| `artifacts/flagos_transport_observability_f6_a800_20260827.json` | Single-node four-collective logical-device results for two complex dtypes | Inner transport, no host staging, performance, multinode |
+| `artifacts/validation/flagos_cuda_reference_a800_20260824.json` | Single flagos:0 CUDA-backed Torch-FL reference on A800 | Domestic/native FlagOS hardware, no host fallback |
+| `artifacts/validation/flagos_workload_capability_f4_20260826.json` | Single-node 2/4/8-card FlagOS-on-A800 matrix and reduce-scatter gap | FlagCX routes, host staging, multinode, certification/release |
+| `artifacts/validation/flagos_statevector_capacity_f5_a800_20260827.json` | Scoped 32-qubit complex128 single/replicated OOM versus eight-rank completion | General/backward/optimizer capacity, domestic hardware, production scalability |
+| `artifacts/validation/flagos_transport_observability_f6_a800_20260827.json` | Single-node four-collective logical-device results for two complex dtypes | Inner transport, no host staging, performance, multinode |
 | `artifacts/split_real_imag_*_a800_*.json` | Specified A800 CUDA/FlagOS-on-CUDA P0–P5 development paths | General FP64 equivalence, all gates/optimizers, convergence, domestic/production capability |
 | `tools/validation/validate_domestic_single_card.py` | Strict attestation/P0–P5/no-fallback candidate acceptance | Existing domestic-card evidence; candidate success is not hardware certification |
 
