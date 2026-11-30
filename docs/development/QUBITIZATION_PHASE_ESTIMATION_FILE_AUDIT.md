@@ -1,5 +1,19 @@
 # Complete qubitization phase-estimation source audit
 
+## Actual LP14 retained root ownership — 2026-11-30
+
+Both original and retained-signal small Hubbard LP14 roots construct their
+complete forward and exact inverse dependency graphs. The retained mode threads
+signal_temp as caller-owned THRU storage across every stage, including all
+thirteen binary powers. Its primitive ordinary walk inventory remains 963;
+logical target width grows from sixteen to eighteen because two signal bits
+are explicitly retained. This does not certify the full QPE numerical channel.
+
+The affected dependency/integration batch passes 93 cases in 82.05 seconds.
+Both complete root variants pass in 75.25 seconds, and strict typing, Black,
+Ruff and Compiler scope pass. The full physical stream scan is recorded
+separately when complete. Whole LP14 numerical obligations remain Q-0631.
+
 ## Exact stored Luis–Perina inverse dependency — 2026-11-30
 
 The Algorithms window owner now supplies an explicit mathematical inverse

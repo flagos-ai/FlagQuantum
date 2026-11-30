@@ -48,7 +48,10 @@ from tests.unit.test_qubitization_phase_estimation import source_walk as source_
 from tests.unit.test_register_component_calls import SourceCalls
 
 
-def test_original_small_hubbard_lp14_forward_dependency_closure() -> None:
+@pytest.mark.parametrize("retain_signal_junk", (False, True))
+def test_original_small_hubbard_lp14_forward_dependency_closure(
+    retain_signal_junk: bool,
+) -> None:
     """Keep the actual fourteen-bit root and every finite power dependency."""
     from qualtran.bloqs.phase_estimation.qubitization_qpe import (
         _qubitization_qpe_hubbard_model_small,
@@ -66,7 +69,9 @@ def test_original_small_hubbard_lp14_forward_dependency_closure() -> None:
 
     source = _qubitization_qpe_hubbard_model_small.make()
     assert source.m_bits == 14
-    context = capture_hubbard_walk_context(source.walk)
+    context = capture_hubbard_walk_context(
+        source.walk, retain_signal_junk=retain_signal_junk
+    )
     ordinary_pair = context.pair()
     controlled_pair = context.pair(controlled=True)
     ordinary = ordinary_pair[0]
@@ -121,13 +126,24 @@ def test_original_small_hubbard_lp14_forward_dependency_closure() -> None:
         == Signature(forward.functions[0].registers or ()).adjoint()
     )
     assert all(function.blocks for function in forward.functions)
-    assert _native_trace(forward) == _source_trace(SourceCalls, source.decompose_bloq())
+    if not retain_signal_junk:
+        assert _native_trace(forward) == _source_trace(
+            SourceCalls, source.decompose_bloq()
+        )
+    else:
+        assert tuple(context.signature)[-1].name == "signal_temp"
+        # The retained port is threaded through every walk power. It remains
+        # caller-owned in both root directions and is never private work.
+        assert forward.functions[0].registers is not None
+        assert inverse.functions[0].registers is not None
+        assert forward.functions[0].registers[-1] == tuple(context.signature)[-1]
+        assert inverse.functions[0].registers[-1] == tuple(context.signature)[-1]
     # Physical child inventory is separate from the original QEC resource model.
     # Whole-QPE physical and complex-channel acceptance remains a separate duty.
     bound, target_width = bind_used_workspace(
         _rename_program(ordinary, "main"), allow_workspace_outputs=True
     )
-    assert target_width == 16
+    assert target_width == (18 if retain_signal_junk else 16)
     assert len(bound.circuit.instructions) == 963
     assert (2**14 - 2) * len(bound.circuit.instructions) == 15_775_866
 
