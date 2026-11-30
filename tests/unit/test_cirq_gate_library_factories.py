@@ -995,11 +995,11 @@ def test_symbolic_controlled_ccx_retains_unavailable_source_execution(
         resolve_component_program(_library(source, 0), 0, cirq_gate_library_factories())
 
 
-@pytest.mark.parametrize("control_bit", (0, 1))
+@pytest.mark.parametrize("control_bit", (0, 1, (0, 0), (0, 1), (1, 0), (1, 1)))
 @pytest.mark.parametrize("depth", (1, 2))
 @pytest.mark.parametrize("inverse", (False, True))
 def test_controlled_private_work_retains_source_lifetimes_and_complex_operator(
-    control_bit: int,
+    control_bit: int | tuple[int, int],
     depth: int,
     inverse: bool,
     locked_source: Any,
@@ -1030,38 +1030,46 @@ def test_controlled_private_work_retains_source_lifetimes_and_complex_operator(
     from tests.unit.test_cirq_register_leaf_closure import _NestedWork
 
     raw = _NestedWork(depth)
-    spec = ControlSpecification(((quantum_bit_type(), np.asarray(control_bit)),))
+    values = np.asarray(control_bit)
+    n_controls = values.size
+    logical_width = n_controls + 1
+    spec = ControlSpecification(((quantum_bit_type(), values),))
     signature = quantum_control_signature(
-        cirq_gate_signature(raw), ((quantum_bit_type(), ()),)
+        cirq_gate_signature(raw), ((quantum_bit_type(), values.shape),)
     )
-    source: Bloq = Controlled(
-        locked_source.CirqGateAsBloq(raw), CtrlSpec(cvs=control_bit)
-    )
+    source: Bloq = Controlled(locked_source.CirqGateAsBloq(raw), CtrlSpec(cvs=values))
     if inverse:
         source = Adjoint(source)
     reference = import_register_emitter(source).snapshots[0]
     record = controlled_inverse_program(raw, spec, signature, "main", inverse=inverse)
     assert record is not None and verify_program_record(record) == ()
-    bound = bind_register_program(record, ((0,), (1,)), clean=tuple(range(2, 8)))
-    assert bound.outputs == ((0,), (1,))
+    inputs = tuple((index,) for index in range(logical_width))
+    bound = bind_register_program(
+        record, inputs, clean=tuple(range(logical_width, logical_width + 6))
+    )
+    assert bound.outputs == inputs
     allocated = [event.wires for event in bound.events if event.kind == "allocate"]
     freed = [event.wires for event in bound.events if event.kind == "free"]
-    assert allocated == [(i,) for i in range(2, 2 + depth)]
+    assert allocated == [(i,) for i in range(logical_width, logical_width + depth)]
     assert freed == list(reversed(allocated))
     assert_source_wire_streams(bound.circuit.instructions, reference.instructions)
     observed = Counter(op.name for op in bound.circuit.instructions)
     assert observed == Counter(op.name for op in reference.instructions)
     expected = torch.tensor(source.tensor_contract(), dtype=torch.complex128).reshape(
-        4, 4
+        2**logical_width, 2**logical_width
     )
     # This model is independently queried. The physical SDK stream retains its
     # own atom basis and is not converted into the analytical estimate.
     model = get_cost_value(source, QECGatesCost())
     assert model.toffoli == 2 * depth
     assert model.rotation == 1
-    assert model.clifford == (6 if control_bit == 0 else 0)
-    assert model.t == model.and_bloq == model.cswap == 0
-    assert model.measurement == 0
+    assert model.t == model.cswap == 0
+    if n_controls == 1:
+        assert model.clifford == (6 if control_bit == 0 else 0)
+        assert model.and_bloq == model.measurement == 0
+    else:
+        assert model.and_bloq == model.measurement == 3
+        assert model.clifford == 3
     with monkeypatch.context() as patch:
         patch.setitem(sys.modules, "qualtran", None)
         patch.setitem(sys.modules, "cirq", None)
@@ -1070,7 +1078,7 @@ def test_controlled_private_work_retains_source_lifetimes_and_complex_operator(
         )
         restored = CircuitIR.from_json(appended.to_ir().to_json())
         torch.testing.assert_close(
-            logical_operator(restored, 2), expected, rtol=0, atol=1e-11
+            logical_operator(restored, logical_width), expected, rtol=0, atol=1e-11
         )
 
 
@@ -1097,27 +1105,3 @@ def test_controlled_private_work_rejects_borrowed_workspace() -> None:
     )
     with pytest.raises(ValueError, match="clean decomposition workspace"):
         controlled_inverse_program(raw, spec, signature, "main")
-
-
-def test_grouped_private_work_keeps_unverified_stream_refusal() -> None:
-    import numpy as np
-
-    from flagquantum.compiler.formats.legacy_component_arguments import (
-        ControlSpecification,
-    )
-    from flagquantum.compiler.registers.component_control import (
-        quantum_control_signature,
-    )
-    from flagquantum.core.ir.program.register_types import quantum_bit_type
-    from flagquantum.ecosystem.cirq._controlled_gate_inverse import (
-        controlled_inverse_program,
-    )
-    from flagquantum.ecosystem.cirq._gate_metadata import cirq_gate_signature
-    from tests.unit.test_cirq_register_leaf_closure import _NestedWork
-
-    raw = _NestedWork(1)
-    spec = ControlSpecification(((quantum_bit_type(), np.asarray([0, 1])),))
-    signature = quantum_control_signature(
-        cirq_gate_signature(raw), ((quantum_bit_type(), (2,)),)
-    )
-    assert controlled_inverse_program(raw, spec, signature, "main") is None

@@ -892,3 +892,15 @@ The existing controlled exact-direction owner now retains clean private work for
 | Negative | 2 | 380 | 4 Toffoli, 1 rotation, 6 Clifford |
 
 Each SDK profile (Cirq 1.6 and 1.7) passes 50 focused and complete register import/lifetime cases, with 514 unrelated cases deselected. The Cirq 1.6 run emits 1052 upstream warnings. The immediately preceding complete five-file regression passes 574 cases per SDK and is reused for the unchanged leaf normalization. Neighbor and integration receipts retain 608 and 96 passes respectively. Strict typing, formatting, scope, architecture, IR and API checks pass for this change. No measured branch is introduced by this unitary fixture. Q-0866 remains open for grouped private-work and its remaining full-file requirements.
+
+
+## Grouped control clean private workspace — 2026-12-01
+
+The same owner now admits grouped control decompositions with clean private workspace. All four two-bit predicates, both single-bit polarities, nested work depths one and two, and forward/exact-adjoint directions compare literal source streams and counts. All complex logical columns, clean allocation/free lifetimes, SDK-free append and JSON replay agree. Borrowed workspace retains its explicit diagnostic. The initial focused run used an incorrect Clifford expectation inferred from control polarity. Direct original QEC queries show three Cliffords for every two-bit predicate, and the final expectation follows that source model.
+
+For the literal two-bit predicate (0, 1), actual primitive totals are 354 and 650 at work depths one and two in either direction. The independently queried source QEC model instead reports 2/4 Toffoli, one rotation, three And, three Clifford and three measurements. The observed SDK execution is unitary and has no measurement histories. These model measurement counts do not claim that physical SDK measurements occurred.
+
+Both Cirq 1.6 and 1.7 profiles pass 65 focused and complete register import/lifetime cases, with 514 unrelated cases deselected. Cirq 1.6 emits 3536 original warnings. Strict two-file typing, Black, Ruff, scope, architecture, IR and API checks pass. The complete five-file and integration regression receipts are recorded after completion. This closes the tested grouped private-work execution gap, while generic serialization/reflection parent acceptance remains separate.
+
+
+Final batch regression passes all 593 cases in the five complete files, with three existing original model warnings. Both local integration files pass all 96 cases. Receipts are g2-grouped-private-work-full-20261201.log, g2-grouped-private-work-integration-20261201.log, g2-grouped-private-work-focused16-20261201.log, g2-grouped-private-work-focused17-20261201.log and g2-grouped-private-work-quality-20261201.json. The empty-control private-work refusal is preserved. No reference source changes or parent closure are included.
