@@ -31,6 +31,7 @@ _RELATIONS = {
 }
 _BOOLEAN_INFIX = {ast.BitAnd: "And", ast.BitOr: "Or", ast.BitXor: "Xor"}
 _BOOLEAN_CALLS = {"And", "Or", "Xor", "Not", "Implies", "Equivalent", "ITE"}
+_BOUND_FUNCTIONS = {"Sum", "Product", "Integral", "Derivative"}
 _CONSTANTS = {
     "E",
     "EulerGamma",
@@ -382,6 +383,18 @@ def parse_legacy_expression(text: str) -> Expr:
                 return log2(evaluate(node.args[0]))
             if name in _CURVE_FUNCTIONS and len(node.args) == 2:
                 return sympy.Function(name)(*(evaluate(arg) for arg in node.args))
+            if name in _BOUND_FUNCTIONS and node.args:
+                arguments = [
+                    (
+                        tuple(evaluate(item) for item in arg.elts)
+                        if isinstance(arg, ast.Tuple)
+                        else evaluate(arg)
+                    )
+                    for arg in node.args
+                ]
+                result = getattr(sympy, name)(*arguments)
+                if isinstance(result, Expr):
+                    return result
             if name == "Piecewise" and node.args:
                 branches = []
                 for arg in node.args:

@@ -359,3 +359,23 @@ metadata 0.7.0 and the real Kickmix 0.1 Simulator before collection. Source blob
 remain checked by the existing complete suites. Existing gate/complex-state/work
 and model receipts are reused. Q0864/Q0866 remain open for their separate full
 source boundaries.
+
+## Bound-variable expression dependency — 2026-12-01
+
+Sum, Product, Integral and Derivative now retain bound-variable tuples through
+the existing bounded AST dispatcher. Construction remains unevaluated, matching
+the unchanged source expression, including multiple limits, derivative orders
+and Piecewise nesting. Only these four constructors admit tuple arguments;
+all tuple elements use the existing scalar evaluator. Calls, attributes and
+subscripts hidden inside limits retain explicit refusal. No general Python
+parser, callable discovery or symbolic evaluation operation is introduced.
+
+Complete argument/component/register files, direct trigonometric consumer and
+unchanged original argument tests pass 338 cases without skips in 2.16s.
+After adding three nested-code refusal inputs, the complete argument file
+passes 262 cases in 1.76s. Strict typing covers both changed Python files.
+Black/Ruff, Compiler scope, architecture, IR/API and whitespace checks pass.
+The formatter changed layout only. This format dependency emits zero quantum
+primitives and allocates no work registers. Existing measured Piecewise
+amplitude/cleanup and separate resource receipts are reused. Q0864 remains
+open for remaining source grammar and standalone relational-root disposition.
