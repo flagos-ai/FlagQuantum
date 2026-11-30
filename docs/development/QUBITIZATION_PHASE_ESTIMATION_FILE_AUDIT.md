@@ -1,5 +1,29 @@
 # Complete qubitization phase-estimation source audit
 
+## Actual LP14 full physical expansion scan — 2026-11-30
+
+The retained-signal small Hubbard root traversed all 36,749,654 expanded SSA
+operations and emitted 15,791,986 actual primitive instructions in 181.31
+seconds, including graph construction. Its 6,509 function definitions include
+the actual fourteen-bit window, thirteen binary powers and inverse Fourier
+body. The primitive inventory includes 459,171 measurements and resets, with
+541,141 allocation and 541,140 free events. The remaining allocation is the
+returned fourteen-bit phase output. Returned quantum wires cover every live
+binding. The ordinary-walk subtotal remains 15,775,866 primitives.
+
+This external diagnostic uses the production expander, scheduler and physical
+emitter with counting sinks instead of retaining the final instruction and event
+arrays. It does not produce a full CircuitIR artifact or execute amplitudes.
+A second scan feeds the full emitted sequence into the existing classical
+control validator. Its result is recorded separately. Full QPE numerical
+composition, workspace-zero execution and complete source-parent acceptance
+remain open under Q-0631. Primitive totals above are independent of QEC models.
+
+The four locally verified module commits through d7befeaf1 remain unpublished.
+GitHub REST confirmed remote 62fcca6eb, but the subsequent Git push failed its
+thirty-second low-speed threshold. Transport failure does not invalidate local
+verification and does not establish publication.
+
 ## Actual LP14 retained root ownership — 2026-11-30
 
 Both original and retained-signal small Hubbard LP14 roots construct their
