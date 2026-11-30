@@ -127,6 +127,14 @@ INTEGERS = (
     sympy.Symbol("_n1") + 2 * sympy.Symbol("_c0"),
     sympy.Piecewise((sympy.Symbol("_n1"), sympy.Symbol("_c0") > 0), (0, True)),
     x * y + z / 10,
+    sympy.re(x),
+    sympy.im(x),
+    sympy.conjugate(x),
+    sympy.arg(x),
+    sympy.polar_lift(x),
+    sympy.periodic_argument(x, 2 * sympy.pi),
+    sympy.principal_branch(x, 2 * sympy.pi),
+    sympy.Piecewise((sympy.re(x), y > 0), (sympy.im(x), True)),
     sympy.floor(x / 2) + sympy.sqrt(y),
     sympy.log(x) + sympy.sin(y),
     sympy.Float("0.123456789012345678901", 25) * x,
@@ -514,6 +522,27 @@ def test_combinatorial_sequences_bound_eager_evaluation(name: str) -> None:
     ),
 )
 def test_combinatorial_sequences_numeric_and_polynomial_wire(text: str) -> None:
+    source = import_module("qualtran.serialization.args")
+    proto = import_module("qualtran.protos.args_pb2").IntOrSympy(sympy_expr=text)
+    original = source.int_or_sympy_from_proto(proto)
+    decoded = native.deserialize_integer_argument(proto.SerializeToString())
+    assert decoded == original
+    assert type(decoded) is type(original)
+
+
+@pytest.mark.parametrize(
+    "text",
+    (
+        "re(2+3*I)",
+        "im(2+3*I)",
+        "conjugate(2+3*I)",
+        "arg(-1)",
+        "polar_lift(-1)",
+        "periodic_argument(-1, 2*pi)",
+        "principal_branch(-1, 2*pi)",
+    ),
+)
+def test_complex_projection_wire_matches_unchanged_source(text: str) -> None:
     source = import_module("qualtran.serialization.args")
     proto = import_module("qualtran.protos.args_pb2").IntOrSympy(sympy_expr=text)
     original = source.int_or_sympy_from_proto(proto)

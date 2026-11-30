@@ -44,6 +44,13 @@ _CONSTANTS = {
     "zoo",
 }
 _FUNCTIONS = {
+    "re",
+    "im",
+    "conjugate",
+    "arg",
+    "polar_lift",
+    "periodic_argument",
+    "principal_branch",
     "Abs",
     "Max",
     "Min",

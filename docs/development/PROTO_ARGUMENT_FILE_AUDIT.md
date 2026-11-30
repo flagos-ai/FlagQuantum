@@ -230,3 +230,22 @@ regression passes 176 cases in 3.88 seconds with four retained source warnings.
 Strict typing covers both complete Python files; Black, Ruff, scope and whitespace
 checks pass. This pure format correction emits zero primitives and owns no work
 bits. Complete-parent grammar and relational boundaries remain open.
+
+## Complex projection constructor dependency — 2026-11-30
+
+Unchanged-source intake identifies seven successful Expr-valued constructors
+that the bounded native decoder rejected. The existing explicit dispatch now
+admits re, im, conjugate, arg, polar_lift, periodic_argument and principal_branch.
+Symbolic expressions retain source bytes, exact classes and values, including
+mixed Piecewise branches. Direct numeric wire values also match the unchanged
+source. The existing expression length, integer and exponent bounds apply
+before construction. No Boolean root contract is widened.
+
+The complete argument file, direct component/trigonometric consumers and five
+unchanged source cases pass together, 207 cases with eight retained source
+protobuf warnings. Strict typing passes both complete changed Python files.
+Black, Ruff, Compiler scope and whitespace checks pass. Architecture, IR and
+protected API checks from the same batch are reused. This format dependency
+emits zero primitives and owns zero workspace. Existing complex measured
+Piecewise consumer evidence remains applicable. Further expression constructors
+and standalone relations keep the complete Q-0864 parent open.
