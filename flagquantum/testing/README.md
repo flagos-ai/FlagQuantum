@@ -139,6 +139,10 @@ without importing pytest into the shared implementation.
 
 ## Notebook execution
 
+`notebook_execution.execute_notebook(name)` resolves a notebook beside the
+calling Python file and delegates to the same executor with the source defaults
+of 600 seconds and the python3 kernel. It preserves read and execution failures.
+
 `notebook_execution.execute_notebook_node` owns the existing optional Jupyter
 execution path shared by SDK notebook helpers and documentation exports. It
 returns the executed NotebookNode and conversion resources. Its optional file

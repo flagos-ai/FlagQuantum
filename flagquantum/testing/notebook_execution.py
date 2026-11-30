@@ -5,6 +5,7 @@
 
 """Execute documentation notebooks through the existing optional Jupyter tools."""
 
+import traceback
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from importlib import import_module
@@ -12,6 +13,16 @@ from pathlib import Path
 from typing import Any
 
 from nbformat import NotebookNode
+
+
+def execute_notebook(name: str) -> None:
+    """Execute a notebook beside the calling source file with source defaults."""
+    path = Path(traceback.extract_stack()[-2].filename).parent / f"{name}.ipynb"
+    with path.open() as stream:
+        notebook = import_module("nbformat").read(stream, as_version=4)
+    if not isinstance(notebook, NotebookNode):
+        raise TypeError("notebook reader must return a NotebookNode")
+    execute_notebook_node(notebook, timeout=600, kernel_name="python3")
 
 
 def execute_notebook_node(

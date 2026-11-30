@@ -190,3 +190,14 @@ different domain owners. PASS, wrong-class FAIL and factory ERROR outcomes
 compare against the unchanged source checker, including the exact factory
 error message. Cancellation propagates. No public export or RegisterExample
 behavior changes. This reporting helper emits no primitives or model costs.
+
+## Caller-relative notebook execution, 2026-11-30
+
+The existing notebook_execution owner now includes execute_notebook(name),
+resolving the path from the actual caller filename and retaining the original
+600-second/python3 defaults. It reuses execute_notebook_node and Jupyter kernel
+ownership. Original and native helpers read the same caller-relative fixture
+and invoke identical executor options. Missing notebooks propagate read errors.
+The complete 23-case notebook regression includes actual kernels, complex-state
+append and process cleanup. Its first sandboxed run failed local socket binding;
+the complete elevated rerun passes. Strict typing covers both complete files.

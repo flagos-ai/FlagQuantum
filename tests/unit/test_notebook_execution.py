@@ -17,7 +17,10 @@ from typing import Any, ClassVar
 import pytest
 from nbformat import NotebookNode
 
-from flagquantum.testing.notebook_execution import execute_notebook_node
+from flagquantum.testing.notebook_execution import (
+    execute_notebook,
+    execute_notebook_node,
+)
 from tests.unit.notebook_data import installed_jupyter_data
 from tests.unit.test_development_tools import REFERENCE, load_source
 from tools.development import notebook_execution as native
@@ -55,6 +58,41 @@ def notebook() -> NotebookNode:
     )
     assert isinstance(result, NotebookNode)
     return result
+
+
+def test_callsite_notebook_path_matches_original_helper(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from qualtran.testing import execute_notebook as source_execute
+
+    location = tmp_path / "caller"
+    location.mkdir()
+    nbformat.write(notebook(), location / "fixture.ipynb")
+    calls: list[tuple[dict[str, object], NotebookNode]] = []
+
+    class Executor:
+        def __init__(self, **options: object) -> None:
+            self.options = options
+
+        def preprocess(
+            self, value: NotebookNode
+        ) -> tuple[NotebookNode, dict[str, object]]:
+            calls.append((self.options, deepcopy(value)))
+            return value, {}
+
+    monkeypatch.setattr(
+        import_module("nbconvert.preprocessors"), "ExecutePreprocessor", Executor
+    )
+    caller = compile("execute('fixture')", str(location / "scenario.py"), "exec")
+    for helper in (source_execute, execute_notebook):
+        exec(caller, {"execute": helper})
+    assert len(calls) == 2 and calls[0] == calls[1]
+    assert calls[0][0] == {"timeout": 600, "kernel_name": "python3"}
+    with pytest.raises(FileNotFoundError):
+        exec(
+            compile("execute('absent')", str(location / "scenario.py"), "exec"),
+            {"execute": execute_notebook},
+        )
 
 
 def test_original_blobs_and_unchanged_source_tests(
