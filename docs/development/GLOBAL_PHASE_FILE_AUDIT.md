@@ -6,8 +6,8 @@ The unchanged files retain their source attribution.
 | Inventory | Frozen Git blob | Disposition |
 |---|---|---|
 | Q-0236 `global_phase.ipynb` | `949bbece8c4251de0fb4f544a455512cb5a42b45` | Closed by the native `register_global_phase.ipynb`. |
-| Q-0237 `global_phase.py` | `08e0273e6e62562dd50f6af0fb2f30b04bb9033f` | Concrete execution, whole-source scalar capture and independent models verified. Ordinary zero-wire static conversion and unbound physical scalar execution remain open. |
-| Q-0238 `global_phase_test.py` | `561a9510eb8e3f18507a7558e19d0c80b04ad95f` | Scalar, controlled and resource assertions mapped. Native equivalents for the original external round trips and generic factory checks remain open. |
+| Q-0237 `global_phase.py` | `08e0273e6e62562dd50f6af0fb2f30b04bb9033f` | Accepted after approved 119/132 shared Program scalar effects and explicit SDK carrier execution. See final review below. |
+| Q-0238 `global_phase_test.py` | `561a9510eb8e3f18507a7558e19d0c80b04ad95f` | Accepted with complete original assertion/protocol mapping and explicit source atomic skips. See final review below. |
 
 ## Signatures, tensor and execution
 
@@ -130,3 +130,40 @@ refusal. The source's original approximate Cirq equality tolerance is retained.
 The scalar-admission correction passed the 1589-case concentrated regression,
 including the unchanged controlled-H front-end suite and feedback matrix cases.
 All four changed Python files passed strict typing and the repository checks.
+
+## Complete source and test acceptance — 2026-11-30
+
+Q-0237 and Q-0238 are accepted under the approved faithful-migration rule.
+The definition and original assertion tables above remain the complete source
+map. Their earlier open-state descriptions are historical. Shared Program
+scalar effects in 026ff7772 retain an empty logical signature, multiplicity,
+parameters and conditional execution without private workspace allocation.
+The source tensor, coefficient factory, adjoint, controlled specialization and
+atomic refusal remain covered by the existing independent evidence.
+
+Approved 132 in c7d592369 completes the ordinary static SDK boundary with an
+explicit positive physical carrier declaration. The actual original Cirq
+GlobalPhase imports to the identical primitive stream as the captured source.
+The actual source PennyLane adapter imports and executes its complete minus-i
+operator, separately from the source tensor's plus-i scalar. Exported idle
+extents require explicit identities under the existing exporter contract.
+A carrier-free logical Program is valid. Physical CircuitIR retains its
+positive-width contract, and physical execution requires a caller-supplied
+carrier. This approved representation boundary is explicit.
+
+All six original test functions, including both control values and the actual
+factory autotester, execute unchanged. Its three atomic/count/type applicability
+skips remain source observations. Native graph, signature, parameter, cost,
+serialization and physical append checks replace the applicable generic factory
+assertions through the existing owners. Stored foreign codecs that omit scalar
+occurrences remain diagnosed at import, and are covered by the approved upstream
+defect disposition. Their missing data is never reconstructed as an identity.
+
+The prior private-allocation assertions in twelve symbolic source workflows
+were updated to the approved zero-workspace behavior. Every complex amplitude
+assertion remains active. Reference sources and assertions remain unchanged.
+Measured nonidentity scalar execution is two X plus two phase instructions,
+zero private work, measurement or feedback. Source logical gate and qubit
+estimates remain zero. Controlled measured decompositions retain their separate
+all-history evidence above. This acceptance covers this family, while complete
+QPE stored graphs retain their own parent requirements.

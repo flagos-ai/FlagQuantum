@@ -1,8 +1,5 @@
 """Explicit SDK carriers preserve complete complex scalar operators."""
 
-import cirq
-import numpy as np
-import pennylane as qml
 import pytest
 import torch
 
@@ -11,6 +8,14 @@ from flagquantum import Circuit
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.ecosystem.cirq import from_cirq, to_cirq
 from flagquantum.ecosystem.pennylane import from_pennylane, to_pennylane
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import cirq
+    import numpy as np
+    import pennylane as qml
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 

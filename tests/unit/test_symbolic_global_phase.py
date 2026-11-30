@@ -299,10 +299,7 @@ def test_frozen_composite_nonlinear_leaf_and_symbolic_scalar_workflow(
     assert get_cost_value(modeled, QubitCount()) == 0
     phase_program = import_cirq_register_optree(phase)
     phase_bound = bind_register_program(phase_program, (), clean=(0,))
-    assert [(event.kind, event.wires) for event in phase_bound.events] == [
-        ("allocate", (0,)),
-        ("free", (0,)),
-    ]
+    assert phase_bound.events == ()
     phase_state = (
         Circuit(1, dtype=torch.complex128)
         .append(FieldOperation(1, phase_bound.circuit.instructions))

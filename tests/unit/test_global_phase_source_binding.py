@@ -166,7 +166,7 @@ def test_actual_word_controlled_phase_source_leaf_and_complex_columns(
         assert get_cost_value(actual_source, QubitCount()) == 3
 
 
-def test_original_external_scalar_conventions_and_static_refusal() -> None:
+def test_original_external_scalar_conventions_and_explicit_carriers() -> None:
     try:
         import cirq
     except ModuleNotFoundError as _reference_import_error:
@@ -194,8 +194,22 @@ def test_original_external_scalar_conventions_and_static_refusal() -> None:
         captured.instructions
         == import_register_emitter(original).snapshots[0].instructions
     )
+    explicit = from_cirq(foreign, wire_order=(cirq.LineQubit(0),))
+    assert explicit.instructions == captured.instructions
     qml = pytest.importorskip("pennylane")
     foreign_pl = original.as_pl_op(wires=[0])
+    from flagquantum.ecosystem.pennylane import from_pennylane
+
+    pl_ir = from_pennylane(qml.tape.QuantumScript([foreign_pl]), wire_order=(0,))
+    pl_circuit = Circuit(1, dtype=torch.complex128).append(
+        FieldOperation(1, pl_ir.instructions)
+    )
+    torch.testing.assert_close(
+        get_unitary(pl_circuit),
+        torch.as_tensor(qml.matrix(foreign_pl)),
+        rtol=0,
+        atol=2e-12,
+    )
     assert foreign_pl == qml.GlobalPhase(phi=0.5 * pi, wires=[0])
     # Preserve the source PennyLane sign convention as an independent assertion.
     torch.testing.assert_close(
