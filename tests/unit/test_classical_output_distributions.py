@@ -1,9 +1,17 @@
 """Scalar output distributions resolve before original integer binding checks."""
 
+from typing import Any
+
 import networkx as nx
-import numpy as np
 import pytest
-import sympy
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+    import sympy
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 
 from flagquantum.simulation.classical_distributions import (
     ClassicalDistribution,
@@ -15,7 +23,15 @@ from tests.unit.test_classical_comparison import same_value
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
 
-def original_assign(values, width, *, signed=False, shape=(), rng=None, fixed=None):
+def original_assign(
+    values: dict[str, Any],
+    width: Any,
+    *,
+    signed: bool = False,
+    shape: tuple[int, ...] = (),
+    rng: Any = None,
+    fixed: Any = None,
+) -> dict[tuple[int, ...], Any]:
     from qualtran import BloqInstance, QInt, QUInt, Register, Side, Signature
     from qualtran.bloqs.basic_gates import Identity
     from qualtran.simulation.classical_sim import (
@@ -62,15 +78,15 @@ def original_assign(values, width, *, signed=False, shape=(), rng=None, fixed=No
 )
 @pytest.mark.parametrize("signed", [False, True])
 def test_fixed_results_are_sampled_once_then_validated_without_symbolic_bypass(
-    fixed, signed
-):
+    fixed: Any, signed: bool
+) -> None:
     from qualtran.simulation.classical_sim import ClassicalValDistribution
 
     source = ClassicalValDistribution(-1, [4, -3])
     native = ClassicalDistribution(-1, [4, -3])
-    seen = []
+    seen: list[object] = []
 
-    def resolve(distribution):
+    def resolve(distribution: ClassicalDistribution) -> object:
         seen.append(distribution)
         return draw_classical_value(
             distribution, instance_id=7, fixed_values={7: fixed}
@@ -95,7 +111,9 @@ def test_fixed_results_are_sampled_once_then_validated_without_symbolic_bypass(
 
 @pytest.mark.parametrize("seed", [0, 131])
 @pytest.mark.parametrize("signed", [False, True])
-def test_seeded_output_binding_matches_source_values_types_and_rng_state(seed, signed):
+def test_seeded_output_binding_matches_source_values_types_and_rng_state(
+    seed: int, signed: bool
+) -> None:
     from qualtran.simulation.classical_sim import ClassicalValDistribution
 
     choices = np.array([-2, -1, 0, 1] if signed else [0, 1, 2, 3])
@@ -121,10 +139,13 @@ def test_seeded_output_binding_matches_source_values_types_and_rng_state(seed, s
 
 @pytest.mark.parametrize("shape", [(1,), (2,), (0,), (1, 1)])
 @pytest.mark.parametrize("array_value", [False, True])
-def test_shaped_output_never_samples_a_distribution(shape, array_value):
+def test_shaped_output_never_samples_a_distribution(
+    shape: tuple[int, ...], array_value: bool
+) -> None:
     from qualtran.simulation.classical_sim import ClassicalValDistribution
 
-    source, native = ClassicalValDistribution(2), ClassicalDistribution(2)
+    source: Any = ClassicalValDistribution(2)
+    native: Any = ClassicalDistribution(2)
     if array_value:
         source, native = np.array([source], dtype=object), np.array(
             [native], dtype=object
@@ -146,7 +167,9 @@ def test_shaped_output_never_samples_a_distribution(shape, array_value):
     assert source_rng.bit_generator.state == before
 
 
-def test_ordinary_symbolic_value_bypasses_sampling_but_sampled_symbolic_value_does_not():
+def test_ordinary_symbolic_value_bypasses_sampling_but_sampled_symbolic_value_does_not() -> (
+    None
+):
     value = sympy.Integer(99)
     source = original_assign({"x": value}, 1)
     native = bind_integer_register_values(
@@ -160,10 +183,11 @@ def test_ordinary_symbolic_value_bypasses_sampling_but_sampled_symbolic_value_do
     assert source[()] is native[()] is value
 
 
-def test_banned_sampling_and_missing_fixed_instance_match_original():
+def test_banned_sampling_and_missing_fixed_instance_match_original() -> None:
     from qualtran.simulation.classical_sim import ClassicalValDistribution
 
-    source, native = ClassicalValDistribution(2), ClassicalDistribution(2)
+    source: Any = ClassicalValDistribution(2)
+    native: Any = ClassicalDistribution(2)
     with pytest.raises(ValueError, match="non-deterministic"):
         original_assign({"x": source}, 1)
     with pytest.raises(ValueError, match="non-deterministic"):
@@ -182,19 +206,19 @@ def test_banned_sampling_and_missing_fixed_instance_match_original():
 
 
 def test_binding_calls_resolver_then_shared_validator_once_without_rechecking_symbolic(
-    monkeypatch,
-):
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     import flagquantum.simulation.classical_registers as native
 
     distribution, value = ClassicalDistribution(2), sympy.Integer(1)
-    seen = []
+    seen: list[object] = []
 
-    def resolve(actual):
+    def resolve(actual: ClassicalDistribution) -> Any:
         assert actual is distribution
         seen.append("resolve")
         return value
 
-    def validate(actual, width, *, signed):
+    def validate(actual: object, width: Any, *, signed: bool) -> None:
         assert actual is value and width == 3 and signed is True
         seen.append("validate")
 
@@ -208,8 +232,8 @@ def test_binding_calls_resolver_then_shared_validator_once_without_rechecking_sy
 @pytest.mark.parametrize("value", [0, 1])
 @pytest.mark.parametrize("seed", [0, 137])
 def test_dispatch_sample_bind_collect_and_phase_match_original_measurement_leaf_graph(
-    value, seed
-):
+    value: int, seed: int
+) -> None:
     from qualtran.bloqs.basic_gates import MeasureX
     from qualtran.simulation.classical_sim import do_phased_classical_simulation
 

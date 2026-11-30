@@ -374,3 +374,22 @@ batch emits no quantum primitives and adds no analytical cost model. Existing
 G2 parent acceptance remains1258/1280 with22open and9active. Proposal135 is a
 separate pending standalone relational argument contract; Proposal134 remains
 pending. Scientific installation remains declined and ReadTheDocs deferred.
+
+## Complete sampled-output binding consumer — 2026-12-01
+
+The complete output-distribution consumer now uses the same optional/mandatory
+NumPy/SymPy boundary as its accepted sampling and measurement dependencies.
+Four actual missing-dependency probes pass in0.71s. The complete three-file
+sampling/measurement/binding chain passes190cases without skips or warnings
+in2.00s. Original scalar-only sampling, array refusal without RNG consumption,
+value identity, symbolic validation order, full leaf phase and random-state
+assertions remain intact. Strict typing covers both changed Python files.
+Black/Ruff, Simulation scope, architecture, IR/API and whitespace pass.
+
+Global dependency findings decrease474to473 and the unchanged global gate still
+fails. Existing full-complex measurement, feedback, clean copied work and
+independent observed/model receipts are reused from the complete dependency
+files in this same regression. The binding verification adds no primitive or
+analytical model and closes no incomplete G2 parent. The prior147-case sampling
+commit595f7630b is locally accepted but its publication was pending after two
+bounded low-speed push timeouts at intake. Proposals134/135 remain pending.
