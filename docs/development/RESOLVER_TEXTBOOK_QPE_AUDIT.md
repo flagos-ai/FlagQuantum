@@ -121,3 +121,38 @@ without skips. Two changed files pass strict typing. Original protobuf and
 OpenFermion warnings remain explicit. Whole Q-0634 stays open for its remaining
 walk/GQSP composition and source-default leaf obligations. The generic LP
 source adjoint defect remains separate from this forward constructor path.
+
+## Explicit controlled-power ownership — 2026-11-30
+
+Stored TextbookQPE accepts scoped preparation-pair and controlled-power owners
+for unitary constructors outside the existing ZPow family. Providers return
+complete native Programs. The shared phase-estimation component composes them
+in the original reversed-MSB order, with one Power boundary per phase bit,
+and uses independently supplied inverse pairs for prepared-image erasure.
+Default ZPow and symbolic declaration callers retain their established path.
+A supplied preparation must equal the Program registered in this compilation.
+Missing owners and nonconcrete dependencies report serialization errors.
+
+The actual two-term X/Z walk is composed at widths1/2/3 using its previously
+verified captured child boundary. Forward and inverse root calls and operands
+match unchanged source. Full complex forward isometries match without phase
+alignment. A coherent target roundtrip checks every phase and private work
+amplitude. Small histories are enumerated when their count is at most256.
+Larger histories use the shared erasure certificate for private work and
+branch independence, plus a complete zero-history vector. The certificate
+does not establish phase-word cancellation through opaque numerical leaves.
+That cancellation is checked in the complete numerical roundtrip instead.
+SDK imports are blocked during binding and execution, and circuit.append(op)
+preserves the instruction payload. A separate provider replacement case binds
+to exactly the existing ZPow forward/inverse instructions and events.
+
+These child snapshots retain opaque SDK leaves and the prior separate primitive
+and source-model inventories. This delivery does not establish elementary
+leaf equality or complete GQSP stored composition. Q-0634 remains open.
+
+Batch verification passes49 concentrated cases and84 focused register-execution,
+workflow and cleanup integration cases. Strict typing covers both changed
+Python files. Black, Ruff, Compiler scope, architecture, IR/API and whitespace
+checks pass. Dependency scanning retains578 existing repository findings and
+zero findings on the changed surface. The broad integration-directory run was
+interrupted before completion and supplies no acceptance evidence.

@@ -22,9 +22,226 @@ from tests.unit.test_component_hierarchy_control import compare_layers
 from tests.unit.test_legacy_arithmetic_factories import _library
 from tests.unit.test_multi_control_component import atomic_leaves
 from tests.unit.test_multiplexed_source_binding import logical_operator
+from tests.unit.test_qubitization_phase_estimation import source_walk as source_walk
 from tests.unit.test_register_component_calls import SourceCalls
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
+
+
+@pytest.mark.parametrize("width", (1, 2, 3))
+def test_stored_walk_qpe_uses_exact_owned_powers(
+    source_walk: Any, width: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sys
+
+    from qualtran.bloqs.phase_estimation import RectangularWindowState, TextbookQPE
+
+    from flagquantum import Circuit
+    from flagquantum.algorithms.primitives._block_binding import _BoundBlockOperation
+    from flagquantum.compiler.formats.legacy_textbook_qpe_factories import ExactPair
+    from flagquantum.compiler.formats.legacy_word_factories import _rename_program
+    from flagquantum.compiler.registers.component_power import power_word_program
+    from flagquantum.core.ir.program import FunctionRecord
+    from tests.unit.test_qubitization_phase_estimation_component import (
+        _dependencies,
+        _snapshot_program,
+    )
+
+    preparation, (controlled, _, _), _, ports = _dependencies(source_walk, width)
+    controlled = (
+        _rename_program(controlled[0], "controlled_walk"),
+        _rename_program(controlled[1], "controlled_walk"),
+    )
+    unitary = _snapshot_program(source_walk, ports).functions[0]
+    powers = tuple(
+        (
+            (
+                power_word_program(
+                    controlled[0].functions[0],
+                    2**index,
+                    definitions=controlled[0].functions[1:],
+                )
+                if index
+                else controlled[0]
+            ),
+            (
+                power_word_program(
+                    controlled[1].functions[0],
+                    2**index,
+                    definitions=controlled[1].functions[1:],
+                )
+                if index
+                else controlled[1]
+            ),
+        )
+        for index in range(width)
+    )
+
+    def prepare_owner(child: FunctionRecord) -> ExactPair:
+        assert child == prepared.functions[0]
+        return prepared, preparation[1]
+
+    def power_owner(child: FunctionRecord, bits: int) -> tuple[ExactPair, ...]:
+        assert child == unitary and bits == width
+        return powers
+
+    factories = textbook_qpe_library_factories(
+        preparation_pair=prepare_owner, unitary_powers=power_owner
+    )
+    window = factories[
+        "qualtran.bloqs.phase_estimation.qpe_window_state.RectangularWindowState"
+    ]("prepare", None, {"bitsize": width})
+    assert isinstance(window, ProgramRecord)
+    prepared = window
+    forward = factories["qualtran.bloqs.phase_estimation.text_book_qpe.TextbookQPE"](
+        "main", None, {"unitary": unitary, "ctrl_state_prep": prepared.functions[0]}
+    )
+    assert isinstance(forward, ProgramRecord)
+    inverse = factories["qualtran._infra.adjoint.Adjoint"](
+        "main", None, {"subbloq": forward.functions[0]}
+    )
+    assert isinstance(inverse, ProgramRecord)
+    source = TextbookQPE(source_walk, RectangularWindowState(width))
+    for record, original in ((forward, source), (inverse, source.adjoint())):
+        assert verify_program_record(record) == ()
+        assert _native_trace(record) == _source_trace(
+            SourceCalls, original.decompose_bloq()
+        )
+    expected = torch.as_tensor(source.tensor_contract(), dtype=torch.complex128)
+    for name in ("qualtran", "cirq", "kickmix"):
+        monkeypatch.setitem(sys.modules, name, None)
+    logical = width + 2
+    scratch = (logical, logical + 1)
+    bound = bind_register_program(
+        forward,
+        ((width,), (width + 1,)),
+        clean=(*range(width), *scratch),
+        allow_workspace_outputs=True,
+    )
+    erased = bind_register_program(
+        inverse,
+        (tuple(range(width)), (width,), (width + 1,)),
+        clean=scratch,
+        input_ownership=tuple((i, False) for i in range(width)),
+    )
+    torch.testing.assert_close(
+        logical_operator(bound.circuit, logical)[:, :4], expected, atol=2e-11, rtol=0
+    )
+    gates = (*bound.circuit.instructions, *erased.circuit.instructions)
+    events = sum(g.name == "measure" for g in gates)
+    from tests.unit.measurement_certificate import certify_erasure_histories
+
+    assert (
+        certify_erasure_histories(
+            gates,
+            n_wires=logical + 2,
+            zero_wires=scratch,
+        )
+        == events
+    )
+    initial = torch.zeros(1 << (logical + 2), dtype=torch.complex128)
+    initial[0] = 0.6
+    initial[12] = torch.tensor(0.8j, dtype=torch.complex128)
+    histories = product((0, 1), repeat=events) if events <= 8 else ((0,) * events,)
+    for history in histories:
+        actual = forced_branch(initial, gates, history) * sqrt(2**events)
+        torch.testing.assert_close(actual, initial, atol=3e-11, rtol=0)
+    circuit = Circuit(bound.circuit.n_wires)
+    circuit.append(
+        _BoundBlockOperation(bound.circuit.instructions, bound.circuit.n_wires)
+    )
+    assert circuit.to_ir().instructions == bound.circuit.instructions
+
+
+@pytest.mark.parametrize("width", (1, 2, 3))
+def test_owned_controlled_powers_preserve_stored_qpe(width: int) -> None:
+    from qualtran.bloqs.basic_gates import ZPowGate
+    from qualtran.bloqs.phase_estimation import RectangularWindowState, TextbookQPE
+
+    from flagquantum.algorithms.primitives.phase_estimation_window import (
+        rectangular_window_program,
+    )
+    from flagquantum.compiler.formats.legacy_textbook_qpe_factories import ExactPair
+    from flagquantum.compiler.registers.phase.phase_estimation_component import (
+        _z_powers,
+    )
+    from flagquantum.core.ir.program import FunctionRecord
+
+    prep = rectangular_window_program(width)
+    baseline = _resolve(TextbookQPE(ZPowGate(0.468), RectangularWindowState(width)))
+    assert baseline.functions[0].registers is not None
+    # Explicit providers replace the default ZPow provenance path. The owned
+    # child has identical physics and intentionally different identity.
+    unitary = FunctionRecord(
+        "owned_unitary", (), registers=baseline.functions[0].registers[1:]
+    )
+    forward = _z_powers(width, 0.468)
+    inverse = _z_powers(width, -0.468)
+
+    def preparation(child: FunctionRecord) -> ExactPair:
+        assert child == prepared.functions[0]
+        from flagquantum.compiler.registers.bits.on_each import on_each_word_program
+        from flagquantum.compiler.registers.component_adjoint import (
+            adjoint_component_calls,
+        )
+        from flagquantum.compiler.registers.component_gate_function import (
+            bit_gate_function,
+        )
+        from flagquantum.core.ir import CircuitIR, Instruction
+        from flagquantum.core.ir.program.register_types import quantum_bit_type
+        from flagquantum.core.ir.program.registers import Register
+
+        gate = bit_gate_function(
+            "h",
+            (Register("q", quantum_bit_type()),),
+            CircuitIR(1, (Instruction("h", (0,)),)),
+        )
+        each = on_each_word_program(width, gate)
+        return prepared, adjoint_component_calls(prepared, ((each, each),))
+
+    def powers(child: FunctionRecord, bits: int) -> tuple[ExactPair, ...]:
+        assert child == unitary and bits == width
+        return tuple(zip(forward, inverse, strict=True))
+
+    factories = textbook_qpe_library_factories(
+        preparation_pair=preparation, unitary_powers=powers
+    )
+    window = factories[
+        "qualtran.bloqs.phase_estimation.qpe_window_state.RectangularWindowState"
+    ]("prepare", None, {"bitsize": width})
+    assert isinstance(window, ProgramRecord)
+    prepared = window
+    assert prep.functions[0].registers == prepared.functions[0].registers
+    record = factories["qualtran.bloqs.phase_estimation.text_book_qpe.TextbookQPE"](
+        "main", None, {"unitary": unitary, "ctrl_state_prep": prepared.functions[0]}
+    )
+    assert isinstance(record, ProgramRecord)
+    erased = factories["qualtran._infra.adjoint.Adjoint"](
+        "main", None, {"subbloq": record.functions[0]}
+    )
+    assert isinstance(erased, ProgramRecord)
+    baseline_inverse = _resolve(
+        TextbookQPE(ZPowGate(0.468), RectangularWindowState(width)).adjoint()
+    )
+    for actual, expected in ((record, baseline), (erased, baseline_inverse)):
+        assert verify_program_record(actual) == ()
+        assert _native_trace(actual) == _native_trace(expected)
+        inputs = (tuple(range(width)), (width,)) if actual is erased else ((width,),)
+        ownership = tuple((i, False) for i in range(width)) if actual is erased else ()
+        clean = (width + 1,) if actual is erased else (*range(width), width + 1)
+        assert bind_register_program(
+            actual,
+            inputs,
+            clean=clean,
+            allow_workspace_outputs=True,
+            input_ownership=ownership,
+        ) == bind_register_program(
+            expected,
+            inputs,
+            clean=clean,
+            allow_workspace_outputs=True,
+            input_ownership=ownership,
+        )
 
 
 def _resolve(source: Any, depth: int = 0) -> ProgramRecord:

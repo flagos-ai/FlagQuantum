@@ -4,7 +4,7 @@
 
 """Resolve stored phase estimation through owned window and phase-call recipes."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from functools import partial
 
 import sympy
@@ -14,6 +14,7 @@ from ...core.ir.program.registers import Register
 from ...core.value_math import SymbolicInt, SymbolicReal
 from ...errors import SerializationError
 from ..registers.phase.phase_estimation_component import (
+    phase_estimation_program,
     rectangular_z_phase_estimation_program,
 )
 from ..registers.phase.textbook_qft_component import textbook_qft_program
@@ -37,11 +38,16 @@ _WINDOW = "qualtran.bloqs.phase_estimation.qpe_window_state.RectangularWindowSta
 _QFT = "qualtran.bloqs.qft.qft_text_book.QFTTextBook"
 _QPE = "qualtran.bloqs.phase_estimation.text_book_qpe.TextbookQPE"
 _ADJOINT = "qualtran._infra.adjoint.Adjoint"
+ExactPair = tuple[ProgramRecord, ProgramRecord]
 
 
 def textbook_qpe_library_factories(
     *,
     preparation_factories: Mapping[str, ComponentFactory] | None = None,
+    preparation_pair: Callable[[FunctionRecord], ExactPair] | None = None,
+    unitary_powers: (
+        Callable[[FunctionRecord, int], tuple[ExactPair, ...]] | None
+    ) = None,
 ) -> dict[str, ComponentFactory]:
     """Retain constructor provenance instead of inferring a child from its ports.
 
@@ -52,11 +58,17 @@ def textbook_qpe_library_factories(
     context. Compiler never imports their Algorithms or SDK owners.
     Symbolic declarations remain logical and cannot be bound for execution.
     """
+    if (preparation_pair is None) != (unitary_powers is None):
+        raise ValueError("QPE dependency owners must be supplied together")
     phases: dict[FunctionRecord, SymbolicReal] = {}
     windows: dict[FunctionRecord, ProgramRecord] = {}
     fourier: dict[FunctionRecord, tuple[SymbolicInt, bool, bool]] = {}
     estimates: dict[
         FunctionRecord, tuple[ProgramRecord, SymbolicReal, bool, bool, bool]
+    ] = {}
+    owned_estimates: dict[
+        FunctionRecord,
+        tuple[ExactPair, tuple[ExactPair, ...], ExactPair, tuple[Register, ...], bool],
     ] = {}
 
     def checked(
@@ -165,7 +177,6 @@ def textbook_qpe_library_factories(
         unitary, prep = arguments["unitary"], arguments["ctrl_state_prep"]
         if (
             not isinstance(unitary, FunctionRecord)
-            or unitary not in phases
             or not isinstance(prep, FunctionRecord)
             or prep not in windows
         ):
@@ -181,9 +192,60 @@ def textbook_qpe_library_factories(
                 raise SerializationError("Phase word and Fourier widths differ")
         else:
             raise SerializationError("Missing exact Fourier constructor context")
+        if unitary not in phases:
+            if preparation_pair is None or unitary_powers is None:
+                raise SerializationError("Missing exact unitary constructor context")
+            if type(width) is not int or width < 1 or unitary.registers is None:
+                raise SerializationError("Owned QPE needs concrete typed dependencies")
+            preparation = preparation_pair(prep)
+            if preparation[0] != windows[prep]:
+                raise SerializationError("QPE preparation owner context differs")
+            powers = unitary_powers(unitary, width)
+            fourier_pair = (
+                textbook_qft_program(width, with_reverse=reverse, adjoint=direction),
+                textbook_qft_program(
+                    width, with_reverse=reverse, adjoint=not direction
+                ),
+            )
+            return make_owned(
+                name,
+                registers,
+                preparation,
+                powers,
+                fourier_pair,
+                unitary.registers,
+                False,
+            )
         return make(
             name, registers, windows[prep], phases[unitary], reverse, direction, False
         )
+
+    def make_owned(
+        name: str,
+        registers: tuple[Register, ...] | None,
+        preparation: ExactPair,
+        powers: tuple[ExactPair, ...],
+        fourier_pair: ExactPair,
+        targets: tuple[Register, ...],
+        inverse: bool,
+    ) -> ProgramRecord:
+        record = phase_estimation_program(
+            preparation[0],
+            tuple(pair[0] for pair in powers),
+            fourier_pair[0],
+            targets,
+            adjoint=inverse,
+            inverse_pairs=(preparation, *powers, fourier_pair),
+        )
+        record = checked(name, registers, record)
+        owned_estimates[record.functions[0]] = (
+            preparation,
+            powers,
+            fourier_pair,
+            targets,
+            inverse,
+        )
+        return record
 
     def adjoint(
         name: str,
@@ -219,6 +281,19 @@ def textbook_qpe_library_factories(
             preparation, exponent, reverse, direction, inverse = estimates[child]
             return make(
                 name, registers, preparation, exponent, reverse, direction, not inverse
+            )
+        if child in owned_estimates:
+            preparation_pair_, powers, fourier_pair_, targets, inverse = (
+                owned_estimates[child]
+            )
+            return make_owned(
+                name,
+                registers,
+                preparation_pair_,
+                powers,
+                fourier_pair_,
+                targets,
+                not inverse,
             )
         raise SerializationError("Missing exact phase-estimation adjoint context")
 
