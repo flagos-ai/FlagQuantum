@@ -85,3 +85,20 @@ This dependency produces no primitives, model cost or quantum work. Existing
 complete testing-file execution evidence covers complex states, measurement
 histories and cleanup. Generic graph assertion coverage remains a separate
 Q-0937 obligation. No parent is closed by this module alone.
+
+## Native graph assertion entry, 2026-11-30
+
+The private `_component_graph_checks.assert_component_decomposition` invokes an
+explicit factory, compares the complete ordered parent register declaration,
+requires a stored entry body and reuses verify_program_record. The verifier
+owns connection typing, value membership, returns and linear resource uses.
+No parallel graph model is added. It returns the unchanged record and propagates
+factory exceptions. Native ValueError diagnostics replace original BloqError
+records, an explicit representation adaptation.
+
+The actual original parallel component passes the unchanged source assertion.
+Native fixtures cover parent mismatch, missing values, duplicate producers,
+invalid returns, missing entry, absent body and atomic factory failure. Existing
+complete complex-state and measurement/work/resource evidence is reused. This
+entry produces no primitives or model estimates. Arbitrary source graph
+translation and the full helper-by-helper graph audit remain open for Q-0937.

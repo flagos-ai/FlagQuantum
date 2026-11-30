@@ -76,6 +76,12 @@ state through `circuit.append(op)`. Run its source-differential checks with
 
 ## Register example checks
 
+The private `_component_graph_checks.assert_component_decomposition` invokes a
+decomposition factory, checks the complete parent signature, requires a stored
+entry body and delegates graph validity to the existing Program verifier. It
+returns the original ProgramRecord and preserves factory exceptions. Run
+`test_component_graph_checks.py` for valid and invalid ownership scenarios.
+
 The private `_example_serialization.check_component_serialization` checks an
 actual `ComponentExample` object through explicit format-owned byte codecs. It
 reports encoding, decoding and equality failures separately. Factory failures
