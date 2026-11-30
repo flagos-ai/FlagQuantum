@@ -262,6 +262,56 @@ def test_source_constructor_acceptance_is_not_native_executable_admission(
     assert leaf.functions[-1].basis_vector.value == value
 
 
+@pytest.mark.parametrize(
+    "value,width,accepted",
+    [
+        (-1, 3, False),
+        (8, 3, False),
+        (-0.5, 3, False),
+        (4.0, 2, False),
+        (1, 0, False),
+        ("symbolic_overflow", 3, True),
+        ("symbolic_width", 3, True),
+    ],
+)
+def test_basis_value_range_matches_source_constructor_boundary(
+    value: int | float | str, width: int, accepted: bool
+) -> None:
+    import sympy
+    from qualtran._infra.composite_bloq import BloqBuilder
+    from qualtran._infra.data_types import QUInt
+    from qualtran._infra.registers import Register as SourceRegister
+    from qualtran.simulation.xcheck_classical_quimb import (
+        _add_classical_kets as source_kets,
+    )
+
+    resolved_value: int | float | sympy.Expr
+    resolved_width: int | sympy.Expr = width
+    if value == "symbolic_overflow":
+        resolved_value = sympy.Integer(8)
+    elif value == "symbolic_width":
+        resolved_width = sympy.Integer(width)
+        resolved_value = -1
+    else:
+        assert isinstance(value, (int, float))
+        resolved_value = value
+    source = BloqBuilder()
+    native = ComponentProgramBuilder(Signature(()))
+    source_register = SourceRegister("x", QUInt(resolved_width))
+    native_register = Register("x", RegisterType("uint", resolved_width))
+    values = {"x": resolved_value}
+    if accepted:
+        assert set(source_kets(source, [source_register], values)) == {"x"}
+        assert set(
+            _add_classical_kets(native, [native_register], values, "range_")
+        ) == {"x"}
+    else:
+        with pytest.raises(ValueError):
+            source_kets(source, [source_register], values)
+        with pytest.raises(ValueError):
+            _add_classical_kets(native, [native_register], values, "range_")
+
+
 @pytest.mark.parametrize("value", [False, True])
 def test_numpy_boolean_vectors_match_source_execution_and_owned_cleanup(
     value: bool,

@@ -23,6 +23,8 @@ from .component_builder import BindingCollection, ComponentProgramBuilder
 def _basis_index(value: object) -> SymbolicReal:
     if isinstance(value, (bool, np.bool_, np.integer)):
         return int(value)
+    if isinstance(value, (np.float16, np.float32, np.float64)):
+        return float(value)
     if type(value) not in (int, float) and not isinstance(value, sympy.Expr):
         raise ValueError("classical vectors require owned scalar basis indices")
     assert isinstance(value, (int, float, sympy.Expr))

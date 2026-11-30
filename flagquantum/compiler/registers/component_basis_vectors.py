@@ -20,7 +20,7 @@ from ...core.ir.program.register_bindings import RegisterBinding
 from ...core.ir.program.register_types import quantum_bit_type
 from ...core.ir.program.register_verifier import (
     executable_register_width,
-    logical_register_width,
+    validate_register_declaration,
 )
 from ...core.ir.program.registers import Register, RegisterSide, RegisterType
 from ...core.ir.program.signatures import Signature
@@ -91,24 +91,27 @@ def integer_basis_function(
     if type(state) is not bool:
         raise ValueError("integer basis direction requires a built-in boolean")
     descriptor = BasisVectorDescriptor(value, state)
-    logical_register_width(dtype)
+    declaration = FunctionRecord(
+        name,
+        (),
+        registers=(
+            Register(
+                "val",
+                dtype,
+                side=RegisterSide.RIGHT if state else RegisterSide.LEFT,
+            ),
+        ),
+        basis_vector=descriptor,
+    )
+    validate_register_declaration(declaration)
     try:
         width = executable_register_width(dtype)
     except ValueError:
         width = None
+    if type(dtype.quantum_bits) is not int:
+        width = None
     if width is None or width == 0 or type(value) is not int:
-        return FunctionRecord(
-            name,
-            (),
-            registers=(
-                Register(
-                    "val",
-                    dtype,
-                    side=RegisterSide.RIGHT if state else RegisterSide.LEFT,
-                ),
-            ),
-            basis_vector=descriptor,
-        )
+        return declaration
     gates = int_state_ir(tuple(range(width)), value)
     word = ValueRef("entry", 0, "register")
     bits = tuple(ValueRef("entry", 1 + i, "qubit") for i in range(width))
