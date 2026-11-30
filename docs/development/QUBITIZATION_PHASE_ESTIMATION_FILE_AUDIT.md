@@ -14,8 +14,7 @@ binding. The ordinary-walk subtotal remains 15,775,866 primitives.
 This external diagnostic uses the production expander, scheduler and physical
 emitter with counting sinks instead of retaining the final instruction and event
 arrays. It does not produce a full CircuitIR artifact or execute amplitudes.
-A second scan feeds the full emitted sequence into the existing classical
-control validator. Its result is recorded separately. Full QPE numerical
+A second complete scan passes the existing classical-control validator for all 15,791,986 instructions and 459,171 classical slots in 188.17 seconds. It reproduces the exact primitive inventory and output mapping. The receipt is g2-lp14-full-feedback-stream-20261130.json in the reference directory. Full QPE numerical
 composition, workspace-zero execution and complete source-parent acceptance
 remain open under Q-0631. Primitive totals above are independent of QEC models.
 
