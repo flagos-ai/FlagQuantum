@@ -1,10 +1,17 @@
 """Original exchange object identities and complete phase-sensitive consumers."""
 
 from itertools import product
+from typing import Any
 
-import numpy as np
 import pytest
-import sympy
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+    import sympy
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 
 from flagquantum.simulation.classical_swap import (
     controlled_swap_classical_values,
@@ -42,7 +49,9 @@ CONTROLS = [
 @pytest.mark.parametrize("kind", ["bit", "word"])
 @pytest.mark.parametrize("width", [0, 1, 3, -1, np.int64(3), sympy.Symbol("n")])
 @pytest.mark.parametrize("left,right", PAIRS)
-def test_original_uncontrolled_raw_objects_and_unused_width(kind, width, left, right):
+def test_original_uncontrolled_raw_objects_and_unused_width(
+    kind: str, width: Any, left: Any, right: Any
+) -> None:
     from qualtran.bloqs.basic_gates.swap import Swap, TwoBitSwap
 
     source = TwoBitSwap() if kind == "bit" else Swap(width)
@@ -59,8 +68,8 @@ def test_original_uncontrolled_raw_objects_and_unused_width(kind, width, left, r
 @pytest.mark.parametrize("control", CONTROLS)
 @pytest.mark.parametrize("left,right", PAIRS)
 def test_original_control_comparison_literal_output_and_invalid_controls(
-    kind, control, left, right
-):
+    kind: str, control: Any, left: Any, right: Any
+) -> None:
     from qualtran.bloqs.basic_gates.swap import CSwap, TwoBitCSwap
     from qualtran.bloqs.swap_network.cswap_approx import CSwapApprox
 
@@ -76,7 +85,7 @@ def test_original_control_comparison_literal_output_and_invalid_controls(
     )
 
 
-def test_literal_control_and_alias_preservation():
+def test_literal_control_and_alias_preservation() -> None:
     value = np.array([1, 2])
     for control in (np.uint8(0), np.uint8(1), np.array([1]), True):
         output = controlled_swap_classical_values(control, value, value)
@@ -85,7 +94,9 @@ def test_literal_control_and_alias_preservation():
 
 
 @pytest.mark.parametrize("controlled", [False, True])
-def test_complete_complex_raw_permutation_exact_stream_and_inverse(controlled):
+def test_complete_complex_raw_permutation_exact_stream_and_inverse(
+    controlled: bool,
+) -> None:
     import torch
 
     from examples.algorithms.binary_field_arithmetic import FieldOperation
@@ -121,7 +132,7 @@ def test_complete_complex_raw_permutation_exact_stream_and_inverse(controlled):
     assert all(g.name not in ("measure", "reset") for g in gates)
 
 
-def test_relative_callback_permutation_does_not_erase_original_quantum_phases():
+def test_relative_callback_permutation_does_not_erase_original_quantum_phases() -> None:
     import torch
 
     from examples.algorithms.binary_field_arithmetic import FieldOperation

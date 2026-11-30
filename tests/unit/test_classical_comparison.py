@@ -1,11 +1,19 @@
 """XOR predicates retain original raw numeric, NumPy and symbolic behavior."""
 
+from collections.abc import Callable
 from copy import deepcopy
 from itertools import product
+from typing import Any
 
-import numpy as np
 import pytest
-import sympy
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+    import sympy
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 
 from flagquantum.simulation.classical_comparison import (
     equal_classical_values,
@@ -34,7 +42,7 @@ PAIRS = [
 TARGETS = [0, 1, 2, -1, True, np.uint8(1), np.bool_(True), np.array([0, 1]), 1.0, None]
 
 
-def same_value(actual, expected):
+def same_value(actual: Any, expected: Any) -> None:
     assert type(actual) is type(expected)
     if isinstance(expected, np.ndarray):
         assert actual.dtype == expected.dtype
@@ -43,7 +51,11 @@ def same_value(actual, expected):
         np.testing.assert_equal(actual, expected)
 
 
-def compare_calls(original, native, values):
+def compare_calls(
+    original: Callable[..., tuple[Any, ...]],
+    native: Callable[..., tuple[Any, ...]],
+    values: tuple[Any, ...],
+) -> None:
     original_inputs, native_inputs = deepcopy(values), deepcopy(values)
     try:
         expected = original(*original_inputs)
@@ -60,7 +72,7 @@ def compare_calls(original, native, values):
         same_value(a, e)
 
 
-def source_call(kind, width=3):
+def source_call(kind: str, width: Any = 3) -> Callable[..., tuple[Any, ...]]:
     from qualtran import QUInt
     from qualtran.bloqs.arithmetic.comparison import (
         Equals,
@@ -83,7 +95,7 @@ def source_call(kind, width=3):
     )
 
 
-def native_call(kind):
+def native_call(kind: str) -> Callable[..., tuple[Any, ...]]:
     if kind == "constant":
         return lambda x, y, target: less_than_constant_classical_values(x, target, y)
     return {"less_equal": less_equal_classical_values, "equal": equal_classical_values}[
@@ -95,8 +107,8 @@ def native_call(kind):
 @pytest.mark.parametrize("left,right", PAIRS)
 @pytest.mark.parametrize("target", TARGETS)
 def test_original_predicate_xor_values_types_broadcasts_and_failures(
-    kind, left, right, target
-):
+    kind: str, left: Any, right: Any, target: Any
+) -> None:
     compare_calls(source_call(kind), native_call(kind), (left, right, target))
 
 
@@ -104,12 +116,14 @@ def test_original_predicate_xor_values_types_broadcasts_and_failures(
 @pytest.mark.parametrize(
     "width", [0, -1, 3, np.int64(3), sympy.Integer(3), sympy.Symbol("n"), 3.0]
 )
-def test_source_unused_metadata_does_not_add_numerical_width_checks(kind, width):
+def test_source_unused_metadata_does_not_add_numerical_width_checks(
+    kind: str, width: Any
+) -> None:
     compare_calls(source_call(kind, width), native_call(kind), (3, 2, 1))
 
 
 @pytest.mark.parametrize("name", ["QUInt", "QInt", "QMontgomeryUInt", "QAny"])
-def test_equality_dtype_does_not_reinterpret_raw_values(name):
+def test_equality_dtype_does_not_reinterpret_raw_values(name: str) -> None:
     import qualtran
     from qualtran.bloqs.arithmetic.comparison import Equals
 
@@ -122,13 +136,13 @@ def test_equality_dtype_does_not_reinterpret_raw_values(name):
         )
 
 
-def test_original_operands_retain_identity_and_arrays_are_not_mutated():
+def test_original_operands_retain_identity_and_arrays_are_not_mutated() -> None:
     left, right, target = np.array([0, 1]), np.array([1, 1]), np.array([0, 1])
     for function in (less_equal_classical_values, equal_classical_values):
         result = function(left, right, target)
         assert result[0] is left and result[1] is right
-    result = less_than_constant_classical_values(left, target, 1)
-    assert result[0] is left
+    constant_result = less_than_constant_classical_values(left, target, 1)
+    assert constant_result[0] is left
     np.testing.assert_array_equal(left, [0, 1])
     np.testing.assert_array_equal(right, [1, 1])
     np.testing.assert_array_equal(target, [0, 1])
@@ -136,8 +150,8 @@ def test_original_operands_retain_identity_and_arrays_are_not_mutated():
 
 @pytest.mark.parametrize("kind", ["constant", "less_equal", "equal"])
 def test_native_values_connect_to_original_stream_full_complex_branches_and_clean_work(
-    kind,
-):
+    kind: str,
+) -> None:
     import torch
     from qualtran import QUInt
     from qualtran.bloqs.arithmetic.comparison import (
@@ -164,7 +178,7 @@ def test_native_values_connect_to_original_stream_full_complex_branches_and_clea
     if kind == "constant":
         data_bits, target = 3, 2
         work = tuple(range(3, 3 + less_than_constant_workspace_size(2, 3)))
-        slots = (40, 41)
+        slots: tuple[int, ...] = (40, 41)
         gates = less_than_constant_ir(left, 3, target, work, slots)
         original = LessThanConstant(2, 3)
         ports = {"x": left, "target": (target,)}

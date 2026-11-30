@@ -56,6 +56,11 @@ print(json.dumps(result))
     "module,root,entry",
     [
         ("bit_view_call_checks", "numpy", None),
+        ("test_classical_comparison", "numpy", None),
+        ("test_classical_comparison", "sympy", None),
+        ("test_classical_and", "numpy", None),
+        ("test_classical_swap", "numpy", None),
+        ("test_classical_swap", "sympy", None),
         ("test_chebyshev_block_encoding", "numpy", None),
         ("test_bell_tensor_workflow", "numpy", None),
         ("test_bookkeeping_component_control", "numpy", None),

@@ -341,3 +341,21 @@ asserted before collection. Existing coherent source gate, measurement branch,
 complex-amplitude and work-zero evidence is reused; this dependency batch emits
 no new quantum primitives or independent analytical resource model. It does not
 close an incomplete parent merely because its verification dependencies improve.
+
+## Complete classical predicate and exchange consumers — 2026-12-01
+
+The complete comparison, And/MultiAnd and swap verification files now use the
+shared optional/mandatory NumPy and SymPy import boundary. Ten fresh subprocess
+probes verify actual missing dependencies in both modes. Required reference runs
+retain the original missing-module failure. Callback annotations retain Any only
+for heterogeneous original object fixtures and external callback values. The
+MultiAnd prefix assertion checks the array type before indexing its logical junk.
+
+All three complete files pass 1253 cases without skips in 2.60s, including the
+existing source streams, complete complex states, erasure histories, zero work
+and model-versus-primitive assertions. Ten dependency probes pass in 1.07s.
+Strict typing covers all four changed Python files. Black/Ruff, Simulation scope,
+architecture, IR/API and whitespace checks pass. Global dependency diagnostics
+decrease from 496 to 493 and the global policy check still fails. This batch
+changes verification consumers only and introduces no quantum gates or resource
+model. Existing parent acceptance remains 1258/1280 with 22 open source files.
