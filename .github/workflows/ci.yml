@@ -2,13 +2,7 @@ name: CI
 
 on:
   pull_request:
-    # Keep stacked architecture PRs under the same checks before main merge.
-    branches:
-      - main
-      - "refactor/qec-restructure-*"
-      - "refactor/compute-local-memory-owner"
-      - "refactor/structure-*"
-      - "refactor/root-tool-ownership"
+    # Check every PR target, including stacked fix and performance branches.
   workflow_dispatch:
 
 # Hosted jobs share eight repository-wide concurrency groups across workflows.
