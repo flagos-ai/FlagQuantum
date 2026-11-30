@@ -18,3 +18,9 @@ coverage threshold or timeout. Verify original/new selection unions and sole
 ownership using the actual downloaded full coverage plan; remote execution
 and a whole-job time below 600 seconds remain required. Historical duration
 misses remain recorded even after new routing passes.
+
+Local verification: replaying all 38758 unique original nodes from the
+digest-verified remote plan produces 256 nonempty shards with the identical
+complete node union. The target node is alone on shard 29 with the existing
+exclusive A800 route. All 31 coverage-planner tests and diff checks pass.
+Remote elapsed-job acceptance remains outstanding.
