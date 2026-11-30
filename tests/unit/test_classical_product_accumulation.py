@@ -1,10 +1,17 @@
 """Unmodified source product and square value types, arithmetic and failures."""
 
 from itertools import product
+from typing import Any
 
-import numpy as np
 import pytest
-import sympy
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+    import sympy
+except ModuleNotFoundError as _reference_import_error:
+    unavailable_reference(_reference_import_error)
 
 from flagquantum.simulation.classical_product_accumulation import (
     accumulate_product_classical_values,
@@ -13,7 +20,7 @@ from flagquantum.simulation.classical_product_accumulation import (
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
 
-def same_value(actual, expected):
+def same_value(actual: Any, expected: Any) -> None:
     assert type(actual) is type(expected)
     if isinstance(expected, np.ndarray):
         assert actual.dtype == expected.dtype
@@ -39,7 +46,9 @@ def same_value(actual, expected):
         (sympy.Integer(3), sympy.Integer(2), sympy.Integer(1)),
     ],
 )
-def test_product_evaluation_original_order_types_and_exceptions(values, adjoint, width):
+def test_product_evaluation_original_order_types_and_exceptions(
+    values: tuple[Any, ...], adjoint: bool, width: int | sympy.Expr
+) -> None:
     from qualtran.bloqs.arithmetic.multiplication import PlusEqualProduct
 
     source = PlusEqualProduct(1, 1, width, is_adjoint=adjoint)
@@ -62,7 +71,7 @@ def test_product_evaluation_original_order_types_and_exceptions(values, adjoint,
         same_value(a, e)
 
 
-def test_product_complete_small_domain_and_inverse():
+def test_product_complete_small_domain_and_inverse() -> None:
     for width in (2, 3, 4):
         for left, right, result in product(range(2), range(2), range(1 << width)):
             computed = accumulate_product_classical_values(left, right, result, width)

@@ -1,8 +1,16 @@
 """Source doubling and constant multiplication preserve raw value policies."""
 
-import numpy as np
+from typing import Any
+
 import pytest
-import sympy
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+    import sympy
+except ModuleNotFoundError as _reference_import_error:
+    unavailable_reference(_reference_import_error)
 
 from flagquantum.simulation.classical_modular_multiplication import (
     controlled_modular_multiply_constant_classical_values,
@@ -29,16 +37,18 @@ VALUES = [
 @pytest.mark.parametrize(
     "modulus", [3, sympy.Integer(3), sympy.Symbol("p", integer=True, positive=True)]
 )
-def test_source_doubling_add_order_types_exterior_identity_and_errors(value, modulus):
+def test_source_doubling_add_order_types_exterior_identity_and_errors(
+    value: Any, modulus: int | sympy.Expr
+) -> None:
     from qualtran import QUInt
     from qualtran.bloqs.mod_arithmetic.mod_multiplication import ModDbl
 
     source = ModDbl(QUInt(8), modulus)
 
-    def original(x):
+    def original(x: Any) -> tuple[Any, ...]:
         return (source.on_classical_vals(x=x)["x"],)
 
-    def native(x):
+    def native(x: Any) -> tuple[Any, ...]:
         return (modular_double_classical_value(x, modulus),)
 
     compare_value_calls(original, native, (value,))
@@ -56,17 +66,17 @@ def test_source_doubling_add_order_types_exterior_identity_and_errors(value, mod
 )
 @pytest.mark.parametrize("control", [0, 1, 2, True, np.uint8(0), np.uint8(1)])
 def test_source_constant_multiply_truthiness_lower_bounds_and_types(
-    value, constant, modulus, control
-):
+    value: Any, constant: int | sympy.Expr, modulus: int | sympy.Expr, control: Any
+) -> None:
     from qualtran import QUInt
     from qualtran.bloqs.mod_arithmetic.mod_multiplication import CModMulK
 
     source = CModMulK(QUInt(8), constant, modulus)
 
-    def original(c, x):
+    def original(c: Any, x: Any) -> tuple[Any, ...]:
         return tuple(source.on_classical_vals(ctrl=c, x=x).values())
 
-    def native(c, x):
+    def native(c: Any, x: Any) -> tuple[Any, ...]:
         return controlled_modular_multiply_constant_classical_values(
             c, x, constant, modulus
         )
@@ -74,7 +84,7 @@ def test_source_constant_multiply_truthiness_lower_bounds_and_types(
     compare_value_calls(original, native, (control, value))
 
 
-def test_inactive_and_exterior_objects_are_not_normalized():
+def test_inactive_and_exterior_objects_are_not_normalized() -> None:
     value = np.array([99, -1])
     control, output = controlled_modular_multiply_constant_classical_values(
         np.uint8(0), value, 2, 0

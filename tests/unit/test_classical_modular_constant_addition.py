@@ -1,8 +1,16 @@
 """Distinct original ModAddK eager and CModAddK control-first value evaluation."""
 
-import numpy as np
+from typing import Any
+
 import pytest
-import sympy
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+    import sympy
+except ModuleNotFoundError as _reference_import_error:
+    unavailable_reference(_reference_import_error)
 
 from flagquantum.simulation.classical_modular_constant_addition import (
     controlled_modular_add_constant_classical_values,
@@ -24,16 +32,20 @@ MODULI = [3, sympy.Integer(3), sympy.Symbol("p", integer=True, positive=True)]
     "pattern,control", [((), None), ((1,), 0), ((1,), 1), ((0,), 0), ((1, 0), 2)]
 )
 def test_original_modaddk_eager_arithmetic_and_packed_controls(
-    value, constant, modulus, pattern, control
-):
+    value: Any,
+    constant: int | sympy.Expr,
+    modulus: int | sympy.Expr,
+    pattern: int | tuple[int, ...],
+    control: Any,
+) -> None:
     from qualtran.bloqs.mod_arithmetic.mod_addition import ModAddK
 
     source = ModAddK(4, modulus, constant, cvs=pattern)
 
-    def original(x):
+    def original(x: Any) -> tuple[Any, ...]:
         return tuple(source.on_classical_vals(x=x, ctrl=control).values())
 
-    def native(x):
+    def native(x: Any) -> tuple[Any, ...]:
         return tuple(
             modular_add_constant_classical_values(
                 x, constant, modulus, control=control, control_values=pattern
@@ -48,16 +60,16 @@ def test_original_modaddk_eager_arithmetic_and_packed_controls(
 @pytest.mark.parametrize("modulus", MODULI)
 @pytest.mark.parametrize("control", [0, 1, 2, np.uint8(0), np.uint8(1)])
 def test_original_cmodaddk_active_domain_control_types_and_inactive_bypass(
-    value, constant, modulus, control
-):
+    value: Any, constant: int | sympy.Expr, modulus: int | sympy.Expr, control: Any
+) -> None:
     from qualtran.bloqs.mod_arithmetic.mod_addition import CModAddK
 
     source = CModAddK(constant, modulus, 4)
 
-    def original(c, x):
+    def original(c: Any, x: Any) -> tuple[Any, ...]:
         return tuple(source.on_classical_vals(ctrl=c, x=x).values())
 
-    def native(c, x):
+    def native(c: Any, x: Any) -> tuple[Any, ...]:
         return controlled_modular_add_constant_classical_values(c, x, constant, modulus)
 
     compare_value_calls(original, native, (control, value))
@@ -66,15 +78,17 @@ def test_original_cmodaddk_active_domain_control_types_and_inactive_bypass(
 @pytest.mark.parametrize(
     "pattern,control", [((1,), None), ((), 0), ((2,), 1), (1, 1), ((0, 1), 1)]
 )
-def test_pattern_conversion_and_original_assertion_order(pattern, control):
+def test_pattern_conversion_and_original_assertion_order(
+    pattern: int | tuple[int, ...], control: Any
+) -> None:
     from qualtran.bloqs.mod_arithmetic.mod_addition import ModAddK
 
     source = ModAddK(4, 3, 1, cvs=pattern)
 
-    def original(x):
+    def original(x: Any) -> tuple[Any, ...]:
         return tuple(source.on_classical_vals(x=x, ctrl=control).values())
 
-    def native(x):
+    def native(x: Any) -> tuple[Any, ...]:
         return tuple(
             modular_add_constant_classical_values(
                 x, 1, 3, control=control, control_values=pattern
@@ -84,7 +98,7 @@ def test_pattern_conversion_and_original_assertion_order(pattern, control):
     compare_value_calls(original, native, (1,))
 
 
-def test_eager_and_control_first_are_not_interchangeable():
+def test_eager_and_control_first_are_not_interchangeable() -> None:
     values = np.array([0, 1])
     with pytest.raises(ValueError):
         modular_add_constant_classical_values(

@@ -1,7 +1,15 @@
 """Source modular subtraction preserves in-place NumPy effects and no-op domains."""
 
-import numpy as np
+from typing import Any
+
 import pytest
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+except ModuleNotFoundError as _reference_import_error:
+    unavailable_reference(_reference_import_error)
 
 from flagquantum.simulation.classical_modular_subtraction import (
     controlled_modular_subtract_classical_values,
@@ -21,36 +29,38 @@ pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 @pytest.mark.parametrize("modulus", MODULI)
 @pytest.mark.parametrize("control,cv", CONTROLS)
 def test_original_modular_subtract_domain_types_mutation_and_errors(
-    values, modulus, control, cv
-):
+    values: tuple[Any, ...], modulus: Any, control: Any, cv: int
+) -> None:
     from qualtran import QUInt
     from qualtran.bloqs.mod_arithmetic.mod_subtraction import CModSub, ModSub
 
     if control is None:
         source = ModSub(QUInt(3), modulus)
 
-        def source_call(a, b):
+        def source_call(a: Any, b: Any) -> tuple[Any, ...]:
             return tuple(source.on_classical_vals(x=a, y=b).values())
 
-        def native_call(a, b):
+        def native_call(a: Any, b: Any) -> tuple[Any, ...]:
             return modular_subtract_classical_values(a, b, modulus)
 
         compare_value_calls(source_call, native_call, values)
     else:
         source = CModSub(QUInt(3), modulus, cv)
 
-        def source_call(c, a, b):
+        def controlled_source_call(c: Any, a: Any, b: Any) -> tuple[Any, ...]:
             return tuple(source.on_classical_vals(ctrl=c, x=a, y=b).values())
 
-        def native_call(c, a, b):
+        def controlled_native_call(c: Any, a: Any, b: Any) -> tuple[Any, ...]:
             return controlled_modular_subtract_classical_values(
                 c, a, b, modulus, control_value=cv
             )
 
-        compare_value_calls(source_call, native_call, (control, *values))
+        compare_value_calls(
+            controlled_source_call, controlled_native_call, (control, *values)
+        )
 
 
-def test_array_alias_mutation_and_unsigned_overflow_are_not_repaired():
+def test_array_alias_mutation_and_unsigned_overflow_are_not_repaired() -> None:
     left, right = np.array([2]), np.array([1])
     original_right = right
     a, result = modular_subtract_classical_values(left, right, 3)

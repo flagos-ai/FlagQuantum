@@ -1,8 +1,16 @@
 """Source scaled modular accumulation retains raw arithmetic and control types."""
 
-import numpy as np
+from typing import Any
+
 import pytest
-import sympy
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+    import sympy
+except ModuleNotFoundError as _reference_import_error:
+    unavailable_reference(_reference_import_error)
 
 from flagquantum.simulation.classical_modular_scaled_addition import (
     controlled_modular_scaled_add_classical_values,
@@ -34,16 +42,20 @@ pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 )
 @pytest.mark.parametrize("control", [0, 1, 2, np.uint8(0), np.uint8(1)])
 def test_original_scaled_modadd_values_types_errors_and_activation(
-    left, right, constant, modulus, control
-):
+    left: Any,
+    right: Any,
+    constant: int | sympy.Expr,
+    modulus: int | sympy.Expr,
+    control: Any,
+) -> None:
     from qualtran.bloqs.mod_arithmetic.mod_addition import CtrlScaleModAdd
 
     source = CtrlScaleModAdd(constant, modulus, 8)
 
-    def original(c, x, y):
+    def original(c: Any, x: Any, y: Any) -> tuple[Any, ...]:
         return tuple(source.on_classical_vals(ctrl=c, x=x, y=y).values())
 
-    def native(c, x, y):
+    def native(c: Any, x: Any, y: Any) -> tuple[Any, ...]:
         return controlled_modular_scaled_add_classical_values(
             c, x, y, constant, modulus
         )
@@ -51,7 +63,7 @@ def test_original_scaled_modadd_values_types_errors_and_activation(
     compare_value_calls(original, native, (control, left, right))
 
 
-def test_scaled_modadd_inactive_bypasses_zero_modulus_and_preserves_aliases():
+def test_scaled_modadd_inactive_bypasses_zero_modulus_and_preserves_aliases() -> None:
     left = np.array([99, -1])
     right = np.array([0, 1])
     zero, x, y = controlled_modular_scaled_add_classical_values(

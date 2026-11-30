@@ -311,3 +311,33 @@ at concrete, symbolic and SymPy-integer widths, including both control values.
 The original constructor field order is retained through explicit named fields
 in the reference fixtures. ECC and controlled modular multiplication consume
 these native prices without consulting the original SDK at execution time.
+
+## Complete classical modular verification dependency batch — 2026-12-01
+
+The six complete classical modular addition/constant-addition/subtraction/
+negation/scaled-addition/multiplication test files and their product-accumulation
+comparison dependency now share the established optional/mandatory reference
+import boundary. Fourteen fresh subprocess probes cover NumPy absence for all
+seven modules in both modes. Mandatory reference runs retain the missing-module
+error instead of silently skipping required comparisons.
+
+The same complete files now have typed reference callback signatures. Controlled
+and uncontrolled callbacks use distinct names because their arities differ.
+Source callbacks retain an Any boundary for original NumPy/SymPy/error fixtures;
+moduli, constants, tuple inputs, control polarity and adjoint parameters carry
+explicit types where their fixture domain permits. No ignores or casts are
+introduced. Test assertions and numerical owners are unchanged.
+
+All seven complete files pass 2266 cases without skips in 3.03s, retaining 86
+original numerical warnings. Fourteen real missing-dependency subprocess checks
+pass in 1.39s. Strict typing covers all eight modified Python files, including
+the subprocess fixture. Black/Ruff, Simulation scope, architecture, IR/API and
+whitespace checks pass. The initial strict run exposed 65 existing annotation
+and callback-arity errors; the final run resolves them. Global dependency-policy
+findings decrease 507 to 500 and the global check still fails.
+
+Locked Qualtran distribution metadata and the real Kickmix Simulator are
+asserted before collection. Existing coherent source gate, measurement branch,
+complex-amplitude and work-zero evidence is reused; this dependency batch emits
+no new quantum primitives or independent analytical resource model. It does not
+close an incomplete parent merely because its verification dependencies improve.

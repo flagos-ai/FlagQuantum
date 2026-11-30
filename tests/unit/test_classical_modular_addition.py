@@ -1,10 +1,18 @@
 """Unmodified modular value methods retain boundaries, types and short circuits."""
 
+from collections.abc import Callable
 from copy import deepcopy
+from typing import Any
 
-import numpy as np
 import pytest
-import sympy
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+    import sympy
+except ModuleNotFoundError as _reference_import_error:
+    unavailable_reference(_reference_import_error)
 
 from flagquantum.simulation.classical_modular_addition import (
     controlled_modular_add_classical_values,
@@ -33,7 +41,11 @@ MODULI = [0, 3, sympy.Integer(3), sympy.Symbol("p", integer=True, positive=True)
 CONTROLS = [(None, 1), (0, 0), (0, 1), (1, 0), (1, 1), (2, 1)]
 
 
-def compare_value_calls(source_call, native_call, values):
+def compare_value_calls(
+    source_call: Callable[..., tuple[Any, ...]],
+    native_call: Callable[..., tuple[Any, ...]],
+    values: tuple[Any, ...],
+) -> None:
     original = deepcopy(values)
     native = deepcopy(values)
     try:
@@ -54,36 +66,38 @@ def compare_value_calls(source_call, native_call, values):
 @pytest.mark.parametrize("modulus", MODULI)
 @pytest.mark.parametrize("control,cv", CONTROLS)
 def test_original_modular_add_checks_order_and_inactive_identity(
-    values, modulus, control, cv
-):
+    values: tuple[Any, ...], modulus: int | sympy.Expr, control: Any, cv: int
+) -> None:
     from qualtran import QUInt
     from qualtran.bloqs.mod_arithmetic.mod_addition import CModAdd, ModAdd
 
     if control is None:
         source = ModAdd(3, modulus)
 
-        def source_call(a, b):
+        def source_call(a: Any, b: Any) -> tuple[Any, ...]:
             return tuple(source.on_classical_vals(x=a, y=b).values())
 
-        def native_call(a, b):
+        def native_call(a: Any, b: Any) -> tuple[Any, ...]:
             return modular_add_classical_values(a, b, modulus)
 
         compare_value_calls(source_call, native_call, values)
     else:
         source = CModAdd(QUInt(3), modulus, cv)
 
-        def source_call(c, a, b):
+        def controlled_source_call(c: Any, a: Any, b: Any) -> tuple[Any, ...]:
             return tuple(source.on_classical_vals(ctrl=c, x=a, y=b).values())
 
-        def native_call(c, a, b):
+        def controlled_native_call(c: Any, a: Any, b: Any) -> tuple[Any, ...]:
             return controlled_modular_add_classical_values(
                 c, a, b, modulus, control_value=cv
             )
 
-        compare_value_calls(source_call, native_call, (control, *values))
+        compare_value_calls(
+            controlled_source_call, controlled_native_call, (control, *values)
+        )
 
 
-def test_one_equal_modulus_exemption_keeps_original_diagnostic_scope():
+def test_one_equal_modulus_exemption_keeps_original_diagnostic_scope() -> None:
     # The source exemption also admits an out-of-domain other operand. This is
     # value-method fidelity, not a clean quantum domain claim.
     assert modular_add_classical_values(-1, 3, 3) == (-1, 2)

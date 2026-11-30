@@ -56,6 +56,13 @@ print(json.dumps(result))
     "module,root,entry",
     [
         ("bit_view_call_checks", "numpy", None),
+        ("test_classical_modular_addition", "numpy", None),
+        ("test_classical_modular_constant_addition", "numpy", None),
+        ("test_classical_modular_subtraction", "numpy", None),
+        ("test_classical_modular_negation", "numpy", None),
+        ("test_classical_modular_scaled_addition", "numpy", None),
+        ("test_classical_modular_multiplication", "numpy", None),
+        ("test_classical_product_accumulation", "numpy", None),
         ("test_logical_basis_descriptor", "sympy", None),
         ("test_classical_tensor_arrays", "numpy", None),
         ("test_classical_tensor_source_disposition", "numpy", None),
