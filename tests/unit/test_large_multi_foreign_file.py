@@ -1,6 +1,5 @@
 """Retain complete fixture transport and original executable boundaries."""
 
-from collections.abc import Mapping
 from typing import Any
 
 import pytest
@@ -13,24 +12,29 @@ from flagquantum.compiler.formats.legacy_component_library import (
     serialize_component_library,
 )
 from flagquantum.compiler.formats.legacy_component_resolution import (
-    ResolvedArgument,
     resolve_component_program,
+)
+from flagquantum.compiler.formats.legacy_shaped_fixture_factories import (
+    shaped_fixture_factories,
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import Instruction
-from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.errors import SerializationError
 from tests.unit.large_register_fixture import large_fixture_ir
-from tests.unit.multi_register_fixture import (
-    companion_signatures,
-    multi_register_fixture,
-)
 from tests.unit.register_source_workspace import source_workspace_gates
 from tests.unit.test_large_register_fixture import controlled_source_atom
 from tests.unit.test_register_subtraction import assert_source
 from tests.unit.test_subtraction_foreign_file import native_signature
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
+
+
+def test_shaped_factories_validate_constructor_metadata() -> None:
+    for factory in shaped_fixture_factories().values():
+        with pytest.raises(SerializationError, match="arguments"):
+            factory("main", None, {"extra": 1})
+        with pytest.raises(SerializationError, match="signature"):
+            factory("main", (), {})
 
 
 @pytest.mark.parametrize("depth", (0, 1, 2))
@@ -63,23 +67,7 @@ def test_original_multi_register_libraries_resolve_canonical_native_factories(
     assert serialize_component_library(library) == raw
     assert bloqs_from_proto(proto)[0] == source
 
-    def factory(
-        name: str,
-        registers: tuple[Register, ...] | None,
-        arguments: Mapping[str, ResolvedArgument],
-    ) -> FunctionRecord | ProgramRecord:
-        assert name == "main" and not arguments
-        if kind == "multi":
-            result = multi_register_fixture()
-            assert result.functions[0].registers == registers
-            return result
-        signature = companion_signatures()[("bounded", "fixed", "typed").index(kind)]
-        assert tuple(signature) == registers
-        return FunctionRecord(name, (), registers=registers)
-
-    program = resolve_component_program(
-        library, 0, {library.entries[0].declaration.name: factory}
-    )
+    program = resolve_component_program(library, 0, shaped_fixture_factories())
     assert program.functions[0].registers == tuple(native_signature(source.signature))
     if kind != "multi":
         with pytest.raises(ValueError, match="bodies"):
