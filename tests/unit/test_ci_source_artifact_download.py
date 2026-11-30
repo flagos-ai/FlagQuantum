@@ -634,6 +634,8 @@ def test_partial_range_cannot_extend_the_original_shared_deadline(
         def read1(self, size: int = -1) -> bytes:
             nonlocal now
             now += 8
+            if calls == 1 and now >= 16:
+                raise TimeoutError("Interrupted connection after partial progress")
             return super().read1(min(size, 1))
 
     class Opener:
@@ -973,3 +975,33 @@ def test_slow_first_payload_does_not_serialize_other_ranges(
         (block * 2, block * 3 - 1),
         (block * 3, len(original) - 1),
     }
+
+
+def test_healthy_progress_keeps_one_connection_within_the_shared_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = 0.0
+    calls = 0
+
+    class Response(_RangeResponse):
+        def read1(self, size: int = -1) -> bytes:
+            nonlocal now
+            now += 8
+            return super().read1(min(size, 1))
+
+    class Opener:
+        def open(self, request: source.Request, timeout: float) -> Response:
+            nonlocal calls
+            calls += 1
+            assert timeout <= 10
+            assert request.get_header("Range") == "bytes=0-3"
+            return Response(b"data", 206, "https://blob.example/archive", "bytes 0-3/4")
+
+    monkeypatch.setattr(source, "build_opener", lambda *args: Opener())
+    monkeypatch.setattr(source.time, "monotonic", lambda: now)
+    monkeypatch.setattr(source.time, "sleep", lambda delay: None)
+    data, location = source._source_artifact_range(
+        "https://blob.example/archive", "", 75, 0, 3, 4
+    )
+    assert data == b"data" and location == "https://blob.example/archive"
+    assert calls == 1 and now == 32

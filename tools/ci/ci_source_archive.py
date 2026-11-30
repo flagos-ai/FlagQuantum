@@ -471,7 +471,6 @@ def _source_artifact_range(
         if token:
             headers["Authorization"] = f"Bearer {token}"
         request = Request(location, headers=headers)
-        operation_deadline = min(deadline, time.monotonic() + 15)
         body_started = False
         try:
             with build_opener(_SourceArtifactRedirect()).open(
@@ -506,7 +505,7 @@ def _source_artifact_range(
                 required = end - start + 1
                 body_started = True
                 while received < required:
-                    if time.monotonic() >= operation_deadline:
+                    if time.monotonic() >= deadline:
                         raise TimeoutError("Source artifact range deadline exceeded")
                     data = response.read1(min(65536, required - received))
                     if not data:
