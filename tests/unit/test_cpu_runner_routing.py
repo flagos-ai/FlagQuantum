@@ -1,5 +1,6 @@
 """Trusted CPU CI uses the dedicated pool without exposing it to fork PRs."""
 
+import json
 from itertools import product
 from pathlib import Path
 
@@ -228,8 +229,9 @@ def test_portable_cpu_work_uses_general_or_validated_scale_sets() -> None:
             labels = '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-mc550-cpu"]'
         assert f"'{labels}'" in job["runs-on"]
         assert "github.event_name != 'pull_request'" in job["runs-on"]
-        assert "github.event.pull_request.head.repo.full_name == github.repository" in (
-            job["runs-on"]
+        assert (
+            "github.event.pull_request.head.repo.full_name == github.repository"
+            in (job["runs-on"])
         )
         assert "'[\"ubuntu-latest\"]'" in job["runs-on"]
         assert not any(
@@ -369,9 +371,7 @@ def test_r300_is_not_a_dependency_of_pr_source_preparation() -> None:
 def test_cpu_suites_attach_the_locked_image(job: str, profile: str) -> None:
     jobs = yaml.safe_load((WORKFLOWS / "ci.yml").read_text())["jobs"]
     suite = jobs[job]
-    if job in {"cpu-core", "cpu-core-3-12-tests"}:
-        assert '"flagquantum-a800-cpu"' in suite["runs-on"]
-    elif job == "cpu-runtime":
+    if job in {"cpu-core", "cpu-core-3-12-tests", "cpu-runtime"}:
         assert "matrix.runner" in suite["runs-on"]
         assert all("runner" in row for row in suite["strategy"]["matrix"]["include"])
 
@@ -389,6 +389,35 @@ def test_cpu_suites_attach_the_locked_image(job: str, profile: str) -> None:
         "setup-python" in step.get("uses", "") or "pip install" in step.get("run", "")
         for step in steps
     )
+
+
+def test_core_recipients_are_qualified_and_do_not_share_fixed_workloads() -> None:
+    jobs = yaml.safe_load((WORKFLOWS / "ci.yml").read_text())["jobs"]
+    record = json.loads(
+        (
+            ROOT / "docs/development/migration/ci-cpu-cache-qualification.json"
+        ).read_text()
+    )
+    qualified = {row["selector"] for row in record["qualified_slots"]}
+    runtime = {
+        row["runner"] for row in jobs["cpu-runtime"]["strategy"]["matrix"]["include"]
+    }
+    recipients: list[str] = []
+    for name, key, values in (
+        ("cpu-core", "python-version", ["3.10", "3.11"]),
+        ("cpu-core-3-12-tests", "shard", [0, 1, 2, 3]),
+    ):
+        job = jobs[name]
+        rows = job["strategy"]["matrix"]["include"]
+        assert [row[key] for row in rows] == values
+        assert job["name"] == name + " (${{ matrix." + key + " }})"
+        recipients.extend(row["runner"] for row in rows)
+    assert len(set(recipients)) == 6
+    assert set(recipients) <= qualified
+    assert not set(recipients) & runtime
+    assert len({recipient.split("-cpu")[0] for recipient in recipients}) == 6
+    coverage_source = (ROOT / "tools/ci/ci_coverage_plan.py").read_text()
+    assert all(recipient not in coverage_source for recipient in recipients)
 
 
 @pytest.mark.parametrize(

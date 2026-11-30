@@ -803,8 +803,9 @@ jobs:
           python -m pytest tests/integration/test_native_chemistry_driver.py tests/integration/test_molecular_hdf5_pyscf.py tests/integration/test_fcidump_pyscf.py -q
 
   cpu-core:
+    name: cpu-core (${{ matrix.python-version }})
     needs: prepare-source
-    runs-on: ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]' || '["ubuntu-latest"]') }}
+    runs-on: ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('["self-hosted","linux","x64","flagquantum-cpu","{0}"]', matrix.runner) || '["ubuntu-latest"]') }}
     permissions:
       actions: read
       contents: read
@@ -821,7 +822,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.11"]
+        include:
+          - {python-version: "3.10", runner: fq-bw1100-11-cpu14-validation}
+          - {python-version: "3.11", runner: fq-bw1100-12-cpu13-validation}
     steps:
       - *source_job_stage
       - *source_transport_1
@@ -949,8 +952,9 @@ jobs:
           retention-days: 7
 
   cpu-core-3-12-tests:
+    name: cpu-core-3-12-tests (${{ matrix.shard }})
     needs: prepare-source
-    runs-on: ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]' || '["ubuntu-latest"]') }}
+    runs-on: ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('["self-hosted","linux","x64","flagquantum-cpu","{0}"]', matrix.runner) || '["ubuntu-latest"]') }}
     permissions:
       actions: read
       contents: read
@@ -959,7 +963,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        include:
+          - {shard: 0, runner: fq-bw1100-14-cpu13-validation}
+          - {shard: 1, runner: fq-bw1100-15-cpu14-validation}
+          - {shard: 2, runner: fq-bw1100-16-cpu13-validation}
+          - {shard: 3, runner: fq-bw1100-17-cpu14-validation}
     env:
       OMP_NUM_THREADS: "1"
       MKL_NUM_THREADS: "1"
