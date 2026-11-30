@@ -74,3 +74,26 @@ now collects factors into one SymPy product. The unchanged source model then
 roundtrips with exact wire bytes at depths zero, one and two. The trigonometric
 foreign tests protect that real library. Existing integer/exponent/combinatorial
 budgets and unsupported-code cases remain active.
+
+## Euler constant text decoding correction — 2026-11-30
+
+The original text decoder resolves EulerGamma to the SymPy Euler constant.
+The native bounded parser previously created an ordinary symbol with that
+name, silently changing the value while preserving its printed spelling.
+Text decoding now uses the same constant already owned by the structured
+symbolic-term codec. Both the standalone constant and a sum with a free symbol
+compare exact bytes, decoded values and types against unchanged source.
+The source itself loses assumptions on a printed positive symbol; native
+decoding retains that original limitation.
+
+Fresh source-success probes also confirm missing gamma, sinh, cosh, atan2 and
+erf text constructors. Those remain actual native gaps on Q-0864. This
+constant correction does not close the complete argument source file.
+
+Current joint argument/trigonometric regression passes 74 cases with eight
+original protobuf deprecation warnings. Strict typing covers the parser and
+argument tests; Black, Ruff and Compiler ownership checks pass. The joint
+regression exposed two obsolete refusal fixtures for already accepted 13-bit
+inputs and 33-bit targets. Their rejection assertions were removed to match
+the published wide-domain implementation and existing execution certificates.
+Negative widths, Boolean width, signature and symbolic binding refusals remain.

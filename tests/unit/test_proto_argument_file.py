@@ -141,6 +141,8 @@ INTEGERS = (
     sympy.binomial(x, 2),
     sympy.KroneckerDelta(x, y),
     sympy.factorial(x),
+    sympy.EulerGamma,
+    x + sympy.EulerGamma,
 )
 
 

@@ -31,7 +31,7 @@ _RELATIONS = {
 }
 _BOOLEAN_INFIX = {ast.BitAnd: "And", ast.BitOr: "Or", ast.BitXor: "Xor"}
 _BOOLEAN_CALLS = {"And", "Or", "Xor", "Not", "Implies", "Equivalent", "ITE"}
-_CONSTANTS = {"E", "I", "pi", "oo", "nan", "zoo"}
+_CONSTANTS = {"E", "EulerGamma", "I", "pi", "oo", "nan", "zoo"}
 _FUNCTIONS = {
     "Abs",
     "Max",
