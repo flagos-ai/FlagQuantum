@@ -58,6 +58,113 @@ pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 _KEY = "qualtran.bloqs.hamiltonian_simulation.hamiltonian_simulation_by_gqsp.HamiltonianSimulationByGQSP"
 
 
+def test_retained_hamiltonian_junk_is_owned_coherent_storage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.compiler.registers.component_gate_function import bit_gate_function
+    from flagquantum.core.ir import Instruction
+    from flagquantum.core.ir.program.register_types import quantum_bit_type
+    from tests.unit.test_multiplexed_source_binding import logical_operator
+
+    bit = quantum_bit_type()
+    prep_ports = (Register("selection", bit), Register("junk", bit))
+    processor_ports = (Register("signal", bit), Register("selection", bit))
+    prepare = ProgramRecord(
+        (
+            bit_gate_function(
+                "prepare",
+                prep_ports,
+                CircuitIR(
+                    2,
+                    (
+                        Instruction("h", (0,)),
+                        Instruction("cx", (0, 1)),
+                    ),
+                ),
+            ),
+        )
+    )
+    unprepare = ProgramRecord(
+        (
+            bit_gate_function(
+                "unprepare",
+                prep_ports,
+                CircuitIR(
+                    2,
+                    (
+                        Instruction("cx", (0, 1)),
+                        Instruction("h", (0,)),
+                    ),
+                ),
+            ),
+        )
+    )
+    processor = ProgramRecord(
+        (
+            bit_gate_function(
+                "processor",
+                processor_ports,
+                CircuitIR(2, (Instruction("cx", (0, 1)),)),
+            ),
+        )
+    )
+    record = hamiltonian_gqsp_component_program(
+        processor,
+        prepare,
+        unprepare,
+        junk_names=("junk",),
+        retain_junk=True,
+    )
+    assert verify_program_record(record) == ()
+    assert record.functions[0].registers == (*processor_ports, prep_ports[1])
+    assert all(
+        op.opcode not in ("allocate_register", "free_register")
+        for block in record.functions[0].blocks
+        for op in block.operations
+    )
+    q = cirq.LineQubit.range(3)
+    original = cirq.Circuit(
+        cirq.H(q[1]),
+        cirq.CNOT(q[1], q[2]),
+        cirq.CNOT(q[0], q[1]),
+        cirq.CNOT(q[1], q[2]),
+        cirq.H(q[1]),
+    )
+    expected = torch.as_tensor(original.unitary(qubit_order=q), dtype=torch.complex128)
+    with monkeypatch.context() as patch:
+        patch.setitem(__import__("sys").modules, "qualtran", None)
+        patch.setitem(__import__("sys").modules, "cirq", None)
+        bound = bind_register_program(record, ((0,), (1,), (2,)))
+        assert bound.outputs == ((0,), (1,), (2,)) and not bound.events
+        torch.testing.assert_close(
+            logical_operator(bound.circuit, 3),
+            expected,
+            atol=3e-15,
+            rtol=0,
+        )
+        initial = torch.zeros(8, dtype=torch.complex128)
+        initial[0], initial[4] = 0.6, torch.tensor(0.8j, dtype=torch.complex128)
+        circuit = Circuit(3, inputs=initial, dtype=torch.complex128).append(
+            FieldOperation(3, bound.circuit.instructions)
+        )
+        torch.testing.assert_close(circuit.state().flatten(), expected @ initial)
+        # Nonzero junk stays explicit and coherent, including across repeated calls.
+        assert float(circuit.state().flatten()[1::2].abs().square().sum()) > 0.63
+        circuit.append(FieldOperation(3, bound.circuit.instructions))
+        torch.testing.assert_close(
+            circuit.state().flatten(), initial, atol=3e-15, rtol=0
+        )
+    literal = hamiltonian_gqsp_component_program(
+        processor,
+        prepare,
+        unprepare,
+        junk_names=("junk",),
+    )
+    literal_bound = bind_register_program(literal, ((0,), (1,)), clean=(2,))
+    assert literal_bound.circuit.instructions == bound.circuit.instructions
+    assert len(literal_bound.events) == 2
+
+
 def _capture(source: Any, name: str) -> ProgramRecord:
     from flagquantum.compiler.formats.legacy_registers import deserialize_registers
 
@@ -103,6 +210,44 @@ def _context(source: Any) -> tuple[ProgramRecord, HamiltonianGQSPContext]:
         (_capture(prepare, "prepare"), _capture(prepare.adjoint(), "unprepare")),
         tuple(r.name for r in prepare.junk_registers),
     )
+
+
+@pytest.mark.parametrize("time", (0.15, -0.15))
+def test_actual_gqsp_retained_junk_matches_full_source_operator(time: float) -> None:
+    from tests.unit.test_multiplexed_source_binding import logical_operator
+
+    source = _source(time, 0.05)
+    _, context = _context(source)
+    record = hamiltonian_gqsp_component_program(
+        context.gqsp,
+        *context.prepare_pair,
+        junk_names=context.junk_names,
+        retain_junk=True,
+    )
+    assert verify_program_record(record) == ()
+    bound = bind_register_program(record, ((0,), (1,), (2,), (3,)), clean=(4, 5, 6))
+    assert bound.outputs == ((0,), (1,), (2,), (3,))
+    q = cirq.LineQubit.range(4)
+    prepare = cirq.MatrixGate(source.walk_operator.prepare.tensor_contract())
+    processor = cirq.MatrixGate(source.gqsp.tensor_contract())
+    expected = torch.as_tensor(
+        cirq.Circuit(
+            prepare(q[1], q[3]),
+            processor(*q[:3]),
+            cirq.inverse(prepare)(q[1], q[3]),
+        ).unitary(qubit_order=q),
+        dtype=torch.complex128,
+    )
+    torch.testing.assert_close(
+        logical_operator(bound.circuit, 4),
+        expected,
+        atol=2e-11,
+        rtol=0,
+    )
+    # The literal source allocates zero junk and then applies its clean effect.
+    # Compare that selected tensor independently of the full retained operator.
+    projected = torch.as_tensor(source.tensor_contract(), dtype=torch.complex128)
+    torch.testing.assert_close(expected[::2, ::2], projected, atol=2e-11, rtol=0)
 
 
 def _bound_check(

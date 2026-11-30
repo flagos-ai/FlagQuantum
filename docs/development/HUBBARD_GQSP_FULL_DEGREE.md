@@ -111,3 +111,37 @@ Black/Ruff, Integration scope, language, links, architecture and IR/API checks
 are recorded with the batch. A final focused run covers the additional full
 source PREPARE inverse, controlled SELECT inverse columns and clean Free
 assertions. The unchanged 720-diagnostic dependency baseline remains explicit.
+
+## Stored retained-junk composition — 2026-11-30
+
+The shared Compiler Hamiltonian component now supports explicit caller-owned
+THRU junk storage. The prepare/processor/unprepare calls remain unchanged,
+including Always wrappers. This mode omits the outer allocation and clean Free
+while retaining every junk register, dtype, shape and original preparation order.
+The caller initializes junk when required and receives its complete final state.
+Nonzero junk inputs remain supported coherent sectors. The literal source
+allocation/release path remains the default and carries its original promise.
+
+A three-bit coherent counterexample verifies all eight complex operator columns
+against independently constructed source gate recipes. Its final junk has
+probability0.64 on one; a second call restores the whole initial vector. Both
+modes emit identical physical gates, but only the literal mode emits the outer
+allocation/free events. No measurement, reset or projection is inserted.
+
+Actual positive/negative-time source GQSP components additionally compare all16
+complex columns including nonzero junk input sectors. The zero-input/zero-output
+junk block independently equals the original projected tensor. Existing nested
+private work remains zero under the complete logical-operator check. These
+checks cover small executable source contexts. The degree127 residual above
+remains its independent full-size certificate; no large stored QPE acceptance
+is inferred from the small contexts. Whole Q-0634 remains open.
+
+Physical storage adds the explicit junk ports and removes their outer lifetime
+events, with no added gates. Primitive inventories and original QEC models
+remain separate. This internal Compiler composition reuses existing Program
+registers and introduces no Core opcode or public export.
+
+This batch passes24 component/control cases,54 Hamiltonian/full-degree/QPE
+regressions and84 focused register integration cases. Strict typing covers both
+changed Python files. Black,Ruff,Compiler scope,architecture,IR/API and
+whitespace checks pass. The full degree127 source residual is reproduced.

@@ -17,6 +17,7 @@ def hamiltonian_gqsp_component_program(
     unprepare: ProgramRecord,
     *,
     junk_names: tuple[str, ...],
+    retain_junk: bool = False,
 ) -> ProgramRecord:
     """Keep signal caller-owned and release only explicitly owned PREPARE junk.
 
@@ -25,7 +26,12 @@ def hamiltonian_gqsp_component_program(
     Typed source declarations remain calls until their bodies are supplied.
     The source's Always wrappers remain explicit. Controlled composition still
     requires its own source-selected child owners.
+    Retained junk becomes explicit caller-owned THRU storage, including its
+    nonzero input sectors. Its initial zero state is a caller preparation,
+    not an implicit allocation or a claim that the final junk is zero.
     """
+    if type(retain_junk) is not bool:
+        raise ValueError("Hamiltonian junk retention must be Boolean")
     modules = (gqsp, prepare, unprepare)
     if any(
         record.physical_context is not None or not record.functions
@@ -55,15 +61,18 @@ def hamiltonian_gqsp_component_program(
         or any(children[name].dtype.classical_bits for name in junk_names)
     ):
         raise ValueError("PREPARE selection and private junk must have distinct owners")
-    builder = ComponentProgramBuilder(Signature(ports))
-    state = dict(builder.inputs)
     junk = tuple(register for register in preparation if register.name in junk_names)
-    state.update(
-        _collections(
-            junk,
-            (builder.allocate(dtype=r.dtype) for r in junk for _ in r.all_idxs()),
-        )
+    builder = ComponentProgramBuilder(
+        Signature((*ports, *junk) if retain_junk else ports)
     )
+    state = dict(builder.inputs)
+    if not retain_junk:
+        state.update(
+            _collections(
+                junk,
+                (builder.allocate(dtype=r.dtype) for r in junk for _ in r.all_idxs()),
+            )
+        )
     prepared = always_component_program(
         prepare,
         entry=prepare.functions[0].name,
@@ -86,6 +95,7 @@ def hamiltonian_gqsp_component_program(
                 entry=record.functions[0].name,
             )
         )
-    for binding in _elements(state.pop(register.name) for register in junk):
-        builder.free(binding)
+    if not retain_junk:
+        for binding in _elements(state.pop(register.name) for register in junk):
+            builder.free(binding)
     return builder.finalize(state)
