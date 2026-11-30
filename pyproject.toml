@@ -210,7 +210,7 @@ before-test = "python -m pip install 'torch>=2.14,<2.15'"
 test-requires = ["stim>=1.16,<2"]
 test-sources = ["tools/validation/verify_installed_sparse_blossom.py"]
 test-command = [
-    "python -c \"import flagquantum as fq; from flagquantum.simulation.native_cpu import adjoint; assert adjoint.native_cpu_adjoint_available(), repr(adjoint._EXTENSION_ERROR); assert fq.Circuit(2).h(0).cx(0, 1).state().shape[-1] == 4\"",
+    "python -c \"import flagquantum as fq; from flagquantum.simulation.kernels.native_cpu import adjoint; assert adjoint.native_cpu_adjoint_available(), repr(adjoint._EXTENSION_ERROR); assert fq.Circuit(2).h(0).cx(0, 1).state().shape[-1] == 4\"",
     "python tools/validation/verify_installed_sparse_blossom.py",
 ]
 

@@ -14,6 +14,13 @@ from typing import TYPE_CHECKING, Any, Protocol, TypedDict
 
 import torch
 
+from flagquantum.compiler.construction.composition import (
+    controlled_instruction,
+    copy_instruction,
+    inverted_instruction,
+    powered_instructions,
+)
+from flagquantum.compiler.construction.gate_methods import install_gate_method
 from flagquantum.core.operators.schema import (
     MAX_POWER_REPEATS,
     OPERATOR_ALIASES,
@@ -22,13 +29,6 @@ from flagquantum.core.operators.schema import (
     get_operator_schema,
 )
 
-from .core._composition import (
-    controlled_instruction,
-    copy_instruction,
-    inverted_instruction,
-    powered_instructions,
-)
-from .core._gate_methods import install_gate_method
 from .core.ir import CircuitIR, Instruction
 from .core.parameters import (
     bind_parameter_value,

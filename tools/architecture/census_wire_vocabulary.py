@@ -99,7 +99,7 @@ A definition name needs no exclusion rule at all. It is reachable only as a Pyth
 identifier, and the four places the package spells one as a literal were checked by
 hand: `kernels/catalog/implementations.py` and `kernels/triton/*.py` declare it as
 a source-level catalog `symbol` (the stable kernel identity is the `FQKI-*` id),
-and `simulation/native_cpu/__init__.py` and `simulation/pauli.py` list it in
+and `simulation/kernels/native_cpu/__init__.py` and `simulation/pauli.py` list it in
 `__all__`. The same rename updates all four.
 """
 

@@ -10,7 +10,7 @@ from flagquantum.simulation.statevector.adjoint import (
     seed_adjoint as seed_adjoint,
 )
 
-from ....simulation.native_cpu import (
+from ....simulation.kernels.native_cpu import (
     native_cpu_observable_rotation_boundary_available,
 )
 from ....simulation.statevector.adjoint import z_hamiltonian_chunk

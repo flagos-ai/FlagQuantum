@@ -48,7 +48,7 @@ RELEASE_PLATFORMS = (
     "macos_arm64",
     "windows_amd64",
 )
-# `setup.py` declares the `flagquantum.simulation.native_cpu._C` extension
+# `setup.py` declares the `flagquantum.simulation.kernels.native_cpu._C` extension
 # unconditionally, and `ci.yml` installs the built wheel and asserts
 # `native_cpu_adjoint_available()`. The required member list named the package
 # resources a wheel must carry but not this module, so a wheel that lost it was
@@ -59,7 +59,7 @@ RELEASE_PLATFORMS = (
 # listed as a fixed suffix the way the JSON and TOML resources are. The sdist
 # ships the `csrc` sources instead and builds the module from them, where a
 # missing source fails the build itself.
-NATIVE_EXTENSION_DIRECTORY = "flagquantum/simulation/native_cpu/"
+NATIVE_EXTENSION_DIRECTORY = "flagquantum/simulation/kernels/native_cpu/"
 NATIVE_EXTENSION_SUFFIXES = (".so", ".pyd")
 REQUIRED_MEMBER_SUFFIXES = (
     "flagquantum/algorithms/optimization/_research_capabilities.py",
@@ -108,6 +108,14 @@ def _forbidden(member: str) -> bool:
     return (
         bool(FORBIDDEN_PARTS.intersection(path.parts))
         or path.suffix in FORBIDDEN_SUFFIXES
+        or "/flagquantum/simulation/native_cpu/" in f"/{member}"
+        or "/flagquantum/compiler/_hybrid/" in f"/{member}"
+        or f"/{member}".endswith(
+            (
+                "/flagquantum/core/_gate_methods.py",
+                "/flagquantum/core/_composition.py",
+            )
+        )
     )
 
 
@@ -210,7 +218,7 @@ def artifact_errors(path: Path) -> tuple[str, ...]:
         if _missing_native_extension(members):
             errors.append(
                 "compiled native extension is missing: "
-                "flagquantum.simulation.native_cpu._C"
+                "flagquantum.simulation.kernels.native_cpu._C"
             )
         core_requirements = tuple(
             requirement

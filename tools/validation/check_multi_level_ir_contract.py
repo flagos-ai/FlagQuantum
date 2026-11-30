@@ -290,8 +290,20 @@ def _resolve_authority(name: str) -> str | None:
         return None if source_path(ROOT, name).exists() else f"{name!r} does not exist"
     parts = name.split(".")
     for cut in range(len(parts), 0, -1):
+        module_name = ".".join(parts[:cut])
+        for suffix in (".py", "/__init__.py"):
+            historical = "/".join(parts[:cut]) + suffix
+            current = source_path(ROOT, historical)
+            if current != ROOT / historical:
+                current_parts = current.relative_to(ROOT).with_suffix("").parts
+                module_name = ".".join(
+                    current_parts[:-1]
+                    if current_parts[-1] == "__init__"
+                    else current_parts
+                )
+                break
         try:
-            module = importlib.import_module(".".join(parts[:cut]))
+            module = importlib.import_module(module_name)
         except ImportError:
             continue
         for attribute in parts[cut:]:

@@ -686,6 +686,7 @@ def test_full_ci_runs_once_per_pr_and_remains_manually_available() -> None:
             "refactor/qec-restructure-*",
             "refactor/compute-local-memory-owner",
             "refactor/structure-*",
+            "refactor/root-tool-ownership",
         ]
     }
     manual = _document("pre-commit.yaml")

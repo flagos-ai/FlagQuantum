@@ -5,9 +5,9 @@ import math
 
 import torch
 
+from flagquantum.compiler.construction.composition import controlled_instruction
 from flagquantum.compiler.frontends._structured.model import Operation
 
-from ....core._composition import controlled_instruction
 from ....core.controlled import _clean_mcx_instructions
 from ....core.ir import Instruction
 from ...optimization.one_qubit_optimization import (

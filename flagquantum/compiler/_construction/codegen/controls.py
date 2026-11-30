@@ -1,8 +1,11 @@
 """Emit bounded controlled gates and modular permutations with clean scratch."""
 
+from flagquantum.compiler.construction.composition import (
+    controlled_instruction,
+    inverted_instruction,
+)
 from flagquantum.compiler.frontends._structured.model import Operation
 
-from ....core._composition import controlled_instruction, inverted_instruction
 from ....core.controlled import _clean_mcx_instructions
 from ....core.ir import Instruction
 from ..mcx import one_clean_mcx

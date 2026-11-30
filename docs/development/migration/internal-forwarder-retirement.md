@@ -2,11 +2,11 @@
 
 Baseline: `5f8e97c771925ebaf0a19f8fca26ab16c328ec4a`. Audited #1084 head: `9b1a8cd196f9d8b8427b382c404f66705cc57840`.
 
-283 tracked files are removed, including 138 root tool command wrappers. 100 current public compatibility entries (the initial 99 plus one proven public-plan serialization locator) and 3 #1084-dependent internal files are explicitly retained below. The latter are not public promises.
+The initial retirement removed 283 tracked files, including 138 root tool command wrappers. The later structured-namespace closeout removes its three unused import files and README as well. Public compatibility entries remain individually justified below; no private merge-buffer namespace is retained.
 
 ## Completed removal
 
-- Old Kernel, JAX, algebra and private Torch frontend directory trees are removed; the old structured frontend keeps only the two incoming #1084 test dependencies and their import parent.
+- Old Kernel, JAX, algebra, private Torch and old structured frontend directory trees are removed. The structured implementation lives only in `compiler/frontends/_structured/`.
 - Internal Runtime helpers, service helpers, deployment helpers, provider helpers, root model alias and compiler module/training facades are removed. All existing callers use their authoritative owners.
 - CI, local hooks, wheel test commands, tools, notebooks/scripts, docs and tests use canonical tool commands. The standalone pre-checkout source bootstrap and four #1084-modified root tool implementations remain real implementations, not wrappers.
 - Generic module alias injection and its helper are deleted. Canonical imports do not synthesize retired modules. Public facades share exported classes/functions through ordinary imports.
@@ -141,15 +141,17 @@ The two former module-builder/training facades are excluded: their approved cont
 
 The pre-retirement wheel established 127 supported public class field-hint cases. The new fixture preserves these cases and their qualified class modules. Field types are resolved before restoring public module names, with annotation extras retained; constructor signatures and dataclass field contracts stay unchanged. This avoids implementation modules importing historical facades merely for type introspection. Three previously unsupported cases are recorded as existing limits rather than claimed as fixed.
 
-## Internal entries blocked only by #1084
+## Retired structured merge buffers
 
-| File | Concrete incoming consumers | Removal gate |
-| --- | --- | --- |
-| `flagquantum/compiler/_hybrid/__init__.py` | `tests/team/compiler/test_construction_register_width_model.py`, `tests/unit/test_drawer_register_score.py` | update the two incoming test files to compiler.frontends._structured during #1084 integration; remove model.py, verifier.py and their import parent together |
-| `flagquantum/compiler/_hybrid/model.py` | `tests/team/compiler/test_construction_register_width_model.py`, `tests/unit/test_drawer_register_score.py` | update the two incoming test files to compiler.frontends._structured during #1084 integration; remove model.py, verifier.py and their import parent together |
-| `flagquantum/compiler/_hybrid/verifier.py` | `tests/team/compiler/test_construction_register_width_model.py`, `tests/unit/test_drawer_register_score.py` | update the two incoming test files to compiler.frontends._structured during #1084 integration; remove model.py, verifier.py and their import parent together |
-
-Integration owns these three files. No other internal forwarding module is retained for this migration. The PR audit uses the actual base-to-head change and full Git trees; current branch CI and hooks are updated even where #1084 also edits those files. Incoming old tool commands must be reconciled using the explicit path map at merge; no root wrapper is kept for that future merge conflict.
+`compiler/_hybrid/__init__.py`, `model.py`, `verifier.py` and the README are
+removed. The previously recorded two incoming tests do not exist in the current
+checkout and do not require its unused facades. Their imports and the incoming
+model/verifier changes must be reconciled through the existing source ledger at
+#1084 integration. The [retirement declaration](private-structured-namespace-retirement.md)
+records the current-caller audit, public boundary, artifact gate and acceptance.
+No unfinished feature implementation or frozen contract is changed by this
+private namespace deletion. Root command wrappers likewise are not retained for
+future merge conflicts; the map supplies their deterministic replacements.
 
 ## Executable verification
 
@@ -172,3 +174,13 @@ these shipped entry points during relocation does not promote their stability.
 
 The machine inventory has 102 entries after this batch, including these two
 explicitly unstable facades; this count is not a count of stable guarantees.
+
+## Private construction implementations
+
+The method installer and program-composition adapters now live at
+`compiler/construction/gate_methods.py` and `compiler/construction/composition.py`.
+The old private `core/_gate_methods.py` and `core/_composition.py` modules are
+absent; all operational consumers use their canonical owner. The published
+`core.controlled_instructions` rule remains Core-owned and unchanged, per its
+approved control contract. No retained public inventory entry or public facade
+is added. See [the scoped declaration](core-construction-ownership.md).

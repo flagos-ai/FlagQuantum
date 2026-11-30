@@ -8,6 +8,7 @@ on:
       - "refactor/qec-restructure-*"
       - "refactor/compute-local-memory-owner"
       - "refactor/structure-*"
+      - "refactor/root-tool-ownership"
   workflow_dispatch:
 
 # Hosted jobs share eight repository-wide concurrency groups across workflows.
@@ -1761,7 +1762,7 @@ jobs:
       - uses: ./.github/actions/prepare-qiskit-wheels
       - name: Validate the CPU runtime before SDK certification
         run: |
-          python -c "import torch; from flagquantum.simulation.native_cpu import adjoint; assert torch.version.cuda is None; assert adjoint.native_cpu_adjoint_available(), repr(adjoint._EXTENSION_ERROR)"
+          python -c "import torch; from flagquantum.simulation.kernels.native_cpu import adjoint; assert torch.version.cuda is None; assert adjoint.native_cpu_adjoint_available(), repr(adjoint._EXTENSION_ERROR)"
           python -m pytest tests/test_native_circuit.py tests/test_backends.py tests/smoke/test_smoke_baseline.py -q
       - name: Verify this certified Qiskit and Aer pair
         # Keep module-scoped benchmark fixtures on one worker per file.
@@ -1900,7 +1901,7 @@ jobs:
             source .github/scripts/attach-preinstalled-sdk.sh
             fq_attach_preinstalled_sdk cirq-1.6.1
           fi
-          python -c "import torch; from flagquantum.simulation.native_cpu import adjoint; assert torch.version.cuda is None; assert adjoint.native_cpu_adjoint_available(), repr(adjoint._EXTENSION_ERROR)"
+          python -c "import torch; from flagquantum.simulation.kernels.native_cpu import adjoint; assert torch.version.cuda is None; assert adjoint.native_cpu_adjoint_available(), repr(adjoint._EXTENSION_ERROR)"
           python -m pytest tests/test_native_circuit.py tests/test_backends.py tests/smoke/test_smoke_baseline.py -q
       - name: Verify both certified Cirq Core versions
         run: |
@@ -2011,7 +2012,7 @@ jobs:
       - run: python -m pip install --no-build-isolation -e '.[dev]'
       - name: Validate the CPU runtime before SDK certification
         run: |
-          python -c "import torch; from flagquantum.simulation.native_cpu import adjoint; assert torch.version.cuda is None; assert adjoint.native_cpu_adjoint_available(), repr(adjoint._EXTENSION_ERROR)"
+          python -c "import torch; from flagquantum.simulation.kernels.native_cpu import adjoint; assert torch.version.cuda is None; assert adjoint.native_cpu_adjoint_available(), repr(adjoint._EXTENSION_ERROR)"
           python -m pytest tests/test_native_circuit.py tests/test_backends.py tests/smoke/test_smoke_baseline.py -q
       - name: Verify both certified Amazon Braket SDK versions
         run: |
@@ -2478,7 +2479,7 @@ jobs:
             /tmp/fq-torch-compat/bin/python -m pip install dist/*.whl
             (
               cd /tmp
-              /tmp/fq-torch-compat/bin/python -c "import torch; from importlib.metadata import requires; from packaging.requirements import Requirement; r=next(Requirement(x) for x in requires('flagquantum') if Requirement(x).name == 'torch'); assert r.specifier.contains(torch.__version__), (r, torch.__version__); from flagquantum.simulation.native_cpu import adjoint; assert adjoint.native_cpu_adjoint_available(), repr(adjoint._EXTENSION_ERROR); import flagquantum as fq; assert fq.Circuit(2).h(0).cx(0,1).state().shape[-1] == 4"
+              /tmp/fq-torch-compat/bin/python -c "import torch; from importlib.metadata import requires; from packaging.requirements import Requirement; r=next(Requirement(x) for x in requires('flagquantum') if Requirement(x).name == 'torch'); assert r.specifier.contains(torch.__version__), (r, torch.__version__); from flagquantum.simulation.kernels.native_cpu import adjoint; assert adjoint.native_cpu_adjoint_available(), repr(adjoint._EXTENSION_ERROR); import flagquantum as fq; assert fq.Circuit(2).h(0).cx(0,1).state().shape[-1] == 4"
             )
           done
       - name: Cold-install CPU wheel and run quick start
@@ -2494,7 +2495,7 @@ jobs:
           echo "Cold Linux CPU wheel install: ${install_elapsed}s" >> "$GITHUB_STEP_SUMMARY"
           pushd /tmp
           /tmp/fq-wheel/bin/python -c "import flagquantum as fq; c=fq.Circuit(2).h(0).cx(0,1); assert c.state().shape[-1] == 4"
-          /tmp/fq-wheel/bin/python -c "from flagquantum.simulation.native_cpu import adjoint; assert adjoint.native_cpu_adjoint_available(), repr(adjoint._EXTENSION_ERROR)"
+          /tmp/fq-wheel/bin/python -c "from flagquantum.simulation.kernels.native_cpu import adjoint; assert adjoint.native_cpu_adjoint_available(), repr(adjoint._EXTENSION_ERROR)"
           /tmp/fq-wheel/bin/python -c "from flagquantum.runtime.capabilities import load_operator_profile; assert load_operator_profile('statevector_local_p0').name == 'statevector_local_p0'"
           /tmp/fq-wheel/bin/python -c "from flagquantum import services; assert callable(services.search_research_capabilities); assert callable(services.execute_research_capability); assert any(item.capability_id == 'ground_state.solve.vqe' for item in services.search_research_capabilities({}))"
           /tmp/fq-wheel/bin/python -c "from flagquantum.simulation.numerics.conformance import run_double_single_conformance; assert run_double_single_conformance().passed"

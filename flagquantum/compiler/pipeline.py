@@ -5,6 +5,37 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from flagquantum.compiler.optimization.pass_manager import (
+    OPTIMIZATION_PIPELINE as OPTIMIZATION_PIPELINE,
+)
+from flagquantum.compiler.optimization.pass_manager import (
+    AnalysisSpec as AnalysisSpec,
+)
+from flagquantum.compiler.optimization.pass_manager import (
+    PassBinding,
+    PassRegistry,
+)
+from flagquantum.compiler.optimization.pass_manager import (
+    PassFunction as PassFunction,
+)
+from flagquantum.compiler.optimization.pass_manager import (
+    PassManager as PassManager,
+)
+from flagquantum.compiler.optimization.pass_manager import (
+    PassSpec as PassSpec,
+)
+from flagquantum.compiler.topology.routing import (
+    CouplingMap,
+    LinkErrorRates,
+    route_to_topology,
+)
+from flagquantum.compiler.topology.routing import (
+    record_post_routing_optimization as record_post_routing_optimization,
+)
+from flagquantum.compiler.topology.routing import (
+    select_routing_strategy as select_routing_strategy,
+)
+
 from ..core.ir import CircuitIR
 from ..core.ir import ensure_circuit_ir as ensure_circuit_ir
 from ..core.runtime_config import RuntimeConfig
@@ -31,34 +62,6 @@ from .optimization.pass_registry import BUILTIN_PASSES as BUILTIN_PASSES
 from .optimization.pass_registry import default_pass_registry as _default_pass_registry
 from .optimization.zero_state_reset import (
     remove_zero_state_resets as remove_zero_state_resets,
-)
-from .pass_manager import OPTIMIZATION_PIPELINE as OPTIMIZATION_PIPELINE
-from .pass_manager import (
-    AnalysisSpec as AnalysisSpec,
-)
-from .pass_manager import (
-    PassBinding,
-    PassRegistry,
-)
-from .pass_manager import (
-    PassFunction as PassFunction,
-)
-from .pass_manager import (
-    PassManager as PassManager,
-)
-from .pass_manager import (
-    PassSpec as PassSpec,
-)
-from .routing import (
-    CouplingMap,
-    LinkErrorRates,
-    route_to_topology,
-)
-from .routing import (
-    record_post_routing_optimization as record_post_routing_optimization,
-)
-from .routing import (
-    select_routing_strategy as select_routing_strategy,
 )
 from .topology.directed_topology import DirectedCouplingMap
 

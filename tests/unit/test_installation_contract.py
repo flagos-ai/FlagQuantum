@@ -331,7 +331,7 @@ def test_build_backend_supports_spdx_license_metadata() -> None:
 
 def test_native_extension_avoids_compiler_specific_bit_builtins() -> None:
     source = (
-        ROOT / "flagquantum/simulation/native_cpu/csrc/linear_permutation.h"
+        ROOT / "flagquantum/simulation/kernels/native_cpu/csrc/linear_permutation.h"
     ).read_text(encoding="utf-8")
 
     assert "__builtin_" not in source
@@ -419,13 +419,13 @@ def _torch_library_rpath() -> str:
 
 def _relocatable_torch_rpath() -> str:
     origin = "@loader_path" if sys.platform == "darwin" else "$ORIGIN"
-    return f"-Wl,-rpath,{origin}/../../../torch/lib"
+    return f"-Wl,-rpath,{origin}/../../../../torch/lib"
 
 
 def test_an_inplace_build_adds_this_machines_torch_library_to_the_rpath() -> None:
     """An in-place artifact sits where the relocatable rpath cannot resolve.
 
-    The compiled extension lands in `<source>/flagquantum/simulation/native_cpu/`
+    The compiled extension lands in `<source>/flagquantum/simulation/kernels/native_cpu/`
     and carries a path relative to itself, which from there is
     `<source>/torch/lib` -- absent, so `dlopen` fails and
     `adjoint._load_extension` reports the native operator as unavailable.
@@ -522,7 +522,7 @@ def test_the_load_check_follows_the_inplace_flag(monkeypatch) -> None:
         command.run()
 
     assert checked == [
-        (True, "flagquantum.simulation.native_cpu._C"),
+        (True, "flagquantum.simulation.kernels.native_cpu._C"),
         (True, "flagquantum.qec.decoders._sparse_blossom"),
     ]
 

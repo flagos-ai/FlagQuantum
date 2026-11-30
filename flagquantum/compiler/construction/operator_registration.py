@@ -46,7 +46,7 @@ def _install_circuit_methods(schema: OperatorSchema) -> None:
     """
 
     from flagquantum.circuit import Circuit
-    from flagquantum.core._gate_methods import install_gate_method
+    from flagquantum.compiler.construction.gate_methods import install_gate_method
 
     for name in (schema.opcode, *schema.aliases):
         for spelling in (name, name.upper()):
