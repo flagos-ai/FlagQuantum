@@ -420,3 +420,28 @@ metadata and the real Kickmix Simulator are checked before the joint run.
 No quantum primitives or work registers are emitted by this format dependency.
 Existing measured complex-state/work and separate analytical model evidence is
 reused. Q0864 remains open for remaining grammar and root-relation disposition.
+
+## Complete remaining wire dependency boundary — 2026-12-01
+
+The complete control-specification, structured-symbolic, register-type and
+elliptic-point tests now share the existing optional/mandatory dependency
+boundary. Ten fresh subprocess probes cover the five module/dependency pairs
+in both modes. Required reference execution raises the original missing-module
+error. Optional collection explicitly skips those unavailable reference files.
+
+The expanded batch exposed an obsolete QROM injection site in the register-type
+consumer test. Type factories are now owned by qrom_declaration, so the existing
+roundtrip replacements target that actual owner. The signature and packed
+binding equivalence assertions are preserved, restoring real execution of the
+replacement path after the earlier module split.
+
+All eight complete native wire files and seven unchanged original serialization
+test files pass 419 cases without skips in 3.30s. The initial run had one failure
+and 349 passes at the obsolete injection site. Strict typing of all five changed
+Python files, Black/Ruff, Compiler scope, architecture, IR/API and whitespace pass.
+The global dependency scan decreases 508 findings to 507 and still fails.
+Locked Qualtran metadata and the real Kickmix Simulator are checked before the
+joint run. Existing source-byte/blob, complex-state, gate-stream, feedback and
+work-zero assertions remain in the full files. Format dependencies emit zero
+primitives and own no work; independent analytical models remain separate.
+No incomplete serialization parent is accepted from dependency repairs alone.

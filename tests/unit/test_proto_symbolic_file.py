@@ -6,7 +6,13 @@ from importlib import import_module
 from pathlib import Path
 
 import pytest
-import sympy
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import sympy
+except ModuleNotFoundError as _reference_import_error:
+    unavailable_reference(_reference_import_error)
 
 from flagquantum.compiler.formats.legacy_symbolic_terms import (
     _term_message,

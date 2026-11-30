@@ -7,14 +7,20 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from sympy import Symbol
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    from sympy import Symbol
+except ModuleNotFoundError as _reference_import_error:
+    unavailable_reference(_reference_import_error)
 
 from flagquantum.compiler.formats.legacy_register_types import (
     _register_type_message,
     deserialize_register_type,
     serialize_register_type,
 )
-from flagquantum.compiler.registers.lookup import qrom_table
+from flagquantum.compiler.registers.lookup import qrom_declaration, qrom_table
 from flagquantum.core.ir.program import register_types as types
 from flagquantum.core.ir.program.registers import RegisterType
 from flagquantum.errors import SerializationError
@@ -184,8 +190,8 @@ def test_decoded_types_drive_same_qrom_signature_and_bindings(
             serialize_register_type(types.opaque_register_type(width))
         )
 
-    monkeypatch.setattr(qrom_table, "opaque_register_type", opaque)
-    monkeypatch.setattr(qrom_table, "bounded_unsigned_register_type", bounded)
+    monkeypatch.setattr(qrom_declaration, "opaque_register_type", opaque)
+    monkeypatch.setattr(qrom_declaration, "bounded_unsigned_register_type", bounded)
     table = qrom_table.QromTable.from_data([0, 1, 2, 3], num_controls=1)
     assert table.signature == baseline.signature
     assert (

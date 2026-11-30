@@ -6,7 +6,13 @@ from importlib import import_module
 from pathlib import Path
 
 import pytest
-from sympy import Symbol
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    from sympy import Symbol
+except ModuleNotFoundError as _reference_import_error:
+    unavailable_reference(_reference_import_error)
 
 from flagquantum.algorithms.primitives.elliptic_curve_point import ECPoint
 from flagquantum.algorithms.primitives.elliptic_curve_window_addition import (
