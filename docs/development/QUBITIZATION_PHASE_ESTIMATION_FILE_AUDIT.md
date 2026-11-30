@@ -1,5 +1,26 @@
 # Complete qubitization phase-estimation source audit
 
+## Actual small Hubbard LP14 dependency closure — 2026-11-30
+
+The original fourteen-bit factory now constructs a complete native forward
+graph with 6539 populated functions. The root call order, operand producers,
+named ports and array indices agree with the unchanged source decomposition.
+All thirteen powers use the exact binary hierarchy, retaining 2 through 8192
+ordinary walk occurrences. Both directional power graphs are independently
+covered by the Power file suite.
+
+A physically bound ordinary walk contains 963 primitive instructions on sixteen
+logical input bits. Its 16382 occurrences alone imply 15775866 primitive
+instructions, before the window, controlled walk, reflections and Fourier body.
+This measured child inventory is separate from the source QEC cost model.
+The complete root's physical complex channel and private workspace cleanup
+remain unaccepted. Existing binding eagerly materializes expanded SSA operations
+before emitting primitives, which is the next memory boundary to resolve.
+
+The concentrated dependency and register integration regression passes 119
+cases. The previously accepted complete Ising numerical witness is reused.
+The new source root trace and strict typing pass. Q-0631 remains open.
+
 ## Actual Ising factory stored execution, 2026-11-30
 
 The original four-site, precision-0.1, four-bit rectangular factory now composes

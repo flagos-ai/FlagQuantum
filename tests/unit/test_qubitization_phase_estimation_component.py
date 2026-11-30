@@ -19,7 +19,10 @@ from flagquantum.compiler.formats.legacy_word_factories import _rename_program
 from flagquantum.compiler.registers.bits.on_each import on_each_word_program
 from flagquantum.compiler.registers.component_adjoint import adjoint_component_calls
 from flagquantum.compiler.registers.component_gate_function import bit_gate_function
-from flagquantum.compiler.registers.component_power import power_word_program
+from flagquantum.compiler.registers.component_power import (
+    binary_power_program,
+    power_word_program,
+)
 from flagquantum.compiler.registers.component_wire_graph import wire_component_program
 from flagquantum.compiler.registers.phase.qubitization_phase_estimation_component import (
     qubitization_phase_estimation_program,
@@ -43,6 +46,63 @@ from tests.unit.test_component_graph import _native_trace, _source_trace
 from tests.unit.test_multiplexed_source_binding import logical_operator
 from tests.unit.test_qubitization_phase_estimation import source_walk as source_walk
 from tests.unit.test_register_component_calls import SourceCalls
+
+
+def test_original_small_hubbard_lp14_forward_dependency_closure() -> None:
+    """Keep the actual fourteen-bit root and every finite power dependency."""
+    from qualtran.bloqs.phase_estimation.qubitization_qpe import (
+        _qubitization_qpe_hubbard_model_small,
+    )
+
+    from flagquantum.algorithms.primitives.luis_perina_state import (
+        luis_perina_state_program,
+    )
+    from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
+    from flagquantum.ecosystem._hubbard_walk_component_library import (
+        capture_hubbard_walk_context,
+    )
+    from tests.unit.test_sparse_chemistry_prepare_component import bind_used_workspace
+
+    source = _qubitization_qpe_hubbard_model_small.make()
+    assert source.m_bits == 14
+    context = capture_hubbard_walk_context(source.walk)
+    ordinary = context.pair()[0]
+    controlled = context.pair(controlled=True)[0]
+    assert context.positive_reflection_pair is not None
+    positive = context.positive_reflection_pair[0]
+    reflection_ports = positive.functions[0].registers
+    assert reflection_ports is not None
+    flip = bit_gate_function(
+        "open_control_x",
+        (Register("q", quantum_bit_type()),),
+        CircuitIR(1, (Instruction("x", (0,)),)),
+    )
+    builder = ComponentProgramBuilder(Signature(reflection_ports), (flip,))
+    state = dict(builder.inputs)
+    state["control"] = builder.call_dict(flip.name, {"q": state["control"]})["q"]
+    state = builder.call_program(positive, state)
+    state["control"] = builder.call_dict(flip.name, {"q": state["control"]})["q"]
+    reflection = builder.finalize(state)
+    powers = tuple(binary_power_program(ordinary, i) for i in range(1, 14))
+    forward = qubitization_phase_estimation_program(
+        luis_perina_state_program(14),
+        controlled,
+        reflection,
+        powers,
+        textbook_qft_program(14, adjoint=True),
+        tuple(context.signature),
+    )
+    assert not verify_program_record(forward)
+    assert all(function.blocks for function in forward.functions)
+    assert _native_trace(forward) == _source_trace(SourceCalls, source.decompose_bloq())
+    # Physical child inventory is separate from the original QEC resource model.
+    # Whole-QPE physical and complex-channel acceptance remains a separate duty.
+    bound, target_width = bind_used_workspace(
+        _rename_program(ordinary, "main"), allow_workspace_outputs=True
+    )
+    assert target_width == 16
+    assert len(bound.circuit.instructions) == 963
+    assert (2**14 - 2) * len(bound.circuit.instructions) == 15_775_866
 
 
 def test_original_ising_factory_binds_complete_retained_native_dependencies() -> None:
