@@ -33,7 +33,17 @@ _RELATIONS = {
 }
 _BOOLEAN_INFIX = {ast.BitAnd: "And", ast.BitOr: "Or", ast.BitXor: "Xor"}
 _BOOLEAN_CALLS = {"And", "Or", "Xor", "Not", "Implies", "Equivalent", "ITE"}
-_BOUND_FUNCTIONS = {"Sum", "Product", "Integral", "Derivative", "hyper", "meijerg"}
+_BOUND_FUNCTIONS = {
+    "Sum",
+    "Product",
+    "Integral",
+    "Derivative",
+    "hyper",
+    "meijerg",
+    "Subs",
+    "Lambda",
+    "O",
+}
 _CONSTANTS = {
     "E",
     "EulerGamma",
@@ -382,9 +392,22 @@ def parse_legacy_expression(text: str) -> Expr:
         elif (
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Name)
-            and not node.keywords
+            and (not node.keywords or node.func.id == "Limit")
         ):
             name = node.func.id
+            if name == "Limit" and len(node.args) == 3:
+                direction = "+"
+                if node.keywords:
+                    keyword = node.keywords[0]
+                    if (
+                        len(node.keywords) != 1
+                        or keyword.arg != "dir"
+                        or not isinstance(keyword.value, ast.Constant)
+                        or keyword.value.value not in ("+", "-", "+-")
+                    ):
+                        raise SerializationError("Unsupported legacy limit direction")
+                    direction = keyword.value.value
+                return sympy.Limit(*(evaluate(arg) for arg in node.args), dir=direction)
             if name == "log2" and len(node.args) == 1:
                 from sympy.codegen.cfunctions import log2
 

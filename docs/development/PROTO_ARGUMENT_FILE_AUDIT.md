@@ -400,3 +400,23 @@ files, Black/Ruff, Compiler scope, architecture, IR/API and whitespace pass.
 The format dependency emits zero primitives and allocates no work registers;
 measured Piecewise execution and separate source resource receipts are reused.
 Q0864 remains open for its remaining grammar and root-relation disposition.
+
+## Limit, substitution and binding constructor dependency — 2026-12-01
+
+The unchanged argument source also successfully preserves Limit, Subs, Order
+and Lambda. These now use the same owned argument evaluator. Limit admits only
+three positional expressions and the original printed dir keyword with a
+literal +, - or +- value. Unknown keywords, executable direction expressions,
+attributes inside substitutions and calls inside Lambda bodies remain refused.
+Subs and multivariate Lambda share existing recursive tuple handling; O retains
+the printed Order constructor. No expression is explicitly evaluated or called.
+
+Complete argument/component/register files, direct trigonometric consumer and
+unchanged original argument tests pass 354 cases without skips in 2.17s. After
+five nested-code/keyword refusal inputs, the complete argument file passes 278
+cases in 1.77s. Both modified Python files pass strict typing, Black/Ruff,
+Compiler scope, architecture, IR/API and whitespace checks. Source distribution
+metadata and the real Kickmix Simulator are checked before the joint run.
+No quantum primitives or work registers are emitted by this format dependency.
+Existing measured complex-state/work and separate analytical model evidence is
+reused. Q0864 remains open for remaining grammar and root-relation disposition.
