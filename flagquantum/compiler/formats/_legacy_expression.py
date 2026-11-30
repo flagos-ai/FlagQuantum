@@ -44,6 +44,10 @@ _CONSTANTS = {
     "zoo",
 }
 _FUNCTIONS = {
+    "elliptic_k",
+    "elliptic_f",
+    "elliptic_e",
+    "elliptic_pi",
     "besselj",
     "bessely",
     "besseli",

@@ -133,6 +133,13 @@ INTEGERS = (
     sympy.arg(x),
     sympy.polar_lift(x),
     sympy.besselj(y, x),
+    sympy.elliptic_k(x),
+    sympy.elliptic_f(x, y),
+    sympy.elliptic_e(x),
+    sympy.elliptic_e(x, y),
+    sympy.elliptic_pi(x, y),
+    sympy.elliptic_pi(x, y, z),
+    sympy.Piecewise((sympy.elliptic_f(x, y), x > 0), (sympy.elliptic_k(y), True)),
     sympy.bessely(y, x),
     sympy.besseli(y, x),
     sympy.besselk(y, x),
@@ -566,6 +573,12 @@ def test_complex_projection_wire_matches_unchanged_source(text: str) -> None:
     "text",
     (
         "besselj(0, 0)",
+        "elliptic_k(1/2)",
+        "elliptic_f(1/3, 1/2)",
+        "elliptic_e(1/2)",
+        "elliptic_e(1/3, 1/2)",
+        "elliptic_pi(1/4, 1/2)",
+        "elliptic_pi(1/4, 1/3, 1/2)",
         "bessely(0, 1)",
         "besseli(1, 2)",
         "besselk(1, 2)",
@@ -577,7 +590,7 @@ def test_complex_projection_wire_matches_unchanged_source(text: str) -> None:
         "airybiprime(0)",
     ),
 )
-def test_bessel_airy_numeric_and_library_transport(text: str) -> None:
+def test_special_function_numeric_and_library_transport(text: str) -> None:
     source = import_module("qualtran.serialization.args")
     proto = import_module("qualtran.protos.args_pb2").IntOrSympy(sympy_expr=text)
     original = source.int_or_sympy_from_proto(proto)

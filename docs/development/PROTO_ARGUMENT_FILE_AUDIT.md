@@ -269,3 +269,19 @@ protected API checks from the same batch are reused. This format dependency
 emits zero primitives and owns zero workspace. Existing complex measured
 Piecewise consumer evidence remains applicable. Further expression constructors
 and standalone relations keep the complete Q-0864 parent open.
+
+## Elliptic integral constructor dependency — 2026-12-01
+
+The existing bounded expression dispatcher now admits elliptic_k, elliptic_f,
+elliptic_e and elliptic_pi, including both complete and incomplete signatures.
+Seven symbolic/Piecewise expressions and six concrete wire inputs compare
+against the unchanged locked source. Native component-library count transport
+retains source bytes, exact expression types and numeric values. These format
+operations emit no quantum primitives and own no work registers.
+
+Complete argument/component files and original args_test.py pass 224 cases with
+100 existing protobuf warnings and no skips. Both changed Python files pass
+strict typing, Black and Ruff. The bounded AST and existing input budgets remain
+authoritative. Q-0864 remains open for other source constructors and standalone
+relational roots. The first consumer run exposed a missing source notebook marker;
+final execution registers that marker before collection and preserves strictness.
