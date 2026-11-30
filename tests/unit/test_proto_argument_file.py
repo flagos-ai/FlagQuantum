@@ -747,6 +747,9 @@ def test_complex_projection_wire_matches_unchanged_source(text: str) -> None:
         "mathieus(2, 0, 0)",
         "mathieucprime(2, 0, 0)",
         "mathieusprime(2, 0, 0)",
+        "CRootOf(x**3 - x + 1, 0)",
+        "CRootOf(x**5 - x + 1, 1)",
+        "CRootOf(x**3 - x + 1, -1)",
         "LambertW(0)",
         "LambertW(-1/10, -1)",
         "polylog(2, 1/3)",
@@ -817,3 +820,42 @@ def test_special_function_numeric_and_library_transport(text: str) -> None:
     restored = deserialize_component_library(wire)
     assert restored.entries[0].counts == ((0, original),)
     assert serialize_component_library(restored) == wire
+
+
+@pytest.mark.parametrize(
+    "text",
+    (
+        "CRootOf(x**3 - x + 1, 0)",
+        "CRootOf(x**5 - x + 1, 1)",
+        "x + CRootOf(y**3 - y + 1, 2)",
+        "Piecewise((CRootOf(x**3 - x + 1, 0), y > 0), (1, True))",
+    ),
+)
+def test_algebraic_root_source_bytes_and_exact_node(text: str) -> None:
+    source = import_module("qualtran.serialization.args")
+    value = sympy.sympify(text)
+    wire = source.int_or_sympy_to_proto(value).SerializeToString()
+    decoded = native.deserialize_integer_argument(wire)
+    assert decoded == source.int_or_sympy_from_proto(
+        source.int_or_sympy_to_proto(value)
+    )
+    assert type(decoded) is type(value)
+    assert native.serialize_integer_argument(decoded) == wire
+
+
+@pytest.mark.parametrize(
+    "text",
+    (
+        "CRootOf(x**65 + x + 1, 0)",
+        "CRootOf(x**3 - x + 1, y)",
+        "CRootOf(x*y + 1, 0)",
+        "CRootOf(x**3 - x + 1, 3)",
+        "CRootOf(x**3 - x + 1, 1/2)",
+        "CRootOf(sin(x), 0)",
+        "CRootOf(x**3 - x + 1, 0, radicals=True)",
+    ),
+)
+def test_algebraic_root_rejects_invalid_or_unbounded_construction(text: str) -> None:
+    proto = import_module("qualtran.protos.args_pb2").IntOrSympy(sympy_expr=text)
+    with pytest.raises(SerializationError):
+        native.deserialize_integer_argument(proto.SerializeToString())

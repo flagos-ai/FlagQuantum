@@ -577,3 +577,12 @@ owns no analytical gate model or work registers. Existing executable Piecewise,
 measurement-history and cleanup evidence is reused. Q0864 remains open for the
 explicit remaining grammar obligations rather than being inferred complete from
 this constructor inventory.
+
+
+## Exact algebraic-root argument transport — 2026-12-01
+
+A fresh unchanged-source probe identifies CRootOf as a source-encoded exact algebraic value refused by the native text decoder. The existing bounded AST dispatcher now constructs that explicit SymPy node from a univariate rational polynomial and concrete integer root index. Cubic and quintic real/complex roots, negative indices, arithmetic and Piecewise retain exact source node types and canonical bytes. Numerical complex values and deterministic component-library count transport match the unchanged source.
+
+The decoder checks the polynomial variable, rational domain, index range and a degree-64 construction budget before root isolation. That native budget is an explicit remaining source-compatibility limit, selected to bound algebraic isolation work. Higher degrees remain refused and Q0864 stays open. Standalone Boolean roots, undefined functions and general constructor grammar retain their separate obligations. Proposal135 remains pending. The initial focused run exposed leaked source PolynomialError and IndexError for invalid roots. Explicit validation and the shared polynomial exception translation now retain SerializationError at the native boundary.
+
+The complete argument file passes 402 cases. Eight complete native wire consumers and seven unchanged original serialization test files pass 532 cases with 105 existing descriptor, collection and source warnings. Strict typing covers both changed Python files. Black/Ruff, Compiler scope, architecture, IR/API and whitespace pass. Frozen source identity fixtures remain mandatory. Receipts are g2-algebraic-root-arguments-20261201.log, g2-algebraic-root-full-20261201.log and g2-algebraic-root-quality-20261201.json. This format dependency emits zero quantum primitives, owns no work registers and introduces no resource estimate. Existing full complex execution, measured-history and cleanup evidence is reused.

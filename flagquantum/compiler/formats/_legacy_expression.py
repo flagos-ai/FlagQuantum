@@ -348,6 +348,7 @@ def parse_legacy_expression(text: str) -> Expr:
     """Build trusted SymPy nodes from syntax without evaluating Python calls."""
     import sympy
     from sympy import Expr, Float, Integer, Symbol
+    from sympy.polys.polyerrors import PolynomialError
 
     if len(text) > _MAX_EXPRESSION_LENGTH:
         raise SerializationError("Legacy symbolic expression exceeds the decode budget")
@@ -460,6 +461,31 @@ def parse_legacy_expression(text: str) -> Expr:
                         raise SerializationError("Unsupported legacy limit direction")
                     direction = keyword.value.value
                 return sympy.Limit(*(evaluate(arg) for arg in node.args), dir=direction)
+            if name == "CRootOf" and len(node.args) == 2:
+                polynomial, root_index = (evaluate(arg) for arg in node.args)
+                if not isinstance(root_index, Integer):
+                    raise SerializationError(
+                        "Legacy algebraic root index must be an integer"
+                    )
+                if len(polynomial.free_symbols) != 1:
+                    raise SerializationError(
+                        "Legacy algebraic root requires one polynomial variable"
+                    )
+                variable = next(iter(polynomial.free_symbols))
+                poly = sympy.Poly(polynomial, variable)
+                if poly.domain not in (sympy.ZZ, sympy.QQ):
+                    raise SerializationError(
+                        "Legacy algebraic root requires a rational polynomial"
+                    )
+                if poly.degree() > 64:
+                    raise SerializationError(
+                        "Legacy algebraic root exceeds the decode budget"
+                    )
+                if not -poly.degree() <= root_index < poly.degree():
+                    raise SerializationError(
+                        "Legacy algebraic root index is outside the polynomial degree"
+                    )
+                return sympy.CRootOf(poly, int(root_index))
             if name == "log2" and len(node.args) == 1:
                 from sympy.codegen.cfunctions import log2
 
@@ -495,6 +521,7 @@ def parse_legacy_expression(text: str) -> Expr:
         return evaluate(ast.parse(text, mode="eval").body)
     except (
         SyntaxError,
+        PolynomialError,
         TypeError,
         ValueError,
         RecursionError,
