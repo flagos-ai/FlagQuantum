@@ -604,7 +604,7 @@ def download_source_artifact(
         or not token
     ):
         raise ValueError("Invalid source artifact identity or existing retry output")
-    deadline = time.monotonic() + 75
+    deadline = time.monotonic() + 95
     base = f"{api.rstrip('/')}/repos/{repository}/actions"
     print("Verifying source artifact workflow identity", flush=True)
     run = json.loads(
