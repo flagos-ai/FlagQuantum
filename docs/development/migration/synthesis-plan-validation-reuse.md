@@ -22,3 +22,13 @@ outputs, and measured before/after build/read timings in the same environment.
 This small redundant-work removal is not claimed to bring complete 50/100-step
 optimizer jobs below 600 seconds. Their full budgets and scientific outcomes
 remain required, as does complete exact-head CI.
+
+Local verification: 133 execution/selection/statevector/MPS/named-output and
+service conformance cases pass, followed by 136 source/run/plan-tamper cases
+(the groups overlap). The complete 4096-probability default induced-coloring
+output and circuit content hash match exactly against the actual original
+_program function loaded from the declaration parent. One paired observation
+records build/read 6.241/7.121 seconds before and 5.972/6.193 after. This is
+one macOS observation, not a stable performance certificate. Black and Ruff
+pass. The autoencoder density file skips at collection because NumPy is absent
+in this local environment; density remote qualification remains outstanding.
