@@ -329,3 +329,29 @@ QFT body and its measured declared model retain their established conventions.
 The concentrated batch reports 231 passed. Strict mypy covers all three changed
 Python files. Black, Ruff, Algorithms scope, architecture, multi-level IR and
 protected API checks pass.
+
+## Full-width invariant-target channel witness — 2026-11-30
+
+The actual retained Hubbard walk preserves the coherent target subspace spanned
+by words 0, 1 and 3, with eigenvalue -1. Native forward and exact inverse
+primitive executions check these complex superpositions in both all-zero and
+all-one measurement histories. Controlled walks check both control sectors;
+positive reflections independently check their retained-signal words in both
+sectors and directions. Private work leakage is bounded numerically.
+
+Consequently every even walk power in the exact root is identity on this
+subspace, and each pair of zero-controlled reflections cancels. This links the
+complete verified LP14 root graph to an explicit numerical phase channel.
+The actual fourteen-bit stored window and both Fourier directions execute
+primitive instructions. All 16,384 window amplitudes match the unchanged
+source resource state; forward Fourier amplitudes match an independent FFT.
+The exploratory maximum FFT error is 2.80e-14. The inverse consumes the whole
+phase word and restores the scalar state within 1e-9. The formal regression
+is tests/unit/test_hubbard_lp14_channel.py.
+
+This is a compositional full-width channel witness on a verified invariant
+target subspace. Repeated walk powers are justified by the measured child
+channel and exact dependency graph. The complete 15.8-million instruction
+stream is not numerically simulated as one flat circuit, and arbitrary target
+inputs or remaining large factory paths are not certified here. Q-0631 remains
+open. Existing complete-stream inventory and source QEC estimates stay separate.
