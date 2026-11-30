@@ -200,3 +200,25 @@ module-scoped autouse fixture before catalogue construction. A first attempted
 registration in the test body ran after fixture setup and did not fix the
 errors. Final acceptance uses the earlier fixture registration. Marker
 strictness and test selection are preserved. No original reference is edited.
+
+## Hubbard diagram, stored graph and LP14 collection boundary — 2026-11-30
+
+Five complete Hubbard hopping/interaction/SELECT-symbol, stored PREPARE graph
+and LP14 channel files now guard six optional imports through the existing
+required-reference boundary. Their strict typing passes as complete files.
+The diagram tests retain their declared X/Y symbol domain, and the source text
+lookup verifies string values before using string operations. No gate stream,
+model formula, measurement branch or workspace assertion is removed.
+
+The unchanged global dependency-policy diagnostic count decreases from 560 to
+554. Other Hubbard PREPARE/SELECT/walk/GQSP/catalogue files retain their original
+content and open dependency findings. An initial ten-file strict run reported
+52 pre-existing typing errors. Those files need their own complete typed
+closure. The initial broad regression was interrupted through its owned session
+and supplies no acceptance result. Only the final five-file run is evidence.
+Architecture, IR and public API gates pass. No parent is accepted from an
+optional-import correction alone.
+
+The final scoped regression passes all 67 cases in 99.10 seconds, including
+the seven real subprocess dependency-boundary cases. Black, Ruff, whitespace
+and Compiler scope checks pass for all five complete files.

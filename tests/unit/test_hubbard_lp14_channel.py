@@ -2,7 +2,12 @@
 
 from math import sqrt
 
-import numpy as np
+try:
+    import numpy as np
+except ModuleNotFoundError as error:
+    from tests._reference_dependencies import unavailable_reference
+
+    unavailable_reference(error)
 import pytest
 
 from flagquantum.algorithms.primitives.luis_perina_state import (

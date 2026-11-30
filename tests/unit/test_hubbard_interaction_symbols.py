@@ -22,7 +22,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
 
 @pytest.fixture(scope="module", autouse=True)
-def frozen_source():
+def frozen_source() -> None:
     from qualtran.bloqs.chemistry.trotter.hubbard import interaction
 
     raw = Path(interaction.__file__).read_bytes()
@@ -34,9 +34,14 @@ def frozen_source():
 @pytest.mark.parametrize("hamming_weight", (False, True))
 @pytest.mark.parametrize("length", (1, 2, 3, 8))
 def test_interaction_complete_layout_json_and_render_match_source(
-    hamming_weight, length
-):
-    from matplotlib import pyplot as plt
+    hamming_weight: bool, length: int
+) -> None:
+    try:
+        from matplotlib import pyplot as plt
+    except ModuleNotFoundError as error:
+        from tests._reference_dependencies import unavailable_reference
+
+        unavailable_reference(error)
     from qualtran import BloqBuilder
     from qualtran.bloqs.chemistry.trotter.hubbard.interaction import (
         Interaction,

@@ -24,7 +24,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
 
 @pytest.fixture(scope="module", autouse=True)
-def frozen_source():
+def frozen_source() -> None:
     from qualtran.bloqs.chemistry.trotter.hubbard import hopping
 
     raw = Path(hopping.__file__).read_bytes()
@@ -36,8 +36,15 @@ def frozen_source():
 @pytest.mark.parametrize("kind", ("plaquette", "tile", "hwp"))
 @pytest.mark.parametrize("pink", (False, True))
 @pytest.mark.parametrize("length", (2, 4, 8))
-def test_hopping_complete_layout_json_and_render_match_source(kind, pink, length):
-    from matplotlib import pyplot as plt
+def test_hopping_complete_layout_json_and_render_match_source(
+    kind: str, pink: bool, length: int
+) -> None:
+    try:
+        from matplotlib import pyplot as plt
+    except ModuleNotFoundError as error:
+        from tests._reference_dependencies import unavailable_reference
+
+        unavailable_reference(error)
     from qualtran import BloqBuilder
     from qualtran.bloqs.chemistry.trotter.hubbard.hopping import (
         HoppingPlaquette,

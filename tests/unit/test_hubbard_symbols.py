@@ -2,6 +2,7 @@
 
 from hashlib import sha1
 from pathlib import Path
+from typing import Literal
 
 import pytest
 
@@ -14,7 +15,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
 
 @pytest.fixture(scope="module", autouse=True)
-def frozen_source():
+def frozen_source() -> None:
     from qualtran.bloqs.chemistry.hubbard_model.qubitization import select_hubbard
 
     raw = Path(select_hubbard.__file__).read_bytes()
@@ -26,8 +27,15 @@ def frozen_source():
 @pytest.mark.parametrize("majorana", ("X", "Y", None))
 @pytest.mark.parametrize("control", (None, 0, 1))
 @pytest.mark.parametrize("side", (1, 3))
-def test_hubbard_leaf_score_matches_source(majorana, control, side):
-    from matplotlib import pyplot as plt
+def test_hubbard_leaf_score_matches_source(
+    majorana: Literal["X", "Y"] | None, control: int | None, side: int
+) -> None:
+    try:
+        from matplotlib import pyplot as plt
+    except ModuleNotFoundError as error:
+        from tests._reference_dependencies import unavailable_reference
+
+        unavailable_reference(error)
     from qualtran import BloqBuilder
     from qualtran.bloqs.chemistry.hubbard_model.qubitization.select_hubbard import (
         HubbardMajorannaOperator,
@@ -50,7 +58,9 @@ def test_hubbard_leaf_score_matches_source(majorana, control, side):
     text = next(
         p["symb_attributes"]["text"]
         for p in score["soqs"]
-        if p["seq_x"] == 0 and p["symb_attributes"].get("text", "").startswith("$")
+        if p["seq_x"] == 0
+        and isinstance(p["symb_attributes"].get("text"), str)
+        and str(p["symb_attributes"].get("text", "")).startswith("$")
     )
     before = export_register_score_json(score)
     fig, ax = draw_register_score(score)

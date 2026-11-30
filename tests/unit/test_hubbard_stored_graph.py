@@ -3,7 +3,12 @@
 from itertools import product
 from typing import Any
 
-import numpy as np
+try:
+    import numpy as np
+except ModuleNotFoundError as error:
+    from tests._reference_dependencies import unavailable_reference
+
+    unavailable_reference(error)
 import pytest
 import torch
 
@@ -65,7 +70,12 @@ def original_hubbard_state(
     dimension: int, initial: np.ndarray[Any, Any], *, t: float = 1.0, u: float = 4.0
 ) -> np.ndarray[Any, Any]:
     """Run the untouched generator, using its exact atomic word permutation."""
-    import cirq
+    try:
+        import cirq
+    except ModuleNotFoundError as error:
+        from tests._reference_dependencies import unavailable_reference
+
+        unavailable_reference(error)
     from qualtran.bloqs.chemistry.hubbard_model.qubitization.prepare_hubbard import (
         PrepareHubbard as Source,
     )
