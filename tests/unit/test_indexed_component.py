@@ -3,7 +3,7 @@
 from collections import Counter
 from itertools import product
 from math import prod
-from typing import Literal
+from typing import Literal, cast
 
 import pytest
 import torch
@@ -17,6 +17,7 @@ from flagquantum.compiler.registers.control.indexed_component import (
 from flagquantum.core.ir import Instruction
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic.execution import run_dynamic
+from tests._reference_dependencies import unavailable_reference
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_register_constant_addition import reference_arithmetic_gates
 from tests.unit.test_relative_controlled_swap import assert_source_dependencies
@@ -81,8 +82,11 @@ def test_source_complete_gate_streams_and_resource_categories(
     pattern: str,
 ) -> None:
     pytest.importorskip("qualtran")
-    import cirq
-    import numpy as np
+    try:
+        import cirq
+        import numpy as np
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
     from qualtran import BQUInt, QAny, Register
     from qualtran.bloqs.basic_gates import Identity, XGate, YGate, ZGate
     from qualtran.bloqs.multiplexers.apply_gate_to_lth_target import ApplyGateToLthQubit
@@ -93,7 +97,7 @@ def test_source_complete_gate_streams_and_resource_categories(
         widths, controls, prod(shape) if position else 1
     )
     labels: tuple[Pauli, ...] = tuple(
-        pattern[index % len(pattern)] for index in range(prod(shape))
+        cast(Pauli, pattern[index % len(pattern)]) for index in range(prod(shape))
     )
     registers = tuple(
         Register(f"s{index}", BQUInt(width, extent))
@@ -106,7 +110,7 @@ def test_source_complete_gate_streams_and_resource_categories(
         ports["control"] = ctrl
     if position:
 
-        def nth(*indices: int):
+        def nth(*indices: int) -> cirq.Gate:
             flat = int(np.ravel_multi_index(indices, shape))
             return {"i": cirq.I, "x": cirq.X, "y": cirq.Y, "z": cirq.Z}[labels[flat]]
 
@@ -193,7 +197,7 @@ def test_all_small_complex_branches_and_clean_work(
         widths, controls, prod(shape) if position else 1
     )
     labels: tuple[Pauli, ...] = tuple(
-        pattern[index % len(pattern)] for index in range(prod(shape))
+        cast(Pauli, pattern[index % len(pattern)]) for index in range(prod(shape))
     )
     if position:
         gates = indexed_pauli_targets_ir(
@@ -243,7 +247,8 @@ def test_all_small_complex_branches_and_clean_work(
         for value, extent in zip(address, shape, strict=True):
             flat = flat * extent + value
         active = all((word >> (data - 1 - wire)) & 1 for wire in ctrl)
-        updated, sign = word, 1
+        updated = word
+        sign: complex = 1
         if active:
             target = targets[flat] if position else targets[0]
             mask = 1 << (data - 1 - target)
@@ -265,9 +270,8 @@ def test_all_small_complex_branches_and_clean_work(
         torch.testing.assert_close(
             branch, expected / (2 ** (events / 2)), atol=2e-13, rtol=2e-13
         )
-    circuit = DynamicCircuit(total, inputs=initial, dtype=torch.complex128).append(
-        FieldOperation(total, gates)
-    )
+    circuit = DynamicCircuit(total, inputs=initial, dtype=torch.complex128)
+    circuit.append(FieldOperation(total, gates))
     result = run_dynamic(circuit, shots=8, seed=19, strategy="batched")
     torch.testing.assert_close(
         result.final_states,
@@ -303,7 +307,10 @@ def test_invalid_binding_fails_before_callback() -> None:
 @pytest.mark.ftqc_reference
 def test_non_pauli_child_retains_source_gate_and_model_distinction() -> None:
     pytest.importorskip("qualtran")
-    import numpy as np
+    try:
+        import numpy as np
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
     from qualtran.bloqs.basic_gates import Hadamard, XGate
     from qualtran.bloqs.multiplexers.apply_lth_bloq import ApplyLthBloq
     from qualtran.resource_counting import QECGatesCost, get_cost_value
@@ -360,7 +367,10 @@ def test_non_pauli_child_retains_source_gate_and_model_distinction() -> None:
 @pytest.mark.ftqc_reference
 def test_source_zero_control_value_reproducer_is_not_repaired() -> None:
     pytest.importorskip("qualtran")
-    import numpy as np
+    try:
+        import numpy as np
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
     from qualtran.bloqs.basic_gates import XGate, ZGate
     from qualtran.bloqs.multiplexers.apply_lth_bloq import ApplyLthBloq
 
@@ -395,8 +405,11 @@ def test_source_zero_control_value_reproducer_is_not_repaired() -> None:
 @pytest.mark.parametrize("position", [False, True])
 def test_empty_inner_axis_preserves_original_source_failure(position: bool) -> None:
     pytest.importorskip("qualtran")
-    import cirq
-    import numpy as np
+    try:
+        import cirq
+        import numpy as np
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
     from qualtran import BQUInt, Register
     from qualtran.bloqs.basic_gates import XGate
     from qualtran.bloqs.multiplexers.apply_gate_to_lth_target import ApplyGateToLthQubit

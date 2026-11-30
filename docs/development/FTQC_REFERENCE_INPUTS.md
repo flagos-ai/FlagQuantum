@@ -1,5 +1,23 @@
 # Frozen reference inputs for local and hosted tests
 
+## Complete controlled lookup dependency consumers, 2026-12-01
+
+Both complete controlled-QROAM SDK-boundary and indexed-component files now
+guard all twelve reported Cirq/NumPy imports using the existing mandatory and
+optional missing-dependency boundary. Actual source refusal probes, bounded SDK
+matrix columns, indexed source gate order, all complex measurement branches
+and workspace assertions retain their implementation. The complete88cases
+pass, including the seven real dependency-mode cases. Strict typing passes
+both files after explicit Pauli literals, gate callback return, complex phase
+annotation and preserving the DynamicCircuit receiver across append.
+
+The unchanged global policy scan decreases545to533 findings. Remaining533
+findings still fail the global gate. Black/Ruff, Integration scope and whitespace
+pass; architecture/IR/API from the same batch are reused. No resource convention
+or source behavior changes. Physical primitives and source model evidence stay
+with the existing tests. Git publication is pending after two preceding push
+transport timeouts; local evidence alone does not close a source parent.
+
 ## Shared classical check collection boundary, 2026-11-30
 
 The complete shared classical-action consumer now guards its NumPy and typing

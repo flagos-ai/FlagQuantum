@@ -12,6 +12,7 @@ from flagquantum.compiler.registers.register_binding import bind_register_progra
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
 from flagquantum.ecosystem.cirq._register_graph import _leaf_program
+from tests._reference_dependencies import unavailable_reference
 from tests.unit.test_cirq_decomposition_file import locked_source as locked_source
 from tests.unit.test_legacy_arithmetic_factories import _library
 
@@ -25,8 +26,11 @@ def test_original_logical_refusals_and_sdk_control_decomposition_cycle(
     blocked: bool,
     locked_source: Any,
 ) -> None:
-    import cirq
-    import numpy as np
+    try:
+        import cirq
+        import numpy as np
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
 
     upstream = import_module("qualtran")
     qroam = import_module("qualtran.bloqs.data_loading.qroam_clean")
@@ -63,8 +67,11 @@ def test_small_original_unitary_fallback_preserves_right_outputs_and_all_complex
     locked_source: Any,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import cirq
-    import numpy as np
+    try:
+        import cirq
+        import numpy as np
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
 
     upstream = import_module("qualtran")
     qroam = import_module("qualtran.bloqs.data_loading.qroam_clean")
@@ -123,8 +130,11 @@ def test_small_original_unitary_fallback_preserves_right_outputs_and_all_complex
 def test_original_nonblocked_four_row_unitary_recurses_without_a_gate_decomposition(
     locked_source: Any,
 ) -> None:
-    import cirq
-    import numpy as np
+    try:
+        import cirq
+        import numpy as np
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
 
     child = import_module(
         "qualtran.bloqs.data_loading.qroam_clean"
