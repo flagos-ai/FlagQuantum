@@ -339,3 +339,23 @@ architecture, IR/API and diff checks pass. This format implementation emits
 zero quantum primitives and owns no work registers. Prior measured Piecewise
 complex-branch and cleanup evidence is reused. Frozen sources are unchanged.
 Q0864 remains open for complete grammar and relational-root disposition.
+
+## Complete component/register dependency boundary — 2026-12-01
+
+The complete component-library and register wire tests now use the existing
+shared optional-reference boundary for NumPy and SymPy. Optional collection
+explicitly skips if either is missing. Mandatory reference execution preserves
+the actual missing-module error. Eight fresh subprocess probes cover both
+libraries, both complete files and both execution modes. No successful test
+execution is replaced with a skip in the mandatory run.
+
+The complete argument/component/register files, direct trigonometric consumer
+and unchanged original argument tests pass 330 cases without skips in 2.16s.
+Strict typing covers all three modified test files. Black/Ruff, Compiler scope,
+architecture, IR/API and whitespace checks pass. The global dependency scan
+reduces 510 findings to 508 and still fails. An initial version assertion used
+a nonexistent qualtran.__version__; the final run verifies installed distribution
+metadata 0.7.0 and the real Kickmix 0.1 Simulator before collection. Source blobs
+remain checked by the existing complete suites. Existing gate/complex-state/work
+and model receipts are reused. Q0864/Q0866 remain open for their separate full
+source boundaries.

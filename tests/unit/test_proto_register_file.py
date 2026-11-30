@@ -7,10 +7,16 @@ from importlib import import_module
 from itertools import product
 from pathlib import Path
 
-import numpy as np
 import pytest
 import torch
-from sympy import Symbol
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+    from sympy import Symbol
+except ModuleNotFoundError as _reference_import_error:
+    unavailable_reference(_reference_import_error)
 
 from examples.algorithms.control_predicate_catalog import PredicateExample
 from flagquantum.compiler.formats.legacy_registers import (
