@@ -511,12 +511,12 @@ def test_ranges_keep_completed_bytes_retry_only_a_broken_range_and_strip_credent
     assert set(attempts) == set(range(0, len(original), block)) | {1, block * 2 + 1024}
 
 
-def test_range_requests_never_exceed_four_in_flight(
+def test_range_requests_never_exceed_sixteen_in_flight(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     block = 256 * 1024
-    original = b"".join(bytes([i]) * block for i in range(8))
-    barrier = threading.Barrier(4)
+    original = b"".join(bytes([i]) * block for i in range(32))
+    barrier = threading.Barrier(16)
     lock = threading.Lock()
     active = 0
     peak = 0
@@ -561,7 +561,7 @@ def test_range_requests_never_exceed_four_in_flight(
         )
         == original
     )
-    assert peak == 4 and active == 0
+    assert peak == 16 and active == 0
 
 
 @pytest.mark.parametrize(
