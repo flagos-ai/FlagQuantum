@@ -410,7 +410,7 @@ def test_expensive_cpu_runtime_proofs_run_once_on_the_newest_python() -> None:
     )
     for step in expensive_steps:
         if "torchrun" in step["run"]:
-            assert step["if"] == "matrix.shard == 0"
+            assert step["if"] == "matrix.shard == 8"
             for variable in (
                 "OMP_NUM_THREADS",
                 "MKL_NUM_THREADS",
