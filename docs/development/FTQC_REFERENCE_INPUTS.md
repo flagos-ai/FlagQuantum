@@ -448,3 +448,22 @@ IR/API and whitespace pass. Existing complete complex-state, feedback, clean
 work and independent primitive/model receipts are reused in this regression.
 This consumer adds no quantum primitive/model and closes no incomplete parent.
 Global dependency findings decrease471to470 and the global gate still fails.
+
+## Complete integer encoding consumer — 2026-12-01
+
+The complete integer encoding consumer now guards SymPy alongside NumPy with
+the shared optional/mandatory boundary and is strictly annotated. Callback and
+raw diagnostic fixtures are explicit external boundaries. Scalar and array
+encoders retain the source's different zero/symbolic/large width, shape, dtype,
+broadcasting and invalid-value behavior. Array return types are narrowed before
+dtype assertions. Seven complete codec/validation/register/measurement/sampling
+files pass842cases in2.68s with no skips and five retained source/native/NumPy
+warnings. Four new absence probes are included in six selected passing probes
+in0.68s. Strict2, Black/Ruff, Simulation scope, architecture, IR/API and whitespace
+pass. Global dependency findings remain470; the checker already recognized the
+NumPy guard and this change does not claim a diagnostic reduction. Existing
+complex-state, work cleanup and separately queried resources are reused. No
+new primitive/model or incomplete parent closure is claimed. Two bounded pushes
+of164bd5b20 failed low-speed timeouts; independently observed remote remains
+bc0a284283a92a32145dd7d4ba7a7802d339fe91. Subsequent local commits are pending
+publication, not delivered to that remote.

@@ -1,14 +1,16 @@
 """Pinned scalar/array integer codecs, including original diagnostic boundaries."""
 
+from collections.abc import Callable
 from copy import deepcopy
+from typing import Any
 
 import pytest
-import sympy
 
 from tests._reference_dependencies import unavailable_reference
 
 try:
     import numpy as np
+    import sympy
 except ModuleNotFoundError as error:
     unavailable_reference(error)
 
@@ -36,13 +38,15 @@ WIDTHS = [
 ]
 
 
-def source(width, signed):
+def source(width: Any, signed: bool) -> Any:
     from qualtran import QInt, QUInt
 
     return (QInt if signed else QUInt)(width)
 
 
-def compare_call(original, native, value):
+def compare_call(
+    original: Callable[[Any], Any], native: Callable[[Any], Any], value: Any
+) -> None:
     left, right = deepcopy(value), deepcopy(value)
     try:
         expected = original(left)
@@ -53,6 +57,7 @@ def compare_call(original, native, value):
     actual = native(right)
     assert type(actual) is type(expected)
     if isinstance(expected, np.ndarray):
+        assert isinstance(actual, np.ndarray)
         assert actual.dtype == expected.dtype
         np.testing.assert_array_equal(actual, expected)
     else:
@@ -61,7 +66,9 @@ def compare_call(original, native, value):
 
 @pytest.mark.parametrize("signed", [False, True])
 @pytest.mark.parametrize("width", WIDTHS)
-def test_scalar_encode_and_decode_match_unchanged_source(width, signed):
+def test_scalar_encode_and_decode_match_unchanged_source(
+    width: Any, signed: bool
+) -> None:
     original = source(width, signed)
     for value in (
         -9,
@@ -123,7 +130,9 @@ def test_scalar_encode_and_decode_match_unchanged_source(width, signed):
         np.array([0, 2**64], dtype=object),
     ],
 )
-def test_array_encoding_shape_dtype_and_original_failures(width, signed, values):
+def test_array_encoding_shape_dtype_and_original_failures(
+    width: Any, signed: bool, values: Any
+) -> None:
     compare_call(
         source(width, signed).to_bits_array,
         lambda x: integer_array_to_bits(x, width, signed=signed),
@@ -150,8 +159,8 @@ def test_array_encoding_shape_dtype_and_original_failures(width, signed, values)
     ],
 )
 def test_array_decoding_exact_width_checks_broadcasts_and_inference(
-    width, signed, bits
-):
+    width: Any, signed: bool, bits: Any
+) -> None:
     compare_call(
         source(width, signed).from_bits_array,
         lambda x: integer_array_from_bits(x, width, signed=signed),
@@ -162,8 +171,8 @@ def test_array_decoding_exact_width_checks_broadcasts_and_inference(
 @pytest.mark.parametrize("signed", [False, True])
 @pytest.mark.parametrize("first_large", [False, True])
 def test_above_64_bits_vectorized_output_dtype_follows_first_result(
-    signed, first_large
-):
+    signed: bool, first_large: bool
+) -> None:
     original = source(65, signed)
     values = [2**63, 0] if first_large else [0, 2**63]
     if signed:
@@ -181,7 +190,7 @@ def test_above_64_bits_vectorized_output_dtype_follows_first_result(
     )
 
 
-def test_scalar_and_array_diagnostics_are_not_normalized_to_one_contract():
+def test_scalar_and_array_diagnostics_are_not_normalized_to_one_contract() -> None:
     assert integer_to_bits(0, 0) == [0]  # Original scalar format's zero-width result.
     assert integer_from_bits([1, 0, 1], 1) == 5  # Unsigned width is ignored.
     assert (
