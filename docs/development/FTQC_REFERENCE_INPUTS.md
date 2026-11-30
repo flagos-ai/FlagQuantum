@@ -272,3 +272,22 @@ optional-import correction alone.
 The final scoped regression passes all 67 cases in 99.10 seconds, including
 the seven real subprocess dependency-boundary cases. Black, Ruff, whitespace
 and Compiler scope checks pass for all five complete files.
+
+## Complete field reference dependency boundaries — 2026-12-01
+
+The complete addition and square audits and the multiplication, inverse and
+linear factory snapshot files now guard their optional NumPy, Cirq and Galois
+imports with the existing required-reference boundary. Required runs preserve
+the original missing-module error. Optional runs report an explicit skip.
+The unchanged five-file regression passes 167 cases without skips, retaining
+literal gate streams, complete complex states, workspace assertions, source
+adjoint defects and separately reported resource models. Ten actual missing-SDK
+subprocess probes verify both dependency modes. No parent acceptance is inferred
+from these import corrections.
+
+The global dependency diagnostic decreases from 525 to 513 findings and still
+fails. Strict typing, Black, Ruff, team scope, architecture, multilevel IR and
+public API checks pass. Execution uses the existing proposal083 Python environment
+and locked reference paths because the older interpreter lacks pytest. Plugin
+autoload is disabled after an unrelated installed platformdirs pytest entry point
+fails to import. No dependency was installed and no reference source was changed.

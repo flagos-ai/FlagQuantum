@@ -16,6 +16,7 @@ from flagquantum.compiler.registers.primitives.circuit_binding import (
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.ecosystem.cirq._component_snapshot import _snapshot
 from flagquantum.ecosystem.cirq._register_emitter import import_register_emitter
+from tests._reference_dependencies import unavailable_reference
 from tests.unit.test_field_multiplication import assert_gate_streams, reference_gates
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
@@ -25,8 +26,14 @@ pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 def test_actual_inverse_factory_forward_full_complex_original_graph_and_logical_junk(
     reversed_binding: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import cirq
-    import numpy as np
+    try:
+        import cirq
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
+    try:
+        import numpy as np
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
     from qualtran.bloqs.gf_arithmetic.gf2_inverse import _gf16_inverse
     from qualtran.resource_counting import QECGatesCost, QubitCount, get_cost_value
 

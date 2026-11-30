@@ -107,6 +107,29 @@ print(json.dumps(result))
         ("test_generalized_qsp_stored_unitary", "cirq", None),
         ("test_hamiltonian_gqsp", "numpy", None),
         ("test_finite_field_inverse", "numpy", None),
+        ("test_field_addition_file_audit", "numpy", None),
+        ("test_field_square_file_audit", "numpy", None),
+        (
+            "test_field_factory_foreign_snapshot",
+            "cirq",
+            "test_actual_factory_inventory_and_source_failure_stages",
+        ),
+        (
+            "test_field_inverse_foreign_snapshot",
+            "cirq",
+            (
+                "test_actual_inverse_factory_forward_full_complex_original_graph_and_logical_junk",
+                (False, None),
+            ),
+        ),
+        (
+            "test_field_linear_foreign_factories",
+            "cirq",
+            (
+                "test_actual_linear_factory_complex_states_original_directions_and_native_append",
+                ("addition", False, None),
+            ),
+        ),
         ("test_finite_field_multiplication", "numpy", None),
         ("test_finite_field_metadata", "numpy", None),
         ("test_finite_field_polynomial_encoding", "numpy", None),

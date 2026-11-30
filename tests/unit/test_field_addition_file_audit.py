@@ -11,7 +11,12 @@ import hashlib
 from collections import Counter
 from pathlib import Path
 
-import numpy as np
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 import pytest
 import sympy
 import torch
@@ -159,7 +164,10 @@ def test_actual_factory_protocols_and_native_stored_graph_boundaries(
 
 @pytest.mark.parametrize("width", range(1, 9))
 def test_register_addition_literal_source_order(width: int) -> None:
-    import cirq
+    try:
+        import cirq
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
     from qualtran.bloqs.gf_arithmetic.gf2_addition import GF2Addition
 
     wires = np.asarray(cirq.LineQubit.range(2 * width))
@@ -202,7 +210,10 @@ def test_complete_original_classical_domains(width: int) -> None:
 
 @pytest.mark.parametrize("width", [1, 2, 3, 4, 5, 8])
 def test_all_constant_gate_streams_and_models(width: int) -> None:
-    import cirq
+    try:
+        import cirq
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
     from qualtran.bloqs.gf_arithmetic.gf2_add_k import GF2AddK
     from qualtran.resource_counting import QECGatesCost, get_cost_value
 
@@ -301,7 +312,10 @@ def test_symbolic_models_preserve_original_dispatch_and_zero_edges() -> None:
 
 
 def test_converter_identity_polynomial_and_original_scalar_failures() -> None:
-    import galois
+    try:
+        import galois
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
     from qualtran.bloqs.gf_arithmetic.gf_utils import qgf_converter
 
     polynomial = galois.Poly.Degrees([3, 1, 0])
@@ -378,7 +392,10 @@ def test_converter_boundary_dispatch(value: object) -> None:
 
 
 def test_constant_generic_adjoint_uses_existing_circuit_inverse() -> None:
-    import cirq
+    try:
+        import cirq
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
     from qualtran.bloqs.gf_arithmetic.gf2_add_k import GF2AddK
 
     gates = gf2_add_constant_ir((0, 1, 2, 3), 13)
