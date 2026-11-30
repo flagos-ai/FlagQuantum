@@ -31,7 +31,7 @@ the original Python 3.10 qualification and are excluded from this change.
 
 ## Scope and acceptance
 
-Use explicit matrix recipients and the existing trusted-repository selector,
+Use an explicit recipient map indexed by the unchanged matrix and the existing trusted-repository selector,
 retaining hosted execution for fork pull requests. Preserve the Python version
 and shard sets, check names, all commands, locked images, exact source validation,
 node selection, seeds, scientific inputs, worker budgeting, timeouts, report
@@ -40,11 +40,11 @@ Runtime and coverage routing remain unchanged in this slice.
 
 Verify every recipient against the original qualification record, the current
 online inventory and fixed Runtime/coverage recipients. Compare the complete
-workflow after normalizing only the declared routing and matrix representation.
+workflow after normalizing only the two declared runner selectors.
 Run CPU routing, hosted-capacity and resource-budget policy tests. The next
 published head must independently pass complete CI, execute every original Core
 node, retain its reports and prove whole executed jobs below 600 seconds.
-Local policy checks do not prove remote workload performance. Preserve all
+The first head 2b9903892 dispatched all six Core legs to their intended BW recipients, but its explicit interpolated job names failed the required-check validator. Black also rejected two files formatted by Ruff. Dependency-bound jobs failed the same Black check. Preserve those failures. The correction keeps the original matrices and implicit check names, indexes the recipient map in runs-on, and uses Black. Local policy checks do not prove remote workload performance. Preserve all
 previous failures, cancellations and over-target durations.
 
 This change has no product, API, scientific or scalability claim. It does not
