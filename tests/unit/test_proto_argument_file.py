@@ -133,6 +133,17 @@ INTEGERS = (
     sympy.arg(x),
     sympy.polar_lift(x),
     sympy.besselj(y, x),
+    sympy.jacobi(y, 1, 2, x),
+    sympy.gegenbauer(y, 2, x),
+    sympy.chebyshevt(y, x),
+    sympy.chebyshevu(y, x),
+    sympy.legendre(y, x),
+    sympy.assoc_legendre(y, z, x),
+    sympy.hermite(y, x),
+    sympy.hermite_prob(y, x),
+    sympy.laguerre(y, x),
+    sympy.assoc_laguerre(y, z, x),
+    sympy.Piecewise((sympy.legendre(y, x), x > 0), (sympy.laguerre(y, x), True)),
     sympy.elliptic_k(x),
     sympy.elliptic_f(x, y),
     sympy.elliptic_e(x),
@@ -456,6 +467,16 @@ def test_base_two_parser_retains_call_and_code_execution_refusals(text: str) -> 
     "text",
     [
         "polygamma(20000, x)",
+        "jacobi(20000, 1, 2, x)",
+        "gegenbauer(20000, 2, x)",
+        "chebyshevt(20000, x)",
+        "chebyshevu(20000, x)",
+        "legendre(20000, x)",
+        "assoc_legendre(20000, 2, x)",
+        "hermite(20000, x)",
+        "hermite_prob(20000, x)",
+        "laguerre(20000, x)",
+        "assoc_laguerre(20000, 2, x)",
         "zeta(-20000)",
         "dirichlet_eta(-20000)",
         "lowergamma(20000, x)",
@@ -573,6 +594,16 @@ def test_complex_projection_wire_matches_unchanged_source(text: str) -> None:
     "text",
     (
         "besselj(0, 0)",
+        "jacobi(3, 1, 2, x)",
+        "gegenbauer(3, 2, x)",
+        "chebyshevt(3, x)",
+        "chebyshevu(3, x)",
+        "legendre(3, x)",
+        "assoc_legendre(3, 1, 1/2)",
+        "hermite(3, x)",
+        "hermite_prob(3, x)",
+        "laguerre(3, x)",
+        "assoc_laguerre(3, 2, x)",
         "elliptic_k(1/2)",
         "elliptic_f(1/3, 1/2)",
         "elliptic_e(1/2)",
@@ -598,7 +629,10 @@ def test_special_function_numeric_and_library_transport(text: str) -> None:
     assert decoded == original
     assert type(decoded) is type(original)
     assert isinstance(decoded, sympy.Expr)
-    assert complex(decoded.evalf()) == complex(sympy.sympify(original).evalf())
+    substitutions = {x: sympy.Rational(1, 3), y: 2, z: 1}
+    assert complex(decoded.subs(substitutions).evalf()) == complex(
+        sympy.sympify(original).subs(substitutions).evalf()
+    )
     library_proto = import_module("qualtran.protos.bloq_pb2").BloqLibrary(
         name="special"
     )

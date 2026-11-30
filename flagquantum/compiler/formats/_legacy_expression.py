@@ -44,6 +44,16 @@ _CONSTANTS = {
     "zoo",
 }
 _FUNCTIONS = {
+    "jacobi",
+    "gegenbauer",
+    "chebyshevt",
+    "chebyshevu",
+    "legendre",
+    "assoc_legendre",
+    "hermite",
+    "hermite_prob",
+    "laguerre",
+    "assoc_laguerre",
     "elliptic_k",
     "elliptic_f",
     "elliptic_e",
@@ -169,6 +179,27 @@ def _check_power_budget(left: Expr | int | float, right: Expr | int | float) -> 
 def _check_combinatorial_budget(name: str, values: tuple[Expr, ...]) -> None:
     from sympy import Integer, Rational
 
+    if (
+        name
+        in {
+            "jacobi",
+            "gegenbauer",
+            "chebyshevt",
+            "chebyshevu",
+            "legendre",
+            "assoc_legendre",
+            "hermite",
+            "hermite_prob",
+            "laguerre",
+            "assoc_laguerre",
+        }
+        and values
+    ):
+        degree = values[0]
+        if isinstance(degree, Integer) and abs(degree) > _MAX_INTEGER_BITS:
+            raise SerializationError(
+                f"Legacy symbolic {name} exceeds the decode budget"
+            )
     if name in {
         "polygamma",
         "zeta",

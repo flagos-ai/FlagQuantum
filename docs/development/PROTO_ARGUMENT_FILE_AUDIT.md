@@ -285,3 +285,20 @@ strict typing, Black and Ruff. The bounded AST and existing input budgets remain
 authoritative. Q-0864 remains open for other source constructors and standalone
 relational roots. The first consumer run exposed a missing source notebook marker;
 final execution registers that marker before collection and preserves strictness.
+
+## Orthogonal polynomial constructor dependency — 2026-12-01
+
+All ten standard Jacobi, Gegenbauer, Chebyshev T/U, Legendre/associated Legendre,
+Hermite/probabilist Hermite and Laguerre/associated Laguerre constructors now use
+the existing bounded dispatcher. Symbolic degrees retain their original expression
+classes. Concrete degrees produce the original exact polynomials and source
+bytes, including component-library count transport. An associated Legendre
+numeric case retains its radical. Piecewise transport uses the existing predicate
+owner. Degree limits are checked before eager polynomial expansion, using the
+existing integer budget; ten oversized-degree cases explicitly fail.
+
+Complete argument/component and unchanged original argument tests pass 255 cases
+without skips, with 100 existing protobuf warnings. Both complete changed Python
+files pass strict typing. This format work emits zero primitives and allocates
+no work. Existing execution evidence for decoded Piecewise dimensions remains
+applicable. Q-0864 stays open for remaining constructors and root relations.
