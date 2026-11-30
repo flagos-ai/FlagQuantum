@@ -1,5 +1,24 @@
 # Complete qubitization phase-estimation source audit
 
+## Retained Hubbard signal environment — 2026-11-30
+
+The Hubbard boundary can explicitly retain PREPARE junk as caller-owned
+signal_temp THRU storage. It reuses the existing prepared-reflection and walk
+capture owners. Default source signatures and private release behavior remain
+available through the existing capture call.
+
+Both ordinary and positive-controlled walks bind in both directions with all
+outputs owned by the caller. The shared erasure certificate validates private
+measurement cleanup for arbitrary signal inputs. Coherent three-term complex
+inputs, including populated retained signal sectors, return exactly under
+forward/inverse composition for all-zero and all-one measurement histories,
+within 3e-10. No signal-temp zero claim is made. Source channel comparison and
+complete LP14 composition remain Q-0631 obligations.
+
+The affected batch passes 98 dependency/integration cases and the complete
+complex roundtrip case. Strict typing covers both changed files. Black, Ruff
+and Ecosystem scope pass.
+
 ## Consumed quantum binding lifetime — 2026-11-30
 
 Physical binding releases consumed quantum SSA mappings immediately after

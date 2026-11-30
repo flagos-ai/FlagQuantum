@@ -23,19 +23,23 @@ from ..compiler.registers.preparation.prepared_reflection_component import (
 )
 from ..compiler.registers.primitives.global_phase_component import scalar_phase_program
 from ..core.ir.program import ProgramRecord
+from ..core.ir.program.registers import Register
 from ..core.ir.program.signatures import Signature
 from ..errors import SerializationError
 from ._default_linear_combination_oracles import _signature
 from ._packed_oracle_component_library import _prepare_angles
+from ._qubitization_walk_component_library import capture_qubitization_walk_context
 
 
-def capture_hubbard_walk_context(source: object) -> WalkContext:
+def capture_hubbard_walk_context(
+    source: object, *, retain_signal_junk: bool = False
+) -> WalkContext:
     """Retain actual source signatures, control recipes and private temp ownership.
 
     This is literal source composition. The source's private reflection temp
     can be dirty; capture makes no clean-release or whole-operator certificate.
-    Numerical callers needing arbitrary signal inputs must retain their explicit
-    caller-owned junk extension instead.
+    Numerical callers may explicitly retain signal junk as caller-owned THRU
+    words across walk steps. The default preserves the literal source ABI.
     """
     from qualtran import CtrlSpec
     from qualtran.bloqs.block_encoding.lcu_block_encoding import SelectBlockEncoding
@@ -85,6 +89,14 @@ def capture_hubbard_walk_context(source: object) -> WalkContext:
             hubbard_select_program(dimension, controlled=controlled, adjoint=True),
         )
 
+    junk = (
+        tuple(
+            Register("signal_" + reg.name, reg.dtype, shape=reg.shape, side=reg.side)
+            for reg in _signature(prepare.junk_registers)
+        )
+        if retain_signal_junk
+        else ()
+    )
     ordinary = selection(False)
     signature = Signature(_signature(block.signature))
     blocks = (
@@ -112,9 +124,24 @@ def capture_hubbard_walk_context(source: object) -> WalkContext:
             control_value=1 if controlled else None,
             global_phase=-1,
             scalar_phase=None if controlled else scalar_phase_program(pi),
+            signal_junk_names=(
+                tuple(reg.name for reg in junk) if retain_signal_junk else None
+            ),
         )
 
     reflected, positive_reflected = reflect(False), reflect(True)
+    if retain_signal_junk:
+        return capture_qubitization_walk_context(
+            source,
+            block_owner=lambda _: blocks,
+            reflection_owner=lambda _: (reflected, reflected),
+            positive_block_owner=lambda _: positive_blocks,
+            positive_reflection_owner=lambda _: (
+                positive_reflected,
+                positive_reflected,
+            ),
+            signal_junk=junk,
+        )
     source_signature = Signature(_signature(foreign.signature))
     return WalkContext(
         source_signature,

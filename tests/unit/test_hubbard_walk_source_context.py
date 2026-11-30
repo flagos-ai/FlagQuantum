@@ -30,6 +30,92 @@ from tests.unit.test_qubitization_walk_file import (
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
 
+def test_actual_qpe_hubbard_walk_retains_caller_owned_signal_environment() -> None:
+    from qualtran.bloqs.phase_estimation.qubitization_qpe import (
+        _qubitization_qpe_hubbard_model_small,
+    )
+
+    from tests.unit.measurement_certificate import certify_erasure_histories
+    from tests.unit.test_sparse_chemistry_prepare_component import bind_used_workspace
+
+    source = _qubitization_qpe_hubbard_model_small.make().walk
+    context = capture_hubbard_walk_context(source, retain_signal_junk=True)
+    names = tuple(reg.name for reg in context.signature)
+    assert names[-1] == "signal_temp"
+    assert context.source_signature is not None
+    assert tuple(context.signature)[:-1] == tuple(context.source_signature)
+    for controlled in (False, True):
+        for record in context.pair(controlled=controlled):
+            assert not verify_program_record(record)
+            bound, width = bind_used_workspace(record)
+            assert sum(map(len, bound.outputs)) == width
+            # Private erasure is certified for arbitrary caller signal inputs.
+            used = {wire for gate in bound.circuit.instructions for wire in gate.wires}
+            total = max(used, default=-1) + 1
+            count = certify_erasure_histories(
+                bound.circuit.instructions,
+                n_wires=total,
+                zero_wires=tuple(range(width, total)),
+            )
+            assert count == sum(g.name == "measure" for g in bound.circuit.instructions)
+
+
+def test_retained_hubbard_walk_complete_complex_roundtrip() -> None:
+    from math import sqrt
+
+    from qualtran.bloqs.phase_estimation.qubitization_qpe import (
+        _qubitization_qpe_hubbard_model_small,
+    )
+
+    from flagquantum.core.ir import Instruction
+    from tests.unit.test_sparse_chemistry_prepare import _branch
+    from tests.unit.test_sparse_chemistry_prepare_component import bind_used_workspace
+
+    context = capture_hubbard_walk_context(
+        _qubitization_qpe_hubbard_model_small.make().walk, retain_signal_junk=True
+    )
+    for controlled in (False, True):
+        pair = tuple(
+            bind_used_workspace(p)[0] for p in context.pair(controlled=controlled)
+        )
+        forward, inverse = pair
+        assert forward.circuit.n_wires == inverse.circuit.n_wires
+        width = sum(map(len, forward.outputs))
+        work = forward.circuit.n_wires - width
+        initial = {0: 1 / sqrt(6), 1 << work: 1j / sqrt(3), 3 << work: -1 / sqrt(2)}
+
+        def gates(record: Any) -> tuple[Instruction, ...]:
+            result: list[Instruction] = []
+            for gate in record.circuit.instructions:
+                if gate.name == "swap":
+                    result.extend(
+                        (
+                            Instruction("cx", gate.wires),
+                            Instruction("cx", tuple(reversed(gate.wires))),
+                            Instruction("cx", gate.wires),
+                        )
+                    )
+                else:
+                    result.append(gate)
+            return tuple(result)
+
+        outputs = []
+        for bit in (0, 1):
+            state = initial
+            for record in pair:
+                sequence = gates(record)
+                state = _branch(
+                    sequence,
+                    record.circuit.n_wires,
+                    (bit,) * sum(g.name == "measure" for g in sequence),
+                    state,
+                    normalize_measurements=True,
+                )
+            assert state == pytest.approx(initial, abs=3e-10)
+            outputs.append(state)
+        assert outputs[0] == pytest.approx(outputs[1], abs=3e-10)
+
+
 @pytest.mark.parametrize("symbolic", (False, True))
 def test_actual_hamiltonian_examples_keep_all_four_walk_dependency_graphs(
     symbolic: bool,
