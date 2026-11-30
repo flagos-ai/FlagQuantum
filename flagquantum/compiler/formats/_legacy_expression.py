@@ -57,6 +57,11 @@ _CONSTANTS = {
     "zoo",
 }
 _FUNCTIONS = {
+    "LambertW",
+    "polylog",
+    "lerchphi",
+    "Li",
+    "li",
     "appellf1",
     "Heaviside",
     "DiracDelta",

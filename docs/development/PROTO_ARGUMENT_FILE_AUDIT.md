@@ -445,3 +445,22 @@ joint run. Existing source-byte/blob, complex-state, gate-stream, feedback and
 work-zero assertions remain in the full files. Format dependencies emit zero
 primitives and own no work; independent analytical models remain separate.
 No incomplete serialization parent is accepted from dependency repairs alone.
+
+## Lambert and logarithmic special-function dependency — 2026-12-01
+
+The existing bounded constructor dispatcher now preserves LambertW, polylog,
+lerchphi, Li and li. Fresh unchanged-source probes confirm all five constructor
+families, including Lambert branch selection. Complete symbolic fixtures retain
+exact types and source wire bytes, with Piecewise nesting; six numeric wire
+inputs retain source values and component-library count-map transport. No new
+parser or execution owner is introduced. Existing syntax and numeric budgets
+remain in force.
+
+All eight complete native wire files and seven unchanged original serialization
+test files pass 432 cases without skips in 3.58s. Locked distribution metadata
+and the real Kickmix Simulator are asserted before collection. Strict typing of
+both modified Python files, Black/Ruff, Compiler scope, architecture, IR/API and
+whitespace checks pass. These format constructors emit zero primitives and own
+no work registers. Existing measured complex-state/work and separate analytical
+resource receipts are reused. Q0864 remains open for remaining grammar and
+standalone relational-root disposition. No upstream source is modified.
