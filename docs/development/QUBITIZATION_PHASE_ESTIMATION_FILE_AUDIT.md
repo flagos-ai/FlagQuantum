@@ -385,3 +385,33 @@ match the antisymmetric complex witness in both measurement histories. Strict
 typing, Black, Ruff, Compiler scope and whitespace checks pass. The existing
 architecture, IR and API evidence is reused because this extension changes
 only verification and its audit, without modifying any production contract.
+## Actual 20x20 large-Hubbard LP21 root evidence — 2026-11-30
+
+The unchanged large Hubbard factory declares 21 phase bits. Its retained-signal
+source context has ten target registers with widths 1, 1, 5, 1, 5, 5, 1, 5,
+800 and 2, for 826 target bits. Actual native ordinary and controlled walk
+Programs bind forward and inverse. The direct bindings emit 48,665 and 48,710
+instructions with 2,106 and 2,109 measurements, respectively. Both use 850
+physical wires.
+
+The complete forward root contains 18,867 verified function definitions and
+all 20 explicit binary powers. Its five directly bound children emit:
+
+| Child | Calls | Measured child instructions | Product in root inventory |
+|---|---:|---:|---:|
+| LP21 window | 1 | 849 | 849 |
+| Positive-controlled walk | 1 | 48,710 | 48,710 |
+| Ordinary walk | 2,097,150 | 48,665 | 102,057,804,750 |
+| Zero reflection | 40 | 3,177 | 127,080 |
+| Inverse QFT | 1 | 3,811 | 3,811 |
+
+The complete composed primitive-name inventory totals 102,057,985,200
+occurrences. The context and per-child measurement receipt is
+`g2-large-hubbard-context-20261130.json`; the full primitive inventory is
+`g2-large-hubbard-qpe-root-20261130.json`. This count composes measured child
+instruction counts with the exact source multiplicities. It is not a
+materialized flat instruction list. Full source/native forward-call tracing
+for this large profile exceeded the bounded 480-second test budget. The large
+factory's full measurement feedback, complex amplitudes, workspace cleanup,
+inverse root and arbitrary-input channel therefore remain unverified under
+Q-0631. Small LP14 channel receipts do not substitute for this evidence.
