@@ -55,6 +55,7 @@ def test_original_small_hubbard_lp14_forward_dependency_closure() -> None:
     )
 
     from flagquantum.algorithms.primitives.luis_perina_state import (
+        luis_perina_state_inverse_program,
         luis_perina_state_program,
     )
     from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
@@ -66,8 +67,10 @@ def test_original_small_hubbard_lp14_forward_dependency_closure() -> None:
     source = _qubitization_qpe_hubbard_model_small.make()
     assert source.m_bits == 14
     context = capture_hubbard_walk_context(source.walk)
-    ordinary = context.pair()[0]
-    controlled = context.pair(controlled=True)[0]
+    ordinary_pair = context.pair()
+    controlled_pair = context.pair(controlled=True)
+    ordinary = ordinary_pair[0]
+    controlled = controlled_pair[0]
     assert context.positive_reflection_pair is not None
     positive = context.positive_reflection_pair[0]
     reflection_ports = positive.functions[0].registers
@@ -93,6 +96,30 @@ def test_original_small_hubbard_lp14_forward_dependency_closure() -> None:
         tuple(context.signature),
     )
     assert not verify_program_record(forward)
+    inverse = qubitization_phase_estimation_program(
+        luis_perina_state_program(14),
+        controlled,
+        reflection,
+        powers,
+        textbook_qft_program(14, adjoint=True),
+        tuple(context.signature),
+        adjoint=True,
+        inverse_pairs=(
+            (luis_perina_state_program(14), luis_perina_state_inverse_program(14)),
+            controlled_pair,
+            (reflection, reflection),
+            *tuple(
+                (power, binary_power_program(ordinary_pair[1], i))
+                for i, power in enumerate(powers, 1)
+            ),
+            (textbook_qft_program(14, adjoint=True), textbook_qft_program(14)),
+        ),
+    )
+    assert not verify_program_record(inverse)
+    assert (
+        Signature(inverse.functions[0].registers or ())
+        == Signature(forward.functions[0].registers or ()).adjoint()
+    )
     assert all(function.blocks for function in forward.functions)
     assert _native_trace(forward) == _source_trace(SourceCalls, source.decompose_bloq())
     # Physical child inventory is separate from the original QEC resource model.
