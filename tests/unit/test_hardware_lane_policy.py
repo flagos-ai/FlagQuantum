@@ -44,6 +44,9 @@ QUALIFIED_RUNTIME_CPU_ROUTE = A800_CPU_ROUTE.replace(
     'format(\'["self-hosted","linux","x64","flagquantum-cpu","{0}"]\', matrix.runner)',
 )
 
+QUALIFIED_CORE_CPU_ROUTE = '${{ fromJSON((github.event_name != \'pull_request\' || github.event.pull_request.head.repo.full_name == github.repository) && format(\'["self-hosted","linux","x64","flagquantum-cpu","{0}"]\', fromJSON(\'{"3.10":"fq-bw1100-11-cpu14-validation","3.11":"fq-bw1100-12-cpu13-validation"}\')[matrix.python-version]) || \'["ubuntu-latest"]\') }}'
+QUALIFIED_CORE_312_CPU_ROUTE = '${{ fromJSON((github.event_name != \'pull_request\' || github.event.pull_request.head.repo.full_name == github.repository) && format(\'["self-hosted","linux","x64","flagquantum-cpu","{0}"]\', fromJSON(\'{"0":"fq-bw1100-14-cpu13-validation","1":"fq-bw1100-15-cpu14-validation","2":"fq-bw1100-16-cpu13-validation","3":"fq-bw1100-17-cpu14-validation"}\')[format(\'{0}\', matrix.shard)]) || \'["ubuntu-latest"]\') }}'
+
 PREWARM_CPU_LABELS = [
     "self-hosted",
     "linux",
@@ -227,6 +230,8 @@ def _allows_untrusted_code(job: dict[str, object], reaching: frozenset[str]) -> 
             COVERAGE_CPU_ROUTE,
             HEAVY_COVERAGE_CPU_ROUTE,
             QUALIFIED_RUNTIME_CPU_ROUTE,
+            QUALIFIED_CORE_CPU_ROUTE,
+            QUALIFIED_CORE_312_CPU_ROUTE,
         )
     )
 
@@ -451,6 +456,8 @@ def test_trigger_parsing_reads_both_ways_a_workflow_can_spell_on(
         COVERAGE_CPU_ROUTE,
         HEAVY_COVERAGE_CPU_ROUTE,
         QUALIFIED_RUNTIME_CPU_ROUTE,
+        QUALIFIED_CORE_CPU_ROUTE,
+        QUALIFIED_CORE_312_CPU_ROUTE,
     ],
 )
 def test_cpu_route_rejects_missing_guards_and_other_untrusted_events(
@@ -480,7 +487,11 @@ def test_dedicated_cpu_lanes_keep_fork_code_on_hosted_runners() -> None:
         assert jobs[name]["runs-on"] == (
             QUALIFIED_RUNTIME_CPU_ROUTE
             if name == "cpu-runtime"
-            else PREINSTALLED_A800_CPU_ROUTE
+            else (
+                QUALIFIED_CORE_CPU_ROUTE
+                if name == "cpu-core"
+                else QUALIFIED_CORE_312_CPU_ROUTE
+            )
         )
         assert _is_self_hosted(jobs[name])
         assert not _allows_untrusted_code(jobs[name], frozenset({"pull_request"}))
