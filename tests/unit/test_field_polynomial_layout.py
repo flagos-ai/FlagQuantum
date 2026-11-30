@@ -117,8 +117,8 @@ def test_split_coefficient_operation_and_join_preserve_complex_amplitudes() -> N
 
 
 def test_polynomial_layout_rejects_invalid_shapes_and_aliases() -> None:
-    with pytest.raises(ValueError, match="nonnegative degree"):
-        FieldPolynomialLayout(-1, 2)
+    with pytest.raises(ValueError, match="degree at least -1"):
+        FieldPolynomialLayout(-2, 2)
     with pytest.raises(ValueError, match="positive coefficient width"):
         FieldPolynomialLayout(2, 0)
     layout = FieldPolynomialLayout(1, 2)

@@ -81,7 +81,7 @@ def field_polynomial_component_declaration(
     and packed polynomial metadata remain intact. Empty blocks are declarations,
     not the executable identities produced by the physical view builder above.
     """
-    if type(degree) is not int or degree < 0 or type(reverse) is not bool:
+    if type(degree) is not int or degree < -1 or type(reverse) is not bool:
         raise ValueError(
             "Polynomial view declarations require a concrete degree and direction"
         )

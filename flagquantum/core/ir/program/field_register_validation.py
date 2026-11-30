@@ -13,12 +13,12 @@ from ...value_parameters import is_symbolic_value
 from .registers import RegisterType, TypeParameter
 
 
-def _field_register_width(dtype: RegisterType) -> int:
+def _field_register_width(dtype: RegisterType, *, allow_empty: bool = False) -> int:
     """Validate structural field metadata independently of numerical construction."""
     width = dtype.quantum_bits
     if (
         type(width) is not int
-        or width <= 0
+        or width < (0 if allow_empty else 1)
         or type(dtype.classical_bits) is not int
         or dtype.classical_bits != 0
         or not isinstance(dtype.parameters, tuple)
@@ -38,7 +38,7 @@ def _field_register_width(dtype: RegisterType) -> int:
             raise ValueError(f"unsupported executable register descriptor {dtype!r}")
         degree = parameters["polynomial_degree"]
         order = parameters.get("order")
-        if degree < 0 or order is None or order < 2:
+        if degree < (-1 if allow_empty else 0) or order is None or order < 2:
             raise ValueError(f"unsupported executable register descriptor {dtype!r}")
         coefficient_width = (order - 1).bit_length()
         if width != (degree + 1) * coefficient_width:
@@ -99,7 +99,7 @@ def logical_field_register_width(dtype: RegisterType) -> SymbolicInt:
     if not is_symbolic_value(
         dtype.quantum_bits, *(value for _, value in dtype.parameters)
     ):
-        return _field_register_width(dtype)
+        return _field_register_width(dtype, allow_empty=True)
     names = tuple(name for name, _ in dtype.parameters)
     parameters = dict(dtype.parameters)
     polynomial = (
@@ -114,7 +114,7 @@ def logical_field_register_width(dtype: RegisterType) -> SymbolicInt:
     if dtype.encoding == "finite_field_polynomial":
         if not names or names[0] != "polynomial_degree":
             raise ValueError("polynomial declaration requires its degree first")
-        extent = _dimension(parameters["polynomial_degree"], 0) + 1
+        extent = _dimension(parameters["polynomial_degree"], -1) + 1
         names = names[1:]
     if names not in (base, base + polynomial):
         raise ValueError("noncanonical field declaration parameters")
@@ -128,7 +128,7 @@ def logical_field_register_width(dtype: RegisterType) -> SymbolicInt:
     if order != characteristic**degree:
         raise ValueError("field order must equal characteristic raised to degree")
     width = extent * bit_length(order - 1)
-    if _dimension(dtype.quantum_bits, 1) != width:
+    if _dimension(dtype.quantum_bits, 0 if extent == 0 else 1) != width:
         raise ValueError(
             "field declaration width must match its exact order and extent"
         )

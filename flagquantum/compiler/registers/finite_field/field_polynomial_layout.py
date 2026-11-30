@@ -24,8 +24,8 @@ class FieldPolynomialLayout:
     coefficient_width: int
 
     def __post_init__(self) -> None:
-        if type(self.degree) is not int or self.degree < 0:
-            raise ValueError("Polynomial layout requires a concrete nonnegative degree")
+        if type(self.degree) is not int or self.degree < -1:
+            raise ValueError("Polynomial layout requires a concrete degree at least -1")
         if type(self.coefficient_width) is not int or self.coefficient_width < 1:
             raise ValueError("Polynomial layout requires a positive coefficient width")
 

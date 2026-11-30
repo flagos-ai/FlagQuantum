@@ -611,3 +611,38 @@ architecture, IR, required-check mapping and whitespace. Independent Cirq 1.6
 checks and ten complete frozen polynomial assets are recorded in the batch
 receipts. Existing full original 13-pass/6-skip/5-xfail outcomes are unchanged.
 No protected Core implementation has changed while Proposal131 is pending.
+
+## Approved empty polynomial storage and view implementation — 2026-11-30
+
+Proposal 131 was explicitly approved on 2026-11-30. Core now admits exactly
+degree -1 with zero packed quantum bits while validating the complete coefficient
+field metadata. Scalar field and classical polynomial storage retain positive
+width requirements. Symbolic coefficient declarations retain their exact empty
+extent. Degrees below -1 and inconsistent nonzero packed widths are rejected.
+
+The existing Compiler layout and typed Split/Join owners now preserve the empty
+coefficient array in both directions. The polynomial addition root explicitly
+constructs its typed ports so the convenience signature builder cannot drop
+zero-width f_x/g_x. Its empty logical graph retains two splits and two joins,
+with no coefficient additions. Empty constant addition remains refused.
+
+Ten unchanged original SDK atomic views across GF(2), GF(8), GF(3), GF(5), GF(9)
+match the native signatures, aliases and zero emitted instructions. Append on
+an arbitrary complex entangled carrier/spectator state preserves every amplitude.
+Binding without a positive host remains refused. Measured primitives, workspace,
+measurement and feedback are all zero. The idle host has one physical wire and
+the source view has zero logical qubits. Source symbolic physical restrictions,
+foreign QGFPoly codec failure and numerical codec restrictions remain explicit.
+
+The original empty addition composite exports an empty circuit, while the
+original atomic SDK unitary wrapper raises an empty-sequence unpacking error.
+The new regression distinguishes those exact entry points. Earlier descriptions
+of an unconditional SDK conversion failure were too broad. Neither reference
+code nor numerical codecs were changed.
+
+Verification passes 362 concentrated cases, including the complete native
+polynomial file audit and positive-width/classical regressions. Six changed
+implementation/test files pass strict typing. Architecture, multilevel IR and
+public API baseline checks pass. This implementation removes the empty-storage
+dependency gap; complete parent disposition is reviewed separately before
+changing the accepted source-file count.

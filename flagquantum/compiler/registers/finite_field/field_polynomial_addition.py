@@ -67,7 +67,7 @@ def _constant_coefficients(
     coefficients: tuple[int, ...], layout: FieldPolynomialLayout
 ) -> tuple[int, ...]:
     count = layout.degree + 1
-    if not coefficients or any(coefficients[:-count]):
+    if count == 0 or not coefficients or any(coefficients[:-count]):
         raise ValueError("Constant polynomial must fit the declared degree bound")
     if any(
         type(value) is not int or not 0 <= value < 1 << layout.coefficient_width

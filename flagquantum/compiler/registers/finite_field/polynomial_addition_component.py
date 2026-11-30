@@ -11,7 +11,7 @@ import numpy as np
 
 from ....core.ir.program import FunctionRecord, ProgramRecord
 from ....core.ir.program.register_types import opaque_register_type
-from ....core.ir.program.registers import RegisterType
+from ....core.ir.program.registers import Register, RegisterType
 from ....core.ir.program.signatures import Signature
 from ..component_builder import ComponentProgramBuilder
 from .addition_component import field_addition_program
@@ -80,7 +80,7 @@ def logical_field_polynomial_addition_program(
     This supplies neither physical gates nor executable zero-cost identities.
     The caller owns constant coefficient evaluation; no field values enter here.
     """
-    if type(degree) is not int or degree < 0 or type(adjoint) is not bool:
+    if type(degree) is not int or degree < -1 or type(adjoint) is not bool:
         raise ValueError(
             "Logical polynomial calls require a concrete degree and direction"
         )
@@ -96,6 +96,8 @@ def logical_field_polynomial_addition_program(
         )
     padded = None
     if constants is not None:
+        if degree == -1:
+            raise ValueError("Empty polynomial addition does not admit constants")
         if (
             not constants
             or any(constants[: -(degree + 1)])
@@ -138,7 +140,7 @@ def _polynomial_addition_root(
 ) -> ProgramRecord:
     ports = ("f_x", "g_x") if padded is None else ("f_x",)
     builder = ComponentProgramBuilder(
-        Signature.build_from_dtypes(**dict.fromkeys(ports, packed))
+        Signature(Register(port, packed) for port in ports)
     )
     ordered_ports = tuple(reversed(ports)) if adjoint else ports
     words = {
