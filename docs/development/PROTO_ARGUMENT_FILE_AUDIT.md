@@ -504,3 +504,21 @@ nothing; the corrected command uses the actual complete library call-graph file.
 These constructors emit zero quantum primitives and own no analytical gate model.
 Existing execution and resource receipts are reused. Q0864 remains open for
 broader source grammar and standalone relational-root disposition.
+
+## Polar, spherical harmonic and Mathieu constructor closure — 2026-12-01
+
+Fresh unchanged-source probes identify seven supported constructors rejected by
+the native decoder: exp_polar, Ynm, Znm, mathieuc, mathieus, mathieucprime and
+mathieusprime. They now share the existing explicit symbolic-function dispatcher.
+Symbolic argument fixtures retain original bytes, expression classes and nested
+Piecewise behavior. Numeric fixtures verify complex evaluation and deterministic
+component-library transport, including concrete spherical indices and the
+Mathieu zero-parameter limit.
+
+Eight complete native consumer files and seven unchanged original serialization
+test files pass 461 cases in 14.54s, retaining 41 original collection/call-graph
+warnings. Strict typing covers both changed Python files. Black/Ruff, Compiler
+scope, architecture, IR/API and whitespace checks pass. No source file is edited.
+This format dependency emits zero primitive gates and owns no analytical gate
+model; existing execution, measurement and workspace evidence is reused. Q0864
+remains open for the complete source grammar and relational-root disposition.

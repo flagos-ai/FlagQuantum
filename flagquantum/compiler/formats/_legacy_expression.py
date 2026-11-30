@@ -57,6 +57,13 @@ _CONSTANTS = {
     "zoo",
 }
 _FUNCTIONS = {
+    "exp_polar",
+    "Ynm",
+    "Znm",
+    "mathieuc",
+    "mathieus",
+    "mathieucprime",
+    "mathieusprime",
     "LambertW",
     "polylog",
     "lerchphi",
