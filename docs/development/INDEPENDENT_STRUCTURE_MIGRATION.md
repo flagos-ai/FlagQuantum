@@ -1,5 +1,80 @@
 # Independent structure migration
 
+## Ordered integration status (2026-11-30)
+
+PR #1331 is merged at `4920a966bc4effeec96b5b9cdd06ebfa732aa0e3`.
+Its published head `471a2b938be1b6dd46078e433b307cbfd5bb7239` has
+250 successful checks and four existing conditional skips in the complete
+paginated check inventory.
+
+PR #1345 is merged at `91abca8d44f7af1120dcc12a3c9e18293b644ba8` and
+PR #1346 at `7b3366c0a99cbd72ac40e6338ddcb256a5f461b7`. Their respective
+published heads `ab9fa59d59d86a2a94256dfb3812bd815a528b46` and
+`e5f948c81fac6f27abde81be9789690eec793dee` each pass 430 checks with three
+existing conditional skips, including CI complete. Both merged trees match
+their verified published trees. The #1345 main smoke run `46353828915` passes.
+The #1345 executed quality, dependency-floor and package jobs took 677, 896
+and 710 seconds respectively; these remain duration misses, not ten-minute
+qualification. The offline-recipient recovery is documented in
+[its declaration](migration/pr1345-offline-routes.md).
+
+PR #1348 head `c1c54a1c19279421968fa7a7438974e0555c9d5e` passes its own
+CI run `46357171911`: 430 successful checks and three existing conditional
+skips, including coverage and CI complete. It is merged at
+`ec5fc7bddf0d536dddbdf4c0db78f4e2aa01e366`, whose complete tree matches the
+verified published head. Quality, Python 3.10 dependency-floor and package
+jobs take 855, 689 and 676 seconds; these remain duration misses.
+Main subsequently advanced through #1360 and #1361 to
+`8c880caa400c0e2442626df356bf2f3e26b5c6ea`; its smoke run `46361040763`
+passes. GitHub marks #1355 through #1359 merged through the cumulative #1360
+history. The current main tree equals published #1361 plus the existing
+#1345 offline-routing declaration. Do not replay obsolete prepared source
+trees over this integrated baseline.
+
+PR #1349 synchronized at `cac0198def93b76702a4f31812889a95cabbbc76`,
+whose tree matches this main revision. CPU run `46361582817` then failed
+before tests while recovering source artifacts. Current head
+`bf6939e9f00a49dd416ae2e2b84bfaf685ecec32` applies the separately declared
+internal source recovery budget correction from 75 to 95 seconds within the
+unchanged 110-second outer bound. All 103 existing source/archive regressions
+pass. CPU run `46363015784` is active and GPU run `46363015761` passes.
+Earlier cancelled/failed runs remain unqualified; partial results do not
+qualify the current head. The source-equivalent main synchronization also
+passed the existing 132 CI resource/planning policy tests.
+Prepared conflict reconciliations for #1350
+through #1353 retain the identical cumulative tree rather than restoring
+removed internal relays. Prepared #1355 through #1361 retain each independent
+migration and connect the ordered prerequisite history. The #1350 through
+#1353 local histories are also synchronized to the current main tree. These local commits
+are not qualified by historical CI and require their own published-head checks.
+
+The latest still-published #1360 head
+`78231886629f8306325bbb2d7eb9efab26a4f8fa` and #1361 head
+`7195336663d5071be3b546f938b04653851c653b` each have 443 successful jobs and
+four existing conditional skips. Full job inventories across their five
+workflows show maxima of 582 and 586 seconds respectively, with no executed
+job at or above 600 seconds. Those observations apply only to those commits;
+new history reconciliation and documentation commits require fresh CI.
+
+PR #1084 remains open and draft. Its active changes, integrated developer
+module union, all-domain G0 and deferred Rust work retain the scope below.
+An incremental audit from `df28d6d9024d173c428ea1ff50a27c8991fcb182` through
+`c8e77f8932b1d6b6cd2afe81fd6fc511046ec3da` verifies all four changed Git
+blobs against their object identities. The new Compiler format factory
+`legacy_auto_partition_factories.py`, its tests and two audit documents have
+no exact-path overlap with the current relocation ledger. They remain part
+of integrated Compiler acceptance: preserve the explicit complete child
+Program provider, empty-layout intake, register validation and refusal of
+nonempty constructor intake. This incremental source review does not qualify
+the complete incoming branch or establish that its head has stopped changing.
+The next increment through `143dd461618ba5e0ad56dee4fbeb19e451c3401f`
+contains twelve independently verified blobs. It implements the scoped empty
+quantum field polynomial contract and records scalar-phase approvals. Keep
+the degree-minus-one zero-width polynomial boundary, positive physical host
+requirement and unchanged numeric codecs. Proposal 132 explicitly records
+pending implementation; its approved SDK wire declarations do not authorize
+this structural migration to invent or silently extend public signatures.
+
 ## Current qualified baseline and next complete package
 
 The latest published independent closures are:
