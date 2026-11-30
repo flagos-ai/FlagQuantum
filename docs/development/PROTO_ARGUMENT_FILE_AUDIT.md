@@ -379,3 +379,24 @@ The formatter changed layout only. This format dependency emits zero quantum
 primitives and allocates no work registers. Existing measured Piecewise
 amplitude/cleanup and separate resource receipts are reused. Q0864 remains
 open for remaining source grammar and standalone relational-root disposition.
+
+## Hypergeometric constructor dependency — 2026-12-01
+
+A fresh unchanged-source intake successfully roundtrips hyper, meijerg and
+appellf1, including empty parameter tuples. The native bounded dispatcher now
+preserves these constructors. A recursive, precisely typed argument walker
+shares existing bound-variable tuple handling with the nested parameter groups
+of meijerg. Scalar leaves still use the same expression evaluator. No attribute,
+subscript, unknown callable or general Python evaluation is admitted inside
+parameter groups. This replaces the previous single-level tuple comprehension.
+
+Complete argument/component/register files, direct trigonometric consumer and
+unchanged original argument tests pass 344 cases without skips in 2.21s. Cases
+compare exact source expression types and bytes, symbolic and empty groups,
+nested Meijer parameters and Piecewise composition. Nested-code refusals are
+retained. Locked distribution metadata and the real Kickmix Simulator are
+checked before collection. Strict typing of both complete modified Python
+files, Black/Ruff, Compiler scope, architecture, IR/API and whitespace pass.
+The format dependency emits zero primitives and allocates no work registers;
+measured Piecewise execution and separate source resource receipts are reused.
+Q0864 remains open for its remaining grammar and root-relation disposition.

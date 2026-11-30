@@ -127,6 +127,12 @@ INTEGERS = (
     sympy.Symbol("_n1") + 2 * sympy.Symbol("_c0"),
     sympy.Piecewise((sympy.Symbol("_n1"), sympy.Symbol("_c0") > 0), (0, True)),
     x * y + z / 10,
+    sympy.hyper((1, x), (y,), z),
+    sympy.hyper((), (), x),
+    sympy.meijerg(((1,), ()), ((2,), ()), x),
+    sympy.meijerg(((x,), (y,)), ((z,), ()), x),
+    sympy.appellf1(x, 1, 2, y, x, z),
+    sympy.Piecewise((sympy.hyper((x,), (y,), z), x > 0), (0, True)),
     sympy.Sum(x**2, (x, 1, y)),
     sympy.Sum(x + y, (x, 1, z), (y, 0, z)),
     sympy.Product(x + y, (x, 1, z)),
@@ -350,6 +356,8 @@ def test_unsupported_symbolic_code_missing_value_and_overflow() -> None:
         native.serialize_integer_argument(1 << 63)
     for text in (
         "__import__('os')",
+        "hyper((__import__('os'),), (), x)",
+        "meijerg(((x.real,), ()), ((y,), ()), z)",
         "Sum(x, (x, 0, __import__('os')))",
         "Integral(x, (x, 0, y.real))",
         "Derivative(x, (x, y[0]))",

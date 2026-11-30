@@ -5,13 +5,15 @@ from __future__ import annotations
 import ast
 import operator
 import re
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeAlias
 
 from ...errors import SerializationError
 
 if TYPE_CHECKING:
     from sympy import Expr
     from sympy.logic.boolalg import Boolean
+
+_ConstructorArgument: TypeAlias = "Expr | tuple[_ConstructorArgument, ...]"
 
 _BINARY = {
     ast.Add: operator.add,
@@ -31,7 +33,7 @@ _RELATIONS = {
 }
 _BOOLEAN_INFIX = {ast.BitAnd: "And", ast.BitOr: "Or", ast.BitXor: "Xor"}
 _BOOLEAN_CALLS = {"And", "Or", "Xor", "Not", "Implies", "Equivalent", "ITE"}
-_BOUND_FUNCTIONS = {"Sum", "Product", "Integral", "Derivative"}
+_BOUND_FUNCTIONS = {"Sum", "Product", "Integral", "Derivative", "hyper", "meijerg"}
 _CONSTANTS = {
     "E",
     "EulerGamma",
@@ -45,6 +47,7 @@ _CONSTANTS = {
     "zoo",
 }
 _FUNCTIONS = {
+    "appellf1",
     "Heaviside",
     "DiracDelta",
     "SingularityFunction",
@@ -341,6 +344,11 @@ def parse_legacy_expression(text: str) -> Expr:
             return [*factors(node.left), *factors(node.right)]
         return [evaluate(node)]
 
+    def constructor_argument(node: ast.expr) -> _ConstructorArgument:
+        if isinstance(node, ast.Tuple):
+            return tuple(constructor_argument(item) for item in node.elts)
+        return evaluate(node)
+
     def evaluate(node: ast.expr) -> Expr:
         if isinstance(node, ast.Constant):
             if type(node.value) is int:
@@ -384,14 +392,7 @@ def parse_legacy_expression(text: str) -> Expr:
             if name in _CURVE_FUNCTIONS and len(node.args) == 2:
                 return sympy.Function(name)(*(evaluate(arg) for arg in node.args))
             if name in _BOUND_FUNCTIONS and node.args:
-                arguments = [
-                    (
-                        tuple(evaluate(item) for item in arg.elts)
-                        if isinstance(arg, ast.Tuple)
-                        else evaluate(arg)
-                    )
-                    for arg in node.args
-                ]
+                arguments = [constructor_argument(arg) for arg in node.args]
                 result = getattr(sympy, name)(*arguments)
                 if isinstance(result, Expr):
                     return result
