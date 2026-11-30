@@ -8,9 +8,16 @@ from itertools import product
 from pathlib import Path
 from typing import Any, Literal
 
-import numpy as np
 import pytest
 import torch
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+    from cirq import LineQubit
+except ModuleNotFoundError as _reference_import_error:
+    unavailable_reference(_reference_import_error)
 
 from flagquantum.compiler.registers.component_bindings import RegisterBindingError
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
@@ -216,8 +223,6 @@ def test_actual_bookkeeping_callback_is_unconditional_and_preserves_control_iden
     else:
         assert bound.events == ()
         if kind in {"split2", "join2", "cast"}:
-            from cirq import LineQubit
-
             source_inputs = {}
             offset = logical_controls
             for port in source.signature.lefts():
@@ -365,7 +370,7 @@ def test_repeated_allocation_leaf_keeps_distinct_output_ownership() -> None:
     assert bound.circuit.instructions == ()
 
 
-def test_controlled_classical_cast_preserves_slots():
+def test_controlled_classical_cast_preserves_slots() -> None:
     from qualtran import CBit, CtrlSpec
     from qualtran.bloqs.bookkeeping import Cast
 

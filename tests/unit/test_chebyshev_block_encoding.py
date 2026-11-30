@@ -4,9 +4,15 @@ from collections import Counter
 from collections.abc import Mapping
 from itertools import product
 
-import numpy as np
 import pytest
 import torch
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+except ModuleNotFoundError as _reference_import_error:
+    unavailable_reference(_reference_import_error)
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum import Circuit

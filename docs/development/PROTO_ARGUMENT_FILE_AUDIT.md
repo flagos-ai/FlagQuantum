@@ -464,3 +464,23 @@ whitespace checks pass. These format constructors emit zero primitives and own
 no work registers. Existing measured complex-state/work and separate analytical
 resource receipts are reused. Q0864 remains open for remaining grammar and
 standalone relational-root disposition. No upstream source is modified.
+
+## Complete component execution dependency consumers — 2026-12-01
+
+The complete Chebyshev block-encoding, Bell tensor workflow and controlled
+bookkeeping verification files now use the shared optional/mandatory reference
+import boundary. Eight real subprocess probes cover the four module/dependency
+pairs in both modes. The bookkeeping file declares its existing Cirq dependency
+at the same boundary as NumPy, preserving original LineQubit operand checks.
+Its missing return annotation is repaired without changing assertions.
+
+All three complete files pass 190 cases without skips in 4.11s, including their
+source call, complex operator/history and work ownership assertions. Eight real
+missing-dependency probes pass in 4.89s. Strict typing of all four modified
+Python files, Black/Ruff, Compiler scope, architecture, IR/API and whitespace
+checks pass. The initial strict intake exposed one missing test return type.
+Locked Qualtran metadata and the real Kickmix Simulator are asserted before
+collection. Global dependency findings decrease 500 to 496 and still fail.
+This dependency delivery changes no emitted quantum primitives or independent
+model formulas. Existing complete source acceptance remains authoritative;
+incomplete parents are not accepted from these verification repairs.

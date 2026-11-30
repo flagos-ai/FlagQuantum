@@ -56,6 +56,10 @@ print(json.dumps(result))
     "module,root,entry",
     [
         ("bit_view_call_checks", "numpy", None),
+        ("test_chebyshev_block_encoding", "numpy", None),
+        ("test_bell_tensor_workflow", "numpy", None),
+        ("test_bookkeeping_component_control", "numpy", None),
+        ("test_bookkeeping_component_control", "cirq", None),
         ("test_classical_modular_addition", "numpy", None),
         ("test_classical_modular_constant_addition", "numpy", None),
         ("test_classical_modular_subtraction", "numpy", None),
