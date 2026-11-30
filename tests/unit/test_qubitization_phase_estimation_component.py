@@ -44,6 +44,120 @@ from tests.unit.test_multiplexed_source_binding import logical_operator
 from tests.unit.test_qubitization_phase_estimation import source_walk as source_walk
 from tests.unit.test_register_component_calls import SourceCalls
 
+
+def test_original_ising_factory_binds_complete_retained_native_dependencies() -> None:
+    """Bind the actual four-bit factory without reference snapshot children."""
+    from collections import Counter
+
+    from qualtran.bloqs.phase_estimation.qubitization_qpe import (
+        _qubitization_qpe_ising,
+    )
+
+    from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
+    from flagquantum.ecosystem._pauli_walk_component_library import (
+        capture_pauli_walk_context,
+    )
+    from tests.unit.measurement_certificate import certify_erasure_histories
+    from tests.unit.test_sparse_chemistry_prepare_component import bind_used_workspace
+
+    source = _qubitization_qpe_ising.make()
+    assert source.m_bits == 4
+    context = capture_pauli_walk_context(source.walk)
+    ordinary = tuple(_rename_program(record, "ising_walk") for record in context.pair())
+    controlled = context.pair(controlled=True)
+    assert context.positive_reflection_pair is not None
+    positive = context.positive_reflection_pair[0]
+    reflection_ports = positive.functions[0].registers
+    assert reflection_ports is not None
+    x = bit_gate_function(
+        "open_control_x",
+        (Register("q", quantum_bit_type()),),
+        CircuitIR(1, (Instruction("x", (0,)),)),
+    )
+    builder = ComponentProgramBuilder(Signature(reflection_ports), (x,))
+    state = dict(builder.inputs)
+    state["control"] = builder.call_dict(x.name, {"q": state["control"]})["q"]
+    state = builder.call_program(positive, state)
+    state["control"] = builder.call_dict(x.name, {"q": state["control"]})["q"]
+    reflection = builder.finalize(state)
+    preparation = rectangular_window_program(4)
+    h = bit_gate_function(
+        "h",
+        (Register("q", quantum_bit_type()),),
+        CircuitIR(1, (Instruction("h", (0,)),)),
+    )
+    each = on_each_word_program(4, h)
+    preparation_pair = preparation, adjoint_component_calls(
+        preparation, ((each, each),)
+    )
+    powers = tuple(
+        tuple(
+            power_word_program(
+                record.functions[0], exponent, definitions=record.functions[1:]
+            )
+            for record in ordinary
+        )
+        for exponent in (2, 4, 8)
+    )
+    forward, inverse = _programs_from_pairs(
+        preparation_pair,
+        (controlled, (reflection, reflection), tuple((p[0], p[1]) for p in powers)),
+        (textbook_qft_program(4, adjoint=True), textbook_qft_program(4)),
+        tuple(context.signature),
+    )
+    for record in (forward, inverse):
+        assert not verify_program_record(record)
+        assert all(function.blocks for function in record.functions)
+    bound, target_width = bind_used_workspace(forward, allow_workspace_outputs=True)
+    backward, inverse_width = bind_used_workspace(inverse, allow_workspace_outputs=True)
+    assert inverse_width == target_width + 4
+    assert sum(map(len, bound.outputs)) == target_width + 4
+    assert sum(map(len, backward.outputs)) == target_width
+    assert not any(gate.name == "any" for gate in bound.circuit.instructions)
+    expected = Counter({"h": 4})
+    for child, repetitions in (
+        (controlled[0], 1),
+        (ordinary[0], 14),
+        (reflection, 6),
+        (textbook_qft_program(4, adjoint=True), 1),
+    ):
+        child_bound, _ = bind_used_workspace(_rename_program(child, "main"))
+        expected.update(
+            {
+                name: count * repetitions
+                for name, count in Counter(
+                    gate.name for gate in child_bound.circuit.instructions
+                ).items()
+            }
+        )
+    assert Counter(gate.name for gate in bound.circuit.instructions) == expected
+    events = certify_erasure_histories(
+        bound.circuit.instructions,
+        n_wires=bound.circuit.n_wires,
+        zero_wires=tuple(range(target_width, bound.circuit.n_wires)),
+        check_clean_output=False,
+    )
+    assert events == expected["measure"]
+    inverse_events = certify_erasure_histories(
+        backward.circuit.instructions,
+        n_wires=backward.circuit.n_wires,
+        zero_wires=tuple(range(inverse_width, backward.circuit.n_wires)),
+        check_clean_output=False,
+    )
+    assert inverse_events == events
+    import sys
+    from unittest.mock import patch
+
+    from examples.algorithms.binary_field_arithmetic import FieldOperation
+    from flagquantum import Circuit
+
+    with patch.dict(sys.modules, {"qualtran": None, "cirq": None, "kickmix": None}):
+        circuit = Circuit(bound.circuit.n_wires).append(
+            FieldOperation(bound.circuit.n_wires, bound.circuit.instructions)
+        )
+        assert circuit.to_ir().instructions == bound.circuit.instructions
+
+
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
 

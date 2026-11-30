@@ -1,5 +1,26 @@
 # Complete qubitization phase-estimation source audit
 
+## Actual Ising factory stored execution, 2026-11-30
+
+The original four-site, precision-0.1, four-bit rectangular factory now composes
+the actual captured native Pauli walk dependencies into stored QPE Programs.
+Alias signal environments remain caller-owned across every power. The complete
+forward and explicit inverse graphs physically bind with all child bodies.
+Their phase output allocation and inverse consumption are checked. Primitive
+inventories close exactly over four window H gates, one positive walk, fourteen
+ordinary walks, six zero-controlled reflections and the shared inverse QFT.
+There are no opaque matrix leaves. Every measured erasure in each complete
+direction satisfies the existing arbitrary-input all-history certificate.
+The existing Pauli-walk full complex/source and joint-inverse evidence is reused.
+The consumer appends the resulting operation with all upstream packages blocked.
+
+This closes the actual Ising stored-binding gap within Q-0631. Full numerical
+execution of this four-bit QPE instance is still pending. Small and large
+Hubbard, THC and sparse factory physical composition also remain open.
+The original factory declaration subprocess needs the existing independent
+OpenFermion reference directory in its dependency path. That environment path
+has been restored without installing another dependency.
+
 The frozen source is `phase_estimation/qubitization_qpe.py`, blob
 `39b608ea5708eba219a7fa4f4365176170c40bf5`, at Qualtran v0.7.0
 `bcb17bb25360ed68ce3bc084645db3e929799389`. Its complete corresponding test
