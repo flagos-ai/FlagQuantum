@@ -1248,8 +1248,8 @@ jobs:
           - {shard: 27, hosted-bucket: 3, runner: flagquantum-a800-cpu}
           - {shard: 28, hosted-bucket: 4, runner: flagquantum-a800-cpu}
           - {shard: 29, hosted-bucket: 5, runner: flagquantum-a800-cpu}
-          - {shard: 30, hosted-bucket: 6, runner: flagquantum-a800-cpu}
-          - {shard: 31, hosted-bucket: 7, runner: flagquantum-a800-cpu}
+          - {shard: 30, hosted-bucket: 6, runner: fq-bw1100-16-cpu15-validation}
+          - {shard: 31, hosted-bucket: 7, runner: fq-bw1100-2-cpu14-validation}
           - {shard: 32, hosted-bucket: 0, runner: fq-bw1100-10-cpu01-validation}
           - {shard: 33, hosted-bucket: 1, runner: fq-bw1100-11-cpu01-validation}
           - {shard: 34, hosted-bucket: 2, runner: fq-bw1100-12-cpu01-validation}

@@ -429,6 +429,36 @@ def test_core_recipients_are_qualified_and_do_not_share_fixed_workloads() -> Non
     assert all(recipient not in coverage_source for recipient in recipients)
 
 
+def test_mixed_runtime_partitions_use_distinct_qualified_bw_recipients() -> None:
+    jobs = yaml.safe_load((WORKFLOWS / "ci.yml").read_text())["jobs"]
+    rows = jobs["cpu-runtime"]["strategy"]["matrix"]["include"]
+    assert [row["shard"] for row in rows] == list(range(128))
+    assert all(row["hosted-bucket"] == row["shard"] % 8 for row in rows)
+    expected = {
+        30: "fq-bw1100-16-cpu15-validation",
+        31: "fq-bw1100-2-cpu14-validation",
+    }
+    assert {index: rows[index]["runner"] for index in expected} == expected
+    assert all(row["runner"] == "flagquantum-a800-cpu" for row in rows[:30])
+    recipients = [row["runner"] for row in rows[30:]]
+    assert len(set(recipients)) == 98
+    record = json.loads(
+        (
+            ROOT / "docs/development/migration/ci-cpu-cache-qualification.json"
+        ).read_text()
+    )
+    assert set(recipients) <= {row["selector"] for row in record["qualified_slots"]}
+    for name in ("cpu-core", "cpu-core-3-12-tests"):
+        assert all(value not in jobs[name]["runs-on"] for value in expected.values())
+    core_recipients = {
+        row["runner"]
+        for row in jobs["cpu-core-integration-tests"]["strategy"]["matrix"]["include"]
+    }
+    assert not set(expected.values()) & core_recipients
+    coverage = (ROOT / "tools/ci/ci_coverage_plan.py").read_text()
+    assert all(value not in coverage for value in expected.values())
+
+
 def test_full_older_python_selections_cover_all_four_shards_on_qualified_slots() -> (
     None
 ):
