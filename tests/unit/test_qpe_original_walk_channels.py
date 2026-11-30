@@ -73,6 +73,13 @@ class Child:
 
 def capture_child(source: Any) -> Child:
     emitter = import_register_emitter(source)
+    # Each MatrixGate encountered by these original walk recipes has a finite
+    # SDK single-qubit decomposition. Retain that stream and its scalar phase.
+    assert all(
+        gate.name != "any"
+        for snapshot in emitter.snapshots
+        for gate in snapshot.instructions
+    )
     work, slots = emitter.requirements()
     ports: dict[str, tuple[int, ...]] = {}
     cursor = 0

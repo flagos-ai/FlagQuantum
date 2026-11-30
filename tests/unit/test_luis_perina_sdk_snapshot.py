@@ -44,8 +44,8 @@ def test_original_sdk_forward_and_defective_adjoint_survive_serialization_and_ap
     )
     work, slots = emitter.requirements()
     assert work == 3 and slots == 0
-    assert any(g.name == "any" for g in forward.instructions)
-    # Conversion is finished. These are owned matrices and IR, not an SDK call
+    assert all(g.name != "any" for g in forward.instructions)
+    # Conversion is finished. These are owned elementary instructions and IR, not an SDK call
     # retained by the emitter. The native canonical algorithm stays independent.
     for name in ("qualtran", "cirq", "kickmix"):
         monkeypatch.setitem(sys.modules, name, None)

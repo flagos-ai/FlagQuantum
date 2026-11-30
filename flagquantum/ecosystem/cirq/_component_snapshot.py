@@ -192,6 +192,10 @@ def _snapshot(
             bare.gate, (cirq.ResetChannel, cirq.GlobalPhaseGate)
         ):
             return True
+        if isinstance(bare.gate, cirq.MatrixGate) and len(bare.qubits) == 1:
+            # Follow the SDK's finite single-qubit recipe, including its scalar
+            # phase, before admitting a matrix as an opaque component leaf.
+            return False
         return (
             _has_explicit_matrix(cirq, bare.gate)
             or _lower_feedback_gate(cirq, bare.gate, [], 0) is not None

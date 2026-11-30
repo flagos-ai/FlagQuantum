@@ -154,3 +154,49 @@ amplitude, all-history/private-work and separate resource evidence. This source
 counterexample is not repaired or reclassified as clean QPE workspace. The
 whole-file Q-0634 obligation remains open, with the numerical boundary now
 explicit rather than an unverified small-degree extrapolation.
+
+
+## Source SDK elementary matrix recipes — 2026-11-30
+
+The five previously retained one-qubit diagonal MatrixGate leaves all expose
+finite Cirq decompositions. Component capture now follows those recipes before
+opaque matrix admission. Exact scalar phases remain explicit. Direct tests
+compare every emitted instruction, operand and phase parameter with the SDK
+recipe in both directions. Full complex matrices agree without phase fitting,
+and SDK-free append preserves the relocated instructions. Multi-qubit matrix
+leaves retain their existing boundary.
+
+All twelve original walk/QPE configurations now contain zero opaque leaves.
+The full eigenvector, composed all-history, private-work and 20-wire Runtime
+proofs above pass again. The new actual inventories supersede the earlier
+opaque-capture table. Source QEC models remain separate and unchanged.
+
+| Target width | QPE | Window | Instructions | Opaque leaves | Measurements |
+|---|---|---|---:|---:|---:|
+| 2 | textbook | rectangular | 1479 | 0 | 31 |
+| 2 | textbook | LP | 1712 | 0 | 37 |
+| 2 | qubitization | rectangular | 1289 | 0 | 1 |
+| 2 | qubitization | LP | 1522 | 0 | 7 |
+| 3 | textbook | rectangular | 11089 | 0 | 372 |
+| 3 | textbook | LP | 11322 | 0 | 378 |
+| 3 | qubitization | rectangular | 13203 | 0 | 422 |
+| 3 | qubitization | LP | 13436 | 0 | 428 |
+| 4 | textbook | rectangular | 4145 | 0 | 93 |
+| 4 | textbook | LP | 4378 | 0 | 99 |
+| 4 | qubitization | rectangular | 4291 | 0 | 63 |
+| 4 | qubitization | LP | 4524 | 0 | 69 |
+
+The existing LP SDK snapshot tests now require elementary instructions and
+still verify the original generic-adjoint minus sign at widths1 through13.
+QPE parent acceptance still requires the complete stored GQSP context and
+large factory obligations. This leaf delivery does not close those parents.
+
+Verification passes92 QPE/feedback cases,5 direct recipe cases and42 additional
+LP,Hubbard,qubitization and finite-field cases. The inventory rerun passes all12
+configurations. Original protobuf and JUnit property warnings remain explicit.
+
+Strict typing covers all4 changed Python files. Black,Ruff,Ecosystem scope,
+architecture,IR/API and whitespace checks pass. Focused register integration
+passes84 cases. Dependency policy retains578 existing findings with zero on
+the changed surface. Optional reference imports are guarded in the direct
+recipe fixture; the mandatory reference run executes all5 cases without skips.
