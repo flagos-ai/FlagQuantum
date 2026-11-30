@@ -146,3 +146,33 @@ checks cover both presence/absence modes: a required missing SDK fails collectio
 while a present SDK runs the comparison in both modes without skips. Migration
 of the 759 actual guard findings remains required; this contract alone does not
 close that check or certify unrelated historical skips.
+
+## Arithmetic and alias collection dependency closure — 2026-11-30
+
+Nine complete Add, modular-control, alias-preparation and And reference files
+now route each reported NumPy, Cirq and Matplotlib import through the existing
+ModuleNotFoundError boundary. Available packages execute the original test
+bodies and assertions. Missing dependencies explicitly skip optional collection
+and retain the original failure in mandatory mode. The guard implementation,
+policy scan, markers and numerical comparison logic are preserved.
+
+The complete nine-file regression passes 310 cases with 20 existing warnings.
+The existing real subprocess dependency-boundary suite passes seven cases,
+covering available/absent packages in optional/required mode and exact exception
+identity. Strict typing passes all nine files after resolving pre-existing
+annotations in alias tests and the invariant dictionary key type in the Add
+tensor comparison. The complex initial phase uses an explicit complex type.
+No model, arithmetic formula, gate comparison or assertion is weakened.
+
+The unchanged full dependency-policy scan reports 580 findings before this
+batch and 569 afterward. All eleven removed findings belong to these nine
+files. This actual current baseline supersedes earlier historical 576/578
+counts. The remaining findings keep Q-0009/Q-0011 open. Full source workflow
+and environment-lock acceptance remain independent of this collected-file
+closure. Architecture, IR and protected API checks pass. Primitive/model,
+measurement and complex-branch evidence remains with the unchanged domain
+owners and complete reference regressions.
+
+The direct Pylint input probe finds all eight distributions installed, but its
+openfermion resources extra still lacks PySCF, JAX, JAXlib and ASE. Their
+previously declined installation is not retried. Q-0100 therefore remains open.

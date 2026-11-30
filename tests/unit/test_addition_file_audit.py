@@ -161,10 +161,21 @@ def execute(notebook: dict[str, Any]) -> dict[str, Any]:
 
 def test_complete_frozen_and_native_notebooks(monkeypatch: pytest.MonkeyPatch) -> None:
     import IPython.display
-    import matplotlib
+
+    try:
+        import matplotlib
+    except ModuleNotFoundError as error:
+        from tests._reference_dependencies import unavailable_reference
+
+        unavailable_reference(error)
 
     matplotlib.use("Agg", force=True)
-    import matplotlib.pyplot as plt
+    try:
+        import matplotlib.pyplot as plt
+    except ModuleNotFoundError as error:
+        from tests._reference_dependencies import unavailable_reference
+
+        unavailable_reference(error)
 
     original = json.loads(
         (REFERENCE / "qualtran/bloqs/arithmetic/addition.ipynb").read_text()

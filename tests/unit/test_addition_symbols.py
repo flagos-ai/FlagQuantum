@@ -47,7 +47,12 @@ def test_every_source_addition_glyph_and_direction(
 
 @pytest.mark.parametrize("left,right", [(3, 3), (4, 4), (2, 4), (2, 5), (3, 4), (3, 5)])
 def test_original_bit_diagram_assertions(left: int, right: int) -> None:
-    import cirq
+    try:
+        import cirq
+    except ModuleNotFoundError as error:
+        from tests._reference_dependencies import unavailable_reference
+
+        unavailable_reference(error)
     from qualtran import QUInt
     from qualtran.bloqs.arithmetic import Add
 

@@ -166,7 +166,12 @@ def test_complete_small_operators_every_raw_history_inverse_and_append(
 ) -> None:
     from itertools import product
 
-    import numpy as np
+    try:
+        import numpy as np
+    except ModuleNotFoundError as error:
+        from tests._reference_dependencies import unavailable_reference
+
+        unavailable_reference(error)
     import torch
     from qualtran import BQUInt
     from qualtran import Register as SourceRegister

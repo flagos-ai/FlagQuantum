@@ -186,7 +186,12 @@ def test_shared_subtraction_exact_inverse_primitives_complex_residues_and_work(
 ) -> None:
     from collections import Counter
 
-    import numpy as np
+    try:
+        import numpy as np
+    except ModuleNotFoundError as error:
+        from tests._reference_dependencies import unavailable_reference
+
+        unavailable_reference(error)
 
     from flagquantum.compiler.registers.modular.controlled_modular_subtraction_component import (
         controlled_modular_subtraction_program,

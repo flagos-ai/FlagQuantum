@@ -3,7 +3,12 @@
 from collections.abc import Mapping
 from dataclasses import replace
 
-import numpy as np
+try:
+    import numpy as np
+except ModuleNotFoundError as error:
+    from tests._reference_dependencies import unavailable_reference
+
+    unavailable_reference(error)
 import pytest
 import torch
 
@@ -49,7 +54,7 @@ def test_rebinding_binary_nodes_match_original_complete_tensor_and_gradient(
 
     source = Join(QAny(width)) if join else Split(QAny(width))
     signature = native_signature(source.signature)
-    labels: dict[tuple[str, int], int] = {}
+    labels: dict[tuple[object, int], int] = {}
     source_in, incoming = source_bindings(source.signature.lefts(), "in", labels)
     source_out, outgoing = source_bindings(source.signature.rights(), "out", labels)
     nodes = register_bit_wiring_nodes(

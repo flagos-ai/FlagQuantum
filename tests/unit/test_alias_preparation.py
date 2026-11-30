@@ -1,6 +1,7 @@
 """Alias PREPARE source composition, coherent samples and logical junk."""
 
 from collections import Counter
+from collections.abc import Mapping, Sequence
 from itertools import product
 from math import acos, sin, sqrt
 
@@ -67,7 +68,7 @@ def expected_state(
     logical_size = flag + 1
     out = torch.zeros(1 << (logical_size + len(work)), dtype=torch.complex128)
     rows = len(table.keep)
-    phase = 1
+    phase = 1 + 0j
     odd = rows // (rows & -rows)
     if odd != 1:
         ratio = odd / (1 << (odd - 1).bit_length())
@@ -105,7 +106,9 @@ def expected_state(
         sparse_alias_sampling_table({3: 1, 0: 3}, 4, precision=0.25),
     ],
 )
-def test_prepare_restore_logical_junk_and_all_small_histories(table):
+def test_prepare_restore_logical_junk_and_all_small_histories(
+    table: AliasSamplingTable,
+) -> None:
     bound, sparse = layout(table)
     expected = expected_state(table, bound, sparse)
     size = expected.numel().bit_length() - 1
@@ -151,10 +154,22 @@ def test_prepare_restore_logical_junk_and_all_small_histories(table):
         (False, "diagram"),
     ],
 )
-def test_source_parent_graph_leaves_and_complex_output(sparse_mode, fixture):
+def test_source_parent_graph_leaves_and_complex_output(
+    sparse_mode: bool, fixture: str
+) -> None:
     pytest.importorskip("qualtran")
-    import cirq
-    import numpy as np
+    try:
+        import cirq
+    except ModuleNotFoundError as error:
+        from tests._reference_dependencies import unavailable_reference
+
+        unavailable_reference(error)
+    try:
+        import numpy as np
+    except ModuleNotFoundError as error:
+        from tests._reference_dependencies import unavailable_reference
+
+        unavailable_reference(error)
     from qualtran.bloqs.arithmetic import LessThanEqual
     from qualtran.bloqs.basic_gates import CSwap, OnEach
     from qualtran.bloqs.data_loading.qrom import QROM
@@ -188,10 +203,10 @@ def test_source_parent_graph_leaves_and_complex_output(sparse_mode, fixture):
             weights, precision=0.05
         )
     elif sparse_mode:
-        weights = {3: 1, 0: 3}
-        table = sparse_alias_sampling_table(weights, 4, precision=0.25)
+        sparse_weights = {3: 1, 0: 3}
+        table = sparse_alias_sampling_table(sparse_weights, 4, precision=0.25)
         source = SparseStatePreparationAliasSampling.from_sparse_dict(
-            weights, 4, precision=0.25
+            sparse_weights, 4, precision=0.25
         )
     else:
         table = alias_sampling_table((0, 1, 2), precision=0.5)
@@ -327,7 +342,7 @@ def test_source_parent_graph_leaves_and_complex_output(sparse_mode, fixture):
     ("weights", "precision"),
     [((1, 3), 1.0), ((1, 1, 1), 0.25), ((1, 2, 3), 0.5), ((1, 2, 3, 4), 0.3)],
 )
-def test_dense_alias_resource_model(weights, precision):
+def test_dense_alias_resource_model(weights: Sequence[float], precision: float) -> None:
     pytest.importorskip("qualtran")
     from qualtran.bloqs.state_preparation import StatePreparationAliasSampling
 
@@ -355,7 +370,9 @@ def test_dense_alias_resource_model(weights, precision):
         ({15: 4, 1: 1}, 16, 0.125),
     ],
 )
-def test_sparse_alias_resource_model(weights, size, precision):
+def test_sparse_alias_resource_model(
+    weights: Mapping[int, float], size: int, precision: float
+) -> None:
     pytest.importorskip("qualtran")
     from qualtran.bloqs.state_preparation.state_preparation_alias_sampling import (
         SparseStatePreparationAliasSampling,
@@ -376,7 +393,7 @@ def test_sparse_alias_resource_model(weights, size, precision):
 
 
 @pytest.mark.ftqc_reference
-def test_sparse_singleton_has_no_source_cost():
+def test_sparse_singleton_has_no_source_cost() -> None:
     pytest.importorskip("qualtran")
     from qualtran.bloqs.state_preparation.state_preparation_alias_sampling import (
         SparseStatePreparationAliasSampling,
