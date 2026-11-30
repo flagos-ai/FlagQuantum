@@ -368,19 +368,24 @@ def test_explicit_adjoint_matches_original_graph_and_all_small_histories(
             scalar_phase_ir,
         )
 
-        positions = [i for i, op in enumerate(normalized) if op.wires == (n,)]
-        candidates = [
-            positions[i : i + 4]
-            for i in range(len(positions) - 3)
-            if [normalized[j].name for j in positions[i : i + 4]]
-            == ["x", "phase", "x", "phase"]
-        ]
+        candidates = []
+        for start in range(len(normalized) - 3):
+            group = normalized[start : start + 4]
+            if (
+                [op.name for op in group] == ["x", "phase", "x", "phase"]
+                and len(group[0].wires) == 1
+                and all(op.wires == group[0].wires for op in group)
+                and group[1].params["theta"] == pytest.approx(scalar_angles[0])
+                and group[3].params["theta"] == pytest.approx(scalar_angles[0])
+            ):
+                candidates.append(list(range(start, start + 4)))
         assert len(candidates) == 1
         carrier = candidates[0]
         assert_source_wire_streams(
             tuple(normalized[i] for i in carrier),
-            scalar_phase_ir(n, scalar_angles[0]),
+            scalar_phase_ir(normalized[carrier[0]].wires[0], scalar_angles[0]),
         )
+        # Proposal 119 permits any existing carrier for this exact scalar.
         # The source scalar is a disconnected zero-port graph node. Its
         # frozenset tie has no portable order relative to the logical calls.
         # Compare its complete four-gate carrier separately, retaining its phase.

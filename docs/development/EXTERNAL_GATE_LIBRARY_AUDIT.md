@@ -832,3 +832,12 @@ architecture, IR and API checks pass. The two MatrixGate source-graph cases
 previously raising a lease error now reach the independent old carrier-position
 assertion. That assertion and the broader 352-case gate-stream baseline remain
 open, so this correction does not close the external-gate parent.
+
+The explicit-adjoint source comparison now identifies the unique exact scalar
+carrier by its complete four-gate recipe and angle. Proposal 119 allows an
+existing carrier, so its physical index is verified independently for each
+stream. The scalar's complete recipe, count, complex phase and all non-scalar
+per-wire order checks remain mandatory. The eight explicit-adjoint cases pass
+on the default SDK profile, including the two cases previously stopped by the
+missing lease. Controlled-child comparisons retain their existing exact stream
+requirements and their unresolved failures.
