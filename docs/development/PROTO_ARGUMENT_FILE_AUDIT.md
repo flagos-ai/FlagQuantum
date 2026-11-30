@@ -118,3 +118,27 @@ relational transport. This follow-up does not claim arbitrary parse_expr
 compatibility. These format operations emit no quantum primitives and own no
 work bits. Existing Piecewise width/count consumers retain their exact gate,
 feedback, full-complex-branch and work-zero certificates.
+
+## Complete elementary-function families — 2026-11-30
+
+The original argument text codec successfully roundtrips tanh, coth, sech,
+csch, asinh, acosh, atanh, acoth, asech, acsch, cot, sec, csc, acot, asec and
+acsc. A fresh sixteen-value unchanged-source intake found that the native
+explicit constructor table rejected every one. The existing bounded AST owner
+now dispatches these constructors through the same SymPy path as sin/cos and
+sinh/cosh. No callable discovery or reference-source modification is involved.
+The original source bytes, expression types and values match for each family,
+including inverse-hyperbolic and reciprocal functions inside Piecewise.
+
+The complete argument-file regression passes 71 cases. Its existing code,
+attribute, subscript, unknown-call, root-relation and eager-integer budget
+refusals remain active. Ten trigonometric library consumers and 84 register
+integration cases pass together. Strict typing passes both changed Python
+files; Black, Ruff, Compiler scope and architecture pass. This format-only
+change emits zero primitives, owns no quantum workspace and reuses the exact
+existing Piecewise consumer amplitude, feedback and cleanup evidence.
+
+Complete Q-0864 remains open for further source constructors and standalone
+relational decoding. A bounded explicit grammar does not establish arbitrary
+parse_expr compatibility. Intake and regression receipts use the
+ g2-phase-nondefault-elementary-family prefix in the external reference folder.
