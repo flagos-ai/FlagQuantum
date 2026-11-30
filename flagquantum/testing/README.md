@@ -145,6 +145,12 @@ without importing pytest into the shared implementation.
 
 ## Notebook execution
 
+The private component type checker inspects actual SSA register edges in one
+verified stored body, including primitive leaves and typed calls. Core retains
+admission and loose storage legality. Testing applies the original ANY/STRICT
+compatibility statuses. Run tests/unit/test_component_type_checks.py for mixed
+gate/call bodies, measurement and Split/Join metadata.
+
 Count and serialization example-reporting checks wrap explicit providers and
 format-owned codecs. Unexpected factory/provider/equality errors return ERROR,
 codec stages retain FAIL, and cancellation propagates. The complete five-check

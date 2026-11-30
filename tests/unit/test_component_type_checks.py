@@ -4,8 +4,15 @@ from dataclasses import replace
 
 import pytest
 
+from flagquantum import Circuit
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
-from flagquantum.core.ir.program import FunctionRecord
+from flagquantum.compiler.registers.component_gate_function import bit_gate_function
+from flagquantum.core.ir.program import (
+    FunctionRecord,
+    Operation,
+    ProgramRecord,
+    ValueRef,
+)
 from flagquantum.core.ir.program.register_types import (
     opaque_register_type,
     signed_register_type,
@@ -73,3 +80,82 @@ def test_actual_edge_types_and_original_severity(
     )
     with pytest.raises(ValueError):
         check_component_types(bad)
+
+
+@pytest.mark.parametrize("mismatch", (False, True))
+def test_mixed_primitive_and_typed_calls(mismatch: bool) -> None:
+    from qualtran import QDTypeCheckingSeverity, QInt, QUInt, check_dtypes_consistent
+
+    circuit = Circuit(1)
+    circuit.h(0)
+    dtype = RegisterType("bit", 1)
+    function = bit_gate_function("main", (Register("q", dtype),), circuit.to_ir())
+    block = function.blocks[0]
+    assert block.return_values is not None
+    predecessor = ValueRef("entry", 100, "register")
+    result = ValueRef("entry", 101, "register")
+    leaf = FunctionRecord(
+        "leaf",
+        (),
+        registers=(
+            Register(
+                "word",
+                signed_register_type(3) if mismatch else unsigned_register_type(3),
+            ),
+        ),
+    )
+    record = ProgramRecord(
+        (
+            replace(
+                function,
+                registers=(
+                    Register("q", dtype),
+                    Register("word", unsigned_register_type(3)),
+                ),
+                blocks=(
+                    replace(
+                        block,
+                        arguments=(*block.arguments, predecessor),
+                        operations=(
+                            *block.operations,
+                            Operation("call", (predecessor,), (result,), callee="leaf"),
+                        ),
+                        return_values=(*block.return_values, result),
+                    ),
+                ),
+            ),
+            leaf,
+        )
+    )
+    checked = check_component_types(record)
+    source_status = CheckStatus.PASS
+    for severity in QDTypeCheckingSeverity:
+        if not check_dtypes_consistent(
+            QUInt(3),
+            QInt(3) if mismatch else QUInt(3),
+            type_checking_severity=severity,
+        ):
+            source_status = (
+                CheckStatus.FAIL if severity.name == "LOOSE" else CheckStatus.UNVERIFIED
+            )
+            break
+    assert checked.status is source_status
+    if mismatch:
+        assert checked.message.startswith("ANY")
+
+
+def test_primitive_measurement_and_rebinding_metadata() -> None:
+    from flagquantum.compiler.registers.component_rebindings import (
+        join_word_function,
+        split_word_function,
+    )
+    from tests.unit.test_program_owned_measurement import measured_function
+
+    for function in (
+        measured_function(),
+        split_word_function("main", unsigned_register_type(3)),
+        join_word_function("main", unsigned_register_type(3)),
+    ):
+        assert (
+            check_component_types(ProgramRecord((function,))).status is CheckStatus.PASS
+        )

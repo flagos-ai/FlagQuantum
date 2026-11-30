@@ -23,13 +23,21 @@ allocations or model costs are emitted by these inspection helpers.
 | Assert/check example quantum typing | _component_type_checks and _example_protocol_checks |
 | Consistent classical action | _classical_action |
 
-Q-0937 remains open for the concrete mixed primitive/typed-call executable
-typing context. Current traversal accepts finite typed-call bodies and rejects
-mixed primitive entry bodies. Interchange connection assertions can already
-inspect those connections independently of executable admission. The remaining
-obligation needs successful and failing mixed-body evidence through the existing
-traversal boundary. Existing shaped CNOT full complex-operator, count, source
-decomposition and real notebook execution evidence is reused.
+Q-0937 is closed under the approved faithful-source migration rule. The final
+typing check uses the existing verified stored-entry boundary and scans actual
+SSA register identities, including primitive leaves, typed calls, owned
+measurement, classical access, explicit casts and Split/Join. It reuses Core
+port flattening and compatibility rules. No Compiler traversal contract changes.
+The successful mixed Hadamard/call fixture and three-bit signed/unsigned
+UNVERIFIED fixture cover the former gap. Original one-bit compatibility accepts
+all nominal types, so the initial one-bit mismatch expectation was discarded.
+Complete 100-case native/unchanged-source regression, strict typing on both
+changed files and architecture/IR/API checks pass. Existing shaped CNOT full
+complex-operator, count, source decomposition and real notebook execution
+evidence is reused. The definition map above supersedes historical open-status
+notes below. Native result records, explicit adapters and verifier diagnostics
+remain the documented architectural adaptations. Upstream vacuous use checks,
+negative-index acceptance and typing-wrapper behavior remain separately recorded.
 
 The reference is Qualtran v0.7.0 at
 `bcb17bb25360ed68ce3bc084645db3e929799389`. The frozen files are
