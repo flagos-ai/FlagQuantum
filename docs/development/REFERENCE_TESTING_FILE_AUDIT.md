@@ -127,3 +127,20 @@ graph against nine independently declared calls. Stored calls, model expressions
 and physical primitives retain their separate owners and meanings. This checker
 emits no quantum instructions. Existing graph/complex/measurement/work evidence
 is reused. Q-0937 remains open for its complete generic graph audit.
+
+## Actual graph edge type checking, 2026-11-30
+
+The private `_component_type_checks.check_component_types` reads actual call
+predecessor and output bindings from existing Compiler traversal. It also checks
+the entry return edges. Core register compatibility supplies all three severity
+decisions. This closes the separately supplied type-list limitation for the
+existing finite typed-call graph profile, without adding a graph representation
+or changing RegisterExample. Invalid graphs retain traversal refusal. Native
+status messages use native type records rather than foreign connection reprs.
+
+Nine cases cover same type, loose integer compatibility, opaque compatibility,
+scalar and shaped ports, empty arrays and missing entries. Decisions compare
+against unchanged source type checking. Strict typing covers both complete
+files. No quantum instructions or model estimates are emitted. Existing full
+complex and measured workspace evidence is reused. Mixed primitive bodies and
+arbitrary source graph adaptation remain explicit Q-0937 audit boundaries.

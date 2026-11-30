@@ -76,6 +76,11 @@ state through `circuit.append(op)`. Run its source-differential checks with
 
 ## Register example checks
 
+The private `_component_type_checks.check_component_types` derives actual input
+and return edges from existing finite typed-call traversal. It applies existing
+register compatibility at all three severities. Empty arrays supply no edges.
+`test_component_type_checks.py` compares scalar and shaped source decisions.
+
 The private `_component_count_checks.check_component_counts` compares explicitly
 independent declared and decomposed component maps. It reuses Compiler's ordered
 generalizer, preserves symbolic multiplicities and reports missing, unverified,
