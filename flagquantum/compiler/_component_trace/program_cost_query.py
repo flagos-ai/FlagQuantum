@@ -74,6 +74,15 @@ def query_program_qec_gate_cost(
 
     def compute(name: str, child: Callable[[str], QECGateCost]) -> QECGateCost:
         function = functions[name]
+        if (
+            function.registers == ()
+            and len(function.blocks) == 1
+            and all(
+                operation.opcode in {"constant", "scalar_phase"}
+                for operation in function.blocks[0].operations
+            )
+        ):
+            return QECGateCost()
         if not _has_call_decomposition(function, functions):
             if name not in terminal_keys:
                 raise ValueError(

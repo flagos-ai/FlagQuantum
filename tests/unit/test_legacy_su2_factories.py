@@ -82,7 +82,7 @@ def test_named_constructor_preserves_source_calls_gates_complex_state_and_resour
         gate
         for step in original_steps
         for gate in (
-            scalar_phase_ir(2, float(step.exponent) * pi)
+            scalar_phase_ir(0, float(step.exponent) * pi)
             if isinstance(step, GlobalPhase)
             else pauli_rotation_ir(
                 "x" if type(step).__name__ == "Rx" else "z", 0, float(step.angle)
@@ -106,7 +106,7 @@ def test_named_constructor_preserves_source_calls_gates_complex_state_and_resour
     actual = Counter(g.name for g in bound.circuit.instructions)
     assert actual["rz"] == 2 and actual["rx"] == 1
     assert actual["phase"] == actual["x"] == 2
-    assert [event.kind for event in bound.events] == ["allocate", "free"]
+    assert bound.events == ()
     for precision in (torch.complex64, torch.complex128):
         initial = torch.zeros(8, dtype=precision)
         amplitudes = torch.tensor([1 + 2j, -2j, 3 - 1j, -2 + 1j], dtype=precision)

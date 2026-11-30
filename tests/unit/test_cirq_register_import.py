@@ -181,11 +181,11 @@ def test_concrete_global_phase_uses_an_existing_wire() -> None:
     assert not bound.events
     assert [instruction.name for instruction in bound.circuit.instructions] == [
         "h",
-        "x",
-        "phase",
-        "x",
-        "phase",
         "t",
+        "x",
+        "phase",
+        "x",
+        "phase",
     ]
     state = torch.tensor([1j, 2 - 1j], dtype=torch.complex128)
     state /= state.norm()
@@ -196,10 +196,7 @@ def test_concrete_global_phase_uses_an_existing_wire() -> None:
     phase_only = import_cirq_register_optree(cirq.global_phase_operation(-1j))
     scalar = bind_register_program(phase_only, (), clean=(0,))
     assert not scalar.outputs
-    assert [(e.kind, e.wires) for e in scalar.events] == [
-        ("allocate", (0,)),
-        ("free", (0,)),
-    ]
+    assert scalar.events == ()
     with_scratch = Circuit(1, dtype=torch.complex128)
     with_scratch.append(FieldOperation(1, scalar.circuit.instructions))
     torch.testing.assert_close(

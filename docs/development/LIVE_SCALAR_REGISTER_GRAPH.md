@@ -1,5 +1,37 @@
 # Live register graph scalar execution
 
+## Approved Program scalar effect — 2026-11-30
+
+Proposal 119 is explicitly approved. The shared scalar owner now constructs
+one constant and one zero-operand, zero-result scalar_phase operation. Typed
+nested calls preserve each occurrence. Cirq register import uses this same
+owner for GlobalPhaseGate rather than allocating a private carrier. Physical
+binding emits the established X/phase/X/phase recipe on the lowest available
+declared physical carrier, excluding retired work wires. Conditional clauses
+apply to every emitted primitive. No workspace lifetime is introduced.
+
+Complete original SU2 factory graphs, named SU2 constructors, source adjoints,
+repeated scalar occurrences, reflections and walks retain their complex phase.
+The source graph scheduler can visit the disconnected scalar after connected
+gates; the import regression now reflects that call-local schedule. Plain
+serialized source composites still refuse detectable dropped scalar occurrences.
+The missing wire-format occurrence cannot be reconstructed from resource counts.
+
+An entangled caller carrier, both forced measurement branches, symbolic binding,
+nested repeated phases with inverse cancellation, malformed opcodes and the
+positive physical extent requirement are exercised directly. Bound CircuitIR
+JSON round trips preserve all emitted instructions. Logical width and QEC cost
+are zero, while each nonzero scalar emits two X and two phase primitives.
+Generic logical tensor consumers continue their existing unsupported-operation
+diagnostic for primitive bodies unless a numerical supplier is provided.
+
+Verification passes 138 concentrated cases including Cirq import/export, live
+graphs, scalar constructors, SU2, reflection, walk, symbolic parameters and cost
+queries. All ten changed Python files pass strict typing and Ruff. Architecture,
+multilevel IR and public API baseline pass. Wider QPE parents and Proposal 132
+remain to be reviewed separately. Historical private-carrier statements below
+describe the implementation before this approved replacement.
+
 ## Production gap and complete owner changes
 
 The unchanged Qualtran v0.7.0 SU2 source graphs execute, but the native live

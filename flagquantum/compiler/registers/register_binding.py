@@ -19,6 +19,7 @@ from ...core.parameters import Parameter, ParameterExpression
 from .component_schedule import local_operation_order
 from .entry_bindings import entry_input_layout, validate_executable_registers
 from .layout.workspace import RegisterWorkspace, WorkspaceLease
+from .primitives.global_phase import scalar_phase_ir
 from .program_calls import _expand
 
 
@@ -160,6 +161,7 @@ def bind_register_program(
     binder = _PhysicalBinding(
         RegisterWorkspace(clean, borrowed=borrowed), measured_workspace
     )
+    binder.scalar_carriers = set(all_wires)
     for wire, dirty in input_ownership:
         binder.pool.adopt((wire,), dirty=dirty)
         binder.adopted.add(wire)
@@ -230,6 +232,7 @@ class _PhysicalBinding:
         self.adopted: set[int] = set()
         self.empty_leases: list[WorkspaceLease] = []
         self.next_bit = 0
+        self.scalar_carriers: set[int] = set()
 
     def emit(self, position: int, operation: Operation) -> None:
         opcode = operation.opcode
@@ -298,6 +301,8 @@ class _PhysicalBinding:
                 )
                 self.live.difference_update(wires)
                 self.adopted.difference_update(wires)
+                if self.measured_workspace == "retire":
+                    self.scalar_carriers.difference_update(wires)
             self.instructions.append(
                 Instruction(
                     "measure",
@@ -433,6 +438,15 @@ class _PhysicalBinding:
                 metadata["conditions"] = clauses[0]
             else:
                 metadata["condition_clauses"] = clauses
+        if operation.opcode == "scalar_phase":
+            if not self.scalar_carriers:
+                raise ValueError("scalar phase requires an existing physical carrier")
+            angle = self.scalars[dict(operation.parameters)["theta"]]
+            self.instructions.extend(
+                replace(gate, metadata=metadata)
+                for gate in scalar_phase_ir(min(self.scalar_carriers), angle)
+            )
+            return
         self.instructions.append(
             Instruction(
                 operation.opcode,

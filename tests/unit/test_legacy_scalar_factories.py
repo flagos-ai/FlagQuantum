@@ -35,7 +35,7 @@ def _resolve(source: Any) -> ProgramRecord:
 
 @pytest.mark.parametrize("exponent", (0.0, 0.5, -0.7, 1.7, -2.3))
 @pytest.mark.parametrize("adjoint", (False, True))
-def test_complete_scalar_constructor_source_phase_private_carrier_and_separate_model(
+def test_complete_scalar_constructor_source_phase_existing_carrier_and_separate_model(
     exponent: float, adjoint: bool
 ) -> None:
     from qualtran.bloqs.basic_gates import GlobalPhase
@@ -50,9 +50,7 @@ def test_complete_scalar_constructor_source_phase_private_carrier_and_separate_m
     assert bound.outputs == ()
     actual = Counter(g.name for g in bound.circuit.instructions)
     assert actual == ({} if exponent == 0 else {"x": 2, "phase": 2})
-    assert [event.kind for event in bound.events] == (
-        [] if exponent == 0 else ["allocate", "free"]
-    )
+    assert bound.events == ()
     assert [(gate.name, gate.wires) for gate in bound.circuit.instructions] == (
         []
         if exponent == 0

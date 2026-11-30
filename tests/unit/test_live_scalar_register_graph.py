@@ -175,7 +175,7 @@ def test_repeated_scalar_occurrences_and_registerless_root_preserve_multiplicity
         atol=2e-13,
         rtol=0,
     )
-    assert Counter(e.kind for e in bound.events) == {"allocate": 3, "free": 3}
+    assert bound.events == ()
 
 
 def test_scalar_after_measured_arithmetic_preserves_every_complex_branch() -> None:

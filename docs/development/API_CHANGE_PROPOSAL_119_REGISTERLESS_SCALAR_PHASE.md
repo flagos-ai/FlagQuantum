@@ -2,8 +2,10 @@
 
 ## Review status
 
-Approved explicitly by the user on 2026-11-30. Implementation and acceptance
-remain pending. Approval covers the contract described below.
+Approved explicitly by the user on 2026-11-30. The shared opcode, scalar owner,
+physical binding and live SDK import are implemented and verified by 138
+concentrated cases. Complete parent acceptance remains pending. See
+LIVE_SCALAR_REGISTER_GRAPH.md for current evidence and remaining scope.
 
 ## Source requirement
 

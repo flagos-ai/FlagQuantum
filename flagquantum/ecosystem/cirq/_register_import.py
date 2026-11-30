@@ -14,9 +14,7 @@ from numpy.typing import NDArray
 
 from ...compiler.registers.component_builder import ComponentProgramBuilder
 from ...compiler.registers.component_gate_function import bit_gate_function
-from ...compiler.registers.primitives.global_phase import (
-    scalar_phase_ir,
-)
+from ...compiler.registers.primitives.global_phase_component import scalar_phase_program
 from ...core.ir import CircuitIR, Instruction
 from ...core.ir.program import FunctionRecord, ProgramRecord
 from ...core.ir.program.register_bindings import RegisterBinding
@@ -464,11 +462,10 @@ def import_cirq_register_optree(
             call(definition, qubits)
             continue
         if isinstance(gate, cirq.GlobalPhaseGate):
-            # A phase-only program allocates a clean scalar carrier from the pool.
-            qubits = (next(iter(live.words))[0] if live.words else object(),)
-            instructions = scalar_phase_ir(
-                0, _global_phase_angle(cirq, gate.coefficient)
+            builder.call_program(
+                scalar_phase_program(_global_phase_angle(cirq, gate.coefficient)), {}
             )
+            continue
         elif isinstance(gate, cirq.ResetChannel) and len(qubits) == 1:
             instructions = (Instruction("reset", (0,), metadata={"is_dynamic": True}),)
         elif _has_explicit_matrix(cirq, gate):

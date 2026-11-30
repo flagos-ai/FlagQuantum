@@ -305,6 +305,8 @@ def opcode_signature(
         return OpcodeSignature(opcode, operand_kinds=wires, result_kinds=wires)
     if opcode == CONSTANT_OPCODE:
         return OpcodeSignature(opcode, result_kinds=("scalar",))
+    if opcode == "scalar_phase":
+        return OpcodeSignature(opcode, parameters=("theta",))
     if opcode in {"bool_zero", "bool_one"}:
         return OpcodeSignature(opcode, result_kinds=("bool",))
     if opcode == "bool_xor":
