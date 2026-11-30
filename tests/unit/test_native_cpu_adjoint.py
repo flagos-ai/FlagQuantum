@@ -20,7 +20,7 @@ from flagquantum.runtime.executors.statevector.forward_executor import (
 from flagquantum.runtime.executors.statevector.reverse import (
     execute_torch_distributed_statevector_reverse,
 )
-from flagquantum.simulation.native_cpu import (
+from flagquantum.simulation.kernels.native_cpu import (
     compact_cpu_cx_adjoint_auxiliary_bytes,
     fused_compact_cx_adjoint_gather,
     fused_compact_cx_adjoint_inplace_,
@@ -46,8 +46,10 @@ from flagquantum.simulation.native_cpu import (
     native_cpu_rzz_available,
     use_compact_cpu_cx_adjoint_cycles,
 )
-from flagquantum.simulation.native_cpu.permutation import compact_cx_permutation_images
-from flagquantum.simulation.native_cpu.rotation import (
+from flagquantum.simulation.kernels.native_cpu.permutation import (
+    compact_cx_permutation_images,
+)
+from flagquantum.simulation.kernels.native_cpu.rotation import (
     native_cpu_forward_rotation_tile_qubits,
 )
 from flagquantum.simulation.statevector import cx_adjoint
@@ -289,7 +291,7 @@ def test_compact_cx_runtime_threshold_and_rollback(
     monkeypatch: pytest.MonkeyPatch,
     extension_loaded: bool,
 ) -> None:
-    import flagquantum.simulation.native_cpu.adjoint as native_adjoint
+    import flagquantum.simulation.kernels.native_cpu.adjoint as native_adjoint
 
     monkeypatch.setattr(native_adjoint, "_load_extension", lambda: extension_loaded)
     monkeypatch.delenv("FQ_NATIVE_CPU_COMPACT_CX_INDEX", raising=False)

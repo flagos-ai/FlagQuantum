@@ -3,13 +3,13 @@
 Repro commands
 --------------
 Scan curated benchmark results:
-  python benchmarks/audit_results.py --input benchmarks/results
+  python benchmarks/audit_results.py --input artifacts/benchmarks
 
 Fail unless every JSON file is valid sharded scalability evidence:
-  python benchmarks/audit_results.py --input benchmarks/results/scalability --require-scalability
+  python benchmarks/audit_results.py --input artifacts/benchmarks/scalability --require-scalability
 
 Write a machine-readable audit summary:
-  python benchmarks/audit_results.py --input benchmarks/results --json-output scalability_audit_summary.json
+  python benchmarks/audit_results.py --input artifacts/benchmarks --json-output scalability_audit_summary.json
 """
 
 from __future__ import annotations
@@ -254,9 +254,9 @@ def main() -> None:
     if args.input:
         input_texts = args.input
     elif args.require_scalability:
-        input_texts = ["benchmarks/results/scalability"]
+        input_texts = ["artifacts/benchmarks/scalability"]
     else:
-        input_texts = ["benchmarks/results"]
+        input_texts = ["artifacts/benchmarks"]
     inputs = [Path(item) for item in input_texts]
     if args.require_scalability:
         inputs = [

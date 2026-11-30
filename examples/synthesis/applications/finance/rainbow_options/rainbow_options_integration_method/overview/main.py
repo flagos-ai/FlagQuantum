@@ -9,7 +9,7 @@ from examples.synthesis.applications.finance.rainbow_options.rainbow_options_dir
 
 from .workflow import Pricing, run_pricing
 
-OUTPUT = Path("artifacts/development/rainbow-integration")
+OUTPUT = Path("artifacts/validation/rainbow-integration")
 
 
 def report(result: Pricing) -> None:

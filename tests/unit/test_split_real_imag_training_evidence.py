@@ -20,7 +20,9 @@ SPEC.loader.exec_module(MODULE)
 
 def _payload() -> dict:
     return json.loads(
-        (ROOT / "artifacts/split_real_imag_training_a800_20260824.json").read_text()
+        (
+            ROOT / "artifacts/validation/split_real_imag_training_a800_20260824.json"
+        ).read_text()
     )
 
 

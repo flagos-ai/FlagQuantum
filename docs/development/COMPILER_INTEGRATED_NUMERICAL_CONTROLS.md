@@ -12,7 +12,7 @@ native Python overhead rather than porting another upstream algorithm.
 
 ## Source isolation and independent acceptance
 
-The [complete archive](evidence/compiler-integrated-numerical-controls.json)
+The [complete archive](../../artifacts/validation/compiler-integrated-numerical-controls.json)
 retains the exact driver, source hashes, paired outputs, metrics, adapter audits,
 raw timing samples and separate Python allocation observations. Candidate code is
 integrated main above. For each baseline observation, only

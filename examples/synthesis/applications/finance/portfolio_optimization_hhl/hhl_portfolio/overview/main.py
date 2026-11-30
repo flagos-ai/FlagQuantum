@@ -5,7 +5,7 @@ from pathlib import Path
 from .model import ASSETS
 from .workflow import Result, run_workflow
 
-OUTPUT = Path("artifacts/development/hhl-portfolio")
+OUTPUT = Path("artifacts/validation/hhl-portfolio")
 
 
 def report(result: Result) -> None:

@@ -9,7 +9,7 @@ from .workflow import run_workflow
 
 
 def run_example() -> None:
-    output = Path("artifacts/development/adapt-qaoa")
+    output = Path("artifacts/validation/adapt-qaoa")
     result = run_workflow()
     print("Independent exact minimum energy:", float(costs().min()))
     print(

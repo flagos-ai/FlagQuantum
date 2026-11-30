@@ -8,7 +8,7 @@ the provider's inner communication route.
 ## Current result
 
 The authoritative F4 artifact is
-[`artifacts/flagos_workload_capability_f4_20260826.json`](../../artifacts/flagos_workload_capability_f4_20260826.json).
+[`artifacts/validation/flagos_workload_capability_f4_20260826.json`](../../artifacts/validation/flagos_workload_capability_f4_20260826.json).
 It classifies the fixed evidence set as follows:
 
 | Capability | Status | Exact evidence boundary |

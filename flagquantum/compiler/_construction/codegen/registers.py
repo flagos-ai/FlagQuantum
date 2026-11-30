@@ -14,6 +14,10 @@ from typing import Literal
 
 import torch
 
+from flagquantum.compiler.construction.composition import (
+    controlled_instruction,
+    inverted_instruction,
+)
 from flagquantum.compiler.frontends._structured.model import (
     Block,
     HybridProgram,
@@ -25,7 +29,6 @@ from flagquantum.compiler.frontends._structured.model import (
 from flagquantum.compiler.frontends._structured.verifier import Diagnostic
 from flagquantum.core.operators.channels import amplitude_damping_channel
 
-from ....core._composition import controlled_instruction, inverted_instruction
 from ....core.ir import CircuitIR, Instruction
 from ...lowering.noise import _encode_channel_instruction
 from ...optimization.canonicalization import merge_self_inverse

@@ -10,7 +10,7 @@ replacement forwarding or compatibility layer.
 
 | Removed internal definition | Existing numerical owner |
 | --- | --- |
-| `simulation.statevector.cx_adjoint.cpu_cx_permutation_images` | `simulation.native_cpu.permutation.compact_cx_permutation_images` |
+| `simulation.statevector.cx_adjoint.cpu_cx_permutation_images` | `simulation.kernels.native_cpu.permutation.compact_cx_permutation_images` |
 | `simulation.tensor_network.entrypoints.build_tensor_network` | `simulation.tensor_network.local.build_local_tensor_network` |
 | `simulation.tensor_network.entrypoints.build_tensor_network_expectation` | `simulation.tensor_network.observables.build_tensor_network_expectation` |
 | `simulation.tensor_network.entrypoints.build_tensor_network_hamiltonian_expectation` | `simulation.tensor_network.observables.build_tensor_network_hamiltonian_expectation` |
@@ -108,3 +108,8 @@ print(result.state.abs().square())
 Users keep the same API. Internal consumers use the defining numerical modules.
 This batch does not change runner routing, resource quotas, scientific workloads,
 or execution semantics, and makes no accelerator or scalability claim.
+
+The later [native CPU kernel relocation](native-cpu-kernel-ownership.md) moves
+this internal provider to its final owner without retaining the old private
+package. Earlier references to a native public provider describe its domain
+entry, not a Stable API freeze of the implementation locator.

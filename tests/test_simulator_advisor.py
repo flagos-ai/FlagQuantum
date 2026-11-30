@@ -18,14 +18,15 @@ from flagquantum.ecosystem.simulators import (
     _calibration,
     recommend,
 )
-from flagquantum.ecosystem.simulators._evidence import bundled_report
+from flagquantum.ecosystem.simulators._evidence import SOURCE_PATH, bundled_report
+from tools.architecture.source_relocations import source_path
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
 REPORT = (
     ROOT
+    / "artifacts"
     / "benchmarks"
-    / "results"
     / "comparison"
     / "simulator_comparison_cpu_arm64_20260923.json"
 )
@@ -98,7 +99,8 @@ def test_bundled_advisor_evidence_tracks_the_measured_report() -> None:
             available_engines=ALL_ENGINES,
         )
 
-        assert decision.evidence_source == REPORT.relative_to(ROOT).as_posix()
+        assert decision.evidence_source == SOURCE_PATH
+        assert source_path(ROOT, decision.evidence_source) == REPORT
         assert decision.evidence_sha256 == hashlib.sha256(raw).hexdigest()
         by_engine = {candidate.engine: candidate for candidate in decision.candidates}
         for engine, measured in measured_row["engines"].items():
@@ -123,7 +125,7 @@ def test_workload_manifest_binds_builder_ir_to_existing_timing_rows() -> None:
 
     assert manifest["schema"] == "flagquantum.simulator_workload_ir_manifest.v1"
     assert manifest["benchmark_report"] == {
-        "path": REPORT.relative_to(ROOT).as_posix(),
+        "path": SOURCE_PATH,
         "sha256": hashlib.sha256(REPORT.read_bytes()).hexdigest(),
     }
     assert hashlib.sha256(raw).hexdigest() == (

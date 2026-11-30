@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from typing import cast
 
-from ....compiler.select_lowering import unary_select_ir
+from flagquantum.compiler.lowering.select_lowering import unary_select_ir
+
 from ....core.ir import Instruction
 from ....runtime.dynamic.circuit import DynamicCircuit
 

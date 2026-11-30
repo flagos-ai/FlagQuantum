@@ -122,7 +122,7 @@ fixture, limit or baseline was changed to rescue the result. In particular,
 PMH can create a longer proposal than the incumbent and discard it only after
 allocating that proposal. The full source, driver, every sample, upstream license,
 setup failures and supervisor are retained in
-[evidence/compiler-linear-cnot.json](evidence/compiler-linear-cnot.json).
+[evidence/compiler-linear-cnot.json](../../artifacts/validation/compiler-linear-cnot.json).
 
 A successor must stop synthesis as soon as the monotonically accumulated PMH
 operation count cannot strictly beat the source block. It must preserve every

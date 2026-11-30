@@ -35,7 +35,7 @@ cost regression is measured.
 
 Baseline: `677c5d47d67f1fc71274be672548d6a626334852`.
 Frozen candidate: `3a10eb650f35994f9a2c5dfafcb7cb5507f42f95`.
-[All paired raw rows and protocol](evidence/qec_semantic_preparation_cpu_20261025.json)
+[All paired raw rows and protocol](../../artifacts/validation/qec_semantic_preparation_cpu_20261025.json)
 are retained, including warmups. Surface d9 X/native, three rounds, all-data X
 product,1025shots,batch128,seed53 and X/Z/measurement noise .005/.007/.009.
 Three fresh-process pairs in AB/BA/AB order; each process has one warmup and

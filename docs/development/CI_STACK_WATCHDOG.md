@@ -11,7 +11,7 @@ the FlagQuantum public API or SDKBench acceptance rules.
 
 ## Evidence and attribution limits
 
-The [evidence record](evidence/ci-stack-watchdog.json) retains observations,
+The [evidence record](../../artifacts/validation/ci-stack-watchdog.json) retains observations,
 reproduction sources, native stack symbols, selected CI excerpts and complete-log
 hashes. The tested compiler revision is
 `9456bc97e35599d884613145fe01657dae36a907`; this change starts from main

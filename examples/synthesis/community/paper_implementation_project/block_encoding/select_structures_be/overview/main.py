@@ -5,7 +5,7 @@ from pathlib import Path
 from .plots import save_projections
 from .workflow import run_workflow
 
-FOLDER = Path("artifacts/development/structured-blocks")
+FOLDER = Path("artifacts/validation/structured-blocks")
 
 
 def main() -> None:

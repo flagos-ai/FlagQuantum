@@ -19,7 +19,7 @@ and for where to report a vulnerability, see the repository-level
 | Benchmark runners and workloads | `benchmarks/` | Keep maintained, reproducible entry points. |
 | Machine-readable capability contracts | `contracts/` | Stable filenames and schema versions. |
 | Repository automation | `tools/` | No runtime dependency on repository tools. |
-| Curated evidence | `benchmarks/results/{local,comparison,smoke,scalability}/` | Keep only evidence needed by a current claim, regression, or release gate. |
+| Curated evidence | `artifacts/benchmarks/{local,comparison,smoke,scalability}/` | Keep only evidence needed by a current claim, regression, or release gate. |
 
 ## What does not belong
 
@@ -42,7 +42,7 @@ stronger maturity level.
    are committed.
 5. Superseded or bulky raw material is archived outside the source repository.
 
-New files under `benchmarks/results/` must also be listed in
+New files under `artifacts/benchmarks/` must also be listed in
 [`benchmarks/evidence-retention.toml`](../../benchmarks/evidence-retention.toml).
 The registry applies only to newly added evidence; it does not make existing
 artifacts deletion targets. Each entry explains why the artifact stays and uses
@@ -59,11 +59,11 @@ with `python tools/release/check_evidence_retention.py --base <revision>`.
 Historical benchmark families, provider batches, paper workspaces, task
 fragments, and agent-specific authoring workflows are stored outside the source
 repository. New compact, non-release artifact outputs use
-`artifacts/development/`. An external migration must preserve any links used by
+`artifacts/validation/`. An external migration must preserve any links used by
 published documents and capability manifests by updating them atomically and
 recording the source revision plus archive checksum.
 
-The source repository must not add `benchmarks/results/legacy/`,
+The source repository must not add `artifacts/benchmarks/legacy/`,
 `benchmarks/development/`, `benchmarks/research/`, `artifacts/legacy/`, paper
 submission workspaces, historical PR-readiness records, or project-specific
 `.codex/skills/` directories. Reusable workloads belong under
@@ -94,8 +94,8 @@ growth is reported for review without failing CI:
 | Any tracked file | 1,800,000 bytes | Hard |
 | Entire tracked tree | 61,900,000 bytes | Advisory |
 | Entire tracked tree | 3,010 files | Advisory |
-| `benchmarks/results/` | 23,700,000 bytes | Hard |
-| `benchmarks/results/` | 285 files | Hard |
+| `artifacts/benchmarks/` | 23,700,000 bytes | Hard |
+| `artifacts/benchmarks/` | 285 files | Hard |
 | `docs/development/` | 200 files | Advisory |
 
 Advisories retain visibility of growth without requiring feature authors to
@@ -116,11 +116,11 @@ post-merge baseline, measured before this note was added, is:
 | --- | ---: |
 | Entire tracked tree | 2,996 files |
 | Entire tracked tree | 61,781,105 bytes |
-| `benchmarks/results/` | 280 files |
-| `benchmarks/results/` | 23,664,402 bytes |
+| `artifacts/benchmarks/` | 280 files |
+| `artifacts/benchmarks/` | 23,664,402 bytes |
 | `docs/development/` | 192 files |
 
-The closeout audit found no byte-identical files under `benchmarks/results/`.
+The closeout audit found no byte-identical files under `artifacts/benchmarks/`.
 It also found no further artifact that met all removal conditions at once: no
 checked-in consumer, clear supersession or obsolescence, reproducibility or a
 verified archive copy, and a passing contract suite after removal. Large files

@@ -9,7 +9,7 @@ from tools.validation.validate_split_real_imag_optimizer_evidence import evidenc
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
-ARTIFACT = ROOT / "artifacts/split_real_imag_optimizer_a800_20260825.json"
+ARTIFACT = ROOT / "artifacts/validation/split_real_imag_optimizer_a800_20260825.json"
 
 
 def _payload() -> dict[str, object]:

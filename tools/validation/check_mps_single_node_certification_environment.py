@@ -51,7 +51,7 @@ def readiness_errors(
 
 def certification_commands(
     *,
-    output_root: str = "benchmarks/results/smoke/release_candidates/mps_single_node",
+    output_root: str = "artifacts/benchmarks/smoke/release_candidates/mps_single_node",
 ) -> tuple[str, ...]:
     """Return the frozen measured-training commands for every required world size."""
 

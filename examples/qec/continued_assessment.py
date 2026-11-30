@@ -19,8 +19,7 @@ from flagquantum.qec.decoders._ai.predecoder import Predecoder
 from flagquantum.qec.decoders._ai.training import Trainer
 
 AUDIT = (
-    archive.ROOT
-    / "docs/development/evidence/qec_ai_training_response_20261025/audit.json"
+    archive.ROOT / "artifacts/validation/qec_ai_training_response_20261025/audit.json"
 )
 PROTOCOL = archive.ROOT / "docs/development/QEC_AI_CONTINUED_PHYSICAL_ASSESSMENT.md"
 VALIDATION_SEED = 15000011

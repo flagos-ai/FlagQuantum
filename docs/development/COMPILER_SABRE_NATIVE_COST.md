@@ -74,7 +74,7 @@ The generator, adapter, evaluator, native/routing budgets and acceptance
 thresholds are unchanged. The driver reads the native operation budget from the
 pinned SDKBench workflow configuration rather than substituting one.
 
-[Raw stages, exact historical drivers and counterexample](evidence/sabre-native-cost.json)
+[Raw stages, exact historical drivers and counterexample](../../artifacts/validation/sabre-native-cost.json)
 retain the calibration, unguarded selector, guarded result, resource witness and
 measurements. Production source is main
 `10962eaa3189457e46a89469050060eebdd47fb4`; external SDKBench source is

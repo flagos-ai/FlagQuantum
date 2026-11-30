@@ -50,7 +50,7 @@ Formal Linux qualification remains deferred. No machine or service is restarted.
 
 ## Exact-main observations and decision
 
-The [exact-main control](evidence/scoped-commutation-main-resources.json) completes
+The [exact-main control](../../artifacts/validation/scoped-commutation-main-resources.json) completes
 once and passes its declaration, published at
 `628fa6f1bc49e87d514ab2950d2986b7dc3c9de8` before execution. The frozen driver
 loads the baseline's complete analysis and patches every captured analysis
@@ -84,12 +84,12 @@ required; the PR stays draft until those finish.
 
 ## Complete archives and independent replay
 
-The [inspected index](evidence/scoped-commutation-inspected-screen.json) and
-[fresh index](evidence/scoped-commutation-fresh-screen.json) reconstruct their
+The [inspected index](../../artifacts/validation/scoped-commutation-inspected-screen.json) and
+[fresh index](../../artifacts/validation/scoped-commutation-fresh-screen.json) reconstruct their
 original 3,707,970-byte and 3,579,193-byte reports byte-for-byte. They retain
 104 and 106 distinct normalized outputs respectively in three hashed chunks per
 draw. Every one of 480 original observations remains present. The
-[fresh producer-free replay](evidence/scoped-commutation-replay.json) validates
+[fresh producer-free replay](../../artifacts/validation/scoped-commutation-replay.json) validates
 all rows, fixture hashes, source pins, output hashes, layouts and returned
 metrics without importing FlagQuantum, Qiskit or Cirq. Maximum semantic residuals
 are 6.072657351995283e-14 and 3.3382154094629775e-14 against unchanged 1e-8.
@@ -97,7 +97,7 @@ Three-probe rows retain their explicitly limited coverage.
 
 Both resource records retain driver and protocol source, nine samples per
 variant, allocation observations and 144 payload verifications each. The
-[initial resource archive](evidence/scoped-commutation-resources.json) isolates
+[initial resource archive](../../artifacts/validation/scoped-commutation-resources.json) isolates
 reuse with a disabled-scope baseline; the exact-main record addresses its wrapper
 overhead limitation. There are 288 verified execution payloads across the two
 different controls. Tracing covers complete adapter execution, excluding adapter

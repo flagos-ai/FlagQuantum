@@ -8,11 +8,14 @@ import torch
 
 from flagquantum.compiler import ResourceEstimate, estimate_resources
 from flagquantum.compiler._construction.verification.constraints import CircuitLimits
-from flagquantum.compiler.basis_conversion import require_basis
-from flagquantum.compiler.layout import Layout, final_layout
+from flagquantum.compiler.lowering.basis_conversion import require_basis
 from flagquantum.compiler.pipeline import schedule_layers
 from flagquantum.compiler.topology.coupling import CouplingMap
-from flagquantum.compiler.topology.layout import _routing_swap_phases
+from flagquantum.compiler.topology.layout import (
+    Layout,
+    _routing_swap_phases,
+    final_layout,
+)
 from flagquantum.core.classical_control import (
     is_classical_control_instruction as instruction_is_dynamic,
 )

@@ -16,7 +16,7 @@ production, release, or general scalability certification.
 - topology: one node, independent 2-, 4-, and 8-rank runs;
 - schema: `flagquantum_flagos_statevector_training_profile_v1`;
 - raw artifact:
-  `artifacts/flagos_statevector_training_f3_a800_20260826.json`;
+  `artifacts/validation/flagos_statevector_training_f3_a800_20260826.json`;
 - artifact SHA-256:
   `13ff25cbe21fec697efccc359ed393da8b84c7f755cdc51516d3805a36d7351e`.
 
@@ -66,7 +66,7 @@ interference, RXX, CRX, and composite reverse circuits, including complex128 at
 The machine-readable differential remains intentionally failed at the provider
 primitive level while reporting no FlagQuantum reverse failures:
 
-- artifact: `artifacts/flagos_statevector_reverse_f31_a800_20260826.json`;
+- artifact: `artifacts/validation/flagos_statevector_reverse_f31_a800_20260826.json`;
 - SHA-256:
   `8ca955246f69b8d14289e2c2fa5f94cd358c8ad04bbc3673a25b990696703ae1`;
 - `primitive_failures = [conj, conjugate_inner_real, conjugate_inner_sum]`;

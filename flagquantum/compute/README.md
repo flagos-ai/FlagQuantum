@@ -1,11 +1,15 @@
 # Compute resources
 
-Directly controlled devices live in `local/`, external task systems in `remote/`, and bounded realtime messaging in `realtime/`. Runtime chooses and schedules work; Compute adapts the chosen resource. The root retains the published device lookup and platform contract exports. Numerical algorithms belong to Simulation, and program transformation belongs to Compiler.
+Directly controlled devices live in `local/`, external task systems in `remote/`, and realtime messaging in `realtime/`. Runtime chooses and schedules work; Compute adapts the chosen resource. The root retains the published device lookup and platform contract exports. Numerical algorithms belong to Simulation, and program transformation belongs to Compiler.
 
 Allowed dependencies: Core contracts and optional vendor SDKs inside their owning adapters.
 
-Published entry points: flagquantum.compute; fq.submit for remote jobs. Historical import paths are forwarding facades;
-the implementation in this directory is authoritative. See the
+Published entry points: `flagquantum.compute` for device lookup and `fq.submit`
+for remote jobs. Implementations live in `local/`, `remote/`, and `realtime/`.
+`flagquantum.compute.contracts`, `flagquantum.remote`, and
+`flagquantum.realtime` retain their published imports and serialized identities;
+change behavior in the owning implementation, rather than these facades.
+Importing Compute alone does not load Torch or provider SDKs. See the
 [relocation ledger](../../docs/development/INDEPENDENT_STRUCTURE_MIGRATION.md)
 for compatibility ownership and removal gates.
 

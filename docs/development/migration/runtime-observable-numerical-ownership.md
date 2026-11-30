@@ -52,7 +52,7 @@ compatibility entries. The 102-entry facade inventory has no addition.
 
 | Retired internal binding | Canonical owner and basis |
 | --- | --- |
-| `runtime.executors.statevector.reverse_adjoint.fused_observable_expectation` | The imported function remains publicly available at `simulation.native_cpu.fused_observable_expectation`, with its actual definition in `simulation.native_cpu.adjoint`. The executor directory explicitly [is not a public backend API](../../../flagquantum/runtime/executors/AGENTS.md); frozen contracts/fixtures contain no obligation for this Runtime alias. Its sole production use moves into the Simulation helper. Existing native tests import the canonical provider. No forwarding is retained. |
+| `runtime.executors.statevector.reverse_adjoint.fused_observable_expectation` | The imported function remains publicly available at `simulation.kernels.native_cpu.fused_observable_expectation`, with its actual definition in `simulation.kernels.native_cpu.adjoint`. The executor directory explicitly [is not a public backend API](../../../flagquantum/runtime/executors/AGENTS.md); frozen contracts/fixtures contain no obligation for this Runtime alias. Its sole production use moves into the Simulation helper. Existing native tests import the canonical provider. No forwarding is retained. |
 
 The `_require_torch` dependency remains an actual Runtime admission call; its
 original refusal order is not replaced by importing Torch from Simulation first.
@@ -89,3 +89,8 @@ remains deferred until the agreed closeout.
 See [the acceptance record](runtime-observable-numerical-acceptance.md). A plain
 source preview with no native binary must not be reported as equivalent to a
 native installed artifact by dropping availability or provider-path checks.
+
+The later [native CPU kernel relocation](native-cpu-kernel-ownership.md) moves
+this internal provider to its final owner without retaining the old private
+package. Earlier references to a native public provider describe its domain
+entry, not a Stable API freeze of the implementation locator.

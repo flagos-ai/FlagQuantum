@@ -154,7 +154,7 @@ jobs:
         run: |
           python - <<'PY'
           import torch
-          from flagquantum.simulation.native_cpu import adjoint
+          from flagquantum.simulation.kernels.native_cpu import adjoint
 
           assert torch.version.cuda is None
           assert adjoint.native_cpu_adjoint_available(), repr(adjoint._EXTENSION_ERROR)

@@ -15,6 +15,7 @@ from flagquantum.simulation.kernels.catalog import (
     SEMANTICS,
     validate_catalog,
 )
+from tools.architecture.source_relocations import source_path
 
 pytestmark = pytest.mark.unit
 
@@ -140,7 +141,7 @@ def test_evidence_references_existing_tests_and_artifacts() -> None:
             }
             assert function_name in functions
         for relative_path in record.benchmark_artifacts:
-            assert (_REPOSITORY_ROOT / relative_path).is_file()
+            assert source_path(_REPOSITORY_ROOT, relative_path).is_file()
 
 
 def test_catalog_import_is_accelerator_provider_free() -> None:

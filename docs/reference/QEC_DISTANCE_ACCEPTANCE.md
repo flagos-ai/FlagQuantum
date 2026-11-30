@@ -101,4 +101,4 @@ python -m examples.qec.code_distance_acceptance repetition 29 z
 
 The JSON includes the full noise declaration, seed, observed detector events,
 strict DEM size, logical failures, and dependency versions. The complete records
-are retained in [the raw result file](../../artifacts/development/qec_distance_acceptance_20261118.json).
+are retained in [the raw result file](../../artifacts/validation/qec_distance_acceptance_20261118.json).
