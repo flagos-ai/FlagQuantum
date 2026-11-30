@@ -393,3 +393,23 @@ files in this same regression. The binding verification adds no primitive or
 analytical model and closes no incomplete G2 parent. The prior147-case sampling
 commit595f7630b is locally accepted but its publication was pending after two
 bounded low-speed push timeouts at intake. Proposals134/135 remain pending.
+
+## Complete register output assembly consumer — 2026-12-01
+
+The complete register-output assembly file now shares the optional/mandatory
+NumPy/SymPy boundary. Four actual absence probes pass in0.53s. Existing exact
+scalar identity, missing-entry errors, row-major collection, contiguous array
+layout, signed/unsigned storage thresholds and65-bit XOR roundtrips remain
+active. Array results are explicitly narrowed before dtype/layout assertions.
+Four complete assembly, binding, measurement and sampling files pass290cases
+without skips or warnings in2.19s. Strict typing covers both changed Python
+files. Black/Ruff, Simulation scope, architecture, IR/API and whitespace pass.
+
+The unchanged dependency checker decreases473to472findings and still fails.
+Existing measurement complex channels, copied-work cleanup and independent
+primitive/model assertions are reused by the same complete regression. This
+consumer introduces no quantum primitive or model. It closes no incomplete G2
+source parent. Prior595f7630b/b11622404 publication remains pending at intake.
+GitHub API requests and local credential resolution succeed, while Git reference
+advertisement reads time out. Diagnostics expose no credential values. Protected
+Proposal134/135 and declined scientific dependency installation remain separate.
