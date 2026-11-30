@@ -46,6 +46,10 @@ def _json(value: object) -> str:
 
 
 def _checked(record: ProgramRecord) -> None:
+    if any(function.basis_vector is not None for function in record.functions):
+        raise SerializationError(
+            "native physical Program does not serialize logical basis declarations"
+        )
     if record.physical_context is None:
         raise SerializationError("a native source requires a physical context")
     diagnostics = verify_program_record(record)

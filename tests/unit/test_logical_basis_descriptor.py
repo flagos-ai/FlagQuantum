@@ -12,8 +12,11 @@ from flagquantum.core.ir.program import (
     verify_program_record,
 )
 from flagquantum.core.ir.program.model import BasisVectorDescriptor
+from flagquantum.core.ir.program.physical import IsingContext
+from flagquantum.core.ir.program.physical_codec import native_program_to_dict
 from flagquantum.core.ir.program.register_types import opaque_register_type
 from flagquantum.core.ir.program.registers import Register, RegisterSide
+from flagquantum.errors import SerializationError
 
 pytestmark = pytest.mark.unit
 
@@ -65,3 +68,55 @@ def test_unannotated_hash_retains_previous_contract() -> None:
     assert hash(replace(function, registers=ports)) == hash(
         ("plain", (), "entry", ports)
     )
+
+
+@pytest.mark.parametrize(
+    "value, width, message",
+    (
+        (-1, 3, "`val` must be positive"),
+        (8, 3, "`val` is too big for bitsize 3"),
+        (4.0, 2, "`val` is too big for bitsize 2"),
+        (1, 0, "`val` is too big for bitsize 0"),
+    ),
+)
+def test_basis_descriptor_rejects_out_of_range_concrete_values(
+    value: int | float, width: int, message: str
+) -> None:
+    function = FunctionRecord(
+        "basis",
+        (),
+        registers=(
+            Register("val", opaque_register_type(width), side=RegisterSide.RIGHT),
+        ),
+        basis_vector=BasisVectorDescriptor(value),
+    )
+    assert any(
+        item.message == message
+        for item in verify_program_record(ProgramRecord((function,)))
+    )
+
+
+def test_symbolic_width_descriptor_retains_unchecked_source_value() -> None:
+    width = sympy.Integer(3)
+    function = FunctionRecord(
+        "basis",
+        (),
+        registers=(
+            Register("val", opaque_register_type(width), side=RegisterSide.RIGHT),
+        ),
+        basis_vector=BasisVectorDescriptor(8),
+    )
+    assert verify_program_record(ProgramRecord((function,))) == ()
+
+
+def test_physical_json_codec_refuses_unrepresented_basis_declarations() -> None:
+    basis = FunctionRecord(
+        "main",
+        (),
+        registers=(Register("val", opaque_register_type(2), side=RegisterSide.RIGHT),),
+        basis_vector=BasisVectorDescriptor(1),
+    )
+    context = IsingContext(("a", "b"), "1", "left_associated", "nayak_ising", "1")
+    record = ProgramRecord((basis,), physical_context=context)
+    with pytest.raises(SerializationError, match="does not serialize logical basis"):
+        native_program_to_dict(record)

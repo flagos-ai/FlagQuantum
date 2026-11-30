@@ -249,6 +249,13 @@ def validate_register_declaration(function: FunctionRecord) -> Signature:
             raise ValueError(
                 "basis descriptor requires a bodyless scalar quantum val port"
             )
+        width = signature[0].dtype.quantum_bits
+        value = descriptor.value
+        if type(width) is int and type(value) in (int, float):
+            if value < 0:
+                raise ValueError("`val` must be positive")
+            if value >= 2**width:
+                raise ValueError(f"`val` is too big for bitsize {width}")
     for register in signature:
         dtype = register.dtype
         if dtype == classical_bit_type() or dtype.parameters[:1] == (
