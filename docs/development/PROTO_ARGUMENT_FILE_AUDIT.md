@@ -216,3 +216,17 @@ int-or-Expr contract and further numeric constructors. Passing these concrete
 families does not prove unrestricted grammar equivalence. Symbol assumption
 loss remains the original text wire limitation. Further intake must identify a
 source-success path and its native owner before extending this grammar.
+
+## Named mathematical constants — 2026-11-30
+
+Independent unchanged-source intake shows Catalan, GoldenRatio and
+TribonacciConstant decode as their respective SymPy NumberSymbol constants.
+Native decoding previously returned ordinary Symbol objects with the same
+printed names but different meanings. The explicit constant table now preserves
+all three original types and values, including sums and Piecewise branches.
+This corrects silent semantic differences without changing the symbolic type
+contract or resolving arbitrary names. The complete argument/consumer/original
+regression passes 176 cases in 3.88 seconds with four retained source warnings.
+Strict typing covers both complete Python files; Black, Ruff, scope and whitespace
+checks pass. This pure format correction emits zero primitives and owns no work
+bits. Complete-parent grammar and relational boundaries remain open.
