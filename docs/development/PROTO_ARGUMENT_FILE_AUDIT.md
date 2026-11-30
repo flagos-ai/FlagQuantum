@@ -484,3 +484,23 @@ collection. Global dependency findings decrease 500 to 496 and still fail.
 This dependency delivery changes no emitted quantum primitives or independent
 model formulas. Existing complete source acceptance remains authoritative;
 incomplete parents are not accepted from these verification repairs.
+
+## Incomplete beta constructor closure — 2026-12-01
+
+An unchanged-source probe reproduces successful betainc and
+betainc_regularized wire decoding while the native decoder rejects the Call.
+Both constructors now use the existing bounded symbolic-function dispatcher.
+The full argument fixtures cover symbolic parameters, Piecewise nesting and
+exact source bytes. Numeric examples cover zero and nonzero lower integration
+limits, matching expression types, numerical complex evaluations and deterministic
+component-library reserialization.
+
+Eight complete native consumer files and seven unchanged original serialization
+test files pass 446 cases in 21.70s, with 43 original collection/call-graph and
+syntax warnings retained. Strict typing covers both changed Python files.
+Black/Ruff, Compiler scope, architecture, IR/API and whitespace checks pass.
+The first regression command named a nonexistent library fixture and collected
+nothing; the corrected command uses the actual complete library call-graph file.
+These constructors emit zero quantum primitives and own no analytical gate model.
+Existing execution and resource receipts are reused. Q0864 remains open for
+broader source grammar and standalone relational-root disposition.

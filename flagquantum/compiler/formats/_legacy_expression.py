@@ -142,6 +142,8 @@ _FUNCTIONS = {
     "loggamma",
     "polygamma",
     "beta",
+    "betainc",
+    "betainc_regularized",
     "zeta",
     "dirichlet_eta",
     "lowergamma",
