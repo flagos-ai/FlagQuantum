@@ -3,7 +3,13 @@
 from dataclasses import replace
 
 import pytest
-import sympy
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import sympy
+except ModuleNotFoundError as _reference_import_error:
+    unavailable_reference(_reference_import_error)
 
 from flagquantum.core.ir.program import (
     BlockRecord,

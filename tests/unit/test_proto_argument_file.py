@@ -9,16 +9,16 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import sympy
 import torch
+
+from tests._reference_dependencies import unavailable_reference
 
 try:
     import numpy as np
+    import sympy
     from numpy.typing import NDArray
-except ModuleNotFoundError:
-    pytest.skip(
-        "NumPy is required for argument reference checks", allow_module_level=True
-    )
+except ModuleNotFoundError as _reference_import_error:
+    unavailable_reference(_reference_import_error)
 
 from examples.algorithms.control_predicate_catalog import PredicateExample
 from flagquantum.compiler.formats import legacy_arguments as native

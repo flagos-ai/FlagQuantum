@@ -291,3 +291,24 @@ public API checks pass. Execution uses the existing proposal083 Python environme
 and locked reference paths because the older interpreter lacks pytest. Plugin
 autoload is disabled after an unrelated installed platformdirs pytest entry point
 fails to import. No dependency was installed and no reference source was changed.
+
+## Complete logical-basis and argument dependency boundaries — 2026-12-01
+
+The complete logical-basis descriptor, logical-vector and proto-argument audit
+files now use the existing optional-versus-required reference boundary. Required
+execution preserves missing NumPy/SymPy errors. Optional execution explicitly
+skips unavailable inputs. Five module/dependency pairs are exercised through
+both modes with actual subprocess import interception, all ten cases passing.
+All three complete files pass together in mandatory mode,290cases without skips.
+Strict mypy covers the three files and shared subprocess fixture. Black/Ruff,
+Compiler scope, architecture, IR/API and diff checks pass. No reference source,
+checker rule or exclusion changes. Quantum gate/work/model evidence is unchanged.
+
+Current global dependency output contains514findings and remains failing.
+A direct comparison using the unchanged checker on the three touched files finds
+one HEAD diagnostic, for unguarded NumPy in logical vectors, and zero afterward.
+The earlier513receipt predates newer changes and is not a current HEAD baseline.
+SymPy's mandatory behavior is verified by real imports even though the static
+optional-root rule does not diagnose that root. These corrections do not accept
+Q0898 or the whole workflow/dependency parents. Proposal134 separately awaits
+approval for preserving the original symbolic one-bit constructor width.

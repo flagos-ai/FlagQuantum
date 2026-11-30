@@ -56,6 +56,11 @@ print(json.dumps(result))
     "module,root,entry",
     [
         ("bit_view_call_checks", "numpy", None),
+        ("test_logical_basis_descriptor", "sympy", None),
+        ("test_logical_basis_vectors", "numpy", None),
+        ("test_logical_basis_vectors", "sympy", None),
+        ("test_proto_argument_file", "numpy", None),
+        ("test_proto_argument_file", "sympy", None),
         ("test_integer_encoding", "numpy", None),
         ("test_bit_encoding", "numpy", None),
         ("test_bounded_integer_encoding", "numpy", None),
