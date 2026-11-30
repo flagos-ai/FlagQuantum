@@ -5,9 +5,18 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
-import numpy as np
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 import pytest
-from numpy.typing import NDArray
+
+try:
+    from numpy.typing import NDArray
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 
 from flagquantum.circuit import Circuit
 from flagquantum.compiler.registers.control.multi_control import multi_and_ir
@@ -145,12 +154,14 @@ def test_register_export_preserves_inverse_phase_operands(cirq: Any) -> None:
     x, y = cirq.NamedQubit("x"), cirq.NamedQubit("y")
     assert list(placed.circuit.all_operations()) == [cirq.T(x) ** -1, cirq.S(y) ** -1]
     assert placed.report.lossless
-    with pytest.raises(CirqConversionError) as caught:
-        export_cirq(ir)
-    assert {issue.operation_name for issue in caught.value.report.issues} == {
-        "sdg",
-        "tdg",
-    }
+    static = export_cirq(ir)
+    assert static.report.lossless
+    np.testing.assert_allclose(
+        cirq.unitary(static.circuit),
+        placed.circuit.unitary(qubit_order=(x, y)),
+        atol=0,
+        rtol=0,
+    )
 
 
 @pytest.mark.ftqc_reference
@@ -486,7 +497,10 @@ def test_gate_workspace_context_replays_native_leases(
     from collections.abc import Iterable
     from dataclasses import replace
 
-    from cirq import Qid, SimpleQubitManager
+    try:
+        from cirq import Qid, SimpleQubitManager
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
     from qualtran import BloqBuilder, QBit
     from qualtran import Signature as SourceSignature
     from qualtran.bloqs.basic_gates import CNOT
@@ -588,7 +602,10 @@ def test_gate_transfers_only_final_right_output_lease(
     from collections.abc import Iterable
     from dataclasses import replace
 
-    from cirq import GreedyQubitManager, Qid
+    try:
+        from cirq import GreedyQubitManager, Qid
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
     from qualtran.bloqs.basic_gates import IntState
 
     from flagquantum.compiler.registers.component_basis_vectors import (
@@ -699,7 +716,10 @@ def test_gate_releases_left_input_without_freeing_caller_qid(
     from collections.abc import Iterable
     from dataclasses import replace
 
-    from cirq import GreedyQubitManager, Qid
+    try:
+        from cirq import GreedyQubitManager, Qid
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
     from qualtran import BloqBuilder, CompositeBloq, QBit, Side
     from qualtran import Register as SourceRegister
     from qualtran import Signature as SourceSignature

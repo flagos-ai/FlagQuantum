@@ -1,5 +1,24 @@
 # Frozen reference inputs for local and hosted tests
 
+## Complete Cirq register boundary consumers, 2026-12-01
+
+Six complete register-export/import, gate-metadata, testing, qubit-manager and
+controlled-Y files now use the existing unavailable_reference boundary for all
+eight reported optional imports. Mandatory missing dependencies retain their
+original exceptions, and optional collection reports absence. The complete79
+cases pass with strict typing on all six files. The unchanged global policy
+scan decreases533to525 findings, and remaining findings still fail the gate.
+
+The complete export regression also exposed an obsolete expectation that
+static sdg/tdg conversion must fail. Approved Proposal123 already admits those
+operations. The test now verifies lossless conversion and the exact complex
+operator against register placement. Source-triggered notebook markers are
+registered by the external verification entry without changing repository
+marker policy. Initial marker-registration failures provide no acceptance
+evidence. Existing physical ownership, full matrix and feedback checks remain.
+Black/Ruff, scope, architecture, IR and API checks pass. No runtime resource
+model, gate implementation or source decomposition changes.
+
 ## Complete controlled lookup dependency consumers, 2026-12-01
 
 Both complete controlled-QROAM SDK-boundary and indexed-component files now
