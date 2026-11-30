@@ -1,6 +1,7 @@
 """Pinned recursive QFT layout, phase-gradient kickback and clean inverse."""
 
 from collections import Counter
+from collections.abc import Callable, Sequence
 from itertools import product
 from math import sqrt
 
@@ -29,7 +30,12 @@ from tests.unit.test_uniform_preparation import embedded
 pytestmark = pytest.mark.unit
 
 
-def check_source_operator(matrix, qubits, workspace, emit):
+def check_source_operator(
+    matrix: torch.Tensor,
+    qubits: Sequence[int],
+    workspace: Sequence[int],
+    emit: Callable[[bool], tuple[Instruction, ...]],
+) -> None:
     values = torch.arange(1, (1 << len(qubits)) + 1, dtype=torch.float64)
     initial = torch.complex(values, 2 - values)
     initial /= initial.norm()
@@ -61,7 +67,9 @@ def check_source_operator(matrix, qubits, workspace, emit):
             )
 
 
-def layout(width, precision, requirements):
+def layout(
+    width: int, precision: int, requirements: tuple[int, int]
+) -> tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...], tuple[int, ...]]:
     work, slots = requirements
     data = tuple(range(width))
     gradient = tuple(range(width, width + precision))
@@ -73,9 +81,14 @@ def layout(width, precision, requirements):
 @pytest.mark.parametrize(
     "width,with_reverse", [(1, False), (2, True), (3, False), (4, True), (5, False)]
 )
-def test_locked_recursive_stream_and_model(width, with_reverse):
+def test_locked_recursive_stream_and_model(width: int, with_reverse: bool) -> None:
     pytest.importorskip("qualtran")
-    import cirq
+    try:
+        import cirq
+    except ModuleNotFoundError as error:
+        from tests._reference_dependencies import unavailable_reference
+
+        unavailable_reference(error)
     from qualtran import DecomposeNotImplementedError
     from qualtran.bloqs.arithmetic.multiplication import PlusEqualProduct
     from qualtran.bloqs.qft.qft_phase_gradient import QFTPhaseGradient
@@ -95,13 +108,14 @@ def test_locked_recursive_stream_and_model(width, with_reverse):
         expected = []
         modeled_t = 0
         for op in reversed(layers) if adjoint else layers:
-            wires = tuple(q.x for q in op.qubits)
+            wires = tuple(qubits.index(q) for q in op.qubits)
             if op.gate in (cirq.H, cirq.SWAP):
                 expected.append(
                     Instruction("h" if op.gate == cirq.H else "swap", wires)
                 )
                 continue
             child = getattr(op.gate, "bloq", op.gate)
+            assert isinstance(child, PlusEqualProduct)
             a, b, c = child.a_bitsize, child.b_bitsize, child.result_bitsize
             with pytest.raises(DecomposeNotImplementedError):
                 child.decompose_bloq()
@@ -145,7 +159,7 @@ def test_locked_recursive_stream_and_model(width, with_reverse):
         )
 
 
-def test_gradient_preserved_and_cleaned_on_append():
+def test_gradient_preserved_and_cleaned_on_append() -> None:
     width = 3
     data, gradient, work, slots = layout(
         width, width, qft_phase_gradient_requirements(width)

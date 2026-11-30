@@ -38,6 +38,13 @@ from tests.unit.test_rotations_ui_export import originals as originals
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
 
+@pytest.fixture(scope="module", autouse=True)
+def register_source_catalogue_marker(pytestconfig: pytest.Config) -> None:
+    pytestconfig.addinivalue_line(
+        "markers", "notebook: unchanged source catalogue metadata"
+    )
+
+
 def _case(kind: str, width: int, adjoint: bool) -> tuple[Any, ProgramRecord]:
     from qualtran.bloqs.basic_gates.rotation import CRz
     from qualtran.bloqs.phase_estimation.lp_resource_state import LPRSInterimPrep
@@ -77,7 +84,12 @@ def _case(kind: str, width: int, adjoint: bool) -> tuple[Any, ProgramRecord]:
 def test_source_calls_operands_and_exact_complex_operator(
     kind: str, width: int, adjoint: bool
 ) -> None:
-    import cirq
+    try:
+        import cirq
+    except ModuleNotFoundError as error:
+        from tests._reference_dependencies import unavailable_reference
+
+        unavailable_reference(error)
 
     source, record = _case(kind, width, adjoint)
     assert not verify_program_record(record)

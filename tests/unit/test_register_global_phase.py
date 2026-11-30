@@ -183,7 +183,12 @@ def test_global_phase_binding_validation() -> None:
 @pytest.mark.parametrize("control", [None, 0, 1])
 def test_original_seeded_phase_matrices(control: int | None) -> None:
     pytest.importorskip("qualtran")
-    import cirq
+    try:
+        import cirq
+    except ModuleNotFoundError as error:
+        from tests._reference_dependencies import unavailable_reference
+
+        unavailable_reference(error)
     import numpy as np
     from qualtran import CtrlSpec
     from qualtran.bloqs.basic_gates import GlobalPhase

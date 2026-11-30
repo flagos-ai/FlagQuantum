@@ -23,7 +23,12 @@ pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 def test_controlled_cz_parent_and_all_raw_measurement_branches(
     exponent: float, control_count: int
 ) -> None:
-    import cirq
+    try:
+        import cirq
+    except ModuleNotFoundError as error:
+        from tests._reference_dependencies import unavailable_reference
+
+        unavailable_reference(error)
     from qualtran import Controlled, CtrlSpec, DecomposeTypeError
     from qualtran.bloqs.basic_gates.rotation import CZPowGate
     from qualtran.resource_counting import QECGatesCost, get_cost_value

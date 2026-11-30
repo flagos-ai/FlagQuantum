@@ -22,9 +22,16 @@ pytestmark = pytest.mark.unit
     "width,precision,with_reverse",
     [(1, 0, True), (2, 2, True), (3, 2, False), (3, 3, True), (5, 3, False)],
 )
-def test_locked_approximate_stream_and_model(width, precision, with_reverse):
+def test_locked_approximate_stream_and_model(
+    width: int, precision: int, with_reverse: bool
+) -> None:
     pytest.importorskip("qualtran")
-    import cirq
+    try:
+        import cirq
+    except ModuleNotFoundError as error:
+        from tests._reference_dependencies import unavailable_reference
+
+        unavailable_reference(error)
     from qualtran import DecomposeNotImplementedError
     from qualtran.bloqs.qft.approximate_qft import ApproximateQFT
     from qualtran.bloqs.rotations.phase_gradient import AddIntoPhaseGrad
@@ -33,7 +40,8 @@ def test_locked_approximate_stream_and_model(width, precision, with_reverse):
     size = approximate_qft_workspace_size(width, precision)
     bound = layout(width, precision, (size, size))
     data, gradient, work, slots = bound
-    source_op = source.on(*cirq.LineQubit.range(width + precision))
+    qubits = tuple(cirq.LineQubit.range(width + precision))
+    source_op = source.on(*qubits)
     layers = cirq.decompose(
         source_op,
         keep=lambda op: op.gate in (cirq.H, cirq.SWAP)
@@ -43,13 +51,14 @@ def test_locked_approximate_stream_and_model(width, precision, with_reverse):
         expected = []
         modeled_t = 0
         for op in reversed(layers) if adjoint else layers:
-            wires = tuple(q.x for q in op.qubits)
+            wires = tuple(qubits.index(q) for q in op.qubits)
             if op.gate in (cirq.H, cirq.SWAP):
                 expected.append(
                     Instruction("h" if op.gate == cirq.H else "swap", wires)
                 )
                 continue
             child = getattr(op.gate, "bloq", op.gate)
+            assert isinstance(child, AddIntoPhaseGrad)
             assert child.right_shift == child.controlled_by == 1
             with pytest.raises(DecomposeNotImplementedError):
                 child.decompose_bloq()
@@ -91,7 +100,7 @@ def test_locked_approximate_stream_and_model(width, precision, with_reverse):
 
 
 @pytest.mark.ftqc_reference
-def test_concrete_precision_formula_and_binding():
+def test_concrete_precision_formula_and_binding() -> None:
     pytest.importorskip("qualtran")
     from qualtran.bloqs.qft.approximate_qft import ApproximateQFT
 
@@ -109,7 +118,7 @@ def test_concrete_precision_formula_and_binding():
     )
 
 
-def test_truncated_gradient_kickback_and_cleanup():
+def test_truncated_gradient_kickback_and_cleanup() -> None:
     from math import pi
 
     from examples.algorithms.binary_field_arithmetic import FieldOperation

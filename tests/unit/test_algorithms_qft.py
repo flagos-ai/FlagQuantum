@@ -84,10 +84,22 @@ def test_append_qft_rejects_repeated_wires() -> None:
 @pytest.mark.ftqc_reference
 @pytest.mark.parametrize("width", [1, 3, 5])
 @pytest.mark.parametrize("with_reverse", [False, True])
-def test_pinned_qft_order_counts_and_complex_state(width, with_reverse):
+def test_pinned_qft_order_counts_and_complex_state(
+    width: int, with_reverse: bool
+) -> None:
     pytest.importorskip("qualtran")
-    import cirq
-    import numpy as np
+    try:
+        import cirq
+    except ModuleNotFoundError as error:
+        from tests._reference_dependencies import unavailable_reference
+
+        unavailable_reference(error)
+    try:
+        import numpy as np
+    except ModuleNotFoundError as error:
+        from tests._reference_dependencies import unavailable_reference
+
+        unavailable_reference(error)
     from qualtran.bloqs.basic_gates.rotation import CZPowGate
     from qualtran.bloqs.qft.qft_text_book import QFTTextBook
 
@@ -103,13 +115,14 @@ def test_pinned_qft_order_counts_and_complex_state(width, with_reverse):
     )
     reference = []
     for op in stream:
-        wires = tuple(q.x for q in op.qubits)
+        wires = tuple(qubits.index(q) for q in op.qubits)
         if op.gate == cirq.H:
             reference.append(("h", wires, 0))
         elif op.gate == cirq.SWAP:
             reference.append(("swap", wires, 0))
         else:
             bloq = getattr(op.gate, "bloq", op.gate)
+            assert isinstance(bloq, CZPowGate)
             reference.append(("cphase", wires, np.pi * bloq.exponent))
     value = torch.arange(1, (1 << width) + 1, dtype=torch.float64)
     state = torch.complex(value, 2 - value)

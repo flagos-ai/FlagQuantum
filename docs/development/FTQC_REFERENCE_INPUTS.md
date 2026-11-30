@@ -176,3 +176,27 @@ owners and complete reference regressions.
 The direct Pylint input probe finds all eight distributions installed, but its
 openfermion resources extra still lacks PySCF, JAX, JAXlib and ASE. Their
 previously declined installation is not retried. Q-0100 therefore remains open.
+
+## Fourier and phase dependency collection closure — 2026-11-30
+
+Eight complete textbook/approximate/phase-gradient QFT, controlled-phase,
+programmed-phase, window/QPE, scalar-phase and Rz source comparison files now
+use the same required/optional import boundary. Nine previously unguarded
+imports are resolved. The unchanged global scan decreases from 569 to 560
+findings. Remaining findings still prevent complete CI parent acceptance.
+
+The complete batch passes 205 cases with 15 retained source warnings. After
+final fixture typing, all 86 window/catalogue cases pass independently. Strict
+typing passes all eight files. Quibit indices derive from the explicit source
+wire tuple, and original child classes are checked before reading their typed
+attributes. Existing gate order, source models, complex branches and clean work
+assertions remain intact. Black/Ruff, Compiler scope, architecture, IR, API and
+whitespace checks pass.
+
+Initial complete execution found four setup errors because the retained source
+catalogue imports its notebook marker under native strict-marker policy.
+The window file now registers that existing source metadata marker in a
+module-scoped autouse fixture before catalogue construction. A first attempted
+registration in the test body ran after fixture setup and did not fix the
+errors. Final acceptance uses the earlier fixture registration. Marker
+strictness and test selection are preserved. No original reference is edited.

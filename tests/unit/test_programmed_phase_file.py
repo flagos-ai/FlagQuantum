@@ -9,7 +9,12 @@ from math import pi, sqrt
 from pathlib import Path
 from typing import Any
 
-import numpy as np
+try:
+    import numpy as np
+except ModuleNotFoundError as error:
+    from tests._reference_dependencies import unavailable_reference
+
+    unavailable_reference(error)
 import pytest
 import torch
 from sympy import Symbol, symbols
