@@ -1,7 +1,7 @@
 # Polynomial view source acceptance
 
 Scope: frozen Qualtran v0.7.0 `gf_poly_split_and_join.py` and its complete
-57-line test file. The implementation parent Q-0533 remains open; the test-file
+57-line test file. The implementation parent Q-0533 is accepted by the final review in FIELD_POLYNOMIAL_FILE_AUDIT.md. The test-file
 parent Q-0534 has a complete assertion and raw protocol mapping below.
 
 ## Ownership and interface
@@ -78,3 +78,5 @@ workspace. The concentrated regression covers the view owners, complete
 polynomial audit, approved raw storage and original classical tensor witnesses.
 See [the full polynomial audit](FIELD_POLYNOMIAL_FILE_AUDIT.md) and
 [approved raw storage](NONBINARY_QUANTUM_FIELD_STORAGE.md).
+
+The final 2026-11-30 review in FIELD_POLYNOMIAL_FILE_AUDIT.md supersedes the historical symbolic declaration gap above after approved 126/130/131 implementation. Source codec and numerical restrictions remain recorded.

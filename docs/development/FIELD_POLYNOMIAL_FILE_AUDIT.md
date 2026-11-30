@@ -574,7 +574,7 @@ already approved raw-storage contract. Classical descriptors remain refused by
 the quantum-only entry.
 
 A further genuine source-success gap is isolated in proposed, unapproved
-[Proposal131](API_CHANGE_PROPOSAL_131_EMPTY_QUANTUM_FIELD_POLYNOMIAL.md): degree -1
+[Proposal 131](API_CHANGE_PROPOSAL_131_EMPTY_QUANTUM_FIELD_POLYNOMIAL.md): degree -1
 empty packed quantum polynomial views. Ten unchanged direct SDK views succeed,
 while native Core and layout refuse. No protected range change is implemented
 without approval. Original empty-root SDK/tensor failures and constant-constructor
@@ -610,7 +610,7 @@ typing of all six changed Python files, format, scope, language/links,
 architecture, IR, required-check mapping and whitespace. Independent Cirq 1.6
 checks and ten complete frozen polynomial assets are recorded in the batch
 receipts. Existing full original 13-pass/6-skip/5-xfail outcomes are unchanged.
-No protected Core implementation has changed while Proposal131 is pending.
+No protected Core implementation has changed while Proposal 131 is pending.
 
 ## Approved empty polynomial storage and view implementation — 2026-11-30
 
@@ -646,3 +646,38 @@ implementation/test files pass strict typing. Architecture, multilevel IR and
 public API baseline checks pass. This implementation removes the empty-storage
 dependency gap; complete parent disposition is reviewed separately before
 changing the accepted source-file count.
+
+## Complete register addition and view acceptance — 2026-11-30
+
+Q-0527 and Q-0533 are accepted under the approved faithful-migration rule after
+Proposal 131 implementation in 143dd4616. The complete definition and original
+assertion maps above, including every method of both view classes, are reused.
+Earlier pending Proposal126/131 and generic-declaration statements describe
+historical batches. Approved symbolic declarations, concrete binary/nonbinary
+raw views, exact typed connections and the empty coefficient extent now have
+owned implementations and verification. Register addition retains its actual
+coefficient-call graph in both directions, including two split and two join
+nodes for the empty logical root. Both empty typed output ports are preserved.
+
+Source nonbinary/custom-modulus arithmetic child-binding failures, unsupported
+QGFPoly codecs, symbolic physical leaf absence, and missing count annotations
+remain explicit upstream boundaries. Concrete nonbinary raw storage does not
+claim nonbinary addition. Symbolic logical calls do not claim executable leaf
+bodies. Degree below minus one is refused, and the original empty constant
+constructor remains refused. The empty original composite exports successfully,
+while its atomic SDK unitary wrapper raises an unpacking error, as verified
+separately at those exact entry points.
+
+The fresh whole-file regression includes the unchanged register-addition and
+view test files, complete native definition/factory audits, raw protocol
+observations, typed empty admission, exact source operands and full complex
+append checks. It reports 56 passes, 9 original applicability skips and 5 original
+xfails. Previously accepted positive-width coherent, source-specific adjoint,
+all coefficient layouts, graphical and notebook evidence remains applicable.
+No reference source or assertion changed.
+
+Default addition emits 15 CX and zero private work, measurement or feedback.
+Views and empty addition emit zero primitives with zero added workspace. The
+physical idle host for a zero-width view is accounted separately from its zero
+logical source width. Independent symbolic and concrete model accounts remain
+those shown above. The source count omission remains a retained defect.
