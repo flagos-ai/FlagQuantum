@@ -1,11 +1,19 @@
 """Original simulator initialization, range-only arrays and row-major bindings."""
 
+from collections.abc import Mapping
 from itertools import product
 from types import MappingProxyType
+from typing import Any
 
-import numpy as np
 import pytest
-import sympy
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+    import sympy
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 
 from flagquantum.simulation.classical_registers import (
     bind_integer_register_values,
@@ -16,7 +24,13 @@ pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 n = sympy.Symbol("n", positive=True, integer=True)
 
 
-def original_bind(name, values, width, shape, signed):
+def original_bind(
+    name: str,
+    values: Mapping[str, Any],
+    width: Any,
+    shape: tuple[int, ...],
+    signed: bool,
+) -> dict[tuple[int, ...], Any]:
     import networkx as nx
     from qualtran import QInt, QUInt, Register, Signature
     from qualtran.simulation.classical_sim import ClassicalSimState
@@ -30,15 +44,21 @@ def original_bind(name, values, width, shape, signed):
     return {soq.idx: value for soq, value in state.soq_assign.items()}
 
 
-def compare_binding(values, width, shape, signed, name="x"):
+def compare_binding(
+    values: Mapping[str, Any],
+    width: Any,
+    shape: tuple[int, ...],
+    signed: bool,
+    name: str = "x",
+) -> dict[tuple[int, ...], Any] | None:
     try:
         expected = original_bind(name, values, width, shape, signed)
     except (ValueError, TypeError, OverflowError) as exc:
-        with pytest.raises(type(exc)) as actual:
+        with pytest.raises(type(exc)) as failure:
             bind_integer_register_values(
                 name, values, width, shape=shape, signed=signed
             )
-        assert type(actual.value.__cause__) is type(exc.__cause__)
+        assert type(failure.value.__cause__) is type(exc.__cause__)
     else:
         actual = bind_integer_register_values(
             name, values, width, shape=shape, signed=signed
@@ -51,9 +71,10 @@ def compare_binding(values, width, shape, signed, name="x"):
             else:
                 np.testing.assert_equal(actual[idx], expected[idx])
         return actual
+    return None
 
 
-def fixture(kind):
+def fixture(kind: str) -> tuple[dict[str, Any], tuple[int, ...]]:
     if kind == "scalar":
         return {"x": np.int64(1)}, ()
     if kind == "zero_dim_array":
@@ -113,18 +134,20 @@ def fixture(kind):
     ),
 )
 def test_source_initialization_values_types_order_and_exception_causes(
-    kind, signed, width
-):
+    kind: str, signed: bool, width: Any
+) -> None:
     values, shape = fixture(kind)
     compare_binding(MappingProxyType(values), width, shape, signed)
 
 
 @pytest.mark.parametrize("shape", ((sympy.Integer(2),), (n,), (-1,)))
-def test_symbolic_or_invalid_shape_cannot_be_enumerated(shape):
+def test_symbolic_or_invalid_shape_cannot_be_enumerated(
+    shape: tuple[Any, ...],
+) -> None:
     compare_binding({"x": [0, 1]}, 3, shape, False)
 
 
-def test_binding_keeps_scalar_objects_extra_fields_and_masked_array_subclass():
+def test_binding_keeps_scalar_objects_extra_fields_and_masked_array_subclass() -> None:
     symbol = sympy.Rational(1, 2)
     assert (
         bind_integer_register_values("", {"": symbol, "unused": object()}, 1)[()]
@@ -133,19 +156,24 @@ def test_binding_keeps_scalar_objects_extra_fields_and_masked_array_subclass():
     values, _ = fixture("masked")
     before = values["x"].copy()
     actual = compare_binding(values, 3, (2, 2), False)
+    assert actual is not None
     assert actual[(0, 1)] is np.ma.masked
     np.testing.assert_equal(values["x"], before)
     assert tuple(actual) == ((0, 0), (0, 1), (1, 0), (1, 1))
 
 
-def test_same_float_value_is_rejected_in_scalar_but_retained_in_array_protocol():
+def test_same_float_value_is_rejected_in_scalar_but_retained_in_array_protocol() -> (
+    None
+):
     with pytest.raises(ValueError):
         bind_integer_register_values("x", {"x": 1.5}, 3)
     bound = bind_integer_register_values("x", {"x": [1.5, np.nan]}, 3, shape=(2,))
     assert bound[(0,)] == 1.5 and np.isnan(bound[(1,)])
 
 
-def test_bound_two_dimensional_words_keep_all_complex_amplitudes_and_source_xor_values():
+def test_bound_two_dimensional_words_keep_all_complex_amplitudes_and_source_xor_values() -> (
+    None
+):
     import torch
     from qualtran import QUInt
     from qualtran.bloqs.arithmetic.bitwise import XorK
@@ -170,7 +198,9 @@ def test_bound_two_dimensional_words_keep_all_complex_amplitudes_and_source_xor_
         mapped_values = {}
         for idx in native:
             assert native[idx] == original[idx]
-            result = xor_constant_classical_value(native[idx], 1)
+            value = native[idx]
+            assert isinstance(value, (int, np.integer))
+            result = xor_constant_classical_value(value, 1)
             assert result == source.on_classical_vals(x=original[idx])["x"]
             mapped_values[idx] = result
         assembled = collect_integer_register_value(mapped_values, 2, shape=(2, 2))

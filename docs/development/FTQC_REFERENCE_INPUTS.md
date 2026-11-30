@@ -413,3 +413,23 @@ source parent. Prior595f7630b/b11622404 publication remains pending at intake.
 GitHub API requests and local credential resolution succeed, while Git reference
 advertisement reads time out. Diagnostics expose no credential values. Protected
 Proposal134/135 and declined scientific dependency installation remain separate.
+
+## Complete register input binding consumer — 2026-12-01
+
+The complete input-binding consumer now uses the shared optional/mandatory
+NumPy/SymPy boundary and precise function annotations. External raw fixture
+values and source callback values retain their original types. Scalar identity,
+masked subclasses, row-major order, range-only arrays, exception causes and
+symbolic refusal assertions remain active. The normal circuit append path still
+checks all complex amplitudes of four two-bit XOR words, a spectator wire,
+exact inverse restoration and separately queried source resources.
+
+Five complete input/output/sampling/measurement consumers pass408cases without
+skips or warnings in2.48s. Four new actual missing-package probes are included
+in six selected passing probes in0.67s. Strict typing covers both changed Python
+files. Black/Ruff, Simulation scope, architecture, IR/API and whitespace pass.
+Global dependency findings decrease472to471; the global gate still fails.
+This verification closure adds no primitive or model and closes no incomplete
+G2 parent. The previous three pending commits are now published, independently
+verified throughbc0a284283a92a32145dd7d4ba7a7802d339fe91. Proposal134/135
+remain pending. Scientific installation remains declined.
