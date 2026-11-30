@@ -67,6 +67,24 @@ _FUNCTIONS = {
     "asec",
     "acsc",
     "erf",
+    "erfc",
+    "erfi",
+    "erfinv",
+    "erfcinv",
+    "loggamma",
+    "polygamma",
+    "beta",
+    "zeta",
+    "dirichlet_eta",
+    "lowergamma",
+    "uppergamma",
+    "sinc",
+    "Si",
+    "Ci",
+    "Shi",
+    "Chi",
+    "Ei",
+    "expint",
     "gamma",
     "sign",
     "Mod",
@@ -108,7 +126,22 @@ def _check_power_budget(left: Expr | int | float, right: Expr | int | float) -> 
 def _check_combinatorial_budget(name: str, values: tuple[Expr, ...]) -> None:
     from sympy import Integer, Rational
 
-    if name in {"factorial", "gamma"} and len(values) == 1:
+    if name in {
+        "polygamma",
+        "zeta",
+        "dirichlet_eta",
+        "lowergamma",
+        "uppergamma",
+        "expint",
+    }:
+        if any(
+            isinstance(value, Integer) and abs(value) > _MAX_INTEGER_BITS
+            for value in values
+        ):
+            raise SerializationError(
+                f"Legacy symbolic {name} exceeds the decode budget"
+            )
+    if name in {"factorial", "gamma", "loggamma"} and len(values) == 1:
         value = values[0]
         if isinstance(value, Integer) and value > _MAX_INTEGER_BITS:
             raise SerializationError(

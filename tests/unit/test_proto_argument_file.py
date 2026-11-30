@@ -165,6 +165,25 @@ INTEGERS = (
     sympy.Piecewise((sympy.asinh(x), x > 0), (sympy.coth(x), True)),
     sympy.atan2(x, 2),
     sympy.erf(x),
+    sympy.erfc(x),
+    sympy.erfi(x),
+    sympy.erfinv(x),
+    sympy.erfcinv(x),
+    sympy.loggamma(x),
+    sympy.polygamma(1, x),
+    sympy.beta(x, y),
+    sympy.zeta(x),
+    sympy.dirichlet_eta(x),
+    sympy.lowergamma(x, y),
+    sympy.uppergamma(x, y),
+    sympy.sinc(x),
+    sympy.Si(x),
+    sympy.Ci(x),
+    sympy.Shi(x),
+    sympy.Chi(x),
+    sympy.Ei(x),
+    sympy.expint(2, x),
+    sympy.Piecewise((sympy.lowergamma(x, y), x > 0), (sympy.erfc(x), True)),
     sympy.Piecewise((sympy.gamma(x), x > 0), (sympy.erf(x), True)),
 )
 
@@ -382,3 +401,22 @@ def test_base_two_parser_retains_call_and_code_execution_refusals(text: str) -> 
         native.deserialize_integer_argument(
             IntOrSympy(sympy_expr=text).SerializeToString()
         )
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "polygamma(20000, x)",
+        "zeta(-20000)",
+        "dirichlet_eta(-20000)",
+        "lowergamma(20000, x)",
+        "uppergamma(20000, x)",
+        "expint(20000, x)",
+        "loggamma(20000)",
+    ],
+)
+def test_special_function_eager_integer_budget(text: str) -> None:
+    source = import_module("qualtran.protos.args_pb2")
+    wire = source.IntOrSympy(sympy_expr=text).SerializeToString()
+    with pytest.raises(SerializationError, match="decode budget"):
+        native.deserialize_integer_argument(wire)

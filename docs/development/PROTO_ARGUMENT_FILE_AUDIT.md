@@ -142,3 +142,28 @@ Complete Q-0864 remains open for further source constructors and standalone
 relational decoding. A bounded explicit grammar does not establish arbitrary
 parse_expr compatibility. Intake and regression receipts use the
  g2-phase-nondefault-elementary-family prefix in the external reference folder.
+
+## Special-function constructor closure — 2026-11-30
+
+A fresh unchanged-source intake verifies successful symbolic round trips for
+all eighteen missing error, gamma/zeta and integral constructors. The bounded
+Compiler parser now owns erfc, erfi, erfinv, erfcinv, loggamma, polygamma, beta,
+zeta, dirichlet_eta, lowergamma, uppergamma, sinc, Si, Ci, Shi, Chi, Ei and
+expint through its existing explicit dispatch. Source wire bytes, decoded
+values and expression classes match, including mixed Piecewise expressions.
+Unknown callables and all existing syntax restrictions retain their checks.
+Large eager integer arguments for the added gamma/zeta/integral constructors
+are rejected before evaluation using the existing decode budget.
+
+The concentrated argument, trigonometric-library and component-infrastructure
+regression passes 115 cases with four existing source protobuf warnings.
+Strict typing passes both changed Python files. This format-only dependency
+emits zero primitives and owns zero workspace. Existing measured predicate
+consumer evidence covers full complex branches, feedback and work cleanup.
+The initial command used an incorrect test filename and collected no cases.
+Only the corrected 115-case run supplies acceptance evidence.
+
+Complete Q-0864 remains open for standalone relational transport and additional
+source expression constructors. Source parse_expr accepts a larger language
+than the deliberately bounded native AST. This batch establishes the listed
+constructor families, without claiming unrestricted expression equivalence.
