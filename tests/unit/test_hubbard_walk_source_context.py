@@ -63,17 +63,21 @@ def test_actual_qpe_hubbard_walk_retains_caller_owned_signal_environment() -> No
 def test_retained_hubbard_walk_complete_complex_roundtrip() -> None:
     from math import sqrt
 
+    from qualtran import CtrlSpec
     from qualtran.bloqs.phase_estimation.qubitization_qpe import (
         _qubitization_qpe_hubbard_model_small,
     )
 
     from flagquantum.core.ir import Instruction
+    from flagquantum.core.ir.program.signatures import Signature
+    from tests.unit.test_qubitization_phase_estimation_component import (
+        _retained_source_walk_channel,
+    )
     from tests.unit.test_sparse_chemistry_prepare import _branch
     from tests.unit.test_sparse_chemistry_prepare_component import bind_used_workspace
 
-    context = capture_hubbard_walk_context(
-        _qubitization_qpe_hubbard_model_small.make().walk, retain_signal_junk=True
-    )
+    source = _qubitization_qpe_hubbard_model_small.make().walk
+    context = capture_hubbard_walk_context(source, retain_signal_junk=True)
     for controlled in (False, True):
         pair = tuple(
             bind_used_workspace(p)[0] for p in context.pair(controlled=controlled)
@@ -82,7 +86,16 @@ def test_retained_hubbard_walk_complete_complex_roundtrip() -> None:
         assert forward.circuit.n_wires == inverse.circuit.n_wires
         width = sum(map(len, forward.outputs))
         work = forward.circuit.n_wires - width
-        initial = {0: 1 / sqrt(6), 1 << work: 1j / sqrt(3), 3 << work: -1 / sqrt(2)}
+        high = (1 << (width - 1)) if controlled else 0
+        initial = {
+            0: 1 / sqrt(6),
+            1 << work: 1j / sqrt(3),
+            (high | 3) << work: -1 / sqrt(2),
+        }
+        original = source.get_ctrl_system(CtrlSpec())[0] if controlled else source
+        ports = pair[0].outputs
+        signature = context.pair(controlled=controlled)[0].functions[0].registers
+        assert signature is not None
 
         def gates(record: Any) -> tuple[Instruction, ...]:
             result: list[Instruction] = []
@@ -101,6 +114,12 @@ def test_retained_hubbard_walk_complete_complex_roundtrip() -> None:
 
         outputs = []
         for bit in (0, 1):
+            expected = _retained_source_walk_channel(
+                original,
+                Signature(signature),
+                {key >> work: value for key, value in initial.items()},
+                bit,
+            )
             state = initial
             for record in pair:
                 sequence = gates(record)
@@ -111,6 +130,22 @@ def test_retained_hubbard_walk_complete_complex_roundtrip() -> None:
                     state,
                     normalize_measurements=True,
                 )
+                if record is forward:
+                    output_mask = sum(
+                        1 << (record.circuit.n_wires - wire - 1)
+                        for word in ports
+                        for wire in word
+                    )
+                    assert all(key & ~output_mask == 0 for key in state)
+                    decoded = {
+                        sum(
+                            ((key >> (record.circuit.n_wires - wire - 1)) & 1)
+                            << (width - i - 1)
+                            for i, wire in enumerate(w for word in ports for w in word)
+                        ): value
+                        for key, value in state.items()
+                    }
+                    assert decoded == pytest.approx(expected, abs=3e-10)
             assert state == pytest.approx(initial, abs=3e-10)
             outputs.append(state)
         assert outputs[0] == pytest.approx(outputs[1], abs=3e-10)

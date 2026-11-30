@@ -1,5 +1,29 @@
 # Complete qubitization phase-estimation source audit
 
+## Independent retained Hubbard source channel — 2026-11-30
+
+The actual small Hubbard factory's ordinary and positive-controlled walk now
+agree with an independent unchanged-source forward branch execution. The
+three-term complex input includes occupied retained signal sectors and both
+control values. Native all-zero and all-one measurement histories agree with
+the source forward amplitudes within 3e-10. Their exact native inverse restores
+the input. Existing arbitrary-input private erasure certificates are reused.
+
+The reference evaluator reuses the accepted ModAddK classical permutation for
+the source's undecomposable generic adjoint. All other source children follow
+their original Cirq decomposition. Signal junk is explicitly shared between
+reflections through the existing retained reference mapping. This channel
+comparison does not establish literal primitive equality for ModAddK, or a
+complete input-operator enumeration. Complete fourteen-bit QPE execution
+remains Q-0631 work.
+
+The shared source evaluator's complete Ising QPE scenario and affected
+integration batch pass 100 cases in 281.52 seconds. Hubbard source all-zero
+and all-one histories each match their native counterpart. Forward private
+output support is zero, and the exact inverse restores the initial state.
+Final focused histories, strict typing of both files, Black, Ruff and Compiler
+scope pass. Existing architecture and protected contract evidence is reused.
+
 ## Retained Hubbard signal environment — 2026-11-30
 
 The Hubbard boundary can explicitly retain PREPARE junk as caller-owned

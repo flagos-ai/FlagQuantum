@@ -246,7 +246,7 @@ def test_original_ising_factory_binds_complete_retained_native_dependencies() ->
         ): value
         for key, value in evolved.items()
     }
-    expected_forward = _retained_source_ising_qpe(source, context.signature, initial)
+    expected_forward = _retained_source_walk_channel(source, context.signature, initial)
     for key in decoded.keys() | expected_forward.keys():
         assert decoded.get(key, 0) == pytest.approx(
             expected_forward.get(key, 0), abs=2e-9
@@ -287,8 +287,11 @@ def test_original_ising_factory_binds_complete_retained_native_dependencies() ->
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
 
-def _retained_source_ising_qpe(
-    source: Any, targets: Signature, initial: dict[int, complex]
+def _retained_source_walk_channel(
+    source: Any,
+    targets: Signature,
+    initial: dict[int, complex],
+    measurement_outcome: int = 1,
 ) -> dict[int, complex]:
     """Execute unchanged source recipes with explicitly shared signal storage."""
     import cirq
@@ -297,7 +300,10 @@ def _retained_source_ising_qpe(
         ReflectionUsingPrepare,
     )
 
-    from tests.unit.test_hubbard_hamiltonian_gqsp import _source_sparse_branch
+    from tests.unit.test_hubbard_hamiltonian_gqsp import (
+        _modadd_leaf,
+        _source_sparse_branch,
+    )
 
     named = get_named_qubits(source.signature)
     signal = {
@@ -309,7 +315,7 @@ def _retained_source_ising_qpe(
         if reg.name.startswith("signal_")
     }
     visible = (
-        *tuple(named["qpe_reg"].flat),
+        *(tuple(named["qpe_reg"].flat) if "qpe_reg" in named else ()),
         *(
             q
             for reg in targets
@@ -322,6 +328,7 @@ def _retained_source_ising_qpe(
     def terminal(op: Any) -> bool:
         return (
             isinstance(op.gate, ReflectionUsingPrepare)
+            or _modadd_leaf(op) is not None
             or cirq.is_measurement(op)
             or isinstance(op, cirq.ClassicallyControlledOperation)
             or isinstance(op.gate, cirq.ResetChannel)
@@ -364,7 +371,7 @@ def _retained_source_ising_qpe(
             and not isinstance(op.gate, ReflectionUsingPrepare),
         )
     )
-    return _source_sparse_branch(primitive, visible, initial, 1)
+    return _source_sparse_branch(primitive, visible, initial, measurement_outcome)
 
 
 def _snapshot_program(
