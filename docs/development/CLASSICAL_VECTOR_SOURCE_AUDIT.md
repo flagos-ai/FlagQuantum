@@ -184,3 +184,25 @@ Q-0898 stays open. Remaining review includes one-bit numeric float execution,
 constant SymPy constructor values through basis factories, and complete consumer
 coverage. Current evidence establishes constructor and graph transport behavior,
 not those remaining executable domains.
+
+## Numeric decomposition admission receipt — 2026-12-01
+
+Compiler c88dc20d6 closes two executable admission differences observed directly
+in unchanged IntState/IntEffect decompositions. A concrete one-bit width accepts
+numeric zero/one floats and SymPy integers. Those values now use the existing
+exact integer loader. Multi-bit constant SymPy values retain logical declarations;
+the basis factory no longer silently converts them to executable Python integers.
+Both directions are tested. Complex imaginary amplitude, emitted X instructions,
+output ownership and clean release agree with the canonical loader. There are no
+measurements, private work or extra primitives. Model Clifford units remain a
+separate upstream estimate from the emitted zero/one X instructions.
+
+The seven-file concentrated regression passes 150 cases without skips in4.74s.
+Strict mypy passes all four modified files. Black/Ruff, Compiler scope,
+architecture, IR, API and diff checks pass. The preceding constructor receipt's
+one-bit and constant-value follow-up is superseded by this implementation.
+Q-0898 remains open for the complete consumer and constructor metadata audit.
+In particular, original SymPy Integer(1) bitsize refuses decomposition although
+its source signature is QBit; a QBit signature alone cannot retain that original
+constructor distinction. This remaining graph-export boundary requires review.
+No reference source is changed.
