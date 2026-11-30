@@ -1,5 +1,21 @@
 # Complete qubitization phase-estimation source audit
 
+## Consumed quantum binding lifetime — 2026-11-30
+
+Physical binding releases consumed quantum SSA mappings immediately after
+emission. Core's verified single-consumer quantum ownership supplies the
+lifetime boundary. Result mappings retain the successor wires. Classical
+snapshots, scalar parameters, conditions, outputs and workspace events keep
+their existing lifetimes.
+
+An 8192-rotation hierarchy emits exactly the original instruction tuple and
+returns the same wire, with no workspace events. The mapping table observed
+after each emission peaks at two entries. Verification passes 403 affected
+register/classical/integration cases, eight focused lifecycle cases and eight
+QPE dependency cases. Strict typing, Black, Ruff and Compiler scope pass.
+Earlier architecture and protected IR/API checks cover the unchanged boundary.
+Whole LP14 numerical execution remains an open obligation.
+
 ## Incremental physical call expansion — 2026-11-30
 
 Physical register binding now consumes the existing exact call expander one

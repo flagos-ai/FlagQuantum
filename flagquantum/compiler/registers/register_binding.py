@@ -189,6 +189,11 @@ def bind_register_program(
             returned = complete.value
             break
         binder.emit(position, operation)
+        # Verified quantum SSA values have one consuming use. Successor values
+        # now own the physical wires, so obsolete bindings need no retention.
+        for value in operation.operands:
+            if value not in operation.results:
+                binder.wires.pop(value, None)
         position += 1
     outputs = tuple(
         () if value in binder.bits or value in binder.words else binder.wires[value]

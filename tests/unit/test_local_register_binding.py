@@ -1,6 +1,7 @@
 """Local component binding preserves actual work reuse and pool ownership."""
 
 from dataclasses import replace
+from typing import Any
 
 import pytest
 
@@ -17,6 +18,35 @@ from flagquantum.core.ir.program.registers import Register
 from flagquantum.core.ir.program.signatures import Signature
 
 pytestmark = pytest.mark.unit
+
+
+def test_repeated_quantum_calls_keep_only_live_physical_bindings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.compiler.registers import register_binding
+    from flagquantum.compiler.registers.component_power import binary_power_program
+    from flagquantum.core.ir.program import ProgramRecord
+
+    observed: list[int] = []
+    original = register_binding._PhysicalBinding.emit
+
+    def observe(self: Any, position: int, operation: Any) -> None:
+        original(self, position, operation)
+        observed.append(len(self.wires))
+
+    monkeypatch.setattr(register_binding._PhysicalBinding, "emit", observe)
+    rotation = Instruction("rz", (0,), {"theta": 0.00037})
+    child = bit_gate_function(
+        "rotation",
+        (Register("q", quantum_bit_type()),),
+        CircuitIR(1, (rotation,)),
+    )
+    record = binary_power_program(ProgramRecord((child,)), 13)
+    bound = bind_register_program(record, ((0,),))
+    assert bound.outputs == ((0,),)
+    assert bound.circuit.instructions == (rotation,) * 8192
+    assert not bound.events
+    assert max(observed) == 2
 
 
 @pytest.mark.parametrize("dirty", [False, True])
