@@ -1,5 +1,7 @@
 """Compare pinned integer states and effects to native load and contraction."""
 
+from importlib import import_module
+
 import pytest
 import torch
 
@@ -19,6 +21,7 @@ from flagquantum.simulation.tensor_network.entrypoints import (
     build_tensor_network,
     tensor_network_basis_effect,
 )
+from tests._reference_dependencies import unavailable_reference
 
 pytestmark = pytest.mark.unit
 
@@ -30,8 +33,11 @@ pytestmark = pytest.mark.unit
 def test_integer_vectors_keep_source_bit_order_and_complex_action(
     width: int, value: int
 ) -> None:
-    pytest.importorskip("qualtran")
-    cirq = pytest.importorskip("cirq")
+    try:
+        import_module("qualtran")
+        import cirq
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
     from qualtran import Side
     from qualtran.bloqs.basic_gates import (
         IntEffect,
@@ -120,7 +126,10 @@ def test_integer_vectors_keep_source_bit_order_and_complex_action(
 
 @pytest.mark.ftqc_reference
 def test_integer_vector_symbolic_and_zero_width_source_boundaries() -> None:
-    pytest.importorskip("qualtran")
+    try:
+        import_module("qualtran")
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
     from qualtran import BloqError, DecomposeTypeError
     from qualtran.bloqs.basic_gates import IntEffect, IntState
     from qualtran.resource_counting import QECGatesCost, QubitCount, get_cost_value

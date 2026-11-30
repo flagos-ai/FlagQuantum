@@ -57,6 +57,22 @@ print(json.dumps(result))
     [
         ("bit_view_call_checks", "numpy", None),
         ("test_logical_basis_descriptor", "sympy", None),
+        ("test_legacy_basis_vector_factories", "sympy", None),
+        (
+            "test_register_int_vector",
+            "qualtran",
+            ("test_integer_vectors_keep_source_bit_order_and_complex_action", (1, 1)),
+        ),
+        (
+            "test_register_int_vector",
+            "qualtran",
+            "test_integer_vector_symbolic_and_zero_width_source_boundaries",
+        ),
+        (
+            "test_register_int_vector",
+            "cirq",
+            ("test_integer_vectors_keep_source_bit_order_and_complex_action", (1, 1)),
+        ),
         ("test_logical_basis_vectors", "numpy", None),
         ("test_logical_basis_vectors", "sympy", None),
         ("test_proto_argument_file", "numpy", None),

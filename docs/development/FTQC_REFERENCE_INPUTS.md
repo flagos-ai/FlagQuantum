@@ -312,3 +312,19 @@ SymPy's mandatory behavior is verified by real imports even though the static
 optional-root rule does not diagnose that root. These corrections do not accept
 Q0898 or the whole workflow/dependency parents. Proposal134 separately awaits
 approval for preserving the original symbolic one-bit constructor width.
+
+## Complete integer-basis reference boundaries — 2026-12-01
+
+The complete register integer-vector source audit now routes missing Qualtran
+and Cirq through unavailable_reference. Its existing optional mode explicitly
+skips, while mandatory mode preserves the missing-module error. Both concrete
+bit-order/complex-action and symbolic/empty source-boundary paths are tested.
+The complete basis-factory file similarly guards missing SymPy at collection.
+Eight real subprocess cases exercise all four missing-module/entry profiles in
+both modes. All four related complete files pass71cases without skips, retaining
+source gates, operand order, full complex amplitudes, clean release, normal
+append and separate source-model resource assertions. Strict typing passes all
+three changed files. Black/Ruff, Compiler scope, architecture, IR/API and diff
+checks pass. No source reference, production algorithm or checker rule changes.
+This closes the two files' required-reference failure behavior. Whole G2 parents
+remain subject to their existing source-role and constructor-width obligations.
