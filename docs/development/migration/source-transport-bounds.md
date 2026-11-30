@@ -52,6 +52,20 @@ place, with its original 143-node hash unchanged.
 
 ## Acceptance
 
+### PR1349 source recovery deadline correction
+
+Run `46361582817`, head `cac0198def93b76702a4f31812889a95cabbbc76`,
+has repeated source recovery failures before any scientific test starts.
+Job `141659648958` recovers almost all 3,224,035 archive bytes, but its
+75-second internal deadline expires while resuming the last missing range.
+The existing outer shell limit is 110 seconds and the workflow step is two
+minutes. Increase only the internal transport budget to 95 seconds, retaining
+the outer bounds, ten-second socket bounds, three attempts, four concurrent
+ranges, exact artifact identity, digest and verified source closure. This
+uses the existing recovery window without changing any test or runner.
+Run the existing source archive, transport and download policy regressions;
+then require fresh exact-head CI. Retain the original failures as failures.
+
 Compare parsed/expanded YAML while normalizing only declared source transport
 steps and Runtime35's recipient. Compare the complete planner AST while
 normalizing only the one serial recipient string. Existing routing/source/
