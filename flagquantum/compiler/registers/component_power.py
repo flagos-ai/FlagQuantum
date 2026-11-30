@@ -12,6 +12,35 @@ from ...core.operator_schema import MAX_POWER_REPEATS
 from .component_builder import ComponentProgramBuilder
 
 
+def binary_power_program(child: ProgramRecord, exponent: int) -> ProgramRecord:
+    """Store a power of two as exact pairs of calls with shared dependencies.
+
+    This internal composition does not change the direct Power admission limit.
+    Physical binding still expands every occurrence and keeps private lifetimes
+    distinct. No matrix powering, angle fusion or resource-model substitution
+    takes place. Caller-owned THRU ports retain their types and order.
+    """
+    if type(exponent) is not int or exponent < 0:
+        raise ValueError("Binary power requires a nonnegative integer exponent")
+    if (
+        not child.functions
+        or child.functions[0].registers is None
+        or any(
+            register.side != RegisterSide.THRU
+            for register in child.functions[0].registers
+        )
+    ):
+        raise ValueError("Binary power requires a typed THRU component")
+    result = child
+    for _ in range(exponent):
+        builder = ComponentProgramBuilder(Signature(child.functions[0].registers))
+        state = builder.inputs
+        for _ in range(2):
+            state = builder.call_program(result, state, entry=result.functions[0].name)
+        result = builder.finalize(state)
+    return result
+
+
 def power_word_program(
     child: FunctionRecord,
     repetitions: int,

@@ -1,5 +1,25 @@
 # Complete Power constructor dependency closure
 
+## Binary hierarchy for original QPE schedules — 2026-11-30
+
+The internal `binary_power_program` composes powers of two as two explicit
+child calls per level. It preserves typed THRU ports, dependencies and repeated
+private lifetimes. The direct Power admission limit remains 4096. Physical
+binding expands every occurrence and reports its actual primitives separately
+from source resource models.
+
+The locked Power(Rz(0.00037), 8192) has exactly the same 8192 ordered rotations
+and complete complex operator as the native fourteen-function hierarchy, within
+3e-11 absolute error. Both directions of the original small Hubbard LP14 factory
+retain 8192 ordinary-walk occurrences with exact port threading. That Hubbard
+check establishes the dependency graph only. Complete Hubbard QPE physical
+binding, complex channel verification and workspace cleanup remain Q-0631 work.
+
+The concentrated Power and register workflow regression passes 111 cases.
+Strict typing passes all three changed Python files. The existing scalar SU2
+test now checks child-owned lifecycle repetition, consistent with the approved
+registerless scalar phase path. Original measured Power evidence is reused.
+
 ## Source and interfaces
 
 The complete basic_gates/power.py and original tests remain locked at Qualtran

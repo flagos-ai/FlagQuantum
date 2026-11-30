@@ -58,7 +58,7 @@ def test_power_su2_closure_exact_repetition_full_complex_state_and_resources(
     assert bound == bind_register_program(_resolve(source, 1), ((0,),), clean=(2,))
     child = bind_register_program(_resolve(source.bloq), ((0,),), clean=(2,))
     assert bound.circuit.instructions == child.circuit.instructions * repetitions
-    assert [event.kind for event in bound.events] == ["allocate", "free"] * repetitions
+    assert bound.events == child.events * repetitions
     assert Counter(get_cost_value(source, QECGatesCost()).asdict()) == Counter(
         {
             key: repetitions * value

@@ -18,11 +18,18 @@ from flagquantum.compiler._component_trace.resource_generalization import (
 )
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.component_gate_function import bit_gate_function
-from flagquantum.compiler.registers.component_power import power_word_program
+from flagquantum.compiler.registers.component_power import (
+    binary_power_program,
+    power_word_program,
+)
 from flagquantum.compiler.registers.primitives.power import register_power_ir
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR, Instruction
-from flagquantum.core.ir.program import verify_program_record
+from flagquantum.core.ir.program import (
+    FunctionRecord,
+    ProgramRecord,
+    verify_program_record,
+)
 from flagquantum.core.ir.program.register_types import (
     opaque_register_type,
     quantum_bit_type,
@@ -34,6 +41,84 @@ from flagquantum.drawer.power_symbols import power_wire_symbols
 from flagquantum.simulation.unitary import get_unitary
 
 pytestmark = pytest.mark.unit
+
+
+@pytest.mark.ftqc_reference
+def test_binary_power_large_source_schedule_and_complete_complex_operator() -> None:
+    from qualtran.bloqs.basic_gates import Power, Rz
+
+    angle = 0.00037
+    child = bit_gate_function(
+        "rotation",
+        (Register("q", quantum_bit_type()),),
+        CircuitIR(1, (Instruction("rz", (0,), {"theta": angle}),)),
+    )
+    original = Power(Rz(angle), 8192)
+    record = binary_power_program(ProgramRecord((child,)), 13)
+    assert not verify_program_record(record)
+    assert len(record.functions) == 14
+    assert all(
+        len(function.blocks[0].operations) == 2 for function in record.functions[:-1]
+    )
+    bound = bind_register_program(record, ((0,),))
+    source_calls = tuple(original.decompose_bloq().bloq_instances)
+    assert len(source_calls) == len(bound.circuit.instructions) == 8192
+    assert (
+        bound.circuit.instructions
+        == (Instruction("rz", (0,), {"theta": angle}),) * 8192
+    )
+    torch.testing.assert_close(
+        get_unitary(
+            Circuit(1).append(FieldOperation(1, bound.circuit.instructions)),
+            dtype=torch.complex128,
+        ),
+        torch.as_tensor(original.tensor_contract(), dtype=torch.complex128),
+        atol=3e-11,
+        rtol=0,
+    )
+    assert not bound.events and bound.outputs == ((0,),)
+    assert binary_power_program(ProgramRecord((child,)), 0) == ProgramRecord((child,))
+    with pytest.raises(ValueError, match="nonnegative"):
+        binary_power_program(ProgramRecord((child,)), -1)
+
+
+@pytest.mark.ftqc_reference
+def test_original_small_hubbard_qpe_power_closure() -> None:
+    from qualtran.bloqs.phase_estimation.qubitization_qpe import (
+        _qubitization_qpe_hubbard_model_small,
+    )
+
+    from flagquantum.ecosystem._hubbard_walk_component_library import (
+        capture_hubbard_walk_context,
+    )
+
+    source = _qubitization_qpe_hubbard_model_small.make()
+    assert source.m_bits == 14
+    context = capture_hubbard_walk_context(source.walk)
+    for direction in context.pair():
+        largest = binary_power_program(direction, source.m_bits - 1)
+        assert not verify_program_record(largest)
+        assert largest.functions[0].registers == direction.functions[0].registers
+        definitions = {function.name: function for function in largest.functions}
+
+        def occurrences(
+            name: str,
+            remaining: int,
+            definitions: dict[str, FunctionRecord] = definitions,
+        ) -> int:
+            if not remaining:
+                return 1
+            operations = definitions[name].blocks[0].operations
+            assert len(operations) == 2
+            assert operations[0].callee == operations[1].callee
+            assert operations[0].operands == definitions[name].blocks[0].arguments
+            assert operations[1].operands == operations[0].results
+            assert definitions[name].blocks[0].return_values == operations[1].results
+            child_name = operations[0].callee
+            assert child_name is not None
+            return 2 * occurrences(child_name, remaining - 1)
+
+        assert occurrences(largest.functions[0].name, 13) == 8192
 
 
 @pytest.mark.ftqc_reference
