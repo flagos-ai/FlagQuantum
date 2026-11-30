@@ -2,7 +2,7 @@
 
 import json
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from importlib import import_module
 from itertools import product
@@ -603,3 +603,173 @@ def test_actual_symbolic_hamiltonian_retains_always_and_complete_prepare(
     compare_layers(restored, source, source_terminals(restored))
     with pytest.raises(ValueError, match="requires component bodies"):
         bind_used_workspace(record, allow_workspace_outputs=True)
+
+
+@pytest.mark.parametrize("width", (1, 2))
+def test_retained_gqsp_powers_compose_qpe_and_exact_erasure(
+    width: int,
+    monkeypatch: pytest.MonkeyPatch,
+    record_property: Callable[[str, object], None],
+) -> None:
+    import sys
+
+    from flagquantum.compiler.registers.bits.on_each import on_each_word_program
+    from flagquantum.compiler.registers.component_adjoint import adjoint_component_calls
+    from flagquantum.compiler.registers.component_gate_function import bit_gate_function
+    from flagquantum.compiler.registers.component_power import power_word_program
+    from flagquantum.compiler.registers.phase.hamiltonian_gqsp_component import (
+        retained_hamiltonian_gqsp_pair,
+    )
+    from flagquantum.compiler.registers.phase.phase_estimation_component import (
+        phase_estimation_program,
+    )
+    from flagquantum.compiler.registers.phase.textbook_qft_component import (
+        textbook_qft_program,
+    )
+    from flagquantum.compiler.registers.phase.window_component import (
+        rectangular_window_program,
+    )
+    from flagquantum.core.ir import Instruction
+    from flagquantum.core.ir.program.register_types import quantum_bit_type
+    from tests.unit.test_multiplexed_source_binding import logical_operator
+
+    source = _source(0.15, 0.05)
+    _, context = _context(source)
+    processor = _capture(source.gqsp.controlled(), "controlled_processor")
+    inverse_processor = _capture(
+        source.gqsp.adjoint().controlled(), "inverse_processor"
+    )
+    forward, inverse = retained_hamiltonian_gqsp_pair(
+        (processor, inverse_processor),
+        context.prepare_pair,
+        junk_names=context.junk_names,
+    )
+    powers = tuple(
+        tuple(
+            power_word_program(
+                renamed.functions[0], 2**index, definitions=renamed.functions[1:]
+            )
+            for record in (forward, inverse)
+            for renamed in (_rename_program(record, "controlled_evolution"),)
+        )
+        for index in range(width)
+    )
+    preparation = rectangular_window_program(width)
+    hadamard = bit_gate_function(
+        "hadamard",
+        (Register("q", quantum_bit_type()),),
+        CircuitIR(1, (Instruction("h", (0,)),)),
+    )
+    each = on_each_word_program(width, hadamard)
+    erasure = adjoint_component_calls(preparation, ((each, each),))
+    fourier = textbook_qft_program(width, adjoint=True)
+    targets = forward.functions[0].registers
+    assert targets is not None
+    targets = targets[1:]
+    record = phase_estimation_program(
+        preparation,
+        tuple(pair[0] for pair in powers),
+        fourier,
+        targets,
+    )
+    inverse_record = phase_estimation_program(
+        preparation,
+        tuple(pair[0] for pair in powers),
+        fourier,
+        targets,
+        adjoint=True,
+        inverse_pairs=(
+            (preparation, erasure),
+            *((pair[0], pair[1]) for pair in powers),
+            (fourier, textbook_qft_program(width)),
+        ),
+    )
+    assert verify_program_record(record) == verify_program_record(inverse_record) == ()
+    q = cirq.LineQubit.range(width + 4)
+    target = q[width:]
+    prepare = cirq.MatrixGate(source.walk_operator.prepare.tensor_contract())
+    processor_gate = cirq.MatrixGate(source.gqsp.tensor_contract())
+    evolution = cirq.Circuit(
+        prepare(target[1], target[3]),
+        processor_gate(*target[:3]),
+        cirq.inverse(prepare)(target[1], target[3]),
+    ).unitary(qubit_order=target)
+    expected_circuit = cirq.Circuit(cirq.H.on_each(*q[:width]))
+    for index, control in enumerate(reversed(q[:width])):
+        for _ in range(2**index):
+            expected_circuit.append(
+                cirq.MatrixGate(evolution).controlled().on(control, *target)
+            )
+    expected_circuit.append(cirq.qft(*q[:width], inverse=True))
+    expected = torch.as_tensor(
+        expected_circuit.unitary(qubit_order=q), dtype=torch.complex128
+    )
+    for name in ("qualtran", "cirq", "kickmix"):
+        monkeypatch.setitem(sys.modules, name, None)
+    scratch = tuple(range(width + 4, width + 9))
+    bound = bind_register_program(
+        record,
+        tuple((i,) for i in range(width, width + 4)),
+        clean=(*range(width), *scratch),
+        allow_workspace_outputs=True,
+    )
+    erased = bind_register_program(
+        inverse_record,
+        (tuple(range(width)), *tuple((i,) for i in range(width, width + 4))),
+        clean=scratch,
+        input_ownership=tuple((i, False) for i in range(width)),
+    )
+    actual = logical_operator(bound.circuit, width + 4)
+    torch.testing.assert_close(actual[:, :16], expected[:, :16], atol=4e-11, rtol=0)
+    initial = torch.zeros(1 << (width + 9), dtype=torch.complex128)
+    initial[0], initial[1 << 5] = 0.6, torch.tensor(0.8j, dtype=torch.complex128)
+    gates = (*bound.circuit.instructions, *erased.circuit.instructions)
+    measurements = sum(g.name == "measure" for g in gates)
+    record_property(
+        "forward_primitive_inventory",
+        dict(Counter(g.name for g in bound.circuit.instructions)),
+    )
+    record_property(
+        "roundtrip_primitive_inventory", dict(Counter(g.name for g in gates))
+    )
+    record_property("physical_wires", bound.circuit.n_wires)
+    record_property("all_history_measurements", measurements)
+    record_property("source_power_call_model", tuple(2**i for i in range(width)))
+    record_property(
+        "source_qec_model",
+        "Unavailable for fixture-specific Select without a cost owner",
+    )
+    from math import sqrt
+
+    from tests.unit.measurement_certificate import certify_erasure_histories
+
+    assert (
+        certify_erasure_histories(gates, n_wires=width + 9, zero_wires=scratch)
+        == measurements
+    )
+    histories = (
+        product((0, 1), repeat=measurements)
+        if measurements <= 8
+        else ((0,) * measurements, (1,) * measurements)
+    )
+    for history in histories:
+        torch.testing.assert_close(
+            forced_branch(initial, gates, history) * sqrt(2**measurements),
+            initial,
+            atol=5e-11,
+            rtol=0,
+        )
+    circuit = Circuit(bound.circuit.n_wires, inputs=initial, dtype=torch.complex128)
+    circuit.append(FieldOperation(bound.circuit.n_wires, gates))
+    assert circuit.to_ir().instructions == gates
+    from flagquantum.dynamic import DynamicCircuit
+    from flagquantum.runtime.dynamic.execution import run_dynamic
+
+    dynamic = DynamicCircuit(
+        bound.circuit.n_wires, inputs=initial, dtype=torch.complex128
+    )
+    dynamic.append(FieldOperation(bound.circuit.n_wires, gates))
+    result = run_dynamic(dynamic, shots=2, seed=17, strategy="trajectory")
+    torch.testing.assert_close(
+        result.final_states.reshape(2, -1), initial.expand(2, -1), atol=5e-11, rtol=0
+    )

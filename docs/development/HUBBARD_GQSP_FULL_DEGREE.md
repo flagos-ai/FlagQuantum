@@ -145,3 +145,32 @@ This batch passes24 component/control cases,54 Hamiltonian/full-degree/QPE
 regressions and84 focused register integration cases. Strict typing covers both
 changed Python files. Black,Ruff,Compiler scope,architecture,IR/API and
 whitespace checks pass. The full degree127 source residual is reproduced.
+
+## Stored retained-unitary QPE composition
+
+The shared Compiler composition now provides an exact retained Hamiltonian
+processor pair. Both directions expose the same caller-owned junk. Its inverse
+reverses the stored Always(PREPARE), processor, Always(unprepare) calls using
+explicit child pairs. Repeated powers reuse the retained storage between calls.
+
+The fixture-specific original Hamiltonian at time 0.15 and precision 0.05 is
+composed into one- and two-bit QPE. The complete complex isometry includes all
+16 target inputs, including nonzero retained junk. Its reference is an independent
+Cirq composition of original PREPARE and GQSP tensors, controlled repeated
+unitaries, rectangular preparation and inverse QFT. Native binding and execution
+continue after original SDK imports are disabled. Exact erasure restores a
+complex coherent input, phase storage and all private scratch. The one-bit
+round trip has eight measurements and all 256 histories are enumerated. The
+two-bit case has 26 measurements, uses the existing all-history erase certificate
+and verifies both uniform histories numerically. Native DynamicCircuit trajectory
+execution and ordinary circuit.append(op) construction are covered separately.
+
+JUnit records forward and round-trip primitive inventories, physical wires and
+measurement exponents separately from the source power-call model (1 or 1,2).
+The fixture-specific Select supplies no QEC cost owner, so that model is recorded
+as unavailable. No estimate is substituted for measured gates.
+
+This closes the retained-unitary pair and small stored GQSP/QPE composition
+boundary. Q-0634 remains open for the actual degree-127 Hubbard stored QPE graph
+and its full dependency ownership. The source clean-Free defect above remains
+explicit. Q-0631 large factories remain a separate open parent.

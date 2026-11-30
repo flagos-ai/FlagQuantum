@@ -6,9 +6,55 @@
 
 from ....core.ir.program import ProgramRecord
 from ....core.ir.program.signatures import Signature
+from ..component_adjoint import adjoint_component_calls
 from ..component_builder import ComponentProgramBuilder
 from ..component_graph import _collections, _elements
 from ..primitives.always_component import always_component_program
+
+
+def retained_hamiltonian_gqsp_pair(
+    processor_pair: tuple[ProgramRecord, ProgramRecord],
+    prepare_pair: tuple[ProgramRecord, ProgramRecord],
+    *,
+    junk_names: tuple[str, ...],
+) -> tuple[ProgramRecord, ProgramRecord]:
+    """Compose an exact unitary pair on caller-owned coherent junk.
+
+    The inverse reverses the three stored calls using the supplied processor
+    adjoint and PREPARE pair. It keeps the same junk ports in both directions,
+    allowing repeated controlled powers without an intervening clean free.
+    The child owners remain responsible for the numerical inverse contracts.
+    """
+    processor, inverse_processor = processor_pair
+    prepare, unprepare = prepare_pair
+    if (
+        not processor.functions
+        or not inverse_processor.functions
+        or inverse_processor.functions[0].registers != processor.functions[0].registers
+    ):
+        raise ValueError("Hamiltonian processor pair requires identical THRU ports")
+    forward = hamiltonian_gqsp_component_program(
+        processor, prepare, unprepare, junk_names=junk_names, retain_junk=True
+    )
+    prepared = always_component_program(
+        prepare,
+        entry=prepare.functions[0].name,
+        name=prepare.functions[0].name + "_always",
+    )
+    unprepared = always_component_program(
+        unprepare,
+        entry=unprepare.functions[0].name,
+        name=unprepare.functions[0].name + "_always",
+    )
+    inverse = adjoint_component_calls(
+        forward,
+        (
+            (prepared, unprepared),
+            (processor, inverse_processor),
+            (unprepared, prepared),
+        ),
+    )
+    return forward, inverse
 
 
 def hamiltonian_gqsp_component_program(
