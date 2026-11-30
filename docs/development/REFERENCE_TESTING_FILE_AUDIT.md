@@ -155,3 +155,27 @@ equality. Input declaration order, empty domains, the zero-argument singleton
 product and callback failure propagation are verified. Existing complete
 signed-adder source/classical/physical and measurement evidence is reused.
 This move emits no quantum instructions or modeled resource estimates.
+
+## Complete interchange connection assertions, 2026-11-30
+
+The private _component_connection_checks module ports all six individual
+connection assertions and the original four-stage composite assertion using
+existing ComponentPort/Connection/Declaration records. Boundary membership and
+duplicates, positive quantum width, loose/severity dtype compatibility, port
+direction, indexed rank/bounds, internal declaration membership and duplicate
+producers/consumers retain their source order. Native diagnostics use ValueError
+and existing neutral records. There is no new graph representation.
+
+An actual unchanged TestParallelCombo decomposition serializes through its
+original codec and passes the native assertions on the resulting full table.
+Negative fixtures exercise every graph fault category. Original testing accepts
+missing boundary endpoints and negative indices because it only checks observed
+boundaries and upper bounds. Those behaviors are retained by this inspection
+helper, separately from stricter executable Program admission. The source's
+final produced/consumed difference checks subtract the union of all observed
+endpoints and therefore cannot fail; no invented completeness guarantee is added.
+
+These assertions emit no primitives and own no workspace. Existing exact
+append/complex-state, measured-branch and cleanup evidence is reused. Complete
+Q-0937 still requires the final definition-by-definition audit of all wrappers
+and supported source-to-native graph contexts.

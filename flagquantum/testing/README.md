@@ -76,6 +76,12 @@ state through `circuit.append(op)`. Run its source-differential checks with
 
 ## Register example checks
 
+`_component_connection_checks.py` inspects existing interchange connection
+records before Program admission. It retains source boundary, direction, dtype,
+index, declaration-membership and duplicate-use checks. Source testing's absent
+boundary completeness check and permissive negative index remain explicit.
+Executable graph admission continues through the existing Program verifier.
+
 `_classical_action.assert_classical_action` owns Cartesian comparison of
 explicit declared and decomposed callbacks, including array results. The pytest
 adapter re-exports the same function. Empty domains produce no calls, while an
