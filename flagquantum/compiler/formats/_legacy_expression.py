@@ -44,6 +44,16 @@ _CONSTANTS = {
     "zoo",
 }
 _FUNCTIONS = {
+    "besselj",
+    "bessely",
+    "besseli",
+    "besselk",
+    "hankel1",
+    "hankel2",
+    "airyai",
+    "airybi",
+    "airyaiprime",
+    "airybiprime",
     "re",
     "im",
     "conjugate",

@@ -1,5 +1,25 @@
 # Legacy argument wire format source audit
 
+## Bessel, Hankel and Airy constructor dependency — 2026-12-01
+
+The unchanged decoder successfully constructs all ten Bessel/Hankel/Airy
+families that the native whitelist previously refused. The existing bounded
+AST dispatch now admits besselj, bessely, besseli, besselk, hankel1, hankel2,
+airyai, airybi, airyaiprime and airybiprime. No new parser, execution backend or
+public entry is introduced. Existing text/integer/exponent budgets remain.
+
+Symbolic arguments, exact expression classes, source bytes and a mixed
+Piecewise case pass through the complete argument suite. Ten numeric inputs
+also retain original values and types and roundtrip through actual component
+library count fields with byte-identical serialization. The complete argument,
+component, register, infrastructure and trigonometric consumer regression plus
+unchanged source tests passes253cases with108retained source protobuf warnings.
+Strict typing passes both complete changed Python files. Black/Ruff, scope,
+architecture, IR and protected API checks pass. These format functions emit no
+primitives and own no work registers. Existing measured Piecewise execution
+evidence remains applicable. Q-0864 stays open for further source constructors
+and standalone relational transport under the existing int-or-Expr contract.
+
 The reference is Qualtran v0.7.0 at
 `bcb17bb25360ed68ce3bc084645db3e929799389`. The frozen files are
 verified by their Git blob hashes.

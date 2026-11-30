@@ -132,6 +132,17 @@ INTEGERS = (
     sympy.conjugate(x),
     sympy.arg(x),
     sympy.polar_lift(x),
+    sympy.besselj(y, x),
+    sympy.bessely(y, x),
+    sympy.besseli(y, x),
+    sympy.besselk(y, x),
+    sympy.hankel1(y, x),
+    sympy.hankel2(y, x),
+    sympy.airyai(x),
+    sympy.airybi(x),
+    sympy.airyaiprime(x),
+    sympy.airybiprime(x),
+    sympy.Piecewise((sympy.besselj(y, x), x > 0), (sympy.airyai(x), True)),
     sympy.periodic_argument(x, 2 * sympy.pi),
     sympy.principal_branch(x, 2 * sympy.pi),
     sympy.Piecewise((sympy.re(x), y > 0), (sympy.im(x), True)),
@@ -549,3 +560,39 @@ def test_complex_projection_wire_matches_unchanged_source(text: str) -> None:
     decoded = native.deserialize_integer_argument(proto.SerializeToString())
     assert decoded == original
     assert type(decoded) is type(original)
+
+
+@pytest.mark.parametrize(
+    "text",
+    (
+        "besselj(0, 0)",
+        "bessely(0, 1)",
+        "besseli(1, 2)",
+        "besselk(1, 2)",
+        "hankel1(1, 2)",
+        "hankel2(1, 2)",
+        "airyai(0)",
+        "airybi(0)",
+        "airyaiprime(0)",
+        "airybiprime(0)",
+    ),
+)
+def test_bessel_airy_numeric_and_library_transport(text: str) -> None:
+    source = import_module("qualtran.serialization.args")
+    proto = import_module("qualtran.protos.args_pb2").IntOrSympy(sympy_expr=text)
+    original = source.int_or_sympy_from_proto(proto)
+    decoded = native.deserialize_integer_argument(proto.SerializeToString())
+    assert decoded == original
+    assert type(decoded) is type(original)
+    assert isinstance(decoded, sympy.Expr)
+    assert complex(decoded.evalf()) == complex(sympy.sympify(original).evalf())
+    library_proto = import_module("qualtran.protos.bloq_pb2").BloqLibrary(
+        name="special"
+    )
+    row = library_proto.table.add(bloq_id=0)
+    row.bloq.name = "fixture"
+    row.bloq_counts[0].CopyFrom(source.int_or_sympy_to_proto(original))
+    wire = library_proto.SerializeToString(deterministic=True)
+    restored = deserialize_component_library(wire)
+    assert restored.entries[0].counts == ((0, original),)
+    assert serialize_component_library(restored) == wire
