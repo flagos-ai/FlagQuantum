@@ -561,7 +561,7 @@ def _source_artifact_zip(url: str, token: str, deadline: float, size: int) -> by
         print(f"Recovered source artifact bytes {start}-{end}", flush=True)
         return data
 
-    with ThreadPoolExecutor(max_workers=4) as executor:
+    with ThreadPoolExecutor(max_workers=16) as executor:
         return first + b"".join(executor.map(fetch, ranges))
 
 
