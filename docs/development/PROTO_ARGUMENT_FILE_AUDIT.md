@@ -167,3 +167,26 @@ Complete Q-0864 remains open for standalone relational transport and additional
 source expression constructors. Source parse_expr accepts a larger language
 than the deliberately bounded native AST. This batch establishes the listed
 constructor families, without claiming unrestricted expression equivalence.
+
+## Factorial product constructor dependency — 2026-11-30
+
+Fresh unchanged-source intake identifies eleven successful combinatorial
+constructors rejected by native decoding. This implementation closes factorial2,
+subfactorial, RisingFactorial and FallingFactorial through the existing explicit
+numeric dispatch. Symbolic roots, mixed Piecewise values and finite positive and
+negative numeric cases retain source bytes, exact classes and values. Large
+integer evaluation is bounded before construction, including negative odd double
+factorials and both signs of factorial-product length. The other seven probed
+constructors remain actual gaps. No reference code is changed.
+
+The unchanged five-test source suite passes. The initial two native commands
+referenced incorrect filenames and collected no cases. Only the corrected full
+file regression is acceptance evidence. This format dependency emits zero
+primitives and owns zero work bits. Existing measured Piecewise consumers retain
+their exact complex-history, feedback and workspace checks. Standalone relations
+remain outside the existing int-or-Expr contract, and the complete Q-0864 parent
+stays open. Architecture, IR and public API baseline checks pass.
+
+The final concentrated regression passes 134 cases in 4.23 seconds with four
+retained source protobuf warnings. Strict typing passes both complete Python
+files. Black, Ruff, Compiler scope and whitespace checks pass.

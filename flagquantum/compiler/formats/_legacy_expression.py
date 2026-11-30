@@ -91,6 +91,10 @@ _FUNCTIONS = {
     "KroneckerDelta",
     "binomial",
     "factorial",
+    "factorial2",
+    "subfactorial",
+    "RisingFactorial",
+    "FallingFactorial",
 }
 _CURVE_FUNCTIONS = {"ec_times_x", "ec_times_y"}
 _MAX_EXPRESSION_LENGTH = 4096
@@ -141,9 +145,27 @@ def _check_combinatorial_budget(name: str, values: tuple[Expr, ...]) -> None:
             raise SerializationError(
                 f"Legacy symbolic {name} exceeds the decode budget"
             )
-    if name in {"factorial", "gamma", "loggamma"} and len(values) == 1:
+    if (
+        name in {"factorial", "factorial2", "subfactorial", "gamma", "loggamma"}
+        and len(values) == 1
+    ):
         value = values[0]
-        if isinstance(value, Integer) and value > _MAX_INTEGER_BITS:
+        if isinstance(value, Integer) and (
+            value > _MAX_INTEGER_BITS
+            or name == "factorial2"
+            and value < -_MAX_INTEGER_BITS
+        ):
+            raise SerializationError(
+                f"Legacy symbolic {name} exceeds the decode budget"
+            )
+    if name in {"RisingFactorial", "FallingFactorial"} and len(values) == 2:
+        base, length = values
+        if isinstance(length, Integer) and (
+            abs(length) > _MAX_INTEGER_BITS
+            or isinstance(base, Rational)
+            and abs(length) * max(base.p.bit_length(), base.q.bit_length())
+            > 4 * _MAX_INTEGER_BITS
+        ):
             raise SerializationError(
                 f"Legacy symbolic {name} exceeds the decode budget"
             )

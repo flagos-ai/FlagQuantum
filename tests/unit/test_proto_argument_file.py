@@ -141,6 +141,11 @@ INTEGERS = (
     sympy.binomial(x, 2),
     sympy.KroneckerDelta(x, y),
     sympy.factorial(x),
+    sympy.factorial2(x),
+    sympy.subfactorial(x),
+    sympy.rf(x, y),
+    sympy.ff(x, y),
+    sympy.Piecewise((sympy.rf(x, y), x > 0), (sympy.subfactorial(x), True)),
     sympy.EulerGamma,
     x + sympy.EulerGamma,
     sympy.gamma(x),
@@ -420,3 +425,43 @@ def test_special_function_eager_integer_budget(text: str) -> None:
     wire = source.IntOrSympy(sympy_expr=text).SerializeToString()
     with pytest.raises(SerializationError, match="decode budget"):
         native.deserialize_integer_argument(wire)
+
+
+@pytest.mark.parametrize(
+    "text",
+    (
+        "factorial2(20000)",
+        "factorial2(-20001)",
+        "subfactorial(20000)",
+        "RisingFactorial(x, 20000)",
+        "FallingFactorial(x, -20000)",
+        "RisingFactorial(2**1000, 100)",
+        "FallingFactorial(2**1000, 100)",
+    ),
+)
+def test_combinatorial_products_retain_eager_evaluation_budget(text: str) -> None:
+    source = import_module("qualtran.protos.args_pb2")
+    wire = source.IntOrSympy(sympy_expr=text).SerializeToString()
+    with pytest.raises(SerializationError, match="decode budget"):
+        native.deserialize_integer_argument(wire)
+
+
+@pytest.mark.parametrize(
+    "text",
+    (
+        "factorial2(-3)",
+        "factorial2(7)",
+        "subfactorial(6)",
+        "RisingFactorial(3, 4)",
+        "RisingFactorial(3, -2)",
+        "FallingFactorial(5, 3)",
+        "FallingFactorial(5, -2)",
+    ),
+)
+def test_combinatorial_numeric_wire_matches_unchanged_source(text: str) -> None:
+    source = import_module("qualtran.serialization.args")
+    proto = import_module("qualtran.protos.args_pb2").IntOrSympy(sympy_expr=text)
+    original = source.int_or_sympy_from_proto(proto)
+    decoded = native.deserialize_integer_argument(proto.SerializeToString())
+    assert decoded == original
+    assert type(decoded) is type(original)
