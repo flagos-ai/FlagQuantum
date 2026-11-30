@@ -46,6 +46,7 @@ build does not prove all numerical or hardware capabilities.
    Component library <reference/components>
    Register components <reference/registers/index>
    API and contracts <reference/README>
+   Generated API <reference/index>
    Guides <guides/README>
    Development <development/README>
 
