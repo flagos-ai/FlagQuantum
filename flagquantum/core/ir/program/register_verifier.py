@@ -231,6 +231,24 @@ def validate_register_declaration(function: FunctionRecord) -> Signature:
     if any(not isinstance(register, Register) for register in function.registers):
         raise ValueError("register ports must use neutral Register descriptors")
     signature = Signature(function.registers)
+    if function.basis_vector is not None:
+        from .model import BasisVectorDescriptor
+
+        descriptor = function.basis_vector
+        if not isinstance(descriptor, BasisVectorDescriptor):
+            raise ValueError("basis declaration requires an owned descriptor")
+        side = RegisterSide.RIGHT if descriptor.state else RegisterSide.LEFT
+        if (
+            function.blocks
+            or len(signature) != 1
+            or signature[0].name != "val"
+            or signature[0].shape_symbolic
+            or signature[0].side is not side
+            or signature[0].dtype.classical_bits != 0
+        ):
+            raise ValueError(
+                "basis descriptor requires a bodyless scalar quantum val port"
+            )
     for register in signature:
         dtype = register.dtype
         if dtype == classical_bit_type() or dtype.parameters[:1] == (

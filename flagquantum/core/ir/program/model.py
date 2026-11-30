@@ -24,6 +24,7 @@ from typing import Any
 
 from ...operator_schema import get_operator_schema
 from ...parameters import Parameter, ParameterExpression
+from ...value_math import SymbolicReal
 from ..diagnostics import LevelContractError, LevelDiagnostic
 from .physical import (
     IsingContext,
@@ -184,6 +185,25 @@ class BlockRecord:
 
 
 @dataclass(frozen=True)
+class BasisVectorDescriptor:
+    """Retain a logical unsigned basis index and its ket/effect direction."""
+
+    value: SymbolicReal
+    state: bool = True
+
+    def __post_init__(self) -> None:
+        if type(self.value) not in (int, float):
+            from sympy import Expr
+
+            if not isinstance(self.value, Expr):
+                raise ValueError(
+                    "basis index requires an owned integer, float or expression"
+                )
+        if type(self.state) is not bool:
+            raise ValueError("basis direction requires a built-in boolean")
+
+
+@dataclass(frozen=True)
 class FunctionRecord:
     """One function, with optional ordered ports for owned register elements.
 
@@ -195,10 +215,14 @@ class FunctionRecord:
     blocks: tuple[BlockRecord, ...]
     entry: str = "entry"
     registers: tuple[Register, ...] | None = None
+    basis_vector: BasisVectorDescriptor | None = None
 
     def __hash__(self) -> int:
         previous = (self.name, self.blocks, self.entry)
-        return hash(previous if self.registers is None else (*previous, self.registers))
+        fields = previous if self.registers is None else (*previous, self.registers)
+        return hash(
+            fields if self.basis_vector is None else (*fields, self.basis_vector)
+        )
 
 
 @dataclass(frozen=True)

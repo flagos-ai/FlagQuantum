@@ -80,6 +80,12 @@ def _verify_function(
     function: FunctionRecord, callees: Mapping[str, FunctionRecord] | None = None
 ) -> list[LevelDiagnostic]:
     diagnostics: list[LevelDiagnostic] = []
+    if function.basis_vector is not None and function.blocks:
+        diagnostics.append(
+            _diagnostic(
+                "program.register_type", "basis descriptor requires a declaration"
+            )
+        )
     if not function.blocks and function.registers is not None:
         if function.entry != "entry":
             diagnostics.append(
