@@ -194,7 +194,26 @@ under the accepted modular-exponentiation and compiler owners. This authoring
 module defines no primitive gate count or resource-model formula.
 
 
-The source notebook's two non-coprime factory defects keep parent Q-0139 open under the
-integration acceptance rules. The guide and existing implementation evidence
-are delivered, with these specific source inconsistencies recorded for final
-disposition. The frozen notebook and runtime module remain unchanged.
+## Individual complete-notebook acceptance, 2026-11-30
+
+Q-0139 is accepted under the approved
+[G2 faithful-migration rule](G2_FAITHFUL_MIGRATION_CLOSURE_PROPOSAL.md).
+All four source Markdown cells and their direct parsing, factory metadata,
+generation and publication dependencies map to the existing native owners
+listed above. The guide's teaching code is executed by the existing acceptance
+tests. The source notebook contains no code cells requiring kernel execution.
+Earlier 53-case regression, 29-case integration and strict/architecture/IR/API
+receipts retain their original dates and scopes. Current concentrated authoring
+and QREF checks verify the unchanged owners for this disposition.
+
+The source 3-modulo-15 and 9-modulo-255 factory examples are non-coprime and
+raise AssertionError. Native validation raises ValueError for the same inputs.
+The source tutorial examples remain an upstream documentation defect, with the
+native exception difference explicit. Documentation tooling owns the corrected
+teaching-example follow-up. No mathematical validity is claimed for those two
+examples. The frozen notebook and native runtime module retain their existing
+contents. This authoring guide owns no quantum primitive or model estimate.
+
+Current review verification passes 54 concentrated QREF and authoring cases
+with zero skips after loading the existing optional QREF environment.
+Integration scope, repository language, local links and whitespace checks pass.
