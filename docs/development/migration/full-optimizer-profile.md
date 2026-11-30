@@ -54,3 +54,26 @@ includes the actual complete optimizer execution and is not an import-only
 measurement. Both successful results exceed the less-than-600-second whole-job
 goal by a wide margin. Preserve those misses as timing failures; do not reduce
 optimizer budgets or treat successful scientific assertions as timing acceptance.
+
+## Scoped Program inspection reuse
+
+Program validation now consumes the executable and resource estimate from one
+fresh CheckedExecution inspection. Previously it decoded the plan independently
+before asking for resources, whose inspection decoded it again. Each public
+access still checks the current plan, controls, Compiler target and mutable
+annotations; no value is cached between accesses.
+
+An uninstrumented same-process comparison on the macOS environment above uses
+the published `e782c09fb` Program validation and the scoped replacement for the
+same minimum-coloring build and complete readout. Elapsed times were 6.389 and
+5.946 seconds respectively. All 32,768 probabilities were exactly equal. This
+single comparison is development evidence only, not a stable speedup estimate
+or Linux whole-job acceptance. An instrumented replacement run recorded 13
+CircuitIR.from_dict calls, versus 19 in the earlier identity-reuse profile;
+instrumentation and earlier timings are not substituted for CI qualification.
+
+Focused execution-contract, inspection, program-boundary, register, native and
+user-workflow suites pass 144 cases locally. The regression accesses the same
+Program repeatedly and checks refusal after state-allocation and instruction
+layer mutation. Existing detached/shared circuit-mutation refusals also pass.
+The reduction does not resolve the full optimizer timing obligation.

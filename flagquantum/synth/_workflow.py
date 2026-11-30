@@ -76,10 +76,6 @@ from flagquantum.compiler.topology.coupling import CouplingMap
 from flagquantum.core.ir import CircuitIR
 from flagquantum.errors import PlanningError
 from flagquantum.runtime.execution_plan import ExecutionPlan
-from flagquantum.runtime.execution_plan_contract import (
-    plan_execution_program,
-    plan_program,
-)
 from flagquantum.runtime.options import ExecutionOptions
 from flagquantum.runtime.planner.synthesis import (
     CheckedExecution,
@@ -287,11 +283,7 @@ class Program:
             raise ValueError(
                 "execution layout or named ports differ from the selected target"
             )
-        actual = (
-            plan_program(self._checked.plan)
-            if self._checked.plan.state_mode == "density_matrix"
-            else plan_execution_program(self._checked.plan)
-        )
+        actual, resources = self._checked._inspect()
         expected = replace(
             row.target.executable,
             metadata={
@@ -327,7 +319,7 @@ class Program:
         ):
             raise ValueError("execution constraints or basis changed; synthesize again")
         if self.selection.constraints.violations(
-            self._checked.resources,
+            resources,
             row.arithmetic.peak_workspace if row.arithmetic is not None else 0,
         ):
             raise ValueError(

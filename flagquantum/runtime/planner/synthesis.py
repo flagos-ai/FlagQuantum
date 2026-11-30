@@ -398,9 +398,14 @@ class CheckedExecution:
 
     @property
     def resources(self) -> ResourceEstimate:
-        resources = estimate_resources(self._check(self.plan))
+        return self._inspect()[1]
+
+    def _inspect(self) -> tuple[CircuitIR, ResourceEstimate]:
+        """Return one freshly checked executable and its measured resources."""
+        program = self._check(self.plan)
+        resources = estimate_resources(program)
         _check_limits(self.limits, resources)
-        return resources
+        return program, resources
 
     def verify_result(self, result: ExecutionResult) -> ResourceEstimate:
         """Verify association and actual executable costs without planning or running."""

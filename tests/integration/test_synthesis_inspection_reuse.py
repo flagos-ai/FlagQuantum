@@ -61,3 +61,17 @@ def test_same_object_and_detached_circuit_mutations_are_rejected() -> None:
     shared_metadata["changed"] = True
     with pytest.raises(ValueError, match="circuit changed"):
         _ = program.execution
+
+
+def test_program_inspection_rechecks_live_plan_between_public_accesses() -> None:
+    program = NativeWorkload("arithmetic").build()
+    plan = program.execution
+    original = plan.state_bytes
+    object.__setattr__(plan, "state_bytes", original + 16)
+    with pytest.raises(execution.ExecutionContractError, match="allocation"):
+        _ = program.execution
+    object.__setattr__(plan, "state_bytes", original)
+    assert program.execution is plan
+    object.__setattr__(plan, "layers", ())
+    with pytest.raises(execution.ExecutionContractError, match="layers"):
+        _ = program.execution
