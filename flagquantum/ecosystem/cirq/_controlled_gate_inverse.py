@@ -25,7 +25,6 @@ from ...core.ir.program.register_types import quantum_bit_type
 from ...core.ir.program.registers import Register
 from ...core.ir.program.signatures import Signature
 from ._control_values import import_control_values
-from ._decompose import decompose_cirq_once
 from ._feedback_import import (
     _has_explicit_matrix,
     _lower_feedback_gate,
@@ -34,7 +33,11 @@ from ._feedback_import import (
 from ._gate_metadata import cirq_gate_signature
 from ._named_gate_definitions import _NamedGateDefinitions
 from ._register_gate import RegisterCirqGate
-from ._register_import import _operation_ports, import_cirq_register_optree
+from ._register_import import (
+    _CleanDecompositionManager,
+    _operation_ports,
+    import_cirq_register_optree,
+)
 from .conversion import (
     _cirq,
     _cirq_parameter_value,
@@ -76,14 +79,25 @@ def controlled_inverse_program(
     Raw SDK children, CNOT, fixed phases, Hadamard and atomic power rotations
     have explicit execution views here. Positive ZPow uses the native measured
     CZPow owner; positive Hadamard retains the source CHadamard atom. Other
-    named components require their own exact control/adjoint owner. No
-    decomposition work may escape its child port.
+    named components require their own exact control/adjoint owner. Clean
+    decomposition work is owned by the existing typed register importer.
     """
     cirq = _cirq()
-    children = decompose_cirq_once(original)
-    if children is None:
-        return None
     data = tuple(cirq.LineQid.for_gate(original))
+    manager = _CleanDecompositionManager(
+        cirq.GreedyQubitManager(prefix="controlled_work", maximize_reuse=True)
+    )
+    manager.manage_qubits(data)
+    tree = cirq.decompose_once_with_qubits(
+        original,
+        data,
+        context=cirq.DecompositionContext(manager),
+        flatten=False,
+        default=None,
+    )
+    if tree is None:
+        return None
+    children = tuple(cirq.flatten_to_ops(tree))
     declared = _NamedGateDefinitions()
     nested_signatures = {}
     for child in children:
@@ -98,7 +112,6 @@ def controlled_inverse_program(
             )
             or not isinstance(child.gate, cirq.Gate)
             or child.tags
-            or not set(child.qubits) <= set(data)
             or isinstance(child.gate, cirq.ops.raw_types._InverseCompositeGate)
         ):
             return None
@@ -134,6 +147,10 @@ def controlled_inverse_program(
         and spec.clauses[0][1].shape == ()
         and bits == (1,)
     )
+    if not default_control and any(
+        not set(child.qubits) <= set(data) for child in children
+    ):
+        return None
     definitions: dict[Any, FunctionRecord] = {}
     operations = []
 
@@ -264,7 +281,9 @@ def controlled_inverse_program(
                     fallback_decomposer=fallback,
                 )
             )
-            if any(not set(leaf.qubits) <= set(operation.qubits) for leaf in leaves):
+            if not default_control and any(
+                not set(leaf.qubits) <= set(operation.qubits) for leaf in leaves
+            ):
                 return None
             # Source capture anchors wire-free SDK phases to its first
             # declared input, before the typed importer rotates live words.

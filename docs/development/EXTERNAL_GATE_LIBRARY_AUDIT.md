@@ -768,3 +768,49 @@ API checks. Source mathematical counterexamples and original model refusals
 are positive diagnostic tests, not successful mathematical executions or
 estimated resources. Pending protected contracts and child-private allocation
 scope remain open. The whole-file parent checklist remains unchanged.
+
+## Controlled clean private workspace — 2026-12-01
+
+The controlled exact-direction adapter now evaluates one-step SDK decomposition
+with the existing clean-work manager and delegates allocation/free ownership to
+the typed register importer. Ports retain their original order, with the scalar
+positive QBit control first and original data ports following. Private work is
+excluded from logical outputs and released in reverse nested allocation order.
+Dirty borrowing is rejected. Negative/grouped private-work expansion remains
+unavailable because literal upstream leaf ordering has not been established.
+
+The unchanged reference uses nested clean-work examples of depths one and two,
+in forward and explicit Adjoint directions. Each native stream matches the
+source per-wire primitive order, operands and cardinality. Full complex logical
+operators, including their absolute phase, are checked after ordinary
+Circuit.append(FieldOperation(...)) and IR JSON round trips, with both source
+SDK imports blocked during execution. All private work is zero at return.
+These examples contain no measurements, so their branch set is the single
+unitary branch.
+
+| Depth | Observed primitive stream | Source QEC model | Private work |
+| --- | --- | --- | --- |
+| 1 | 2 ccx + 1 cphase | 2 Toffoli + 1 rotation | 1 clean bit |
+| 2 | 4 ccx + 1 cphase | 4 Toffoli + 1 rotation | 2 clean bits |
+
+Observed counts apply independently to each direction. The source model has
+zero T, Clifford, And, CSwap and measurement counts in these examples.
+
+Focused acceptance includes six controlled-work cases and both complete
+register import/lifetime files, 46 passes on each SDK profile. Cirq 1.6 emits
+692 NumPy shape deprecation warnings, while Cirq 1.7 emits none. Strict typing
+of both modified Python files, Black, Ruff, scope, architecture, IR and API
+checks pass.
+
+The complete three-file regression is not green. Before this patch, HEAD
+bd694d09f has exactly the same 352 failing case identifiers as the patched run.
+The baseline has 201 passes, with new private-work cases excluded. The patched
+run has 207 passes. Failure evidence includes stale assumptions that scalar
+carriers occupy a dedicated extra wire, released-wire scalar replay, and
+source/native controlled leaf stream differences. These remain acceptance gaps.
+This private-work implementation does not close Q-0866 or any parent checklist
+entry. Baseline and patched receipts are retained as
+g2-controlled-private-work-full-baseline-20261201.log and
+g2-controlled-private-work-full-20261201.log in ftqc-reference-env. The JSON
+g2-controlled-private-work-baseline-comparison-20261201.json records the exact
+failure-set comparison.
