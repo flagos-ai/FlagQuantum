@@ -201,3 +201,21 @@ and invoke identical executor options. Missing notebooks propagate read errors.
 The complete 23-case notebook regression includes actual kernels, complex-state
 append and process cleanup. Its first sandboxed run failed local socket binding;
 the complete elevated rerun passes. Strict typing covers both complete files.
+
+## Example decomposition and typing wrappers, 2026-11-30
+
+The private _example_protocol_checks owner accepts explicit signature and
+decomposition adapters for ComponentExample and composes the existing graph
+assertion and actual-edge type checker. Atomic declarations return NA, absent
+decomposition returns MISSING (NA for typing), existing missing-expansion or
+NotImplementedError returns MISSING, structural graph failure returns FAIL,
+and unexpected factory/protocol errors return ERROR. Cancellation propagates.
+No new component base, exception type or graph representation is introduced.
+
+Eleven source-differential scenarios compare valid, atomic, unimplemented,
+invalid-connection and unexpected-error paths in both modes. The corrected
+source fixture returns its CompositeBloq directly and injects a real type
+fault; the initial fixture incorrectly called CompositeBloq.decompose_bloq and
+supplies no acceptance evidence. The corrected joint regression passes32cases,
+and strict typing passes both complete files. The finite typed-call profile
+remains explicit. This adapter emits no primitive instructions or model costs.

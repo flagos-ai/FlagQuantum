@@ -76,6 +76,12 @@ state through `circuit.append(op)`. Run its source-differential checks with
 
 ## Register example checks
 
+`_example_protocol_checks.check_component_example_decomposition` reports graph
+or typing checks for a ComponentExample using explicit signature/decomposition
+callbacks. Atomic and missing protocols retain distinct statuses. Factory errors
+report ERROR, missing expansion reports MISSING, and structural failures report
+FAIL. It reuses the existing graph and type checkers.
+
 `_example_make.check_component_example_make` verifies a lazy ComponentExample
 against its declared native class, preserving PASS, FAIL and factory ERROR
 outcomes. Cancellation propagates. The declared class defines the component
