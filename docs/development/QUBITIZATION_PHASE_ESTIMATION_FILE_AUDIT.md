@@ -13,7 +13,8 @@ Widths one and two exhaust every forward/inverse measurement history. Width
 three checks all-zero and all-one histories. These complex roundtrips restore
 the all-zero state within 2e-11. Width fourteen builds and physically binds the
 complete forward/inverse pair with thirty erasure measurements, certified for
-all raw histories. Its complete numerical channel remains an open obligation.
+all raw histories. Its complete numerical roundtrip now passes all-zero and
+all-one histories within 2e-11. The four-width formal case passes in 28.81 seconds.
 The actual small Hubbard LP14 QPE now constructs and verifies both directional
 root graphs, including all thirteen exact power pairs and inverse Fourier body.
 

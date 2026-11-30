@@ -68,21 +68,20 @@ def test_stored_window_exact_inverse_returns_phase_and_private_work_to_zero(
         )
         == measurements
     )
-    if width <= 3:
-        histories = (
-            product((0, 1), repeat=measurements)
-            if width <= 2
-            else ((bit,) * measurements for bit in (0, 1))
+    histories = (
+        product((0, 1), repeat=measurements)
+        if width <= 2
+        else ((bit,) * measurements for bit in (0, 1))
+    )
+    for history in histories:
+        actual = _branch(
+            instructions,
+            bound.circuit.n_wires,
+            tuple(history),
+            {0: 1},
+            normalize_measurements=True,
         )
-        for history in histories:
-            actual = _branch(
-                instructions,
-                bound.circuit.n_wires,
-                tuple(history),
-                {0: 1},
-                normalize_measurements=True,
-            )
-            assert actual == pytest.approx({0: 1}, abs=2e-11)
+        assert actual == pytest.approx({0: 1}, abs=2e-11)
 
 
 @pytest.mark.parametrize("width", (0, -1, True))
