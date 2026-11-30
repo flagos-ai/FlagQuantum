@@ -1,5 +1,24 @@
 # Complete qubitization phase-estimation source audit
 
+## Incremental physical call expansion — 2026-11-30
+
+Physical register binding now consumes the existing exact call expander one
+operation at a time. The materializing inliner collects the same iterator.
+Mapped SSA identities, root returns, operation order, parameters and feedback
+share one implementation. Call-frame storage no longer retains the complete
+expanded operation sequence before physical emission.
+
+For 32768 repeated rotations, both paths produce 131072 identical SSA operations
+and the same returned identity. Python tracemalloc measures 54450296 peak bytes
+for materialization and 112424 for incremental consumption. This measurement
+covers call expansion only. The physical binder still retains its emitted
+instructions, workspace events and value maps. Whole LP14 execution remains
+unaccepted until those obligations are verified.
+
+Local verification passes 125 call/Power/integration cases and 291 register,
+classical-word and finite-field feedback cases. Strict typing covers three
+changed files. Black, Ruff, architecture, IR and public API checks pass.
+
 ## Actual small Hubbard LP14 dependency closure — 2026-11-30
 
 The original fourteen-bit factory now constructs a complete native forward

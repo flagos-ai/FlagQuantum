@@ -6,7 +6,7 @@ that shared graph, retaining primitive order, parameters and boolean feedback.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
 from dataclasses import dataclass, replace
 
 from ...core.ir.program import (
@@ -70,6 +70,20 @@ def _expand(
     block: BlockRecord,
     functions: dict[str, FunctionRecord],
 ) -> tuple[tuple[Operation, ...], tuple[ValueRef, ...]]:
+    expansion = _iter_expand(block, functions)
+    emitted: list[Operation] = []
+    while True:
+        try:
+            emitted.append(next(expansion))
+        except StopIteration as complete:
+            return tuple(emitted), complete.value
+
+
+def _iter_expand(
+    block: BlockRecord,
+    functions: dict[str, FunctionRecord],
+) -> Generator[Operation, None, tuple[ValueRef, ...]]:
+    """Yield exact SSA operations and return the root's mapped output values."""
     # This explicit stack also handles finite modules deeper than Python's
     # recursion limit. SSA maps are local to invocations, even for reused leaves.
     assert block.return_values is not None
@@ -82,7 +96,6 @@ def _expand(
         )
     ]
     next_index = max((value.index for value in block.arguments), default=-1) + 1
-    emitted: list[Operation] = []
     returned: tuple[ValueRef, ...] = ()
     while frames:
         frame = frames[-1]
@@ -123,19 +136,18 @@ def _expand(
             for index, value in enumerate(operation.results)
         )
         next_index += len(results)
-        emitted.append(
-            replace(
-                operation,
-                operands=operands,
-                results=results,
-                parameters=tuple(
-                    (name, frame.values[value]) for name, value in operation.parameters
-                ),
-                condition_clauses=clauses,
-            )
+        expanded = replace(
+            operation,
+            operands=operands,
+            results=results,
+            parameters=tuple(
+                (name, frame.values[value]) for name, value in operation.parameters
+            ),
+            condition_clauses=clauses,
         )
         frame.values.update(zip(operation.results, results, strict=True))
-    return tuple(emitted), returned
+        yield expanded
+    return returned
 
 
 def _remap_conditions(

@@ -20,7 +20,7 @@ from .component_schedule import local_operation_order
 from .entry_bindings import entry_input_layout, validate_executable_registers
 from .layout.workspace import RegisterWorkspace, WorkspaceLease
 from .primitives.global_phase import scalar_phase_ir
-from .program_calls import _expand
+from .program_calls import _iter_expand
 
 
 @dataclass(frozen=True)
@@ -157,7 +157,7 @@ def bind_register_program(
                 ),
             ),
         )
-    operations, returned = _expand(scheduled[entry].blocks[0], scheduled)
+    operations = _iter_expand(scheduled[entry].blocks[0], scheduled)
     binder = _PhysicalBinding(
         RegisterWorkspace(clean, borrowed=borrowed), measured_workspace
     )
@@ -181,8 +181,15 @@ def bind_register_program(
             else:
                 binder.words[value] = slots
             binder.next_bit += len(slots)
-    for position, operation in enumerate(operations):
+    position = 0
+    while True:
+        try:
+            operation = next(operations)
+        except StopIteration as complete:
+            returned = complete.value
+            break
         binder.emit(position, operation)
+        position += 1
     outputs = tuple(
         () if value in binder.bits or value in binder.words else binder.wires[value]
         for value in returned

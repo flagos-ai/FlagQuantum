@@ -5,7 +5,10 @@ from typing import Any
 
 import pytest
 
-from flagquantum.compiler.registers.program_calls import inline_program_calls
+from flagquantum.compiler.registers.program_calls import (
+    _iter_expand,
+    inline_program_calls,
+)
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import (
     BlockRecord,
@@ -20,6 +23,29 @@ from flagquantum.core.ir.program import (
 from tests.unit.program_call_fixtures import explicit_block, wrap_circuit
 
 pytestmark = pytest.mark.unit
+
+
+def test_incremental_expansion_defers_later_calls_and_returns_exact_outputs() -> None:
+    circuit = CircuitIR(2, (Instruction("h", (0,)), Instruction("cx", (0, 1))))
+    hierarchy = wrap_circuit(circuit, 3)
+    definitions = {function.name: function for function in hierarchy.functions}
+    block = hierarchy.functions[0].blocks[0]
+    expected = inline_program_calls(hierarchy).functions[0].blocks[0]
+    expansion = _iter_expand(block, definitions)
+    assert next(expansion) == expected.operations[0]
+    assert next(expansion) == expected.operations[1]
+    with pytest.raises(StopIteration) as complete:
+        next(expansion)
+    assert complete.value.value == expected.return_values
+
+    # A later missing dependency must not be touched before its call is reached.
+    missing = Operation("call", block.arguments, block.arguments, callee="missing")
+    delayed = replace(block, operations=(*block.operations, missing))
+    expansion = _iter_expand(delayed, definitions)
+    assert next(expansion) == expected.operations[0]
+    assert next(expansion) == expected.operations[1]
+    with pytest.raises(KeyError, match="missing"):
+        next(expansion)
 
 
 @pytest.mark.parametrize("depth", [1, 3, 1300])
