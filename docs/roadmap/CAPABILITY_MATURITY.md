@@ -1,6 +1,6 @@
 # Capability maturity
 
-`capability-maturity.toml` is the authoritative, machine-validated capability
+`config/capability-maturity.toml` is the authoritative, machine-validated capability
 matrix. Marketing text, benchmark summaries, and release notes must not assign
 a stronger status than this matrix.
 
@@ -45,13 +45,13 @@ Only six checked-in validators resolved a revision, and each had its artifact pa
 written into it, so an artifact no validator named was never asked: nineteen
 artifacts under `artifacts/` recorded revisions this repository does not contain,
 and thirteen of them said nothing about it. `tools/release/check_evidence_revisions.py`
-therefore walks every citation file type under `artifacts/`, `benchmarks/results/` and
-`docs/development/evidence/` rather than a list, and asks both questions a reader
+therefore walks every citation file type under `artifacts/`, `artifacts/benchmarks/` and
+`artifacts/validation/` rather than a list, and asks both questions a reader
 depends on. A revision is obtainable when this repository holds the commit and a ref
 of this repository reaches it, because a clone and a plain fetch obtain exactly the
 commits the refs they fetch reach; of the sixty-three distinct revisions recorded
 under those roots, one is obtainable. Every other revision must be declared in
-`evidence-revision-origins.toml`, which names the origin a reader can obtain it
+`config/evidence-revision-origins.toml`, which names the origin a reader can obtain it
 from. Asking only whether the object was in the database was not enough:
 forty revisions are unreachable from every ref, so a clone obtains none of
 them, and thirty-one of the forty are absent from this checkout's object database as
@@ -80,7 +80,7 @@ declaration names an artifact or a directory, so a bulk evidence surface states 
 origin once instead of repeating it per file. An artifact may also account for its
 own revisions by stating `<field>_origin` beside any field that records one, which
 six artifacts under `artifacts/` do and which
-`docs/development/evidence/jiuding_workspace_credentials_20260910.json` does for the
+`artifacts/validation/jiuding_workspace_credentials_20260910.json` does for the
 one abbreviated value no measurement here expands; both records are read, and a
 revision whose two records disagree fails the gate rather than passing twice.
 
@@ -96,9 +96,9 @@ of this tree rather than a constant, because it includes the pins in this docume
 paragraph that names a revision raises the number it reports, so a reader who repeats
 the method here reads a later count than the one written down.
 
-Adding `docs/development/evidence/` accounted for the largest group of those pairs
+Adding `artifacts/validation/` accounted for the largest group of those pairs
 rather than only reporting it. All fourteen unreferenced revisions that root's
-artifacts record are declared in `evidence-revision-origins.toml` -- five written out
+artifacts record are declared in `config/evidence-revision-origins.toml` -- five written out
 in full by the four Jiuding records that did so when the root was added, and nine that
 the field-name rule reached afterwards -- so the change states the
 unreferenced-object class fourteen entries larger than the walk alone would have.
@@ -118,7 +118,7 @@ then served twenty of twenty further attempts. What supports the class is the
 successes, so the method counts only attempts in which the ref advertisement succeeds
 immediately before and after the fetch. All twenty-five reached three counted fetches
 that way; under the earlier method four of them had been recorded below three, which
-reads as objects the server may already have dropped. `evidence-revision-origins.toml`
+reads as objects the server may already have dropped. `config/evidence-revision-origins.toml`
 states the method and its result. No check re-runs it, because the checks in this
 repository do not use the network, so this is the one claim behind the table that
 rests on a stated method and a recorded count rather than on a green check.
@@ -148,11 +148,11 @@ the value quoted as `BERT_TOKENIZER_REVISION` in `examples/training/quantum_tran
 and `e6281661ce1c48d982bc483cf8a173c1bbeb5d31` is the same class in `stanfordnlp/imdb`;
 no FlagQuantum repository contains either and neither is this repository's to account
 for. The class the walk left outside until now -- a revision named in prose by a
-comparison record under `benchmarks/results/` -- is no longer outside:
-`benchmarks/results/comparison/FLAGQUANTUM_QISKIT_AER_CPU_ARM64_20260923.md` and
-`benchmarks/results/comparison/CUDAQ_BACKEND_COMPARE_A800_20260930.md` are asked about
+comparison record under `artifacts/benchmarks/` -- is no longer outside:
+`artifacts/benchmarks/comparison/FLAGQUANTUM_QISKIT_AER_CPU_ARM64_20260923.md` and
+`artifacts/benchmarks/comparison/CUDAQ_BACKEND_COMPARE_A800_20260930.md` are asked about
 the three revisions they name, `aaa3a70c698dc629c37baa2719607444aa3b6381` among them,
-and the three are declared in `evidence-revision-origins.toml` against the files that
+and the three are declared in `config/evidence-revision-origins.toml` against the files that
 name them. Which file type a revision is written in no longer decides whether a reader
 is told what it is.
 
@@ -207,10 +207,10 @@ Fifteen values were left, and fourteen of them now have the revision written out
 full in the artifact that records them, so the same two questions the walk asks of
 every other revision are asked of these for the first time. All fourteen answer
 `unreferenced_object`: four MPS dispatch records under
-`benchmarks/results/local` -- environment, environment-channels, one-site and
+`artifacts/benchmarks/local` -- environment, environment-channels, one-site and
 projected-two-site -- the pool-workspace summary
-under `benchmarks/results/smoke/release_candidates`, and nine Jiuding records under
-`docs/development/evidence/` -- each an object of this repository's remote that no ref
+under `artifacts/benchmarks/smoke/release_candidates`, and nine Jiuding records under
+`artifacts/validation/` -- each an object of this repository's remote that no ref
 reaches, so a clone obtains none of them, and each was measured with the
 repository-scoped commit request the table's method paragraph states rather than
 inferred from the field it sat in. Four of those artifacts record the value once per
@@ -220,7 +220,7 @@ belongs to the revision rather than to a repetition of it. Writing the revision 
 full is the stronger of the two answers the check accepts, because it lets a reader
 obtain the commit rather than only naming who holds it, and it is what made fourteen
 unchecked pins into fourteen measured ones. The fifteenth, `host_commit` in
-`docs/development/evidence/jiuding_workspace_credentials_20260910.json`, is the one
+`artifacts/validation/jiuding_workspace_credentials_20260910.json`, is the one
 abbreviated revision-named value under the walked roots that no measurement here
 expands: the same request answers `404` for it at both endpoints, so the artifact
 states `producing_host_history` beside the value and the value is kept as the run
@@ -243,7 +243,7 @@ next person who widens it. The field-name rule is what makes that boundary
 expressible: a root may now be added once its revision-named fields are accounted
 for, and this root's are not this repository's to account for. `ci/` is left out for a
 different reason and does not wait on that work:
-`ci/flagos_cuda_reference.lock.json` records
+`tools/ci/flagos_cuda_reference.lock.json` records
 `2e00b393cf80088706b460a187aef185d3a283f4`, an external dependency already declared
 for the artifacts under `artifacts/`, but two
 validators read that file as an input, and a lock file pins an installation rather

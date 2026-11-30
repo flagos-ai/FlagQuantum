@@ -6,7 +6,7 @@ from .model import OUTER_BUDGET, TOLERANCE, build_model
 from .plots import save_trace
 from .workflow import AdaptiveRun, Optimization, adapt, fixed
 
-OUTPUT = Path("artifacts/development/adapt-vqe")
+OUTPUT = Path("artifacts/validation/adapt-vqe")
 
 
 def show_run(label: str, run: AdaptiveRun, ground_energy: float) -> None:

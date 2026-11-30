@@ -155,7 +155,7 @@ it may contain it for.
 
 `ONE_GPU_LOCAL` stays `{1}`, `TWO_GPU_SEMANTIC` stays `{2}`, and
 `SCHEDULED_SCALE` stays `{4, 8}`. This is not conservatism: the five signed
-statevector envelopes in `benchmarks/results/scalability/` were sealed against
+statevector envelopes in `artifacts/benchmarks/scalability/` were sealed against
 those sets, and a sealed envelope is an attestation over its own
 `evidence_scope`. Changing a set that a promoted artifact was sealed under would
 make the promoted artifact unverifiable without re-sealing it, which is a
@@ -254,7 +254,7 @@ speed ladder, and `scalability_claim_allowed` stays false everywhere it was fals
   `flagquantum_runtime_evidence_v1` schema. The envelope's root keys and its
   `integrity` keys are unchanged.
 - Any change to the five promoted statevector envelopes in
-  `benchmarks/results/scalability/`. They stay sealed against the scopes they were
+  `artifacts/benchmarks/scalability/`. They stay sealed against the scopes they were
   sealed against.
 - Any claim. This proposal removes one named structural blocker from the MPS
   contract. It does not certify a run, does not raise

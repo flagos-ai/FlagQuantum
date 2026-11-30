@@ -46,7 +46,7 @@ prechecks passed. Existing fq.run is used inside the submitted Python process.
 - Maximum absolute state error against expected: 0.
 - Shared result JSON was retrieved and matched to its submitted run_id.
 - No numerical fallback, precision downgrade, GPU or distributed claim.
-- Evidence: `docs/development/evidence/jiuding_bell_cpu_20260909.json`.
+- Evidence: `artifacts/validation/jiuding_bell_cpu_20260909.json`.
 
 An initial reduced experiment request returned HTTP 400. Its experiment name
 was checked against the complete accessible experiment listing and found absent

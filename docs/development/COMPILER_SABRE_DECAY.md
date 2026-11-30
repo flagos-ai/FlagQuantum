@@ -109,8 +109,8 @@ FlagQuantum checkout if reproducing directly from the base commit. From the
 FlagQuantum root:
 
 ```bash
-git apply --check docs/development/evidence/sabre-decay.patch
-git apply docs/development/evidence/sabre-decay.patch
+git apply --check artifacts/validation/sabre-decay.patch
+git apply artifacts/validation/sabre-decay.patch
 python -m benchmarks.compiler_sabre_decay --suite generic \
   --output /tmp/sabre-decay-generic.json
 python -m benchmarks.compiler_sabre_decay --suite applications \
@@ -120,7 +120,7 @@ python -m pytest tests/unit/test_compilation_sabre_trials.py \
   tests/unit/test_compilation_sabre_layout.py \
   tests/unit/test_compilation_sabre_progress.py \
   tests/integration/test_compiler_application_cz.py -q
-git apply --reverse docs/development/evidence/sabre-decay.patch
+git apply --reverse artifacts/validation/sabre-decay.patch
 ```
 
 The runner refuses an unpatched compiler or a changed/wrong-revision SDKBench
@@ -133,9 +133,9 @@ claims. The 80 generic metric rows reproduced exactly against the initial probe;
 all 120 application cases were also rerun through the committed runner.
 The focused compiler checks passed 72 tests with the prototype applied.
 
-Raw observations: [generic](evidence/sabre-decay-generic.json),
-[applications](evidence/sabre-decay-applications.json),
-[archived patch](evidence/sabre-decay.patch), and
+Raw observations: [generic](../../artifacts/validation/sabre-decay-generic.json),
+[applications](../../artifacts/validation/sabre-decay-applications.json),
+[archived patch](../../artifacts/validation/sabre-decay.patch), and
 [runner](../../benchmarks/compiler_sabre_decay.py). Successful stdout JSON is
 removed only when it equals the retained parsed result; numerical evidence is
 preserved. The runner deliberately requires an explicit patch so this rejected

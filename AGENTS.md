@@ -400,12 +400,12 @@ Never use CPU distributed tests alone as scalability release evidence.
 Promoted benchmark JSON still requires fail-closed audit validation:
 
 ```bash
-python benchmarks/audit_results.py --input benchmarks/results
-python benchmarks/audit_results.py --input benchmarks/results/scalability --require-scalability
+python benchmarks/audit_results.py --input artifacts/benchmarks
+python benchmarks/audit_results.py --input artifacts/benchmarks/scalability --require-scalability
 ```
 
 The second command exits 2 whenever any audited file fails the release gate and
-also when `benchmarks/results/scalability/` contains no JSON at all. An empty
+also when `artifacts/benchmarks/scalability/` contains no JSON at all. An empty
 directory is the current state and means no scalability claim is certified; it
 is not a passing result.
 

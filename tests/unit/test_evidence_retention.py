@@ -24,7 +24,7 @@ def test_existing_evidence_is_grandfathered() -> None:
 
 
 def test_new_evidence_needs_a_retention_entry(tmp_path: Path) -> None:
-    path = "benchmarks/results/smoke/new-result.json"
+    path = "artifacts/benchmarks/smoke/new-result.json"
     add_file(tmp_path, path)
 
     errors = retention_errors((path,), root=tmp_path, manifest=manifest({}))
@@ -36,7 +36,7 @@ def test_new_evidence_needs_a_retention_entry(tmp_path: Path) -> None:
 
 
 def test_temporary_evidence_records_a_review_date(tmp_path: Path) -> None:
-    path = "benchmarks/results/smoke/investigation.txt"
+    path = "artifacts/benchmarks/smoke/investigation.txt"
     add_file(tmp_path, path)
     entry = {
         "class": "temporary",
@@ -53,7 +53,7 @@ def test_temporary_evidence_records_a_review_date(tmp_path: Path) -> None:
 def test_durable_evidence_names_an_existing_consumer(
     tmp_path: Path, retention_class: str
 ) -> None:
-    path = "benchmarks/results/comparison/result.csv"
+    path = "artifacts/benchmarks/comparison/result.csv"
     consumer = "docs/reference/PERFORMANCE.md"
     add_file(tmp_path, path)
     add_file(tmp_path, consumer)
@@ -69,7 +69,7 @@ def test_durable_evidence_names_an_existing_consumer(
 
 
 def test_missing_consumer_and_stale_entries_fail(tmp_path: Path) -> None:
-    path = "benchmarks/results/local/missing.json"
+    path = "artifacts/benchmarks/local/missing.json"
     entry = {
         "class": "current_claim",
         "reason": "Supports a performance statement in the documentation.",
@@ -83,7 +83,7 @@ def test_missing_consumer_and_stale_entries_fail(tmp_path: Path) -> None:
 
 
 def test_invalid_temporary_lifecycle_fails(tmp_path: Path) -> None:
-    path = "benchmarks/results/smoke/result.log"
+    path = "artifacts/benchmarks/smoke/result.log"
     add_file(tmp_path, path)
     entry = {
         "class": "temporary",
@@ -99,13 +99,15 @@ def test_invalid_temporary_lifecycle_fails(tmp_path: Path) -> None:
 
 def test_readmes_are_not_generated_evidence() -> None:
     assert (
-        retention_errors(("benchmarks/results/smoke/README.md",), manifest=manifest({}))
+        retention_errors(
+            ("artifacts/benchmarks/smoke/README.md",), manifest=manifest({})
+        )
         == ()
     )
 
 
 def test_supersedes_stays_within_benchmark_results(tmp_path: Path) -> None:
-    path = "benchmarks/results/smoke/replacement.json"
+    path = "artifacts/benchmarks/smoke/replacement.json"
     add_file(tmp_path, path)
     entry = {
         "class": "temporary",
@@ -116,4 +118,6 @@ def test_supersedes_stays_within_benchmark_results(tmp_path: Path) -> None:
 
     errors = retention_errors((path,), root=tmp_path, manifest=manifest({path: entry}))
 
-    assert errors == (f"{path}: supersedes must name a path under benchmarks/results/",)
+    assert errors == (
+        f"{path}: supersedes must name a path under artifacts/benchmarks/",
+    )

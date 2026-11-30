@@ -43,10 +43,10 @@ KEY = b"tensor-network-release-gate-test-key"
 DEVICE = "NVIDIA A800-SXM4-80GB"
 
 ROOT = Path(__file__).resolve().parents[2]
-SCALABILITY = ROOT / "benchmarks/results/scalability"
+SCALABILITY = ROOT / "artifacts/benchmarks/scalability"
 MATCHED_SPEED_PAIR = (
     ROOT
-    / "benchmarks/results/smoke/release_candidates"
+    / "artifacts/benchmarks/smoke/release_candidates"
     / "tensor_network_matched_speed_pair"
     / "tensor_network_matched_speed_pair.json"
 )
@@ -510,7 +510,7 @@ def test_the_baseline_cannot_live_in_the_scalability_directory():
     manifest = copy.deepcopy(load_manifest())
     manifest["capacity_workload"]["single_gpu_baseline"][
         "results_path"
-    ] = "benchmarks/results/scalability/tensor_network_single_gpu_capacity"
+    ] = "artifacts/benchmarks/scalability/tensor_network_single_gpu_capacity"
     with pytest.raises(ValueError, match="outside"):
         baseline_results(manifest)
 
@@ -670,8 +670,8 @@ def test_the_committed_matched_speed_pair_is_not_promoted_and_claims_nothing():
     assert not MATCHED_SPEED_PAIR.is_relative_to(SCALABILITY)
     baseline = baseline_results(load_manifest())
     assert baseline.parts[:4] == (
+        "artifacts",
         "benchmarks",
-        "results",
         "smoke",
         "release_candidates",
     ), "the declared baseline must stay outside the promoted lane"

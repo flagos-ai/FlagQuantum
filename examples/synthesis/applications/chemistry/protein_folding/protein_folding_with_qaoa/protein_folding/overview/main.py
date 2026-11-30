@@ -6,7 +6,7 @@ from .model import directions, lattice
 from .plots import save_figures
 from .workflow import SHOTS, Result, run_workflow
 
-OUTPUT = Path("artifacts/development/protein-folding-qaoa")
+OUTPUT = Path("artifacts/validation/protein-folding-qaoa")
 
 
 def report(result: Result) -> None:

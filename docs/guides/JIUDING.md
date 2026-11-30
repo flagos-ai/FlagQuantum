@@ -380,7 +380,7 @@ than answered from a truncated rule. See
 `examples/remote/jiuding_parameter_shift.py` for one complete optimization
 update. A live single-A100 run used one two-circuit batch call and decreased the
 test energy after one update; see the
-[parameter-shift evidence](../development/evidence/jiuding_parameter_shift_20260909.json).
+[parameter-shift evidence](../../artifacts/validation/jiuding_parameter_shift_20260909.json).
 
 The eight-parameter validation example sends 16 shifted circuits in one batch
 per optimization step:
@@ -397,7 +397,7 @@ The example uses two RY layers separated by chained CX gates. The recorded
 five-step A100 run used exactly one 16-circuit gradient batch per step,
 decreased the energy at every update, and had a maximum gradient error below
 `3.6e-7` against local autograd. See the
-[entangling VQE evidence](../development/evidence/jiuding_entangling_vqe_20260909.json).
+[entangling VQE evidence](../../artifacts/validation/jiuding_entangling_vqe_20260909.json).
 
 GPU runtime images must contain `gcc` and `libc6-dev`. Triton compiles its small
 driver helper on first use; without that minimal toolchain, Torch-only gates can
@@ -463,7 +463,7 @@ read its matching result from shared storage. Job
 `33295f22-cce9-4c66-8782-c5fd23cea908` reached `Succeed` with 2 CPU cores, 2 GiB
 memory and 0 GPUs. Probabilities were `[0.4999999701976776, 0, 0, 0.4999999701976776]`;
 the complex64 state matched the expected Bell state with maximum absolute
-error 0. See [the development record](../development/evidence/jiuding_bell_cpu_20260909.json).
+error 0. See [the development record](../../artifacts/validation/jiuding_bell_cpu_20260909.json).
 The calculation used the example's normal `fq.Circuit` and `fq.run` path.
 It validates this CPU forward task only, not training or GPU capacity.
 
@@ -473,14 +473,14 @@ test window. It was cancelled and its terminal `Cancelled` state confirmed.
 This does not establish available queue quota or successful GPU scheduling.
 Separately, the final worker and GPU Bell example ran on one visible A100 40GB
 in the existing development workspace: `cuda:0`, complex64, maximum state
-error 0. See [GPU development evidence](../development/evidence/jiuding_bell_gpu_20260909.json).
+error 0. See [GPU development evidence](../../artifacts/validation/jiuding_bell_gpu_20260909.json).
 No additional queued test was left running.
 
 The private `flagquantum-runtime:v0.2.0-cu128-a100` image completed the same
 GPU Bell task as an independent Job on 2026-09-09. Job
 `f2d7cdfd-8382-44a0-b3cb-87967a0773f2` reached `Succeed` on one A100 40GB;
 the run-bound result was retrieved from persistent storage and had maximum
-state error 0. See [private-image GPU evidence](../development/evidence/jiuding_bell_private_gpu_20260909.json).
+state error 0. See [private-image GPU evidence](../../artifacts/validation/jiuding_bell_private_gpu_20260909.json).
 
 The private `flagquantum-runtime:v0.2.0-7925cc364c0cd7215c32eb6e3140e3f85092e570-cu128-a100` image also passed
 a pure-image resident-executor check. A fresh one-A100 workspace started the
@@ -488,7 +488,7 @@ executor without any post-creation source upload, completed three Bell-state
 runs with no CPU fallback, and reused one SSH channel. The two warm calls took
 17.6--18.6 ms end to end; their recorded CUDA execution took 2.3--2.6 ms. The
 temporary workspace was stopped after validation. See the
-[resident-image evidence](../development/evidence/jiuding_warm_executor_image_20260909.json).
+[resident-image evidence](../../artifacts/validation/jiuding_warm_executor_image_20260909.json).
 
 For repeated interactive execution, select one running workspace once and use
 the stable root entry point. Calls in the same Python process reuse its resident
@@ -528,11 +528,11 @@ are materialized in the caller process, and counts aggregation is reported as
 host-side post-processing. Noise models, compiler selection and execution plans
 remain unsupported and fail explicitly.
 The production workspace and root entry point were validated on 2026-09-09;
-see [the root-entry evidence](../development/evidence/jiuding_root_run_20260909.json).
+see [the root-entry evidence](../../artifacts/validation/jiuding_root_run_20260909.json).
 
 GPU-side probability and Pauli-expectation reduction was validated with the
 `v0.2.0-36ee8a65ae509a0df0d25318015a6433194c7b53-cu128-a100` image. See
-[the remote-measurement evidence](../development/evidence/jiuding_remote_measurements_20260909.json).
+[the remote-measurement evidence](../../artifacts/validation/jiuding_remote_measurements_20260909.json).
 
 ## Project-set shared images
 

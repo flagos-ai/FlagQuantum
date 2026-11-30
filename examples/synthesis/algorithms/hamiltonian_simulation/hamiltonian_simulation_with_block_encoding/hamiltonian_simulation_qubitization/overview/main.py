@@ -6,7 +6,7 @@ from .model import ALPHA, DEGREE, TIME, expansion, fresh_input
 from .plots import save_comparison
 from .workflow import run_workflow
 
-FOLDER = Path("artifacts/development/qubitized-hamiltonian")
+FOLDER = Path("artifacts/validation/qubitized-hamiltonian")
 
 
 def main() -> None:

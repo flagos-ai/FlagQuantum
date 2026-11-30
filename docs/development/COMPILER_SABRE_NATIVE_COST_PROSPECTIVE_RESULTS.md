@@ -20,7 +20,7 @@ native growth budget. No nonce redraw, candidate change, evaluator change or
 post-draw tuning occurred. The runner completed once with exit status zero under
 a separate 600-second process-group supervisor and one numerical thread.
 
-The [complete archive](evidence/sabre-native-cost-prospective.json) retains the
+The [complete archive](../../artifacts/validation/sabre-native-cost-prospective.json) retains the
 pre-execution manifest, every pair and evaluator metric, adapter audit counters,
 all source/target and probe fingerprints, invocation, log and decision. It also
 records the exact original report hash and formatting needed to reconstruct its

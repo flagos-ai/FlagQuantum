@@ -16,7 +16,7 @@ from examples.synthesis.algorithms.hamiltonian_simulation.hamiltonian_simulation
 from .phases import DEGREE, Factorization, factor
 from .workflow import block_projection, evolution_projection
 
-OUTPUT = Path("artifacts/development/gqsp-hamiltonian")
+OUTPUT = Path("artifacts/validation/gqsp-hamiltonian")
 
 
 def show_factorization(phases: Factorization) -> None:

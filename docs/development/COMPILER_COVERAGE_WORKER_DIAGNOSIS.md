@@ -21,7 +21,7 @@ message therefore does not itself establish a test timeout or process kill.
 
 ## Isolated exact-source experiment
 
-The [raw record](evidence/compiler-coverage-worker-diagnosis.json) includes
+The [raw record](../../artifacts/validation/compiler-coverage-worker-diagnosis.json) includes
 the complete logs, exact-source archive command, diagnostic plugin, bounded
 launcher, container state, and initial setup failure. The initial container
 could not mount the host's private `/tmp` path through rootless Docker. The
@@ -104,7 +104,7 @@ The node began at 03:57:48 UTC on November 22, 2026; cancellation arrived at
 `quantum.evolve(20, 24.0)` statevector execution in fused gate-matrix construction.
 One snapshot cannot establish deadlock, computational progress or root cause.
 
-[The complete record](evidence/compiler-glued-coverage-diagnosis.json) retains
+[The complete record](../../artifacts/validation/compiler-glued-coverage-diagnosis.json) retains
 the cancelled job and log, three diagnostic container outcomes, source launchers,
 native build, resource observations and container cleanup. The original cancelled
 container was still running at 05:10; its exact labels identified the failed

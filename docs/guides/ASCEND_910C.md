@@ -7,9 +7,9 @@ published wheels alone do not provide this support.
 
 This is measured hardware development support. It does not promote the recorded
 workloads to production, performance, capacity or hardware certification. The
-[acceptance record](../../artifacts/ascend_910c_20261030.json) identifies source
+[acceptance record](../../artifacts/validation/ascend_910c_20261030.json) identifies source
 commits, binary digests, test reports and remaining boundaries. The older
-[split-FP32 record](../../artifacts/ascend_910c_20261029.json) remains historical
+[split-FP32 record](../../artifacts/validation/ascend_910c_20261029.json) remains historical
 evidence for its original scope.
 
 ## Validated functions

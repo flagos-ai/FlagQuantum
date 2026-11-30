@@ -5,7 +5,7 @@ from pathlib import Path
 from .plots import save_posterior
 from .workflow import ANNEAL_STEPS, NEIGHBORS, run_workflow
 
-FOLDER = Path("artifacts/development/quantum-likelihood")
+FOLDER = Path("artifacts/validation/quantum-likelihood")
 
 
 def main() -> None:

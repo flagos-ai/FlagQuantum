@@ -32,7 +32,7 @@ corrected by restoring tracked examples, benchmark evidence, and QEC fixtures;
 those incomplete runs are not passing evidence. Full default/runtime tiers
 still require CI.
 
-The [raw samples and fingerprints](evidence/ir-scalar-encoding-development.json)
+The [raw samples and fingerprints](../../artifacts/validation/ir-scalar-encoding-development.json)
 compare the exact encoder AST from main
 `2d78133a1f5a7d234acbb128724ccf2674e2eeb8` with the candidate. Other loaded
 implementations remain unchanged. Two warmups precede 41 serialization samples

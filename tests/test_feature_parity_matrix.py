@@ -18,7 +18,7 @@ def test_feature_parity_matrix_indexes_authoritative_capability_sources():
         "public_api_v1.json",
         "operator_manifest.json",
         "runtime_contracts.schema.json",
-        "benchmarks/results/",
+        "artifacts/benchmarks/",
         "pyproject.toml",
     ):
         assert source in matrix

@@ -135,13 +135,13 @@ parameter mutation, trainable/batched refusal and routing evidence preservation.
 The experiment-only assertion requiring zero internal matrix-reader calls is
 removed with the shortcut; this does not weaken any numerical acceptance.
 
-The [inspected index](evidence/fixed-two-qubit-inspected-screen.json) and
-[fresh index](evidence/fixed-two-qubit-fresh-screen.json) preserve every row,
+The [inspected index](../../artifacts/validation/fixed-two-qubit-inspected-screen.json) and
+[fresh index](../../artifacts/validation/fixed-two-qubit-fresh-screen.json) preserve every row,
 source/configuration/version/nonce pin, audit and original compile-wall value.
 Their hashed payload files reconstruct both complete raw reports byte for byte,
 preserving field order and original SHA-256. The
-[resource report](evidence/fixed-two-qubit-resources.json) retains all individual
-samples and checks. The [producer-free replay](evidence/fixed-two-qubit-replay.json)
+[resource report](../../artifacts/validation/fixed-two-qubit-resources.json) retains all individual
+samples and checks. The [producer-free replay](../../artifacts/validation/fixed-two-qubit-replay.json)
 records its complete source and residuals. The reports embed the frozen protocol
 and runner source. Original raw reports remain distinct from this retrospective
 decision; no measured value is rewritten.

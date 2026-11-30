@@ -127,7 +127,7 @@ def point_command(
         "--premise",
         str(
             staging
-            / "benchmarks/results/local/mps_capacity_131072q_chi768_16xa800_repeat_complete_20260806.json"
+            / "artifacts/benchmarks/local/mps_capacity_131072q_chi768_16xa800_repeat_complete_20260806.json"
         ),
         "--measurements",
         str(output / f"world-{world}.json"),

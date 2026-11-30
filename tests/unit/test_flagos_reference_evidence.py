@@ -11,7 +11,9 @@ pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
 MODULE_PATH = ROOT / "tools" / "validation/validate_flagos_reference_evidence.py"
 RUNTIME_VALIDATOR_PATH = ROOT / "tools" / "validation/validate_flagos_cuda_reference.py"
-EVIDENCE_PATH = ROOT / "artifacts" / "flagos_cuda_reference_a800_20260824.json"
+EVIDENCE_PATH = (
+    ROOT / "artifacts" / "validation" / "flagos_cuda_reference_a800_20260824.json"
+)
 SPEC = importlib.util.spec_from_file_location("flagos_reference_evidence", MODULE_PATH)
 assert SPEC is not None and SPEC.loader is not None
 MODULE = importlib.util.module_from_spec(SPEC)
@@ -91,7 +93,9 @@ def test_strict_runtime_identity_matches_v2_lock(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     lock = json.loads(
-        (ROOT / "ci" / "flagos_cuda_reference.lock.json").read_text(encoding="utf-8")
+        (ROOT / "tools" / "ci" / "flagos_cuda_reference.lock.json").read_text(
+            encoding="utf-8"
+        )
     )
     monkeypatch.setattr(
         RUNTIME_VALIDATOR.platform, "python_version", lambda: lock["python"]

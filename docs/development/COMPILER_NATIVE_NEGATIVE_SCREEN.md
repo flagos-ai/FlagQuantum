@@ -47,7 +47,7 @@ Freeze the base and implementation commits, source hashes,
 driver hash, dependencies, compiler seed, options and input nonces. Production
 source must match the base exactly. ASTs outside the exact matrix-key helper,
 cost estimator, realization and route-choice function must match. Retain the
-[untimed diagnostic census](evidence/native-negative-screen-census.json), including the discarded diagnostic whose counting
+[untimed diagnostic census](../../artifacts/validation/native-negative-screen-census.json), including the discarded diagnostic whose counting
 table outlived a route selection; neither census is latency evidence.
 
 Use unchanged SDKBench `9aa9260920984e2ca05bcb293abb885fccd9c144`,
@@ -118,20 +118,20 @@ separately and no whole-repository passing result is claimed.
 
 The implementation and protocol were published at
 `80122e0dd48ffc1b560077f99fe7cc49e0ae8ed0` before application observations.
-The [inspected draw](evidence/native-negative-screen-inspected.json) and
-[fresh draw](evidence/native-negative-screen-fresh.json) each contain 120
+The [inspected draw](../../artifacts/validation/native-negative-screen-inspected.json) and
+[fresh draw](../../artifacts/validation/native-negative-screen-fresh.json) each contain 120
 accepted executions. All 120 baseline/candidate pairs have byte-identical
 operation/layout payloads, audits and complete metrics. The fresh nonce is
 `152df9bbb5aae0bcdf381fa6e5462a236a3f15e2cb8283fda05ae197a38ca373`.
 
-[Producer-free replay](evidence/native-negative-screen-replay.json) accepts all
+[Producer-free replay](../../artifacts/validation/native-negative-screen-replay.json) accepts all
 240 outputs without importing FlagQuantum, Qiskit or Cirq. Maximum residuals are
 `6.072657351995283e-14` for the inspected draw and
 `3.1447209754817776e-14` for the fresh draw. Each draw has 40 full-operator rows
 at width six and 80 three-probe rows at widths eight/twelve. Probe checks do not
 prove full-operator equivalence for the larger widths.
 
-The [complete resource record](evidence/native-negative-screen-resources.json)
+The [complete resource record](../../artifacts/validation/native-negative-screen-resources.json)
 retains all nine timed observations per variant, every warmup and traced
 observation, validated outputs, audits, source hashes and exact drivers.
 The production implementation tree is unchanged from the verified integration

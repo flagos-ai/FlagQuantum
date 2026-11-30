@@ -5,7 +5,7 @@ from pathlib import Path
 from .plots import save_comparison, save_spectrum
 from .workflow import SCENARIOS, evolve, source_models
 
-ARTIFACTS = Path("artifacts/development/adiabatic-linear-solver")
+ARTIFACTS = Path("artifacts/validation/adiabatic-linear-solver")
 
 
 def main() -> None:

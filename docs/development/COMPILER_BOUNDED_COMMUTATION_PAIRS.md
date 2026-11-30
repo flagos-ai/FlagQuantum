@@ -143,13 +143,13 @@ do not require memoization. No public API or numerical reference changed.
 
 Evidence, retained as originally observed:
 
-- [Complete resources and 120 quality observations](evidence/bounded-commutation-pairs-resources.json),
+- [Complete resources and 120 quality observations](../../artifacts/validation/bounded-commutation-pairs-resources.json),
   SHA-256 `3c85fbd48cca4d08b58a74ad4dcce053fb74b01b6d48b1fab764c1262b323513`.
-- [Interrupted 40-observation report](evidence/bounded-commutation-pairs-partial.json),
+- [Interrupted 40-observation report](../../artifacts/validation/bounded-commutation-pairs-partial.json),
   SHA-256 `5c39ec55b2005892a1ad1bbfd3f11f33e2d19aac4a1e7fe13a0adfed4d4e2a16`.
-- [Untimed query census](evidence/bounded-commutation-pairs-census.json),
+- [Untimed query census](../../artifacts/validation/bounded-commutation-pairs-census.json),
   SHA-256 `598dcc762ed55992171dcaff7dec5dda3a0ab4758df1ec90c9426aefee915bc0`.
-- [Exact withdrawn patch and setup failure records](evidence/bounded-commutation-pairs-pilot.json).
+- [Exact withdrawn patch and setup failure records](../../artifacts/validation/bounded-commutation-pairs-pilot.json).
 
 The reports embed the drivers and protocol. The archived patch includes the
 candidate-specific predicate-count assertion; the retained regression instead

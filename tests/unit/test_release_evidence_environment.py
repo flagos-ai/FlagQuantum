@@ -6,7 +6,7 @@ from tools.release.check_release_evidence_environment import readiness_errors
 
 pytestmark = pytest.mark.unit
 
-RELEASE_ROOT = Path("/repo/benchmarks/results/scalability")
+RELEASE_ROOT = Path("/repo/artifacts/benchmarks/scalability")
 
 
 def _seal(destination: str) -> tuple[str, ...]:
@@ -48,7 +48,9 @@ def test_release_evidence_preflight_fails_closed_without_source_or_hardware():
 
 
 def test_a_candidate_destination_is_accepted_when_the_release_directory_is_empty():
-    assert _seal("/repo/benchmarks/results/smoke/release_candidates/mps/leg.json") == ()
+    assert (
+        _seal("/repo/artifacts/benchmarks/smoke/release_candidates/mps/leg.json") == ()
+    )
 
 
 def test_a_destination_inside_the_release_directory_is_refused_when_it_is_empty():
@@ -59,7 +61,7 @@ def test_a_destination_inside_the_release_directory_is_refused_when_it_is_empty(
     contains promoted JSON" admitted the one seal it existed to prevent.
     """
 
-    errors = _seal("/repo/benchmarks/results/scalability/leg.json")
+    errors = _seal("/repo/artifacts/benchmarks/scalability/leg.json")
     assert len(errors) == 1
     assert "inside the release directory" in errors[0]
 
@@ -72,14 +74,16 @@ def test_a_candidate_destination_is_accepted_when_the_directory_holds_promoted_j
     destination is what matters, and this one is outside the release directory.
     """
 
-    assert _seal("/repo/benchmarks/results/smoke/release_candidates/tn/leg.json") == ()
+    assert (
+        _seal("/repo/artifacts/benchmarks/smoke/release_candidates/tn/leg.json") == ()
+    )
 
 
 def test_a_destination_spelled_through_the_release_directory_is_refused():
     """A lexical prefix test would accept this path and seal into the release
     directory, so both sides are resolved before they are compared."""
 
-    errors = _seal("/repo/benchmarks/results/scalability/../scalability/leg.json")
+    errors = _seal("/repo/artifacts/benchmarks/scalability/../scalability/leg.json")
     assert len(errors) == 1
     assert "inside the release directory" in errors[0]
 
@@ -88,7 +92,7 @@ def test_a_destination_that_merely_starts_with_the_release_directory_name_is_acc
     """A neighbouring directory is not the release directory, and a check that
     compared path strings without a separator would call it one."""
 
-    assert _seal("/repo/benchmarks/results/scalability_candidates/leg.json") == ()
+    assert _seal("/repo/artifacts/benchmarks/scalability_candidates/leg.json") == ()
 
 
 def test_a_destination_that_resolves_into_the_release_directory_is_refused(tmp_path):
