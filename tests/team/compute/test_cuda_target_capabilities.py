@@ -23,8 +23,14 @@ from flagquantum.core.target_capabilities import (
 pytestmark = pytest.mark.unit
 _ROOT = Path(__file__).resolve().parents[3]
 _A800_ARTIFACTS = (
-    _ROOT / "artifacts" / "cuda_target_capabilities_a800_jp171_20260906.json",
-    _ROOT / "artifacts" / "cuda_target_capabilities_a800_jp172_20260906.json",
+    _ROOT
+    / "artifacts"
+    / "validation"
+    / "cuda_target_capabilities_a800_jp171_20260906.json",
+    _ROOT
+    / "artifacts"
+    / "validation"
+    / "cuda_target_capabilities_a800_jp172_20260906.json",
 )
 
 

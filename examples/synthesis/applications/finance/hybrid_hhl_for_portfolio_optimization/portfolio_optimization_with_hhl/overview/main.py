@@ -9,7 +9,7 @@ from .workflow import Profile, Spectrum, run_experiment
 def save_figures(
     model: Model,
     spectrum: Spectrum,
-    output: Path = Path("artifacts/development/hybrid-hhl-portfolio"),
+    output: Path = Path("artifacts/validation/hybrid-hhl-portfolio"),
 ) -> tuple[Path, Path]:
     import matplotlib.pyplot as plt
 

@@ -67,7 +67,7 @@ _RUNNERS: dict[str, RunnerSpec] = {
         example=(
             "flagquantum-benchmark run batched_statevector_memory "
             "--n-wires 18 --batch-sizes 32 --threads 1 "
-            "--json-output benchmarks/results/comparison/batched-memory.json"
+            "--json-output artifacts/benchmarks/comparison/batched-memory.json"
         ),
     ),
     "batched_statevector_corpus": RunnerSpec(
@@ -80,7 +80,7 @@ _RUNNERS: dict[str, RunnerSpec] = {
         example=(
             "flagquantum-benchmark run batched_statevector_corpus "
             "--n-wires 10 14 18 --batch-sizes 1 8 32 --threads 1 "
-            "--json-output benchmarks/results/comparison/batched.json"
+            "--json-output artifacts/benchmarks/comparison/batched.json"
         ),
     ),
     "environment_probe": RunnerSpec(
@@ -171,7 +171,7 @@ _RUNNERS: dict[str, RunnerSpec] = {
             "flagquantum-benchmark run simulator_compare --n-wires 10 14 18 22 24 "
             "--layers 2 --threads 1 --warmup 3 --iterations 9 "
             "--calls-per-sample 5 "
-            "--json-output benchmarks/results/comparison/simulators.json"
+            "--json-output artifacts/benchmarks/comparison/simulators.json"
         ),
     ),
     "simulator_compare_cirq": RunnerSpec(
@@ -184,7 +184,7 @@ _RUNNERS: dict[str, RunnerSpec] = {
         example=(
             "flagquantum-benchmark run simulator_compare_cirq "
             "--n-wires 10 14 18 22 24 --layers 2 --threads 1 "
-            "--json-output benchmarks/results/comparison/cirq.json"
+            "--json-output artifacts/benchmarks/comparison/cirq.json"
         ),
     ),
     "simulator_compare_pennylane": RunnerSpec(
@@ -197,7 +197,7 @@ _RUNNERS: dict[str, RunnerSpec] = {
         example=(
             "flagquantum-benchmark run simulator_compare_pennylane "
             "--n-wires 10 14 18 22 24 --layers 2 --threads 1 "
-            "--json-output benchmarks/results/comparison/pennylane.json"
+            "--json-output artifacts/benchmarks/comparison/pennylane.json"
         ),
     ),
     "simulator_comparison_report": RunnerSpec(
@@ -209,7 +209,7 @@ _RUNNERS: dict[str, RunnerSpec] = {
         hardware="No simulator execution required",
         example=(
             "flagquantum-benchmark run simulator_comparison_report "
-            "benchmarks/results/comparison/*.json "
+            "artifacts/benchmarks/comparison/*.json "
             "--json-output comparison.json --markdown-output comparison.md"
         ),
     ),
@@ -223,7 +223,7 @@ _RUNNERS: dict[str, RunnerSpec] = {
         example=(
             "flagquantum-benchmark run simulator_workload_corpus "
             "--n-wires 10 14 18 22 --threads 1 --warmup 1 --iterations 5 "
-            "--json-output benchmarks/results/comparison/workload-corpus.json"
+            "--json-output artifacts/benchmarks/comparison/workload-corpus.json"
         ),
     ),
     "socket_local_throughput": RunnerSpec(
@@ -253,7 +253,7 @@ _RUNNERS: dict[str, RunnerSpec] = {
             "flagquantum-benchmark run differentiable_simulator_corpus "
             "--n-wires 10 14 18 22 --layers 1 --threads 1 --warmup 1 "
             "--iterations 5 --json-output "
-            "benchmarks/results/comparison/differentiable-corpus.json"
+            "artifacts/benchmarks/comparison/differentiable-corpus.json"
         ),
     ),
     "numa_memory_traffic": RunnerSpec(

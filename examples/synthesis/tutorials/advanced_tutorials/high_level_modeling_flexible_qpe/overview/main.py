@@ -15,7 +15,7 @@ def run_example() -> None:
     )
     estimate = verify_and_sample(build_program(), seed=4100)
     print(estimate)
-    plot_phase(estimate, Path("artifacts/development/flexible_qpe"))
+    plot_phase(estimate, Path("artifacts/validation/flexible_qpe"))
     overlap = verify_and_sample(build_program(True), comparison=True, seed=4101)
     print(overlap)
     print(

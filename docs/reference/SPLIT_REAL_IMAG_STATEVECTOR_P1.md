@@ -67,7 +67,7 @@ that a provider's internal route avoided all host-mediated kernels, certify a
 domestic accelerator, or establish performance or scalability.
 
 The 2026-08-24 A800 native CUDA and Torch-FL reference runs are recorded in
-[`split_real_imag_training_a800_20260824.json`](../../artifacts/split_real_imag_training_a800_20260824.json).
+[`split_real_imag_training_a800_20260824.json`](../../artifacts/validation/split_real_imag_training_a800_20260824.json).
 Validate the checked-in source, environment, route, coverage, numerical, and
 claim boundaries without accelerator access:
 

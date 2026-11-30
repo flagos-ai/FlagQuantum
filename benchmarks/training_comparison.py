@@ -100,9 +100,11 @@ def source_identity(protocol: Path = MANIFEST) -> dict[str, Any]:
         ROOT / "benchmarks/training_workloads.py",
         ROOT / "benchmarks/training_engines.py",
     ]
-    from flagquantum.simulation.native_cpu.adjoint import native_cpu_adjoint_available
+    from flagquantum.simulation.kernels.native_cpu.adjoint import (
+        native_cpu_adjoint_available,
+    )
 
-    extension = find_spec("flagquantum.simulation.native_cpu._C")
+    extension = find_spec("flagquantum.simulation.kernels.native_cpu._C")
     return {
         "code_version": _git("rev-parse", "HEAD"),
         "dirty": bool(_git("status", "--porcelain", "--untracked-files=normal")),

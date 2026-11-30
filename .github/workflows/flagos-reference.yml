@@ -52,7 +52,7 @@ jobs:
       - name: Validate checked-in development evidence
         run: >-
           python tools/validation/validate_flagos_reference_evidence.py
-          artifacts/flagos_cuda_reference_a800_20260824.json
+          artifacts/validation/flagos_cuda_reference_a800_20260824.json
       - name: Run focused CPU contract tests
         run: >-
           python -m pytest

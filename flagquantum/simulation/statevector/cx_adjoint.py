@@ -6,7 +6,7 @@ from collections.abc import Sequence
 
 import torch
 
-from flagquantum.simulation.native_cpu import (
+from flagquantum.simulation.kernels.native_cpu import (
     fused_compact_cx_adjoint_gather,
     fused_cx_adjoint_gather,
 )

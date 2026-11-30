@@ -4,7 +4,7 @@ from pathlib import Path
 
 from .workflow import DISTANCE, ITERATIONS, SHOTS, Result, run_workflow
 
-OUTPUT = Path("artifacts/development/molecular-eigensolver")
+OUTPUT = Path("artifacts/validation/molecular-eigensolver")
 
 
 def report(result: Result) -> None:

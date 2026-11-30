@@ -26,10 +26,10 @@ only 4, so the spread it reports is complex64 epsilon.
 Examples
 --------
 Measure the checked-in grid and seal it. The payload is a single-device result,
-so it belongs under ``benchmarks/results/local/``::
+so it belongs under ``artifacts/benchmarks/local/``::
 
     python benchmarks/representation_agreement_sweep.py \
-        --output benchmarks/results/local/representation_agreement_cpu_grid.json
+        --output artifacts/benchmarks/local/representation_agreement_cpu_grid.json
 
 A fast subgrid, which is what the conformance test drives::
 
@@ -579,9 +579,9 @@ def truncated_derivative_error(
         "step_consistent": stable,
         "samples": samples,
         "max_abs_error": max(errors) if usable and errors else None,
-        "max_relative_error": max(errors) / scale
-        if usable and errors and scale
-        else None,
+        "max_relative_error": (
+            max(errors) / scale if usable and errors and scale else None
+        ),
         "interpretation": (
             "local numerical probe only; step consistency does not prove differentiability"
             if usable

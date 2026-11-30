@@ -15,6 +15,6 @@ overlap compares normalized solutions, so it is invariant to that scalar.
 Historical Qiskit arrays remain labeled historical; optional source SDK cells
 are entirely commented and are not represented as new SDK runs.
 
-Outputs: `artifacts/development/hhl_precision/`. No source imports, compiler
+Outputs: `artifacts/validation/hhl_precision/`. No source imports, compiler
 changes or new public contracts. Frozen quantum-program examples are unchanged.
 See `provenance.json` for reviewed source stages.

@@ -220,7 +220,7 @@ def test_invalid_batch_contract_fails_closed() -> None:
 
 
 def test_checked_in_measurement_artifacts_are_complete() -> None:
-    comparison = REPOSITORY_ROOT / "benchmarks" / "results" / "comparison"
+    comparison = REPOSITORY_ROOT / "artifacts" / "benchmarks" / "comparison"
     main = json.loads(
         (comparison / "batched_statevector_corpus_cpu_arm64_20260930.json").read_text(
             encoding="utf-8"
@@ -243,7 +243,7 @@ def test_checked_in_measurement_artifacts_are_complete() -> None:
 
 
 def test_cpu_phase_closeout_is_stable_correct_and_keeps_framework_margin() -> None:
-    comparison = REPOSITORY_ROOT / "benchmarks" / "results" / "comparison"
+    comparison = REPOSITORY_ROOT / "artifacts" / "benchmarks" / "comparison"
     payload = json.loads(
         (
             comparison
@@ -275,7 +275,7 @@ def test_cpu_phase_closeout_is_stable_correct_and_keeps_framework_margin() -> No
 
 
 def test_adaptive_memory_evidence_meets_target_and_control_gates() -> None:
-    comparison = REPOSITORY_ROOT / "benchmarks" / "results" / "comparison"
+    comparison = REPOSITORY_ROOT / "artifacts" / "benchmarks" / "comparison"
     payload = json.loads(
         (
             comparison / "batched_statevector_adaptive_memory_cpu_arm64_20261003.json"
@@ -319,7 +319,7 @@ def test_adaptive_memory_evidence_meets_target_and_control_gates() -> None:
 
 
 def test_qft_adaptive_memory_evidence_closes_the_remaining_target() -> None:
-    comparison = REPOSITORY_ROOT / "benchmarks" / "results" / "comparison"
+    comparison = REPOSITORY_ROOT / "artifacts" / "benchmarks" / "comparison"
     payload = json.loads(
         (
             comparison

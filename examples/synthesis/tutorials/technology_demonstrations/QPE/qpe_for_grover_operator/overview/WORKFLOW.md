@@ -12,4 +12,4 @@ is not asserted clean. All historical source Qiskit observations stay labeled
 historical, and commented optional SDK cells remain nonexecuting metadata.
 
 The original quantum-program counterpart is unchanged. Outputs belong under
-`artifacts/development/grover_qpe/`. No compiler or public contract change.
+`artifacts/validation/grover_qpe/`. No compiler or public contract change.

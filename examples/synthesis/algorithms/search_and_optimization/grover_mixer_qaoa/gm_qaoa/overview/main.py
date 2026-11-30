@@ -26,7 +26,7 @@ def run_example() -> None:
     ordinary, grover = optimize(grover=False), optimize(grover=True)
     print_result("Ordinary", ordinary)
     print_result("Grover", grover)
-    folder = Path("artifacts/development/grover-mixer-qaoa")
+    folder = Path("artifacts/validation/grover-mixer-qaoa")
     print(
         objective_trace(
             ordinary, "Ordinary QAOA objective", folder / "ordinary-trace.png"

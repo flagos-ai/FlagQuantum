@@ -99,7 +99,7 @@ A definition name needs no exclusion rule at all. It is reachable only as a Pyth
 identifier, and the four places the package spells one as a literal were checked by
 hand: `kernels/catalog/implementations.py` and `kernels/triton/*.py` declare it as
 a source-level catalog `symbol` (the stable kernel identity is the `FQKI-*` id),
-and `simulation/native_cpu/__init__.py` and `simulation/pauli.py` list it in
+and `simulation/kernels/native_cpu/__init__.py` and `simulation/pauli.py` list it in
 `__all__`. The same rename updates all four.
 """
 
@@ -870,7 +870,7 @@ def attribute_census(package_root: Path | None = None) -> AttributeCensus:
 
 
 DOCUMENTATION_EXCLUDED_PREFIXES = (
-    "benchmarks/results/",
+    "artifacts/benchmarks/",
     "docs/api-changes/",
     "docs/development/",
 )
@@ -925,7 +925,7 @@ def documentation_files(repository_root: Path | None = None) -> tuple[str, ...]:
     ``docs/development`` states what the tree said on its date, so it must be able
     to quote the retired spelling; rewriting those would destroy the evidence the
     migration rests on. The naming reference is the same case: naming both
-    spellings is its entire job. ``benchmarks/results`` is raw recorded evidence --
+    spellings is its entire job. ``artifacts/benchmarks`` is raw recorded evidence --
     the source of a run that produced a number -- and ``AGENTS.md`` forbids
     rewriting recorded evidence, so a stale spelling there is a fact about a past
     measurement rather than an instruction to a reader.

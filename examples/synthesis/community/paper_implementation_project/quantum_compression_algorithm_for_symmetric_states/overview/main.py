@@ -5,7 +5,7 @@ from pathlib import Path
 from .plots import save_distributions
 from .workflow import SCENARIOS, SHOTS, run_case
 
-OUTPUT = Path("artifacts/development/symmetric-compression/distributions.png")
+OUTPUT = Path("artifacts/validation/symmetric-compression/distributions.png")
 
 
 def main() -> None:

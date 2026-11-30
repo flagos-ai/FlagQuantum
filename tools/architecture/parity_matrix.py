@@ -41,7 +41,7 @@ except ModuleNotFoundError:  # pragma: no cover - Python 3.10 compatibility
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CONTRACT_PATH = REPO_ROOT / "contracts" / "cudaq-parity-matrix.toml"
-MATURITY_PATH = REPO_ROOT / "capability-maturity.toml"
+MATURITY_PATH = REPO_ROOT / "config" / "capability-maturity.toml"
 EXPORT_CONTRACT_PATH = REPO_ROOT / "contracts" / "cudaq-export-contract.toml"
 GAP_MATRIX_PATH = REPO_ROOT / "contracts" / "interop-capability-gap-matrix.toml"
 OUTPUT_PATH = REPO_ROOT / "docs" / "reference" / "CUDAQ_PARITY_MATRIX.md"
@@ -171,7 +171,7 @@ def probe_problems(contract: dict[str, Any]) -> list[str]:
                     f"baseline probe {path_text!r}: status is 'measured' but no "
                     f"{field} names the evidence"
                 )
-            elif not (REPO_ROOT / artifact).is_file():
+            elif not source_path(REPO_ROOT, artifact).is_file():
                 problems.append(
                     f"baseline probe {path_text!r}: {field} {artifact!r} matches no "
                     "file, so the measured status rests on nothing"

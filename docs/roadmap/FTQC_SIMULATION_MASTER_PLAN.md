@@ -14,7 +14,7 @@ consume captured original noisy text; exporting that text still requires the
 SDK. Recorded logical residuals are observations, not suppression or threshold
 claims. Final-head regressions and automatic CI remain publication gates;
 actual-main acceptance requires a separately authorized merge.
-See [the configuration records](../../artifacts/development/qec_toric_distance_acceptance_20261118.json).
+See [the configuration records](../../artifacts/validation/qec_toric_distance_acceptance_20261118.json).
 
 
 ## Master Plan, PR Roadmap, and Requirement-by-Requirement Acceptance Checklist

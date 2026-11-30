@@ -55,6 +55,7 @@ except ModuleNotFoundError:  # pragma: no cover - Python 3.10 and older
 
 
 import flagquantum as fq
+from flagquantum.compiler.construction.composition import controlled_instruction
 from flagquantum.core import (
     ADJOINT_RULES,
     CONTROL_RULES,
@@ -64,7 +65,6 @@ from flagquantum.core import (
     control_ladder_level,
     get_operator_schema,
 )
-from flagquantum.core._composition import controlled_instruction
 from flagquantum.core.controlled import controlled_instructions
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.operators.schema import MAX_POWER_REPEATS
@@ -474,9 +474,9 @@ def _control_errors(contract: dict[str, Any]) -> list[str]:
         "returns": "new_circuit",
         "instruction_order": "forward",
     }
-    for name, expected in formulas.items():
-        if control.get(name) != expected:
-            errors.append(f"circuit control {name} must be {expected!r}")
+    for name, expected_formula in formulas.items():
+        if control.get(name) != expected_formula:
+            errors.append(f"circuit control {name} must be {expected_formula!r}")
 
     flags = {
         "receiver_is_mutated": False,
@@ -486,9 +486,11 @@ def _control_errors(contract: dict[str, Any]) -> list[str]:
         "emitted_opcodes_are_registered": True,
         "zero_angles_are_emitted": True,
     }
-    for name, expected in flags.items():
-        if control.get(name) is not expected:
-            errors.append(f"circuit control {name} must be contracted as {expected}")
+    for name, expected_flag in flags.items():
+        if control.get(name) is not expected_flag:
+            errors.append(
+                f"circuit control {name} must be contracted as {expected_flag}"
+            )
 
     # The operand route is a construction, so it is measured rather than read back: wrap
     # one known operand under one control and compare the recorded instruction with a
@@ -537,9 +539,9 @@ def _control_errors(contract: dict[str, Any]) -> list[str]:
             "one instruction carrying a dense 2 ** (n_controls + arity) square matrix"
         ),
     }
-    for name, expected in operand_vocabulary.items():
-        if control.get(name) != expected:
-            errors.append(f"circuit control {name} must be {expected!r}")
+    for name, expected_operand_rule in operand_vocabulary.items():
+        if control.get(name) != expected_operand_rule:
+            errors.append(f"circuit control {name} must be {expected_operand_rule!r}")
 
     # The rules must also be the rules the opcodes actually use, or the list is a
     # vocabulary nobody speaks.
@@ -594,8 +596,10 @@ def _control_errors(contract: dict[str, Any]) -> list[str]:
     state = torch.tensor([[0.6, 0.8]], dtype=torch.complex128)
     carrying = fq.Circuit(1, dtype=torch.complex128, inputs=state)
     embedded = carrying.control(1, ctrl_qubits=(1,)).state()
-    expected = torch.tensor([[0.6 + 0j, 0j, 0.8 + 0j, 0j]], dtype=torch.complex128)
-    if not torch.allclose(embedded, expected, atol=1e-14):
+    expected_state = torch.tensor(
+        [[0.6 + 0j, 0j, 0.8 + 0j, 0j]], dtype=torch.complex128
+    )
+    if not torch.allclose(embedded, expected_state, atol=1e-14):
         errors.append(
             "Circuit.control did not carry the receiver's input state into the wider "
             f"register: {embedded.tolist()}"
@@ -635,26 +639,30 @@ def _control_errors(contract: dict[str, Any]) -> list[str]:
     # expected count is the contract's own formula, evaluated here rather than read back
     # from the code that emits it.
     for opcode in LADDER_BENCHMARK_OPCODES:
-        schema = get_operator_schema(opcode)
-        if schema is None:  # pragma: no cover - the contract's own vocabulary
+        benchmark_schema = get_operator_schema(opcode)
+        if benchmark_schema is None:  # pragma: no cover - the contract's own vocabulary
             errors.append(
                 f"circuit control benchmark opcode {opcode!r} is not registered"
             )
             continue
-        if schema.arity != 1 and opcode in {"z", "t", "phase", "s", "sdg"}:
+        if benchmark_schema.arity != 1 and opcode in {"z", "t", "phase", "s", "sdg"}:
             errors.append(f"circuit control benchmark opcode {opcode!r} changed arity")
-        params = dict.fromkeys(schema.parameters, 0.37)
+        params = dict.fromkeys(benchmark_schema.parameters, 0.37)
         for count in LADDER_PROBE_LEVELS:
-            qubits = tuple(range(schema.arity))
-            controls = tuple(range(schema.arity, schema.arity + count))
-            expansion = controlled_instructions(schema, params, qubits, controls)
-            level = count + schema.arity - 1
-            expected = 4 * 3 ** (level - 1) - 3
-            if expansion is None or len(expansion) != expected:
+            qubits = tuple(range(benchmark_schema.arity))
+            controls = tuple(
+                range(benchmark_schema.arity, benchmark_schema.arity + count)
+            )
+            expansion = controlled_instructions(
+                benchmark_schema, params, qubits, controls
+            )
+            level = count + benchmark_schema.arity - 1
+            expected_instruction_count = 4 * 3 ** (level - 1) - 3
+            if expansion is None or len(expansion) != expected_instruction_count:
                 errors.append(
                     f"circuit control ladder for {opcode!r} under {count} control(s) "
                     f"emitted {None if expansion is None else len(expansion)} "
-                    f"instructions, not the contracted {expected}"
+                    f"instructions, not the contracted {expected_instruction_count}"
                 )
             reached = {qubit for item in (expansion or ()) for qubit in item.wires}
             outside = sorted(reached - set(qubits) - set(controls))

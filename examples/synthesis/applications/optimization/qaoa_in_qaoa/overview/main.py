@@ -38,7 +38,7 @@ def run_example() -> None:
     print("Random partition cut:", workflow.random_cut)
     print(
         plot_solution(
-            workflow, Path("artifacts/development/qaoa-in-qaoa/observed-cut.png")
+            workflow, Path("artifacts/validation/qaoa-in-qaoa/observed-cut.png")
         )
     )
 

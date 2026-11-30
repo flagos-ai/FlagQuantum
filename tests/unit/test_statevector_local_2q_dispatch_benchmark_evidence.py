@@ -30,7 +30,7 @@ _REVISION = "0123456789abcdef0123456789abcdef01234567"
 _EVIDENCE_REVISION = "9fb7fb6f5405c0c18481ebf36dcb780c2843aeb3"
 _ARTIFACT = (
     Path(__file__).parents[2]
-    / "benchmarks/results/local/statevector_local_2q_dispatch_a800.json"
+    / "artifacts/benchmarks/local/statevector_local_2q_dispatch_a800.json"
 )
 
 

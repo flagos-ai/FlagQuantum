@@ -26,6 +26,7 @@ from tools.architecture.parity_matrix import (
     version_pin_problems,
     version_provenance_problems,
 )
+from tools.architecture.source_relocations import source_path
 from tools.release.sanitize_public_evidence import sanitize_text
 
 pytestmark = pytest.mark.unit
@@ -161,7 +162,7 @@ def test_contract_rejects_a_reordered_domain_list(
 
 def test_contract_and_registry_are_read_from_the_repository() -> None:
     assert CONTRACT_PATH == ROOT / "contracts" / "cudaq-parity-matrix.toml"
-    assert MATURITY_PATH == ROOT / "capability-maturity.toml"
+    assert MATURITY_PATH == ROOT / "config" / "capability-maturity.toml"
 
 
 def test_cudaq_contracts_pin_the_same_versions(contract: dict) -> None:
@@ -336,7 +337,7 @@ def test_a_measured_probe_must_name_a_landed_payload_and_its_report(
     assert measured, "no probe is measured, so the promotion path is untested"
     for probe in measured:
         for field in ("payload", "report"):
-            artifact = ROOT / probe[field]
+            artifact = source_path(ROOT, probe[field])
             assert artifact.is_file(), f"{probe[field]} is registered but absent"
 
 
@@ -347,7 +348,7 @@ def test_a_measured_probes_payload_is_sanitized_public_evidence() -> None:
     for probe in contract["baseline"]["probes"]:
         if probe["status"] != "measured":
             continue
-        payload = ROOT / probe["payload"]
+        payload = source_path(ROOT, probe["payload"])
         text = payload.read_text(encoding="utf-8")
         assert sanitize_text(text) == text, (
             f"{probe['payload']} is registered as measured evidence but still "
@@ -370,14 +371,16 @@ def test_contract_rejects_a_measured_probe_pointing_at_a_missing_payload(
 ) -> None:
     _probe(contract, "benchmarks/cudaq_backend_compare.py")[
         "payload"
-    ] = "benchmarks/results/comparison/not_recorded.json"
+    ] = "artifacts/benchmarks/comparison/not_recorded.json"
     errors = probe_problems(contract)
     assert any("the measured status rests on nothing" in error for error in errors)
 
 
 def test_a_landed_payload_survives_the_benchmark_audit() -> None:
     probe = _probe(load_inputs()[0], "benchmarks/cudaq_backend_compare.py")
-    payload = json.loads((ROOT / probe["payload"]).read_text(encoding="utf-8"))
+    payload = json.loads(
+        (source_path(ROOT, probe["payload"])).read_text(encoding="utf-8")
+    )
     audit = audit_distributed_scalability(payload)
     assert audit.valid, audit.summary()
     assert not audit.scalability_claim_allowed

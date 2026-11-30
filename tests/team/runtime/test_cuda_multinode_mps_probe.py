@@ -28,7 +28,10 @@ _SPEC.loader.exec_module(_MODULE)
 _ARTIFACT_FROZEN_CIRCUIT = _MODULE._frozen_circuit_observation()
 
 _A800_ARTIFACT = (
-    _ROOT / "artifacts" / "cuda_multinode_mps_a800_jp171_jp172_20260930.json"
+    _ROOT
+    / "artifacts"
+    / "validation"
+    / "cuda_multinode_mps_a800_jp171_jp172_20260930.json"
 )
 
 

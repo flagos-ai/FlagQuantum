@@ -30,8 +30,8 @@ explicit diagnostic and is not enabled in production.
 
 ## Combined independent acceptance
 
-[Baseline observations](evidence/compiler-pipeline-baseline.json) and
-[candidate observations](evidence/compiler-pipeline-candidate.json) each retain
+[Baseline observations](../../artifacts/validation/compiler-pipeline-baseline.json) and
+[candidate observations](../../artifacts/validation/compiler-pipeline-candidate.json) each retain
 120 complete application outcomes. SDKBench is unchanged at
 `9aa9260920984e2ca05bcb293abb885fccd9c144`. Inputs cover five application
 families, widths 6/8/12, four topologies, and ordinary-restored plus target-artifact

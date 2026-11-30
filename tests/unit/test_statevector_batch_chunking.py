@@ -4,7 +4,7 @@ import pytest
 import torch
 
 import flagquantum as fq
-import flagquantum.simulation.native_cpu.rotation as native_rotation
+import flagquantum.simulation.kernels.native_cpu.rotation as native_rotation
 import flagquantum.simulation.statevector.batching as statevector_batching
 from flagquantum.core.ir import Instruction
 from flagquantum.errors import ValidationError

@@ -18,7 +18,7 @@ additional recovery campaign is admitted by this report.
   parts retain 164 completed processes (41 warm-ups, 123 measurements), one
   monitor failure and 27 unattempted slots. The original 663-file inventory is
   unchanged byte for byte. Its collector is also unchanged.
-- [Continuation evidence](evidence/ftqc_mixed_cpu_continuation_20261025.json)
+- [Continuation evidence](../../artifacts/validation/ftqc_mixed_cpu_continuation_20261025.json)
   retains the new manifest, all 28 producer/watchdog records, the separate probe,
   raw file digests, seven new three-measurement median groups and the combined
   48-point ledger. Every point names its campaign. No completed original

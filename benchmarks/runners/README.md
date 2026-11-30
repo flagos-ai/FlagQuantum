@@ -8,7 +8,7 @@ output, and versioned result contracts.
 flagquantum-benchmark list
 flagquantum-benchmark info environment_probe
 flagquantum-benchmark run environment_probe \
-  --json-output benchmarks/results/local/environment.json
+  --json-output artifacts/benchmarks/local/environment.json
 ```
 
 Library tooling may inspect the lazy registry without importing heavy

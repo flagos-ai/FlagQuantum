@@ -18,7 +18,7 @@ def run_example() -> None:
     print("Target arm position:", TARGET)
     print(
         plot_trace(
-            workflow, Path("artifacts/development/robust-posture/cost-convergence.png")
+            workflow, Path("artifacts/validation/robust-posture/cost-convergence.png")
         )
     )
 

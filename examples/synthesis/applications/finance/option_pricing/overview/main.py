@@ -27,7 +27,7 @@ def run_example(
         "Actual resources:",
         tuple(program.report["resources"] for program in result.programs),
     )
-    print(plot_distribution(result.model, Path("artifacts/development/option_pricing")))
+    print(plot_distribution(result.model, Path("artifacts/validation/option_pricing")))
 
 
 if __name__ == "__main__":
