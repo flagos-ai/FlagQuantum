@@ -1,5 +1,18 @@
 # Frozen constructor catalogue registration audit
 
+Current reconciliation on 2026-11-30 includes the published empty-layout
+AutoPartition provider. The union is 274 of 303 keys, with 29 unregistered.
+Existing 36-case constructor and exact child Program evidence is reused from
+RESOLVER_AUTO_PARTITION_AUDIT.md. This updates registration inventory only.
+
+The first fresh discovery passed a callable sentinel to the generic adjoint
+provider's forward/inverse Mapping parameters and raised AttributeError. The
+corrected observer passes empty recipe maps and reports zero discovery failures.
+No production provider was changed for that observer error. The retained
+29-example source probe has 28 original encoding failures and one PRGA missing
+metadata decode failure. These example results do not cover all constructor
+domains or close Q-0876.
+
 This is the complete 303-key snapshot of Qualtran v0.7.0
 `serialization/resolver_dict.py`, commit
 `bcb17bb25360ed68ce3bc084645db3e929799389`, blob
@@ -17,10 +30,10 @@ source registry, rather than inferred from package aliases.
 | Verified fact | Count |
 | --- | ---: |
 | Frozen source keys | 303 |
-| Exact Compiler format registrations | 216 |
+| Exact Compiler format registrations | 217 |
 | Keys reachable through Ecosystem providers | 101 |
-| Union of exact native registrations | 273 |
-| Keys without an exact factory in these providers | 30 |
+| Union of exact native registrations | 274 |
+| Keys without an exact factory in these providers | 29 |
 | Fixture keys added since the previous 260-key snapshot | 13 |
 
 The Ecosystem count overlaps Compiler for 44 keys. CirqGateAsBloq, twenty-nine
@@ -44,14 +57,14 @@ reconciled against independently published source-module receipts, including
 admitted metadata, original failures and the complete execution path. A factory
 mapping or a large test count alone cannot close a parent checklist item.
 
-The 30 keys without exact factories have these distinct source roles:
+The 29 keys without exact factories have these distinct source roles:
 
 | Source role | Count | Disposition |
 | --- | ---: | --- |
 | CompositeBloq graph and CtrlSpec descriptor | 2 | Existing graph/argument parsing; not ordinary constructors |
 | Abstract source interfaces | 5 | No instantiable source constructor; inherited abstract methods checked |
 | Original module-valued registry entry | 1 | Source registry defect; not a class constructor |
-| Concrete source classes | 22 | No exact shallow factory here; existing native algorithms and connected graph evidence must be assessed separately |
+| Concrete source classes | 21 | No exact shallow factory here; existing native algorithms and connected graph evidence must be assessed separately |
 
 The module-valued source key is
 `qualtran.bloqs.chemistry.trotter.trotterized_unitary`, not the
@@ -214,7 +227,7 @@ replacement global completion counter derived from registrations.
 | `qualtran.bloqs.block_encoding.sparse_matrix.UniformEntryOracle` | `qualtran/bloqs/block_encoding/sparse_matrix.py` | `compiler/formats/legacy_sparse_matrix_factories.py:sparse_matrix_factories`, `ecosystem/_sparse_matrix_component_library.py:sparse_matrix_library_factories` | Factory mapping verified; published constructor-scope receipts still require reconciliation |
 | `qualtran.bloqs.bookkeeping.allocate.Allocate` | `qualtran/bloqs/bookkeeping/allocate.py` | `compiler/formats/legacy_bookkeeping_factories.py:bookkeeping_factories` | Factory mapping verified; published constructor-scope receipts still require reconciliation |
 | `qualtran.bloqs.bookkeeping.arbitrary_clifford.ArbitraryClifford` | `qualtran/bloqs/bookkeeping/arbitrary_clifford.py` | `compiler/formats/legacy_bookkeeping_factories.py:bookkeeping_factories` | Explicit matrix execution or opaque Clifford declaration, respectively; [constructor audit](RESOLVER_EXPLICIT_LEAF_AUDIT.md); protected/source boundaries retained |
-| `qualtran.bloqs.bookkeeping.auto_partition.AutoPartition` | `qualtran/bloqs/bookkeeping/auto_partition.py` | No exact factory | Concrete source class; no exact shallow factory in this inventory; connected graph support is separate |
+| `qualtran.bloqs.bookkeeping.auto_partition.AutoPartition` | `qualtran/bloqs/bookkeeping/auto_partition.py` | `compiler/formats/legacy_auto_partition_factories.py:auto_partition_factories` | Empty source-layout constructor and exact child Program callback; nonempty original transport failures retained in [audit](RESOLVER_AUTO_PARTITION_AUDIT.md) |
 | `qualtran.bloqs.bookkeeping.cast.Cast` | `qualtran/bloqs/bookkeeping/cast.py` | `compiler/formats/legacy_bookkeeping_factories.py:bookkeeping_factories` | Factory mapping verified; published constructor-scope receipts still require reconciliation |
 | `qualtran.bloqs.bookkeeping.free.Free` | `qualtran/bloqs/bookkeeping/free.py` | `compiler/formats/legacy_bookkeeping_factories.py:bookkeeping_factories` | Factory mapping verified; published constructor-scope receipts still require reconciliation |
 | `qualtran.bloqs.bookkeeping.always.Always` | `qualtran/bloqs/bookkeeping/always.py` | `compiler/formats/legacy_bookkeeping_factories.py:bookkeeping_factories` | Factory mapping verified; published constructor-scope receipts still require reconciliation |
