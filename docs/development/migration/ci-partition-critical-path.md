@@ -458,3 +458,160 @@ resource shares and other heavy A800 routes are unchanged. No service, runner
 label, image or quota is modified. The placement must be accepted through the
 new head's actual scientific result, resource report and entire job duration;
 a cache qualification or scheduling replay alone cannot certify performance.
+
+
+## Follow-up after qualified PR #1346: fermion encoding assembly
+
+PR #1346 head `77f4e2d3b1e9a7851991f9ed58ff3e1b29685301` passed
+432 checks with four unchanged conditional skips, on the first attempt of all
+three workflows. All 384 raw CPU reports are retained. Runtime128 accounts for
+14,260 original nodes and coverage256 for 38,518 selected nodes once. Their
+whole-job maxima are 539 and 747 seconds respectively, with five scientific
+singletons still above 600 seconds. Maxwell takes 691 seconds after waiting
+999 seconds from plan readiness. Green CI is not ten-minute acceptance.
+
+The original PBE job's 300-second stack is inside fermion encoding's repeated
+full Pauli-sum canonicalization. The follow-up replaces only that accumulated
+sum rebuild, inside the existing Algorithms encoder, with updates to the
+factors touched by each original image. Ladder mapping, per-image addition
+order, leading complex zero, finite rejection, exact-zero removal, final
+canonical ordering, public signature and result type remain unchanged. There
+is no new dependency, export, package, native ABI, compatibility layer or Rust.
+
+Before activation, a temporary definition preserved all 59 original complete
+encoder outcomes and six overflow/cancellation outcomes from the independently
+installed prerequisite. The nine additional contract/Fock-reference cases pass
+on the unchanged original implementation. The representative local 16-mode,
+1,024-source-term diagnostic takes 3.03 seconds originally and 0.088 seconds
+with the proposed fold; this is not a full chemistry or Linux performance claim.
+Formal source, installed-candidate, full original independent PBE workflows and
+exact published-head CI acceptance remain required. No original scientific
+input, optimizer budget, marker, oracle or timeout is changed.
+
+The original complete 17-qubit, 2,383-operation Maxwell walk also retains
+identical complete output bytes across fifteen local executions using one,
+two, four, eight and twelve threads. Local differences are small and do not
+qualify a Linux thread-policy change. The isolated counter fixture is likewise
+insufficient to attribute the full Maxwell runtime to statistics. Retain the
+original scientific workflow while investigating its actual Linux cost.
+
+The actual candidate now passes all 65 original outcomes, including exact
+coefficient bytes and overflow/refusal results, from both source and its own
+new native installation. The full actual-source default selection passes
+21,896 tests with 852 conditional skips in 488 seconds including startup.
+All 22,739 earlier cases remain and all nine additional cases pass. One
+previously passing historical Git-revision lookup is skipped by its existing
+60-second environment guard; neither that test nor its bound was changed, and
+its raw reason is retained. The complete fermion unit suite passes 568/1,
+and all seventeen native integration/training modules pass 164 tests. The
+installed suite has exactly the same 733 outcomes, 732 passed and one missing
+optional HDF5 dependency, with all 523 loaded product modules verified from
+its own installation. Both native extensions load there, and all 1,265 product
+Python files match source, wheel and installation. The golden native energy
+example still reports 1.300000 for all three encodings.
+
+Candidate wheel SHA-256:
+`c6db9050d0939e0a0294ba6baf2444351bf6c575123b6b1d70fd9efc49327dd7`.
+All eleven quality gates and the applicable fixed hooks pass. This local
+qualification does not establish the four full original PBE timings or the new
+published-head CI; those remain mandatory. The latest #1084 increment through
+`d4802f79b864b3ae25c3e03efc66f6c06ab6dfb8` has sixteen SHA-verified
+paths and no candidate overlap; both relocation ledgers retain the same
+seventeen unfiltered changed-incoming diagnoses. Integrated G0 remains open.
+
+
+## CPU Toffoli layout follow-up after PR #1349
+
+PR #1349 qualified commit `b0e5856c2335acfcad9a662edbd8378148de0f65` on
+all three workflows at attempt 1: 432 successful checks and four existing
+conditional skips. Its 384 original CPU reports preserve 14,260 Runtime and
+38,540 coverage selection nodes once. Whole executed job maxima were Runtime
+540 seconds, unit 423 seconds and distributed CPU 426 seconds. Only Maxwell
+remained above 600 seconds, at 705 seconds; it waited another 873 seconds
+after the coverage plan was ready.
+
+The follow-up changes only the existing Simulation CPU Toffoli calculation.
+For medium state vectors, grouping untouched axes bounds the indexing rank and
+swapping two cached target views halves the temporary amplitude buffer. The
+owned non-gradient path copies one target half, then exchanges the two views.
+The differentiable path clones the admitted input before either write. Every
+caller continues to use the same Simulation defining function, with its original
+signature, input admission, dtype, output shape and buffer-ownership rules.
+
+The direct-axis layout remains for fewer than twelve qubits and for twenty or
+more qubits. Local calibration found grouped views slower for the smallest
+states and for the measured four-thread large streaming case. Both layouts
+are permanent numerical choices in the same owner. These local timings do not
+qualify the Linux full workload or establish a universal hardware crossover.
+
+Before changing the implementation, 891 complete original outcomes were retained
+from the qualified independent native installation, including raw tensor and
+gradient bytes, strides, conjugation, input mutation, storage aliasing and
+public admission refusals. The actual modified source reproduces all of them
+exactly. The 62 existing independent dense/gradient/ownership references and
+24 added seventeen-qubit batched-layout/gradient cases pass on both the original
+and the modified source. The new cases use the existing generic matrix action
+and the unchanged Toffoli matrix as their independent numerical oracle.
+
+An independent, immutable-source hardware check of the unchanged original
+Maxwell node on the qualified BW17 CPU16 four-CPU/24-GiB profile passed all
+original assertions, but took 940 seconds including preparation. Its container
+reached its 24-GiB hard limit with 12,794 max-limit events and no OOM kills.
+This result does not justify moving Maxwell to BW for the ten-minute goal.
+It does not isolate which construction, compilation or execution allocation
+caused that pressure. Source files were hash-verified before and after the
+read-only test phase, with no temporary numerical override.
+
+The final complete source default selection passes 21,921 tests with 864
+conditional skips in 410 seconds including startup. All 22,785 collected cases
+remain: the earlier 22,761 and the 24 added independent references. One
+historical Git-revision check changes from its existing environment skip to a
+pass; no previously passing case regresses. The relevant native/backend and
+complex-matrix integration modules pass all 188 cases. Together with the 86
+Toffoli cases, the independently installed native wheel passes the same 274
+cases, and reproduces all 891 complete original outcomes exactly.
+
+All 1,265 product Python files match source, wheel and installation, both native
+extensions load from that installation, and all 532 loaded product providers
+resolve there. The BMM test fixture now locates its unchanged kernel through
+the loaded package, allowing the same assertions to run outside the repository.
+Initial source-relative fixture errors and sandbox local-interface failures
+were retained; the full installed selection passed after correcting those test
+environment constraints. No optional dependency resolution is claimed.
+Candidate wheel SHA-256:
+`6c7dcc3b2cea9de23523ed9078fb31ccca93c70b59cfba85ac3c36ece7ffb2ea`.
+
+The follow-up still requires its own exact-head CI with the full original
+scientific node and coverage; the predecessor's green checks do not qualify
+this change or establish its Linux performance. Original
+widths, amplitudes, phases, optimizer budgets, draws, clocks, markers, tolerances,
+assertions, safety limits and coverage thresholds remain unchanged. Native
+source and ABI remain unchanged; no definition relocation is recorded. Rust
+remains deferred until the incoming branch and architecture migration close.
+
+## Completed CPU layout qualification
+
+PR #1350 head `864605d88a8d9658f0838edbcb2d06ac5442929a` passes all three
+workflows at attempt 1: 432 successful checks and four existing conditional
+skips. Actual test merge `462e410374565f5a27dbee1828aec542cf175cbe` has the
+identical source and packaged tree. All 384 original CPU reports are retained
+and digest-verified. Runtime preserves 14,260 nodes across 128 partitions;
+coverage preserves 38,564 across 256 partitions, adding only the 24 reviewed
+references to the previous 38,540. All 83 previous scientific singletons retain
+their original isolation and existing call phases. All 24 new references and
+the preceding thirteen ownership cases have actual CI call phases.
+
+Whole executed job maxima, including setup/upload and excluding queue, are
+Runtime 508 seconds, unit 458 seconds, distributed CPU 413 seconds and coverage
+592 seconds. The unchanged complete Maxwell node is 568 seconds, versus the
+previous 705; its scientific call is 478.321 seconds, versus 619.122. These are
+observations from the named runs, not universal performance or scalability
+claims. Queueing remains separate. The serial quality and package jobs take
+1,120 and 638 seconds; the test-partition result does not imply every job or the
+entire workflow is below ten minutes. No runner services, labels, quotas or
+scientific workloads were changed.
+
+The follow-up Runtime direct-seam retirement is recorded in
+[its migration record](runtime-direct-seam-retirement.md). It must qualify its
+own source, installed artifact and exact-head CI independently. Incoming G0,
+the remaining ownership review and Rust retain their existing closeout gates.

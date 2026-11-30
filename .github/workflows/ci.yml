@@ -144,7 +144,14 @@ jobs:
           git rev-parse HEAD > "$staging/full/source.sha"
           git rev-list --objects --no-walk HEAD | git pack-objects --stdout > "$staging/full/source.pack"
           cp "$staging/full/source.sha" "$staging/incremental/source.sha"
-          base="${FQ_CI_SOURCE_BASE:-$(git rev-list --first-parent --max-count=9 HEAD | tail -n 1)}"
+          base="${FQ_CI_SOURCE_BASE:-}"
+          # PR consumers already cache earlier PR trees, rather than just main.
+          if [ -z "$base" ] && [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then
+            base="$(git rev-parse --verify 'HEAD^2^' 2>/dev/null || true)"
+          fi
+          if [ -z "$base" ]; then
+            base="$(git rev-list --first-parent --max-count=9 HEAD | tail -n 1)"
+          fi
           {
             git rev-parse HEAD
             git rev-list --objects 'HEAD^{tree}' "^${base}^{tree}"
@@ -868,13 +875,13 @@ jobs:
           - {shard: 32, hosted-bucket: 0, runner: fq-bw1100-10-cpu01-validation}
           - {shard: 33, hosted-bucket: 1, runner: fq-bw1100-11-cpu01-validation}
           - {shard: 34, hosted-bucket: 2, runner: fq-bw1100-12-cpu01-validation}
-          - {shard: 35, hosted-bucket: 3, runner: fq-bw1100-14-cpu01-validation}
+          - {shard: 35, hosted-bucket: 3, runner: fq-bw1100-2-cpu15-validation}
           - {shard: 36, hosted-bucket: 4, runner: fq-bw1100-15-cpu01-validation}
           - {shard: 37, hosted-bucket: 5, runner: fq-bw1100-16-cpu01-validation}
           - {shard: 38, hosted-bucket: 6, runner: fq-bw1100-17-cpu01-validation}
           - {shard: 39, hosted-bucket: 7, runner: fq-bw1100-2-cpu01-validation}
           - {shard: 40, hosted-bucket: 0, runner: fq-bw1100-10-cpu02-validation}
-          - {shard: 41, hosted-bucket: 1, runner: fq-bw1100-11-cpu02-validation}
+          - {shard: 41, hosted-bucket: 1, runner: fq-bw1100-11-cpu13-validation}
           - {shard: 42, hosted-bucket: 2, runner: fq-bw1100-12-cpu02-validation}
           - {shard: 43, hosted-bucket: 3, runner: fq-bw1100-14-cpu02-validation}
           - {shard: 44, hosted-bucket: 4, runner: fq-bw1100-15-cpu02-validation}
@@ -889,7 +896,7 @@ jobs:
           - {shard: 53, hosted-bucket: 5, runner: fq-bw1100-16-cpu03-validation}
           - {shard: 54, hosted-bucket: 6, runner: fq-bw1100-17-cpu03-validation}
           - {shard: 55, hosted-bucket: 7, runner: fq-bw1100-2-cpu03-validation}
-          - {shard: 56, hosted-bucket: 0, runner: fq-bw1100-10-cpu04-validation}
+          - {shard: 56, hosted-bucket: 0, runner: fq-bw1100-10-cpu13-validation}
           - {shard: 57, hosted-bucket: 1, runner: fq-bw1100-11-cpu04-validation}
           - {shard: 58, hosted-bucket: 2, runner: fq-bw1100-12-cpu04-validation}
           - {shard: 59, hosted-bucket: 3, runner: fq-bw1100-14-cpu04-validation}
@@ -897,7 +904,7 @@ jobs:
           - {shard: 61, hosted-bucket: 5, runner: fq-bw1100-16-cpu04-validation}
           - {shard: 62, hosted-bucket: 6, runner: fq-bw1100-17-cpu04-validation}
           - {shard: 63, hosted-bucket: 7, runner: fq-bw1100-2-cpu04-validation}
-          - {shard: 64, hosted-bucket: 0, runner: fq-bw1100-10-cpu05-validation}
+          - {shard: 64, hosted-bucket: 0, runner: fq-bw1100-10-cpu15-validation}
           - {shard: 65, hosted-bucket: 1, runner: fq-bw1100-11-cpu05-validation}
           - {shard: 66, hosted-bucket: 2, runner: fq-bw1100-12-cpu05-validation}
           - {shard: 67, hosted-bucket: 3, runner: fq-bw1100-14-cpu05-validation}
@@ -2763,13 +2770,22 @@ jobs:
         run: python -c "from coverage import Coverage; print(Coverage.__module__)"
       - uses: ./.github/actions/download-artifact
         id: coverage-data
-        timeout-minutes: 6
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          pattern: coverage-shard-*-${{ github.sha }}
+          merge-multiple: true
+      # A composite timeout exhausts its nested retry too. Retry in a new step.
+      - uses: ./.github/actions/download-artifact
+        id: coverage-data-retry
+        if: ${{ !cancelled() && steps.coverage-data.outcome == 'failure' }}
+        timeout-minutes: 3
         with:
           pattern: coverage-shard-*-${{ github.sha }}
           merge-multiple: true
       - name: Validate complete coverage inputs
         env:
-          FQ_COVERAGE_INPUTS: ${{ steps.coverage-data.outputs.path }}
+          FQ_COVERAGE_INPUTS: ${{ steps.coverage-data.outcome == 'success' && steps.coverage-data.outputs.path || steps.coverage-data-retry.outputs.path }}
         run: |
           python - <<'PY'
           from pathlib import Path
@@ -2797,7 +2813,7 @@ jobs:
           PY
       - name: Combine coverage shards
         env:
-          FQ_COVERAGE_INPUTS: ${{ steps.coverage-data.outputs.path }}
+          FQ_COVERAGE_INPUTS: ${{ steps.coverage-data.outcome == 'success' && steps.coverage-data.outputs.path || steps.coverage-data-retry.outputs.path }}
         run: |
           python -m coverage combine "$FQ_COVERAGE_INPUTS"
           python -m coverage xml
