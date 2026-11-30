@@ -39,7 +39,7 @@ program = compile(fq.Circuit(4).h(0).cx(0, 3), coupling_map=CouplingMap.line(4))
 assert program.metadata["routing"]["mapping_restored"] is True
 ```
 
-The [locked Linux image check](evidence/ci-worker-exit-diagnostics.json) also
+The [locked Linux image check](../../artifacts/validation/ci-worker-exit-diagnostics.json) also
 injected SIGTERM into a real xdist worker. Its inner pytest deliberately failed,
 while the outer conformance check passed: the new record retained exit status
 `-15` and signal `15`. This proves signal capture for that scenario, not the

@@ -5,7 +5,7 @@ from pathlib import Path
 from .model import ACTIVE_ELECTRONS, ACTIVE_SPATIAL, BASIS, GEOMETRY, WIDTH
 from .workflow import Result, run_workflow
 
-OUTPUT = Path("artifacts/development/water-exponentiation")
+OUTPUT = Path("artifacts/validation/water-exponentiation")
 
 
 def report(result: Result) -> None:

@@ -11,7 +11,7 @@ def run_example() -> None:
     first, shifted = source_cases()
     base = prepare_distribution(first.amplitudes)
     direct_small = make_case(0.5, 3, 13)
-    output = Path("artifacts/development/partial_exponential_state_preparation")
+    output = Path("artifacts/validation/partial_exponential_state_preparation")
     print("Base preparation:", base.check, base.resources)
     print(plot_amplitudes(base.probabilities, output, "full-exponential"))
     for name, case in (("first-interval", first), ("shifted-interval", shifted)):

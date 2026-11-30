@@ -14,7 +14,7 @@ from typing import Any
 
 import torch
 
-from flagquantum.simulation.native_cpu import fused_cx_adjoint_gather
+from flagquantum.simulation.kernels.native_cpu import fused_cx_adjoint_gather
 from flagquantum.simulation.statevector.operations import (
     _cx_sequence_permutation_index,
 )

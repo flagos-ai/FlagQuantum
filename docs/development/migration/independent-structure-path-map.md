@@ -4,7 +4,7 @@ Main baseline: `7278efd00f6768fbbacff6a41eb4dec57a59783e`.
 Initial #1084 snapshot: `9b1a8cd196f9d8b8427b382c404f66705cc57840`.
 Example batch snapshot: `11fd9fa27ec31e74f03277010762e8d25d17c105`; see the [batch record](example-structure-migration.md).
 
-Each row names the authoritative owner. Partial rows move only the listed definitions. Public and #1084-dependent retained facades are individually justified in the [retirement inventory](internal-forwarder-retirement.md); retired internal/command entries are absent.
+Each row names the authoritative owner. Partial rows move only the listed definitions. Published retained facades are individually justified in the [retirement inventory](internal-forwarder-retirement.md); retired internal/command entries are absent.
 
 | Group | Previous path | Authoritative path | Scope |
 | --- | --- | --- | --- |
@@ -188,8 +188,8 @@ Each row names the authoritative owner. Partial rows move only the listed defini
 | frontends | `flagquantum/compiler/_hybrid/analysis.py` | `flagquantum/compiler/frontends/_structured/analysis.py` | entry removed; callers updated |
 | frontends | `flagquantum/compiler/_hybrid/diagnostics.py` | `flagquantum/compiler/frontends/_structured/diagnostics.py` | entry removed; callers updated |
 | frontends | `flagquantum/compiler/_hybrid/lowering.py` | `flagquantum/compiler/frontends/_structured/lowering.py` | entry removed; callers updated |
-| frontends | `flagquantum/compiler/_hybrid/__init__.py` | `flagquantum/compiler/frontends/_structured/__init__.py` | implementation moved; public or #1084-dependent facade justified in inventory |
-| frontends | `flagquantum/compiler/_hybrid/model.py` | `flagquantum/compiler/frontends/_structured/model.py` | implementation moved; public or #1084-dependent facade justified in inventory |
+| frontends | `flagquantum/compiler/_hybrid/__init__.py` | `flagquantum/compiler/frontends/_structured/__init__.py` | entry removed; canonical owner retained |
+| frontends | `flagquantum/compiler/_hybrid/model.py` | `flagquantum/compiler/frontends/_structured/model.py` | entry removed; canonical owner retained |
 | frontends | `flagquantum/compiler/_hybrid/capture.py` | `flagquantum/compiler/frontends/_structured/capture.py` | entry removed; callers updated |
 | frontends | `flagquantum/compiler/_hybrid/dynamic_lowering.py` | `flagquantum/compiler/frontends/_structured/dynamic_lowering.py` | entry removed; callers updated |
 | frontends | `flagquantum/compiler/_hybrid/schemas.py` | `flagquantum/compiler/frontends/_structured/schemas.py` | entry removed; callers updated |
@@ -197,7 +197,7 @@ Each row names the authoritative owner. Partial rows move only the listed defini
 | frontends | `flagquantum/compiler/_hybrid/runtime_inputs.py` | `flagquantum/compiler/frontends/_structured/runtime_inputs.py` | entry removed; callers updated |
 | frontends | `flagquantum/compiler/_hybrid/specialize.py` | `flagquantum/compiler/frontends/_structured/specialize.py` | entry removed; callers updated |
 | frontends | `flagquantum/compiler/_hybrid/passes.py` | `flagquantum/compiler/frontends/_structured/passes.py` | entry removed; callers updated |
-| frontends | `flagquantum/compiler/_hybrid/verifier.py` | `flagquantum/compiler/frontends/_structured/verifier.py` | implementation moved; public or #1084-dependent facade justified in inventory |
+| frontends | `flagquantum/compiler/_hybrid/verifier.py` | `flagquantum/compiler/frontends/_structured/verifier.py` | entry removed; canonical owner retained |
 | frontends | `flagquantum/compiler/_hybrid/dynamic/expressions.py` | `flagquantum/compiler/frontends/_structured/dynamic/expressions.py` | entry removed; callers updated |
 | frontends | `flagquantum/compiler/_hybrid/dynamic/__init__.py` | `flagquantum/compiler/frontends/_structured/dynamic/__init__.py` | entry removed; callers updated |
 | frontends | `flagquantum/compiler/_hybrid/dynamic/program.py` | `flagquantum/compiler/frontends/_structured/dynamic/program.py` | entry removed; callers updated |
@@ -212,7 +212,7 @@ Each row names the authoritative owner. Partial rows move only the listed defini
 | frontends | `flagquantum/compiler/_torch/module_builder.py` | `flagquantum/compiler/frontends/torch/_module_builder.py` | entry removed; callers updated |
 | frontends | `flagquantum/compiler/_torch/training.py` | `flagquantum/compiler/frontends/torch/_training.py` | entry removed; callers updated |
 | frontends | `flagquantum/compiler/_hybrid/IMPLEMENTATION.md` | `flagquantum/compiler/frontends/_structured/IMPLEMENTATION.md` | entry removed; callers updated |
-| frontends | `flagquantum/compiler/_hybrid/README.md` | `flagquantum/compiler/frontends/_structured/README.md` | implementation moved; public or #1084-dependent facade justified in inventory |
+| frontends | `flagquantum/compiler/_hybrid/README.md` | `flagquantum/compiler/frontends/_structured/README.md` | entry removed; canonical owner retained |
 | frontends | `flagquantum/compiler/_hybrid/dynamic/README.md` | `flagquantum/compiler/frontends/_structured/dynamic/README.md` | entry removed; callers updated |
 | frontends | `flagquantum/compiler/_hybrid/frontend/README.md` | `flagquantum/compiler/frontends/_structured/frontend/README.md` | entry removed; callers updated |
 | frontends | `flagquantum/compiler/_torch/README.md` | `flagquantum/compiler/frontends/torch/README.md` | entry removed; callers updated |
@@ -578,10 +578,124 @@ Each row names the authoritative owner. Partial rows move only the listed defini
 | runtime-observable-numerics | `flagquantum/runtime/_ising_plan.py` | `flagquantum/simulation/dynamics/ising_braid.py` | partial: Physical Ising output contraction only; admission/device/result policy remains |
 | runtime-observable-numerics | `flagquantum/runtime/_rydberg_presence.py` | `flagquantum/simulation/dynamics/rydberg_presence.py` | partial: Physical presence trajectory output contraction only; replay/RNG/result policy remains |
 | runtime-observable-numerics | `flagquantum/runtime/executors/statevector/reverse_adjoint.py` | `flagquantum/simulation/statevector/adjoint.py` | partial: Existing native/eager scalar evaluation; weight-cache admission/ownership remains Runtime |
-| runtime-observable-numerics | `flagquantum/runtime/executors/statevector/reverse_adjoint.py` | `flagquantum/simulation/native_cpu/adjoint.py` | partial: retire only the old imported native function binding; published provider/definition unchanged |
+| runtime-observable-numerics | `flagquantum/runtime/executors/statevector/reverse_adjoint.py` | `flagquantum/simulation/kernels/native_cpu/adjoint.py` | partial: retire only the old imported native function binding; published provider/definition unchanged |
 
 | runtime-mps-local-numerics | `flagquantum/runtime/executors/jax/mps/backward.py` | `flagquantum/simulation/mps/jax/pullbacks.py` | partial: Actual RY sites, local Z contractions and local derivative computation; Runtime keeps rank exchange/timing |
 | runtime-mps-local-numerics | `flagquantum/runtime/executors/jax/mps/canonicalization.py` | `flagquantum/simulation/mps/jax/pullbacks.py` | partial: Direct RY Z/derivative for actual owner-rank optimizer updates; Runtime keeps SGD and collective |
 | runtime-mps-local-numerics | `flagquantum/runtime/executors/jax/mps/pullbacks.py` | `flagquantum/simulation/mps/jax/pullbacks.py` | partial: Actual local scores that feed received VJP cotangents; evidence-only tensor allocations stay Runtime |
 
 The [Simulation direct-relay retirement](simulation-direct-relay-retirement.md) removes seven redundant internal definitions. Their callers use the existing local, observable, and native permutation owners directly; the surviving tensor-network modules remain authoritative for their other operations.
+
+## Development Compose location
+
+| Group | Previous path | Authoritative path | Scope |
+| --- | --- | --- | --- |
+| development-compose-location | `compose.dev.yaml` | `docker/compose.dev.yaml` | Unchanged YAML; old root file removed, explicit repository project directory preserves all relative-path and project behavior; workflow filters and ownership synchronized. |
+
+## Root policy configuration
+
+| Group | Previous path | Authoritative path | Scope |
+| --- | --- | --- | --- |
+| root-policy-configuration | `capability-maturity.toml` | `config/capability-maturity.toml` | Unchanged data, actual readers updated, root file removed; versioned authority names and explicit custom declarations paths preserved. |
+| root-policy-configuration | `evidence-revision-origins.toml` | `config/evidence-revision-origins.toml` | Unchanged data, actual readers updated, root file removed; versioned authority names and explicit custom declarations paths preserved. |
+
+## CI data location
+
+| Group | Previous path | Authoritative path | Scope |
+| --- | --- | --- | --- |
+| ci-data-location | `ci/pr-gate-main.json` | `tools/ci/pr-gate-main.json` | Unchanged data, actual readers synchronized, root file removed; historical contract and evidence preserved. |
+| ci-data-location | `ci/flagos_cuda_reference.lock.json` | `tools/ci/flagos_cuda_reference.lock.json` | Unchanged data, actual readers synchronized, root file removed; historical contract and evidence preserved. |
+| ci-data-location | `ci/domestic_single_card_attestation.template.json` | `tools/ci/domestic_single_card_attestation.template.json` | Unchanged data, actual readers synchronized, root file removed; historical contract and evidence preserved. |
+
+## Dependency policy location
+
+| Group | Previous path | Authoritative path | Scope |
+| --- | --- | --- | --- |
+| dependency-policy-location | `dependency-policy.toml` | `config/dependency-policy.toml` | Unchanged data, actual defaults/cache/filter updated, root file removed; frozen contracts, diagnostics, historical records and explicit custom paths preserved. |
+
+## Remaining root-tool ownership
+
+| Group | Previous path | Authoritative path | Scope |
+| --- | --- | --- | --- |
+| root-tool-ownership | `tools/ci_source_archive.py` | `tools/ci/ci_source_archive.py` | Actual implementation moved, all operational callers synchronized, old path removed; frozen source identifiers are metadata only. |
+| root-tool-ownership | `tools/check_dependency_policy.py` | `tools/architecture/check_dependency_policy.py` | Actual implementation moved, all operational callers synchronized, old path removed; frozen source identifiers are metadata only. |
+| root-tool-ownership | `tools/check_cirq_interop_contract.py` | `tools/validation/check_cirq_interop_contract.py` | Actual implementation moved, all operational callers synchronized, old path removed; frozen source identifiers are metadata only. |
+| root-tool-ownership | `tools/check_multi_level_ir_contract.py` | `tools/validation/check_multi_level_ir_contract.py` | Actual implementation moved, all operational callers synchronized, old path removed; frozen source identifiers are metadata only. |
+| root-tool-ownership | `tools/verify_distribution_artifacts.py` | `tools/release/verify_distribution_artifacts.py` | Actual implementation moved, all operational callers synchronized, old path removed; frozen source identifiers are metadata only. |
+| root-tool-ownership | `tools/setup_flagquantum_dev_env.sh` | `tools/development/setup_flagquantum_dev_env.sh` | Actual implementation moved, all operational callers synchronized, old path removed; frozen source identifiers are metadata only. |
+
+## Test and reference ownership
+
+| tests | `tools/qualtran_parity/benchmarks/README.md` | `benchmarks/qualtran/README.md` | old file removed; explicit/default selection preserved |
+| tests | `tools/qualtran_parity/benchmarks/compare-dynamic-select-results.jsonl` | `artifacts/benchmarks/qualtran/compare-dynamic-select-results.jsonl` | old file removed; explicit/default selection preserved |
+| tests | `tools/qualtran_parity/benchmarks/compare_dynamic_select.py` | `benchmarks/qualtran/compare_dynamic_select.py` | old file removed; explicit/default selection preserved |
+| tests | `tools/qualtran_parity/benchmarks/same-circuit-results.jsonl` | `artifacts/benchmarks/qualtran/same-circuit-results.jsonl` | old file removed; explicit/default selection preserved |
+| tests | `tools/qualtran_parity/benchmarks/same_circuit_speed.py` | `benchmarks/qualtran/same_circuit_speed.py` | old file removed; explicit/default selection preserved |
+| tests | `tools/qualtran_parity/clifford_t_counts.py` | `tests/reference/qualtran/clifford_t_counts.py` | old file removed; explicit/default selection preserved |
+| tests | `tools/qualtran_parity/test_native_pauli_lcu_walk.py` | `tests/reference/qualtran/test_native_pauli_lcu_walk.py` | old file removed; explicit/default selection preserved |
+| tests | `tools/qualtran_parity/test_pauli_lcu_prepare.py` | `tests/reference/qualtran/test_pauli_lcu_prepare.py` | old file removed; explicit/default selection preserved |
+| tests | `tools/qualtran_parity/test_pauli_lcu_walk_qualtran.py` | `tests/reference/qualtran/test_pauli_lcu_walk_qualtran.py` | old file removed; explicit/default selection preserved |
+| tests | `tools/qualtran_parity/test_select_pauli_lcu_qualtran.py` | `tests/reference/qualtran/test_select_pauli_lcu_qualtran.py` | old file removed; explicit/default selection preserved |
+| tests | `tools/qualtran_parity/test_select_sparse_qualtran.py` | `tests/reference/qualtran/test_select_sparse_qualtran.py` | old file removed; explicit/default selection preserved |
+| tests | `tools/qualtran_parity/test_select_thc.py` | `tests/reference/qualtran/test_select_thc.py` | old file removed; explicit/default selection preserved |
+| tests | `tools/qualtran_parity/test_selected_majorana_qualtran.py` | `tests/reference/qualtran/test_selected_majorana_qualtran.py` | old file removed; explicit/default selection preserved |
+| tests | `tools/qualtran_parity/test_thc_qrom_qualtran.py` | `tests/reference/qualtran/test_thc_qrom_qualtran.py` | old file removed; explicit/default selection preserved |
+| tests | `tools/qualtran_parity/test_thc_rotations.py` | `tests/reference/qualtran/test_thc_rotations.py` | old file removed; explicit/default selection preserved |
+| tests | `conftest.py` | `tests/conftest.py` | old file removed; explicit/default selection preserved |
+| tests | `pytest.ini` | `pyproject.toml` | old file removed; explicit/default selection preserved |
+| tests | `.coveragerc` | `pyproject.toml` | old file removed; explicit/default selection preserved |
+
+## Benchmark artifact corpus
+
+The complete285-file `benchmarks/results/` corpus now belongs under
+`artifacts/benchmarks/`, preserving every relative suffix and byte. Each file and
+required exact directory is listed in the existing JSON relocation ledger.
+The two existing Qualtran JSONL records retain their canonical owner. Historical
+public evidence identifiers and frozen manifests retain their original values;
+repository-owned readers resolve them through that ledger. See the
+[artifact ownership declaration](benchmark-result-ownership.md).
+
+## Documentation images
+
+All 13 root `assets/` PNG/SVG images now belong under `docs/assets/` with
+identical suffixes and bytes. Current README/policy/layout references use the
+new owner; the exact file hashes remain in the existing JSON ledger. The old
+root directory is absent. See the [asset declaration](documentation-asset-ownership.md).
+
+## Validation artifact corpus
+
+The2,278 existing development/documentation/root capability records move to
+`artifacts/validation/`, preserving each relative suffix and raw scientific byte.
+The existing JSON ledger lists every file and required exact directory. Current
+writers and repository readers use this owner; frozen historical data identifiers
+resolve through that same ledger. The two old directories and22 root JSON files
+are removed. Live index/README navigation is synchronized with original hashes
+retained; no scientific evidence is regenerated. See the
+[validation artifact declaration](validation-artifact-ownership.md).
+
+## Release archive catalog
+
+The existing immutable `docs/development/evidence-archives.json` catalog belongs
+at `artifacts/releases/evidence-archives.json`. Its bytes, release identities,
+archive roots, counts and hashes remain exact. Current callers/navigation use
+the canonical file; no old-file forwarding is retained. The release metadata
+owner is separate from the complete benchmark/validation measurement walk.
+See the [release ownership declaration](release-artifact-ownership.md).
+
+## Native CPU kernels
+
+The old private package is removed without an import or binary forwarding layer.
+
+| Group | Previous owner | Canonical owner | Compatibility |
+| --- | --- | --- | --- |
+| native-cpu-kernel-ownership | `flagquantum/simulation/native_cpu/__init__.py` | `flagquantum/simulation/kernels/native_cpu/__init__.py` | none; private owner retired |
+| native-cpu-kernel-ownership | `flagquantum/simulation/native_cpu/adjoint.py` | `flagquantum/simulation/kernels/native_cpu/adjoint.py` | none; private owner retired |
+| native-cpu-kernel-ownership | `flagquantum/simulation/native_cpu/csrc/linear_permutation.h` | `flagquantum/simulation/kernels/native_cpu/csrc/linear_permutation.h` | none; private owner retired |
+| native-cpu-kernel-ownership | `flagquantum/simulation/native_cpu/csrc/module.cpp` | `flagquantum/simulation/kernels/native_cpu/csrc/module.cpp` | none; private owner retired |
+| native-cpu-kernel-ownership | `flagquantum/simulation/native_cpu/csrc/permutation.cpp` | `flagquantum/simulation/kernels/native_cpu/csrc/permutation.cpp` | none; private owner retired |
+| native-cpu-kernel-ownership | `flagquantum/simulation/native_cpu/csrc/rotation_adjoint.cpp` | `flagquantum/simulation/kernels/native_cpu/csrc/rotation_adjoint.cpp` | none; private owner retired |
+| native-cpu-kernel-ownership | `flagquantum/simulation/native_cpu/permutation.py` | `flagquantum/simulation/kernels/native_cpu/permutation.py` | none; private owner retired |
+| native-cpu-kernel-ownership | `flagquantum/simulation/native_cpu/rotation.py` | `flagquantum/simulation/kernels/native_cpu/rotation.py` | none; private owner retired |
+| native-cpu-kernel-ownership | `flagquantum/simulation/native_cpu/rzz.py` | `flagquantum/simulation/kernels/native_cpu/rzz.py` | none; private owner retired |
+| core-construction-ownership | `flagquantum/core/_gate_methods.py` | `flagquantum/compiler/construction/gate_methods.py` | none; private implementation retired |
+| core-construction-ownership | `flagquantum/core/_composition.py` | `flagquantum/compiler/construction/composition.py` | none; private implementation retired |

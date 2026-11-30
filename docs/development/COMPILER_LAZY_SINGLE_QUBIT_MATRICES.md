@@ -34,7 +34,7 @@ them; the numerical assertions remain unchanged. No casts or ignores are added.
 
 ## Paired acceptance and development measurements
 
-The [exact paired record](evidence/lazy-single-qubit-matrices.json) loads the
+The [exact paired record](../../artifacts/validation/lazy-single-qubit-matrices.json) loads the
 original fold function from integrated main
 `11745ab11070765974b90f5a8f512bf4c30576b1` into the changed source tree. Everything
 else remains identical. The source digest records the uncommitted implementation

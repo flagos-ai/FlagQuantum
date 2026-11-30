@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 pytestmark = [pytest.mark.benchmark_contract, pytest.mark.release_gate]
-ROOT = Path("benchmarks/results/local")
+ROOT = Path("artifacts/benchmarks/local")
 
 
 def test_chi32_alone_does_not_justify_cross_node_over_parallelization():

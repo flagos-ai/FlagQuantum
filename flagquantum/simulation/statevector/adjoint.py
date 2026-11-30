@@ -12,8 +12,8 @@ from flagquantum.simulation.statevector.diagonal_matrix_dispatch import (
 )
 
 from ...core.ir import Instruction
-from .. import native_cpu as _native_cpu
-from ..native_cpu import fused_observable_adjoint_seed, fused_rotation_adjoint_
+from ..kernels import native_cpu as _native_cpu
+from ..kernels.native_cpu import fused_observable_adjoint_seed, fused_rotation_adjoint_
 from .operations import _DIAGONAL_STATEVECTOR_GATES, _apply_matrix
 
 

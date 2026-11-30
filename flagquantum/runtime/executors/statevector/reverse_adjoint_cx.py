@@ -6,7 +6,9 @@ from collections.abc import Sequence
 from dataclasses import replace
 from typing import Any
 
-from flagquantum.simulation.native_cpu.permutation import compact_cx_permutation_images
+from flagquantum.simulation.kernels.native_cpu.permutation import (
+    compact_cx_permutation_images,
+)
 from flagquantum.simulation.statevector.cx_adjoint import (
     apply_cpu_cx_adjoint_segment as apply_cpu_cx_adjoint_segment,
 )
@@ -14,7 +16,7 @@ from flagquantum.simulation.statevector.cx_adjoint import (
     cpu_cx_permutation_index as cpu_cx_permutation_index,
 )
 
-from ....simulation.native_cpu import (
+from ....simulation.kernels.native_cpu import (
     compact_cpu_cx_adjoint_auxiliary_bytes,
     fused_compact_cx_adjoint_inplace_,
     fused_cx_adjoint_inplace_,

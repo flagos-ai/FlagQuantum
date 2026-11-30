@@ -4,8 +4,10 @@ Owns platform contracts, device lookup, PyTorch/FlagOS/FlagGems adaptation, targ
 
 Allowed dependencies: Core contracts, Torch and lazy optional accelerator libraries.
 
-Published entry points: flagquantum.compute.get_platform_runtime. Historical import paths are forwarding facades;
-the implementation in this directory is authoritative. See the
+Published entry point: `flagquantum.compute.get_platform_runtime`. Device
+contracts are implemented in `local/contracts.py`;
+`flagquantum.compute.contracts` preserves the original public class identities
+and imports. Make device changes in this directory, rather than the facade. See the
 [relocation ledger](../../../docs/development/INDEPENDENT_STRUCTURE_MIGRATION.md)
 for compatibility ownership and removal gates.
 

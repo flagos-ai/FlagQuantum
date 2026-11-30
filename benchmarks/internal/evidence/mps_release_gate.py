@@ -22,7 +22,7 @@ measurements taken while the backward pass actually ran.
 
 Every check below is stated against the frozen manifest rather than against
 numbers written into this file, so the contract moves only by re-freezing the
-manifest. ``benchmarks/results/scalability/README.md`` is the published statement
+manifest. ``artifacts/benchmarks/scalability/README.md`` is the published statement
 of the same requirements, and the contract tests map each of its bullets to the
 blockers that enforce it.
 """
@@ -70,9 +70,12 @@ from benchmarks.internal.evidence.mps_shardable_ceiling import (  # noqa: E402
     frozen_serial_fraction,
     shardable_ceiling_speedup,
 )
+from tools.architecture.source_relocations import (  # noqa: E402
+    source_path as relocated_path,
+)
 
 MANIFEST = Path("benchmarks/manifests/mps_release_v1.json")
-RESULTS = Path("benchmarks/results/scalability")
+RESULTS = Path("artifacts/benchmarks/scalability")
 # The frozen contract names its calibration artifact relative to the repository
 # rather than to the invocation, because the threshold it declares is a property
 # of the source tree a reader can re-read from any directory.
@@ -161,19 +164,19 @@ def premise_evidence_errors(
 
     errors: list[str] = []
     for entry in capacity.get("frozen_evidence", ()):
-        path = Path(str(entry["path"]))
+        path = relocated_path(Path("."), str(entry["path"]))
         if not path.is_file():
             errors.append(f"capacity_workload.frozen_evidence[{path}]: absent")
         elif hashlib.sha256(path.read_bytes()).hexdigest() != str(entry["sha256"]):
             errors.append(f"capacity_workload.frozen_evidence[{path}]: drifted")
     provenance = capacity.get("premise_provenance", {})
     for path_text in provenance.get("absent_sources", ()):
-        path = Path(str(path_text))
+        path = relocated_path(Path("."), str(path_text))
         if not path.is_file():
             errors.append(f"capacity_workload.premise_provenance[{path}]: absent")
     artifact_text = provenance.get("artifact")
     if artifact_text is not None:
-        path = Path(str(artifact_text))
+        path = relocated_path(Path("."), str(artifact_text))
         if not path.is_file():
             errors.append(f"capacity_workload.premise_provenance[{path}]: absent")
         elif hashlib.sha256(path.read_bytes()).hexdigest() != str(
@@ -1092,6 +1095,7 @@ def baseline_results(manifest: Mapping[str, Any]) -> Path:
     declared = Path(
         str(manifest["capacity_workload"]["single_gpu_baseline"]["results_path"])
     )
+    declared = relocated_path(Path("."), str(declared))
     if declared == RESULTS or RESULTS in declared.parents:
         raise ValueError(
             f"the single-device baseline must be read outside {RESULTS}; a "

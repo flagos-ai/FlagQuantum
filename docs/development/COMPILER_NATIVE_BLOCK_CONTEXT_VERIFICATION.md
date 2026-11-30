@@ -21,7 +21,7 @@ algorithms already integrated into native compilation.
 
 ## Correctness and observations
 
-[The paired record](evidence/native-block-context-verification.json) compares the
+[The paired record](../../artifacts/validation/native-block-context-verification.json) compares the
 exact production verifier on main
 `a40a3b7a328b879d4a5d94594ceab567d2e32c43` with the changed function in the same
 source tree. The unchanged SDKBench checkout is pinned to

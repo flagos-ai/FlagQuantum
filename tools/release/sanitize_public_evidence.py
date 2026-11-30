@@ -11,11 +11,13 @@ if __package__ in (None, ""):
 
 
 import argparse
+import hashlib
+import json
 import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PUBLIC_EVIDENCE_ROOTS = (ROOT / "artifacts", ROOT / "benchmarks" / "results")
+PUBLIC_EVIDENCE_ROOTS = (ROOT / "artifacts",)
 
 HOSTNAME = re.compile(r'("hostname"\s*:\s*)"(?!redacted")[^"]*"')
 PRIVATE_IPV4 = re.compile(
@@ -40,10 +42,50 @@ def sanitize_text(text: str) -> str:
 
 
 def evidence_files() -> tuple[Path, ...]:
+    """Preserve the original public scan across immutable raw-record moves."""
+    manifest = ROOT / "docs/development/migration/independent-structure-moves.json"
+    moves = (
+        json.loads(manifest.read_text(encoding="utf-8"))["moves"]
+        if manifest.is_file()
+        else []
+    )
+    raw_records: set[Path] = set()
+    for row in moves:
+        historical = row["old"]
+        if not historical.startswith(
+            "docs/development/evidence/"
+        ) or not historical.endswith(".json"):
+            continue
+        if row.get("partial"):
+            continue
+        relative = Path(row["new"])
+        if any(
+            path.is_absolute() or ".." in path.parts
+            for path in (Path(historical), relative)
+        ):
+            raise ValueError(
+                f"raw evidence relocation escapes the repository: {historical}"
+            )
+        target = ROOT / relative
+        if target in raw_records:
+            raise ValueError(f"ambiguous raw evidence relocation: {relative}")
+        if (ROOT / historical).exists():
+            raise ValueError(f"retired raw evidence still exists: {historical}")
+        if target.is_symlink() or not target.is_file():
+            raise ValueError(f"missing regular raw evidence record: {relative}")
+        if hashlib.sha256(target.read_bytes()).hexdigest() != row.get(
+            "artifact_sha256"
+        ):
+            raise ValueError(f"immutable raw evidence bytes changed: {relative}")
+        raw_records.add(target)
     paths: list[Path] = []
     for root in PUBLIC_EVIDENCE_ROOTS:
         if root.exists():
-            paths.extend(path for path in root.rglob("*.json") if path.is_file())
+            paths.extend(
+                path
+                for path in root.rglob("*.json")
+                if path.is_file() and path not in raw_records
+            )
     return tuple(sorted(paths))
 
 
@@ -65,7 +107,11 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    dirty = unsanitized_files()
+    try:
+        dirty = unsanitized_files()
+    except (OSError, ValueError) as error:
+        print(f"public evidence admission could not be verified: {error}")
+        return 1
     if args.write:
         for path in dirty:
             original = path.read_text(encoding="utf-8")

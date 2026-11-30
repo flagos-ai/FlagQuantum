@@ -53,7 +53,7 @@ The full smoke/unit and runtime tiers remain required CI.
 The unchanged [existing measurement runner](../../benchmarks/ir_scalar_encoding.py)
 loads the exact parent encoder AST from main
 `a7d84a605080c511d4a07037ef2b4f3b90a645d1`. All other code stays at the
-candidate source. The [raw report](evidence/ir-container-encoding-development.json)
+candidate source. The [raw report](../../artifacts/validation/ir-container-encoding-development.json)
 records the measured source SHA-256. Each variant gets two warmups and 41
 serialization or 21 workflow samples, with alternating order and all outliers
 retained. Optional adapters use the unchanged SDKBench checkout
@@ -102,7 +102,7 @@ outer process-group timeout and submitted no remote jobs.
 
 ## Current-pipeline acceptance control
 
-A subsequent [development record](evidence/ir-container-encoding-current-pipeline.json)
+A subsequent [development record](../../artifacts/validation/ir-container-encoding-current-pipeline.json)
 loads the encoder function from existing candidate
 `9eff313ea69ca304b521782884acfe117c961031` into the current compiler tree at
 `780d1a1522da67f6e510d94f7e2a034fa4bdb7c0`. All other modules remain at that

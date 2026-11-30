@@ -67,9 +67,9 @@ and `1.10x` peak-RSS growth and requires at least five timing samples and three
 fresh-process memory probes.
 
 The machine-readable
-[`gate verdict`](../../benchmarks/results/comparison/batched_statevector_dynamic_promotion_gate_cpu_arm64_20261022.json)
+[`gate verdict`](../../artifacts/benchmarks/comparison/batched_statevector_dynamic_promotion_gate_cpu_arm64_20261022.json)
 and its
-[`raw observations`](../../benchmarks/results/comparison/batched_statevector_dynamic_promotion_current_cpu_arm64_20261022.json)
+[`raw observations`](../../artifacts/benchmarks/comparison/batched_statevector_dynamic_promotion_current_cpu_arm64_20261022.json)
 are comparison-only evidence: they make no release, scalability, or dynamic
 execution performance claim. Reproduce them with:
 
@@ -83,7 +83,7 @@ flagquantum-benchmark run batched_statevector_memory \
   --json-output candidate-batched-memory.json
 
 flagquantum-benchmark run cpu_performance_gate \
-  benchmarks/results/comparison/batched_statevector_layout_lifetime_cpu_arm64_20261001.json \
+  artifacts/benchmarks/comparison/batched_statevector_layout_lifetime_cpu_arm64_20261001.json \
   candidate-batched-memory.json \
   --max-slowdown 1.20 --max-memory-growth 1.10 \
   --minimum-samples 5 --minimum-memory-probes 3 \

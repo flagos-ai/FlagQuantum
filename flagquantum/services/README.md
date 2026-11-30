@@ -2,27 +2,28 @@
 
 This directory maintains published service entry points. Workflows are implemented in Algorithms, Synth, Compiler, Runtime and Ecosystem according to their responsibility. See the [migration ledger](../../docs/development/INDEPENDENT_STRUCTURE_MIGRATION.md) before adding an implementation here.
 
-## Synthesis module ownership
+## Implementation ownership
 
 | Module | Responsibility |
 | --- | --- |
-| `synthesis.py` | Public synthesis values, input-profile dispatch and the checked Program factory |
-| `_synthesis_preparation.py` | Validate named scalar input preparation and map its initial instructions |
-| `_synthesis_registers.py` | Submit source-adapted or Python-captured register programs to Compiler selection |
-| `_synthesis_execution.py` | Inspect the selected Runtime plan against physical constraints and layout |
-| `_synthesis_readout.py` | Bounded named result reading through the existing result contract |
-| `_qmod_workflow.py` | Compose the bounded Qmod classical optimizer workflow |
+| `flagquantum/synth/_workflow.py` | Public synthesis values, input-profile dispatch and the checked Program factory |
+| `flagquantum/compiler/synthesis/programs/preparation.py` | Validate named scalar input preparation and map its initial instructions |
+| `flagquantum/synth/_program.py` | Submit source-adapted or Python-captured register programs to Compiler selection |
+| `flagquantum/runtime/planner/synthesis.py` | Inspect the selected Runtime plan against physical constraints and layout |
+| `flagquantum/runtime/results/readout.py` | Bounded named result reading through the existing result contract |
+| `flagquantum/ecosystem/_qmod/workflow.py` | Compose the bounded Qmod classical optimizer workflow |
 
 Input preparation imports the existing public `InputState` value at call time.
-That keeps its canonical class identity in `synthesis.py` and avoids a module
-initialization cycle. The helper owns validation and instruction construction;
+Its implementation is in `synth/_workflow.py`, with its published
+`flagquantum.services.synthesis` class identity retained. The delayed import
+avoids a module initialization cycle. The helper owns validation and instruction construction;
 program selection, Runtime planning and execution remain at their existing
 boundaries.
 
 
-The private `_synthesis_registers.synthesize_registers` workflow admits the
+The private `synth/_program.py:synthesize_registers` workflow admits the
 Compiler's owned fresh-register model after external source adaptation. It uses
-the same `synthesis._complete` plan/check/Program factory as Python arithmetic,
+the same `synth/_workflow.py:_complete` plan/check/Program factory as Python arithmetic,
 then the existing `fq.run(program)` and bounded named reader. It performs no
 execution or source parsing, and requires an explicit state-memory ceiling.
 The public synthesize entry dispatches local PathLike .qmod files and explicitly
@@ -40,19 +41,23 @@ records the current entry, common report and remaining release boundaries.
 The common report uses register_widths, source_resources and resources. Native
 whole-construction costs are not labeled arithmetic_resources.
 
-Services contains small, reusable application workflows that add behavior beyond
-one stable FlagQuantum API call, such as capability aggregation, execution
-preflight, and deployment preflight.
+The published Services namespace exposes reusable application workflows. Its
+entry points resolve to domain implementations: capability aggregation in
+`flagquantum/_api.py`, execution and deployment preflight in
+`runtime/planner/preflight.py`, and scientific workflows in
+`algorithms/optimization/`. The
+[compatibility inventory](../../docs/development/migration/internal-forwarder-retirement.md)
+records the retained public names, their owners, and removal conditions.
 
-The `synthesis` workflow composes Compiler capture and CS06-B finite
+The `synth/_workflow.py` implementation composes Compiler capture and CS06-B finite
 selection with CS06-A actual execution checks and bounded named reading.
 Synthesis plans the selected program once, but never executes. Run the existing
 bound product with `fq.run(program)`, then use `program.probabilities(result)`.
 No user-managed schedule, physical mapping or bit decoding is needed. This is
-the single implementation behind the maintained `flagquantum.synth` facade,
+the single implementation behind the maintained `flagquantum.synth` entry,
 currently an unreleased candidate awaiting independent developer trial records.
-The private `_synthesis` module was moved, not wrapped; live callers use the
-public facade. Runtime and Compiler gain no reverse dependency on this workflow.
+The former private Services synthesis helpers were moved and removed; internal
+callers use their implementation owners. Runtime and Compiler gain no reverse dependency on this workflow.
 Start with [the executable workflow](../../examples/synthesis/tutorials/getting_started/trial/main.py)
 and `tests/integration/test_synthesis_python_trial.py`. Supported syntax,
 input/output semantics, preparation composition and limitations are in the
@@ -68,7 +73,7 @@ separate. SynthesisError exposes checked candidate reports and flat repair
 arguments for explicit retry. No alternative constraints object can conflict
 with those ceilings.
 
-`_synthesis_execution` is the private CS06-A plan-checking seam. It combines
+`runtime/planner/synthesis.py` is the private CS06-A plan-checking seam. It combines
 existing sealed-plan validation, Compiler resource limits, basis membership,
 topology and replayed layout evidence. It neither plans nor executes and contains
 no numerical kernel. Start with
@@ -78,8 +83,8 @@ no numerical kernel. Start with
 [contract](../../docs/api-changes/FQ-SYNTH-CS06-A-20261029.md) and
 [delivery record](../../docs/roadmap/CS06_EXECUTION_CONTRACT_DELIVERY.md) state the
 admitted profile and limits. CS06-C removed the CS04 hash-only admission and
-unconditional route refusal. `_synthesis_readout` now consumes only the same
-checked execution and its physical named ports; do not add a second independent
+unconditional route refusal. `runtime/results/readout.py` consumes only the
+same checked execution and its physical named ports; do not add a second independent
 validator or extend public Services exports here.
 
 Simple operations do not belong here. Call `flagquantum.compiler.optimize`,
@@ -98,17 +103,18 @@ package only for shared composite workflows. Services contains no transport,
 LLM, vendor SDK, numerical kernel, authentication, persistence, or autonomous
 agent logic.
 
-Start in `preflight.py`. A small behavior change should normally touch that file
-and a scenario in `tests/team/services/` or `tests/test_service_preflight.py`.
+For a preflight behavior change, start in `runtime/planner/preflight.py` and
+an existing scenario in `tests/team/services/` or `tests/test_service_preflight.py`.
+The local `preflight.py` preserves public imports and owns no validation engine.
 
-`run_managed_quafu_simulator(...)` is the other intentional composite workflow:
+`runtime/managed_simulator.py` implements `run_managed_quafu_simulator(...)`:
 it validates the binding between a managed `<device>-sim` target and a
 timestamped device noise profile, executes the stable exact/MPS policy, and
-returns an auditable calibration-and-routing receipt. It is a service-side
-deployment hook, not a replacement for the client's remote Quafu job path.
+returns an auditable calibration-and-routing receipt. Its published Services
+entry is a deployment hook, not a replacement for the client's remote Quafu job path.
 
-`run_ground_state_vqe(...)` is the provider-owned variational ground-state
-workflow. It accepts a versioned Pauli sum, an explicit fixed-sector ansatz, and
+`algorithms/optimization/ground_state.py` implements the provider-owned
+`run_ground_state_vqe(...)` variational workflow. It accepts a versioned Pauli sum, an explicit fixed-sector ansatz, and
 a bounded optimizer configuration. The result includes the convergence trace,
 term expectations, final statevector, resources, FlagQuantum package/tool
 identity, and a deterministic execution digest. Unsupported Hamiltonians,
@@ -171,5 +177,5 @@ an isolated copy so an adapter cannot mutate process-wide contract state.
 ```bash
 python -m pytest tests/team/services tests/test_service_preflight.py -q
 python tools/architecture/check_architecture.py
-python tools/check_dependency_policy.py
+python tools/architecture/check_dependency_policy.py
 ```

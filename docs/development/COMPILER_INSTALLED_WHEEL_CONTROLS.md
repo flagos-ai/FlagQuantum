@@ -7,7 +7,7 @@ study, SDK ranking, build attestation or package release.
 
 ## Sources, environment and acceptance
 
-The [retained evidence index](evidence/compiler-installed-wheel-controls.json)
+The [retained evidence index](../../artifacts/validation/compiler-installed-wheel-controls.json)
 records SDKBench source `9cb8f184825e658f7378763a1f3a39c57720233d` and
 [run 44982483623](https://github.com/sdkbench-org/sdkbench/actions/runs/44982483623).
 Both source revisions were reachable from FlagQuantum main before dispatch:

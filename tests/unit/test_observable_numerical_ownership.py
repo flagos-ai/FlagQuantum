@@ -18,8 +18,8 @@ from flagquantum.runtime.executors.statevector import reverse_adjoint
 from flagquantum.runtime.executors.statevector.forward_executor import (
     execute_torch_distributed_statevector,
 )
-from flagquantum.simulation import native_cpu
 from flagquantum.simulation.dynamics import ising_braid, rydberg_presence
+from flagquantum.simulation.kernels import native_cpu
 from flagquantum.simulation.numerics import probabilities
 from flagquantum.simulation.statevector import adjoint
 

@@ -22,6 +22,7 @@ WORKFLOWS = ROOT / ".github" / "workflows"
 CEILING = 8
 BUCKETS = frozenset(f"flagquantum-gh-{slot}" for slot in range(CEILING))
 TRUSTED_CPU_ROUTE = "${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'flagquantum-cpu-general' || 'ubuntu-latest' }}"
+BW_CPU_ROUTE = "${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'flagquantum-bw1100-cpu' || 'ubuntu-latest' }}"
 A800_CPU_ROUTE = '${{ fromJSON((github.event_name != \'pull_request\' || github.event.pull_request.head.repo.full_name == github.repository) && \'["self-hosted","linux","x64","flagquantum-cpu"]\' || \'["ubuntu-latest"]\') }}'
 BOUNDED_PYTEST_ADDOPTS = "-n 16 --dist=worksteal --durations=50"
 
@@ -190,7 +191,7 @@ def test_cpu_pytest_tiers_use_sixteen_bounded_work_stealing_workers() -> None:
         download = next(
             step
             for step in _steps("ci.yml", job)
-            if step.get("uses") == "actions/download-artifact@v8.0.2" and step.get("if")
+            if step.get("id") == "source-full-download"
         )
         assert download["with"]["digest-mismatch"] == "error"
         assert (
@@ -295,7 +296,7 @@ def test_dependency_bounds_retain_the_full_matrix_on_isolated_cpu_runners() -> N
     assert "python -m pytest tests/smoke tests/test_native_circuit.py -q" in commands
     assert "--print-floor" in commands
     assert "mypy --strict" in commands
-    assert definition["runs-on"] == TRUSTED_CPU_ROUTE
+    assert definition["runs-on"] == BW_CPU_ROUTE
     assert "max-parallel" not in definition["strategy"]
     isolated = next(
         step
@@ -303,6 +304,16 @@ def test_dependency_bounds_retain_the_full_matrix_on_isolated_cpu_runners() -> N
         if step.get("uses") == "./.github/actions/isolated-python"
     )
     assert isolated["with"]["torch-spec"] == "${{ matrix.torch }}"
+    assert isolated["with"]["inherit-installed-dependencies"] == "false"
+    project = next(
+        step
+        for step in steps
+        if step.get("name") == "Install project within the selected Torch bound"
+    )
+    assert project["env"]["FQ_TORCH_SPEC"] == "${{ matrix.torch }}"
+    assert '"$FQ_TORCH_SPEC" > "$RUNNER_TEMP/fq-torch-bound.txt"' in project["run"]
+    assert '--constraint "$RUNNER_TEMP/fq-torch-bound.txt" -e .' in project["run"]
+    assert "--no-deps" not in project["run"]
 
 
 def test_pull_requests_use_compatibility_smoke_on_older_python() -> None:
@@ -484,22 +495,15 @@ def test_coverage_shards_are_combined_before_the_policy_is_enforced() -> None:
         str(step.get("run", "")) for step in _steps("ci.yml", "coverage")
     )
     assert "needs.coverage-shard.result" in commands
-    download = next(
-        step
-        for step in _steps("ci.yml", "coverage")
-        if step.get("uses") == "./.github/actions/download-artifact"
-        and "pattern" in step.get("with", {})
-    )
-    assert download["with"]["merge-multiple"] is True
-    assert download["timeout-minutes"] == 2
-    assert download["continue-on-error"] is True
-    retry = next(
-        step for step in source_steps if step.get("id") == "coverage-data-retry"
-    )
-    assert retry["uses"] == download["uses"]
-    assert retry["with"] == download["with"]
-    assert retry["timeout-minutes"] == 3
-    assert not retry.get("continue-on-error", False)
+    download = next(step for step in source_steps if step.get("id") == "coverage-data")
+    assert "python3 -I tools/ci/ci_coverage_artifacts.py" in download["run"]
+    assert '--run-id "$GITHUB_RUN_ID"' in download["run"]
+    assert '--source-sha "$GITHUB_SHA"' in download["run"]
+    assert '--count "$FQ_COVERAGE_SHARDS"' in download["run"]
+    assert download["timeout-minutes"] == 4
+    assert not download.get("continue-on-error", False)
+    assert not any(step.get("id") == "coverage-data-retry" for step in source_steps)
+    assert final["permissions"]["actions"] == "read"
     assert commands.index("integrity_check") < commands.index(
         'coverage combine "$FQ_COVERAGE_INPUTS"'
     )
@@ -682,6 +686,7 @@ def test_full_ci_runs_once_per_pr_and_remains_manually_available() -> None:
             "refactor/qec-restructure-*",
             "refactor/compute-local-memory-owner",
             "refactor/structure-*",
+            "refactor/root-tool-ownership",
         ]
     }
     manual = _document("pre-commit.yaml")
@@ -791,7 +796,7 @@ def test_queue_uses_full_integration_suites_and_preserves_required_check_names()
 
 
 def test_pr_gate_template_preserves_strict_checks_without_a_merge_queue() -> None:
-    config = json.loads((ROOT / "ci/pr-gate-main.json").read_text())
+    config = json.loads((ROOT / "tools/ci/pr-gate-main.json").read_text())
     assert config["enforcement"] == "active"
     assert config["target"] == "branch"
     assert config["conditions"] == {
@@ -935,7 +940,9 @@ def test_dependency_bounds_uses_checked_mirror_without_changing_torch_spec() -> 
     )
     assert isolated["with"] == {
         "torch-spec": "${{ matrix.torch }}",
+        "inherit-installed-dependencies": "false",
         "self-hosted-pypi-index": "https://mirrors.aliyun.com/pypi/simple",
+        "seed-wheel-responses": "true",
     }
     assert any(
         step.get("uses") == "./.github/actions/install-cpu-torch"

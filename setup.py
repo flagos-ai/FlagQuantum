@@ -19,7 +19,7 @@ from setuptools.command.build_py import build_py
 from torch.utils.cpp_extension import BuildExtension, CppExtension
 
 _EMBEDDED_STIM_NAME = "flagquantum.simulation.stabilizer._embedded_stim"
-_NATIVE_CPU_NAME = "flagquantum.simulation.native_cpu._C"
+_NATIVE_CPU_NAME = "flagquantum.simulation.kernels.native_cpu._C"
 _SPARSE_BLOSSOM_NAME = "flagquantum.qec.decoders._sparse_blossom"
 _EMBEDDED_STIM_CSRCDIR = Path("flagquantum/simulation/stabilizer/csrc")
 _SPARSE_BLOSSOM_CSRCDIR = Path("flagquantum/qec/decoders/csrc")
@@ -107,14 +107,14 @@ elif sys.platform == "darwin":
     CPP_FLAGS = ["-O3", "-g0", "-std=c++17"] + (
         ["-Xpreprocessor", "-fopenmp"] if TORCH_USES_OPENMP else []
     )
-    LINK_FLAGS = ["-Wl,-rpath,@loader_path/../../../torch/lib"] + (
+    LINK_FLAGS = ["-Wl,-rpath,@loader_path/../../../../torch/lib"] + (
         ["-lomp"] if TORCH_USES_OPENMP else []
     )
 else:
     CPP_FLAGS = ["-O3", "-g0", "-std=c++17"] + (
         ["-fopenmp"] if TORCH_USES_OPENMP else []
     )
-    LINK_FLAGS = ["-Wl,-rpath,$ORIGIN/../../../torch/lib"] + (
+    LINK_FLAGS = ["-Wl,-rpath,$ORIGIN/../../../../torch/lib"] + (
         ["-fopenmp"] if TORCH_USES_OPENMP else []
     )
 
@@ -206,7 +206,7 @@ class ReproducibleBuildExtension(BuildExtension):
 
     A distributed wheel must not embed this machine's PyTorch path, so the
     relocatable rpath stays the only one it carries. An in-place build lands in
-    ``<source>/flagquantum/simulation/native_cpu/``, where that relocatable
+    ``<source>/flagquantum/simulation/kernels/native_cpu/``, where that relocatable
     rpath resolves to ``<source>/torch/lib`` -- a directory that does not
     exist, so the artifact cannot be loaded at all. The absolute directory is
     therefore added only to an in-place build, which is exactly the build whose
@@ -371,9 +371,9 @@ setup(
         CppExtension(
             _NATIVE_CPU_NAME,
             [
-                "flagquantum/simulation/native_cpu/csrc/permutation.cpp",
-                "flagquantum/simulation/native_cpu/csrc/rotation_adjoint.cpp",
-                "flagquantum/simulation/native_cpu/csrc/module.cpp",
+                "flagquantum/simulation/kernels/native_cpu/csrc/permutation.cpp",
+                "flagquantum/simulation/kernels/native_cpu/csrc/rotation_adjoint.cpp",
+                "flagquantum/simulation/kernels/native_cpu/csrc/module.cpp",
             ],
             # Keep the keyed form as the normal PyTorch forwarding route.  On
             # Windows the CL compiler environment above independently carries

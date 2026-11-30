@@ -104,7 +104,7 @@ def test_pennylane_external_comparison_smoke_payload() -> None:
     ),
 )
 def test_checked_in_external_measurement_artifact(filename: str, engine: str) -> None:
-    path = ROOT / "benchmarks" / "results" / "comparison" / filename
+    path = ROOT / "artifacts" / "benchmarks" / "comparison" / filename
     payload = json.loads(path.read_text(encoding="utf-8"))
 
     assert payload["passed"] is True

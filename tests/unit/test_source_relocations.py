@@ -133,3 +133,54 @@ def test_retired_internal_imports_fail_for_absolute_and_parent_imports(
     )
     (package / "consumer.py").write_text("from .moved import Model\n")
     assert retired_import_errors(tmp_path) == ()
+
+
+@pytest.mark.parametrize("state", ["valid", "drifted", "missing", "retained"])
+def test_relocated_artifact_keeps_bytes_and_rejects_retained_source(
+    tmp_path: Path, state: str
+) -> None:
+    import hashlib
+
+    from tools.architecture.source_relocations import source_path
+
+    original = "benchmarks/results/local/record.json"
+    current = "artifacts/benchmarks/local/record.json"
+    raw = b'{"scientific_status":"original"}\n'
+    manifest = tmp_path / "docs/development/migration/independent-structure-moves.json"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text(
+        json.dumps(
+            {
+                "moves": [
+                    {
+                        "old": original,
+                        "new": current,
+                        "symbols": [],
+                        "compatibility": "none",
+                        "artifact_sha256": hashlib.sha256(raw).hexdigest(),
+                    }
+                ]
+            }
+        )
+    )
+    target = tmp_path / current
+    target.parent.mkdir(parents=True)
+    if state != "missing":
+        target.write_bytes(raw if state != "drifted" else b"changed scientific record")
+    if state == "retained":
+        old = tmp_path / original
+        old.parent.mkdir(parents=True)
+        old.write_bytes(raw)
+    assert source_path(tmp_path, original) == target
+    assert source_path(tmp_path, "unregistered.json") == tmp_path / "unregistered.json"
+    errors = relocation_errors(tmp_path)
+    if state == "valid":
+        assert not errors
+        assert target.read_bytes() == raw
+    else:
+        expected = {
+            "drifted": "bytes changed",
+            "missing": "missing relocated artifact",
+            "retained": "retired artifact still exists",
+        }[state]
+        assert len(errors) == 1 and expected in errors[0]

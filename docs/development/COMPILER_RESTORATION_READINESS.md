@@ -13,7 +13,7 @@ can increase delivered dependency depth. Untimed causal tracing reproduces
 whereas QFT12/sparse retains the identical forward route in both workflows but
 changes the restore from 22 to 18 SWAPs and increases final depth. Preserving
 forward routing alone therefore does not solve the observed problem.
-The [trace](evidence/restoration-selection-diagnosis.json) records every route
+The [trace](../../artifacts/validation/restoration-selection-diagnosis.json) records every route
 materialization, plan, forward hash and restore sequence. No timing claim follows.
 
 ## Algorithm and proof boundary
@@ -176,9 +176,9 @@ post-selection target synthesis. Future work must compare delivered native
 cost/depth without bypassing retained topology replay or paying uncontrolled
 repeated synthesis costs. This proposal is not enabled for any workflow.
 
-[Inspected index](evidence/restoration-readiness-inspected-screen.json),
-[fresh index](evidence/restoration-readiness-fresh-screen.json) and
-[producer-free replay](evidence/restoration-readiness-replay.json) retain the
+[Inspected index](../../artifacts/validation/restoration-readiness-inspected-screen.json),
+[fresh index](../../artifacts/validation/restoration-readiness-fresh-screen.json) and
+[producer-free replay](../../artifacts/validation/restoration-readiness-replay.json) retain the
 complete first observations, source hashes, protocols and exact drivers. Each
 index lists hashed payload chunks and original top-level key order for exact
 reconstruction of the original pretty-printed report plus trailing newline.

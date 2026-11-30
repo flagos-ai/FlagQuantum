@@ -8,7 +8,7 @@ Withdraw the executable candidate. The first resource run fails the
 [predeclared admission gate](COMPILER_COMMUTATION_DISPATCH.md). Production
 commutation code is restored byte-for-byte to integrated main
 `46ba1523ed0c47fcf304d64d33b34d3f6c4b9629`. Retain the
-[exact candidate patch](evidence/commutation-dispatch-pilot.json), published
+[exact candidate patch](../../artifacts/validation/commutation-dispatch-pilot.json), published
 implementation `c7cb03e04cf659de46f0675e5de6e093cf09781f`, complete observations
 and failures. Do not tune the candidate, loosen the gate or rerun for a better
 median in this experiment. This experiment does not establish that reducing
@@ -25,14 +25,14 @@ includes 160 full-operator checks at width six and 320 three-probe checks at
 widths eight/twelve. Probe acceptance does not prove arbitrary-input equivalence.
 CZ count and dependency depth are unchanged throughout.
 
-The [inspected archive](evidence/commutation-dispatch-inspected-screen.json) and
-[fresh archive](evidence/commutation-dispatch-fresh-screen.json) retain all rows,
+The [inspected archive](../../artifacts/validation/commutation-dispatch-inspected-screen.json) and
+[fresh archive](../../artifacts/validation/commutation-dispatch-fresh-screen.json) retain all rows,
 fixtures by nonce and hash, original acceptance compile times, source/configuration
 pins, driver source and three hashed payload chunks each. Reconstruct the
 original reports in their recorded field order; their exact sizes are 3,708,330
 and 3,673,662 bytes. Both reports are independently replayed in a fresh process
 without importing any producer SDK; see the
-[replay record](evidence/commutation-dispatch-replay.json).
+[replay record](../../artifacts/validation/commutation-dispatch-replay.json).
 
 The baseline substitutes main's entire analysis implementation and its captured
 consumer aliases, not just its pair predicate. Candidate and baseline use equal
@@ -42,8 +42,8 @@ controlled-gate rule extension.
 
 ## First resource observations
 
-The [frozen resource driver](evidence/commutation-dispatch-resources-manifest.json)
-was hashed before execution. The [resource record](evidence/commutation-dispatch-resources.json)
+The [frozen resource driver](../../artifacts/validation/commutation-dispatch-resources-manifest.json)
+was hashed before execution. The [resource record](../../artifacts/validation/commutation-dispatch-resources.json)
 retains the complete driver, unchanged protocol, all samples and every sample's
 output/audit verification. All six declared pairs completed once, with two
 warmups and nine alternating retained samples per variant. There are 144 checked

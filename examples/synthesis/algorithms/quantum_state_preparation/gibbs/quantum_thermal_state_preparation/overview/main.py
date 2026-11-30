@@ -6,7 +6,7 @@ from .model import BETA, DELTA, ROUNDS
 from .plots import save_gibbs, save_spectra, save_window
 from .workflow import run_workflow
 
-FOLDER = Path("artifacts/development/thermal-state")
+FOLDER = Path("artifacts/validation/thermal-state")
 
 
 def main() -> None:

@@ -33,7 +33,7 @@ updated hints preserves every selected node exactly once. All 50 measured
 nodes exist in this collection. The four longest resiliency cases now occupy
 four different shards.
 
-[The retained plan comparison](evidence/runtime-shard-duration-balance.json)
+[The retained plan comparison](../../artifacts/validation/runtime-shard-duration-balance.json)
 records both assignments and counts. The known measured duration sums range
 from 1,630.66 to 5,782.78 seconds before the update and from 3,588.39 to
 4,135.77 afterwards. These sums describe only 50 observed nodes reassigned

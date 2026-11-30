@@ -2,7 +2,8 @@
 
 Adapt resources reached through an external task control plane: QPUs, GPU/HPC
 services, and cloud platforms. The boundary is the submit/status/result
-lifecycle; directly controlled devices belong in Compute.
+lifecycle; directly controlled devices belong in the sibling `compute/local/`
+implementation.
 
 Adapters own credentials, discovery, submission, polling, cancellation, and
 result decoding. They translate external data into FlagQuantum-owned contracts.
@@ -12,6 +13,21 @@ NeutralAtomProvider; concrete neutral-atom service submission remains absent.
 
 Compilation, simulation, Runtime policy, and deployment-package semantics stay
 with their owning domains.
+
+## Implementation and public imports
+
+Implementations live in `flagquantum/compute/remote/`. The examples below retain
+the published `flagquantum.remote` imports; those facades preserve existing
+entry points and serialized identities, rather than a second implementation.
+Change adapter behavior here. The
+[compatibility record](../../../docs/development/migration/internal-forwarder-retirement.md)
+lists each retained facade and its public or serialization basis.
+
+`emulation.py` owns extension SDK target-description adaptation. It invokes
+Compiler operations and the existing Runtime execution entry; it does not
+implement compiler passes or numerical kernels. Keep SDK adaptation here,
+program transformation in Compiler, execution policy in Runtime, and numerical
+algorithms in Simulation.
 
 ## Choose an adapter
 

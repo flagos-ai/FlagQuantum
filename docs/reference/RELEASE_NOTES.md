@@ -624,7 +624,7 @@ are otherwise unchanged.
   without a local compiler dependency. The service uses QuarkCircuit compilation;
   explicit `compiler="qsteed"` preserves local precompilation. Counts and grouped
   Pauli expectations share the existing result contract. This path has mocked
-  transport coverage and a limited [Baihua hardware check](../development/evidence/remote_jobs_quafu_20260911.json).
+  transport coverage and a limited [Baihua hardware check](../../artifacts/validation/remote_jobs_quafu_20260911.json).
 
 - Renamed the VQE and ADAPT-VQE `optimizer_cls` keyword to
   `optimizer_factory` and published the `flagquantum.algorithms.OptimizerFactory`
