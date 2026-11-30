@@ -439,7 +439,7 @@ def test_mixed_partition_retains_original_routing_without_unused_qualification(
     assert row["a800"] is False
 
 
-def test_wide_state_oracle_keeps_complete_selection_on_qualified_bw_slot(
+def test_wide_state_oracle_keeps_complete_selection_on_larger_memory_pool(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from tools.ci import ci_coverage_plan
@@ -467,9 +467,9 @@ def test_wide_state_oracle_keeps_complete_selection_on_qualified_bw_slot(
     }
     assert set(selected) == {(node,), (ordinary,)}
     row = selected[(node,)]
-    assert row["runner"] == "flagquantum-bw1100-cpu"
+    assert row["runner"] == ""
     assert row["exclusive"] is True
-    assert row["a800"] is False
+    assert row["a800"] is True
     assert row["timeout-minutes"] == 60
     assert selected[(ordinary,)]["runner"] in {
         "flagquantum-bw1100-cpu",

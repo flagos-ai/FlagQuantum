@@ -38,14 +38,15 @@ _SERIAL_BW_RUNNERS: dict[str, str] = {
     + "test_actual_full_optimizer_budget_and_unrepaired_estimates": "fq-bw1100-12-cpu16-validation",
     _EMBEDDING_TEST
     + "test_invalid_singles_angles_fail_before_execution": "fq-bw1100-2-cpu16-validation",
-    # Keep the complete memory-intensive state oracle on a qualified BW slot.
-    "tests/integration/test_synthesis_glued_trees_notebook.py::"
-    "test_wide_full_state_at_original_first_time": "fq-bw1100-17-cpu16-validation",
     "tests/integration/test_synthesis_native_autocallable.py::"
     "test_complete_native_source_and_circuit[2-0.22]": "fq-bw1100-15-cpu16-validation",
     "tests/integration/test_synthesis_native_autocallable.py::"
     "test_complete_native_source_and_circuit[2-0.1274075]": "fq-bw1100-16-cpu16-validation",
 }
+_WIDE_STATE_ORACLE = (
+    "tests/integration/test_synthesis_glued_trees_notebook.py::"
+    "test_wide_full_state_at_original_first_time"
+)
 _CPU_QUALIFICATION = (
     Path(__file__).resolve().parents[2]
     / "docs/development/migration/ci-cpu-cache-qualification.json"
@@ -172,7 +173,9 @@ def write_plan(nodeids: tuple[str, ...], directory: Path, requested: int) -> int
         )
         a800 = (
             len(nodes) == 1
-            and hints.get(nodes[0], default) >= 300.0
+            and (
+                hints.get(nodes[0], default) >= 300.0 or nodes[0] == _WIDE_STATE_ORACLE
+            )
             and nodes[0] not in bw_runners
         )
         if not runner and not a800:
