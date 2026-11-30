@@ -1,8 +1,8 @@
 # Proposal 131: empty quantum field-polynomial storage and views
 
-Status: explicitly approved by the user on 2026-11-30. Implementation and
-whole-parent acceptance remains pending. The scoped implementation and 362-case
-regression are recorded in FIELD_POLYNOMIAL_FILE_AUDIT.md. The approval question used the shortened filename
+Status: explicitly approved by the user on 2026-11-30. Implemented in
+143dd4616 and verified by 362 concentrated cases. Complete Q-0527 and Q-0533
+parent acceptance is recorded in FIELD_POLYNOMIAL_FILE_AUDIT.md. The approval question used the shortened filename
 API_CHANGE_PROPOSAL_131_EMPTY_FIELD_POLYNOMIAL_STORAGE.md; this document is the
 existing Proposal 131 draft whose complete scope was approved.
 

@@ -1,7 +1,7 @@
 # Proposal 132: explicit physical carriers for static SDK scalar phases
 
-Status: explicitly approved by the user on 2026-11-30. Implementation and
-whole-parent acceptance remains pending. The scoped implementation is verified
+Status: explicitly approved by the user on 2026-11-30. Implemented; complete
+parent acceptance is tracked separately. The scoped implementation is verified
 by 114 SDK and contract cases, with strict typing of four changed Python files.
 
 ## Implemented scope and evidence — 2026-11-30
