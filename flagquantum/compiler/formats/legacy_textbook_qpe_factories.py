@@ -5,6 +5,7 @@
 """Resolve stored phase estimation through owned window and phase-call recipes."""
 
 from collections.abc import Mapping
+from functools import partial
 
 import sympy
 
@@ -38,12 +39,17 @@ _QPE = "qualtran.bloqs.phase_estimation.text_book_qpe.TextbookQPE"
 _ADJOINT = "qualtran._infra.adjoint.Adjoint"
 
 
-def textbook_qpe_library_factories() -> dict[str, ComponentFactory]:
+def textbook_qpe_library_factories(
+    *,
+    preparation_factories: Mapping[str, ComponentFactory] | None = None,
+) -> dict[str, ComponentFactory]:
     """Retain constructor provenance instead of inferring a child from its ports.
 
     The four original examples use ZPow and rectangular preparation. Other
     unitary/window owners compose their explicit powered Programs through the
     shared Compiler owner; they are not replaced by same-width ZPow recipes.
+    Preparation providers register complete native Programs in this compilation
+    context. Compiler never imports their Algorithms or SDK owners.
     Symbolic declarations remain logical and cannot be bound for execution.
     """
     phases: dict[FunctionRecord, SymbolicReal] = {}
@@ -71,13 +77,16 @@ def textbook_qpe_library_factories() -> dict[str, ComponentFactory]:
         return record
 
     def window(
+        factory: ComponentFactory,
         name: str,
         registers: tuple[Register, ...] | None,
         arguments: Mapping[str, ResolvedArgument],
     ) -> FunctionRecord | ProgramRecord:
-        record = phase_window_library_factories()[_WINDOW](name, registers, arguments)
-        assert isinstance(record, ProgramRecord)
-        windows[record.functions[0]] = record
+        record = factory(name, registers, arguments)
+        if isinstance(record, ProgramRecord):
+            windows[record.functions[0]] = record
+        elif record.registers is not None:
+            windows[record] = ProgramRecord((record,))
         return record
 
     def qft(
@@ -213,4 +222,14 @@ def textbook_qpe_library_factories() -> dict[str, ComponentFactory]:
             )
         raise SerializationError("Missing exact phase-estimation adjoint context")
 
-    return {_Z: z, _WINDOW: window, _QFT: qft, _QPE: estimate, _ADJOINT: adjoint}
+    preparations = {
+        _WINDOW: phase_window_library_factories()[_WINDOW],
+        **(preparation_factories or {}),
+    }
+    return {
+        **{key: partial(window, factory) for key, factory in preparations.items()},
+        _Z: z,
+        _QFT: qft,
+        _QPE: estimate,
+        _ADJOINT: adjoint,
+    }

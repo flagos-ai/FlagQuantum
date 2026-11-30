@@ -210,3 +210,107 @@ def test_exact_constructor_context_is_local_to_one_compilation() -> None:
     first[identifier]("qpe", None, arguments)
     with pytest.raises(SerializationError, match="context"):
         second[identifier]("qpe", None, arguments)
+
+
+@pytest.mark.parametrize("width", (1, 2, 3))
+def test_lp_preparation_owner_composes_full_stored_qpe(
+    width: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sys
+
+    from tests._reference_dependencies import unavailable_reference
+
+    try:
+        import numpy as np
+        from qualtran.bloqs.basic_gates import ZPowGate
+        from qualtran.bloqs.phase_estimation import LPResourceState, TextbookQPE
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
+
+    from flagquantum.algorithms.primitives.luis_perina_state import (
+        luis_perina_state_program,
+    )
+    from flagquantum.ecosystem._phase_window_library import phase_window_factories
+    from tests.unit.measurement_certificate import certify_erasure_histories
+
+    source = TextbookQPE(ZPowGate(0.468), LPResourceState(width))
+    expected_operator = torch.as_tensor(
+        source.tensor_contract(), dtype=torch.complex128
+    )
+    library = _library(source, 0)
+    factories = textbook_qpe_library_factories(
+        preparation_factories=phase_window_factories()
+    )
+    program = resolve_component_program(library, 0, factories)
+    assert verify_program_record(program) == ()
+    expanded = resolve_component_program(_library(source, 1), 0, factories)
+    assert verify_program_record(expanded) == ()
+    assert _native_trace(program) == _source_trace(SourceCalls, source.decompose_bloq())
+    scalar_effects = [
+        function
+        for function in program.functions
+        if any(
+            op.opcode == "scalar_phase"
+            for block in function.blocks
+            for op in block.operations
+        )
+    ]
+    assert scalar_effects and all(f.registers == () for f in scalar_effects)
+    for name in ("qualtran", "cirq", "kickmix"):
+        monkeypatch.setitem(sys.modules, name, None)
+    target = width + 1
+    total = 2 * width + 6
+    clean = (*range(1, width + 1), *range(width + 2, total))
+    bound = bind_register_program(
+        program, ((target,),), clean=clean, allow_workspace_outputs=True
+    )
+    assert bound == bind_register_program(
+        expanded, ((target,),), clean=clean, allow_workspace_outputs=True
+    )
+    phase = bound.outputs[0]
+    gates = bound.circuit.instructions
+    measurements = sum(g.name == "measure" for g in gates)
+    assert measurements == width + 2**width + width * (width - 1) // 2
+    prepared = bind_register_program(
+        luis_perina_state_program(width),
+        (),
+        clean=clean,
+        allow_workspace_outputs=True,
+    )
+    assert gates[: len(prepared.circuit.instructions)] == prepared.circuit.instructions
+    # The separately verified LP channel returns every private wire to zero.
+    # Resume the all-history proof with that postcondition before QPE powers.
+    remaining = gates[len(prepared.circuit.instructions) :]
+    work = tuple(wire for wire in clean if wire not in phase)
+    assert (
+        certify_erasure_histories(remaining, n_wires=total, zero_wires=work)
+        == measurements - width - 1
+    )
+    initial = torch.zeros(1 << total, dtype=torch.complex128)
+    expected = torch.zeros_like(initial)
+    coherent = torch.tensor([[1, 2j], [-3j, 4]], dtype=torch.complex128) / sqrt(30)
+    for spectator, values in enumerate(coherent):
+        for bit, amplitude in enumerate(values):
+            initial[(spectator << (total - 1)) | (bit << (total - target - 1))] = (
+                amplitude
+            )
+        output = (expected_operator @ values).reshape(1 << width, 2)
+        for word, amplitudes in enumerate(output):
+            phase_address = sum(
+                int(bit) << (total - wire - 1)
+                for bit, wire in zip(
+                    np.binary_repr(word, width=width), phase, strict=True
+                )
+            )
+            for bit, amplitude in enumerate(amplitudes):
+                expected[
+                    (spectator << (total - 1))
+                    | phase_address
+                    | (bit << (total - target - 1))
+                ] = amplitude
+    histories = (
+        product((0, 1), repeat=measurements) if width <= 2 else ((0,) * measurements,)
+    )
+    for history in histories:
+        actual = forced_branch(initial, gates, history) * sqrt(2**measurements)
+        torch.testing.assert_close(actual, expected, atol=1e-11, rtol=0)

@@ -88,3 +88,36 @@ Program/bound-IR records remain identical; all 48 directional resource rows
 retain separate primitive/model accounts. Compilation context isolation and
 SDK/Algorithms/Simulation-blocked resolution are verified. Existing arbitrary
 unitary/window, symbolic physical and scalar boundaries are unchanged.
+
+## LP preparation provider closure — 2026-11-30
+
+The constructor resolver now accepts explicit preparation factories scoped to
+the current compilation. The existing Ecosystem phase-window owner supplies
+the complete native LP Program through that boundary. Compiler retains ZPow
+provenance and exact Fourier/power composition, without importing Algorithms
+or executing an SDK. Existing default rectangular callers retain their path.
+
+At widths1/2/3 the source root calls, operands and output ownership agree.
+Depth-zero and depth-one source libraries bind to identical physical circuits
+and events. Registerless phase effects remain explicit nested dependencies.
+After source capture, binding and full complex branch execution run with
+Qualtran, Cirq and Kickmix imports blocked. An entangled spectator and coherent
+target expose absolute phase. Every forward history is enumerated at widths1/2
+(8/128 histories), and width3 retains the zero-history full vector plus the
+existing LP all-history proof and a separate all-history certificate for the
+controlled powers and Fourier suffix. Every private wire is zero in the
+compared complete vectors. The prepared output remains caller-owned.
+
+| Width | Measured CX | Measured T/Tdg | Measured feedback events | Source And / Clifford / rotation / measurement | Source peak |
+|---|---:|---:|---:|---|---:|
+| 1 | 24 | 12 | 3 | 3 / 37 / 13 / 3 | 7 |
+| 2 | 54 | 28 | 7 | 7 / 57 / 21 / 7 | 9 |
+| 3 | 102 | 56 | 14 | 14 / 79 / 31 / 14, plus1T | 11 |
+
+The supplied physical pools8/10/12 include a spectator and spare storage. They
+are separate from logical peak estimates. Full primitive inventories reside in
+g2-lp-qpe-stored-resources-20261130.json. Concentrated regression passes164cases
+without skips. Two changed files pass strict typing. Original protobuf and
+OpenFermion warnings remain explicit. Whole Q-0634 stays open for its remaining
+walk/GQSP composition and source-default leaf obligations. The generic LP
+source adjoint defect remains separate from this forward constructor path.
