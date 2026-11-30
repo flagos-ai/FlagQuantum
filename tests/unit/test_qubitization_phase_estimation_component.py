@@ -186,6 +186,11 @@ def test_original_ising_factory_binds_complete_retained_native_dependencies() ->
         ): value
         for key, value in evolved.items()
     }
+    expected_forward = _retained_source_ising_qpe(source, context.signature, initial)
+    for key in decoded.keys() | expected_forward.keys():
+        assert decoded.get(key, 0) == pytest.approx(
+            expected_forward.get(key, 0), abs=2e-9
+        )
     restored = _branch(
         branch_gates(backward.circuit),
         backward.circuit.n_wires,
@@ -220,6 +225,86 @@ def test_original_ising_factory_binds_complete_retained_native_dependencies() ->
 
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
+
+
+def _retained_source_ising_qpe(
+    source: Any, targets: Signature, initial: dict[int, complex]
+) -> dict[int, complex]:
+    """Execute unchanged source recipes with explicitly shared signal storage."""
+    import cirq
+    from qualtran._infra.gate_with_registers import get_named_qubits
+    from qualtran.bloqs.reflections.reflection_using_prepare import (
+        ReflectionUsingPrepare,
+    )
+
+    from tests.unit.test_hubbard_hamiltonian_gqsp import _source_sparse_branch
+
+    named = get_named_qubits(source.signature)
+    signal = {
+        reg.name: tuple(
+            cirq.NamedQubit(f"retained_{reg.name}_{i}")
+            for i in range(int(reg.total_bits()))
+        )
+        for reg in targets
+        if reg.name.startswith("signal_")
+    }
+    visible = (
+        *tuple(named["qpe_reg"].flat),
+        *(
+            q
+            for reg in targets
+            for q in (
+                signal[reg.name] if reg.name in signal else tuple(named[reg.name].flat)
+            )
+        ),
+    )
+
+    def terminal(op: Any) -> bool:
+        return (
+            isinstance(op.gate, ReflectionUsingPrepare)
+            or cirq.is_measurement(op)
+            or isinstance(op, cirq.ClassicallyControlledOperation)
+            or isinstance(op.gate, cirq.ResetChannel)
+            or (len(op.qubits) <= 3 and cirq.has_unitary(op))
+        )
+
+    operations = []
+    for op in cirq.decompose(source.on_registers(**named), keep=terminal):
+        if not isinstance(op.gate, ReflectionUsingPrepare):
+            operations.append(op)
+            continue
+
+        class RecordingManager(cirq.SimpleQubitManager):
+            def __init__(self) -> None:
+                super().__init__(prefix="source_reflection")
+                self.groups: list[list[Any]] = []
+
+            def qalloc(self, n: int, dim: int = 2) -> list[Any]:
+                result = super().qalloc(n, dim)
+                self.groups.append(result)
+                return result
+
+        manager = RecordingManager()
+        body = cirq.decompose_once(op, context=cirq.DecompositionContext(manager))
+        groups = manager.groups[int(op.gate.control_val is None) :]
+        registers = tuple(op.gate.prepare_gate.junk_registers)
+        mapping = {
+            old: new
+            for reg, group in zip(registers, groups, strict=True)
+            for old, new in zip(group, signal["signal_" + reg.name], strict=True)
+        }
+        operations.extend(
+            child.transform_qubits({q: mapping.get(q, q) for q in child.qubits})
+            for child in cirq.flatten_to_ops(body)
+        )
+    primitive = list(
+        cirq.decompose(
+            operations,
+            keep=lambda op: terminal(op)
+            and not isinstance(op.gate, ReflectionUsingPrepare),
+        )
+    )
+    return _source_sparse_branch(primitive, visible, initial, 1)
 
 
 def _snapshot_program(

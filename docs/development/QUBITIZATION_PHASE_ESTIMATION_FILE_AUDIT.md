@@ -24,7 +24,16 @@ certificates cover the other applicable histories. The sparse evaluator lacks
 a SWAP atom, so its test input expands each unconditional SWAP into three CX
 gates. The original bound circuit and its primitive inventory are retained.
 The focused complete primitive witness passes in 196.99 seconds.
-An independent complete source-channel forward comparison remains pending.
+An independent complete source-channel forward comparison now passes. The
+unchanged original QPE decomposition is expanded through its actual walk and
+reflection recipes. Reflection junk allocations are mapped to the same explicit
+caller-owned signal words across all steps. All other source work stays hidden
+and is checked clean by the independent source sparse evaluator. The source
+all-one history and native all-zero history agree on every complete output
+complex amplitude within 2e-9, followed by the native independent inverse
+history restoration. This complete witness passes in 278.69 seconds. It is a
+recorded coherent input witness, supplemented by the accepted arbitrary-input
+child and erasure certificates, rather than a full input-operator enumeration.
 Small and large
 Hubbard, THC and sparse factory physical composition also remain open.
 The original factory declaration subprocess needs the existing independent
