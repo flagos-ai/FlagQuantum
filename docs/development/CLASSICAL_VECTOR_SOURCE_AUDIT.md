@@ -206,3 +206,24 @@ In particular, original SymPy Integer(1) bitsize refuses decomposition although
 its source signature is QBit; a QBit signature alone cannot retain that original
 constructor distinction. This remaining graph-export boundary requires review.
 No reference source is changed.
+
+## Descriptor consumer audit — 2026-12-01
+
+| Consumer | Current ownership and disposition |
+| --- | --- |
+| Core verification and hashing | Descriptor validation is centralized in register_verifier; FunctionRecord includes it in identity and retains the prior descriptor-free hash. |
+| Component copy, namespace and reachable closure | Existing dataclass replacements preserve child definitions and the descriptor; no field-by-field reconstruction drops it. |
+| Exact adjoint | component_adjoint reverses port direction and descriptor state together, preserving the value. |
+| Component library export | _basis_declaration reconstructs val and inferred bitsize and checks constructor identity. Original separate bitsize is the Proposal134 gap. |
+| Physical register binding | Missing bodies are rejected before physical allocation or gate emission. |
+| Physical JSON | Explicitly rejects logical basis declarations instead of serializing incomplete records. |
+| Tensor-node graph wiring | Passes the actual FunctionRecord to the explicit numerical supplier. The graph owner neither invents a body nor interprets the descriptor as reset/projection. |
+| Basis numerical suppliers | Existing Simulation integer/bit encoders own numerical admission. Logical declarations require an explicit supplier and do not imply executable support. |
+
+The remaining source-constructor distinction is concrete storage QBit versus
+original SymPy Integer(1) bitsize. Proposal134 records its exact Core/Compiler
+boundary and awaits approval. No implementation of that contract is included.
+Current published head d2eed4dac was independently verified on PR1084, including
+its updated batch receipt. Global dependency output is514findings and remains
+failing; prior513receipts are historical. Complete graph closure and acceptance
+remain unclaimed while the constructor-width gap exists.
