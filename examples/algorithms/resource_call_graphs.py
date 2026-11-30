@@ -10,41 +10,22 @@ The atomic declaration costs 100T. The root costs 100*n + 600T. These are
 synthetic model counts, and this example emits no quantum circuit.
 """
 
-from sympy import Symbol
-
 from flagquantum.compiler._component_trace.call_graph import (
     SymbolicCallGraph,
     symbolic_call_graph,
+)
+from flagquantum.compiler._component_trace.declared_fixture import (
+    declared_example as declared_example,
 )
 from flagquantum.compiler._component_trace.qec_gate_cost import (
     QECGateCost,
     query_qec_gate_cost,
 )
 from flagquantum.compiler._component_trace.resource_generalization import (
-    DeclaredResourceCalls,
     ResourceCall,
 )
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, GateCost
+from flagquantum.compiler._component_trace.resource_model import ComponentCost
 from flagquantum.drawer.call_graph import export_call_graph_dot, render_call_graph_svg
-
-
-def declared_example() -> tuple[ComponentCost, DeclaredResourceCalls]:
-    """Declare the notebook DAG independently of the reference implementation."""
-    root = ComponentCost("Declared program", 0)
-    parallel = ComponentCost("Parallel", 3)
-    serial = ComponentCost("Serial", 1)
-    atom = ComponentCost("Atom", 1, GateCost(t=100))
-    split = ComponentCost("Split", 3)
-    join = ComponentCost("Join", 3)
-    serial_atoms = tuple(
-        ComponentCost(f"Atom {index}", 1, GateCost(t=100)) for index in range(3)
-    )
-    repetitions = Symbol("_n0")
-    return root, {
-        root: {parallel: 1, serial: 1, atom: repetitions},
-        parallel: {split: 1, atom: 3, join: 1},
-        serial: dict.fromkeys(serial_atoms, 1),
-    }
 
 
 def annotated_example() -> (
@@ -52,7 +33,8 @@ def annotated_example() -> (
 ):
     """Use the existing symbolic graph and recursive QEC cost-query cache."""
     root, declarations = declared_example()
-    graph = symbolic_call_graph(root, declarations)
+    root_call: ResourceCall = root
+    graph = symbolic_call_graph(root_call, declarations)
     costs: dict[ResourceCall, QECGateCost] = {}
     query_qec_gate_cost(root, declared_calls=declarations, cache=costs)
     annotations = {
