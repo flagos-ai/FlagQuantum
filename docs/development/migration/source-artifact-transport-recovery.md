@@ -263,3 +263,34 @@ source/science/phase verification and every executed CI job below 600 seconds.
 A failure on either side requires a genuine source repair in the same PR,
 not a favorable same-source rerun. This changes verification scheduling only;
 no test, budget, disk guard, resource or merge requirement is removed.
+
+### Preserve a healthy connection while it makes bounded progress
+
+Integration amendment after first CI for parent d47262a85: source recovery
+still fails on physical BW coverage jobs 141243656276 and 141243658986.
+The failing object is the original 3,492,104-byte coverage-plan source handoff,
+not the smaller incremental source ZIP. Their original logs prove one-byte discovery, concurrent payload starts and
+exact suffix resume all work. They also show healthy partial streams being
+interrupted by the helper's artificial 15-second per-attempt wall clock,
+forcing additional TLS requests while the original 75-second shared budget
+continues to expire. This is transport behavior, not a scientific workload.
+
+Remove only that premature per-attempt wall clock. Keep the original
+75-second shared recovery deadline, every socket/open/read timeout at most
+10 seconds, four workers, 256-KiB ranges, at most two retries, original outer
+110-second and two-minute step budgets, all metadata/range/length/digest/
+source/Git validations and exact-offset resume. No scientific clock, test
+selection, resource profile, admission or workflow budget changes. Check the
+shared deadline before each read and after the final bytes; a healthy read
+must not reopen solely because it has made progress for over 15 seconds.
+
+Add a virtual-clock response that makes steady sub-10-second read progress
+for over 15 seconds and proves one connection returns the exact bytes before
+the shared deadline. The original partial-range/shared-deadline fixture keeps
+its original bytes, eight-second clock increments, 20-second shared limit,
+TimeoutError assertion and two observed opens; make its first connection
+actually time out after partial progress instead of relying on the removed
+15-second implementation detail. All original test IDs, scientific fixtures,
+failure observations and actual whole-job under-600-second criteria remain.
+Keep the current 780766 full invocation frozen and retain its terminal result
+before applying or committing this amendment and its separate implementation.
