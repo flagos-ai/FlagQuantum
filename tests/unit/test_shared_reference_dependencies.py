@@ -56,6 +56,8 @@ print(json.dumps(result))
     "module,root,entry",
     [
         ("bit_view_call_checks", "numpy", None),
+        ("test_vectorized_integer_encoding", "numpy", None),
+        ("test_vectorized_integer_encoding", "sympy", None),
         ("test_integer_encoding", "numpy", None),
         ("test_integer_encoding", "sympy", None),
         ("test_integer_values", "numpy", None),
@@ -152,6 +154,8 @@ print(json.dumps(result))
         ("test_proto_register_file", "sympy", None),
         ("test_proto_argument_file", "numpy", None),
         ("test_proto_argument_file", "sympy", None),
+        ("test_vectorized_integer_encoding", "numpy", None),
+        ("test_vectorized_integer_encoding", "sympy", None),
         ("test_integer_encoding", "numpy", None),
         ("test_bit_encoding", "numpy", None),
         ("test_bounded_integer_encoding", "numpy", None),

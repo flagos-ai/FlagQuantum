@@ -467,3 +467,18 @@ new primitive/model or incomplete parent closure is claimed. Two bounded pushes
 of164bd5b20 failed low-speed timeouts; independently observed remote remains
 bc0a284283a92a32145dd7d4ba7a7802d339fe91. Subsequent local commits are pending
 publication, not delivered to that remote.
+
+## Complete vectorized integer encoding consumer — 2026-12-01
+
+The complete Montgomery/default-vectorizer consumer now guards SymPy alongside
+NumPy and strictly annotates source diagnostic fixtures and replacement
+callbacks. Replaceable encode/decode helpers retain concrete ndarray inputs,
+integer widths, signed flags, output identity and call order. Source default
+vectorization remains distinct from optimized unsigned masking. Eight complete
+vectorized/codec/validation/register/measurement/sampling consumers pass982cases
+in2.84s with zero skips and five retained diagnostic warnings. Four new actual
+absence probes are included in ten selected passing probes in1.03s. Strict2,
+Black/Ruff, Simulation scope, architecture, IR/API and whitespace pass. Existing
+append, full complex-state, inverse, feedback, clean-work and resource receipts
+are reused. No primitive/model or parent closure is added. Global findings
+remain470, including the previously measured unchanged integer-codec gate.

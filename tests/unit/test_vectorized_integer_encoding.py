@@ -1,12 +1,15 @@
 """Original default Montgomery array codecs and actual shared vectorized routes."""
 
+from typing import Any
+
 import pytest
-import sympy
 
 from tests._reference_dependencies import unavailable_reference
 
 try:
     import numpy as np
+    import sympy
+    from numpy.typing import NDArray
 except ModuleNotFoundError as error:
     unavailable_reference(error)
 
@@ -46,7 +49,9 @@ WIDTHS = [
         np.array([True]),
     ],
 )
-def test_montgomery_default_array_encoding_matches_original(width, values):
+def test_montgomery_default_array_encoding_matches_original(
+    width: Any, values: Any
+) -> None:
     from qualtran import QMontgomeryUInt
 
     compare_call(
@@ -70,7 +75,9 @@ def test_montgomery_default_array_encoding_matches_original(width, values):
         np.zeros((2, 3, 3), dtype=np.uint8),
     ],
 )
-def test_montgomery_default_array_decode_is_not_the_unsigned_fast_contract(width, bits):
+def test_montgomery_default_array_decode_is_not_the_unsigned_fast_contract(
+    width: Any, bits: Any
+) -> None:
     from qualtran import QMontgomeryUInt
 
     compare_call(
@@ -82,18 +89,22 @@ def test_montgomery_default_array_decode_is_not_the_unsigned_fast_contract(width
 
 @pytest.mark.parametrize("signed,width", [(True, 3), (True, 65), (False, 65)])
 def test_existing_signed_and_wide_unsigned_paths_use_replaceable_shared_helpers(
-    monkeypatch, signed, width
-):
+    monkeypatch: pytest.MonkeyPatch, signed: bool, width: int
+) -> None:
     import flagquantum.simulation.integer_encoding as module
 
     marker = np.array([9], dtype=np.uint8)
-    calls = []
+    calls: list[tuple[str, NDArray[Any], int, bool]] = []
 
-    def encode(values, bits, *, signed=False):
+    def encode(
+        values: NDArray[Any], bits: int, *, signed: bool = False
+    ) -> NDArray[np.uint8]:
         calls.append(("encode", values, bits, signed))
         return marker
 
-    def decode(values, bits, *, signed=False):
+    def decode(
+        values: NDArray[Any], bits: int, *, signed: bool = False
+    ) -> NDArray[np.uint8]:
         calls.append(("decode", values, bits, signed))
         return marker
 
@@ -115,7 +126,9 @@ def test_existing_signed_and_wide_unsigned_paths_use_replaceable_shared_helpers(
     )
 
 
-def test_default_and_optimized_unsigned_routes_preserve_their_actual_differences():
+def test_default_and_optimized_unsigned_routes_preserve_their_actual_differences() -> (
+    None
+):
     values = np.array([[0, 1], [2, 3]])
     assert vectorized_integer_array_to_bits(values, 3).shape == (2, 2, 3)
     with pytest.raises(ValueError):
