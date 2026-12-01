@@ -7,6 +7,14 @@
     "selection": "pull-request coverage; three shards; pytest --durations=50",
     "additional_measurements": [
       {
+        "run_id": 46408397820,
+        "commit": "e27ed7d370dbc95cb01a8ec27ead8f330c458e9e",
+        "recorded_at": "2026-11-30",
+        "selection": "Complete original/native network-traffic parameter-1 case, measured call 454.61 seconds inside coverage job 141814933224; whole job 625 seconds. Scheduling hint only.",
+        "job_ids": [141814933224],
+        "assigned_ci_cpus": 4
+      },
+      {
         "run_id": 42150188386,
         "commit": "6213e06fad56e838b51b24879874f397b3b1516d",
         "recorded_at": "2026-11-06",
@@ -2299,6 +2307,7 @@
     "tests/integration/test_synthesis_native_flow_costs.py::test_complete_original_and_native_costs_match_absolute_full_states[0-network_traffic_optimization]": 497.83,
     "tests/integration/test_synthesis_native_flow_costs.py::test_complete_original_and_native_costs_match_absolute_full_states[0-resiliency_planning]": 1439.62,
     "tests/integration/test_synthesis_native_flow_costs.py::test_complete_original_and_native_costs_match_absolute_full_states[0-resiliency_planning_AMD]": 1295.6,
+    "tests/integration/test_synthesis_native_flow_costs.py::test_complete_original_and_native_costs_match_absolute_full_states[1-network_traffic_optimization]": 454.61,
     "tests/integration/test_synthesis_native_flow_costs.py::test_complete_original_and_native_costs_match_absolute_full_states[1-resiliency_planning]": 1392.77,
     "tests/integration/test_synthesis_native_flow_costs.py::test_complete_original_and_native_costs_match_absolute_full_states[1-resiliency_planning_AMD]": 1425.73,
     "tests/integration/test_synthesis_native_gaussian_qsvt.py::test_resource_budgets_refuse[limits0]": 15.3384,

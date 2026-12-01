@@ -26,8 +26,8 @@ from flagquantum.core.runtime_config import RuntimeConfig
 from flagquantum.runtime.execution_plan import ExecutionPlan
 from flagquantum.runtime.execution_plan_contract import (
     _canonical_program,
+    _inspect_plan,
     canonical_json,
-    plan_to_dict,
 )
 from flagquantum.runtime.results import ExecutionResult
 from flagquantum.runtime.results.adapters import native_mps
@@ -52,10 +52,11 @@ def _check_limits(limits: CircuitLimits, resources: ResourceEstimate) -> None:
 _UNBOUNDED_LIMITS = CircuitLimits()
 
 
-def _program(plan: ExecutionPlan) -> CircuitIR:
+def _program(plan: ExecutionPlan) -> tuple[CircuitIR, str]:
     if not isinstance(plan, ExecutionPlan):
         raise TypeError("inspection requires an existing ExecutionPlan from fq.plan")
-    payload = plan_to_dict(plan)  # Validate through Runtime, not a subclass override.
+    payload, sealed_program = _inspect_plan(plan)
+    identity = str(payload["identity"])
     decision = payload["decision"]
     fingerprints = payload["fingerprints"]
     assert isinstance(decision, Mapping)
@@ -87,9 +88,6 @@ def _program(plan: ExecutionPlan) -> CircuitIR:
     program_fingerprint = fingerprints["program"]
     # Decode this freshly validated snapshot once. Independent public calls
     # still validate their own payload and all live controls below.
-    program_payload = payload["program"]
-    assert isinstance(program_payload, Mapping)
-    sealed_program = CircuitIR.from_dict(program_payload)
     del payload, fingerprints
     if plan.state_bytes != decision["state_bytes"]:
         raise ExecutionContractError(
@@ -231,7 +229,7 @@ def _program(plan: ExecutionPlan) -> CircuitIR:
         raise ExecutionContractError(
             "execution.profile", "density execution needs a checked full reset"
         )
-    return actual
+    return actual, identity
 
 
 def _controls(plan: ExecutionPlan, program: CircuitIR) -> str:
@@ -381,9 +379,9 @@ class CheckedExecution:
     numeric_formats: tuple[tuple[str, bool, int], ...] = ()
 
     def _check(self, plan: ExecutionPlan) -> CircuitIR:
-        program = _program(plan)
+        program, identity = _program(plan)
         if (
-            plan.identity != self._identity
+            identity != self._identity
             or program.content_hash != self._program_hash
             or _controls(plan, program) != self._controls_json
         ):
@@ -397,9 +395,14 @@ class CheckedExecution:
 
     @property
     def resources(self) -> ResourceEstimate:
-        resources = estimate_resources(self._check(self.plan))
+        return self._inspect()[1]
+
+    def _inspect(self) -> tuple[CircuitIR, ResourceEstimate]:
+        """Return one freshly checked executable and its measured resources."""
+        program = self._check(self.plan)
+        resources = estimate_resources(program)
         _check_limits(self.limits, resources)
-        return resources
+        return program, resources
 
     def verify_result(self, result: ExecutionResult) -> ResourceEstimate:
         """Verify association and actual executable costs without planning or running."""
@@ -502,7 +505,7 @@ def _inspect_execution_with_resources(
     """
     if not isinstance(limits, CircuitLimits):
         raise TypeError("limits must be CircuitLimits")
-    program = _program(plan)
+    program, identity = _program(plan)
     gates = None if basis is None else require_basis(basis)
     _check_basis(program, gates)
     layout = _layout(program, plan, coupling)
@@ -537,7 +540,7 @@ def _inspect_execution_with_resources(
         gates,
         coupling,
         MappingProxyType(mapped),
-        plan.identity,
+        identity,
         program.content_hash,
         _controls(plan, program),
     )

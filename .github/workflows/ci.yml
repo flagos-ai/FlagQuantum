@@ -2,13 +2,7 @@ name: CI
 
 on:
   pull_request:
-    # Keep stacked architecture PRs under the same checks before main merge.
-    branches:
-      - main
-      - "refactor/qec-restructure-*"
-      - "refactor/compute-local-memory-owner"
-      - "refactor/structure-*"
-      - "refactor/root-tool-ownership"
+    # Check every PR target, including stacked fix and performance branches.
   workflow_dispatch:
 
 # Hosted jobs share eight repository-wide concurrency groups across workflows.
@@ -623,6 +617,8 @@ jobs:
           import sys
           import tempfile
           from pathlib import Path
+          from http.client import IncompleteRead, RemoteDisconnected
+          from urllib.error import HTTPError, URLError
           from urllib.request import Request, urlopen
 
           owner, repository = os.environ["GITHUB_REPOSITORY"].split("/", 1)
@@ -640,8 +636,19 @@ jobs:
               headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"],
                        "Content-Type": "application/json"},
           )
-          with urlopen(request, timeout=15) as response:
-              result = json.load(response)
+          for attempt in range(3):
+              try:
+                  with urlopen(request, timeout=10) as response:
+                      result = json.load(response)
+                  break
+              except HTTPError as error:
+                  if error.code not in (408, 429) and not 500 <= error.code <= 599:
+                      raise
+                  if attempt == 2:
+                      raise
+              except (URLError, RemoteDisconnected, IncompleteRead, TimeoutError):
+                  if attempt == 2:
+                      raise
           if result.get("errors"):
               raise ValueError("GitHub rejected the source retry helper query")
           metadata = result["data"]["repository"]["object"]
