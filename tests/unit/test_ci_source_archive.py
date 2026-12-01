@@ -621,3 +621,47 @@ def test_source_archive_restores_complete_local_upload_action(tmp_path: Path) ->
     for name in paths:
         assert (destination / name).read_bytes() == (root / name).read_bytes()
     assert _git(destination, "status", "--porcelain") == b""
+
+
+@pytest.mark.parametrize(
+    "state", ["abandoned", "active", "recent", "changed", "uninspectable"]
+)
+def test_runner_index_lock_requires_abandoned_private_file(
+    tmp_path, monkeypatch, state
+):
+    import os
+    import time
+
+    from tools.ci import ci_source_archive as archive
+
+    metadata = tmp_path / ".git"
+    metadata.mkdir()
+    lock = metadata / "index.lock"
+    lock.write_text("index")
+    past = time.time() - 120
+    if state != "recent":
+        os.utime(lock, (past, past))
+    monkeypatch.setenv("RUNNER_ENVIRONMENT", "self-hosted")
+    monkeypatch.setenv("RUNNER_NAME", "cpu07")
+    monkeypatch.setenv("GITHUB_WORKSPACE", str(tmp_path))
+    monkeypatch.setattr(archive.shutil, "which", lambda _: "/usr/bin/fuser")
+
+    def inspect(arguments, **kwargs):
+        assert arguments == ["fuser", str(lock)]
+        if state == "changed":
+            lock.write_text("changed")
+        return subprocess.CompletedProcess(
+            arguments,
+            0 if state == "active" else 2 if state == "uninspectable" else 1,
+            "123" if state == "active" else "",
+            "",
+        )
+
+    monkeypatch.setattr(archive.subprocess, "run", inspect)
+    if state == "abandoned":
+        archive.cleanup_runner_index_lock()
+        assert not lock.exists()
+    else:
+        with pytest.raises(RuntimeError):
+            archive.cleanup_runner_index_lock()
+        assert lock.exists()

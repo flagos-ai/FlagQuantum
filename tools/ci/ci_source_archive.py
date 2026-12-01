@@ -1046,8 +1046,44 @@ def cleanup_runner_containers() -> None:
     raise RuntimeError(f"Could not remove previous CI containers: {failure_detail}")
 
 
+def cleanup_runner_index_lock() -> None:
+    """Remove an abandoned index lock only in this runner's exclusive workspace."""
+    if os.environ.get("RUNNER_ENVIRONMENT") != "self-hosted":
+        return
+    workspace_text = os.environ.get("GITHUB_WORKSPACE")
+    if not workspace_text or not os.environ.get("RUNNER_NAME"):
+        raise RuntimeError("Runner identity and workspace are required for Git cleanup")
+    workspace = Path(workspace_text).resolve()
+    metadata = workspace / ".git"
+    lock = metadata / "index.lock"
+    if not lock.exists():
+        return
+    if metadata.is_symlink() or not metadata.is_dir() or lock.is_symlink():
+        raise RuntimeError("Runner index lock must belong to its private checkout")
+    before = lock.stat()
+    if not stat.S_ISREG(before.st_mode) or time.time() - before.st_mtime < 60:
+        raise RuntimeError("Runner index lock may still have an active writer")
+    if not shutil.which("fuser"):
+        raise RuntimeError("Cannot verify runner index lock ownership without fuser")
+    owners = subprocess.run(
+        ["fuser", str(lock)], capture_output=True, text=True, timeout=20, check=False
+    )
+    if owners.returncode != 1 or owners.stdout.strip() or owners.stderr.strip():
+        raise RuntimeError("Runner index lock has a writer or cannot be inspected")
+    after = lock.stat()
+    if (before.st_ino, before.st_mtime_ns, before.st_size) != (
+        after.st_ino,
+        after.st_mtime_ns,
+        after.st_size,
+    ):
+        raise RuntimeError("Runner index lock changed during ownership inspection")
+    lock.unlink()
+    print("Removed abandoned index lock from the exclusive runner checkout", flush=True)
+
+
 def _main() -> None:
     cleanup_runner_containers()
+    cleanup_runner_index_lock()
     sha = os.environ["GITHUB_SHA"]
     if not re.fullmatch(r"[0-9a-f]{40}", sha):
         raise ValueError("GITHUB_SHA must identify a Git commit")
@@ -1123,5 +1159,6 @@ if __name__ == "__main__":
         parser.error("--artifact-output requires --download-artifact")
     elif args.cleanup_containers:
         cleanup_runner_containers()
+        cleanup_runner_index_lock()
     else:
         _main()
