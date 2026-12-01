@@ -85,6 +85,10 @@ def _bind_local_register_program(
     if not used:
         used.add(0)
     wires = {wire: index for index, wire in enumerate(sorted(used))}
+    if bound.circuit.n_wires == len(wires) and all(
+        wire == index for wire, index in wires.items()
+    ):
+        return bound
     return replace(
         bound,
         circuit=replace(

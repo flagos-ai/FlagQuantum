@@ -419,3 +419,28 @@ encountered a temporary disk-full write; corrected final checks all pass.
 Receipts use g2-ssa-release-{focused,equality,regression,quality,cirq16}-20261201.log.
 This reduces invocation-map retention. Full physical instruction materialization
 and complete2048physical stream remain open. No new parent acceptance.
+
+## Dense physical-stream compaction, 2026-12-01
+
+The local binder now returns its existing complete binding when the used physical
+wire map is already the identity and the circuit width is already compact. This
+avoids rebuilding every Instruction, output word and WorkspaceEvent for an
+unchanged layout. Sparse wire maps still use the existing compaction path.
+The test retains the actual binding object across an 8,192-instruction nested
+call stream, so equality alone cannot conceal the old duplicate materialization.
+
+Complete width-2/4 ModExp bindings equal the published dd18638be owner, including
+1,155/4,217 instructions and 155/467 workspace events respectively. The complete
+seven-file consumer regression passes 293 cases. Independent Cirq1.6 replay
+passes 35 cases with one existing warning. Strict typing passes both changed
+Python files, and Black/Ruff, Compiler scope, architecture, IR/API and whitespace
+checks pass. An initial comparison used the wrong entry name and was corrected
+to each Program root. An initial strict test referenced an implicit re-export;
+the test now captures the explicit register-binding owner.
+
+No source decomposition, feedback, allocation order, primitive histogram or model
+estimate changes. Existing complex-state, raw branch and clean-work evidence is
+reused through complete binding equality. This removes one avoidable full-stream
+copy, but does not establish full 2,048-bit physical execution. Q-0471 remains
+open. Receipts use g2-dense-stream-{focused,equality,regression,cirq16,strict,
+black,ruff,architecture,ir,api}-20261201.log.

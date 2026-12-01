@@ -271,3 +271,34 @@ def test_local_capacity_returns_mixed_word_to_original_pools(dirty: bool) -> Non
         record, (), clean=(0,), borrowed=(1,), allow_workspace_outputs=True
     )
     assert actual == expected
+
+
+def test_local_dense_binding_reuses_materialized_stream(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.compiler.registers import _local_register_binding as local
+    from flagquantum.compiler.registers.component_power import binary_power_program
+    from flagquantum.compiler.registers.register_binding import BoundRegisterProgram
+    from flagquantum.core.ir.program import ProgramRecord
+
+    captured: list[BoundRegisterProgram] = []
+    original = bind_register_program
+
+    def capture(*args: Any, **kwargs: Any) -> BoundRegisterProgram:
+        result = original(*args, **kwargs)
+        captured.append(result)
+        return result
+
+    monkeypatch.setattr(local, "bind_register_program", capture)
+    gate = Instruction("rz", (0,), {"theta": 0.00037})
+    child = bit_gate_function(
+        "rotation",
+        (Register("q", quantum_bit_type()),),
+        CircuitIR(1, (gate,)),
+    )
+    record = binary_power_program(ProgramRecord((child,)), 13)
+    actual = local._bind_local_register_program(record, "main")
+    assert actual is captured[0]
+    assert actual.circuit.instructions == (gate,) * 8192
+    assert actual.outputs == ((0,),)
+    assert actual.events == ()
