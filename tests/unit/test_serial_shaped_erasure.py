@@ -162,7 +162,9 @@ def test_serial_calls_reuse_work_but_preserve_event_slots_and_all_branches(
     bound = bind_serial(record, n, dirty)
     original, events = reference_serial(source, n, dirty)
     assert_gate_parameters(bound.circuit.instructions, original)
-    assert tuple((e.kind, e.qubits, e.dirty) for e in bound.events if e.qubits) == events
+    assert (
+        tuple((e.kind, e.qubits, e.dirty) for e in bound.events if e.qubits) == events
+    )
     measured = [g for g in bound.circuit.instructions if g.name == "measure"]
     assert [g.metadata["classical_bit"] for g in measured] == list(range(2 * n))
     assert [g.wires for g in measured[:n]] == [g.wires for g in measured[n:]]
