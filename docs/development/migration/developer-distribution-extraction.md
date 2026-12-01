@@ -104,3 +104,13 @@ type through pickle, and confirms the retired benchmark module is absent.
 The initial split-directory target probe failed to locate PyTorch OpenMP; its
 receipt is retained, and no wheel or library-path code was modified.
 Published CI and execution-duration qualification remain pending.
+
+## Verification ownership relocation
+
+Published coverage shard 111 detects the deleted benchmarking ownership glob.
+Move verification ownership to the actual developer distribution source roots,
+keeping the finite public testing package assigned. Run the complete ownership
+policy tests, including tracked-path coverage and dead-pattern checks.
+
+All 18 ownership policy tests pass in 0.97 seconds, including complete
+tracked-path classification and owned-pattern existence. No test was changed.
