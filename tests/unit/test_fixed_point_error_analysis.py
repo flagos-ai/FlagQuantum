@@ -9,7 +9,12 @@ from io import StringIO
 from pathlib import Path
 from types import ModuleType
 
-import numpy as np
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 import pytest
 
 from examples.algorithms import fixed_point_error_analysis as native

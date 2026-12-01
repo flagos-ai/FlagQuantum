@@ -2,7 +2,12 @@
 
 from dataclasses import replace
 
-import numpy as np
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 import pytest
 import sympy
 import torch
@@ -118,7 +123,10 @@ def test_empty_storage_validates_coefficients_and_preserves_classical_boundary()
 
 
 def test_empty_addition_keeps_logical_calls_and_source_physical_failure() -> None:
-    import cirq
+    try:
+        import cirq
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
     from qualtran.bloqs.gf_poly_arithmetic.gf2_poly_add import GF2PolyAdd
 
     source = GF2PolyAdd(QGFPoly(-1, QGF(2, 1)))

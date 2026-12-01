@@ -146,3 +146,17 @@ Only generated current-run catalogue outputs were removed (about229MiB each
 attempt); source files, reference environments and existing evidence remain.
 Receipts use g2-component-guards-{regression,strict,black,ruff,architecture,ir,
 api,dependencies}-20261201.log. Failed UI receipts remain separately recorded.
+
+## Complete field and fixed-point consumer boundaries, 2026-12-01
+
+Five complete field/fixed-point consumers use the existing missing-reference
+boundary for NumPy and the empty-polynomial Cirq execution leaf. The files cover
+finite-field construction/codecs, field register types, fixed-point register
+types, the complete error-analysis notebook and empty polynomial storage.
+All1561complete comparison cases pass. The selected field/fixed-point missing-SDK
+injection group passes20cases. Mandatory absence retains its original exception.
+Strict typing of the shared injection owner, Black/Ruff, Simulation scope,
+architecture, IR/API and whitespace checks pass. Global dependency findings
+fall424to418; the complete workflow remains open. No numerical code changed.
+Receipts use g2-field-guards-{regression,injection,strict,black,ruff,architecture,
+ir,api,dependencies}-20261201.log. No quantum gate/model counts are introduced.
