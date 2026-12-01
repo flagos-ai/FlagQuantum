@@ -19,8 +19,8 @@ from flagquantum.core.ir.program.register_types import quantum_bit_type
 from flagquantum.core.ir.program.registers import Register, RegisterSide
 from flagquantum.drawer.conjunction_symbols import (
     and_diagram_symbols,
-    and_wire_symbol,
-    multi_and_wire_symbol,
+    and_qubit_symbol,
+    multi_and_qubit_symbol,
 )
 from flagquantum.drawer.register_score import RegisterStep, layout_register_score
 from flagquantum.drawer.register_score_data import register_score_data
@@ -50,7 +50,7 @@ def test_atomic_symbolic_controls_and_diagram(erase: bool) -> None:
     for values in patterns:
         source = And(*values, uncompute=erase)
         ports = tuple(source.signature)
-        callback = partial(and_wire_symbol, values=values)
+        callback = partial(and_qubit_symbol, values=values)
         step = RegisterStep("And")
         assert callback(step, None, None) == native_symbol(source.wire_symbol(None))
         for old in ports:
@@ -72,7 +72,7 @@ def test_multi_symbolic_controls_junk_and_score_callback(erase: bool) -> None:
     bit = quantum_bit_type()
     for values in ((1, 0, 1), (a, 0, 1), (1, a, 0, 1)):
         source = MultiAnd(values)
-        callback = partial(multi_and_wire_symbol, values=values)
+        callback = partial(multi_and_qubit_symbol, values=values)
         for old in source.signature:
             register = Register(
                 old.name,
@@ -106,7 +106,7 @@ def test_multi_symbolic_controls_junk_and_score_callback(erase: bool) -> None:
         score = layout_register_score(
             dict.fromkeys((*controls, *junk, "target"), 1), controls, (step,)
         )
-        data = register_score_data(score, register_wire_symbol=callback)
+        data = register_score_data(score, register_qubit_symbol=callback)
         from qualtran.drawing import get_musical_score_data
 
         expected = get_musical_score_data(source)
@@ -167,17 +167,17 @@ def test_arbitrary_directional_metadata_and_missing_control_index(
         old = SourceRegister(name, QBit(), side=Side(side.value))
         reg = Register(name, bit, side=side)
         callback = (
-            partial(and_wire_symbol, values=(1, 0))
+            partial(and_qubit_symbol, values=(1, 0))
             if name == "target"
-            else partial(multi_and_wire_symbol, values=(1, 0, 1))
+            else partial(multi_and_qubit_symbol, values=(1, 0, 1))
         )
         source = And() if name == "target" else MultiAnd((1, 0, 1))
         assert callback(step, reg, index) == native_symbol(
             source.wire_symbol(old, index)
         )
     for wire_callback in (
-        and_wire_symbol,
-        partial(multi_and_wire_symbol, values=(1, 0, 1)),
+        and_qubit_symbol,
+        partial(multi_and_qubit_symbol, values=(1, 0, 1)),
     ):
         with pytest.raises(ValueError, match="element index"):
             wire_callback(step, Register("ctrl", bit, (2,)), None)
@@ -190,7 +190,7 @@ def test_unknown_symbolic_control_count_keeps_source_presentation_refusal() -> N
     n = sympy.Symbol("n", integer=True, positive=True)
     source = MultiAnd(HasLength(n))
     bit = quantum_bit_type()
-    callback = partial(multi_and_wire_symbol, values=n)
+    callback = partial(multi_and_qubit_symbol, values=n)
     step = RegisterStep("MultiAnd")
     for old in source.signature:
         register = Register(
@@ -214,6 +214,6 @@ def test_concrete_control_count_uses_positive_source_normalization() -> None:
     source = MultiAnd(HasLength(3))
     register = Register("ctrl", quantum_bit_type(), (3,))
     for i in range(3):
-        assert multi_and_wire_symbol(
+        assert multi_and_qubit_symbol(
             RegisterStep("MultiAnd"), register, (i,), values=3
         ) == native_symbol(source.wire_symbol(source.signature.get_left("ctrl"), (i,)))

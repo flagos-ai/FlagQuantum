@@ -230,7 +230,7 @@ def test_original_directional_decomposition_lifetimes_tensor_and_control_metadat
         Instruction("y", (1,)),
         Instruction("z", (0,)),
     )
-    assert [(event.kind, event.wires) for event in bound.events] == [
+    assert [(event.kind, event.qubits) for event in bound.events] == [
         ("free", (0,)),
         ("allocate", (0,)),
     ]

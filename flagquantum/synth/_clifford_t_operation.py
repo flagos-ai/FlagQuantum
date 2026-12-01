@@ -33,7 +33,7 @@ _RECIPES: dict[str, tuple[tuple[str, ...], int]] = {
 
 @dataclass(frozen=True)
 class CliffordTOperation:
-    """A synthesized SU(2) matrix acting on one existing circuit wire."""
+    """A synthesized SU(2) matrix acting on one existing circuit qubit."""
 
     matrix: SU2CliffordT
     wire: int

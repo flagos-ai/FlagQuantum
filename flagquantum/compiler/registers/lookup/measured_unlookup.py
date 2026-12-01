@@ -109,7 +109,7 @@ def measured_unlookup_operations(
     pool = RegisterWorkspace(workspace)
     extra = max(0, size - len(unfolded))
     lease = pool.allocate(extra)
-    unfolded.extend(lease.wires)
+    unfolded.extend(lease.qubits)
     buffer = tuple(reversed(unfolded))
     children = None if trace is None else ComponentTrace()
     start = len(operations)

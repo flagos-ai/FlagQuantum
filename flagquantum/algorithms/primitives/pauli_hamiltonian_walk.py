@@ -68,7 +68,7 @@ class PauliHamiltonianWalk:
     """Concrete walk, alias table and logical Hamiltonian target ordering.
 
     The locked reflection can leave preparation junk nonzero. Keep those
-    wires allocated after a step and account for them in any later use.
+    qubits allocated after a step and account for them in any later use.
     """
 
     walk: QubitizationWalk

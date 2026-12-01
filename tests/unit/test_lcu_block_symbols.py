@@ -7,8 +7,8 @@ import pytest
 from flagquantum.core.ir.program.register_types import quantum_bit_type
 from flagquantum.core.ir.program.registers import Register
 from flagquantum.drawer.lcu_block_symbols import (
-    lcu_block_wire_symbol,
-    select_block_wire_symbol,
+    lcu_block_qubit_symbol,
+    select_block_qubit_symbol,
 )
 from flagquantum.drawer.register_score import RegisterStep, layout_register_score
 from flagquantum.drawer.register_score_data import register_score_data
@@ -31,9 +31,9 @@ def test_lcu_wire_symbols_retains_locked_name_dispatch(mode: str) -> None:
     if value is not None:
         source = source.controlled(CtrlSpec(cvs=value))
     callback = (
-        select_block_wire_symbol
+        select_block_qubit_symbol
         if mode == "select"
-        else partial(lcu_block_wire_symbol, control_value=value)
+        else partial(lcu_block_qubit_symbol, control_value=value)
     )
     step = RegisterStep("block")
     for name in (None, "ctrl", "control", "system"):
@@ -64,7 +64,7 @@ def test_lcu_wire_symbols_render_port_metadata() -> None:
         output_registers=registers,
     )
     data = register_score_data(
-        score, register_wire_symbol=partial(lcu_block_wire_symbol, control_value=0)
+        score, register_qubit_symbol=partial(lcu_block_qubit_symbol, control_value=0)
     )
     glyphs = [
         (port["symb_cls"], port["symb_attributes"])

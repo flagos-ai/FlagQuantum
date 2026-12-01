@@ -384,13 +384,13 @@ def mixed_addition_ir(
 ) -> tuple[Instruction, ...]:
     """Update a big-endian quantum word with a mixed offset and carry or borrow.
 
-    Clean wires start and end at zero. Dirty wires, the offset, and carry
+    Clean qubits start and end at zero. Dirty qubits, the offset, and carry
     are restored. The caller supplies result slots in source allocation
     order. Vented carry slots are initialized before use.
 
     This source schedule reproduces the locked extra-clean prefix branch,
     which has known value and residual-phase defects for some mixed offsets.
-    Select the vented schedule with sufficient dirty work wires for exact
+    Select the vented schedule with sufficient dirty work qubits for exact
     arithmetic in those configurations.
     """
     quantum_inputs = tuple(

@@ -176,7 +176,7 @@ def controlled_inverse_program(
 
     # The source graph inserts connected nodes from Soquet edges before its
     # isolated zero-port nodes. Control later connects those scalar nodes to
-    # the control wire, so their original graph position must survive reversal.
+    # the control qubit, so their original graph position must survive reversal.
     source_order = tuple(child for child in children if child.qubits) + tuple(
         child for child in children if not child.qubits
     )
@@ -285,7 +285,7 @@ def controlled_inverse_program(
                 not set(leaf.qubits) <= set(operation.qubits) for leaf in leaves
             ):
                 return None
-            # Source capture anchors wire-free SDK phases to its first
+            # Source capture anchors qubit-free SDK phases to its first
             # declared input, before the typed importer rotates live words.
             # Keep the owned scalar recipe directly, without a numeric SDK
             # export/import round trip or a new public scalar instruction.

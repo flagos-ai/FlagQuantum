@@ -31,7 +31,7 @@ def evaluate_polynomial_of_unitary_matrix(
 
     This NumPy inspection routine stores O(N**2) dense data and performs one
     matrix product per coefficient, in addition to the initial matrix power.
-    It generates no gates, work wires, measurements, or resource estimates and
+    It generates no gates, work qubits, measurements, or resource estimates and
     does not expose a differentiable torch execution path.
     """
     assert unitary.ndim == 2 and unitary.shape[0] == unitary.shape[1]

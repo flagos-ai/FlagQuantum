@@ -72,7 +72,7 @@ def test_preowned_input_matches_original_manager_reuse(
     assert bound.outputs == (inputs[::-1],)
     assert not Counter(gate.name for gate in bound.circuit.instructions)
     assert bound.circuit.instructions == ()
-    assert [(event.kind, event.wires, event.dirty) for event in bound.events] == [
+    assert [(event.kind, event.qubits, event.dirty) for event in bound.events] == [
         ("free", inputs[::-1], free_dirty),
         ("allocate", inputs[::-1], dirty),
     ]
@@ -170,7 +170,7 @@ def test_mixed_adopted_and_allocated_words_return_to_origin_pools() -> None:
         input_ownership=((2, False), (4, True)),
         allow_workspace_outputs=True,
     )
-    assert [(event.kind, event.wires) for event in bound.events] == [
+    assert [(event.kind, event.qubits) for event in bound.events] == [
         ("free", (4,)),
         ("allocate", (4,)),
         ("free", (2, 4)),
@@ -232,7 +232,7 @@ def test_released_input_restores_complex_joint_state_and_exact_resource_counts(
         allow_workspace_outputs=True,
     )
     assert bound.outputs == ((1, 0),)
-    assert [(event.kind, event.wires) for event in bound.events] == [
+    assert [(event.kind, event.qubits) for event in bound.events] == [
         ("free", (1, 0)),
         ("allocate", (1, 0)),
     ]
@@ -355,7 +355,7 @@ def test_adopted_input_release_after_measured_and_matches_both_source_branches(
     assert Counter(gate.name for gate in bound.circuit.instructions) == Counter(
         gate.name for gate in gates
     )
-    assert [(event.kind, event.wires) for event in bound.events] == [
+    assert [(event.kind, event.qubits) for event in bound.events] == [
         ("allocate", (2,)),
         ("free", (2,)),
         ("free", (0, 1)),

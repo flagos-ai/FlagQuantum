@@ -91,7 +91,7 @@ def test_full_bitwise_file_recursive_graph_and_fresh_drawings(
         )
         actual = register_score_data(
             component_register_score(template, template.functions[0].name),
-            register_wire_symbol=symbols,
+            register_qubit_symbol=symbols,
         )
         assert _canonical_score(dict(actual)) == _canonical_score(
             _source_score(composite)

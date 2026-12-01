@@ -30,7 +30,7 @@ def grouped_controlled_xor_constant_ir(
     """XOR an unsigned bit pattern when all stored control words match.
 
     Target and controls are MSB first. For m control bits, supply max(0,m-1)
-    zero-initialized work wires and distinct measurement slots. Every work wire
+    zero-initialized work qubits and distinct measurement slots. Every work qubit
     returns to zero; the original controls and arbitrary target remain coherent.
     Signed target constants must be encoded into unsigned bit patterns first.
     """

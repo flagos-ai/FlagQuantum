@@ -52,9 +52,9 @@ def exact_modular_doubling_ir(
     """Map x to 2*x or its modular inverse on 0 <= x < an odd modulus.
 
     The equally wide words are big-endian and both modulus endpoints are
-    literal True. Interior coefficients may be constants, quantum wires or
+    literal True. Interior coefficients may be constants, quantum qubits or
     caller-defined classical slots. At width n > 2 the clean requirement is
-    n-2 without a control and n-1 with a control. Any remaining clean wire
+    n-2 without a control and n-1 with a control. Any remaining clean qubit
     serves the source's measured triple-control decomposition. Known-zero
     work resets are omitted. Finite-tolerance schedules are separate.
     """
@@ -96,13 +96,13 @@ def exact_modular_doubling_ir(
     def flip(dest: int | None, *controls: _Coefficient) -> None:
         gates.extend(_flip(dest, *controls))
 
-    def erase(wire: int, *controls: _Coefficient) -> None:
-        gates.extend(measure_x_clear_ir(wire, measurement_bit))
+    def erase(qubit: int, *controls: _Coefficient) -> None:
+        gates.extend(measure_x_clear_ir(qubit, measurement_bit))
         flip(None, *controls, outcome)
 
-    def reset(wire: int) -> None:
+    def reset(qubit: int) -> None:
         if emit_resets:
-            gates.extend(reset_x_register_ir((wire,)))
+            gates.extend(reset_x_register_ir((qubit,)))
 
     def triple() -> None:
         if control is not None and extra:

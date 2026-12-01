@@ -32,7 +32,7 @@ from flagquantum.drawer.register_score import RegisterStep, layout_register_scor
 from flagquantum.drawer.register_score_data import (
     PortSide,
     SymbolClass,
-    adjoint_wire_symbol,
+    adjoint_qubit_symbol,
 )
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
@@ -62,7 +62,7 @@ def _reflection_diagram() -> str:
         return "TextBox", {"text": "R_L"}
 
     return export_register_diagram_qpic(
-        score, Signature((selection,)), wire_symbol=reflection_symbol
+        score, Signature((selection,)), qubit_symbol=reflection_symbol
     )
 
 
@@ -130,7 +130,7 @@ def test_controls_lifetimes_adjoint_and_wireless_box() -> None:
         step: RegisterStep, wire: str | None, side: PortSide | None
     ) -> tuple[SymbolClass, dict[str, str | int | bool]]:
         if step.name == "adjoint":
-            return adjoint_wire_symbol("TextBox", {"text": "A&B_2"})
+            return adjoint_qubit_symbol("TextBox", {"text": "A&B_2"})
         if step.gate == "cx":
             return (
                 ("ModPlus", {}) if wire == "target" else ("Circle", {"filled": False})
@@ -140,7 +140,7 @@ def test_controls_lifetimes_adjoint_and_wireless_box() -> None:
         return ("LarrowTextBox" if side == "RIGHT" else "RarrowTextBox"), {"text": ""}
 
     lines = export_register_diagram_qpic(
-        score, Signature((first, second)), wire_symbol=symbols
+        score, Signature((first, second)), qubit_symbol=symbols
     ).splitlines()
     assert "-control +target" in lines
     assert "_empty_wire W off" in lines

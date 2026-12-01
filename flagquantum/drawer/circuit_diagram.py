@@ -113,9 +113,9 @@ def export_register_diagram_qpic(
     score: RegisterScore,
     signature: Signature,
     *,
-    wire_symbol: WireSymbolSupplier | None = None,
+    qubit_symbol: WireSymbolSupplier | None = None,
 ) -> str:
-    """Export one qpic wire per logical register element with source call ordering."""
+    """Export one qpic qubit per logical register element with source call ordering."""
     widths = {line.register: line.width for line in score.lines}
     wires = _DiagramWires()
     input_keys = tuple(
@@ -164,8 +164,8 @@ def export_register_diagram_qpic(
                 name = wires.live[identity]
             glyph, attributes = (
                 _port_symbol(step, identity, side, text=label)
-                if wire_symbol is None
-                else wire_symbol(step, identity, side)
+                if qubit_symbol is None
+                else qubit_symbol(step, identity, side)
             )
             if glyph == "Circle":
                 controls.append(name if attributes["filled"] else "-" + name)

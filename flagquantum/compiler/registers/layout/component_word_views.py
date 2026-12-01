@@ -18,21 +18,21 @@ from .component_cast import cast_word_function
 def gather_word_binding(
     builder: ComponentProgramBuilder,
     words: dict[tuple[int, ...], RegisterBinding],
-    wires: tuple[int, ...],
+    qubits: tuple[int, ...],
     dtype: RegisterType,
     *,
     nominal_types: dict[tuple[int, ...], RegisterType] | None = None,
 ) -> RegisterBinding:
     """Consume intersecting views only when the requested word is absent.
 
-    Wire labels identify positions within caller-owned storage. This routine
+    Qubit labels identify positions within caller-owned storage. This routine
     performs no allocation. The mapping retains disjoint live words and is
     updated after each split, cast or join. Callers replace a gathered value
     with its component output before requesting another view.
     """
-    if wires in words:
-        return words[wires]
-    requested = set(wires)
+    if qubits in words:
+        return words[qubits]
+    requested = set(qubits)
     if not requested or not requested <= {wire for word in words for wire in word}:
         raise ValueError("A gathered view requires existing owned wire positions")
     types = (
@@ -60,7 +60,7 @@ def gather_word_binding(
             words[word] = binding
             types[word] = split_types[word]
             continue
-        target = quantum_bit_type() if len(wires) > 1 else dtype
+        target = quantum_bit_type() if len(qubits) > 1 else dtype
         if split_types[word] != target:
             function = cast_word_function("word_view_cast", split_types[word], target)
             value = builder.call_program(
@@ -69,13 +69,13 @@ def gather_word_binding(
             assert isinstance(value, RegisterBinding)
             binding = value
         selected[word[0]] = binding
-    words[wires] = (
-        builder.join([selected[wire] for wire in wires], dtype)
-        if len(wires) > 1
-        else selected[wires[0]]
+    words[qubits] = (
+        builder.join([selected[wire] for wire in qubits], dtype)
+        if len(qubits) > 1
+        else selected[qubits[0]]
     )
-    types[wires] = dtype
-    return words[wires]
+    types[qubits] = dtype
+    return words[qubits]
 
 
 def call_through_word_program(

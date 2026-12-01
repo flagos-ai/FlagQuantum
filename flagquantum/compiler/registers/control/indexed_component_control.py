@@ -48,7 +48,7 @@ def conjoined_indexed_component_ir(
 ) -> tuple[Instruction, ...]:
     """Lower a source specialized root after repeated single-bit controls.
 
-    Newest controls precede older controls in both wire and activation order.
+    Newest controls precede older controls in both qubit and activation order.
     One And (two controls) or MultiAnd (more controls) surrounds the positive
     indexed child. Predicate work precedes traversal work; both enter/leave zero.
     For adjoint traversal the callback must supply each child adjoint.
@@ -94,7 +94,7 @@ def specialized_indexed_component_ir(
 ) -> tuple[Instruction, ...]:
     """Lower the locked ApplyLthBloq control-system call chain.
 
-    New controls precede an optional existing (wire, activation) control.
+    New controls precede an optional existing (qubit, activation) control.
     Storage order is outer CtrlSpec reduction, existing-control conjunction,
     then address traversal. Children own their target binding and work.
     One new control without an existing control follows the original direct

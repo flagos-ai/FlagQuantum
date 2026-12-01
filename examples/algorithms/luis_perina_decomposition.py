@@ -19,7 +19,7 @@ from flagquantum.drawer.register_score_data import (
     RegisterWireSymbolSupplier,
     SymbolClass,
 )
-from flagquantum.drawer.rotation_symbols import rotation_wire_symbol
+from flagquantum.drawer.rotation_symbols import rotation_qubit_symbol
 
 
 def luis_perina_window_symbols(
@@ -68,7 +68,7 @@ def luis_perina_window_symbols(
             angle = acos(1 / (1 + 2**width))
             if step.name == "flag_unrotate":
                 angle = -angle
-            return rotation_wire_symbol(
+            return rotation_qubit_symbol(
                 step, register, index, axis="y", parameter=angle
             )
         raise ValueError("Unknown source call in the selected LP Program")

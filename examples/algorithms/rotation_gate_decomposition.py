@@ -17,8 +17,8 @@ from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.core.ir.program.registers import Register
 from flagquantum.core.parameters import Parameter
 from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.conjunction_symbols import and_wire_symbol
-from flagquantum.drawer.controlled_not_symbols import controlled_not_wire_symbol
+from flagquantum.drawer.conjunction_symbols import and_qubit_symbol
+from flagquantum.drawer.controlled_not_symbols import controlled_not_qubit_symbol
 from flagquantum.drawer.register_score import RegisterStep
 from flagquantum.drawer.register_score_data import (
     MusicalScoreData,
@@ -26,7 +26,7 @@ from flagquantum.drawer.register_score_data import (
     SymbolClass,
     register_score_data,
 )
-from flagquantum.drawer.rotation_symbols import rotation_wire_symbol
+from flagquantum.drawer.rotation_symbols import rotation_qubit_symbol
 
 
 def rotation_gate_program(
@@ -62,10 +62,10 @@ def rotation_gate_symbols(
         step: RegisterStep, register: Register | None, index: tuple[int, ...] | None
     ) -> tuple[SymbolClass, dict[str, str | int | bool]]:
         if step.name in {"compute", "erase"}:
-            return and_wire_symbol(step, register, index)
+            return and_qubit_symbol(step, register, index)
         if step.name == "cnot":
-            return controlled_not_wire_symbol(step, register, index)
-        return rotation_wire_symbol(
+            return controlled_not_qubit_symbol(step, register, index)
+        return rotation_qubit_symbol(
             step, register, index, axis="z", parameter=powers[step.name], power=True
         )
 

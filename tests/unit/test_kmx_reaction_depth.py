@@ -42,7 +42,7 @@ def test_touched_qubits_ignore_unused_declared_width() -> None:
     assert reaction_depth(program) == 1
 
 
-def test_touched_debug_wires_are_counted_without_changing_depth() -> None:
+def test_touched_debug_qubits_are_counted_without_changing_depth() -> None:
     program, _, _, debug = decode_kmx_debug(
         'INFO_TAG "@flagquantum:reversible-phase-v1 wires=4 bits=1 inputs=0"\n'
         "DEBUG_PRINT q3 if b0\nX q0\nDEBUG_PRINT b0\nDEBUG_PRINT q0\n"
@@ -52,7 +52,7 @@ def test_touched_debug_wires_are_counted_without_changing_depth() -> None:
         for item in debug
         if item.operand is not None and item.operand[0] == "q"
     )
-    assert touched_qubit_count(program, debug_wires=wires) == 2
+    assert touched_qubit_count(program, debug_qubits=wires) == 2
     assert reaction_depth(program) == 0
 
 

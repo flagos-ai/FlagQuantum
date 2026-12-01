@@ -2,7 +2,7 @@
 # Adapted from the locked Kickmix inverse generators.
 # https://github.com/quantumlib/Qualtran/blob/9a0c11a4ee7697c082fbf8f2e1e8bf4a71fcb453/kickmix/src/kickmix/gen/gf_arithmetic/gen_gf_inverse.cc
 
-"""Itoh–Tsujii field inverse and measured cleanup on fixed wires."""
+"""Itoh–Tsujii field inverse and measured cleanup on fixed qubits."""
 
 from ....core.ir import Instruction
 from ..._component_trace.trace import ComponentCall
@@ -16,7 +16,7 @@ from .polynomial_product import append_field_product
 
 
 def field_inverse_chain_size(width: int) -> int:
-    """Return the number of caller-owned clean wires for the explicit chain."""
+    """Return the number of caller-owned clean qubits for the explicit chain."""
     if type(width) is not int or width < 1:
         raise ValueError("Field inverse width must be a positive integer")
     exponent = width - 1
@@ -215,7 +215,7 @@ def field_inverse_chain_erase_ir(
     """Erase the known inverse and its live chain, preserving the source.
 
     Measurement slots are caller-owned and reused across products. The final
-    deletion of known-zero target wires reuses the least-significant slot.
+    deletion of known-zero target qubits reuses the least-significant slot.
     """
     words = _chain_words(
         source,

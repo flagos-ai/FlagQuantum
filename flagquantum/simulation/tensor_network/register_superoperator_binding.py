@@ -30,7 +30,7 @@ def register_superoperator_label_groups(
     Bindings contain original, undoubled integer labels, one MSB-first word per
     row-major register element. Quantum and classical bits both contribute axes.
     The existing register binder validates widths and bindings; zero-width and
-    empty registers need no connections. No graph or physical wires are created.
+    empty registers need no connections. No graph or physical qubits are created.
     """
     return tuple(
         conjugate_pair_labels(group, backward=backward)

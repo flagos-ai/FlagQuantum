@@ -241,10 +241,10 @@ def _assert_graph_stream(original: Any, clean_count: int) -> None:
         peak = logical
         for event in bound.events:
             if event.kind == "allocate":
-                live.update(event.wires)
+                live.update(event.qubits)
                 peak = max(peak, logical + len(live))
             else:
-                live.difference_update(event.wires)
+                live.difference_update(event.qubits)
         assert not live
         assert get_cost_value(direction, QubitCount()) == peak
 

@@ -21,7 +21,7 @@ def auto_partition_factories(
 ) -> dict[str, ComponentFactory]:
     """Retain child semantics through an explicit complete Program provider.
 
-    Empty partitions have a valid original wire representation. Nonempty
+    Empty partitions have a valid original qubit representation. Nonempty
     heterogeneous tuples fail the original array encoder and remain outside
     this constructor intake. Direct typed layouts use the existing owner.
     """

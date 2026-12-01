@@ -3,7 +3,7 @@
 # Adapted from Qualtran v0.7.0 IntState and IntEffect.
 # https://github.com/quantumlib/Qualtran/blob/bcb17bb25360ed68ce3bc084645db3e929799389/qualtran/bloqs/basic_gates/z_basis.py
 
-"""Bind integer basis vectors and covectors in big-endian wire order."""
+"""Bind integer basis vectors and covectors in big-endian qubit order."""
 
 from typing import Literal
 

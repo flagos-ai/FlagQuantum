@@ -55,7 +55,7 @@ def bind(record: ProgramRecord) -> tuple[Any, int]:
     provisional = bind_register_program(
         record, tuple(inputs), clean=tuple(range(offset, offset + 32))
     )
-    used = {wire for event in provisional.events for wire in event.wires}
+    used = {wire for event in provisional.events for wire in event.qubits}
     work = max(used, default=offset - 1) + 1
     return (
         bind_register_program(record, tuple(inputs), clean=tuple(range(offset, work))),

@@ -125,10 +125,10 @@ def compare_source_constructor(original: Any, direct: ProgramRecord) -> None:
     expected = bind_register_program(direct, tuple(ports.values()), **options)
     assert actual.circuit == expected.circuit and actual.outputs == expected.outputs
     assert [
-        (event.kind, event.wires, event.dirty, event.instruction_offset)
+        (event.kind, event.qubits, event.dirty, event.instruction_offset)
         for event in actual.events
     ] == [
-        (event.kind, event.wires, event.dirty, event.instruction_offset)
+        (event.kind, event.qubits, event.dirty, event.instruction_offset)
         for event in expected.events
     ]
     assert_source(

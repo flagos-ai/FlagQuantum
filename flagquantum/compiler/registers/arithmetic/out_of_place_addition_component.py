@@ -11,7 +11,7 @@ from ....core.ir.program.register_types import quantum_bit_type, unsigned_regist
 from ....core.ir.program.registers import Register, RegisterSide
 from ....core.ir.program.signatures import Signature
 from ..component_gate_function import bit_gate_function
-from ..component_wire_graph import WireCall, wire_component_program
+from ..component_wire_graph import WireCall, qubit_component_program
 from ..control.conjunction_program import and_component_program
 from .out_of_place_addition_structure import out_of_place_addition_components
 
@@ -65,7 +65,7 @@ def out_of_place_addition_program(
             else (conjunction, {"ctrl": (x, y), "target": (operands[2],)})
         )
     ports, sum_port = {"a": left, "b": right}, {"c": targets}
-    return wire_component_program(
+    return qubit_component_program(
         signature,
         {**ports, **(sum_port if adjoint else {})},
         {**ports, **({} if adjoint else sum_port)},

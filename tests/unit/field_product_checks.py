@@ -68,7 +68,7 @@ def product_source_stream(
                 and e.position not in used
             )
             used.add(event.position)
-            return (), {"reg": event.wires}
+            return (), {"reg": event.qubits}
         if isinstance(bloq, Free):
             event = next(
                 e
@@ -78,7 +78,7 @@ def product_source_stream(
                 and e.position not in used
             )
             used.add(event.position)
-            assert event.wires == inputs["reg"]
+            assert event.qubits == inputs["reg"]
             return (), {}
         if isinstance(bloq, (CNOT, Toffoli)):
             wires = inputs["ctrl"] + inputs["target"]

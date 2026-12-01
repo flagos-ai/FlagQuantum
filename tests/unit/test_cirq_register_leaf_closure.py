@@ -157,7 +157,7 @@ def test_nested_workspace_reserves_siblings_and_roundtrips_native_gate() -> None
         Instruction("cx", (0, 1)),
     )
     assert bound.outputs == ((0,),)
-    assert [(event.kind, event.wires) for event in bound.events] == [
+    assert [(event.kind, event.qubits) for event in bound.events] == [
         ("allocate", (1,)),
         ("allocate", (2,)),
         ("free", (2,)),
@@ -352,7 +352,7 @@ def test_recursive_original_and_erasure_retains_all_histories(
     assert sum(op.name == "measure" for op in bound.circuit.instructions) == 2
     model = get_cost_value(composite, QECGatesCost())
     assert (model.and_bloq, model.clifford, model.measurement) == (2, 2, 2)
-    assert [(event.kind, event.wires) for event in bound.events] == [
+    assert [(event.kind, event.qubits) for event in bound.events] == [
         ("allocate", (2,)),
         ("free", (2,)),
     ]
@@ -600,7 +600,7 @@ def test_native_measurements_isolate_keys_and_restore_private_work() -> None:
         target = source_branch(expected, (data, record, work), state, history)
         torch.testing.assert_close(actual, torch.from_numpy(target), atol=3e-12, rtol=0)
         assert torch.count_nonzero(actual[1::2]) == 0
-    assert [(event.kind, event.wires) for event in bound.events] == [
+    assert [(event.kind, event.qubits) for event in bound.events] == [
         ("allocate", (2,)),
         ("free", (2,)),
     ]
@@ -690,7 +690,7 @@ def test_controlled_native_work_matches_original_decomposition() -> None:
         ).ir.instructions
     )
     assert len(bound.circuit.instructions) == 9
-    assert [(event.kind, event.wires) for event in bound.events] == [
+    assert [(event.kind, event.qubits) for event in bound.events] == [
         ("allocate", (2,)),
         ("free", (2,)),
     ]

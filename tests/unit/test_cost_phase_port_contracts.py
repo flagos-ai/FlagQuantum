@@ -407,7 +407,7 @@ def test_cost_free_phase_still_evaluates_and_cleans_unused_right_results() -> No
     torch.testing.assert_close(actual[:, 0, :], target_state, atol=3e-12, rtol=0)
     assert torch.count_nonzero(actual[:, 1, :]) == 0
     assert [event.kind for event in bound.events] == ["allocate", "free"]
-    assert all(event.wires == (2,) for event in bound.events)
+    assert all(event.qubits == (2,) for event in bound.events)
     assert Counter(gate.name for gate in bound.circuit.instructions) == {
         "cx": 2,
         "phase": 1,

@@ -17,7 +17,7 @@ def addition_components(
     *,
     adjoint: bool = False,
 ) -> tuple[AdditionComponent, ...]:
-    """Return source-order components over explicit MSB-first wire identities.
+    """Return source-order components over explicit MSB-first qubit identities.
 
     Carry identities are lower-bit first. Invert abstract components before
     their measured decomposition. The sequence owns no allocation or numerics.

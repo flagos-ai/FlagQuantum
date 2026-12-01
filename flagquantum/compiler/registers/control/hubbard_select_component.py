@@ -9,8 +9,8 @@ from math import pi
 from ....core.ir import Instruction
 from ....core.ir.program import ProgramRecord
 from ..component_adjoint import adjoint_component_calls
-from ..component_wire_graph import WireCall, wire_component_program
-from ..control.unary_wire_calls import bit_wire_call
+from ..component_wire_graph import WireCall, qubit_component_program
+from ..control.unary_wire_calls import bit_qubit_call
 from ..layout.hubbard_signatures import hubbard_signature
 from ..lookup.hubbard_majorana_component import hubbard_majorana_program
 from ..lookup.hubbard_spin_up_component import hubbard_spin_up_program
@@ -78,13 +78,13 @@ def hubbard_select_program(
     exchange("p_y", "q_y", swap)
     exchange("p_x", "q_x", swap)
     if controlled:
-        phase = bit_wire_call(Instruction("sdg", ports["control"]))
-        inverse_phase = bit_wire_call(Instruction("s", (0,)))[0]
-        sign = bit_wire_call(Instruction("cz", (*ports["control"], *ports["U"])))
+        phase = bit_qubit_call(Instruction("sdg", ports["control"]))
+        inverse_phase = bit_qubit_call(Instruction("s", (0,)))[0]
+        sign = bit_qubit_call(Instruction("cz", (*ports["control"], *ports["U"])))
     else:
         phase = (scalar_phase_program(-pi / 2), {})
         inverse_phase = scalar_phase_program(pi / 2)
-        sign = bit_wire_call(Instruction("z", ports["U"]))
+        sign = bit_qubit_call(Instruction("z", ports["U"]))
     calls.extend((phase, sign))
     calls.append(
         (
@@ -98,7 +98,7 @@ def hubbard_select_program(
             },
         )
     )
-    root = wire_component_program(signature, ports, ports, calls)
+    root = qubit_component_program(signature, ports, ports, calls)
     if not adjoint:
         return root
     pairs = [

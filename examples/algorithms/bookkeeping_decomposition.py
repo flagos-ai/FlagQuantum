@@ -29,8 +29,8 @@ from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.core.ir.program.registers import Register
 from flagquantum.core.ir.program.signatures import Signature
 from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.conjunction_symbols import and_wire_symbol
-from flagquantum.drawer.partition_symbols import partition_wire_symbol
+from flagquantum.drawer.conjunction_symbols import and_qubit_symbol
+from flagquantum.drawer.partition_symbols import partition_qubit_symbol
 from flagquantum.drawer.register_score import RegisterStep
 from flagquantum.drawer.register_score_data import (
     MusicalScoreData,
@@ -38,7 +38,7 @@ from flagquantum.drawer.register_score_data import (
     SymbolClass,
     register_score_data,
 )
-from flagquantum.drawer.swap_symbols import swap_wire_symbol
+from flagquantum.drawer.swap_symbols import swap_qubit_symbol
 
 
 def bookkeeping_program(
@@ -71,10 +71,10 @@ def bookkeeping_symbols(record: ProgramRecord) -> RegisterWireSymbolSupplier:
     ) -> tuple[SymbolClass, dict[str, str | int | bool]]:
         names = tuple(r.name for r in functions[step.name].registers or ())
         if names == ("ctrl", "target"):
-            return and_wire_symbol(step, register, index, values=(1, 1))
+            return and_qubit_symbol(step, register, index, values=(1, 1))
         if names == ("ctrl", "x", "y"):
-            return swap_wire_symbol(step, register, index, controlled=True)
-        return partition_wire_symbol(step, register, index)
+            return swap_qubit_symbol(step, register, index, controlled=True)
+        return partition_qubit_symbol(step, register, index)
 
     return supply
 

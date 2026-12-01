@@ -45,7 +45,7 @@ def register_tensor_label_groups(
 
     Each port maps to one tuple of bit labels per row-major word element, even
     for a scalar word. Labels refer to the caller's existing tensor graph, not
-    physical wire ownership. Zero-width/empty ports require no mapping. Extra
+    physical qubit ownership. Zero-width/empty ports require no mapping. Extra
     keys are ignored, while missing live ports raise KeyError. No labels are
     allocated, renamed or deduplicated here.
     """

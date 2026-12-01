@@ -33,7 +33,7 @@ from .kmb_operations import OPERATION_NAMES
 
 @dataclass(frozen=True)
 class KmxCircuitStats:
-    """Counts of serialized records and inferred wire widths."""
+    """Counts of serialized records and inferred qubit widths."""
 
     qubits: int
     bits: int
@@ -222,14 +222,14 @@ def inspect_kmx(text: str) -> KmxCircuitStats:
 
 
 def concatenate_kmx(left: str, right: str) -> str:
-    """Append ordered records on shared wire IDs, preferring the left registers."""
+    """Append ordered records on shared qubit IDs, preferring the left registers."""
     first = read_kmx_circuit(left)
     second = read_kmx_circuit(right)
     return (first + second).to_kmx()
 
 
 def repeat_kmx(text: str, repetitions: int) -> str:
-    """Repeat ordered records on the same wires and retain the original registers."""
+    """Repeat ordered records on the same qubits and retain the original registers."""
     if not 0 <= repetitions < 1 << 64:
         raise ValueError("KMX repetitions must fit an unsigned 64-bit integer")
     circuit = read_kmx_circuit(text)

@@ -2,7 +2,7 @@
 # Adapted from the locked Kickmix generators.
 # https://github.com/quantumlib/Qualtran/tree/9a0c11a4ee7697c082fbf8f2e1e8bf4a71fcb453/kickmix/src/kickmix/gen/gf_arithmetic
 
-"""Fixed-wire binary field transforms in the pinned Kickmix gate order."""
+"""Fixed-qubit binary field transforms in the pinned Kickmix gate order."""
 
 from math import gcd
 
@@ -70,7 +70,7 @@ def binary_linear_map_ir(
     *,
     adjoint: bool = False,
 ) -> tuple[Instruction, ...]:
-    """Apply an invertible binary matrix in place, using fixed big-endian wires.
+    """Apply an invertible binary matrix in place, using fixed big-endian qubits.
 
     Column zero multiplies the least-significant input bit. Bit zero of
     each column is the coefficient of the least-significant output bit.
@@ -188,7 +188,7 @@ def field_frobenius_ir(
     modulus: int,
     adjoint: bool = False,
 ) -> tuple[Instruction, ...]:
-    """Apply the selected Frobenius power on fixed big-endian register wires."""
+    """Apply the selected Frobenius power on fixed big-endian register qubits."""
     width = len(target)
     _validate_field(width, modulus)
     _validate_registers(target)

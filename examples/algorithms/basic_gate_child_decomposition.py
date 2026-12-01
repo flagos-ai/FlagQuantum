@@ -30,16 +30,16 @@ from flagquantum.compiler.registers.primitives.swap_component import SwapDeclara
 from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.core.ir.program.registers import Register, RegisterSide
 from flagquantum.drawer.conjunction_symbols import (
-    and_wire_symbol,
-    multi_and_wire_symbol,
+    and_qubit_symbol,
+    multi_and_qubit_symbol,
 )
-from flagquantum.drawer.controlled_not_symbols import controlled_not_wire_symbol
-from flagquantum.drawer.partition_symbols import split_join_wire_symbol
+from flagquantum.drawer.controlled_not_symbols import controlled_not_qubit_symbol
+from flagquantum.drawer.partition_symbols import split_join_qubit_symbol
 from flagquantum.drawer.register_score import RegisterStep
 from flagquantum.drawer.register_score_data import (
     RegisterWireSymbolSupplier,
     SymbolClass,
-    adjoint_wire_symbol,
+    adjoint_qubit_symbol,
 )
 
 
@@ -47,8 +47,8 @@ def _fanout_symbols(
     step: RegisterStep, register: Register | None, index: tuple[int, ...] | None
 ) -> tuple[SymbolClass, dict[str, str | int | bool]]:
     if step.name == "fanout_cx":
-        return controlled_not_wire_symbol(step, register, index)
-    return split_join_wire_symbol(step, register, index)
+        return controlled_not_qubit_symbol(step, register, index)
+    return split_join_qubit_symbol(step, register, index)
 
 
 def _predicate(root: object) -> PredicateExample | None:
@@ -88,11 +88,11 @@ def _predicate_symbols(
             register.adjoint() if uncompute and register is not None else register
         )
         if len(activation) == 2:
-            return and_wire_symbol(
+            return and_qubit_symbol(
                 step, register, index, values=(activation[0], activation[1])
             )
-        symbol = multi_and_wire_symbol(step, original, index, values=activation)
-        return adjoint_wire_symbol(*symbol) if uncompute else symbol
+        symbol = multi_and_qubit_symbol(step, original, index, values=activation)
+        return adjoint_qubit_symbol(*symbol) if uncompute else symbol
 
     return supply
 

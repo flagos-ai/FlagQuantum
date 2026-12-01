@@ -182,7 +182,7 @@ def test_source_calls_full_primitive_stream_all_complex_branches_and_resources(
     assert registers is not None
     ports = {r.name: wires for r, wires in zip(registers, inputs, strict=True)}
     allocations = tuple(
-        w for event in bound.events if event.kind == "allocate" for w in event.wires
+        w for event in bound.events if event.kind == "allocate" for w in event.qubits
     )
     expected_gates = reference_arithmetic_gates(
         source,

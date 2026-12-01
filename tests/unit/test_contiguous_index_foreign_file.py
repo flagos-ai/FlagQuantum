@@ -75,12 +75,12 @@ def _assert_lifetime_instructions(
         compare(event.instruction_offset)
         if event.kind == "allocate":
             qids = next(supplied)
-            assert len(qids) == len(event.wires)
+            assert len(qids) == len(event.qubits)
             assert not set(qids) & set(live.values())
-            live.update(zip(event.wires, qids, strict=True))
+            live.update(zip(event.qubits, qids, strict=True))
         else:
             assert event.kind == "free"
-            for wire in event.wires:
+            for wire in event.qubits:
                 del live[wire]
     compare(len(bound.circuit.instructions))
     assert next(supplied, None) is None

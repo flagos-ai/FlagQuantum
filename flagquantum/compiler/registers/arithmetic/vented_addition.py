@@ -2,7 +2,7 @@
 # Adapted from locked Kickmix gen_iadd_classical.cc.
 # https://github.com/quantumlib/Qualtran/blob/9a0c11a4ee7697c082fbf8f2e1e8bf4a71fcb453/kickmix/src/kickmix/gen/adders/gen_iadd_classical.cc
 
-"""Two-clean-wire mixed addition with measured intermediate carries."""
+"""Two-clean-qubit mixed addition with measured intermediate carries."""
 
 from ....core.classical_dataflow import ClassicalXor
 from ....core.ir import Instruction
@@ -154,7 +154,7 @@ def vented_addition_ir(
     Words are big-endian. A short copy word starts at the least significant
     end of the target. Its least significant port may be None. An additional
     high copy port becomes the high sum bit. The caller owns two pre-cleared
-    work wires, the reusable result slot, and the vent slots in source order.
+    work qubits, the reusable result slot, and the vent slots in source order.
     Used vent slots must already be defined and receive XOR updates.
     """
     if control is False:

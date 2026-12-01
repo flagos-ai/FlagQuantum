@@ -56,7 +56,7 @@ def test_channel_composition_releases_clean_work_and_counts_emitted_leaves() -> 
     outputs = builder.call_dict("damp", builder.inputs)
     program = copy_component_program(builder.finalize(outputs))
     bound = bind_register_program(program, ((0,),), clean=(1,))
-    assert [(event.kind, event.wires) for event in bound.events] == [
+    assert [(event.kind, event.qubits) for event in bound.events] == [
         ("allocate", (1,)),
         ("free", (1,)),
     ]

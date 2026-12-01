@@ -9,7 +9,7 @@ from flagquantum import Circuit
 from flagquantum.compiler._component_trace.call_graph import symbolic_call_graph
 from flagquantum.compiler._component_trace.resource_generalization import PhaseCall
 from flagquantum.core.ir import Instruction
-from flagquantum.drawer.register_score_data import adjoint_wire_symbol
+from flagquantum.drawer.register_score_data import adjoint_qubit_symbol
 from flagquantum.ecosystem.cirq import from_cirq, to_cirq
 from flagquantum.ecosystem.pennylane import (
     from_pennylane,
@@ -42,7 +42,7 @@ def test_atomic_s_and_adjoint_leaf_and_display() -> None:
         assert list(source_graph.nodes) == [source] and not source_graph.edges
         assert not graph.direct_calls and graph.leaf_counts == {call: leaves[source]}
         symbol, attributes = (
-            adjoint_wire_symbol("TextBox", {"text": "S"})
+            adjoint_qubit_symbol("TextBox", {"text": "S"})
             if inverse
             else ("TextBox", {"text": "S"})
         )

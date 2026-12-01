@@ -12,7 +12,7 @@ def test_source_qrom_wire_glyphs() -> None:
     pytest.importorskip("qualtran")
     from qualtran.bloqs.data_loading import QROM
 
-    from flagquantum.drawer.qrom_symbols import qrom_wire_symbol
+    from flagquantum.drawer.qrom_symbols import qrom_qubit_symbol
     from flagquantum.drawer.register_score import RegisterStep
 
     step = RegisterStep("QROM", (), (), gate="qrom")
@@ -21,6 +21,8 @@ def test_source_qrom_wire_glyphs() -> None:
         source = QROM.build_from_data(data, data, data, num_controls=1)
         for register in (None, *source.signature):
             symbol = source.wire_symbol(register)
-            native = qrom_wire_symbol(step, register.name if register else None, "THRU")
+            native = qrom_qubit_symbol(
+                step, register.name if register else None, "THRU"
+            )
             expected = {"text": symbol.text} if hasattr(symbol, "text") else {}
             assert native == (type(symbol).__name__, expected)

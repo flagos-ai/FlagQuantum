@@ -140,7 +140,7 @@ def test_typed_array_boundaries_and_through_calls_match_source(
         return "TextBox", {"text": "H"}
 
     actual = register_score_data(
-        component_register_score(record, lane_manager=native), wire_symbol=h_symbols
+        component_register_score(record, lane_manager=native), qubit_symbol=h_symbols
     )
     expected = get_musical_score_data(original, manager=source)
     assert_source_geometry(actual, expected)
@@ -166,7 +166,7 @@ def test_full_add_array_split_join_work_and_output_callbacks_match_source(
     native = TrackedLanes(reserve)
     source = source_manager(reserve)
     score = component_register_score(record, style=style, lane_manager=native)
-    actual = register_score_data(score, wire_symbol=symbols(record, {}))
+    actual = register_score_data(score, qubit_symbol=symbols(record, {}))
     expected = get_musical_score_data(
         Add(QUInt(width)).decompose_bloq(), manager=source
     )

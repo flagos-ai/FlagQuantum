@@ -2,7 +2,7 @@
 # Adapted from locked Kickmix gen_cmp_low_space.cc.
 # https://github.com/quantumlib/Qualtran/blob/9a0c11a4ee7697c082fbf8f2e1e8bf4a71fcb453/kickmix/src/kickmix/gen/comparators/gen_cmp_low_space.cc
 
-"""Three-clean-wire comparison and its measured prefix corrections."""
+"""Three-clean-qubit comparison and its measured prefix corrections."""
 
 from ....core.ir import Instruction
 from ..._component_trace.trace import ComponentCall
@@ -173,7 +173,7 @@ def low_space_less_than_ir(
     control: int | bool = True,
     export: PhysicalTrace | None = None,
 ) -> tuple[Instruction, ...]:
-    """Emit the locked three-clean-wire comparison for a classical right word.
+    """Emit the locked three-clean-qubit comparison for a classical right word.
 
     Big-endian right words may be shorter and are padded with leading zeros.
     A quantum control appends a high comparison bit as in the source.

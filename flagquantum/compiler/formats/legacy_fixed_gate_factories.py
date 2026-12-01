@@ -31,7 +31,7 @@ def _fixed_gate_factory(
     if arguments.keys() - allowed:
         raise SerializationError(f"Unexpected constructor arguments for {gate!r}")
     adjoint = arguments.get("is_adjoint", False)
-    # The wire codec represents source booleans as integer arguments.
+    # The qubit codec represents source booleans as integer arguments.
     if type(adjoint) not in (bool, int) or adjoint not in (0, 1):
         raise SerializationError("Gate is_adjoint must be a boolean or binary integer")
     operation = f"{gate}dg" if adjoint else gate

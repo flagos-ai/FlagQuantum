@@ -19,21 +19,21 @@ from flagquantum.compiler.registers.phase.hamming_phasing_component import (
 from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.core.ir.program.registers import Register, RegisterSide
 from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.conjunction_symbols import and_wire_symbol
-from flagquantum.drawer.controlled_not_symbols import controlled_not_wire_symbol
+from flagquantum.drawer.conjunction_symbols import and_qubit_symbol
+from flagquantum.drawer.controlled_not_symbols import controlled_not_qubit_symbol
 from flagquantum.drawer.partition_symbols import (
-    partition_wire_symbol,
-    split_join_wire_symbol,
+    partition_qubit_symbol,
+    split_join_qubit_symbol,
 )
 from flagquantum.drawer.register_score import RegisterStep
 from flagquantum.drawer.register_score_data import (
     MusicalScoreData,
     RegisterWireSymbolSupplier,
     SymbolClass,
-    adjoint_wire_symbol,
+    adjoint_qubit_symbol,
     register_score_data,
 )
-from flagquantum.drawer.rotation_symbols import rotation_wire_symbol
+from flagquantum.drawer.rotation_symbols import rotation_qubit_symbol
 
 
 def hamming_phase_program(
@@ -72,7 +72,7 @@ def hamming_symbols(
         names = tuple(port.name for port in ports)
         if step.name.startswith("weight_phase_"):
             position = int(step.name.removeprefix("weight_phase_"))
-            return rotation_wire_symbol(
+            return rotation_qubit_symbol(
                 step,
                 register,
                 index,
@@ -90,21 +90,21 @@ def hamming_symbols(
             elif register.name == "x":
                 symbol = "TextBox", {"text": "HammingWeightCompute"}
             else:
-                symbol = partition_wire_symbol(
+                symbol = partition_qubit_symbol(
                     step, register.adjoint() if inverse else register, index
                 )
-            return adjoint_wire_symbol(*symbol) if inverse else symbol
+            return adjoint_qubit_symbol(*symbol) if inverse else symbol
         if names == ("out", "phase_grad"):
             if register is None:
                 return "Text", {"text": "QvrPhaseGradient", "fontsize": 10}
             if register.name == "out":
                 return "TextBox", {"text": "QvrPhaseGradient"}
-            return partition_wire_symbol(step, register, index)
+            return partition_qubit_symbol(step, register, index)
         if names == ("ctrl", "target"):
             return (
-                and_wire_symbol
+                and_qubit_symbol
                 if ports[0].shape_symbolic
-                else controlled_not_wire_symbol
+                else controlled_not_qubit_symbol
             )(step, register, index)
         if names == ("reg",):
             if register is None:
@@ -119,8 +119,8 @@ def hamming_symbols(
         if names == ("reg", "reg") and not any(port.shape_symbolic for port in ports):
             if register is None:
                 return "Text", {"text": "Cast", "fontsize": 10}
-            return partition_wire_symbol(step, register, index)
-        return split_join_wire_symbol(step, register, index)
+            return partition_qubit_symbol(step, register, index)
+        return split_join_qubit_symbol(step, register, index)
 
     return supply
 

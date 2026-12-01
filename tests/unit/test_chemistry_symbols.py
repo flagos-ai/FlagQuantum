@@ -24,7 +24,7 @@ from flagquantum.core.ir.program.register_types import (
     quantum_bit_type,
 )
 from flagquantum.core.ir.program.registers import Register
-from flagquantum.drawer.chemistry_symbols import number_phase_wire_symbol
+from flagquantum.drawer.chemistry_symbols import number_phase_qubit_symbol
 from flagquantum.drawer.register_score import RegisterStep, layout_register_score
 from flagquantum.drawer.register_score_data import register_score_data
 from tests.unit.test_drawer_component_score import assert_source_geometry
@@ -77,7 +77,7 @@ def test_phase_score_preserves_polarity_target_and_full_connector(values):
         outputs=identities,
     )
     result = register_score_data(
-        score, register_wire_symbol=partial(number_phase_wire_symbol, values=values)
+        score, register_qubit_symbol=partial(number_phase_qubit_symbol, values=values)
     )
     assert_source_geometry(result, get_musical_score_data(graph), ordered_ports=True)
 

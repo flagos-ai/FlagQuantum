@@ -28,7 +28,7 @@ def test_scalar_phase_sign_and_complete_entangled_round_trip(
     if sdk == "cirq":
         wires = (cirq.NamedQubit("b"), cirq.NamedQubit("a"))
         source = cirq.FrozenCircuit(cirq.global_phase_operation(np.exp(1j * angle)))
-        ir = from_cirq(source, wire_order=wires)
+        ir = from_cirq(source, qubit_order=wires)
         expected = np.exp(1j * angle)
         exported = to_cirq(
             CircuitIR(
@@ -38,7 +38,7 @@ def test_scalar_phase_sign_and_complete_entangled_round_trip(
         operator = exported.unitary(qubit_order=cirq.LineQubit.range(2))
     else:
         source = qml.tape.QuantumScript([qml.GlobalPhase(angle)])
-        ir = from_pennylane(source, wire_order=("b", "a"))
+        ir = from_pennylane(source, qubit_order=("b", "a"))
         expected = np.exp(-1j * angle)
         operator = qml.matrix(
             to_pennylane(
@@ -67,15 +67,15 @@ def test_scalar_phase_sign_and_complete_entangled_round_trip(
 def test_declared_mapping_and_invalid_carriers() -> None:
     a, b = cirq.LineQubit.range(2)
     source = cirq.Circuit(cirq.X(a))
-    assert from_cirq(source, wire_order=(b, a)).instructions[0].wires == (1,)
+    assert from_cirq(source, qubit_order=(b, a)).instructions[0].wires == (1,)
     script = qml.tape.QuantumScript([qml.PauliX("a")])
-    assert from_pennylane(script, wire_order=("b", "a")).instructions[0].wires == (1,)
+    assert from_pennylane(script, qubit_order=("b", "a")).instructions[0].wires == (1,)
     for order in ((), (a, a), (b,), (cirq.LineQid(0, dimension=3),)):
         with pytest.raises(ValueError):
-            from_cirq(source, wire_order=order)
+            from_cirq(source, qubit_order=order)
     for labels in ((), ("a", "a"), ("b",)):
         with pytest.raises(ValueError):
-            from_pennylane(script, wire_order=labels)
+            from_pennylane(script, qubit_order=labels)
     with pytest.raises(ValueError):
         from_cirq(cirq.Circuit(cirq.global_phase_operation(1j)))
     with pytest.raises(ValueError):

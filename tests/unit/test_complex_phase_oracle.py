@@ -265,7 +265,7 @@ def test_controlled_protocol_and_non_self_adjoint_encoder() -> None:
         3,
     )
     source = SourceOracle(ExampleSelect(2, 1), 3)
-    assert oracle.wire_symbols() == cirq.circuit_diagram_info(source).wire_symbols
+    assert oracle.qubit_symbols() == cirq.circuit_diagram_info(source).wire_symbols
     assert [(r.name, r.bitsize) for r in oracle.signature] == [
         (r.name, r.bitsize) for r in source.signature
     ]
@@ -330,7 +330,7 @@ def test_original_diagram_fixture_and_opaque_controlled_encoder() -> None:
         (Register("target", word),),
         5,
     )
-    assert native.wire_symbols() == cirq.circuit_diagram_info(source).wire_symbols
-    assert native.wire_symbols() == ("@", "ROTy", "ROTy", "ROTy")
+    assert native.qubit_symbols() == cirq.circuit_diagram_info(source).wire_symbols
+    assert native.qubit_symbols() == ("@", "ROTy", "ROTy", "ROTy")
     with pytest.raises(TypeError, match="unexpected keyword argument 'control'"):
         cirq.decompose_once(GateHelper(source_encoder).operation)

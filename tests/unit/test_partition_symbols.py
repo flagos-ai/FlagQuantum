@@ -20,7 +20,7 @@ from flagquantum.compiler.registers.layout.component_partition import (
 )
 from flagquantum.core.ir.program.register_types import opaque_register_type
 from flagquantum.core.ir.program.registers import Register, RegisterSide
-from flagquantum.drawer.partition_symbols import partition_wire_symbol
+from flagquantum.drawer.partition_symbols import partition_qubit_symbol
 from flagquantum.drawer.register_score import RegisterStep, layout_register_score
 from flagquantum.drawer.register_score_data import register_score_data
 from tests.unit.test_drawer_component_score import assert_source_geometry
@@ -84,7 +84,7 @@ def test_shaped_partition_score_matches_source(reverse, shape):
         output_registers=right,
         outputs=outputs,
     )
-    native = register_score_data(score, register_wire_symbol=partition_wire_symbol)
+    native = register_score_data(score, register_qubit_symbol=partition_qubit_symbol)
     assert_source_geometry(native, original, ordered_ports=True)
 
 
@@ -107,18 +107,18 @@ def test_two_word_ports_and_through_glyph_match_source(reverse):
     )
     for native, foreign in zip(signature, source.signature, strict=True):
         expected = source.wire_symbol(foreign)
-        assert partition_wire_symbol(step, native, ()) == (
+        assert partition_qubit_symbol(step, native, ()) == (
             type(expected).__name__,
             {"text": expected.text},
         )
     through = Register("label", opaque_register_type(1), side=RegisterSide.THRU)
     expected = source.wire_symbol(SourceRegister("label", QAny(1), side=Side.THRU))
-    assert partition_wire_symbol(step, through, None) == (
+    assert partition_qubit_symbol(step, through, None) == (
         type(expected).__name__,
         {"text": expected.text},
     )
     empty = source.wire_symbol(None)
-    assert partition_wire_symbol(step, None, None) == (
+    assert partition_qubit_symbol(step, None, None) == (
         type(empty).__name__,
         {"text": empty.text, "fontsize": empty.fontsize},
     )

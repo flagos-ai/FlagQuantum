@@ -390,7 +390,7 @@ class LinearCombinationBlockEncoding:
         positive-controlled LCU before adding the structured controls. With
         adjoint=True this takes the adjoint of that specialized root, not a
         generic control wrapper around an already-adjoint operation. Repeated
-        roots pass packed existing_control wires and their newest-first
+        roots pass packed existing_control qubits and their newest-first
         existing_control_values, ending in one. Only one new bit is supported
         on those roots, preserving the source builder boundary.
         """

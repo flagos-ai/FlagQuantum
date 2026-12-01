@@ -22,11 +22,11 @@ from flagquantum import Circuit
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program.register_types import quantum_bit_type
 from flagquantum.core.ir.program.registers import Register
-from flagquantum.drawer.control_symbols import multi_control_wire_symbol
-from flagquantum.drawer.partition_symbols import partition_wire_symbol
+from flagquantum.drawer.control_symbols import multi_control_qubit_symbol
+from flagquantum.drawer.partition_symbols import partition_qubit_symbol
 from flagquantum.drawer.register_score import RegisterStep, layout_register_score
 from flagquantum.drawer.register_score_data import SymbolClass, register_score_data
-from flagquantum.drawer.rotation_symbols import rotation_wire_symbol
+from flagquantum.drawer.rotation_symbols import rotation_qubit_symbol
 from flagquantum.ecosystem.cirq._gate_metadata import cirq_gate_wire_symbol
 from flagquantum.ecosystem.cirq._register_emitter import import_register_emitter
 
@@ -116,16 +116,16 @@ def test_generic_child_control_and_target_wire_symbols_match_actual_source(
     ) -> tuple[SymbolClass, dict[str, str | int | bool]]:
         assert register == target and index == ()
         if gate == cirq.rx(0.3):
-            return rotation_wire_symbol(step, register, index, axis="x", parameter=0.3)
+            return rotation_qubit_symbol(step, register, index, axis="x", parameter=0.3)
         if isinstance(gate, (cirq.MatrixGate, cirq.ZPowGate)) and gate not in (
             cirq.Z,
             cirq.S,
         ):
-            return partition_wire_symbol(step, register, index)
+            return partition_qubit_symbol(step, register, index)
         return glyph, attributes
 
     step = RegisterStep(str(source))
-    assert multi_control_wire_symbol(
+    assert multi_control_qubit_symbol(
         step,
         None,
         None,
@@ -141,7 +141,7 @@ def test_generic_child_control_and_target_wire_symbols_match_actual_source(
         )
         foreign = source.signature.get_left(register.name)
         for index in indices:
-            actual = multi_control_wire_symbol(
+            actual = multi_control_qubit_symbol(
                 step,
                 register,
                 index,
@@ -171,7 +171,7 @@ def test_symbolic_controls_retain_title_and_target_but_refuse_individual_polarit
         return "ModPlus", {}
 
     step = RegisterStep(str(source))
-    assert multi_control_wire_symbol(
+    assert multi_control_qubit_symbol(
         step,
         None,
         None,
@@ -179,7 +179,7 @@ def test_symbolic_controls_retain_title_and_target_but_refuse_individual_polarit
         target_register=target,
         target_symbol=child_symbol,
     ) == ("Text", {"text": str(source), "fontsize": 10})
-    assert multi_control_wire_symbol(
+    assert multi_control_qubit_symbol(
         step,
         tuple(signature)[1],
         (),
@@ -190,7 +190,7 @@ def test_symbolic_controls_retain_title_and_target_but_refuse_individual_polarit
     with pytest.raises(ValueError, match="symbolic"):
         source.wire_symbol(source.signature.get_left("controls"), (0,))
     with pytest.raises(ValueError, match="symbolic"):
-        multi_control_wire_symbol(
+        multi_control_qubit_symbol(
             step,
             tuple(signature)[0],
             (0,),
@@ -199,7 +199,7 @@ def test_symbolic_controls_retain_title_and_target_but_refuse_individual_polarit
             target_symbol=child_symbol,
         )
     with pytest.raises(ValueError, match="element index"):
-        multi_control_wire_symbol(
+        multi_control_qubit_symbol(
             step,
             tuple(signature)[0],
             None,
@@ -224,15 +224,15 @@ def test_multi_control_glyph_dispatch_uses_normal_native_score_path() -> None:
         input_registers=registers,
         output_registers=registers,
     )
-    from flagquantum.drawer.basis_symbols import pauli_basis_wire_symbol
+    from flagquantum.drawer.basis_symbols import pauli_basis_qubit_symbol
 
     callback = partial(
-        multi_control_wire_symbol,
+        multi_control_qubit_symbol,
         values=values,
         target_register=Register("q", quantum_bit_type()),
-        target_symbol=partial(pauli_basis_wire_symbol, gate="x"),
+        target_symbol=partial(pauli_basis_qubit_symbol, gate="x"),
     )
-    data = register_score_data(score, register_wire_symbol=callback)
+    data = register_score_data(score, register_qubit_symbol=callback)
     glyphs = [item for item in data["soqs"] if item["seq_x"] == 0]
     assert [item["symb_cls"] for item in glyphs] == [
         "Circle",

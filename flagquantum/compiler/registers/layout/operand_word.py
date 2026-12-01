@@ -67,7 +67,7 @@ def bind_operand_word_or_integer(
 
 
 def bind_z_word(operands: tuple[_Operand, ...]) -> tuple[_Control, ...]:
-    """Require quantum wires, Z-basis slots or ordinary Boolean literals."""
+    """Require quantum qubits, Z-basis slots or ordinary Boolean literals."""
     word = tuple(item for item in operands if not isinstance(item, _XBasisTarget))
     if len(word) != len(operands):
         raise ValueError("Expected a Z-basis operand word")

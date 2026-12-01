@@ -28,7 +28,7 @@ def controlled_xor_ir(
 
     Equal nonempty registers and the control must be globally distinct. Toffoli
     stays atomic, matching the original source's declared compilation target.
-    There are no work wires or measurements for this positive-controlled body.
+    There are no work qubits or measurements for this positive-controlled body.
     """
     if not source or len(source) != len(target):
         raise ValueError("Controlled XOR requires equal nonempty registers")
@@ -50,7 +50,7 @@ def grouped_controlled_xor_ir(
 ) -> tuple[Instruction, ...]:
     """Bind control words to one predicate around the whole positive XOR body.
 
-    All words are MSB first. For m controls, max(0,m-1) clean work wires and
+    All words are MSB first. For m controls, max(0,m-1) clean work qubits and
     measurement slots belong to the caller. Controls and source are preserved;
     the arbitrary target changes and all work returns to zero. XOR is its own
     inverse. Classical slots retain their final measured values.

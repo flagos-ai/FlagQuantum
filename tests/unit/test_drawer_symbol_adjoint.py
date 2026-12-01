@@ -32,7 +32,7 @@ from flagquantum.drawer.register_score import RegisterStep
 from flagquantum.drawer.register_score_data import (
     PortSide,
     SymbolClass,
-    adjoint_wire_symbol,
+    adjoint_qubit_symbol,
     register_score_data,
 )
 from tests.unit.measurement_checks import forced_branch
@@ -77,7 +77,7 @@ def test_text_adjoint_matches_source_including_dagger_stripping(
     for _ in range(3):
         previous = actual[1].copy()
         previous_attributes = actual[1]
-        actual = adjoint_wire_symbol(*actual)
+        actual = adjoint_qubit_symbol(*actual)
         expected = expected.adjoint()
         assert actual == (
             expected.json_dict()["symb_cls"],
@@ -107,7 +107,7 @@ def test_directional_and_self_adjoint_symbols_match_source(
     for _ in range(3):
         previous_attributes = actual[1]
         previous = previous_attributes.copy()
-        actual = adjoint_wire_symbol(*actual)
+        actual = adjoint_qubit_symbol(*actual)
         expected = expected.adjoint()
         assert actual == (
             expected.json_dict()["symb_cls"],
@@ -121,13 +121,13 @@ def test_directional_and_self_adjoint_symbols_match_source(
 def test_invalid_text_is_rejected_without_mutating_attributes(text: int | bool) -> None:
     attributes: dict[str, str | int | bool] = {"text": text}
     with pytest.raises(TypeError, match="string text"):
-        adjoint_wire_symbol("TextBox", attributes)
+        adjoint_qubit_symbol("TextBox", attributes)
     assert attributes == {"text": text}
 
 
 def test_missing_text_reports_the_required_attribute() -> None:
     with pytest.raises(KeyError, match="text"):
-        adjoint_wire_symbol("Text", {"fontsize": 13})
+        adjoint_qubit_symbol("Text", {"fontsize": 13})
 
 
 @pytest.mark.parametrize("inverse", [False, True])
@@ -168,10 +168,10 @@ def test_component_adjoint_callback_gates_matrix_phase_and_append(
             return "Text", {"text": "", "fontsize": 10}
         attributes: dict[str, str | int | bool] = {"text": step.name[0].upper()}
         if step.name.endswith("dg"):
-            return adjoint_wire_symbol("TextBox", attributes)
+            return adjoint_qubit_symbol("TextBox", attributes)
         return "TextBox", attributes
 
-    data = register_score_data(component_register_score(record), wire_symbol=symbols)
+    data = register_score_data(component_register_score(record), qubit_symbol=symbols)
     assert_source_geometry(data, get_musical_score_data(reference))
     assert bind_register_program(record, ((0,), (1,))).circuit.instructions == before
     assert_source(
@@ -226,5 +226,5 @@ def test_generic_source_adjoint_delegation_matches_native_glyph(
         .json_dict()
     )
     metadata = glyph.json_dict()
-    actual = adjoint_wire_symbol(metadata["symb_cls"], metadata["symb_attributes"])
+    actual = adjoint_qubit_symbol(metadata["symb_cls"], metadata["symb_attributes"])
     assert actual == (expected["symb_cls"], expected["symb_attributes"])

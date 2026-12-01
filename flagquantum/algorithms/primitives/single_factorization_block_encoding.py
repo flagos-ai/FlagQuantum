@@ -26,7 +26,7 @@ class SingleFactorizationOneBody:
     A standalone one-body table has only row zero. With a multirow table,
     the input factor address selects the row. The factor address and outer
     success flag are retained. The inner signal starts at zero, as do the
-    spin, swap and caller-owned work wires. The signal can leave the zero
+    spin, swap and caller-owned work qubits. The signal can leave the zero
     subspace. The projected zero-signal block is the signed Pauli average.
     """
 
@@ -148,7 +148,7 @@ class SingleFactorizationBlockEncoding:
 
     @property
     def layout(self) -> RegisterLayout:
-        """Name zero-initialized signal wires and the orbital-major system."""
+        """Name zero-initialized signal qubits and the orbital-major system."""
         return (
             *self.outer.layout,
             *(

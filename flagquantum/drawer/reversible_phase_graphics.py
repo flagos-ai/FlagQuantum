@@ -156,7 +156,7 @@ def _chunks(records: tuple[KmxRecord, ...]) -> Iterator[tuple[KmxRecord, ...]]:
 
 
 class _Scene:
-    """Retain the source's column occupancy, wires and tag spans."""
+    """Retain the source's column occupancy, qubits and tag spans."""
 
     def __init__(self, circuit: KmxCircuit) -> None:
         self.qubits = circuit.qubits

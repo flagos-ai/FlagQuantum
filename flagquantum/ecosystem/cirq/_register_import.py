@@ -351,7 +351,7 @@ def import_cirq_register_optree(
 
     Qureg arrays use the register shape followed by the ordered bit axis.
     Without a signature, sorted circuit qubits form one through register.
-    Omitted input wires are allocated at first use. Wires outside the output
+    Omitted input qubits are allocated at first use. Qubits outside the output
     mapping are released under the clean-work contract, which callers must
     satisfy when binding and executing the Program. Gate definitions can
     provide native typed operand groups for selected SDK gates. A gate can
@@ -396,7 +396,7 @@ def import_cirq_register_optree(
         )
         # Replay the original tree in one allocation context. Re-expanding the
         # already flattened SDK work would reserve it throughout the whole body
-        # and prevent native calls from reusing a released source work wire.
+        # and prevent native calls from reusing a released source work qubit.
         if native_gates:
             operations = tuple(
                 _register_operations(circuit, declared, native_gates=iter(native_gates))
@@ -516,9 +516,9 @@ def import_cirq_register_gate(
 ) -> ProgramRecord | None:
     """Import one declared SDK decomposition with explicit native ownership.
 
-    The raw gate contract exposes the original operands as through wires.
+    The raw gate contract exposes the original operands as through qubits.
     A supplied signature can express sided ports and defaults to operand
-    order. Temporary wires use the optree importer's clean lifetimes.
+    order. Temporary qubits use the optree importer's clean lifetimes.
     """
     cirq = _cirq()
     if isinstance(value, cirq.Gate):

@@ -87,7 +87,7 @@ class UnaryIterationPass:
             if self.control is not False:
                 cursor = UnaryAddressCursor(
                     self.address,
-                    lease.wires,
+                    lease.qubits,
                     control=self.control if type(self.control) is int else None,
                     measurement_bit=self.measurement_bit,
                 )
@@ -137,7 +137,7 @@ class UnaryIterationPass:
 
     @property
     def match_qubit(self) -> int:
-        return self._check_open().wires[0]
+        return self._check_open().qubits[0]
 
     @property
     def cur_address_value(self) -> int:

@@ -28,7 +28,7 @@ from flagquantum.core.ir.program.register_types import (
 )
 from flagquantum.core.ir.program.signatures import Signature
 from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.partition_symbols import split_join_wire_symbol
+from flagquantum.drawer.partition_symbols import split_join_qubit_symbol
 from flagquantum.drawer.register_score_data import register_score_data
 from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
 from tests.unit.test_drawer_component_score import assert_source_geometry
@@ -97,7 +97,7 @@ def test_typed_split_join_scores_bindings_and_costs_match_source(
     source, source_inputs = BloqBuilder.from_signature(original.signature)
     original_graph = source.finalize(**source.add_d(original, **source_inputs))
     score = register_score_data(
-        component_register_score(record), register_wire_symbol=split_join_wire_symbol
+        component_register_score(record), register_qubit_symbol=split_join_qubit_symbol
     )
     if width == 0 and not reverse:
         # The frozen renderer expects a RightDangle node even with no output elements.

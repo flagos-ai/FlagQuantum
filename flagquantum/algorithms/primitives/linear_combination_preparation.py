@@ -39,7 +39,7 @@ class LinearCombinationPreparation:
     """Concrete coefficient preparation, with logical junk distinct from scratch.
 
     Coefficients are real and normalizations are the constituent blocks' alpha
-    values. Signs belong to SELECT, not to this magnitude preparation. Wires
+    values. Signs belong to SELECT, not to this magnitude preparation. Qubits
     are big-endian; packed junk follows the shared alias PREPARE layout.
     """
 

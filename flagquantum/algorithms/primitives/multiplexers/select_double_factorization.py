@@ -104,7 +104,7 @@ class SelectDoubleFactorization:
         )
 
     def workspace_size(self, *, additional_control: bool = False) -> int:
-        """Return clean work wires and the size of the reusable slot pool."""
+        """Return clean work qubits and the size of the reusable slot pool."""
         predicate = 1 + int(additional_control)
         if self.orbitals == 1:
             return predicate

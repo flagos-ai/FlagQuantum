@@ -268,8 +268,8 @@ def test_complete_basis_source_score_and_factories(
     from qualtran.drawing import get_musical_score_data
 
     from flagquantum.drawer.basis_symbols import (
-        basis_vector_wire_symbol,
-        pauli_basis_wire_symbol,
+        basis_vector_qubit_symbol,
+        pauli_basis_qubit_symbol,
     )
     from flagquantum.drawer.register_score import RegisterStep, layout_register_score
     from flagquantum.drawer.register_score_data import register_score_data
@@ -302,12 +302,12 @@ def test_complete_basis_source_score_and_factories(
     builder, inputs = BloqBuilder.from_signature(source.signature)
     original = builder.finalize(**builder.add_d(source, **inputs))
     if kind == "x" or kind == "z" or kind == "cz":
-        supplier = partial(pauli_basis_wire_symbol, gate=kind)
-        actual = register_score_data(score, register_wire_symbol=supplier)
+        supplier = partial(pauli_basis_qubit_symbol, gate=kind)
+        actual = register_score_data(score, register_qubit_symbol=supplier)
     elif "state" in kind or "effect" in kind:
         label = str(source)[1:-1]
         actual = register_score_data(
-            score, register_wire_symbol=partial(basis_vector_wire_symbol, label=label)
+            score, register_qubit_symbol=partial(basis_vector_qubit_symbol, label=label)
         )
     else:
         actual = register_score_data(score)
@@ -360,15 +360,15 @@ def test_pauli_unknown_register_and_vector_direction() -> None:
     from flagquantum.core.ir.program.register_types import quantum_bit_type
     from flagquantum.core.ir.program.registers import Register, RegisterSide
     from flagquantum.drawer.basis_symbols import (
-        basis_vector_wire_symbol,
-        pauli_basis_wire_symbol,
+        basis_vector_qubit_symbol,
+        pauli_basis_qubit_symbol,
     )
     from flagquantum.drawer.register_score import RegisterStep
 
     reg = Register("unknown", quantum_bit_type())
     step = RegisterStep("test")
-    assert pauli_basis_wire_symbol(step, reg, (), gate="x") == ("ModPlus", {})
-    assert pauli_basis_wire_symbol(step, reg, (), gate="z") == (
+    assert pauli_basis_qubit_symbol(step, reg, (), gate="x") == ("ModPlus", {})
+    assert pauli_basis_qubit_symbol(step, reg, (), gate="z") == (
         "TextBox",
         {"text": "Z"},
     )
@@ -378,13 +378,13 @@ def test_pauli_unknown_register_and_vector_direction() -> None:
     )
     assert ZGate().wire_symbol(SourceRegister("unknown", QBit())).text == "Z"
     with pytest.raises(ValueError, match="Unknown wire symbol register name: unknown"):
-        pauli_basis_wire_symbol(step, reg, (), gate="cz")
+        pauli_basis_qubit_symbol(step, reg, (), gate="cz")
     with pytest.raises(ValueError, match="Unknown wire symbol register name: unknown"):
         CZ().wire_symbol(SourceRegister("unknown", QBit()))
-    assert basis_vector_wire_symbol(step, reg, (), label="a") == (
+    assert basis_vector_qubit_symbol(step, reg, (), label="a") == (
         "TextBox",
         {"text": "a"},
     )
-    assert basis_vector_wire_symbol(
+    assert basis_vector_qubit_symbol(
         step, Register("q", quantum_bit_type(), side=RegisterSide.LEFT), (), label="1"
     ) == ("RarrowTextBox", {"text": "1"})

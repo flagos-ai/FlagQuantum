@@ -75,18 +75,18 @@ class RegisterCast:
             raise ValueError("Register cast execution requires concrete widths")
         return self.source_width
 
-    def bind(self, wires: tuple[int, ...]) -> tuple[int, ...]:
+    def bind(self, qubits: tuple[int, ...]) -> tuple[int, ...]:
         """Keep the same ordered slots in the new view, without emitting a gate."""
         count = self._concrete_width()
         for extent in self.shape:
             if not isinstance(extent, int):
                 raise ValueError("Register cast execution requires a concrete shape")
             count *= extent
-        if len(wires) != count:
+        if len(qubits) != count:
             raise ValueError("Register cast binding must match the declared layout")
-        if wires:
-            _validate_wires(wires)
-        return wires
+        if qubits:
+            _validate_wires(qubits)
+        return qubits
 
     def reinterpret_integer(
         self, value: int, *, source_signed: bool = False, target_signed: bool = False

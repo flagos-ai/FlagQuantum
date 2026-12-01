@@ -1058,8 +1058,8 @@ def test_controlled_private_work_retains_source_lifetimes_and_complex_operator(
         record, inputs, clean=tuple(range(logical_width, logical_width + 6))
     )
     assert bound.outputs == inputs
-    allocated = [event.wires for event in bound.events if event.kind == "allocate"]
-    freed = [event.wires for event in bound.events if event.kind == "free"]
+    allocated = [event.qubits for event in bound.events if event.kind == "allocate"]
+    freed = [event.qubits for event in bound.events if event.kind == "free"]
     assert allocated == [(i,) for i in range(logical_width, logical_width + depth)]
     assert freed == list(reversed(allocated))
     assert_source_wire_streams(bound.circuit.instructions, reference.instructions)

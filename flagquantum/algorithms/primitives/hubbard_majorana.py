@@ -61,7 +61,7 @@ class HubbardMajorana:
         )
 
     def requirements(self) -> tuple[int, int]:
-        """Return clean accumulator/tree wires and reusable measurement slots."""
+        """Return clean accumulator/tree qubits and reusable measurement slots."""
         d = self.dimension
         work = bounded_majorana_workspace(
             2 * d**2,

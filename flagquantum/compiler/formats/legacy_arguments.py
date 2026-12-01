@@ -1,9 +1,9 @@
 # Copyright 2023 Google LLC
 # SPDX-License-Identifier: Apache-2.0
-# Wire fields adapted from Qualtran v0.7.0 protos/args.proto and serialization/args.py.
+# Qubit fields adapted from Qualtran v0.7.0 protos/args.proto and serialization/args.py.
 # https://github.com/quantumlib/Qualtran/blob/bcb17bb25360ed68ce3bc084645db3e929799389/qualtran/protos/args.proto
 
-"""Standalone legacy wire helpers for symbolic integers, arrays, and complex values."""
+"""Standalone legacy qubit helpers for symbolic integers, arrays, and complex values."""
 
 from operator import index
 from sys import modules

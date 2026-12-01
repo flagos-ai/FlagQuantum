@@ -108,7 +108,7 @@ def test_original_notebook_closed_graphs_match_all_port_labels_and_geometry(
         monkeypatch, record, inputs, evaluate=lambda v: evaluate(kind, v)
     )
     score = component_register_score(closed, "classical_vectors")
-    actual = register_score_data(score, wire_symbol=symbols(closed, vectors, kind))
+    actual = register_score_data(score, qubit_symbol=symbols(closed, vectors, kind))
     expected = get_musical_score_data(flank_with_classical_vectors(source, inputs))
     assert_source_geometry(actual, expected)
     assert all(
@@ -126,7 +126,7 @@ def test_expanded_add_array_rebindings_work_allocation_and_release_match_origina
 
     record = addition_component_program(width)
     score = component_register_score(record, style=style)
-    actual = register_score_data(score, wire_symbol=symbols(record, {}))
+    actual = register_score_data(score, qubit_symbol=symbols(record, {}))
     expected = get_musical_score_data(Add(QUInt(width)).decompose_bloq())
     assert_source_geometry(actual, expected)
     assert sum(line.width for line in score.lines if line.start == -1) == 2 * width
@@ -148,7 +148,7 @@ def test_shaped_idle_lines_and_core_graph_are_preserved(shape: tuple[int, ...]) 
     assert all(line.start == -1 and line.end == 3 and line.width == 2 for line in idle)
 
 
-def test_style_and_wire_symbol_failures_propagate_without_changing_record() -> None:
+def test_style_and_qubit_symbol_failures_propagate_without_changing_record() -> None:
     record = addition_component_program(2)
     with pytest.raises(ValueError, match="connectivity"):
         component_register_score(
@@ -162,13 +162,13 @@ def test_style_and_wire_symbol_failures_propagate_without_changing_record() -> N
         return "TextBox", {"text": 7}
 
     with pytest.raises(ValueError, match="connector"):
-        register_score_data(score, wire_symbol=invalid_caption)
+        register_score_data(score, qubit_symbol=invalid_caption)
 
     def fail(*args: object) -> Any:
         raise RuntimeError("supplier failed")
 
     with pytest.raises(RuntimeError, match="supplier failed"):
-        register_score_data(score, wire_symbol=fail)
+        register_score_data(score, qubit_symbol=fail)
 
 
 def test_renderers_use_core_projection_without_quantum_or_tensor_execution(
@@ -191,7 +191,7 @@ def test_renderers_use_core_projection_without_quantum_or_tensor_execution(
 
     record = addition_component_program(5)
     score = component_register_score(record, style=style)
-    data = register_score_data(score, wire_symbol=symbols(record, {}))
+    data = register_score_data(score, qubit_symbol=symbols(record, {}))
     assert json.loads(export_register_score_json(data)) == data
     html = export_register_score_html(data)
     assert "createElementNS" in html and "<script src=" not in html

@@ -1,13 +1,5 @@
 schema = "flagquantum.evidence_revision_origins.v1"
 
-# Retrieved by explicit `git fetch origin <revision>` on 2026-12-01.
-[[artifact]]
-path = "artifacts/validation/compiler-glued-coverage-diagnosis.json"
-
-[[artifact.revision]]
-value = "ee767b63f3a1376e91742f424b8444aacd1a4359"
-origin = "unreferenced_object"
-
 # The quickstarter receipt pins the frozen upstream commit and HTML Git blob.
 [[artifact]]
 path = "artifacts/validation/component_quickstarter/20261126/receipt.json"

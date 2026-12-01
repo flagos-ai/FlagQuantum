@@ -379,7 +379,7 @@ def source_network_stream(
             if event.kind == "allocate"
             and event.instruction_offset is not None
             and cursor <= event.instruction_offset < cursor + n
-            for w in event.wires
+            for w in event.qubits
         )
         outputs = {
             r.name: old[r.name] for r in bloq.signature.rights() if r.name in old

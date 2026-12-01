@@ -27,7 +27,7 @@ from flagquantum.compiler.registers.arithmetic.controlled_addition import (
     controlled_add_ir,
 )
 from flagquantum.core.ir import CircuitIR
-from flagquantum.drawer.addition_symbols import addition_wire_symbol
+from flagquantum.drawer.addition_symbols import addition_qubit_symbol
 from flagquantum.drawer.register_score import RegisterStep, layout_register_score
 from flagquantum.drawer.register_score_data import register_score_data
 from flagquantum.ecosystem.cirq._register_emitter import import_register_emitter
@@ -217,17 +217,17 @@ def test_native_score_retains_direct_source_labels_and_broken_drawer_boundary(
         get_musical_score_data(composite)
     from types import SimpleNamespace
 
-    data = register_score_data(score, wire_symbol=addition_wire_symbol)
+    data = register_score_data(score, qubit_symbol=addition_qubit_symbol)
     assert len(data["hlines"]) == 3 and len(data["vlines"]) == 1
     for reg in source.signature:
         symbol = getattr(source, "wire_symbol")(SimpleNamespace(reg=reg))
-        assert addition_wire_symbol(step, reg.name, "THRU") == (
+        assert addition_qubit_symbol(step, reg.name, "THRU") == (
             type(symbol).__name__,
             {"text": symbol.text},
         )
-    assert addition_wire_symbol(step, None, None) == (
+    assert addition_qubit_symbol(step, None, None) == (
         "Text",
         {"text": source.short_name(), "fontsize": 10},
     )
     with pytest.raises(ValueError, match="not declared"):
-        addition_wire_symbol(step, "unknown", "THRU")
+        addition_qubit_symbol(step, "unknown", "THRU")

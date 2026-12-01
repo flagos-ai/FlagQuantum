@@ -25,7 +25,7 @@ def spin_basis(
     shots: int,
     width: int,
 ) -> int:
-    """Return the XOR of the retained sign and all packed wire values."""
+    """Return the XOR of the retained sign and all packed qubit values."""
     if width not in (64, 128, 256, 512):
         raise ValueError("Spin width must be 64, 128, 256 or 512")
     if not 0 <= shots < 1 << 63:

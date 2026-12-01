@@ -67,7 +67,7 @@ class EllipticCurveAddition:
     the slope, and the shared stage scratch. Clean output is conditional on
     the locked circuit's arithmetic and release promises. In particular,
     source decompositions can produce noncanonical residues and retain a flag
-    on some curve input pairs. The caller-owned wires expose these residuals.
+    on some curve input pairs. The caller-owned qubits expose these residuals.
     """
 
     width: int

@@ -33,7 +33,7 @@ def addition_width(
     """Keep caller words live while each AND owns its carry until erasure.
 
     Scalar one-bit views remain atomic, matching the original Cirq import.
-    Adjoint traverses the same logical wire identities in reverse dependency
+    Adjoint traverses the same logical qubit identities in reverse dependency
     order. Symbolic dimensions retain the source signature/callee fallback.
     """
     if call.operation != "add":

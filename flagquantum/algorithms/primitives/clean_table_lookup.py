@@ -87,7 +87,7 @@ class CleanTableLookup:
 
         The outputs use source target and junk names. Controls and selections
         are ordered big-endian. Bank readouts select the native measured
-        erase path and follow dataset, block cell, and wire order.
+        erase path and follow dataset, block cell, and qubit order.
         """
         if (
             len(controls) != self.control_count

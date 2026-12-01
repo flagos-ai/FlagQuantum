@@ -18,7 +18,7 @@ from ..component_builder import BindingCollection, ComponentProgramBuilder
 from ..component_control import control_component_program
 from ..component_gate_function import bit_gate_function
 from ..component_power import power_word_program
-from ..component_wire_graph import WireCall, wire_component_program
+from ..component_wire_graph import WireCall, qubit_component_program
 from ..primitives.controlled_rotation_component import controlled_z_power_program
 from ..primitives.pauli_rotation_component import RotationAngle, z_power_function
 from .textbook_qft_component import textbook_qft_program
@@ -93,7 +93,7 @@ def phase_estimation_program(
         calls.append((power, _through_ports(power, (bit, *targets))))
     calls.append((inverse_qft, _through_ports(inverse_qft, phase_wires)))
     inputs = {register.name: ports[register.name] for register in target_registers}
-    record = wire_component_program(
+    record = qubit_component_program(
         Signature((*phase_ports, *target_registers)), inputs, ports, calls
     )
     return adjoint_component_calls(record, inverse_pairs) if adjoint else record

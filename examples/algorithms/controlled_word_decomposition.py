@@ -20,12 +20,12 @@ from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
 from flagquantum.core.ir.program.register_types import quantum_bit_type
 from flagquantum.core.ir.program.registers import Register, RegisterType
 from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.drawer.basis_symbols import pauli_basis_wire_symbol
+from flagquantum.drawer.basis_symbols import pauli_basis_qubit_symbol
 from flagquantum.drawer.control_symbols import (
-    control_register_wire_symbol,
-    controlled_wire_title,
+    control_register_qubit_symbol,
+    controlled_qubit_title,
 )
-from flagquantum.drawer.on_each_symbols import on_each_wire_symbol
+from flagquantum.drawer.on_each_symbols import on_each_qubit_symbol
 from flagquantum.drawer.register_score import RegisterStep
 from flagquantum.drawer.register_score_data import (
     RegisterWireSymbolSupplier,
@@ -56,7 +56,7 @@ def controlled_word_symbols(record: ProgramRecord) -> RegisterWireSymbolSupplier
     """Compose existing control, repeated-X, CNOT and word partition glyphs."""
     functions = {function.name: function for function in record.functions}
     fallback = word_symbols(record, "Controlled")
-    x_symbol = partial(pauli_basis_wire_symbol, gate="x")
+    x_symbol = partial(pauli_basis_qubit_symbol, gate="x")
 
     def supply(
         step: RegisterStep, register: Register | None, index: tuple[int, ...] | None
@@ -64,11 +64,11 @@ def controlled_word_symbols(record: ProgramRecord) -> RegisterWireSymbolSupplier
         registers = functions[step.name].registers or ()
         if tuple(r.name for r in registers) == ("ctrl", "q"):
             if register is not None and register.name == "ctrl":
-                return control_register_wire_symbol(register, index or (), (1,))
-            result = on_each_wire_symbol(
+                return control_register_qubit_symbol(register, index or (), (1,))
+            result = on_each_qubit_symbol(
                 step, register, index, width=registers[1].bitsize, child_symbol=x_symbol
             )
-            return controlled_wire_title(*result) if register is None else result
+            return controlled_qubit_title(*result) if register is None else result
         return fallback(step, register, index)
 
     return supply

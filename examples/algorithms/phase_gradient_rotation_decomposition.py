@@ -37,7 +37,7 @@ from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.core.ir.program.register_types import fixed_point_register_type
 from flagquantum.core.ir.program.registers import Register
 from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.partition_symbols import partition_wire_symbol
+from flagquantum.drawer.partition_symbols import partition_qubit_symbol
 from flagquantum.drawer.register_score import RegisterStep
 from flagquantum.drawer.register_score_data import (
     MusicalScoreData,
@@ -80,12 +80,12 @@ def phase_rotation_symbols(record: ProgramRecord) -> RegisterWireSymbolSupplier:
         if names == ("reg", "reg"):
             if register is None:
                 return "Text", {"text": "Cast", "fontsize": 10}
-            return partition_wire_symbol(step, register, index)
+            return partition_qubit_symbol(step, register, index)
         if names == ("ctrl", "a", "b"):
             if register is None:
                 return "Text", {"text": "Controll..", "fontsize": 10}
-            return partition_wire_symbol(step, register, index)
-        return partition_wire_symbol(step, register, index)
+            return partition_qubit_symbol(step, register, index)
+        return partition_qubit_symbol(step, register, index)
 
     return supply
 
@@ -117,7 +117,7 @@ def phase_rotation_child(
             )
             if matches_component_definition(record, entry, template):
                 # Its original score fails on Controlled(BitwiseNot)'s title.
-                return "ControlledAddOrSubtract", template, partition_wire_symbol
+                return "ControlledAddOrSubtract", template, partition_qubit_symbol
     if (
         names == ("ctrl", "x")
         and "exponent" in parameters

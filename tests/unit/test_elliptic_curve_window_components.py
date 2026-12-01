@@ -193,7 +193,7 @@ def bind_window(graph: ProgramRecord, window: int) -> tuple[BoundRegisterProgram
         allow_workspace_outputs=True,
         input_ownership=ownership,
     )
-    width = max(w for event in provisional.events for w in event.wires) + 1
+    width = max(w for event in provisional.events for w in event.qubits) + 1
     return (
         bind_register_program(
             graph,

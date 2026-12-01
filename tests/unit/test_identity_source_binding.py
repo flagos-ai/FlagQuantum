@@ -208,7 +208,7 @@ def test_identity_whole_atom_score_matches_original(width: int) -> None:
 
     from flagquantum.core.ir.program.register_types import opaque_register_type
     from flagquantum.core.ir.program.registers import Register
-    from flagquantum.drawer.identity_symbols import identity_wire_symbol
+    from flagquantum.drawer.identity_symbols import identity_qubit_symbol
     from flagquantum.drawer.register_score import RegisterStep, layout_register_score
     from flagquantum.drawer.register_score_data import register_score_data
     from tests.unit.test_drawer_component_score import assert_source_geometry
@@ -221,5 +221,5 @@ def test_identity_whole_atom_score_matches_original(width: int) -> None:
         "I", ("q",), ("q",), gate="i", input_registers=(reg,), output_registers=(reg,)
     )
     score = layout_register_score({"q": width}, ("q",), (step,))
-    actual = register_score_data(score, register_wire_symbol=identity_wire_symbol)
+    actual = register_score_data(score, register_qubit_symbol=identity_qubit_symbol)
     assert_source_geometry(actual, get_musical_score_data(source), ordered_ports=True)

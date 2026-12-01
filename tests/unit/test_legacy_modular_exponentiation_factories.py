@@ -137,9 +137,9 @@ def test_original_constructor_calls_full_primitives_feedback_and_resources(
     peak = 0
     for event in bound.events:
         if event.kind == "allocate":
-            active.update(event.wires)
+            active.update(event.qubits)
         else:
-            active.difference_update(event.wires)
+            active.difference_update(event.qubits)
         peak = max(peak, len(active))
     assert active == set(bound.outputs[1])
     assert e + peak == get_cost_value(source, QubitCount())

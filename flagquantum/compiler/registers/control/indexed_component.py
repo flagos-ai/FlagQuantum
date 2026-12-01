@@ -132,7 +132,7 @@ def indexed_target_component_ir(
     """Bind a controlled child to its selected target in C-order layout.
 
     The child receives the flattened index, positive predicate, and selected
-    target wire. It owns the emitted child direction and any child storage.
+    target qubit. It owns the emitted child direction and any child storage.
     """
     if len(targets) != prod(extents):
         raise ValueError("Target-position dispatch needs one target per address")

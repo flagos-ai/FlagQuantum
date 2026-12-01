@@ -20,7 +20,7 @@ from ....core.ir import Instruction
 def measure_z_clear_ir(
     qubit: int, classical_bit: int, *, conditions: tuple[tuple[int, int], ...] = ()
 ) -> tuple[Instruction, ...]:
-    """Record a Z outcome and clear the wire when all guards are active."""
+    """Record a Z outcome and clear the qubit when all guards are active."""
     if any(type(value) is not int or value < 0 for value in (qubit, classical_bit)):
         raise ValueError(
             "Measurement qubit and classical bit must be nonnegative integers"
@@ -40,7 +40,7 @@ def measure_z_clear_ir(
 def measure_x_clear_ir(
     qubit: int, classical_bit: int, *, conditions: tuple[tuple[int, int], ...] = ()
 ) -> tuple[Instruction, ...]:
-    """Record an X outcome and clear the wire when all guards are active."""
+    """Record an X outcome and clear the qubit when all guards are active."""
     clear = measure_z_clear_ir(qubit, classical_bit, conditions=conditions)
     metadata = {"conditions": conditions} if conditions else {}
     return (Instruction("h", (qubit,), metadata=metadata), *clear)

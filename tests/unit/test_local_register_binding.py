@@ -42,7 +42,7 @@ def test_repeated_quantum_calls_keep_only_live_physical_bindings(
 
     def observe(self: Any, position: int, operation: Any) -> None:
         original(self, position, operation)
-        observed.append(len(self.wires))
+        observed.append(len(self.qubits))
 
     monkeypatch.setattr(register_binding._PhysicalBinding, "emit", observe)
     rotation = Instruction("rz", (0,), {"theta": 0.00037})
@@ -144,7 +144,7 @@ def test_local_binding_transfers_reused_input_as_output() -> None:
     bound = _bind_local_register_program(builder.finalize({"new": new}), "main")
     assert bound.outputs == ((0,),)
     assert bound.circuit.n_wires == 1
-    assert [(event.kind, event.wires) for event in bound.events] == [
+    assert [(event.kind, event.qubits) for event in bound.events] == [
         ("free", (0,)),
         ("allocate", (0,)),
     ]
@@ -168,7 +168,7 @@ def test_registerless_scalar_records_physical_carrier_lease() -> None:
     assert bound.outputs == ()
     assert len(bound.circuit.instructions) == 4
     assert [
-        (event.kind, event.wires, event.instruction_offset) for event in bound.events
+        (event.kind, event.qubits, event.instruction_offset) for event in bound.events
     ] == [
         ("allocate", (0,), 0),
         ("free", (0,), 4),
@@ -349,9 +349,9 @@ def test_sparse_compaction_retains_unchanged_instruction_and_event_objects(
     assert actual.circuit.instructions == (stable, Instruction("cx", (0, 1)))
     assert actual.circuit.instructions[0] is stable
     assert actual.circuit.instructions[1] is not moved
-    assert actual.events == (stable_event, replace(moved_event, wires=(1,)))
+    assert actual.events == (stable_event, replace(moved_event, qubits=(1,)))
     assert actual.events[0] is stable_event
     assert actual.events[1] is not moved_event
     assert original.circuit.n_wires == 3
     assert moved.wires == (0, 2)
-    assert moved_event.wires == (2,)
+    assert moved_event.qubits == (2,)

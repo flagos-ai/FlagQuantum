@@ -78,7 +78,7 @@ def test_original_inverse_calls_stream_and_independent_cost(
         allow_workspace_outputs=True,
     )
     allocations = tuple(
-        w for event in bound.events if event.kind == "allocate" for w in event.wires
+        w for event in bound.events if event.kind == "allocate" for w in event.qubits
     )
     expected = (
         source_stream(source, bound, ports)
@@ -138,7 +138,7 @@ def test_complete_complex_inverse_columns_all_histories_and_work_zero(
         allow_workspace_outputs=True,
     )
     used = (
-        max((w for event in bound.events for w in event.wires), default=offset - 1) + 1
+        max((w for event in bound.events for w in event.qubits), default=offset - 1) + 1
     )
     bound = bind_register_program(
         graph,

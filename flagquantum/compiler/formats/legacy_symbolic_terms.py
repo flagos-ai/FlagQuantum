@@ -1,9 +1,9 @@
 # Copyright 2023 Google LLC
 # SPDX-License-Identifier: Apache-2.0
-# Wire layout adapted from Qualtran v0.7.0 protos/sympy.proto.
+# Qubit layout adapted from Qualtran v0.7.0 protos/sympy.proto.
 # https://github.com/quantumlib/Qualtran/blob/bcb17bb25360ed68ce3bc084645db3e929799389/qualtran/protos/sympy.proto
 
-"""Standalone interchange for the recursive legacy symbolic wire format."""
+"""Standalone interchange for the recursive legacy symbolic qubit format."""
 
 from __future__ import annotations
 

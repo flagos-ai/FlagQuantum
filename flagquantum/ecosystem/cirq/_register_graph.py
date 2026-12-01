@@ -124,7 +124,7 @@ def _leaf_program(
 
 
 def import_register_graph(source: object) -> ProgramRecord:
-    """Capture actual leaf identities and connections without a constructor wire.
+    """Capture actual leaf identities and connections without a constructor qubit.
 
     Only register metadata crosses the existing nominal codec. Physical leaves
     still execute their original SDK callbacks. Shared Compiler owners replay

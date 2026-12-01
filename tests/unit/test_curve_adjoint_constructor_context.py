@@ -256,7 +256,7 @@ def test_bound_inverse_complex_image_all_histories_and_work_zero(kind: str) -> N
         input_ownership=tuple((q, False) for q in range(offset)),
         allow_workspace_outputs=True,
     )
-    used = max(w for event in bound.events for w in event.wires) + 1
+    used = max(w for event in bound.events for w in event.qubits) + 1
     bound = bind_register_program(
         record,
         inputs,

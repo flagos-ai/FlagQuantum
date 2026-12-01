@@ -9,7 +9,7 @@ from ....core.ir.program import ProgramRecord
 from ....core.ir.program.register_types import quantum_bit_type, unsigned_register_type
 from ....core.ir.program.signatures import Signature
 from ..component_adjoint import adjoint_component_calls
-from ..component_wire_graph import WireCall, wire_component_program
+from ..component_wire_graph import WireCall, qubit_component_program
 from ..control.conjunction_program import and_component_program
 from ._component_gates import comparison_bit_functions
 from .less_than import less_than_constant_workspace_size
@@ -32,7 +32,7 @@ def less_than_constant_program(
     ports = {"x": tuple(range(width)), "target": (width,)}
     x, cx = (ProgramRecord((function,)) for function in comparison_bit_functions())
     if threshold >= 1 << width:
-        return wire_component_program(signature, ports, ports, ((x, {"q": (width,)}),))
+        return qubit_component_program(signature, ports, ports, ((x, {"q": (width,)}),))
     compute = and_component_program((1, 1), name="prefix_and")
     erase = and_component_program((1, 1), name="prefix_erase", uncompute=True)
     equal = width + 1
@@ -54,7 +54,7 @@ def less_than_constant_program(
         calls.append(copy)
         cleanup.append(copy)
     calls.extend(reversed(cleanup))
-    record = wire_component_program(signature, ports, ports, calls)
+    record = qubit_component_program(signature, ports, ports, calls)
     if not adjoint:
         return record
     return adjoint_component_calls(

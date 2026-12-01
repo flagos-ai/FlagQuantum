@@ -1,6 +1,6 @@
 # Copyright 2023 Google LLC
 # SPDX-License-Identifier: Apache-2.0
-# Adapted from Qualtran v0.7.0 ApplyControlledZs.wire_symbol.
+# Adapted from Qualtran v0.7.0 ApplyControlledZs per-port glyph protocol.
 # https://github.com/quantumlib/Qualtran/blob/bcb17bb25360ed68ce3bc084645db3e929799389/qualtran/bloqs/chemistry/black_boxes.py
 
 """Typed register-score glyphs for chemistry operations."""
@@ -12,7 +12,7 @@ from .register_score import RegisterStep
 from .register_score_data import SymbolClass
 
 
-def number_phase_wire_symbol(
+def number_phase_qubit_symbol(
     step: RegisterStep,
     register: Register | None,
     idx: tuple[int, ...] | None,
@@ -28,7 +28,7 @@ def number_phase_wire_symbol(
     return "Circle", {"filled": bool(values[control])}
 
 
-def inverse_sqrt_wire_symbol(
+def inverse_sqrt_qubit_symbol(
     step: RegisterStep,
     register: Register | None,
     idx: tuple[int, ...] | None,
@@ -45,7 +45,7 @@ def inverse_sqrt_wire_symbol(
     return "TextBox", {"text": register.name + suffix}
 
 
-def grid_energy_wire_symbol(
+def grid_energy_qubit_symbol(
     step: RegisterStep,
     register: Register | None,
     idx: tuple[int, ...] | None,
@@ -68,7 +68,7 @@ def grid_energy_wire_symbol(
 
 # Copyright 2024 Google LLC
 # Source: Qualtran v0.7.0 arithmetic/conversions/contiguous_index.py.
-def contiguous_index_wire_symbol(
+def contiguous_index_qubit_symbol(
     step: RegisterStep,
     register: Register | None,
     idx: tuple[int, ...] | None,
@@ -85,7 +85,7 @@ def contiguous_index_wire_symbol(
 
 
 # Source: Qualtran v0.7.0 chemistry/trotter/grid_ham/qvr.py.
-def grid_qvr_wire_symbol(
+def grid_qvr_qubit_symbol(
     step: RegisterStep,
     register: Register | None,
     idx: tuple[int, ...] | None,

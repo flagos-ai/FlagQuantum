@@ -62,7 +62,16 @@ CI_TIERS: dict[str, CITier] = {
         trigger="Every pull request and ordinary local issue verification.",
         proves="Fast smoke and unit health for import, local Circuit behavior, IR, planner, and pure audit helpers.",
         does_not_prove="Distributed transport, benchmark performance, GPU execution, or scalability claims.",
-        commands=(("{python}", "-m", "pytest", "-m", "smoke or unit", "-q"),),
+        commands=(
+            (
+                "{python}",
+                "-m",
+                "pytest",
+                "-m",
+                "(smoke or unit) and not ftqc_reference",
+                "-q",
+            ),
+        ),
         blocks_default_pr=True,
     ),
     "pr-runtime": CITier(

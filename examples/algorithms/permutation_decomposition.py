@@ -22,7 +22,7 @@ from flagquantum.core.ir.program.register_types import (
 from flagquantum.core.ir.program.registers import Register
 from flagquantum.core.ir.program.signatures import Signature
 from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.partition_symbols import partition_wire_symbol
+from flagquantum.drawer.partition_symbols import partition_qubit_symbol
 from flagquantum.drawer.register_score import RegisterStep
 from flagquantum.drawer.register_score_data import (
     MusicalScoreData,
@@ -113,7 +113,7 @@ def _cycle_symbols(
 ) -> tuple[SymbolClass, dict[str, str | int | bool]]:
     if register is None:
         return "Text", {"text": "Permutat..", "fontsize": 10}
-    return partition_wire_symbol(step, register, index)
+    return partition_qubit_symbol(step, register, index)
 
 
 def permutation_score(

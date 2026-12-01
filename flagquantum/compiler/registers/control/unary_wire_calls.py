@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Source-ordered calls adapted from locked Qualtran v0.7.0 unary_iteration_bloq.py.
 
-"""Emit typed unary calls before the shared earliest-layer wire reconstruction."""
+"""Emit typed unary calls before the shared earliest-layer qubit reconstruction."""
 
 from collections.abc import Callable
 
@@ -17,7 +17,7 @@ from ..lookup.unary_iteration import _walk_nested_bounded_unary_tree
 from .conjunction_program import and_component_program
 
 
-def bit_wire_call(gate: Instruction) -> WireCall:
+def bit_qubit_call(gate: Instruction) -> WireCall:
     """Bind an existing one- or two-bit primitive with source scalar port names."""
     if len(gate.wires) not in (1, 2):
         raise ValueError("Unary primitive calls require one or two wires")
@@ -45,7 +45,7 @@ def bit_wire_call(gate: Instruction) -> WireCall:
     }
 
 
-def append_nested_unary_wire_calls(
+def append_nested_unary_qubit_calls(
     calls: list[WireCall],
     axes: tuple[tuple[int, ...], ...],
     extents: tuple[int, ...],
@@ -56,9 +56,9 @@ def append_nested_unary_wire_calls(
 ) -> None:
     """Retain source And compute/erase boundaries and caller-supplied leaf calls.
 
-    Coordinates and workspace are distinct logical wire identities. And targets
+    Coordinates and workspace are distinct logical qubit identities. And targets
     are directional clean outputs and inputs. Reuse of a consumed target owns a
-    new lifetime. The existing wire composer schedules and binds those calls.
+    new lifetime. The existing qubit composer schedules and binds those calls.
     """
 
     def emit_and(
@@ -73,19 +73,19 @@ def append_nested_unary_wire_calls(
         extents,
         workspace,
         emit_leaf,
-        lambda gate: calls.append(bit_wire_call(gate)),
+        lambda gate: calls.append(bit_qubit_call(gate)),
         emit_and,
     )
 
 
-def adjoint_unary_wire_program(
+def adjoint_unary_qubit_program(
     record: ProgramRecord,
     components: tuple[tuple[ProgramRecord, ProgramRecord], ...] = (),
 ) -> ProgramRecord:
     """Reverse stored Pauli calls with exact directional And erasure bodies."""
     pairs = list(components)
     for gate, wires in (("x", (0,)), ("cx", (0, 1)), ("cy", (0, 1)), ("cz", (0, 1))):
-        child = bit_wire_call(Instruction(gate, wires))[0]
+        child = bit_qubit_call(Instruction(gate, wires))[0]
         pairs.append((child, child))
     for values in ((1, 0), (1, 1)):
         compute = and_component_program(values, name="unary_and")

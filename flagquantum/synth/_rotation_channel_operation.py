@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class UnitaryChannelOperation:
-    """Append a non-twirled synthesized channel on an existing wire."""
+    """Append a non-twirled synthesized channel on an existing qubit."""
 
     channel: UnitaryChannel
     target: int

@@ -1,9 +1,9 @@
 # Copyright 2023 Google LLC
 # SPDX-License-Identifier: Apache-2.0
-# Wire layout adapted from Qualtran v0.7.0 protos/data_types.proto.
+# Qubit layout adapted from Qualtran v0.7.0 protos/data_types.proto.
 # https://github.com/quantumlib/Qualtran/blob/bcb17bb25360ed68ce3bc084645db3e929799389/qualtran/protos/data_types.proto
 
-"""Standalone wire interchange for the eight legacy quantum register types."""
+"""Standalone qubit interchange for the eight legacy quantum register types."""
 
 from collections.abc import Callable
 from functools import cache

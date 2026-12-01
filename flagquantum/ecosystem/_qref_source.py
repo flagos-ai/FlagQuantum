@@ -35,7 +35,7 @@ def _qref_registers(values: Any) -> tuple[Register, ...]:
     """Project only the widths and directions that QREF actually represents.
 
     This is metadata, not an executable dtype conversion. In particular source
-    CBit has valid QREF ports although its unrelated wire serializer fails.
+    CBit has valid QREF ports although its unrelated qubit serializer fails.
     """
     return tuple(
         Register(

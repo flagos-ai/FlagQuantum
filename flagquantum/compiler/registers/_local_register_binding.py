@@ -24,7 +24,7 @@ def _bind_local_register_program(
     """Reuse physical binding with local inputs and conservative work capacity.
 
     Scheduled live storage bounds each pool without guessing a limit
-    or retrying failed bindings. Only wires actually used by the bound component
+    or retrying failed bindings. Only qubits actually used by the bound component
     survive compaction. Work ownership and release are checked by the existing
     binder. The caller receives transferred outputs and their lifetime events.
     """
@@ -80,7 +80,7 @@ def _bind_local_register_program(
         )
     used = set(range(offset))
     used.update(wire for gate in bound.circuit.instructions for wire in gate.wires)
-    used.update(wire for event in bound.events for wire in event.wires)
+    used.update(wire for event in bound.events for wire in event.qubits)
     used.update(wire for word in bound.outputs for wire in word)
     if not used:
         used.add(0)
@@ -108,8 +108,8 @@ def _bind_local_register_program(
         events=tuple(
             (
                 event
-                if all(wires[wire] == wire for wire in event.wires)
-                else replace(event, wires=tuple(wires[wire] for wire in event.wires))
+                if all(wires[wire] == wire for wire in event.qubits)
+                else replace(event, qubits=tuple(wires[wire] for wire in event.qubits))
             )
             for event in bound.events
         ),
@@ -165,7 +165,7 @@ def _allocation_capacity(
         lifetimes[name] = (live, peak)
     input_widths, _ = entry_input_layout(functions[entry], ())
     peak = sum(input_widths) + lifetimes[entry][1]
-    # A joined word can contain wires from both pools, regardless of the free
+    # A joined word can contain qubits from both pools, regardless of the free
     # operation's dirty flag. Total live storage safely bounds either pool.
     # Ignore measurement retirement, leaving a conservative upper bound.
     return {dirty: min(total, peak) for dirty, total in capacities[entry].items()}

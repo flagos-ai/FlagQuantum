@@ -83,7 +83,7 @@ def test_many_allocation_schedules_use_one_slot(
         source, {"x": x}, clean, (), custom_leaf=source_t_leaf
     )
     assert_source(bound.circuit.instructions, expected)
-    assert [(event.kind, event.wires, event.dirty) for event in bound.events] == list(
+    assert [(event.kind, event.qubits, event.dirty) for event in bound.events] == list(
         events
     )
     assert bound.outputs == (x,)

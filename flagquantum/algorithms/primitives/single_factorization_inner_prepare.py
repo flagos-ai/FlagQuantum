@@ -109,7 +109,7 @@ class PrepareSingleFactorizationInner:
 
     @property
     def layout(self) -> RegisterLayout:
-        """Name the signal, the rotation wire and retained alias registers."""
+        """Name the signal, the rotation qubit and retained alias registers."""
         factors, pairs = self.table.shape
         width = (self.orbitals - 1).bit_length()
         return (

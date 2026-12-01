@@ -92,7 +92,7 @@ def source_stream(
                 and e.position not in root_allocations
             )
             root_allocations.add(event.position)
-            return (), {"reg": event.wires}
+            return (), {"reg": event.qubits}
         import numpy as np
         from qualtran.bloqs.basic_gates import (
             IntEffect,
@@ -125,7 +125,7 @@ def source_stream(
                     and e.position not in root_allocations
                 )
                 root_allocations.add(event.position)
-                wires = event.wires
+                wires = event.qubits
                 returned = {register.name: wires}
             else:
                 wires = old[register.name]
@@ -221,9 +221,9 @@ def test_controlled_multiplier_full_source_graph(
     peak = 0
     for event in bound.events:
         if event.kind == "allocate":
-            active.update(event.wires)
+            active.update(event.qubits)
         else:
-            active.difference_update(event.wires)
+            active.difference_update(event.qubits)
         peak = max(peak, len(active))
     assert not active and n + 1 + peak == get_cost_value(source, QubitCount())
 
@@ -270,9 +270,9 @@ def test_doubling_source_stream_and_output_ownership(
     peak = len(live)
     for event in bound.events:
         if event.kind == "allocate":
-            live.update(event.wires)
+            live.update(event.qubits)
         else:
-            live.difference_update(event.wires)
+            live.difference_update(event.qubits)
         peak = max(peak, len(live))
     assert live == set(bound.outputs[0]) and peak == get_cost_value(
         source, QubitCount()

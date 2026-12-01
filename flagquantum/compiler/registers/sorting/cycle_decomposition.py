@@ -14,7 +14,7 @@ def permutation_cycles(permutation: Sequence[int]) -> Iterator[tuple[int, ...]]:
     Import NetworkX only when iteration starts. Graph node insertion order,
     simple-cycle discovery and invalid-input behavior belong to that provider;
     do not normalize rotations, sort cycles or validate bijectivity here.
-    No physical wires or gates are allocated by cycle discovery.
+    No physical qubits or gates are allocated by cycle discovery.
     """
     import networkx as nx
 

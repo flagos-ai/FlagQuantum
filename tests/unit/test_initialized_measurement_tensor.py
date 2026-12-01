@@ -230,7 +230,7 @@ def test_initialized_phase_measurement_outputs_and_discard(
         )
         assert allocation.outputs == bound.outputs
         assert allocation.classical_outputs == bound.classical_outputs
-        assert [(event.kind, event.wires) for event in allocation.events] == [
+        assert [(event.kind, event.qubits) for event in allocation.events] == [
             ("allocate", (0,)),
             ("allocate", (1,)),
             ("free" if policy == "reset" else "retire", (0,)),

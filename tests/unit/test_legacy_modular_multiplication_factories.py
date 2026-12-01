@@ -210,10 +210,10 @@ def test_window_constructor_delegation_and_original_wire_loss(
     # Added view operations change expanded logical positions, not physical
     # lifetime order or the emitted instruction offset of any ownership event.
     assert [
-        (event.kind, event.wires, event.dirty, event.instruction_offset)
+        (event.kind, event.qubits, event.dirty, event.instruction_offset)
         for event in actual.events
     ] == [
-        (event.kind, event.wires, event.dirty, event.instruction_offset)
+        (event.kind, event.qubits, event.dirty, event.instruction_offset)
         for event in expected.events
     ]
 

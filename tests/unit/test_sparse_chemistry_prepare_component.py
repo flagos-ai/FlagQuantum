@@ -96,7 +96,7 @@ def bind_used_workspace(
         input_ownership=tuple(owned),
     )
     used = (
-        {wire for event in provisional.events for wire in event.wires}
+        {wire for event in provisional.events for wire in event.qubits}
         | {wire for word in provisional.outputs for wire in word}
         | set(range(offset))
     )

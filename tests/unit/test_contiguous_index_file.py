@@ -19,7 +19,7 @@ from flagquantum.compiler._component_trace.resource_model import ComponentCost, 
 from flagquantum.compiler.registers.sorting.contiguous_index import (
     source_contiguous_index_cost,
 )
-from flagquantum.drawer.chemistry_symbols import contiguous_index_wire_symbol
+from flagquantum.drawer.chemistry_symbols import contiguous_index_qubit_symbol
 from flagquantum.drawer.register_score import RegisterStep, layout_register_score
 from flagquantum.drawer.register_score_data import register_score_data
 from flagquantum.ecosystem.cirq._register_emitter import import_register_emitter
@@ -85,11 +85,11 @@ def test_actual_factory_complete_score_preserves_source_printed_polynomial() -> 
     builder, inputs = BloqBuilder.from_signature(source.signature)
     composite = builder.finalize(**builder.add_d(source, **inputs))
     assert_source_geometry(
-        register_score_data(score, register_wire_symbol=contiguous_index_wire_symbol),
+        register_score_data(score, register_qubit_symbol=contiguous_index_qubit_symbol),
         get_musical_score_data(composite),
         ordered_ports=True,
     )
-    assert contiguous_index_wire_symbol(step, registers[2], ()) == (
+    assert contiguous_index_qubit_symbol(step, registers[2], ()) == (
         "TextBox",
         {"text": "⊕ν(ν-1)/2+μ"},
     )

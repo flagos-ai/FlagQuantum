@@ -101,7 +101,7 @@ def test_allocated_right_port_matches_original_source_contract(
     )
     assert bound.outputs == ((0,), pool[::-1])
     assert bound.circuit.instructions == ()
-    assert [(event.kind, event.wires, event.dirty) for event in bound.events] == [
+    assert [(event.kind, event.qubits, event.dirty) for event in bound.events] == [
         ("allocate", pool, dirty)
     ]
     if width:
@@ -145,7 +145,7 @@ def test_returned_work_preserves_source_complex_joint_state_and_permutation(
         allow_workspace_outputs=True,
     )
     assert bound.outputs == ((2,), (1, 0))
-    assert [(event.kind, event.wires) for event in bound.events] == [
+    assert [(event.kind, event.qubits) for event in bound.events] == [
         ("allocate", (0, 1))
     ]
     events = []
@@ -247,7 +247,7 @@ def test_nested_output_transfer_keeps_pool_lease_until_outer_return() -> None:
         record, ((0,),), clean=(1, 2), allow_workspace_outputs=True
     )
     assert bound.outputs == ((0,), (1,))
-    assert [(event.kind, event.wires) for event in bound.events] == [
+    assert [(event.kind, event.qubits) for event in bound.events] == [
         ("allocate", (1,)),
         ("allocate", (2,)),
         ("free", (2,)),
@@ -268,7 +268,7 @@ def test_output_transfer_keeps_all_add_measurement_branches_and_clean_work() -> 
         module, ((0, 1, 2, 3, 4),), clean=(5, 6), allow_workspace_outputs=True
     )
     assert bound.outputs == ((0, 1, 2, 3, 4), (5, 6))
-    assert [(event.kind, event.wires) for event in bound.events] == [
+    assert [(event.kind, event.qubits) for event in bound.events] == [
         ("allocate", (5, 6))
     ]
     original = reference_arithmetic_gates(
@@ -380,7 +380,7 @@ def test_partial_output_transfer_keeps_remaining_lease_and_reuses_released_bit(
     )
     assert bound.outputs == ((3, 4),)
     assert bound.circuit.instructions == ()
-    assert [(event.kind, event.wires) for event in bound.events] == [
+    assert [(event.kind, event.qubits) for event in bound.events] == [
         ("allocate", (4, 1, 3)),
         ("free", (1,)),
         ("allocate", (1,)),

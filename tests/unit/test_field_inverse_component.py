@@ -111,11 +111,11 @@ def test_stored_graph_full_native_stream_aliases_and_source_model(
     live = set(source)
     for event in actual.events:
         if event.kind == "allocate":
-            assert live.isdisjoint(event.wires)
-            live.update(event.wires)
+            assert live.isdisjoint(event.qubits)
+            live.update(event.qubits)
         else:
-            assert event.kind == "free" and set(event.wires) <= live
-            live.difference_update(event.wires)
+            assert event.kind == "free" and set(event.qubits) <= live
+            live.difference_update(event.qubits)
     assert live == {wire for word in actual.outputs for wire in word}
 
 

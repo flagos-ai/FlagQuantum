@@ -70,7 +70,7 @@ def test_scope_allocate_qrom_partition_transfers_output_and_erases_only_private_
     index, output = bound.outputs
     assert index == (0, 1) and len(output) == 4
     private = tuple(
-        sorted({w for event in bound.events for w in event.wires} - set(output))
+        sorted({w for event in bound.events for w in event.qubits} - set(output))
     )
     from flagquantum import Circuit
     from tests.unit.register_source_graph import assert_source_wire_streams

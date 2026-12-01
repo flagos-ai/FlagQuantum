@@ -17,7 +17,7 @@ def source_binary_linear_resource_formula(
 
     Rows and columns use the same least-significant-coefficient-first order as
     the existing linear emitter. Logical output permutations are free in this
-    model. Fixed-wire binding SWAPs are counted separately by their consumer.
+    model. Fixed-qubit binding SWAPs are counted separately by their consumer.
     """
     width = len(matrix)
     if not width or any(

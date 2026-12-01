@@ -37,7 +37,7 @@ def contract_component_tensors(
     *,
     simplification_atol: float | None = None,
 ) -> torch.Tensor:
-    """Wire and contract a selected pure-state graph to a scalar/vector/matrix.
+    """Qubit and contract a selected pure-state graph to a scalar/vector/matrix.
 
     Compiler already owns root wrapping, full/partial selection and call order.
     Reuse component_tensor_nodes for validation, SSA wiring and idle identities,
@@ -90,7 +90,7 @@ def contract_component_tensors_with_labels(
     retains SSA/port validation and pure-state discard refusal. Compiler still
     owns root selection and visitation order. Reuse the same register consumer,
     with optional explicit width policy and unchanged default autograd behavior.
-    No physical wires, new graph, provider registry or fallback are introduced.
+    No physical qubits, new graph, provider registry or fallback are introduced.
     """
     nodes, incoming, outgoing = component_tensor_nodes_with_labels(
         record, order, supply, like, entry
@@ -123,7 +123,7 @@ def contract_component_superoperator(
     *,
     simplification_atol: float | None = None,
 ) -> torch.Tensor:
-    """Wire, conjugate-double, trace and contract a selected mixed graph.
+    """Qubit, conjugate-double, trace and contract a selected mixed graph.
 
     The supplier retains component_superoperator_nodes' fresh-label and explicit
     discard protocol. Reuse its validation and graph construction, followed by

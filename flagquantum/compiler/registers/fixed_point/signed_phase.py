@@ -27,7 +27,7 @@ def signed_fractional_phase_ir(
 
     Zero sign gives a positive phase. One sign gives a negative phase. Visit
     the magnitude from most to least significant, using zero-control then
-    one-control on each bit. An outer control uses one reusable clean wire
+    one-control on each bit. An outer control uses one reusable clean qubit
     and measurement slot to combine the two conditions.
     """
     if type(adjoint) is not bool:

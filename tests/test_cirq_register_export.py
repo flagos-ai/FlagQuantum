@@ -673,7 +673,7 @@ def test_gate_transfers_only_final_right_output_lease(
     assert events[-1] == ("free", temporaries)
     order: tuple[Qid, ...]
     if reuse:
-        assert [(event.kind, event.wires) for event in bound.events] == [
+        assert [(event.kind, event.qubits) for event in bound.events] == [
             ("allocate", (0,)),
             ("free", (0,)),
             ("allocate", (0, 1)),

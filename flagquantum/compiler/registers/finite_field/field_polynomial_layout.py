@@ -17,7 +17,7 @@ class FieldPolynomialLayout:
 
     The coefficient width comes from the caller's field encoding. A degree
     bound includes the constant coefficient, and leading zero words retain
-    their positions. These views reuse the same wires and require no scratch.
+    their positions. These views reuse the same qubits and require no scratch.
     """
 
     degree: int
@@ -40,9 +40,9 @@ class FieldPolynomialLayout:
             for power in range(self.degree, -1, -1)
         )
 
-    def split(self, wires: tuple[int, ...]) -> tuple[tuple[int, ...], ...]:
-        """View a flat register as coefficient wire words, highest power first."""
-        return tuple(partition_register(wires, self._layout).values())
+    def split(self, qubits: tuple[int, ...]) -> tuple[tuple[int, ...], ...]:
+        """View a flat register as coefficient qubit words, highest power first."""
+        return tuple(partition_register(qubits, self._layout).values())
 
     def join(self, coefficients: tuple[tuple[int, ...], ...]) -> tuple[int, ...]:
         """Restore the flat view in the same coefficient and bit order."""

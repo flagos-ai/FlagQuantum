@@ -15,14 +15,14 @@ from flagquantum.compiler.registers.component_builder import ComponentProgramBui
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
 from flagquantum.core.ir.program.registers import Register
 from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.drawer.basis_symbols import pauli_basis_wire_symbol
-from flagquantum.drawer.bitwise_symbols import bitwise_wire_symbol
+from flagquantum.drawer.basis_symbols import pauli_basis_qubit_symbol
+from flagquantum.drawer.bitwise_symbols import bitwise_qubit_symbol
 from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.controlled_not_symbols import controlled_not_wire_symbol
-from flagquantum.drawer.on_each_symbols import on_each_wire_symbol
+from flagquantum.drawer.controlled_not_symbols import controlled_not_qubit_symbol
+from flagquantum.drawer.on_each_symbols import on_each_qubit_symbol
 from flagquantum.drawer.partition_symbols import (
-    partition_wire_symbol,
-    split_join_wire_symbol,
+    partition_qubit_symbol,
+    split_join_qubit_symbol,
 )
 from flagquantum.drawer.register_score import RegisterStep
 from flagquantum.drawer.register_score_data import (
@@ -75,25 +75,25 @@ def word_symbols(record: ProgramRecord, operation: str) -> RegisterWireSymbolSup
     assert root.registers is not None
     width = root.registers[0].bitsize
     complement = root.blocks[0].operations[0].callee if operation == "Negate" else None
-    x_symbol = partial(pauli_basis_wire_symbol, gate="x")
+    x_symbol = partial(pauli_basis_qubit_symbol, gate="x")
 
     def supply(
         step: RegisterStep, register: Register | None, index: tuple[int, ...] | None
     ) -> tuple[SymbolClass, dict[str, str | int | bool]]:
         if operation == "Negate":
             if step.name == complement:
-                return bitwise_wire_symbol(
+                return bitwise_qubit_symbol(
                     step, register, index, operation="bitwise_not"
                 )
             if register is None:
                 return "Text", {"text": "AddK", "fontsize": 10}
-            return partition_wire_symbol(step, register, index)
+            return partition_qubit_symbol(step, register, index)
         function = functions[step.name]
         ports = tuple(r.name for r in function.registers or ())
         if operation in {"OnEach", "XorK"} and ports == ("q",):
             return x_symbol(step, register, index)
         if operation == "BitwiseNot" and ports == ("q",):
-            return on_each_wire_symbol(
+            return on_each_qubit_symbol(
                 replace(step, name=f"X⨂{width}"),
                 register,
                 index,
@@ -101,8 +101,8 @@ def word_symbols(record: ProgramRecord, operation: str) -> RegisterWireSymbolSup
                 child_symbol=x_symbol,
             )
         if ports == ("ctrl", "target"):
-            return controlled_not_wire_symbol(step, register, index)
-        return split_join_wire_symbol(step, register, index)
+            return controlled_not_qubit_symbol(step, register, index)
+        return split_join_qubit_symbol(step, register, index)
 
     return supply
 

@@ -48,7 +48,7 @@ def xor_constant_ir(target: tuple[int, ...], value: int) -> tuple[Instruction, .
 
 
 def on_each_ir(gate: Instruction, target: tuple[int, ...]) -> tuple[Instruction, ...]:
-    """Bind a single-wire gate on each wire in register order.
+    """Bind a single-qubit gate on each qubit in register order.
 
     An empty register emits no gates. The bound leaf must carry no classical
     operands, measurement, reset, or channel behavior.

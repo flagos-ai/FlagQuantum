@@ -6,12 +6,12 @@ by 114 SDK and contract cases, with strict typing of four changed Python files.
 
 ## Implemented scope and evidence — 2026-11-30
 
-Both static import pairs now accept keyword-only wire_order. Cirq additionally
+Both static import pairs now accept keyword-only qubit_order. Cirq additionally
 accepts FrozenCircuit. Explicit nonempty wire tuples preserve declared MSB order,
 cover all operation wires and can include idle carriers. Duplicate, empty,
 incomplete and invalid two-dimensional Cirq declarations are rejected. PennyLane
 validates labels with its existing Wires constructor. Existing default inference
-remains active when wire_order is absent.
+remains active when qubit_order is absent.
 
 PennyLane GlobalPhase lowers through the existing Compiler scalar owner with
 angle -phi. Seeded positive, negative, zero and pi/2 phases preserve complete
@@ -52,11 +52,11 @@ the final probe uses that existing environment, without installing packages.
 
 ## Narrow contract changes
 
-1. Add keyword-only `wire_order: tuple[Any, ...] | None = None` to the existing
+1. Add keyword-only `qubit_order: tuple[Any, ...] | None = None` to the existing
    Cirq `import_cirq` and `from_cirq`, and PennyLane `import_pennylane` and
    `from_pennylane`. No new public entry is added. None retains existing inferred
    placement, positive physical extent and diagnostics.
-2. An explicit wire_order declares the complete positive physical extent and
+2. An explicit qubit_order declares the complete positive physical extent and
    the exact MSB-first SDK-to-native wire map. It may include idle carriers.
    It must contain distinct valid SDK wires and include every operation wire.
    Cirq wires remain two-dimensional. Empty, duplicate, missing or invalid wire
@@ -93,13 +93,13 @@ from flagquantum.ecosystem.cirq import from_cirq
 from flagquantum.ecosystem.pennylane import from_pennylane
 
 source = cirq.FrozenCircuit(cirq.global_phase_operation(1j))
-ir = from_cirq(source, wire_order=(cirq.LineQubit(0),))
+ir = from_cirq(source, qubit_order=(cirq.LineQubit(0),))
 # ir has one declared physical wire; its operator is +i times identity.
 circuit = Circuit(1)
 circuit.append(FieldOperation(ir.n_wires, ir.instructions))
 
 script = qml.tape.QuantumScript([qml.GlobalPhase(0.5 * 3.141592653589793)])
-pl_ir = from_pennylane(script, wire_order=(0,))
+pl_ir = from_pennylane(script, qubit_order=(0,))
 # pl_ir is -i times identity, retaining PennyLane's convention.
 ```
 
@@ -110,7 +110,7 @@ Normal operation remains circuit.append(op), using the existing operation adapte
 
 Integration records approval and updates the exact public signature deltas and
 both SDK conversion contracts first. Ecosystem reuses the existing private Cirq
-wire_order path, existing wire validation and scalar phase lowering; PennyLane
+qubit_order path, existing wire validation and scalar phase lowering; PennyLane
 adds its explicit placement and GlobalPhase mapping there. Compiler's existing
 carrier emitter remains authoritative. Runtime and Simulation are unchanged.
 No dependency, checker exclusion, alternative phase implementation or generic
@@ -138,3 +138,8 @@ adapter registry is added.
 
 Q-0237/Q-0238 remain open until implementation and the whole-file acceptance
 review pass. Approval itself marks no source parent complete.
+
+## Naming amendment approved 2026-12-01
+
+The user explicitly approved qubit_order for all four static import functions.
+This replaces the original wire_order spelling and preserves ordering and scalar phase semantics.

@@ -38,16 +38,16 @@ from flagquantum.compiler.registers.component_builder import ComponentProgramBui
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
 from flagquantum.core.ir.program.registers import Register
 from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.drawer.addition_symbols import addition_wire_symbol
-from flagquantum.drawer.basis_symbols import pauli_basis_wire_symbol
-from flagquantum.drawer.bitwise_symbols import bitwise_wire_symbol
+from flagquantum.drawer.addition_symbols import addition_qubit_symbol
+from flagquantum.drawer.basis_symbols import pauli_basis_qubit_symbol
+from flagquantum.drawer.bitwise_symbols import bitwise_qubit_symbol
 from flagquantum.drawer.component_score import component_register_score
 from flagquantum.drawer.conjunction_symbols import (
-    and_wire_symbol,
-    multi_and_wire_symbol,
+    and_qubit_symbol,
+    multi_and_qubit_symbol,
 )
-from flagquantum.drawer.controlled_not_symbols import controlled_not_wire_symbol
-from flagquantum.drawer.partition_symbols import partition_wire_symbol
+from flagquantum.drawer.controlled_not_symbols import controlled_not_qubit_symbol
+from flagquantum.drawer.partition_symbols import partition_qubit_symbol
 from flagquantum.drawer.register_score import RegisterStep
 from flagquantum.drawer.register_score_data import (
     MusicalScoreData,
@@ -146,7 +146,7 @@ def comparison_symbols(
         ports = tuple(r.name for r in registers)
         if ports == ("ctrl", "target"):
             if registers[0].shape:
-                return and_wire_symbol(
+                return and_qubit_symbol(
                     step,
                     register,
                     index,
@@ -155,15 +155,15 @@ def comparison_symbols(
                         "SingleQubitCompare": (0, 1),
                     }.get(operation, (1, 1)),
                 )
-            return controlled_not_wire_symbol(step, register, index)
+            return controlled_not_qubit_symbol(step, register, index)
         if ports == ("ctrl", "junk", "target"):
             if register is None and registers[-1].side.name == "LEFT":
                 return "Text", {"text": "†", "fontsize": 10}
-            return multi_and_wire_symbol(
+            return multi_and_qubit_symbol(
                 step, register, index, values=(0,) * registers[0].shape[0]
             )
         if ports == ("q",):
-            return pauli_basis_wire_symbol(step, register, index, gate="x")
+            return pauli_basis_qubit_symbol(step, register, index, gate="x")
         if ports == ("controls", "target"):
             count = registers[0].shape[0]
             if register is None:
@@ -194,7 +194,7 @@ def comparison_symbols(
                 return "TextBox", {
                     "text": "BiQubitsMixer" if ports[0] == "x" else "SingleQubitCompare"
                 }
-            return partition_wire_symbol(step, register, index)
+            return partition_qubit_symbol(step, register, index)
         if ports == ("x", "y", "target"):
             if register is None:
                 return "Text", {"text": "", "fontsize": 10}
@@ -213,10 +213,10 @@ def comparison_symbols(
                         "text": title if len(title) <= 10 else title[:8] + "..",
                         "fontsize": 10,
                     }
-                return partition_wire_symbol(step, register, index)
-            return bitwise_wire_symbol(step, register, index, operation="xor")
+                return partition_qubit_symbol(step, register, index)
+            return bitwise_qubit_symbol(step, register, index, operation="xor")
         if ports == ("a", "b", "c"):
-            return addition_wire_symbol(
+            return addition_qubit_symbol(
                 replace(step, gate="out_of_place_add", name="OutOfPlaceAdder"),
                 None if register is None else register.name,
                 None if register is None else cast(PortSide, register.side.name),

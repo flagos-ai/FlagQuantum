@@ -12,7 +12,7 @@ from ....core.ir.program.registers import Register
 from ....core.ir.program.signatures import Signature
 from ..component_builder import ComponentProgramBuilder
 from ..component_gate_function import bit_gate_function
-from ..component_wire_graph import WireCall, wire_component_program
+from ..component_wire_graph import WireCall, qubit_component_program
 from ..control.conjunction_program import and_component_program, conjunction_program
 from ._component_gates import comparison_bit_functions
 from .less_equal import _tree, less_equal_requirements
@@ -119,7 +119,7 @@ def less_equal_program(width: int, right_width: int | None = None) -> ProgramRec
         )
         calls.append((cx, {"ctrl": (cursor,), "target": ports["target"]}))
     calls.extend(reversed(cleanup))
-    return wire_component_program(signature, ports, ports, calls)
+    return qubit_component_program(signature, ports, ports, calls)
 
 
 def greater_than_program(

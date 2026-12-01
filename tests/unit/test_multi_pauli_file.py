@@ -246,7 +246,7 @@ def test_original_fanout_layers_and_dirty_targets(n: int) -> None:
     source = MultiTargetCNOT(n)
     example = FanoutCNOTExample(n)
     _assert_signature(example.signature, source)
-    assert example.wire_symbols() == tuple(
+    assert example.qubit_symbols() == tuple(
         source._circuit_diagram_info_(None).wire_symbols
     )
     actual = DynamicCircuit(n + 1).append(example).to_ir().instructions
@@ -304,6 +304,6 @@ def test_fanout_source_graph_and_symbolic_factory() -> None:
     with pytest.raises(ValueError, match="positive concrete"):
         DynamicCircuit(2).append(FanoutCNOTExample(n))
     with pytest.raises(ValueError, match="Symbolic bitsize"):
-        FanoutCNOTExample(n).wire_symbols()
+        FanoutCNOTExample(n).qubit_symbols()
     with pytest.raises(ValueError, match="Symbolic bitsize"):
         _c_multi_not_symb.make()._circuit_diagram_info_(None)

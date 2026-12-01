@@ -3,7 +3,7 @@
 # Adapted from Qualtran v0.7.0 ApplyControlledZs.
 # https://github.com/quantumlib/Qualtran/blob/bcb17bb25360ed68ce3bc084645db3e929799389/qualtran/bloqs/chemistry/black_boxes.py
 
-"""Apply a controlled phase to the most significant system wire."""
+"""Apply a controlled phase to the most significant system qubit."""
 
 from dataclasses import dataclass
 

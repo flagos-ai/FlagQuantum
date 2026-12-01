@@ -35,11 +35,11 @@ def gf2_inverse_decomposition(
             emitter.cx(a, b)
 
     def multiply(left: tuple[int, ...], right: tuple[int, ...]) -> tuple[int, ...]:
-        target = emitter.workspace.allocate(n).wires
+        target = emitter.workspace.allocate(n).qubits
         return emitter.multiply(left[::-1], right[::-1], target[::-1])[::-1]
 
     if n == 1:
-        result = emitter.workspace.allocate(n).wires
+        result = emitter.workspace.allocate(n).qubits
         add(source, result)
         return FieldDecomposition(tuple(emitter.instructions), (source, result), ())
 
@@ -48,7 +48,7 @@ def gf2_inverse_decomposition(
     k = max(k1 + t - 1, k1 + 1)
     f = [source] + [()] * k
     temporary = emitter.workspace.allocate(n)
-    f[k] = temporary.wires
+    f[k] = temporary.qubits
     for i in range(1, k1 + 1):
         add(f[i - 1], f[k])
         f[k] = _square(emitter, f[k], 2 ** (i - 1))
@@ -69,7 +69,7 @@ def gf2_inverse_decomposition(
     outputs = (f[0], f[k], *f[1:k])
     logical = {w for reg in outputs for w in reg}
     scratch = tuple(
-        wire for wire in emitter.workspace.used_wires if wire not in logical
+        wire for wire in emitter.workspace.used_qubits if wire not in logical
     )
     return FieldDecomposition(tuple(emitter.instructions), outputs, scratch)
 

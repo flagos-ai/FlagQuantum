@@ -29,7 +29,7 @@ def bind_primitive_circuit(
 ) -> tuple[Instruction, ...]:
     """Bind a self-contained instruction fragment to explicit caller storage.
 
-    Maps cover every quantum wire and the zero-based prefix of classical slots.
+    Maps cover every quantum qubit and the zero-based prefix of classical slots.
     Quantum and classical spaces are independent. Input fragments may not read
     external classical bits or declare observables/static result nodes: those
     require program-level binding. No work allocation or slot allocation occurs.
@@ -93,10 +93,10 @@ def bind_primitive_circuit(
 
 
 def restore_output_order_ir(output_order: tuple[int, ...]) -> tuple[Instruction, ...]:
-    """Move the old value at output_order[i] to physical wire i.
+    """Move the old value at output_order[i] to physical qubit i.
 
-    The complete permutation includes temporary wires. Its explicit swaps are
-    physical binding overhead, separate from a source's logical wire renaming.
+    The complete permutation includes temporary qubits. Its explicit swaps are
+    physical binding overhead, separate from a source's logical qubit renaming.
     """
     if any(type(value) is not int for value in output_order) or sorted(
         output_order

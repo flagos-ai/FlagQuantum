@@ -68,7 +68,7 @@ def capture_linear_combination_context(
     arguments = {argument.name: argument.value for argument in declaration.arguments}
 
     def integer(value: Any) -> SymbolicInt:
-        # Match the existing wire's projection of symbol assumptions. Widths
+        # Match the existing qubit's projection of symbol assumptions. Widths
         # are resolved by the source before projection, not recomputed later.
         raw = _integer({"value": value}, "value")
         normalized = deserialize_component_argument(

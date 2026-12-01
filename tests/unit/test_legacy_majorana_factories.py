@@ -55,7 +55,7 @@ def _bind_used_workspace(
         record, inputs, clean=tuple(range(logical, logical + 24))
     )
     last = max(
-        (wire for event in profile.events for wire in event.wires),
+        (wire for event in profile.events for wire in event.qubits),
         default=logical - 1,
     )
     bound = bind_register_program(record, inputs, clean=tuple(range(logical, last + 1)))

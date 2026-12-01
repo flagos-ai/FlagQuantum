@@ -22,13 +22,13 @@ from flagquantum.compiler.registers.control.multi_control_component import (
 )
 from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.core.ir.program.registers import Register, RegisterSide
-from flagquantum.drawer.basis_symbols import pauli_basis_wire_symbol
+from flagquantum.drawer.basis_symbols import pauli_basis_qubit_symbol
 from flagquantum.drawer.control_symbols import (
-    control_predicate_wire_symbol,
-    control_register_wire_symbol,
-    controlled_wire_title,
+    control_predicate_qubit_symbol,
+    control_register_qubit_symbol,
+    controlled_qubit_title,
 )
-from flagquantum.drawer.controlled_not_symbols import controlled_not_wire_symbol
+from flagquantum.drawer.controlled_not_symbols import controlled_not_qubit_symbol
 from flagquantum.drawer.register_score import RegisterStep
 from flagquantum.drawer.register_score_data import (
     RegisterWireSymbolSupplier,
@@ -54,13 +54,13 @@ def _controlled_x_symbols(values: tuple[int, ...]) -> RegisterWireSymbolSupplier
         step: RegisterStep, register: Register | None, index: tuple[int, ...] | None
     ) -> tuple[SymbolClass, dict[str, str | int | bool]]:
         if register is None:
-            return controlled_wire_title(
-                *pauli_basis_wire_symbol(step, None, index, gate="x")
+            return controlled_qubit_title(
+                *pauli_basis_qubit_symbol(step, None, index, gate="x")
             )
         if register.name == "ctrl":
             assert index is not None
-            return control_register_wire_symbol(register, index, values)
-        return pauli_basis_wire_symbol(step, register, index, gate="x")
+            return control_register_qubit_symbol(register, index, values)
+        return pauli_basis_qubit_symbol(step, register, index, gate="x")
 
     return supply
 
@@ -75,14 +75,14 @@ def _via_and_symbols(
     ) -> tuple[SymbolClass, dict[str, str | int | bool]]:
         registers = functions[step.name].registers or ()
         if registers and registers[0].name == "ctrl_0":
-            return control_predicate_wire_symbol(
+            return control_predicate_qubit_symbol(
                 step,
                 register,
                 index,
                 values=(values,),
                 uncompute=registers[-1].side == RegisterSide.LEFT,
             )
-        return controlled_not_wire_symbol(step, register, index)
+        return controlled_not_qubit_symbol(step, register, index)
 
     return supply
 

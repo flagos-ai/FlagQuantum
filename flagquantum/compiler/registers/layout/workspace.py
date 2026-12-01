@@ -5,7 +5,7 @@
 # Ordered generator views follow locked Kickmix CircuitGenCtx.
 # https://github.com/quantumlib/Qualtran/blob/9a0c11a4ee7697c082fbf8f2e1e8bf4a71fcb453/kickmix/src/kickmix/build/circuit_gen_ctx.h
 
-"""Compile-time ownership of caller-provided clean and borrowed wires."""
+"""Compile-time ownership of caller-provided clean and borrowed qubits."""
 
 from dataclasses import dataclass, replace
 from itertools import chain, islice
@@ -15,15 +15,15 @@ from itertools import chain, islice
 class WorkspaceLease:
     """An ordered, whole-register binding with a distinct allocation lifetime."""
 
-    wires: tuple[int, ...]
+    qubits: tuple[int, ...]
     dirty: bool
 
 
 class RegisterWorkspace:
-    """Allocate and release wires without emitting quantum instructions.
+    """Allocate and release qubits without emitting quantum instructions.
 
-    The emitter proves that it returns clean wires to zero and borrowed
-    wires to their original joint state before freeing them.
+    The emitter proves that it returns clean qubits to zero and borrowed
+    qubits to their original joint state before freeing them.
     """
 
     def __init__(
@@ -38,12 +38,12 @@ class RegisterWorkspace:
         self._live: dict[WorkspaceLease, tuple[int, ...]] = {}
         self._used: set[int] = set()
 
-    def adopt(self, wires: tuple[int, ...], *, dirty: bool = False) -> WorkspaceLease:
-        """Register an existing caller-owned lifetime without allocating wires."""
+    def adopt(self, qubits: tuple[int, ...], *, dirty: bool = False) -> WorkspaceLease:
+        """Register an existing caller-owned lifetime without allocating qubits."""
         if (
-            not isinstance(wires, tuple)
-            or any(type(wire) is not int or wire < 0 for wire in wires)
-            or len(set(wires)) != len(wires)
+            not isinstance(qubits, tuple)
+            or any(type(wire) is not int or wire < 0 for wire in qubits)
+            or len(set(qubits)) != len(qubits)
             or type(dirty) is not bool
         ):
             raise ValueError(
@@ -53,15 +53,15 @@ class RegisterWorkspace:
         occupied = {wire for remaining in self._live.values() for wire in remaining}
         occupied.update(self._available[False])
         occupied.update(self._available[True])
-        if occupied.intersection(wires):
-            raise ValueError("Adopted wires must not overlap available or live wires")
-        lease = WorkspaceLease(wires, dirty)
-        self._live[lease] = wires
-        self._used.update(wires)
+        if occupied.intersection(qubits):
+            raise ValueError("Adopted qubits must not overlap available or live qubits")
+        lease = WorkspaceLease(qubits, dirty)
+        self._live[lease] = qubits
+        self._used.update(qubits)
         return lease
 
     def allocate(self, count: int, *, dirty: bool = False) -> WorkspaceLease:
-        """Take the next wires in order from the selected pool."""
+        """Take the next qubits in order from the selected pool."""
         if type(count) is not int or count < 0 or type(dirty) is not bool:
             raise ValueError(
                 "Allocation requires a nonnegative width and a boolean dirty flag"
@@ -71,14 +71,14 @@ class RegisterWorkspace:
             kind = "borrowed" if dirty else "clean"
             raise ValueError(f"Insufficient {kind} workspace for {count} wires")
         lease = WorkspaceLease(tuple(available.pop() for _ in range(count)), dirty)
-        self._live[lease] = lease.wires
-        self._used.update(lease.wires)
+        self._live[lease] = lease.qubits
+        self._used.update(lease.qubits)
         return lease
 
     def free(
         self, lease: WorkspaceLease, *, order: tuple[int, ...] | None = None
     ) -> None:
-        """Release the live remainder, optionally in its current virtual wire order."""
+        """Release the live remainder, optionally in its current virtual qubit order."""
         if lease not in self._live:
             raise ValueError("Workspace release requires a live lease from this pool")
         remaining = self._live[lease]
@@ -94,24 +94,24 @@ class RegisterWorkspace:
         del self._live[lease]
         self._available[lease.dirty].extend(reversed(wires))
 
-    def free_wires(self, wires: tuple[int, ...]) -> None:
-        """Release ordered live wires, including parts of distinct leases.
+    def free_qubits(self, qubits: tuple[int, ...]) -> None:
+        """Release ordered live qubits, including parts of distinct leases.
 
-        Every wire returns to its allocation pool. Validate the complete request
+        Every qubit returns to its allocation pool. Validate the complete request
         before releasing any prefix. Empty words retain their separate lease
         identity and must be released with ``free(lease)``.
         """
-        self._release_wires(wires, reuse=True, require_clean=False)
+        self._release_wires(qubits, reuse=True, require_clean=False)
 
-    def retire_measured_wires(self, wires: tuple[int, ...], *, reset: bool) -> None:
-        """Consume clean measured owners, reusing wires only after physical reset.
+    def retire_measured_qubits(self, qubits: tuple[int, ...], *, reset: bool) -> None:
+        """Consume clean measured owners, reusing qubits only after physical reset.
 
         The emitter must perform the reset before any subsequent allocation.
-        Borrowed wires require original-state restoration and cannot retire.
+        Borrowed qubits require original-state restoration and cannot retire.
         """
         if type(reset) is not bool:
             raise ValueError("Measured workspace reset requires a boolean")
-        self._release_wires(wires, reuse=reset, require_clean=True)
+        self._release_wires(qubits, reuse=reset, require_clean=True)
 
     def _release_wires(
         self, wires: tuple[int, ...], *, reuse: bool, require_clean: bool
@@ -147,16 +147,16 @@ class RegisterWorkspace:
 
     @property
     def live_count(self) -> int:
-        """Count wires with outstanding leases, including partial leases."""
+        """Count qubits with outstanding leases, including partial leases."""
         return sum(map(len, self._live.values()))
 
     def available_count(self, *, dirty: bool = False) -> int:
-        """Count reusable wires in the requested ownership pool."""
+        """Count reusable qubits in the requested ownership pool."""
         return len(self._available[dirty])
 
     @property
-    def used_wires(self) -> tuple[int, ...]:
-        """Return all touched workspace wires in physical wire order."""
+    def used_qubits(self) -> tuple[int, ...]:
+        """Return all touched workspace qubits in physical qubit order."""
         return tuple(sorted(self._used))
 
 
@@ -184,9 +184,9 @@ class GenerationWorkspace:
     def has_no_workspace(self) -> bool:
         return not self.clean and not self._borrowed
 
-    def with_borrowed(self, wires: tuple[int, ...]) -> "GenerationWorkspace":
+    def with_borrowed(self, qubits: tuple[int, ...]) -> "GenerationWorkspace":
         """Prepend one source segment while retaining the parent view."""
-        return replace(self, _borrowed=(wires, *self._borrowed)) if wires else self
+        return replace(self, _borrowed=(qubits, *self._borrowed)) if qubits else self
 
     def take_clean(self, count: int) -> tuple[tuple[int, ...], "GenerationWorkspace"]:
         if not 0 <= count <= len(self.clean):

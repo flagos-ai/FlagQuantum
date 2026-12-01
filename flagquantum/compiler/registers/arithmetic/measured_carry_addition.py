@@ -2,7 +2,7 @@
 # Adapted from locked Kickmix gen_iadd_classical_simple.
 # https://github.com/quantumlib/Qualtran/blob/9a0c11a4ee7697c082fbf8f2e1e8bf4a71fcb453/kickmix/src/kickmix/gen/adders/gen_iadd_classical.cc
 
-"""Mixed-offset addition with one clean carry wire per target bit."""
+"""Mixed-offset addition with one clean carry qubit per target bit."""
 
 from ....core.ir import Instruction
 from ..finite_field.coefficients import ClassicalFieldCoefficient
@@ -24,9 +24,9 @@ def measured_carry_addition_ir(
 ) -> tuple[Instruction, ...]:
     """Add a big-endian mixed offset and carry in place.
 
-    The caller supplies one zeroed carry wire per target bit and a reusable
+    The caller supplies one zeroed carry qubit per target bit and a reusable
     result slot when the locked schedule measures. Offset, carry input and
-    work wires are restored. The one- and two-bit source paths require the
+    work qubits are restored. The one- and two-bit source paths require the
     corresponding explicit offset bits; wider targets zero-extend a nonempty
     short offset on its high end.
     """

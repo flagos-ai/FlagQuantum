@@ -237,7 +237,7 @@ def test_control_and_power_protocols(control_value: int, power: int) -> None:
         control_value=control_value,
         power=power,
     )
-    assert native.wire_symbols() == cirq.circuit_diagram_info(origin).wire_symbols
+    assert native.qubit_symbols() == cirq.circuit_diagram_info(origin).wire_symbols
     assert [(r.name, r.bitsize, r.shape, r.side.value) for r in native.signature] == [
         (r.name, r.bitsize, r.shape, r.side.value) for r in origin.signature
     ]
@@ -281,7 +281,7 @@ def test_source_order_cost_and_complete_adjoint_histories() -> None:
     p = 1e-4
     source = _reference(BernoulliSynthesizer(p, 2), BernoulliEncoder(p, (0, 3), 2, 2))
     native, ir = _operation(2, 2, 3, 3, probability=p)
-    assert native.wire_symbols() == cirq.circuit_diagram_info(source).wire_symbols
+    assert native.qubit_symbols() == cirq.circuit_diagram_info(source).wire_symbols
     original_calls = tuple(
         cirq.flatten_to_ops(cirq.decompose_once(GateHelper(source).operation))
     )

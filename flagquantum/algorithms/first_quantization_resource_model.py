@@ -195,7 +195,7 @@ def source_prepare_t_cost(
     ports = int(signature.n_qubits())
     coordinate_width = int(signature.get_left("w").bitsize)
     # QubitCount follows the composite even when QECGatesCost uses the
-    # declared Toffolis. The w preparation holds four additional clean wires.
+    # declared Toffolis. The w preparation holds four additional clean qubits.
     if decomposed:
         uniform = source_uniform_preparation_cost(KINETIC_COORDINATE_COUNT)
         coordinate_call = CostCall(
@@ -303,7 +303,7 @@ def source_prepare_first_quantization_cost(
     potential = source_prepare_uv_cost(
         num_bits_p, num_atoms, m_param, lambda_zeta, adjoint=adjoint
     )
-    # The groups are disjoint. plus_t is wired straight through the composite.
+    # The groups are disjoint. plus_t is connected straight through the composite.
     particle_ports = 2 * (eta - 1).bit_length()
     kinetic_ports = int(prepare_t_signature(num_bits_p).n_qubits())
     ports = int(

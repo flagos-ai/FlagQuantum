@@ -172,13 +172,13 @@ def inplace_addition_ir(
 ) -> tuple[Instruction, ...]:
     """Add or subtract the big-endian offset modulo the target register size.
 
-    The caller supplies pre-cleared padding and clean carry wires, dirty
-    wires in borrowing order, and one reusable result slot for the measured
+    The caller supplies pre-cleared padding and clean carry qubits, dirty
+    qubits in borrowing order, and one reusable result slot for the measured
     schedule. The offset and workspace are restored. The locked no-clean
-    three-control gate can also borrow the lowest non-operand wire ID, which
+    three-control gate can also borrow the lowest non-operand qubit ID, which
     must be present in the containing circuit. Subtraction conjugates the
     same schedule by bitwise NOT on the target. Physical export can
-    retain the source resets on leased clean wires.
+    retain the source resets on leased clean qubits.
     """
     _validate_registers(
         target, offset, clean, dirty, (control,) if type(control) is int else ()

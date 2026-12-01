@@ -6,7 +6,7 @@ from ....core.ir.program.register_types import quantum_bit_type, unsigned_regist
 from ....core.ir.program.registers import Register
 from ....core.ir.program.signatures import Signature
 from ..component_gate_function import bit_gate_function
-from ..component_wire_graph import wire_component_program
+from ..component_wire_graph import qubit_component_program
 from .bounded_increment import bounded_increment_ir, bounded_increment_requirements
 
 
@@ -58,6 +58,6 @@ def bounded_increment_program(
         **({"ctrl": tuple(range(count))} if count else {}),
         "x": tuple(range(count, logical)),
     }
-    return wire_component_program(
+    return qubit_component_program(
         signature, ports, ports, ((leaf, {"bits": tuple(range(size))}),)
     )

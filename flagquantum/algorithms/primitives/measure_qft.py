@@ -74,7 +74,7 @@ class _BoundMeasureQFT:
 
 @dataclass(frozen=True)
 class MeasureQFT:
-    """Bind a forward QFT followed by Z readout in the supplied wire order."""
+    """Bind a forward QFT followed by Z readout in the supplied qubit order."""
 
     width: int
 

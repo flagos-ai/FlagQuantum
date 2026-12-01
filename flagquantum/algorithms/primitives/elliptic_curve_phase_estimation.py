@@ -36,7 +36,7 @@ def elliptic_curve_phase_signature(width: SymbolicInt) -> Signature:
 def elliptic_curve_phase_source_graph(
     width: SymbolicInt, window: SymbolicInt = 1
 ) -> SymbolicCallGraph[str]:
-    """Declare the source grouped counts without constructing physical wires."""
+    """Declare the source grouped counts without constructing physical qubits."""
     root = "ECPhaseEstimateR"
     addition = "ECAddR" if window == 1 else "ECWindowAddR"
     return symbolic_call_graph(
@@ -80,7 +80,7 @@ class _BoundEllipticCurvePhaseEstimation:
 class EllipticCurvePhaseEstimation:
     """Bind the executable windowed point phase-estimation circuit.
 
-    The coordinate words hold Montgomery residues. Caller-owned phase wires
+    The coordinate words hold Montgomery residues. Caller-owned phase qubits
     start zero, are prepared with H, and are measured after the source's
     forward QFT in their original order. Keep the result slots distinct
     from arithmetic slots. Reused scratch requires every point addition
@@ -133,7 +133,7 @@ class EllipticCurvePhaseEstimation:
         )
 
     def workspace_requirements(self) -> tuple[int, int]:
-        """Count shared clean arithmetic wires and reusable measurement slots."""
+        """Count shared clean arithmetic qubits and reusable measurement slots."""
         requirements = tuple(add.workspace_requirements() for add in self._windows)
         return max(q for q, _ in requirements), max(c for _, c in requirements)
 

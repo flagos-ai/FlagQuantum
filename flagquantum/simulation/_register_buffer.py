@@ -2,7 +2,7 @@
 # Adapted from locked Kickmix Sim register buffer transposition.
 # Revision 9a0c11a4ee7697c082fbf8f2e1e8bf4a71fcb453.
 
-"""Transpose LSB-first scalar register rows and existing packed basis wires."""
+"""Transpose LSB-first scalar register rows and existing packed basis qubits."""
 
 from collections.abc import Sequence
 from typing import Protocol
@@ -21,7 +21,7 @@ def pack_register_buffer(
     rows: Sequence[Sequence[FixedWidthInteger]],
     state: PackedBasisState,
 ) -> None:
-    """Assign declared wires in register order, including overlapping members."""
+    """Assign declared qubits in register order, including overlapping members."""
     _validate_buffer(registers, rows, state)
     for column, register in enumerate(registers):
         for offset, (kind, wire) in enumerate(register.members):

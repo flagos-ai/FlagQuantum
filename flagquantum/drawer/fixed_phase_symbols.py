@@ -1,6 +1,6 @@
 # Copyright 2023 Google LLC
 # SPDX-License-Identifier: Apache-2.0
-# Adapted from Qualtran v0.7.0 s_gate.py and t_gate.py wire_symbol methods.
+# Adapted from Qualtran v0.7.0 s_gate.py and t_gate.py per-port glyph methods.
 
 """Fixed S/T phase labels for owned register scores."""
 
@@ -9,7 +9,7 @@ from .register_score import RegisterStep
 from .register_score_data import SymbolClass
 
 
-def fixed_phase_wire_symbol(
+def fixed_phase_qubit_symbol(
     step: RegisterStep,
     register: Register | None,
     index: tuple[int, ...] | None,

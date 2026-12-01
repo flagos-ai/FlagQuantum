@@ -46,7 +46,7 @@ class THCUniformPreparation:
     Two-body addresses satisfy mu <= nu < num_mu. One-body addresses have
     nu == num_mu and mu below the number of spatial orbitals. The source's
     port name nu_eq_mp1 denotes the one-body flag. On zero input, succ is
-    one, rot is zero and all temporary wires are cleared.
+    one, rot is zero and all temporary qubits are cleared.
     """
 
     num_mu: int

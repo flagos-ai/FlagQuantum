@@ -241,7 +241,7 @@ def test_source_gate_graph_and_bank_channel(
         )
         for width in widths
     )
-    banks = tuple(tuple(lease.wires for lease in bank) for bank in leases)
+    banks = tuple(tuple(lease.qubits for lease in bank) for bank in leases)
     work = alloc(table.workspace_size(control_count, tuple(map(len, selectors))))
     bits = tuple(range(30, 30 + len(work)))
     ports = {

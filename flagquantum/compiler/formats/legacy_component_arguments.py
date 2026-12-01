@@ -167,7 +167,7 @@ def _read_component_argument(message: Any) -> ComponentArgument:
 
 
 def serialize_component_argument(arg: ComponentArgument) -> bytes:
-    """Encode a single named argument with its selected wire arm."""
+    """Encode a single named argument with its selected qubit arm."""
     message = _component_argument_message()()
     _write_component_argument(message, arg)
     return cast(bytes, message.SerializeToString())

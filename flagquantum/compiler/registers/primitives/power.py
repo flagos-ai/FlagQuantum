@@ -14,7 +14,7 @@ from ...construction.composition import copy_instruction, inverted_instruction
 def register_power_ir(
     body: CircuitIR, repetitions: int, *, adjoint: bool = False
 ) -> tuple[Instruction, ...]:
-    """Emit the source's repeated THRU calls over the same bound wires.
+    """Emit the source's repeated THRU calls over the same bound qubits.
 
     The caller owns the register binding and any clean scratch contract.
     Classical feedback must be defined within each iteration. Scratch

@@ -18,7 +18,7 @@ def physical_classical_store(
 
     The caller owns all target and control slots. A scalar port broadcasts over
     the first explicit word. Conditions read their value at each store, so a
-    preceding lane can change a following lane's enable. The one-wire artifact
+    preceding lane can change a following lane's enable. The one-qubit artifact
     minimum supplies an untouched spectator for the existing append path.
     """
     if value is not None and getattr(type(value), "__bool__", None) is None:

@@ -56,7 +56,7 @@ def extend_controlled_component_ir(
 ) -> tuple[Instruction, ...]:
     """Extend a singly controlled source component without flattening predicates.
 
-    New controls precede the existing (wire, activation). Reserve len(new bits)
+    New controls precede the existing (qubit, activation). Reserve len(new bits)
     clean qubits/slots: outer reduction first, existing-control conjunction last.
     A solitary added control uses a direct And with both original polarities.
     The callback owns the positive child and preserves all live parent storage.

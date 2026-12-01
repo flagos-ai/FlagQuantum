@@ -105,9 +105,9 @@ def test_full_typed_sort_signature_resources_and_all_small_distinct_inputs(
     live: set[int] = set()
     for event in bound.events:
         if event.kind == "allocate":
-            live.update(event.wires)
+            live.update(event.qubits)
         else:
-            live.difference_update(event.wires)
+            live.difference_update(event.qubits)
     assert not live
 
 

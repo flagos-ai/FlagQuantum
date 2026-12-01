@@ -139,9 +139,9 @@ def test_actual_wrappers_full_calls_branches_and_private_storage(
         active: set[int] = set()
         for event in bound.events:
             (
-                active.update(event.wires)
+                active.update(event.qubits)
                 if event.kind == "allocate"
-                else active.difference_update(event.wires)
+                else active.difference_update(event.qubits)
             )
         assert not active
         if not inverse:

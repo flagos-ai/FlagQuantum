@@ -23,7 +23,7 @@ def physical_field_addition(
     """Bind big-endian coefficient views and retain the source's outer scope.
 
     The operands and classical slots are caller-owned. The generator leases
-    no workspace. Explicit views can reverse or stride physical wire IDs.
+    no workspace. Explicit views can reverse or stride physical qubit IDs.
     """
     guard = control.slot if isinstance(control, ClassicalFieldCoefficient) else None
     gates = gf2_add_coefficients_ir(

@@ -117,9 +117,9 @@ def flags_source_stream(
     live: dict[tuple[int, ...], int] = {}
     for index, event in enumerate(bound.events):
         if event.kind == "allocate":
-            live[event.wires] = index
+            live[event.qubits] = index
         elif event.kind == "free":
-            live.pop(event.wires)
+            live.pop(event.qubits)
     flag_allocations = set(live.values())
 
     def leaf(bloq: Any, old: SourcePorts, desired: SourcePorts) -> SourceResult | None:
@@ -144,7 +144,7 @@ def flags_source_stream(
             and event.kind == "allocate"
             and event.instruction_offset is not None
             and cursor <= event.instruction_offset < cursor + len(dry)
-            for w in event.wires
+            for w in event.qubits
         )
         gates = reference_arithmetic_gates(
             bloq, old, plan, slots, preserve_components=True, reuse_allocations=False
@@ -211,7 +211,7 @@ def test_flags_all_residues_complex_amplitudes_and_all_erasure_histories() -> No
     bound = bind_register_program(
         program, inputs, clean=tuple(range(12, 44)), allow_workspace_outputs=True
     )
-    used = {wire for event in bound.events for wire in event.wires}
+    used = {wire for event in bound.events for wire in event.qubits}
     width = max(used) + 1
     bound = bind_register_program(
         program, inputs, clean=tuple(range(12, width)), allow_workspace_outputs=True
@@ -221,9 +221,9 @@ def test_flags_all_residues_complex_amplitudes_and_all_erasure_histories() -> No
     live: set[int] = set()
     for event in bound.events:
         if event.kind == "allocate":
-            live.update(event.wires)
+            live.update(event.qubits)
         elif event.kind == "free":
-            live.difference_update(event.wires)
+            live.difference_update(event.qubits)
     assert live == {wire for port in bound.outputs[:5] for wire in port}
     circuit = DynamicCircuit(width).append(
         FieldOperation(width, bound.circuit.instructions)
@@ -369,7 +369,7 @@ def test_typed_slope_replaces_flat_path_on_all_small_promised_inputs() -> None:
         allow_workspace_outputs=True,
         input_ownership=tuple((wire, False) for wire in range(offset)),
     )
-    used = max(wire for event in bound.events for wire in event.wires) + 1
+    used = max(wire for event in bound.events for wire in event.qubits) + 1
     bound = bind_register_program(
         graph,
         tuple(ports.values()),
@@ -824,7 +824,7 @@ def test_original_modulus_five_dirty_flag_release_is_not_repaired() -> None:
     )
     ghost = prefix.outputs[0][0]
     assert any(
-        event.kind == "free" and not event.dirty and event.wires == (ghost,)
+        event.kind == "free" and not event.dirty and event.qubits == (ghost,)
         for event in bound.events
     )
     raw = dict(a=0, b=0, x=2, y=1, lam_r=0)

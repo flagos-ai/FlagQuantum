@@ -93,7 +93,7 @@ def _basis_effect_projection(
         tensor = projectors[0, index].contiguous()
         name = f"amplitude_projector_{wire}_{bit}"
         if basis == "x":
-            # Qualtran's one-wire LEFT effects are the real covectors <+| and <-|.
+            # Qualtran's one-qubit LEFT effects are the real covectors <+| and <-|.
             scale = 1 / sqrt(2)
             tensor = reference.new_tensor((scale, -scale if bit else scale))
             name = f"amplitude_x_projector_{wire}_{bit}"
@@ -131,7 +131,7 @@ def tensor_network_basis_effect(
 ) -> torch.Tensor:
     """Contract specified X/Z bras and return the unnormalized surviving ket.
 
-    The result is batch-major and keeps unprojected wires in their original
+    The result is batch-major and keeps unprojected qubits in their original
     order. No sampling or normalization is applied.
     """
     for wire, (basis, bit) in effects.items():
@@ -147,7 +147,7 @@ def tensor_network_basis_effect(
 
 
 def tensor_network_basis_measurement(
-    plan: TensorNetworkContractionPlan, wire: int, *, basis: Literal["x", "z"]
+    plan: TensorNetworkContractionPlan, qubit: int, *, basis: Literal["x", "z"]
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Consume one quantum output and return the two unnormalized outcome kets.
 
@@ -155,8 +155,8 @@ def tensor_network_basis_measurement(
     and original spectator order. Its squared norm is the outcome probability.
     """
     return (
-        tensor_network_basis_effect(plan, {wire: (basis, 0)}),
-        tensor_network_basis_effect(plan, {wire: (basis, 1)}),
+        tensor_network_basis_effect(plan, {qubit: (basis, 0)}),
+        tensor_network_basis_effect(plan, {qubit: (basis, 1)}),
     )
 
 
@@ -169,11 +169,11 @@ def discard_basis_measurement_result(
 
 
 def tensor_network_discard_qubit(
-    plan: TensorNetworkContractionPlan, wire: int
+    plan: TensorNetworkContractionPlan, qubit: int
 ) -> torch.Tensor:
-    """Trace out a quantum output, keeping the other wires in their original order."""
+    """Trace out a quantum output, keeping the other qubits in their original order."""
     return discard_basis_measurement_result(
-        tensor_network_basis_measurement(plan, wire, basis="z")
+        tensor_network_basis_measurement(plan, qubit, basis="z")
     )
 
 

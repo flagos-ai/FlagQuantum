@@ -20,7 +20,7 @@ def _wire_row(qubit: int) -> int:
 
 
 class _TextDiagram:
-    """Track source column occupancy and the current state of each wire."""
+    """Track source column occupancy and the current state of each qubit."""
 
     def __init__(self, qubits: int) -> None:
         self.rows = [bytearray() for _ in range(qubits * 2 + 2)]

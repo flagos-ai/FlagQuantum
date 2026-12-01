@@ -276,7 +276,7 @@ def source_projectile_select_first_quantization_cost(
 def source_projectile_prepare_tuv_cost(
     num_bits_t: int, *, adjoint: bool = False
 ) -> ComponentCost:
-    """Count the source term preparation on nine through wires."""
+    """Count the source term preparation on nine through qubits."""
     _require_positive(num_bits_t)
     return ComponentCost(
         "PrepareTUVSuperpositions",

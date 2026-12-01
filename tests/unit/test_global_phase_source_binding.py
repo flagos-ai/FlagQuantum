@@ -151,7 +151,29 @@ def test_actual_word_controlled_phase_source_leaf_and_complex_columns(
         gates = emitter.snapshots[int(inverse)].instructions
         expected_names = {
             0: ("x", "phase", "x", "phase", "rz", "cx", "rz", "cx", "rz"),
-            1: ("x", "phase", "any", "cx", "any", "cx", "any", "x"),
+            # Context-aware scalar decomposition expands each former matrix leaf.
+            1: (
+                "x",
+                "phase",
+                "phase",
+                "x",
+                "phase",
+                "x",
+                "phase",
+                "cx",
+                "phase",
+                "x",
+                "phase",
+                "x",
+                "phase",
+                "cx",
+                "phase",
+                "x",
+                "phase",
+                "x",
+                "phase",
+                "x",
+            ),
             2: ("x", "phase", "x", "phase", "rz", "cx", "rz", "cx", "rz"),
             3: ("cphase",),
         }
@@ -204,13 +226,13 @@ def test_original_external_scalar_conventions_and_explicit_carriers() -> None:
         captured.instructions
         == import_register_emitter(original).snapshots[0].instructions
     )
-    explicit = from_cirq(foreign, wire_order=(cirq.LineQubit(0),))
+    explicit = from_cirq(foreign, qubit_order=(cirq.LineQubit(0),))
     assert explicit.instructions == captured.instructions
     qml = pytest.importorskip("pennylane")
     foreign_pl = original.as_pl_op(wires=[0])
     from flagquantum.ecosystem.pennylane import from_pennylane
 
-    pl_ir = from_pennylane(qml.tape.QuantumScript([foreign_pl]), wire_order=(0,))
+    pl_ir = from_pennylane(qml.tape.QuantumScript([foreign_pl]), qubit_order=(0,))
     pl_circuit = Circuit(1, dtype=torch.complex128).append(
         FieldOperation(1, pl_ir.instructions)
     )

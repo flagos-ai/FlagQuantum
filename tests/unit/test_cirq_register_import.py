@@ -82,7 +82,7 @@ def test_shaped_ports_preserve_gate_operands_and_release_clean_work() -> None:
     )
     assert module.functions[0].registers == tuple(signature)
     bound = bind_register_program(module, ((0, 1), (2, 3)), clean=(4,))
-    assert [(event.kind, event.wires, event.dirty) for event in bound.events] == [
+    assert [(event.kind, event.qubits, event.dirty) for event in bound.events] == [
         ("allocate", (4,), False),
         ("free", (4,), False),
     ]
@@ -172,7 +172,9 @@ def test_right_only_port_transfers_newly_allocated_output() -> None:
     bound = bind_register_program(module, (), clean=(0,), allow_workspace_outputs=True)
     assert bound.outputs == ((0,),)
     assert bound.circuit.instructions == (Instruction("x", (0,)),)
-    assert [(event.kind, event.wires) for event in bound.events] == [("allocate", (0,))]
+    assert [(event.kind, event.qubits) for event in bound.events] == [
+        ("allocate", (0,))
+    ]
 
 
 def test_concrete_global_phase_uses_an_existing_wire() -> None:

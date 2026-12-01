@@ -112,7 +112,7 @@ def test_all_raw_lookup_erase_histories_complex_spectator_and_clean_work(
     live: set[int] = set()
     for event in bound.events:
         if event.kind == "allocate":
-            live.update(event.wires)
+            live.update(event.qubits)
         else:
-            live.difference_update(event.wires)
+            live.difference_update(event.qubits)
     assert not live and bound.outputs == ((0, 1),)

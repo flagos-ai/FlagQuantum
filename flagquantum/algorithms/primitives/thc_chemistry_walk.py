@@ -38,7 +38,7 @@ from .thc_chemistry_prepare import PrepareTHCChemistry
 class THCChemistryWalk:
     """Bind a walk with caller-supplied SELECT rotation networks.
 
-    Retain all PREPARE outputs as logical signal wires between steps.
+    Retain all PREPARE outputs as logical signal qubits between steps.
     Use `select_workspace_qubits` to select the existing eight-bit
     lookup path. Zero uses exact rotations. Measurement-assisted
     SELECT uses slots above those reserved for the reflection.

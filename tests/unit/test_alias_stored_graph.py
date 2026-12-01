@@ -148,7 +148,7 @@ def test_factory_and_ising_exact_primitive_operands_feedback_and_separate_models
             wire
             for event in bound.events
             if event.kind == "allocate"
-            for wire in event.wires
+            for wire in event.qubits
         )
         reuse = False
     gates = reference_arithmetic_gates(

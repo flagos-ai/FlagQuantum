@@ -159,7 +159,7 @@ def test_add_every_open_close_observation_and_line_policy_matches_source(
         Add(QUInt(width)).decompose_bloq(), manager=source
     )
     assert_source_geometry(
-        register_score_data(score, wire_symbol=symbols(record, {})), expected
+        register_score_data(score, qubit_symbol=symbols(record, {})), expected
     )
     assert native.observations == source.observations
     assert native.allocations == source.allocations
@@ -198,7 +198,7 @@ def test_array_and_scalar_through_observations_match_source(
 
     score = component_register_score(record, lane_manager=native)
     expected = get_musical_score_data(original, manager=source)
-    assert_source_geometry(register_score_data(score, wire_symbol=h_symbols), expected)
+    assert_source_geometry(register_score_data(score, qubit_symbol=h_symbols), expected)
     assert native.observations == source.observations
     assert snapshot(native) == snapshot(source)
     assert native.events == source.events

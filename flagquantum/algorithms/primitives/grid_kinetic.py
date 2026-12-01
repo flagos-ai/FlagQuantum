@@ -35,7 +35,7 @@ def _coordinate_width(grid_points: int) -> int:
 
 
 def source_grid_kinetic_signature(electrons: int, grid_points: int) -> Signature:
-    """Declare the source through port in electron, axis, and wire order."""
+    """Declare the source through port in electron, axis, and qubit order."""
     if type(electrons) is not int or electrons < 1:
         raise ValueError("Grid kinetic energy requires a positive electron count")
     _coordinate_width(grid_points)
@@ -107,7 +107,7 @@ class GridKineticEnergy:
         radians_per_unit: float,
         adjoint: bool = False,
     ) -> _BoundGridKinetic:
-        """Bind (electron, axis, big-endian wire) and reusable clean storage.
+        """Bind (electron, axis, big-endian qubit) and reusable clean storage.
 
         The source sizes each coordinate with an extra bit and hands it to
         an unsigned square sum. All bit patterns follow that interpretation.

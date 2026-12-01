@@ -36,7 +36,7 @@ def _three_control_ir(
     """Share the source CCCX/CCCZ schedule over already admitted operands.
 
     Callers supply clean scratch in zero, satisfying the source's initial R.
-    Otherwise borrow the lowest available wire and restore its entire state.
+    Otherwise borrow the lowest available qubit and restore its entire state.
     """
     helper = (
         scratch

@@ -2,10 +2,10 @@
 # SPDX-License-Identifier: Apache-2.0
 # Adapted from Cirq controlled_gate_decomposition.py, as called by Qualtran
 # v0.7.0 PrepareUniformSuperposition through its Cirq controlled-H dependency.
-# Changes: integer wire bindings, local native matrix instructions, validation,
+# Changes: integer qubit bindings, local native matrix instructions, validation,
 # and NumPy's 2x2 spectral factorization instead of the optional SciPy Schur API.
 
-"""Phase-exact recursive control synthesis with borrowed-wire restoration.
+"""Phase-exact recursive control synthesis with borrowed-qubit restoration.
 
 Only the supplied 2x2 local unitary is factored. No whole-block operator is
 constructed or simulated. Matrix atoms remain local native IR leaves, as in
@@ -158,7 +158,7 @@ def _recursive(
 def borrowed_controlled_x_ir(
     controls: tuple[int, ...], target: int, borrowed: tuple[int, ...] = ()
 ) -> tuple[Instruction, ...]:
-    """Emit source multi-X recursion, restoring arbitrary borrowed wire states."""
+    """Emit source multi-X recursion, restoring arbitrary borrowed qubit states."""
     _validate_wires((*controls, target, *borrowed))
     return tuple(_multi_x(controls, target, borrowed))
 

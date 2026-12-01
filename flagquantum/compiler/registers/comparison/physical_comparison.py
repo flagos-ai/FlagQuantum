@@ -203,7 +203,7 @@ def physical_low_space_less_than(
     inverted: _Coefficient = False,
     control: int | bool = True,
 ) -> tuple[ReversiblePhaseProgram, tuple[ComponentCall, ...]]:
-    """Export the three-clean-wire source entry and its prefix correction."""
+    """Export the three-clean-qubit source entry and its prefix correction."""
     ports = (*left, *right, target, *workspace, or_equal, inverted, control)
     inputs = {q.slot for q in ports if isinstance(q, ClassicalFieldCoefficient)}
     last_wire = max((q for q in ports if type(q) is int), default=0)

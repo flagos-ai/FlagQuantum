@@ -17,7 +17,7 @@ from flagquantum.core.ir.program.register_types import unsigned_register_type
 from flagquantum.core.ir.program.registers import Register, RegisterSide
 from flagquantum.drawer.register_score import RegisterStep, layout_register_score
 from flagquantum.drawer.register_score_data import register_score_data
-from flagquantum.drawer.subtraction_symbols import subtraction_wire_symbol
+from flagquantum.drawer.subtraction_symbols import subtraction_qubit_symbol
 from tests.unit.test_drawer_component_score import assert_source_geometry
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
@@ -46,14 +46,14 @@ def test_original_labels_and_directional_glyphs(
             else SourceRegister(name, QUInt(3), side=Side[side.name])
         )
         symbol = source.wire_symbol(original)
-        assert subtraction_wire_symbol(step, reg, ()) == (
+        assert subtraction_qubit_symbol(step, reg, ()) == (
             type(symbol).__name__,
             asdict(symbol),
         )
     with pytest.raises(ValueError):
         source.wire_symbol(SourceRegister("other", QUInt(3)))
     with pytest.raises(ValueError, match="a or b"):
-        subtraction_wire_symbol(step, Register("other", unsigned_register_type(3)), ())
+        subtraction_qubit_symbol(step, Register("other", unsigned_register_type(3)), ())
 
 
 @pytest.mark.parametrize("reverse", (False, True))
@@ -85,10 +85,10 @@ def test_actual_register_score_consumer_matches_original_geometry(
         input_registers=registers,
         output_registers=registers,
     )
-    actual = register_score_data(score, register_wire_symbol=subtraction_wire_symbol)
+    actual = register_score_data(score, register_qubit_symbol=subtraction_qubit_symbol)
     assert_source_geometry(actual, original, ordered_ports=True)
 
 
 def test_reject_unrelated_display_step() -> None:
     with pytest.raises(ValueError, match="subtraction display"):
-        subtraction_wire_symbol(RegisterStep("Add", gate="add"), None, None)
+        subtraction_qubit_symbol(RegisterStep("Add", gate="add"), None, None)

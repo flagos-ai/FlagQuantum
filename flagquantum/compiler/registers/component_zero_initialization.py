@@ -33,7 +33,7 @@ def initialize_component_from_zero(
     ValueError. Classical outputs are retained without quantum preparation.
     Existing builder and register validation failures propagate.
     Zero-width words retain ownership; empty arrays make no preparation calls.
-    Physical binding later requires enough caller-owned clean output wires.
+    Physical binding later requires enough caller-owned clean output qubits.
     """
     diagnostics = verify_program_record(record)
     if diagnostics:

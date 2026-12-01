@@ -59,7 +59,7 @@ class RSAPhaseEstimation:
 
     Phase and target words are big-endian. The caller supplies both in zero,
     with clean arithmetic work and disjoint readout and arithmetic slots.
-    The modular result stays on the caller's target wires after readout;
+    The modular result stays on the caller's target qubits after readout;
     the source declares a dirty release for that word.
     """
 

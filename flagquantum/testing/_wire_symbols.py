@@ -1,6 +1,6 @@
 # Copyright 2023 Google LLC
 # SPDX-License-Identifier: Apache-2.0
-# Adapted from Qualtran v0.7.0 testing.assert_wire_symbols_match_expected.
+# Adapted from Qualtran v0.7.0 the register presentation comparison helper.
 
 """Compare register presentation through the existing Drawer callback."""
 

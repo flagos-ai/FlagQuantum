@@ -20,7 +20,7 @@ def _validate(width: int, swaps: tuple[int, int]) -> None:
 class CircuitColumnOracle:
     """Implement the existing column interface using owned snapshots and models.
 
-    Snapshot wire order is ordinal, index, then clean work. Both directions
+    Snapshot qubit order is ordinal, index, then clean work. Both directions
     are supplied explicitly; measurement instructions are never reversed.
     """
 
@@ -85,7 +85,7 @@ class CircuitColumnOracle:
 class CircuitEntryOracle:
     """Bind a declared amplitude snapshot without transforming its coefficients.
 
-    Wire order is flag, row, column, then clean work. Optional precision is
+    Qubit order is flag, row, column, then clean work. Optional precision is
     metadata; the circuit itself determines the amplitude convention.
     """
 

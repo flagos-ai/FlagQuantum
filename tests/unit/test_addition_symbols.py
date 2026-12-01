@@ -8,7 +8,7 @@ import pytest
 
 from flagquantum.drawer.addition_symbols import (
     addition_circuit_labels,
-    addition_wire_symbol,
+    addition_qubit_symbol,
 )
 from flagquantum.drawer.register_score import RegisterStep
 from flagquantum.drawer.register_score_data import PortSide
@@ -38,10 +38,10 @@ def test_every_source_addition_glyph_and_direction(
         original = source.wire_symbol(
             Register(name, QUInt(3), side=Side[side])
         ).json_dict()
-        glyph, attributes = addition_wire_symbol(step, name, side)
+        glyph, attributes = addition_qubit_symbol(step, name, side)
         assert original == {"symb_cls": glyph, "symb_attributes": attributes}
     original = source.wire_symbol(None).json_dict()
-    glyph, attributes = addition_wire_symbol(step, None, None)
+    glyph, attributes = addition_qubit_symbol(step, None, None)
     assert original == {"symb_cls": glyph, "symb_attributes": attributes}
 
 

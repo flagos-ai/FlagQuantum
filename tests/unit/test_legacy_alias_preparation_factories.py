@@ -188,9 +188,9 @@ def test_small_constructor_full_complex_operator_all_histories_and_private_zero(
     live: set[int] = set()
     for event in bound.events:
         if event.kind == "allocate":
-            live.update(event.wires)
+            live.update(event.qubits)
         else:
-            live.difference_update(event.wires)
+            live.difference_update(event.qubits)
     assert not live
 
 

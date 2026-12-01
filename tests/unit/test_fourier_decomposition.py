@@ -135,7 +135,7 @@ def test_complete_joint_source_operator_all_histories_and_exact_recovery(
     )
     used = set(contiguous)
     for event in provisional.events:
-        used.update(event.wires)
+        used.update(event.qubits)
     work = max(max(used) + 1 - logical, inverse_work)
     bound = bind_register_program(
         record, inputs, clean=tuple(range(logical, logical + work))

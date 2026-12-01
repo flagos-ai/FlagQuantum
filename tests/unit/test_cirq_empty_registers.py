@@ -200,7 +200,7 @@ def test_declared_calls_empty_through_and_directional_ports(
     bound = bind_register_program(program, ((),) * count + ((0,),), clean=(1,))
     assert bound.outputs == ((),) * count + ((0,),)
     assert bound.circuit.instructions == (Instruction("x", (0,)),)
-    assert all(not event.wires for event in bound.events)
+    assert all(not event.qubits for event in bound.events)
 
 
 def test_empty_type_rebinding_and_unmatched_names_use_independent_handles() -> None:
@@ -235,7 +235,7 @@ def test_empty_type_rebinding_and_unmatched_names_use_independent_handles() -> N
         Instruction("x", (0,)),
         Instruction("x", (0,)),
     )
-    assert all(not event.wires for event in bound.events)
+    assert all(not event.qubits for event in bound.events)
 
 
 def test_zero_operand_gate_import_and_scalar_phase_carrier() -> None:
@@ -265,7 +265,7 @@ def test_zero_operand_gate_import_and_scalar_phase_carrier() -> None:
         circuit.state().flatten(), 1j * initial, rtol=0, atol=2e-14
     )
     assert bound.outputs == ((), ())
-    assert [event.wires for event in bound.events] == [(0,), (0,)]
+    assert [event.qubits for event in bound.events] == [(0,), (0,)]
 
 
 def test_live_empty_output_collision_and_layout_failure_are_explicit() -> None:

@@ -29,7 +29,7 @@ from flagquantum.core.ir.program.register_types import (
 )
 from flagquantum.core.ir.program.registers import Register
 from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.drawer.hubbard_symbols import hubbard_consumer_wire_symbol
+from flagquantum.drawer.hubbard_symbols import hubbard_consumer_qubit_symbol
 from flagquantum.drawer.register_score import (
     RegisterScore,
     RegisterStep,
@@ -108,7 +108,7 @@ def notebook_consumer_score(
     )
     return register_score_data(
         score,
-        register_wire_symbol=partial(hubbard_consumer_wire_symbol, majorana=majorana),
+        register_wire_symbol=partial(hubbard_consumer_qubit_symbol, majorana=majorana),
     )
 
 

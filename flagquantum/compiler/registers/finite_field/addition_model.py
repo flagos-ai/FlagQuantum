@@ -45,7 +45,7 @@ def field_addition_resource_formula(
 
     An omitted constant denotes two-register addition. A symbolic constant
     follows the unchanged source bound even when its value is known to be zero.
-    Both operations require zero auxiliary wires and zero measurements.
+    Both operations require zero auxiliary qubits and zero measurements.
     """
     calls = (
         field_addition_calls(width)

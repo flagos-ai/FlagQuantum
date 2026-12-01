@@ -43,7 +43,7 @@ def commit_phased_classical_outputs(
 
     Returning the new phase lets the owner replace its accumulator only on
     success. Partial output writes are not rolled back after a binding or phase
-    failure. Wire lookup, dtype checks and sampling remain with the binder.
+    failure. Qubit lookup, dtype checks and sampling remain with the binder.
     """
     assign_outputs(outputs)
     return apply_classical_phase(phase, contribution, outcomes)

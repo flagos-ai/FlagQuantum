@@ -19,14 +19,14 @@ from flagquantum.compiler.registers.arithmetic.out_of_place_addition_component i
 from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.core.ir.program.registers import Register, RegisterSide
 from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.drawer.basis_symbols import pauli_basis_wire_symbol
-from flagquantum.drawer.bitwise_symbols import bitwise_wire_symbol
+from flagquantum.drawer.basis_symbols import pauli_basis_qubit_symbol
+from flagquantum.drawer.bitwise_symbols import bitwise_qubit_symbol
 from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.conjunction_symbols import and_wire_symbol
-from flagquantum.drawer.controlled_not_symbols import controlled_not_wire_symbol
+from flagquantum.drawer.conjunction_symbols import and_qubit_symbol
+from flagquantum.drawer.controlled_not_symbols import controlled_not_qubit_symbol
 from flagquantum.drawer.partition_symbols import (
-    partition_wire_symbol,
-    split_join_wire_symbol,
+    partition_qubit_symbol,
+    split_join_qubit_symbol,
 )
 from flagquantum.drawer.register_score import RegisterStep
 from flagquantum.drawer.register_score_data import (
@@ -81,20 +81,20 @@ def addition_symbols(
         if ports == ("ctrl", "target"):
             assert function.registers is not None
             if function.registers[0].shape:
-                return and_wire_symbol(step, register, index)
-            return controlled_not_wire_symbol(step, register, index)
+                return and_qubit_symbol(step, register, index)
+            return controlled_not_qubit_symbol(step, register, index)
         if ports == ("q",):
-            return pauli_basis_wire_symbol(step, register, index, gate="x")
+            return pauli_basis_qubit_symbol(step, register, index, gate="x")
         if ports == ("x",):
             constant = parameters["k"]
             assert type(constant) is int
-            return bitwise_wire_symbol(
+            return bitwise_qubit_symbol(
                 step, register, index, operation="xor_constant", constant=constant
             )
         if ports == ("a", "b"):
             if register is None:
                 return "Text", {"text": "Add", "fontsize": 10}
-            return partition_wire_symbol(step, register, index)
+            return partition_qubit_symbol(step, register, index)
         if "allocate_register" in opcodes or "free_register" in opcodes:
             if register is None:
                 return "Text", {"text": "", "fontsize": 10}
@@ -103,7 +103,7 @@ def addition_symbols(
                 if register.side == RegisterSide.RIGHT
                 else ("RarrowTextBox", {"text": "free"})
             )
-        return split_join_wire_symbol(step, register, index)
+        return split_join_qubit_symbol(step, register, index)
 
     return supply
 

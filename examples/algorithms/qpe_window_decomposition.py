@@ -39,21 +39,21 @@ from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.core.ir.program.registers import Register
 from flagquantum.core.value_math import SymbolicInt
 from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.hadamard_symbols import hadamard_wire_symbol
-from flagquantum.drawer.on_each_symbols import on_each_wire_symbol
+from flagquantum.drawer.hadamard_symbols import hadamard_qubit_symbol
+from flagquantum.drawer.on_each_symbols import on_each_qubit_symbol
 from flagquantum.drawer.partition_symbols import (
-    partition_wire_symbol,
-    split_join_wire_symbol,
+    partition_qubit_symbol,
+    split_join_qubit_symbol,
 )
 from flagquantum.drawer.register_score import RegisterStep
 from flagquantum.drawer.register_score_data import (
     MusicalScoreData,
     RegisterWireSymbolSupplier,
     SymbolClass,
-    adjoint_wire_symbol,
+    adjoint_qubit_symbol,
     register_score_data,
 )
-from flagquantum.drawer.rotation_symbols import rotation_wire_symbol
+from flagquantum.drawer.rotation_symbols import rotation_qubit_symbol
 
 
 def window_program(
@@ -128,7 +128,7 @@ def window_symbols(
         names = tuple(p.name for p in ports)
         body = function.blocks[0].operations if function.blocks else ()
         if names == ("reg", "reg"):
-            return split_join_wire_symbol(step, register, index)
+            return split_join_qubit_symbol(step, register, index)
         if names == ("reg",):
             return (
                 ("Text", {"text": "", "fontsize": 10})
@@ -136,10 +136,10 @@ def window_symbols(
                 else ("LarrowTextBox", {"text": "alloc"})
             )
         if step.name == "hadamard":
-            return hadamard_wire_symbol(step, register, index)
+            return hadamard_qubit_symbol(step, register, index)
         if step.name in {"interim_rz", "interim_inverse_rz"}:
             assert isinstance(width, int)
-            return rotation_wire_symbol(
+            return rotation_qubit_symbol(
                 step,
                 register,
                 index,
@@ -158,7 +158,7 @@ def window_symbols(
             return (
                 _title("TwoBitSwap")
                 if register is None
-                else partition_wire_symbol(step, register, index)
+                else partition_qubit_symbol(step, register, index)
             )
         if names == ("ctrl", "q"):
             if root_ports == ("m", "anc"):
@@ -173,9 +173,9 @@ def window_symbols(
                         symbol = (
                             _title(f"CRz({angle})")
                             if register is None
-                            else partition_wire_symbol(step, register, index)
+                            else partition_qubit_symbol(step, register, index)
                         )
-                        return adjoint_wire_symbol(*symbol) if adjoint else symbol
+                        return adjoint_qubit_symbol(*symbol) if adjoint else symbol
                 raise ValueError("Unknown interim controlled rotation")
             count = len(body)
             if register is None:
@@ -189,7 +189,7 @@ def window_symbols(
             return (
                 _title("RectangularWindowState")
                 if register is None
-                else partition_wire_symbol(step, register, index)
+                else partition_qubit_symbol(step, register, index)
             )
         if names == ("q",) and ports[0].shape_symbolic == (2,):
             value = (
@@ -200,7 +200,7 @@ def window_symbols(
             return (
                 _title(f"CZ**{value}")
                 if register is None
-                else partition_wire_symbol(step, register, index)
+                else partition_qubit_symbol(step, register, index)
             )
         if root_ports == ("qpe_reg", "q"):
             return (
@@ -208,10 +208,10 @@ def window_symbols(
                 if register is None
                 else ("TextBox", {"text": "QFTTextBook†"})
             )
-        symbol = on_each_wire_symbol(
-            step, register, index, width=width, child_symbol=hadamard_wire_symbol
+        symbol = on_each_qubit_symbol(
+            step, register, index, width=width, child_symbol=hadamard_qubit_symbol
         )
-        return adjoint_wire_symbol(*symbol) if adjoint else symbol
+        return adjoint_qubit_symbol(*symbol) if adjoint else symbol
 
     return supply
 

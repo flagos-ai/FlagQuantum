@@ -31,11 +31,11 @@ from .source_qrom import source_qrom_ir, source_qrom_workspace_size
 
 @dataclass(frozen=True)
 class QromTable:
-    """Row-major lookup metadata, independent of wire and workspace ownership.
+    """Row-major lookup metadata, independent of qubit and workspace ownership.
 
     Shape-only tables can be bound to data with ``with_data``. Target array
     axes follow selection axes; words and their physical bits are big endian.
-    Binding never allocates wires or classical feedback slots.
+    Binding never allocates qubits or classical feedback slots.
     """
 
     shape: tuple[SymbolicInt, ...]
@@ -303,7 +303,7 @@ class QromTable:
         workspace: tuple[int, ...],
         classical_bits: tuple[int, ...],
     ) -> tuple[Instruction, ...]:
-        """Bind caller-owned wires and slots to the existing measured XOR tree."""
+        """Bind caller-owned qubits and slots to the existing measured XOR tree."""
         data = self._data()
         self._require_concrete_dimensions()
         layout = cast(tuple[tuple[int, int], ...], self.target_layout)

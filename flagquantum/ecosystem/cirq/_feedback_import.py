@@ -402,12 +402,12 @@ def import_cirq_feedback(
 ) -> CirqImportResult:
     """Convert finite binary gates, measurements, reset and Boolean feedback.
 
-    Explicit wire ordering includes idle wires and accepts arbitrary binary
+    Explicit qubit ordering includes idle qubits and accepts arbitrary binary
     Qids. Measurements may repeat keys or invert recorded bits. Key conditions
     select any prior record and treat a multibit word as a big-endian integer.
     Sympy conditions support Boolean operators and equality to integer words;
     other arithmetic, confusion maps and conditional measurements are rejected.
-    Global phase requires at least one declared anchor wire. Explicit unitary
+    Global phase requires at least one declared anchor qubit. Explicit unitary
     matrix leaves retain copied dense operands; no synthesis is inferred.
     No lossy mode exists.
     """

@@ -16,7 +16,7 @@ from ..primitives.swap import _broadcast_controlled_swap_ir
 def _shift_parity(
     first: _Coefficient, second: _Coefficient
 ) -> tuple[_Coefficient, tuple[Instruction, ...]]:
-    # The source prefers the second wire when both operands are quantum.
+    # The source prefers the second qubit when both operands are quantum.
     if type(first) is int and type(second) is int:
         return second, _flip(second, first)
     if type(first) is int:
@@ -75,7 +75,7 @@ def bit_rotation_ir(
     """Rotate a big-endian word by a signed integer or big-endian shift word.
 
     All quantum ports are distinct. A variable quantum shift combined with a
-    quantum enable uses one initially zero clean wire and one result slot.
+    quantum enable uses one initially zero clean qubit and one result slot.
     Classical shift inputs are defined by the caller. Distinct classical slots
     are restored after each adjacent-bit parity. An adjacent duplicate slot
     is cleared by the source XOR and cannot act as a reversible shift input.

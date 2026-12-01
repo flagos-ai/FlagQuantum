@@ -3,7 +3,7 @@
 # Library traversal adapted from Qualtran v0.7.0 serialization/bloq.py.
 # https://github.com/quantumlib/Qualtran/blob/bcb17bb25360ed68ce3bc084645db3e929799389/qualtran/serialization/bloq.py
 
-"""Discover and number legacy wire definitions from an ordered component catalog."""
+"""Discover and number legacy qubit definitions from an ordered component catalog."""
 
 from collections.abc import Callable, Iterable
 from dataclasses import replace
@@ -62,7 +62,7 @@ def discover_component_library(
     """Assign IDs in discovery order and emit the selected legacy library.
 
     Catalog rows, connections, count dependencies, and argument references
-    use caller-supplied definition identities. The result has dense wire IDs.
+    use caller-supplied definition identities. The result has dense qubit IDs.
     Count dependencies follow their supplied declaration order. Depth and
     the predicate limit recursive decomposition. Count and argument targets
     still receive shallow rows when encountered.

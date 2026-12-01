@@ -26,7 +26,7 @@ class Always(Generic[Parameters]):
     signature: Signature | None = None
 
     def controlled(self, controls: Controls) -> tuple[Controls, "Always[Parameters]"]:
-        """Pass control wires to the caller unchanged, without gating this child."""
+        """Pass control qubits to the caller unchanged, without gating this child."""
         return controls, self
 
     def adjoint(self) -> "Always[Parameters]":

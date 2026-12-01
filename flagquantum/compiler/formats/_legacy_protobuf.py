@@ -1,4 +1,4 @@
-"""Private, lazy message factories for standalone legacy wire formats."""
+"""Private, lazy message factories for standalone legacy qubit formats."""
 
 from functools import cache
 from importlib import import_module
@@ -9,7 +9,7 @@ from ...errors import SerializationError
 
 @cache
 def _protobuf_runtime() -> tuple[Any, Any, Any]:
-    """Load the optional descriptor backend only when a wire adapter is used."""
+    """Load the optional descriptor backend only when a qubit adapter is used."""
     try:
         descriptors = import_module("google.protobuf.descriptor_pb2")
         pools = import_module("google.protobuf.descriptor_pool")

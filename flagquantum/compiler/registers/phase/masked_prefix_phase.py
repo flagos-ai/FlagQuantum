@@ -3,7 +3,7 @@
 # https://github.com/quantumlib/Qualtran/blob/9a0c11a4ee7697c082fbf8f2e1e8bf4a71fcb453/kickmix/src/kickmix/gen/comparators/gen_cmp_low_space.cc
 # https://github.com/quantumlib/Qualtran/blob/9a0c11a4ee7697c082fbf8f2e1e8bf4a71fcb453/kickmix/src/kickmix/build/circuit_builder.cc
 
-"""Apply exact masked prefix phases with caller-owned clean and dirty wires."""
+"""Apply exact masked prefix phases with caller-owned clean and dirty qubits."""
 
 from ....core.ir import Instruction
 from ..._component_trace.trace import ComponentCall
@@ -51,10 +51,10 @@ def masked_prefix_phase_ir(
     """Apply one sign per all-ones prefix whose corresponding mask is set.
 
     Use the common length of targets and masks, starting at index zero.
-    A mask is a constant, an existing classical slot, or a quantum wire.
-    Carry storage uses the caller's clean wires before dirty wires, in tuple
+    A mask is a constant, an existing classical slot, or a quantum qubit.
+    Carry storage uses the caller's clean qubits before dirty qubits, in tuple
     order. Clean inputs start at zero and all workspace is restored. The
-    borrowed four-operand phase uses the source's lowest available wire ID,
+    borrowed four-operand phase uses the source's lowest available qubit ID,
     which must be present in the containing circuit. The caller owns one
     reusable result slot when the selected schedule uses measurements.
     """

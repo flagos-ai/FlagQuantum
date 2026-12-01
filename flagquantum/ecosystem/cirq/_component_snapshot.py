@@ -447,8 +447,8 @@ def _snapshot(
         ),
     )
     if not order and scalar_carrier:
-        # Explicitly requested storage represents a wire-free source scalar.
-        # The existing IR requires one wire even for an empty identity body.
+        # Explicitly requested storage represents a qubit-free source scalar.
+        # The existing IR requires one qubit even for an empty identity body.
         # Phase expansion preserves any state on this carrier.
         order = tuple(manager.qalloc(1))
     if not (set(primitive.all_qubits()) | set(outgoing)) <= set(order):

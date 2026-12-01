@@ -7,7 +7,7 @@
 """Construct native register metadata using the pinned type-specific rules.
 
 Proposal 103 prerequisites 0.3 through 0.6 separate constructor validation from numerical
-codecs, physical wire binding and executable component graph admission.
+codecs, physical qubit binding and executable component graph admission.
 """
 
 from __future__ import annotations

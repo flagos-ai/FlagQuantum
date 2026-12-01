@@ -4,7 +4,7 @@
 # Metadata and controls follow locked Qualtran v0.7.0 SelectPauliLCU,
 # mcmt/specialized_ctrl.py and mcmt/controlled_via_and.py.
 
-"""Capture signed source Pauli data without its object-array wire codec."""
+"""Capture signed source Pauli data without its object-array qubit codec."""
 
 from typing import Any, cast
 

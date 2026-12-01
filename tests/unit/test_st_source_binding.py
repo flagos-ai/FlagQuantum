@@ -27,7 +27,7 @@ from flagquantum.compiler.registers.phase.phase_family import phase_family_ir
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program.register_types import opaque_register_type
 from flagquantum.core.ir.program.registers import Register
-from flagquantum.drawer.fixed_phase_symbols import fixed_phase_wire_symbol
+from flagquantum.drawer.fixed_phase_symbols import fixed_phase_qubit_symbol
 from flagquantum.drawer.register_score import RegisterStep, layout_register_score
 from flagquantum.drawer.register_score_data import register_score_data
 from flagquantum.ecosystem.cirq._register_emitter import import_register_emitter
@@ -144,7 +144,7 @@ def test_source_files_factories_tensor_axes_and_complete_display(kind: str) -> N
         builder, inputs = BloqBuilder.from_signature(source.signature)
         reference = builder.finalize(**builder.add_d(source, **inputs))
         assert_source_geometry(
-            register_score_data(score, register_wire_symbol=fixed_phase_wire_symbol),
+            register_score_data(score, register_qubit_symbol=fixed_phase_qubit_symbol),
             get_musical_score_data(reference),
             ordered_ports=True,
         )

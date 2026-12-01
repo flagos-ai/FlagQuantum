@@ -40,14 +40,14 @@ from .black_box_prepare import BlackBoxPrepare
 def source_phase_block_signature(
     system: SymbolicInt, ancilla: SymbolicInt = 0, resource: SymbolicInt = 0
 ) -> Signature:
-    """Declare the locked packed ports without binding symbolic child wires."""
+    """Declare the locked packed ports without binding symbolic child qubits."""
     return _packed_block_signature(system, ancilla, resource)
 
 
 def source_phase_block_resource_formula(
     signature: Signature, child: SymbolicResourceFormula
 ) -> SymbolicResourceFormula:
-    """Charge no QEC gates for the wire-free source scalar."""
+    """Charge no QEC gates for the qubit-free source scalar."""
     peak = cast(SymbolicInt, smax(signature.n_qubits(), child.logical_qubits))
     return replace(child, logical_qubits=peak)
 
@@ -57,7 +57,7 @@ class PhaseBlockEncoding:
     """Apply exp(i*pi*phi) to a block with unchanged signal metadata.
 
     Bind the child separately using its existing operation interface. The
-    scalar carrier may be an arbitrary existing system or auxiliary wire;
+    scalar carrier may be an arbitrary existing system or auxiliary qubit;
     its value and entanglement are preserved. No extra workspace is needed.
     """
 

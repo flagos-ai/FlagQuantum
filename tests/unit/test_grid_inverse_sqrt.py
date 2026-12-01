@@ -26,7 +26,7 @@ def test_inverse_sqrt_labels_match_locked_source(newton):
         PolynmomialEvaluationInverseSquareRoot,
     )
 
-    from flagquantum.drawer.chemistry_symbols import inverse_sqrt_wire_symbol
+    from flagquantum.drawer.chemistry_symbols import inverse_sqrt_qubit_symbol
     from flagquantum.drawer.register_score import RegisterStep
 
     original = (
@@ -41,14 +41,14 @@ def test_inverse_sqrt_labels_match_locked_source(newton):
     )
     step = RegisterStep("inverse", (), ())
     expected = original.wire_symbol(None)
-    assert inverse_sqrt_wire_symbol(step, None, None, newton=newton) == (
+    assert inverse_sqrt_qubit_symbol(step, None, None, newton=newton) == (
         type(expected).__name__,
         asdict(expected),
     )
     for reg, source_reg in zip(signature, original.signature, strict=True):
         for idx in reg.all_idxs():
             expected = original.wire_symbol(source_reg, idx)
-            assert inverse_sqrt_wire_symbol(step, reg, idx, newton=newton) == (
+            assert inverse_sqrt_qubit_symbol(step, reg, idx, newton=newton) == (
                 type(expected).__name__,
                 asdict(expected),
             )

@@ -28,7 +28,7 @@ def test_ci_tiers_define_commands_and_triggers():
 
 def test_default_pr_stays_fast_and_local():
     lines = CI_TIERS["pr-default"].command_lines()
-    assert lines == ("python -m pytest -m smoke or unit -q",)
+    assert lines == ("python -m pytest -m (smoke or unit) and not ftqc_reference -q",)
     joined = "\n".join(lines)
     assert "distributed_cpu" not in joined
     assert "distributed_accel" not in joined

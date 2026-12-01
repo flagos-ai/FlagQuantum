@@ -1,6 +1,6 @@
 # Copyright 2023 Google LLC
 # SPDX-License-Identifier: Apache-2.0
-# Adapted from Qualtran v0.7.0 OnEach.wire_symbol.
+# Adapted from Qualtran v0.7.0 OnEach per-port glyph protocol.
 # https://github.com/quantumlib/Qualtran/blob/bcb17bb25360ed68ce3bc084645db3e929799389/qualtran/bloqs/basic_gates/on_each.py
 
 """Render a repeated single-bit child through native score callbacks."""
@@ -11,7 +11,7 @@ from .register_score import RegisterStep
 from .register_score_data import RegisterWireSymbolSupplier, SymbolClass
 
 
-def on_each_wire_symbol(
+def on_each_qubit_symbol(
     step: RegisterStep,
     register: Register | None,
     index: tuple[int, ...] | None,

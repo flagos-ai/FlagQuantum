@@ -37,7 +37,7 @@ from flagquantum.core.ir.program.register_types import (
 from flagquantum.core.ir.program.registers import Register
 from flagquantum.core.ir.program.signatures import Signature
 from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.partition_symbols import partition_wire_symbol
+from flagquantum.drawer.partition_symbols import partition_qubit_symbol
 from flagquantum.drawer.register_score import RegisterStep
 from flagquantum.drawer.register_score_data import (
     MusicalScoreData,
@@ -45,7 +45,7 @@ from flagquantum.drawer.register_score_data import (
     SymbolClass,
     register_score_data,
 )
-from flagquantum.drawer.swap_symbols import swap_wire_symbol
+from flagquantum.drawer.swap_symbols import swap_qubit_symbol
 
 
 def symbolic_comparator_program(ports: Signature) -> ProgramRecord:
@@ -142,7 +142,7 @@ def sorting_symbols(
                 )
             }
         if ports == ("ctrl", "x", "y"):
-            return swap_wire_symbol(step, register, index, controlled=True)
+            return swap_qubit_symbol(step, register, index, controlled=True)
         titles = {
             ("a", "b", "out"): "Comparator",
             ("xs", "junk"): "BitonicSort",
@@ -157,7 +157,7 @@ def sorting_symbols(
                     "text": title if len(title) <= 10 else title[:8] + "..",
                     "fontsize": 10,
                 }
-            return partition_wire_symbol(step, register, index)
+            return partition_qubit_symbol(step, register, index)
         return fallback(step, register, index)
 
     return supply

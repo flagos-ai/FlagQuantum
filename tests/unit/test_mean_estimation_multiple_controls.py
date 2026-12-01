@@ -63,7 +63,8 @@ def bind(program: ProgramRecord) -> tuple[BoundRegisterProgram, int, tuple[int, 
     )
     total = (
         max(
-            (w for event in provisional.events for w in event.wires), default=offset - 1
+            (w for event in provisional.events for w in event.qubits),
+            default=offset - 1,
         )
         + 1
     )

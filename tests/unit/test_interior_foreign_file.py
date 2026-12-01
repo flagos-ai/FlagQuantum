@@ -116,7 +116,7 @@ def test_actual_foreign_interior_root_preserves_source_primitives_and_work_owner
     bound = bind_register_program(record, (x, y), clean=work)
     gates, lifetimes = source_workspace_gates(source, {"x": x, "y": y}, work, ())
     assert_source(bound.circuit.instructions, gates)
-    assert [(event.kind, event.wires, event.dirty) for event in bound.events] == list(
+    assert [(event.kind, event.qubits, event.dirty) for event in bound.events] == list(
         lifetimes
     )
     assert bound.outputs == (x, y)

@@ -30,7 +30,7 @@ def random_hermitian_matrix(
     Python integers (including bool) create a seeded RandomState; None consumes
     NumPy's global RNG. Other samplers pass through unchanged, as in Cirq.
     NumPy dimension errors and degenerate QR division behavior are retained without retries or repairs.
-    Storage is O(dimension**2); QR is O(dimension**3). No gates, work wires,
+    Storage is O(dimension**2); QR is O(dimension**3). No gates, work qubits,
     resource model, device selection, or differentiable execution are produced.
     """
     sampler: _NormalSampler

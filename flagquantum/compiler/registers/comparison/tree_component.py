@@ -13,7 +13,7 @@ from ....core.ir.program.register_types import (
 )
 from ....core.ir.program.registers import Register, RegisterSide
 from ....core.ir.program.signatures import Signature
-from ..component_wire_graph import WireCall, wire_component_program
+from ..component_wire_graph import WireCall, qubit_component_program
 from ..control.conjunction_program import and_component_program
 from ._component_gates import comparison_bit_functions
 
@@ -57,7 +57,7 @@ def mixer_program(*, adjoint: bool = False) -> ProgramRecord:
     )
     ports = {"x": (0, 1), "y": (2, 3)}
     flags = {"ancilla": (4, 5, 6)}
-    return wire_component_program(
+    return qubit_component_program(
         signature,
         {**ports, **(flags if adjoint else {})},
         {**ports, **({} if adjoint else flags)},
@@ -92,7 +92,7 @@ def single_qubit_comparison_program(*, adjoint: bool = False) -> ProgramRecord:
         )
     )
     ports, flags = {"a": (0,), "b": (1,)}, {"less_than": (2,), "greater_than": (3,)}
-    return wire_component_program(
+    return qubit_component_program(
         signature,
         {**ports, **(flags if adjoint else {})},
         {**ports, **({} if adjoint else flags)},

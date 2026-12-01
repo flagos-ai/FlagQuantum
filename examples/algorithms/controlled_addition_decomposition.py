@@ -15,10 +15,10 @@ from flagquantum.compiler.registers.arithmetic.controlled_addition_component imp
 from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.core.ir.program.registers import Register
 from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.drawer.addition_symbols import addition_wire_symbol
+from flagquantum.drawer.addition_symbols import addition_qubit_symbol
 from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.conjunction_symbols import and_wire_symbol
-from flagquantum.drawer.partition_symbols import partition_wire_symbol
+from flagquantum.drawer.conjunction_symbols import and_qubit_symbol
+from flagquantum.drawer.partition_symbols import partition_qubit_symbol
 from flagquantum.drawer.register_score import RegisterStep
 from flagquantum.drawer.register_score_data import (
     MusicalScoreData,
@@ -58,9 +58,9 @@ def controlled_addition_symbols(
         function = functions[step.name]
         ports = tuple(r.name for r in function.registers or ())
         if ports == ("ctrl", "target") and (function.registers or ())[0].shape:
-            return and_wire_symbol(step, register, index, values=(polarity, 1))
+            return and_qubit_symbol(step, register, index, values=(polarity, 1))
         if ports == ("a", "b"):
-            return addition_wire_symbol(
+            return addition_qubit_symbol(
                 replace(step, gate="add"),
                 None if register is None else register.name,
                 None if register is None else cast(PortSide, register.side.name),
@@ -72,7 +72,7 @@ def controlled_addition_symbols(
         ):
             if register is None:
                 return "Text", {"text": "Cast", "fontsize": 10}
-            return partition_wire_symbol(step, register, index)
+            return partition_qubit_symbol(step, register, index)
         return fallback(step, register, index)
 
     return supply

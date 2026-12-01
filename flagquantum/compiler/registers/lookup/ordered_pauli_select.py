@@ -74,7 +74,7 @@ def ordered_pauli_select_ir(
 ) -> tuple[Instruction, ...]:
     """Emit each controlled Pauli in source address and target order.
 
-    The first selection wire is the least-significant address bit. An optional
+    The first selection qubit is the least-significant address bit. An optional
     outer one-bit control precedes the selection controls. Each table row has
     one I/X/Y/Z per target and an optional unit-modulus scalar. Omitted addresses
     act as identity. Workspace and classical-slot requirements are zero. Adjoint reverses rows and conjugates scalars.

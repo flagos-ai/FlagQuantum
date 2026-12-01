@@ -192,8 +192,8 @@ def test_original_ports_calls_primitive_operands_feedback_and_models(
         allocations = tuple(
             wire
             for event in bound.events
-            if event.kind == "allocate" and set(event.wires).isdisjoint(output)
-            for wire in event.wires
+            if event.kind == "allocate" and set(event.qubits).isdisjoint(output)
+            for wire in event.qubits
         )
         reference: list[Instruction] = []
         cursor = 0
@@ -263,11 +263,11 @@ def test_original_ports_calls_primitive_operands_feedback_and_models(
         peak = 0
         for event in bound.events:
             if event.kind == "allocate":
-                assert live.isdisjoint(event.wires)
-                live.update(event.wires)
+                assert live.isdisjoint(event.qubits)
+                live.update(event.qubits)
             elif event.kind == "free":
-                assert set(event.wires).issubset(live)
-                live.difference_update(event.wires)
+                assert set(event.qubits).issubset(live)
+                live.difference_update(event.qubits)
             peak = max(peak, len(live))
         assert live == (set() if adjoint else set(output))
         assert peak <= n + len(work)

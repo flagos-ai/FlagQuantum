@@ -8,7 +8,7 @@ from ....core.ir.program import ProgramRecord
 from ....core.ir.program.registers import Register, RegisterSide
 from ....core.ir.program.signatures import Signature
 from ..component_adjoint import adjoint_component_calls
-from ..component_wire_graph import WireCall, wire_component_program
+from ..component_wire_graph import WireCall, qubit_component_program
 from .phase_estimation_component import _through_ports
 
 
@@ -107,7 +107,7 @@ def qubitization_phase_estimation_program(
             )
         )
     calls.append((inverse_qft, _through_ports(inverse_qft, phase_wires)))
-    record = wire_component_program(
+    record = qubit_component_program(
         Signature((*phase_ports, *target_registers)), targets, ports, calls
     )
     return adjoint_component_calls(record, inverse_pairs) if adjoint else record

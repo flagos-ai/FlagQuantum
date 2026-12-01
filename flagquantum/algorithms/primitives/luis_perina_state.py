@@ -306,8 +306,8 @@ class LuisPerinaInterim:
 class LuisPerinaState(PhaseEstimationWindow):
     """Prepare the optimal sine window with one source amplitude-amplification step.
 
-    Outputs are RIGHT-only fractional phase wires. The explicit workspace starts
-    and ends clean in every measured reflection branch. Its first two wires are
+    Outputs are RIGHT-only fractional phase qubits. The explicit workspace starts
+    and ends clean in every measured reflection branch. Its first two qubits are
     the source ancilla and flag. Remaining scratch belongs to the shared zero
     reflection and its result slots.
     """

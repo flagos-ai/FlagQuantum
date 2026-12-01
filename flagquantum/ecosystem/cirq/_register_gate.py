@@ -128,7 +128,7 @@ class RegisterCirqGate(Gate):
             leases = [
                 event
                 for event in bound.events
-                if event.kind == "allocate" and guarded_measurement_work in event.wires
+                if event.kind == "allocate" and guarded_measurement_work in event.qubits
             ]
             if not leases or any(event.dirty for event in leases):
                 raise ValueError("Cirq guarded measurement requires a clean work lease")
@@ -167,7 +167,12 @@ class RegisterCirqGate(Gate):
                 else (
                     bound.outputs,
                     tuple(
-                        (event.kind, event.wires, event.dirty, event.instruction_offset)
+                        (
+                            event.kind,
+                            event.qubits,
+                            event.dirty,
+                            event.instruction_offset,
+                        )
                         for event in bound.events
                     ),
                 )
@@ -262,7 +267,7 @@ class RegisterCirqGate(Gate):
                     wire
                     for event in self._bound.events
                     if event.kind == "allocate" and event.dirty
-                    for wire in event.wires
+                    for wire in event.qubits
                 )
                 dynamic = any(
                     op.name in {"measure", "reset", "classical_xor"}

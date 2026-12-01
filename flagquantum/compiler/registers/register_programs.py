@@ -1,7 +1,7 @@
 """Lower owned register words to existing gate SSA, then expand finite calls.
 
 Core verifies logical element identity, producer types and single consumption.
-Compiler only rebinds ordered wires, preserving primitive and feedback order.
+Compiler only rebinds ordered qubits, preserving primitive and feedback order.
 """
 
 from __future__ import annotations
@@ -27,9 +27,9 @@ from .program_calls import _remap_conditions, inline_program_calls
 def lower_register_program(record: ProgramRecord, entry: str = "main") -> ProgramRecord:
     """Expand finite concrete word functions into one gate-level Program body.
 
-    Each declared element contributes its MSB-first wires in row-major port
+    Each declared element contributes its MSB-first qubits in row-major port
     order. Zero-width words retain ownership until Core verification, then have
-    no physical wires. Split/join emit no gates or physical workspace. Finite
+    no physical qubits. Split/join emit no gates or physical workspace. Finite
     call expansion reuses the existing Compiler inliner and its SSA maps.
 
     Raises:

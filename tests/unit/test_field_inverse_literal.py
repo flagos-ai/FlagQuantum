@@ -124,7 +124,7 @@ def test_every_original_primitive_alias_input_and_private_free(
     active = (
         max(
             *(w for g in gates for w in g.wires),
-            *(w for event in bound.events for w in event.wires),
+            *(w for event in bound.events for w in event.qubits),
         )
         + 1
     )
@@ -135,7 +135,7 @@ def test_every_original_primitive_alias_input_and_private_free(
     for offset in range(len(gates) + 1):
         for event in bound.events:
             if event.kind == "free" and event.instruction_offset == offset:
-                assert not np.any(columns[list(event.wires)])
+                assert not np.any(columns[list(event.qubits)])
         if offset == len(gates):
             break
         gate = gates[offset]
@@ -223,7 +223,7 @@ def test_static_source_graph_diagnoses_dirty_free_without_resetting(
         GF2Inverse(_source_type(width, modulus)), bound, {"x": tuple(range(width))}
     )
     assert gates == bound.circuit.instructions
-    active = max(w for event in bound.events for w in event.wires) + 1
+    active = max(w for event in bound.events for w in event.qubits) + 1
     columns = np.zeros((active, 1 << width), dtype=np.bool_)
     for wire in range(width):
         columns[wire] = (np.arange(1 << width) >> (width - 1 - wire)) & 1
@@ -234,10 +234,10 @@ def test_static_source_graph_diagnoses_dirty_free_without_resetting(
             if event.instruction_offset != offset:
                 continue
             if event.kind == "free":
-                bad = np.any(columns[list(event.wires)], axis=0)
+                bad = np.any(columns[list(event.qubits)], axis=0)
                 if np.any(bad):
                     violations.append(int(np.count_nonzero(bad)))
-            elif event.kind == "allocate" and np.any(columns[list(event.wires)]):
+            elif event.kind == "allocate" and np.any(columns[list(event.qubits)]):
                 dirty_reuse = True
         if offset == len(gates):
             break

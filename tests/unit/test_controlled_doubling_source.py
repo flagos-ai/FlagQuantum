@@ -107,7 +107,7 @@ def test_literal_primitives_feedback_and_coherent_clean_sector(adjoint: bool) ->
         wire
         for event in bound.events
         if event.kind == "allocate"
-        for wire in event.wires
+        for wire in event.qubits
     )
     expected_gates = reference_arithmetic_gates(
         source,

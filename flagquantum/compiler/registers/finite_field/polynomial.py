@@ -56,7 +56,7 @@ class _PolynomialEmitter:
         width = 2 * k + max(0, 2 * (n - k) - k - 1)
         delta = max(0, k + width - len(h))
         aux = self.workspace.allocate(delta)
-        extended = h + aux.wires
+        extended = h + aux.qubits
         self.one_plus(f[k:], g[k:], extended[k : k + width], k)
         self.workspace.free(aux)
         for i in range(n - k):

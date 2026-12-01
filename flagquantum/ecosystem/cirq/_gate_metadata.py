@@ -1,6 +1,6 @@
 # Copyright 2023 Google LLC
 # SPDX-License-Identifier: Apache-2.0
-# Adapted from Qualtran v0.7.0 CirqGateAsBloq and wire/tensor hooks.
+# Adapted from Qualtran v0.7.0 CirqGateAsBloq and qubit/tensor hooks.
 # https://github.com/quantumlib/Qualtran/blob/bcb17bb25360ed68ce3bc084645db3e929799389/qualtran/cirq_interop/_cirq_to_bloq.py
 
 """Read Cirq gate metadata and convert it to owned register records."""
@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 def cirq_wire_label(
     glyph: SymbolClass, attributes: Mapping[str, str | int | bool]
 ) -> str:
-    """Translate the locked per-register wire glyph to a Cirq label."""
+    """Translate the locked per-register qubit glyph to a Cirq label."""
     if glyph == "Circle":
         return "@" if attributes.get("filled", True) else "(0)"
     if glyph == "ModPlus":
@@ -85,7 +85,7 @@ def cirq_gate_wire_symbol(
     wire_register: Register,
     index: tuple[int, ...] = (),
 ) -> tuple[SymbolClass, dict[str, str | int | bool]]:
-    """Select the source wire label and translate it to a native glyph."""
+    """Select the source qubit label and translate it to a native glyph."""
     labels = _cirq().circuit_diagram_info(gate).wire_symbols
     offset = 0
     symbol = wire_register.name

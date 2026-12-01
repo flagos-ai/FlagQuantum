@@ -178,7 +178,7 @@ def _check_original_forward(source: Any) -> None:
             w
             for event in bound.events
             if event.kind == "allocate"
-            for w in event.wires
+            for w in event.qubits
             if w not in bank
         )
     )
@@ -334,7 +334,7 @@ def test_new_forward_and_existing_native_erase_all_raw_branches(log: int) -> Non
     live: set[int] = set()
     for event in bound.events:
         if event.kind == "allocate":
-            live.update(event.wires)
+            live.update(event.qubits)
         else:
-            live.difference_update(event.wires)
+            live.difference_update(event.qubits)
     assert not live

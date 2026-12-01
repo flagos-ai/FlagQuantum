@@ -23,7 +23,7 @@ class SelectPauliLCU:
     Strings follow the target order and accept a leading minus sign.
     Selection is most-significant-bit first. Unused addresses apply identity.
     Unbound selection expressions retain the complete signed table; explicitly
-    replace the width with a concrete integer before binding physical wires.
+    replace the width with a concrete integer before binding physical qubits.
     """
 
     selection_bitsize: SymbolicInt

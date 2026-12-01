@@ -52,7 +52,7 @@ class ComplexPhaseOracle:
     def signature(self) -> Signature:
         return Signature((*self.control_registers, *self.selection_registers))
 
-    def wire_symbols(self) -> tuple[str, ...]:
+    def qubit_symbols(self) -> tuple[str, ...]:
         controls = sum(int(reg.total_bits()) for reg in self.control_registers)
         selection = sum(int(reg.total_bits()) for reg in self.selection_registers)
         return (*(("@",) * controls), *(("ROTy",) * selection))
@@ -109,7 +109,7 @@ class ComplexPhaseOracle:
         return width
 
     def workspace_requirements(self, *, controlled: bool = False) -> tuple[int, int]:
-        """Return all clean wires and reusable measurement slots for lookup."""
+        """Return all clean qubits and reusable measurement slots for lookup."""
         if type(controlled) is not bool:
             raise ValueError("Phase oracle control flag must be boolean")
         encoded = self._encoded_width()
@@ -131,7 +131,7 @@ class ComplexPhaseOracle:
     ) -> _BoundBlockOperation:
         """Capture the coherent encoder and bind its exact inverse and work.
 
-        The encoder may touch its public and encoded target wires. Supply
+        The encoder may touch its public and encoded target qubits. Supply
         these in register order. The internal ArcTan lookup uses a dynamic
         circuit when it needs measurement feedback. An outer phase control
         leaves compute and erase unconditional, so the inactive output is identity.

@@ -2,7 +2,7 @@
 # Adapted from locked Kickmix compute_reaction_depth and compute_num_touched_qubits.
 # https://github.com/quantumlib/Qualtran/blob/9a0c11a4ee7697c082fbf8f2e1e8bf4a71fcb453/kickmix/src/kickmix/circuit/circuit_util.cc
 
-"""Compute source reaction depth and touched-wire counts on reversible artifacts."""
+"""Compute source reaction depth and touched-qubit counts on reversible artifacts."""
 
 from collections import defaultdict
 from collections.abc import Iterable
@@ -118,11 +118,11 @@ def reaction_depth_for_operations(
 
 
 def touched_qubit_count(
-    program: ReversiblePhaseProgram, *, debug_wires: Iterable[int] = ()
+    program: ReversiblePhaseProgram, *, debug_qubits: Iterable[int] = ()
 ) -> int:
-    """Count operation and debug wires, independent of declared registers."""
+    """Count operation and debug qubits, independent of declared registers."""
     wires = {wire for op in program.operations for wire in op.qubits}
-    for wire in debug_wires:
+    for wire in debug_qubits:
         if type(wire) is not int or not 0 <= wire < program.n_qubits:
             raise ValueError("Debug wire is outside the reversible artifact")
         wires.add(wire)

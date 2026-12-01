@@ -87,7 +87,7 @@ def test_native_owned_lifetime_callbacks_and_pool_match_locked_source(
     assert free.as_cirq_op(source_pool, **binding) == (None, {})
     assert not source_pool.live
     assert (
-        [(event.kind, event.wires, event.dirty) for event in bound.events]
+        [(event.kind, event.qubits, event.dirty) for event in bound.events]
         == source_pool.events
         == [
             ("allocate", pool, dirty),

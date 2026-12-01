@@ -90,11 +90,11 @@ def test_square_columns_shared_primitive_dependencies(
     assert counts["measure"] == counts["reset"] == work_width
     assert bound.outputs == tuple((wire,) for wire in (*inputs, *result))
     assert (
-        sum(len(event.wires) for event in bound.events if event.kind == "allocate")
+        sum(len(event.qubits) for event in bound.events if event.kind == "allocate")
         == work_width
     )
     assert (
-        sum(len(event.wires) for event in bound.events if event.kind == "free")
+        sum(len(event.qubits) for event in bound.events if event.kind == "free")
         == work_width
     )
 

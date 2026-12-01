@@ -97,7 +97,7 @@ class Register:
 
     A scalar zero-width register has one logical index, ``()``. An array with
     a zero-length dimension has no elements. Register metadata preserves that
-    distinction independently of its eventual physical wire representation.
+    distinction independently of its eventual physical qubit representation.
     """
 
     name: str

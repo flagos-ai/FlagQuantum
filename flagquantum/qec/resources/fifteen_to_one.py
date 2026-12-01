@@ -61,7 +61,7 @@ class FifteenToOneFactory(MagicStateFactory):
             )
 
     def to_ir(self, *, physical_error: float, error_rate_scaler: float) -> CircuitIR:
-        """Emit the source schedule on output wire 0 and check wires 1 to 4."""
+        """Emit the source schedule on output qubit 0 and check qubits 1 to 4."""
         if not 0 <= physical_error < 0.01 or not 0 < error_rate_scaler <= 1:
             raise ValueError(
                 "Invalid distillation physical error or logical error scaler"

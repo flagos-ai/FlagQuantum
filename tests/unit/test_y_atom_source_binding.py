@@ -126,7 +126,7 @@ def test_complete_native_score_matches_source(gate: Literal["y", "cy"]) -> None:
 
     from flagquantum.core.ir.program.register_types import quantum_bit_type
     from flagquantum.core.ir.program.registers import Register
-    from flagquantum.drawer.basis_symbols import pauli_basis_wire_symbol
+    from flagquantum.drawer.basis_symbols import pauli_basis_qubit_symbol
     from flagquantum.drawer.register_score import RegisterStep, layout_register_score
     from flagquantum.drawer.register_score_data import register_score_data
     from tests.unit.test_drawer_component_score import assert_source_geometry
@@ -141,9 +141,9 @@ def test_complete_native_score_matches_source(gate: Literal["y", "cy"]) -> None:
     score = layout_register_score(dict.fromkeys(names, 1), names, (step,))
     builder, inputs = BloqBuilder.from_signature(source.signature)
     original = builder.finalize(**builder.add_d(source, **inputs))
-    callback = partial(pauli_basis_wire_symbol, gate=gate)
+    callback = partial(pauli_basis_qubit_symbol, gate=gate)
     assert_source_geometry(
-        register_score_data(score, register_wire_symbol=callback),
+        register_score_data(score, register_qubit_symbol=callback),
         get_musical_score_data(original),
         ordered_ports=True,
     )

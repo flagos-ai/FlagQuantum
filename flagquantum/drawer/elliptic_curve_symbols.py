@@ -1,6 +1,6 @@
 # Copyright 2023 Google LLC
 # SPDX-License-Identifier: Apache-2.0
-# Adapted from Qualtran v0.7.0 ECAddR and ECWindowAddR.wire_symbol.
+# Adapted from Qualtran v0.7.0 ECAddR and ECWindowAddR per-port glyph protocol.
 # https://github.com/quantumlib/Qualtran/blob/bcb17bb25360ed68ce3bc084645db3e929799389/qualtran/bloqs/cryptography/ecc/ec_add_r.py
 
 """Fixed-point addition glyphs for the owned register-score callback."""
@@ -13,7 +13,7 @@ from .register_score import RegisterStep
 from .register_score_data import SymbolClass
 
 
-def elliptic_curve_addition_wire_symbol(
+def elliptic_curve_addition_qubit_symbol(
     step: RegisterStep,
     register: Register | None,
     index: tuple[int, ...] | None,

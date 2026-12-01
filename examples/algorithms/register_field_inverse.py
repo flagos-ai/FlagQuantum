@@ -57,7 +57,7 @@ class FieldInverse:
             for event in bound.events:
                 if event.kind == "free" and not event.dirty:
                     assert event.instruction_offset is not None
-                    points.append((event.instruction_offset, event.wires))
+                    points.append((event.instruction_offset, event.qubits))
             require_zero_releases(bound.circuit, self.source, tuple(points))
         return bound
 

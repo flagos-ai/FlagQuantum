@@ -43,7 +43,7 @@ from flagquantum.compiler.registers.primitives.swap_component import SwapDeclara
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
 from flagquantum.core.ir.program.registers import Register, RegisterSide
 from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.control_symbols import control_predicate_wire_symbol
+from flagquantum.drawer.control_symbols import control_predicate_qubit_symbol
 from flagquantum.drawer.register_score import RegisterStep
 from flagquantum.drawer.register_score_data import (
     MusicalScoreData,
@@ -113,7 +113,7 @@ def decomposition_symbols(
     ) -> tuple[SymbolClass, dict[str, str | int | bool]]:
         if isinstance(component, ControlledHadamardExample):
             if step.name.endswith(("_compute", "_erase")):
-                return control_predicate_wire_symbol(
+                return control_predicate_qubit_symbol(
                     step,
                     register,
                     index,

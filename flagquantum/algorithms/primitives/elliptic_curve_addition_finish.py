@@ -61,7 +61,7 @@ class EllipticCurveAdditionFinish:
     """Emit the source exceptional-point and flag-erasure sequence.
 
     Coordinates are big-endian Montgomery words. The source requires all
-    five flags to be zero at release. The caller owns those wires; live
+    five flags to be zero at release. The caller owns those qubits; live
     residual flags indicate a violated source promise.
     """
 

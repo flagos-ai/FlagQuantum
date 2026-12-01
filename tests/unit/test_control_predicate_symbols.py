@@ -15,7 +15,7 @@ from functools import partial
 import pytest
 
 from flagquantum.core.ir.program.registers import Register, RegisterSide, RegisterType
-from flagquantum.drawer.control_symbols import control_predicate_wire_symbol
+from flagquantum.drawer.control_symbols import control_predicate_qubit_symbol
 from flagquantum.drawer.register_score import RegisterStep
 from tests.unit.test_register_control_predicate import (
     CASES,
@@ -38,7 +38,7 @@ def test_grouped_predicate_symbols_match_every_source_port(
     if erase:
         source = source.adjoint()
     callback = partial(
-        control_predicate_wire_symbol,
+        control_predicate_qubit_symbol,
         values=tuple(p.values for p in patterns),
         uncompute=erase,
     )

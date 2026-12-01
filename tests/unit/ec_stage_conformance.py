@@ -63,7 +63,8 @@ def check_stage_channel(
     )
     width = (
         max(
-            (w for event in provisional.events for w in event.wires), default=offset - 1
+            (w for event in provisional.events for w in event.qubits),
+            default=offset - 1,
         )
         + 1
     )

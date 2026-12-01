@@ -23,9 +23,9 @@ from flagquantum.core.ir.program.register_types import (
 )
 from flagquantum.core.ir.program.registers import Register, RegisterSide
 from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.drawer.basis_symbols import pauli_basis_wire_symbol
+from flagquantum.drawer.basis_symbols import pauli_basis_qubit_symbol
 from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.partition_symbols import partition_wire_symbol
+from flagquantum.drawer.partition_symbols import partition_qubit_symbol
 from flagquantum.drawer.register_score import RegisterStep
 from flagquantum.drawer.register_score_data import (
     MusicalScoreData,
@@ -108,7 +108,7 @@ def duplicate_symbols(record: ProgramRecord) -> RegisterWireSymbolSupplier:
     ) -> tuple[SymbolClass, dict[str, str | int | bool]]:
         ports = tuple(r.name for r in functions[step.name].registers or ())
         if ports == ("q",):
-            return pauli_basis_wire_symbol(step, register, index, gate="x")
+            return pauli_basis_qubit_symbol(step, register, index, gate="x")
         if ports == ("controls", "target"):
             if register is None:
                 count = (functions[step.name].registers or ())[0].shape[0]
@@ -120,7 +120,7 @@ def duplicate_symbols(record: ProgramRecord) -> RegisterWireSymbolSupplier:
             )
         if register is None:
             return "Text", {"text": "LinearDe..", "fontsize": 10}
-        return partition_wire_symbol(step, register, index)
+        return partition_qubit_symbol(step, register, index)
 
     return supply
 

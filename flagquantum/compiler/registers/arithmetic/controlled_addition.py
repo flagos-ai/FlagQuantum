@@ -169,7 +169,7 @@ def controlled_negate_ir(
     """Apply the source controlled complement and constant increment.
 
     Target uses big-endian words. The caller supplies clean constant/carry
-    wires and feedback slots under the existing controlled AddK contract.
+    qubits and feedback slots under the existing controlled AddK contract.
     Negative control conjugates the entire compound operation with X.
     """
     if type(control_value) is not int or control_value not in (0, 1):

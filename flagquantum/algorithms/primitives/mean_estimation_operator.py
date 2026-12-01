@@ -80,7 +80,7 @@ class MeanEstimationOperator:
             raise ValueError("Mean estimation power must be a nonzero integer")
         return replace(self, repetitions=self.repetitions * exponent)
 
-    def wire_symbols(self) -> tuple[str, ...]:
+    def qubit_symbols(self) -> tuple[str, ...]:
         width = self._selection_width()
         power = abs(self.repetitions)
         label = "U_ko" if power == 1 else f"U_ko^{power}"

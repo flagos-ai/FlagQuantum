@@ -51,7 +51,7 @@ def _phase_add_operations(
         )
         if not gates:
             return
-        # The standalone exporter requires every declared wire to occur. Typed
+        # The standalone exporter requires every declared qubit to occur. Typed
         # through-port placement preserves idle truncated bits, so identity
         # anchors are only transport scaffolding and are removed below.
         used = {wire for gate in gates for wire in gate.wires}

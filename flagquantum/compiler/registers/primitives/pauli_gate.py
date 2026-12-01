@@ -31,8 +31,8 @@ def pauli_gate_ir(
 ) -> tuple[Instruction, ...]:
     """Bind a Pauli gate with one group of ordered binary controls.
 
-    A two-wire positive control group on X selects atomic CCX and has no
-    work. Other mixed or multi-wire groups use the source control wrapper.
+    A two-qubit positive control group on X selects atomic CCX and has no
+    work. Other mixed or multi-qubit groups use the source control wrapper.
     """
     if gate not in ("x", "y", "z"):
         raise ValueError("Pauli gate must be X, Y or Z")
@@ -63,7 +63,7 @@ def controlled_pauli_with_controls_ir(
     """Bind added controls to the source CY or CZ specialized predicate.
 
     For multiple added controls, the outer predicate occupies the leading
-    work wires and slots. The final work wire and slot belong to the inner
+    work qubits and slots. The final work qubit and slot belong to the inner
     AND of the outer result and the original positive control.
     """
     if gate not in ("y", "z"):

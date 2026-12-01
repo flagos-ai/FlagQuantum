@@ -213,9 +213,9 @@ def test_wide_mean_pair_retains_literal_source_phases_and_both_directions(
         live: set[int] = set()
         for event in bound.events:
             if event.kind == "allocate":
-                live.update(event.wires)
+                live.update(event.qubits)
             else:
-                live.difference_update(event.wires)
+                live.difference_update(event.qubits)
         assert not live
         ir = CircuitIR.from_json(bound.circuit.to_json())
         assert certify_erasure_histories(

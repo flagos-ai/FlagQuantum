@@ -10,7 +10,7 @@ from ..bits.bitwise import _validate_wires
 
 
 def split_register(packed: tuple[int, ...]) -> tuple[tuple[int], ...]:
-    """Bind each physical wire as a one-bit port without emitting a gate."""
+    """Bind each physical qubit as a one-bit port without emitting a gate."""
     if packed:
         _validate_wires(packed)
     return tuple((wire,) for wire in packed)

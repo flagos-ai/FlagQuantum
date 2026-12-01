@@ -15,7 +15,7 @@ def require_zero_releases(
 ) -> None:
     """Check clean releases for every input via Boolean algebraic normal forms.
 
-    Inputs are independent arbitrary bits; all other wires start zero. Offsets
+    Inputs are independent arbitrary bits; all other qubits start zero. Offsets
     identify the instant before the corresponding instruction. X/CX/CCX contain
     no input-dependent phase, so this is also a complete complex-amplitude and
     external-entanglement guarantee for each released zero factor.

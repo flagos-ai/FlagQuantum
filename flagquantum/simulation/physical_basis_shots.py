@@ -45,7 +45,7 @@ class RegisterInitialization:
 
 @dataclass(frozen=True)
 class BasisInput:
-    """Snapshot of the initialized packed wires before circuit execution."""
+    """Snapshot of the initialized packed qubits before circuit execution."""
 
     qubits: dict[int, int]
     bits: dict[int, int]
@@ -53,7 +53,7 @@ class BasisInput:
 
 @dataclass(frozen=True)
 class BasisBatch:
-    """Packed wire values, exact per-shot phase and actual operation counts."""
+    """Packed qubit values, exact per-shot phase and actual operation counts."""
 
     qubits: dict[int, int]
     bits: dict[int, int]

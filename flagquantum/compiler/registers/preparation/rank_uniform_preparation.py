@@ -48,7 +48,7 @@ def rank_uniform_ir(
     Rank and angle words are read-only and big-endian. With zero signal input,
     the success flag is set exactly on valid indices with rotation zero.
     Angle quantization can leave a coherent failure component. The rotation
-    and success wires are logical outputs, while workspace always clears.
+    and success qubits are logical outputs, while workspace always clears.
     """
     width = len(index)
     work, bits = rank_uniform_requirements(width)

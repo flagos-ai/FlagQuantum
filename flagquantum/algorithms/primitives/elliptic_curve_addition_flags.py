@@ -61,7 +61,7 @@ class _BoundEllipticCurveAdditionFlags:
 
 @dataclass(frozen=True)
 class EllipticCurveAdditionFlags:
-    """Compute flags onto five clean wires while retaining the four input words.
+    """Compute flags onto five clean qubits while retaining the four input words.
 
     Coordinates are big-endian Montgomery residues; (0, 0) encodes infinity.
     Flag order is f1 (equal x), f2 (opposite y), f3/f4 (infinity), ctrl

@@ -23,7 +23,7 @@ def cast_word_function(
     target: RegisterType,
     shape: tuple[int, ...] = (),
 ) -> FunctionRecord:
-    """Consume words and return new typed views over the same ordered wires.
+    """Consume words and return new typed views over the same ordered qubits.
 
     Elements follow row-major order; bits retain the existing MSB-first order.
     Executable quantum words reuse split/join. Classical words retain their slots.

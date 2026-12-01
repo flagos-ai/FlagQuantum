@@ -114,7 +114,7 @@ def test_add_context_coordinates_hooks_and_full_geometry_match_source(
         Add(QUInt(width)).decompose_bloq(), manager=source
     )
     assert_source_geometry(
-        register_score_data(score, wire_symbol=symbols(record, {})), expected
+        register_score_data(score, qubit_symbol=symbols(record, {})), expected
     )
     assert native.allocations == source.allocations
     assert native.events == source.events
@@ -153,7 +153,7 @@ def test_scalar_none_array_indices_and_empty_allocation_match_source(
         return "TextBox", {"text": "H"}
 
     actual = register_score_data(
-        component_register_score(record, lane_manager=native), wire_symbol=h_symbols
+        component_register_score(record, lane_manager=native), qubit_symbol=h_symbols
     )
     expected = get_musical_score_data(original, manager=source)
     assert_source_geometry(actual, expected)

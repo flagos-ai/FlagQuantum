@@ -41,7 +41,7 @@ def _ising_weights(
 def ising_hamiltonian(
     sites: int | Sequence[int], j_zz: float = 1, gamma_x: float = -1
 ) -> Hamiltonian:
-    """Build the merged Hamiltonian over a site count or ordered wire labels."""
+    """Build the merged Hamiltonian over a site count or ordered qubit labels."""
     if isinstance(sites, int):
         if type(sites) is not int or sites < 1:
             raise ValueError("Ising sites must be a positive integer")

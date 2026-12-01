@@ -32,7 +32,7 @@ def test_workspace_reuses_released_wires_without_aliasing_live_leases() -> None:
     borrowed = pool.allocate(2, dirty=True)
     second = pool.allocate(1)
     empty = pool.allocate(0)
-    assert (first.wires, borrowed.wires, second.wires, empty.wires) == (
+    assert (first.qubits, borrowed.qubits, second.qubits, empty.qubits) == (
         (3, 8),
         (6, 4),
         (1,),
@@ -47,7 +47,7 @@ def test_workspace_reuses_released_wires_without_aliasing_live_leases() -> None:
     pool.free(empty)
     pool.free(first)
     reused = pool.allocate(2)
-    assert reused.wires == first.wires
+    assert reused.qubits == first.qubits
     with pytest.raises(ValueError, match="live lease"):
         pool.free(first)
     pool.free(second)
@@ -55,8 +55,8 @@ def test_workspace_reuses_released_wires_without_aliasing_live_leases() -> None:
     with pytest.raises(ValueError, match="permute"):
         pool.free(borrowed, order=(6, 6))
     pool.free(borrowed, order=(4, 6))
-    assert pool.used_wires == (1, 3, 4, 6, 8)
-    assert pool.allocate(2, dirty=True).wires == (4, 6)
+    assert pool.used_qubits == (1, 3, 4, 6, 8)
+    assert pool.allocate(2, dirty=True).qubits == (4, 6)
 
 
 def test_workspace_validates_aliasing_and_request_size() -> None:
@@ -92,13 +92,13 @@ def test_allocate_free_match_source_binding_and_resources(
     class Manager(cirq.SimpleQubitManager):
         def qalloc(self, n: int, dim: int = 2):
             assert n == width and dim == 2
-            events.append(("allocate", lease.wires))
-            return [cirq.LineQubit(wire) for wire in lease.wires]
+            events.append(("allocate", lease.qubits))
+            return [cirq.LineQubit(wire) for wire in lease.qubits]
 
         def qborrow(self, n: int, dim: int = 2):
             assert n == width and dim == 2
-            events.append(("borrow", lease.wires))
-            return [cirq.LineQubit(wire) for wire in lease.wires]
+            events.append(("borrow", lease.qubits))
+            return [cirq.LineQubit(wire) for wire in lease.qubits]
 
         def qfree(self, qubits):
             events.append(("free", tuple(qubit.x for qubit in qubits)))
@@ -172,10 +172,10 @@ def test_original_ten_wire_free_does_not_normalize_the_tensor_effect() -> None:
     pool = RegisterWorkspace(tuple(range(width)))
     lease = pool.allocate(width)
     circuit = fq.Circuit(width, dtype=dtype)
-    for wire in lease.wires:
+    for wire in lease.qubits:
         circuit.h(wire)
     plan = build_tensor_network(circuit, dtype=dtype)
-    amplitude = tensor_network_basis_effect(plan, int_effect_bindings(lease.wires, 0))
+    amplitude = tensor_network_basis_effect(plan, int_effect_bindings(lease.qubits, 0))
     torch.testing.assert_close(amplitude[0, 0], expected, rtol=0, atol=2e-12)
     torch.testing.assert_close(
         amplitude.abs().square()[0, 0], torch.tensor(2.0**-width, dtype=torch.float64)
@@ -234,7 +234,7 @@ def test_original_ten_wire_split_join_free_is_gate_free() -> None:
     assert builder.free(builder.join(parts, word.register.dtype)) is None
     bound = bind_register_program(builder.finalize({}), (), clean=wires)
     assert bound.outputs == bound.circuit.instructions == ()
-    assert tuple((event.kind, event.wires, event.dirty) for event in bound.events) == (
+    assert tuple((event.kind, event.qubits, event.dirty) for event in bound.events) == (
         ("allocate", wires, False),
         ("free", wires, False),
     )

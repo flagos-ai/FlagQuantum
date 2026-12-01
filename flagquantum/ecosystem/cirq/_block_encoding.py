@@ -31,7 +31,7 @@ def import_block_encoding(
     Logical outputs are restored explicitly and binding swaps counted separately.
     Missing independent models remain unavailable; emission never implies a cost.
     With no logical ports, ordinary snapshots own one clean physical carrier,
-    even for an empty identity body. Controlled scalars use their control wire.
+    even for an empty identity body. Controlled scalars use their control qubit.
     Carrier storage does not change the independent logical resource model.
     Set include_controlled=False to capture only the ordinary directional pair.
     An unavailable source-controlled decomposition is not synthesized or ignored.

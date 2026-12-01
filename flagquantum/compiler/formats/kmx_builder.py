@@ -71,7 +71,7 @@ class KmxCircuitBuilder:
         return remaining - (1 << 64) if remaining >= 1 << 63 else remaining
 
     def set_max_qubits(self, limit: int | float) -> None:
-        """Set the live quantum budget while retaining already allocated wires."""
+        """Set the live quantum budget while retaining already allocated qubits."""
         if isinstance(limit, float) and limit >= float.fromhex("0x1.ffffffp+127"):
             limit = inf
         elif not isinstance(limit, int) or not 0 <= limit < 1 << 64:
@@ -85,7 +85,7 @@ class KmxCircuitBuilder:
         self._max_qubits = inf if limit == (1 << 64) - 1 else limit
 
     def alloc_qubits(self, count: int) -> OperandArray:
-        """Allocate ordered temporary wires without resetting their physical state."""
+        """Allocate ordered temporary qubits without resetting their physical state."""
         count = self._check_quantum_budget(count)
         return OperandArray(
             OperandIdentity(OperandKind.QUANTUM, wire)
@@ -124,13 +124,15 @@ class KmxCircuitBuilder:
             self.append_kmx_line(f"BIT_STORE0 b{wire}")
         return result
 
-    def measure_result(self, wire: int, *, condition: bool = False) -> "_BuilderResult":
-        """Measure and clear a wire into a lease, optionally entering its condition."""
-        target = OperandIdentity(OperandKind.QUANTUM, wire)
+    def measure_result(
+        self, qubit: int, *, condition: bool = False
+    ) -> "_BuilderResult":
+        """Measure and clear a qubit into a lease, optionally entering its condition."""
+        target = OperandIdentity(OperandKind.QUANTUM, qubit)
         if target.value >= _MAX_WIRES:
             raise ValueError("Measurement target exceeds the physical operand limit")
         result = self.result_bit()
-        self.append_kmx_line(f"HMR q{wire} b{result.bit.value}")
+        self.append_kmx_line(f"HMR q{qubit} b{result.bit.value}")
         if condition:
             self.append_kmx_line(f"PUSH_CONDITION if b{result.bit.value}")
             result._condition = True

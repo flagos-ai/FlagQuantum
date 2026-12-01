@@ -11,7 +11,7 @@ from .register_score import RegisterStep
 from .register_score_data import PortSide, SymbolClass
 
 
-def addition_wire_symbol(
+def addition_qubit_symbol(
     step: RegisterStep, register: str | None, side: PortSide | None
 ) -> tuple[SymbolClass, dict[str, str | int | bool]]:
     """Retain Add's output label and the out-of-place sum connector.

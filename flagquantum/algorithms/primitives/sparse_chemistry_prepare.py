@@ -130,7 +130,7 @@ class PrepareSparseChemistry(PrepareOracle):
     ) -> "_BoundPrepareSparseChemistry":
         """Reverse the preparation with explicit coherent QROAM uncomputation.
 
-        Supply the same logical wires and their matching forward bank state.
+        Supply the same logical qubits and their matching forward bank state.
         The source's abstract measurement-erasure cost is available separately
         through resource_model(adjoint=True).
         """
@@ -146,8 +146,8 @@ class PrepareSparseChemistry(PrepareOracle):
     ) -> "_BoundPrepareSparseChemistry":
         """Reverse preparation and consume matching lookup banks by measurement.
 
-        Provide one outcome slot per bank wire in dataset, block cell and
-        big-endian wire order, separate from all traversal scratch slots.
+        Provide one outcome slot per bank qubit in dataset, block cell and
+        big-endian qubit order, separate from all traversal scratch slots.
         """
         return self._bind(
             ports, workspace, classical_bits, adjoint=True, bank_bits=bank_bits

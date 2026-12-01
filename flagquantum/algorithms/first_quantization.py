@@ -229,7 +229,7 @@ class ControlledMultiplexedCSwap3D:
         adjoint: bool = False,
         control_values: Sequence[int] | None = None,
     ) -> "ControlledMultiplexedCSwap3D":
-        """Bind wires, with optional explicit activation in control order."""
+        """Bind qubits, with optional explicit activation in control order."""
         return cls(
             tuple(controls),
             (cvs,) if isinstance(cvs, int) else tuple(cvs),

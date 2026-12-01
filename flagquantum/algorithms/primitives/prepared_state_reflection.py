@@ -96,7 +96,7 @@ class PreparedStateReflection:
             )
         return replace(self, control_value=control_value)
 
-    def wire_symbols(self) -> tuple[str, ...]:
+    def qubit_symbols(self) -> tuple[str, ...]:
         layout = _concrete_layout(self.selection_registers)
         controls = (
             ()

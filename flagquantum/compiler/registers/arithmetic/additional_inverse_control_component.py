@@ -88,7 +88,7 @@ def controlled_inverse_addition_program(
 def _without_single_bit_views(
     record: ProgramRecord, dtype: RegisterType
 ) -> ProgramRecord:
-    """Match the source Cirq importer, which keeps a one-wire input scalar."""
+    """Match the source Cirq importer, which keeps a one-qubit input scalar."""
     root = record.functions[0]
     block = root.blocks[0]
     aliases: dict[ValueRef, ValueRef] = {}

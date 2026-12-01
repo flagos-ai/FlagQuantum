@@ -123,7 +123,7 @@ def test_original_preparation_reflection_signature_and_complete_operators(
         native.reflection.selection_registers
         == native.block_encoding.signal_state.selection_registers
     )
-    assert native.wire_symbols() == tuple(
+    assert native.qubit_symbols() == tuple(
         cirq.circuit_diagram_info(source).wire_symbols
     )
     typed = source_walk_signature((selection,), (selection,), (target,), ())
@@ -257,5 +257,5 @@ def test_complete_ising_factory_metadata_and_original_doc_examples() -> None:
     assert {r.name: r.bitsize for r in native.walk.signature} == {
         r.name: r.bitsize for r in source.signature
     }
-    assert len(native.walk.wire_symbols()) == source.signature.n_qubits()
+    assert len(native.walk.qubit_symbols()) == source.signature.n_qubits()
     assert len(reference._QUBITIZATION_WALK_DOC.examples) == 3

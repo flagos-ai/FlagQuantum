@@ -51,7 +51,7 @@ def source_hamming_weight_cost(
     """Query original gates with the explicit native logical register storage.
 
     Unlike the source QubitCount query, this declaration can describe width
-    one's two-wire native implementation. Consumers must report that source
+    one's two-qubit native implementation. Consumers must report that source
     query failure separately rather than claiming successful peak parity.
     """
     junk, output = hamming_weight_requirements(width)

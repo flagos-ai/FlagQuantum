@@ -32,7 +32,7 @@ def export_bound_register_cirq(
     qubit_manager: QubitManager | None = None,
     feedback_key_prefix: str | None = None,
 ) -> tuple[CirqExportResult, dict[str, NDArray[np.object_]]]:
-    """Export a Program bound with consecutive input wires starting at zero.
+    """Export a Program bound with consecutive input qubits starting at zero.
 
     Compiler owns physical binding and workspace capacity. Cirq owns allocation
     and release during export. Newly allocated output qubits remain live in the
@@ -88,7 +88,7 @@ def export_bound_register_cirq(
         wire
         for event in bound.events
         if event.kind == "free"
-        for wire in event.wires
+        for wire in event.qubits
         if wire < len(input_qubits)
     )
     operations, returned = _replay_workspace_operations(

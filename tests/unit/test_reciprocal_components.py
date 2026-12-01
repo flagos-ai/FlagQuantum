@@ -262,7 +262,7 @@ def test_original_mixed_thru_signature_and_coherent_occupied_result(
     if f <= 0:
         assert not bound.circuit.instructions and not bound.events
     for event in bound.events:
-        assert not set(event.wires) & set((*a, *output))
+        assert not set(event.qubits) & set((*a, *output))
     images = tuple(
         (
             (word << n) | occupied,

@@ -33,7 +33,7 @@ ExactPair = tuple[ProgramRecord, ProgramRecord]
 
 @dataclass(frozen=True)
 class LinearCombinationContext:
-    """Own explicit native roles that the original producer omits from its wire.
+    """Own explicit native roles that the original producer omits from its qubit.
 
     Binding keys are assigned definition identities, never semantic name
     patterns. The boundary supplying this context owns its correspondence to
@@ -73,7 +73,7 @@ def linear_combination_factories(
     adjoint_factory: ComponentFactory | None = None,
     controlled_factory: ComponentFactory | None = None,
 ) -> dict[str, ComponentFactory]:
-    """Require a scoped context per assigned definition, with no wire guessing.
+    """Require a scoped context per assigned definition, with no qubit guessing.
 
     The upstream shallow declaration contains only precision and control state.
     Widths, coefficients and child identities cannot be reconstructed from it.

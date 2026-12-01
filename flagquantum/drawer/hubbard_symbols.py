@@ -12,7 +12,7 @@ from .register_score import RegisterStep
 from .register_score_data import SymbolClass
 
 
-def hubbard_consumer_wire_symbol(
+def hubbard_consumer_qubit_symbol(
     step: RegisterStep,
     register: Register | None,
     idx: tuple[int, ...] | None,
@@ -34,7 +34,7 @@ def hubbard_consumer_wire_symbol(
     return "TextBox", {"text": register.name}
 
 
-def hubbard_hopping_wire_symbol(
+def hubbard_hopping_qubit_symbol(
     step: RegisterStep,
     register: Register | None,
     idx: tuple[int, ...] | None,
@@ -44,7 +44,7 @@ def hubbard_hopping_wire_symbol(
 ) -> tuple[SymbolClass, dict[str, str | int | bool]]:
     """Preserve hopping.py's plaquette default and both tile color labels.
 
-    HoppingTileHWP inherits HoppingTile.wire_symbol. Its short_name is not
+    HoppingTileHWP inherits the HoppingTile per-port glyph protocol. Its short_name is not
     used by the source register-score renderer.
     """
     if register is None:
@@ -54,7 +54,7 @@ def hubbard_hopping_wire_symbol(
     return "TextBox", {"text": register.name + suffix}
 
 
-def hubbard_interaction_wire_symbol(
+def hubbard_interaction_qubit_symbol(
     step: RegisterStep,
     register: Register | None,
     idx: tuple[int, ...] | None,

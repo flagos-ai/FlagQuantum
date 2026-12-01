@@ -28,7 +28,7 @@ def bind_z_enable(
 def bind_x_output(
     target: int | _XBasisTarget | OperandIdentity | str,
 ) -> tuple[int | None, bool, tuple[int, ...]]:
-    """Return the target wire or phase, skip flag and outer classical reads."""
+    """Return the target qubit or phase, skip flag and outer classical reads."""
     operand = bind_operand(target)
     if type(operand) is int:
         return operand, False, ()

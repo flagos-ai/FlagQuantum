@@ -65,7 +65,7 @@ def _gradient_factory(
     )
     if registers is not None and registers != ports:
         raise SerializationError("Invalid phase gradient register signature")
-    # The direct unitary SDK recipe enumerates supplied wires even when a
+    # The direct unitary SDK recipe enumerates supplied qubits even when a
     # concrete width is stored as a SymPy Integer. State preparation explicitly
     # rejects that same metadata; unresolved dimensions remain declarations.
     physical_width = (

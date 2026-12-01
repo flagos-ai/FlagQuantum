@@ -29,7 +29,7 @@ class WorkspaceEvent:
 
     position: int
     kind: Literal["allocate", "free", "retire"]
-    wires: tuple[int, ...]
+    qubits: tuple[int, ...]
     dirty: bool
     instruction_offset: int | None = field(default=None, repr=False, compare=False)
 
@@ -60,19 +60,19 @@ def bind_register_program(
     measured_workspace: Literal["reject", "retire", "reset"] = "reject",
     classical_inputs: tuple[int | None, ...] = (),
 ) -> BoundRegisterProgram:
-    """Bind quantum ports and work lifetimes to caller-supplied physical wires.
+    """Bind quantum ports and work lifetimes to caller-supplied physical qubits.
 
     Local connection order is scheduled before finite call expansion. Concrete
-    input/clean/borrowed wires are disjoint. External classical ports use empty
+    input/clean/borrowed qubits are disjoint. External classical ports use empty
     input words and stored integers in classical_inputs, aligned with flattened
     entries. Quantum positions use None. Each initialized bit gets a fresh
     constant slot in MSB-first order. Reads preserve these slots.
-    Explicitly allowing workspace outputs transfers their live physical wires
+    Explicitly allowing workspace outputs transfers their live physical qubits
     to the caller through ordered outputs. The caller owns subsequent cleanup
     and borrowed-state restoration. Input release requires explicit caller pool
     ownership through ``input_ownership``. Measurement-produced CBit outputs
-    retain owned classical slots separately. Pool-owned clean measured wires may
-    explicitly retire or reset before reuse. Borrowed wires cannot retire.
+    retain owned classical slots separately. Pool-owned clean measured qubits may
+    explicitly retire or reset before reuse. Borrowed qubits cannot retire.
     """
     if type(measured_workspace) is not str or measured_workspace not in {
         "reject",
@@ -169,7 +169,7 @@ def bind_register_program(
         block.arguments, inputs, initial_values, strict=True
     ):
         if initial is None:
-            binder.wires[value] = wires
+            binder.qubits[value] = wires
         else:
             slots = tuple(range(binder.next_bit, binder.next_bit + len(initial)))
             binder.instructions.extend(
@@ -190,13 +190,13 @@ def bind_register_program(
             break
         binder.emit(position, operation)
         # Verified quantum SSA values have one consuming use. Successor values
-        # now own the physical wires, so obsolete bindings need no retention.
+        # now own the physical qubits, so obsolete bindings need no retention.
         for value in operation.operands:
             if value not in operation.results:
-                binder.wires.pop(value, None)
+                binder.qubits.pop(value, None)
         position += 1
     outputs = tuple(
-        () if value in binder.bits or value in binder.words else binder.wires[value]
+        () if value in binder.bits or value in binder.words else binder.qubits[value]
         for value in returned
     )
     classical_outputs = (
@@ -216,7 +216,7 @@ def bind_register_program(
             "live workspace outputs require explicit caller ownership transfer"
         )
     # Zero-width logical ownership has already been checked by Core. Empty
-    # physical leases have no wire to release after a split into an empty array.
+    # physical leases have no qubit to release after a split into an empty array.
     for lease in binder.empty_leases:
         binder.pool.free(lease)
     circuit = CircuitIR(max(all_wires, default=-1) + 1, tuple(binder.instructions))
@@ -234,7 +234,7 @@ class _PhysicalBinding:
     ) -> None:
         self.pool = pool
         self.measured_workspace = measured_workspace
-        self.wires: dict[ValueRef, tuple[int, ...]] = {}
+        self.qubits: dict[ValueRef, tuple[int, ...]] = {}
         self.scalars: dict[ValueRef, float | Parameter | ParameterExpression] = {}
         self.bits: dict[ValueRef, int] = {}
         self.words: dict[ValueRef, tuple[int, ...]] = {}
@@ -257,26 +257,26 @@ class _PhysicalBinding:
                 executable_register_width(operation.register_type),
                 dirty=operation.workspace_dirty,
             )
-            self.wires[operation.results[0]] = lease.wires
-            self.live.update(lease.wires)
-            if not lease.wires:
+            self.qubits[operation.results[0]] = lease.qubits
+            self.live.update(lease.qubits)
+            if not lease.qubits:
                 self.empty_leases.append(lease)
             self.events.append(
                 WorkspaceEvent(
                     position,
                     "allocate",
-                    lease.wires,
+                    lease.qubits,
                     operation.workspace_dirty,
                     instruction_offset=len(self.instructions),
                 )
             )
         elif opcode == "free_register":
-            wires = self.wires[operation.operands[0]]
+            wires = self.qubits[operation.operands[0]]
             if not set(wires) <= self.live | self.adopted:
                 raise ValueError(
                     "freeing caller input wires requires explicit ownership transfer"
                 )
-            self.pool.free_wires(wires)
+            self.pool.free_qubits(wires)
             self.live.difference_update(wires)
             self.adopted.difference_update(wires)
             assert operation.workspace_dirty is not None
@@ -290,17 +290,17 @@ class _PhysicalBinding:
                 )
             )
         elif opcode == "split_register":
-            wires = self.wires[operation.operands[0]]
-            self.wires.update(
+            wires = self.qubits[operation.operands[0]]
+            self.qubits.update(
                 (value, (wire,))
                 for value, wire in zip(operation.results, wires, strict=True)
             )
         elif opcode == "join_register":
-            self.wires[operation.results[0]] = tuple(
-                wire for value in operation.operands for wire in self.wires[value]
+            self.qubits[operation.results[0]] = tuple(
+                wire for value in operation.operands for wire in self.qubits[value]
             )
         elif opcode == "measure_register":
-            wires = self.wires[operation.operands[0]]
+            wires = self.qubits[operation.operands[0]]
             owned = bool(set(wires) & (self.live | self.adopted))
             if owned:
                 if self.measured_workspace == "reject":
@@ -308,7 +308,7 @@ class _PhysicalBinding:
                         "destructive measurement of pool-owned workspace requires "
                         "a retirement ownership contract"
                     )
-                self.pool.retire_measured_wires(
+                self.pool.retire_measured_qubits(
                     wires, reset=self.measured_workspace == "reset"
                 )
                 self.live.difference_update(wires)
@@ -420,7 +420,7 @@ class _PhysicalBinding:
 
     def _primitive(self, operation: Operation) -> None:
         wires = tuple(
-            wire for value in operation.operands for wire in self.wires[value]
+            wire for value in operation.operands for wire in self.qubits[value]
         )
         metadata: dict[str, object] = {}
         if operation.opcode in {"measure", "reset"}:
@@ -484,6 +484,6 @@ class _PhysicalBinding:
         quantum_results = tuple(
             value for value in operation.results if value.kind == "qubit"
         )
-        self.wires.update(
+        self.qubits.update(
             (value, (wire,)) for value, wire in zip(quantum_results, wires, strict=True)
         )

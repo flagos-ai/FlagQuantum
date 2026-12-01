@@ -149,8 +149,8 @@ def test_whole_atom_source_score_and_unknown_register(controlled: bool) -> None:
     from flagquantum.core.ir.program.register_types import opaque_register_type
     from flagquantum.core.ir.program.registers import Register
     from flagquantum.drawer.hadamard_symbols import (
-        controlled_hadamard_wire_symbol,
-        hadamard_wire_symbol,
+        controlled_hadamard_qubit_symbol,
+        hadamard_qubit_symbol,
     )
     from flagquantum.drawer.register_score import RegisterStep, layout_register_score
     from flagquantum.drawer.register_score_data import register_score_data
@@ -169,10 +169,10 @@ def test_whole_atom_source_score_and_unknown_register(controlled: bool) -> None:
         input_registers=regs,
         output_registers=regs,
     )
-    supplier = controlled_hadamard_wire_symbol if controlled else hadamard_wire_symbol
+    supplier = controlled_hadamard_qubit_symbol if controlled else hadamard_qubit_symbol
     score = layout_register_score(dict.fromkeys(names, 1), names, (step,))
     assert_source_geometry(
-        register_score_data(score, register_wire_symbol=supplier),
+        register_score_data(score, register_qubit_symbol=supplier),
         get_musical_score_data(source),
         ordered_ports=True,
     )

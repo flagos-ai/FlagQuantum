@@ -33,7 +33,7 @@ def zpow_phase_gradient_constant(exponent: float, width: int) -> int:
 
 
 def zpow_phase_gradient_width(epsilon: SymbolicReal) -> SymbolicInt:
-    """Apply the source precision rule before binding physical wires."""
+    """Apply the source precision rule before binding physical qubits."""
     if isinstance(epsilon, (int, float)):
         if not isfinite(epsilon) or epsilon <= 0:
             raise ValueError("Z power tolerance must be finite and positive")

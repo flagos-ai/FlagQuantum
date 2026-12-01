@@ -180,7 +180,7 @@ def test_explicit_output_only_and_owned_input_release() -> None:
     )
     assert bound.outputs == ((0, 1),)
     assert bound.circuit.instructions == ()
-    assert [(event.kind, event.wires) for event in bound.events] == [
+    assert [(event.kind, event.qubits) for event in bound.events] == [
         ("allocate", (0, 1))
     ]
 
@@ -200,7 +200,7 @@ def test_left_only_input_can_be_released_without_inferred_output() -> None:
         result, ((0, 1, 2),), input_ownership=((0, False), (1, False), (2, False))
     )
     assert bound.outputs == () and bound.circuit.instructions == ()
-    assert [(event.kind, event.wires) for event in bound.events] == [
+    assert [(event.kind, event.qubits) for event in bound.events] == [
         ("free", (0, 1, 2))
     ]
 

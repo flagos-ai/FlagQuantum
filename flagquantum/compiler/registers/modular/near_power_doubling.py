@@ -29,8 +29,8 @@ def near_power_doubling_ir(
     Ports are big-endian. The lowest modulus coefficient must be literal
     True. Remove leading literal True coefficients to find the cutoff, then
     use bottom_span = cutoff + ceil(btol). The caller supplies at least that
-    many clean wires and the mixed adder's remaining work/slot requirements.
-    Clean wires begin at zero, dirty wires are borrowed, and modulus inputs
+    many clean qubits and the mixed adder's remaining work/slot requirements.
+    Clean qubits begin at zero, dirty qubits are borrowed, and modulus inputs
     are preserved. Finite precision retains the source approximation and its
     known mixed-adder boundaries; it does not promise exact modular arithmetic.
     """

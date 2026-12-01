@@ -3,7 +3,7 @@
 # Wiring adapted from Qualtran v0.7.0 cbloq_to_quimb.
 # https://github.com/quantumlib/Qualtran/blob/bcb17bb25360ed68ce3bc084645db3e929799389/qualtran/simulation/tensor/_quimb.py
 
-"""Wire an already selected typed SSA graph into existing numerical nodes."""
+"""Qubit an already selected typed SSA graph into existing numerical nodes."""
 
 from collections.abc import Callable, Iterable, Mapping
 
@@ -43,7 +43,7 @@ def component_tensor_nodes(
 
     Compiler supplies an already selected entry and its typed call visitation
     order. The callback owns each leaf's numerical tensors, including pure-state
-    projections. Integer labels are local numerical edges, never physical wires.
+    projections. Integer labels are local numerical edges, never physical qubits.
     Output and input maps use row-major words and MSB-first bit order and feed
     contract_register_tensors directly. No graph transformation, decomposition,
     backend selection or resource estimation happens here.
@@ -87,7 +87,7 @@ def component_tensor_nodes_with_labels(
     dict[str, tuple[tuple[int, ...], ...]],
     dict[str, tuple[tuple[int, ...], ...]],
 ]:
-    """Wire pure suppliers that allocate internal edges from the graph owner.
+    """Qubit pure suppliers that allocate internal edges from the graph owner.
 
     The fourth callback argument is the existing per-construction allocator used
     for SSA and idle edges. A factored supplier must request every internal label

@@ -48,7 +48,7 @@ def block_encoding_factories(
     SELECT blocks execute only SELECT; PREPARE remains signal metadata. LCU
     blocks conjugate SELECT with its exact PREPARE pair. Controlled adders
     preserve the source call sequence rather than substituting an opaque gate.
-    Specialized-adjoint enum wire failures retain their independent scope.
+    Specialized-adjoint enum qubit failures retain their independent scope.
     """
     recipes: dict[FunctionRecord, _Recipe] = {}
 

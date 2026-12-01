@@ -1,7 +1,7 @@
 # Copyright 2023 Google LLC
 # Copyright 2024 Google LLC
 # SPDX-License-Identifier: Apache-2.0
-# Adapted from Qualtran v0.7.0 arithmetic/multiplication.py wire_symbol methods.
+# Adapted from Qualtran v0.7.0 arithmetic/multiplication.py per-port glyph methods.
 
 """Multiplication labels over existing typed register-score geometry."""
 
@@ -10,7 +10,7 @@ from .register_score import RegisterStep
 from .register_score_data import SymbolClass
 
 
-def multiplication_wire_symbol(
+def multiplication_qubit_symbol(
     step: RegisterStep,
     register: Register | None,
     idx: tuple[int, ...] | None,

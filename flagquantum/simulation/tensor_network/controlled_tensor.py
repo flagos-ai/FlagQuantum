@@ -84,7 +84,7 @@ def controlled_register_tensor_node(
     instead of dropping phase; NumPy child callbacks themselves are not trainable.
     Subsequent torch contractions retain input-state gradients. Dense storage
     grows exponentially as in the existing supplier. No measurement, dephasing,
-    physical control wire, reset, resource model or instruction is emitted.
+    physical control qubit, reset, resource model or instruction is emitted.
     """
     signature = Signature((*controls, *child_signature))
     groups = register_tensor_label_groups(signature, incoming, outgoing)

@@ -98,8 +98,8 @@ def test_captured_context_resolves_original_shallow_root_and_exact_inverse(
         clean=(logical,) if controlled else (),
     )
     assert bound.circuit.instructions == direct.circuit.instructions
-    assert tuple((event.kind, event.wires) for event in bound.events) == tuple(
-        (event.kind, event.wires) for event in direct.events
+    assert tuple((event.kind, event.qubits) for event in bound.events) == tuple(
+        (event.kind, event.qubits) for event in direct.events
     )
     torch.testing.assert_close(
         logical_operator(bound.circuit, logical),

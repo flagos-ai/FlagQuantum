@@ -21,7 +21,7 @@ from flagquantum.compiler.registers.component_definition_match import (
 )
 from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.drawer.partition_symbols import partition_wire_symbol
+from flagquantum.drawer.partition_symbols import partition_qubit_symbol
 from flagquantum.drawer.register_score_data import RegisterWireSymbolSupplier
 
 
@@ -71,7 +71,7 @@ def permutation_child_decomposition(
                 {"N": parameters["N"], "cycle": cycle},
             )
             assert template is not None
-            candidates.append(("PermutationCycle", template, partition_wire_symbol))
+            candidates.append(("PermutationCycle", template, partition_qubit_symbol))
     elif ports == ("x", "target") and type(width) is int and width > 0:
         for value in values:
             if 0 <= value < 1 << width:

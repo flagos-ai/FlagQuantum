@@ -20,7 +20,7 @@ from attrs import asdict
 
 from flagquantum.core.ir.program.register_types import opaque_register_type
 from flagquantum.core.ir.program.registers import Register, RegisterSide
-from flagquantum.drawer.on_each_symbols import on_each_wire_symbol
+from flagquantum.drawer.on_each_symbols import on_each_qubit_symbol
 from flagquantum.drawer.register_score import RegisterStep, layout_register_score
 from flagquantum.drawer.register_score_data import SymbolClass, register_score_data
 
@@ -116,7 +116,7 @@ def test_source_callback_forwarding_and_fallback(
                 else SourceRegister("q", QAny(3), shape=(2, 3), side=Side[side.name])
             )
             expected = original.wire_symbol(foreign, index)
-            actual = on_each_wire_symbol(
+            actual = on_each_qubit_symbol(
                 step, reg, index, width=size, child_symbol=child_symbol
             )
             assert actual == (type(expected).__name__, asdict(expected))
@@ -138,8 +138,8 @@ def test_existing_register_score_uses_owned_callback() -> None:
     score = layout_register_score({"q": 3}, ("q",), (step,))
     result = register_score_data(
         score,
-        register_wire_symbol=partial(
-            on_each_wire_symbol, width=3, child_symbol=child_symbol
+        register_qubit_symbol=partial(
+            on_each_qubit_symbol, width=3, child_symbol=child_symbol
         ),
     )
     assert any(port["symb_attributes"].get("text") == "S⨂3" for port in result["soqs"])

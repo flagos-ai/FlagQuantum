@@ -1,6 +1,6 @@
 # Copyright 2023 Google LLC
 # SPDX-License-Identifier: Apache-2.0
-# Adapted from Qualtran v0.7.0 QROM.wire_symbol.
+# Adapted from Qualtran v0.7.0 QROM per-port glyph protocol.
 # https://github.com/quantumlib/Qualtran/blob/bcb17bb25360ed68ce3bc084645db3e929799389/qualtran/bloqs/data_loading/qrom.py
 
 """Source QROM labels for native register-score renderers."""
@@ -9,7 +9,7 @@ from .register_score import RegisterStep
 from .register_score_data import PortSide, SymbolClass
 
 
-def qrom_wire_symbol(
+def qrom_qubit_symbol(
     step: RegisterStep, register: str | None, side: PortSide | None
 ) -> tuple[SymbolClass, dict[str, str | int | bool]]:
     """Resolve a QROM glyph without changing the underlying register name."""

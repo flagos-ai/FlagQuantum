@@ -197,7 +197,7 @@ def test_directional_ports_preserve_allocation_and_release_ownership() -> None:
     final = target.finalize({})
     assert len(list(iter_component_calls(final))) == len(original.bloq_instances) == 2
     bound = bind_register_program(final, (), clean=(0, 1, 2))
-    assert [(event.kind, event.wires) for event in bound.events] == [
+    assert [(event.kind, event.qubits) for event in bound.events] == [
         ("allocate", (0, 1, 2)),
         ("free", (0, 1, 2)),
     ]

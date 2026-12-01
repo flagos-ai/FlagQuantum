@@ -64,7 +64,7 @@ def inverse_source_stream(
                 and e.position not in used
             )
             used.add(event.position)
-            return (), {"reg": event.wires}
+            return (), {"reg": event.qubits}
         if isinstance(bloq, Free):
             return (), {}
         if isinstance(bloq, (Split, Join, Cast, CompositeBloq)):
@@ -95,7 +95,7 @@ def inverse_source_stream(
                     and e.position not in used
                 )
                 used.add(event.position)
-                outputs["target"] = event.wires
+                outputs["target"] = event.qubits
             gates = reference_arithmetic_gates(
                 bloq, {**old, **outputs}, (), slots, cirq_style=True
             )
@@ -147,9 +147,9 @@ def check_inverse_source(program: ProgramRecord, source: Any) -> None:
     peak = len(live)
     for event in bound.events:
         if event.kind == "allocate":
-            live.update(event.wires)
+            live.update(event.qubits)
         else:
-            live.difference_update(event.wires)
+            live.difference_update(event.qubits)
         peak = max(peak, len(live))
     assert live == {wire for wires in bound.outputs for wire in wires}
     assert peak == get_cost_value(source, QubitCount())

@@ -3,7 +3,7 @@
 # Adapted from Qualtran v0.7.0 cbloq_to_superquimb.
 # https://github.com/quantumlib/Qualtran/blob/bcb17bb25360ed68ce3bc084645db3e929799389/qualtran/simulation/tensor/_quimb.py
 
-"""Wire mixed component channels through the existing SSA and trace machinery."""
+"""Qubit mixed component channels through the existing SSA and trace machinery."""
 
 from collections.abc import Callable, Iterable, Mapping
 

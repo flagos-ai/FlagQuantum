@@ -21,7 +21,7 @@ from flagquantum.algorithms.primitives.hubbard_resource_model import (
     source_hubbard_hopping_plaquette_signature,
     source_hubbard_hopping_tile_signature,
 )
-from flagquantum.drawer.hubbard_symbols import hubbard_hopping_wire_symbol
+from flagquantum.drawer.hubbard_symbols import hubbard_hopping_qubit_symbol
 from flagquantum.drawer.register_score import RegisterStep, layout_register_score
 from flagquantum.drawer.register_score_data import (
     export_register_score_json,
@@ -93,8 +93,8 @@ def test_hopping_complete_layout_json_and_render_match_source(
     )
     data = register_score_data(
         layout,
-        register_wire_symbol=partial(
-            hubbard_hopping_wire_symbol, plaquette=plaquette, pink=pink
+        register_qubit_symbol=partial(
+            hubbard_hopping_qubit_symbol, plaquette=plaquette, pink=pink
         ),
     )
     assert_source_geometry(data, get_musical_score_data(graph), ordered_ports=True)

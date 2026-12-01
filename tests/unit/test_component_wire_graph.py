@@ -16,7 +16,7 @@ from flagquantum.compiler.registers.comparison._component_gates import (
 )
 from flagquantum.compiler.registers.component_wire_graph import (
     WireCall,
-    wire_component_program,
+    qubit_component_program,
 )
 from flagquantum.compiler.registers.layout.component_cast import cast_word_function
 from flagquantum.compiler.registers.register_binding import bind_register_program
@@ -61,7 +61,7 @@ def test_lazy_words_earliest_layers_seed_cleanup_and_complex_tensor(
         (cx, {"ctrl": (3,), "target": (2,)}),
     ]
     wires = {"x": (0, 1, 2, 3), "target": (4,)}
-    native = wire_component_program(ports, wires, wires, calls)
+    native = qubit_component_program(ports, wires, wires, calls)
     qs = cirq.LineQubit.range(10)
     source_ports = {
         r.name: np.array([qs[w] for w in wires[r.name]], dtype=object).reshape(
@@ -106,7 +106,7 @@ def test_explicit_cast_has_one_physical_wire_and_no_primitive() -> None:
     source, target = quantum_bit_type(), opaque_register_type(1)
     function = cast_word_function("typed_cast", source, target)
     ports = Signature((Register("q", source),))
-    native = wire_component_program(
+    native = qubit_component_program(
         ports, {"q": (0,)}, {"q": (0,)}, ((ProgramRecord((function,)), {"reg": (0,)}),)
     )
     bound = bind_register_program(native, ((0,),))
@@ -117,19 +117,19 @@ def test_explicit_cast_has_one_physical_wire_and_no_primitive() -> None:
 def test_invalid_word_identities_or_width_are_rejected(wires: tuple[int, ...]) -> None:
     ports = Signature((Register("q", quantum_bit_type()),))
     with pytest.raises(ValueError):
-        wire_component_program(ports, {"q": wires}, {"q": wires}, ())
+        qubit_component_program(ports, {"q": wires}, {"q": wires}, ())
 
 
 def test_overlapping_input_ports_and_child_ports_are_rejected() -> None:
     bit = quantum_bit_type()
     ports = Signature((Register("a", bit), Register("b", bit)))
     with pytest.raises(ValueError, match="inputs overlap"):
-        wire_component_program(
+        qubit_component_program(
             ports, {"a": (0,), "b": (0,)}, {"a": (0,), "b": (0,)}, ()
         )
     _, cx = (ProgramRecord((function,)) for function in comparison_bit_functions())
     with pytest.raises(ValueError, match="call ports overlap"):
-        wire_component_program(
+        qubit_component_program(
             ports,
             {"a": (0,), "b": (1,)},
             {"a": (0,), "b": (1,)},
@@ -142,6 +142,6 @@ def test_invalid_explicit_group_positions_reject(barriers: tuple[int, ...]) -> N
     ports = Signature((Register("q", quantum_bit_type()),))
     x = ProgramRecord((comparison_bit_functions()[0],))
     with pytest.raises(ValueError, match="barriers"):
-        wire_component_program(
+        qubit_component_program(
             ports, {"q": (0,)}, {"q": (0,)}, ((x, {"q": (0,)}),), barriers=barriers
         )

@@ -105,7 +105,7 @@ def test_parallel_offset_comes_from_operands(count: int, offset: int) -> None:
     assert template == record
     actual = register_score_data(
         component_register_score(template, template.functions[0].name),
-        register_wire_symbol=symbols,
+        register_qubit_symbol=symbols,
     )
     assert _canonical_score(dict(actual)) == _canonical_score(
         _source_score(ParallelComparators(count, offset, 2).decompose_bloq())

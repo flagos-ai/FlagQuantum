@@ -49,6 +49,6 @@ def test_context_rejects_short_requests_before_touching_caller_leases() -> None:
         empty.borrowed_back()
     pool = RegisterWorkspace(view.clean, borrowed=view.borrowed_prefix(1))
     lease = pool.allocate(1, dirty=True)
-    assert lease.wires == (6,)
+    assert lease.qubits == (6,)
     pool.free(lease)
-    assert pool.allocate(1, dirty=True).wires == lease.wires
+    assert pool.allocate(1, dirty=True).qubits == lease.qubits

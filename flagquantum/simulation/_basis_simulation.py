@@ -72,7 +72,7 @@ class PackedBasisSimulation:
         ]
 
     def clear_for_shot(self) -> None:
-        """Clear wires, phases and conditions while preserving scalar buffers."""
+        """Clear qubits, phases and conditions while preserving scalar buffers."""
         self.state.qubits.clear()
         self.state.bits.clear()
         self.state.phases[:] = [0] * self.width
@@ -89,7 +89,7 @@ class PackedBasisSimulation:
             self.bits = max(self.bits * 2, bits)
 
     def safe_read(self, kind: Literal["q", "b", "bool"], index: int) -> int:
-        """Read an existing wire or a source scalar Boolean without allocation."""
+        """Read an existing qubit or a source scalar Boolean without allocation."""
         if kind == "bool":
             return ((1 << self.width) - 1) * bool(index)
         values, size = (

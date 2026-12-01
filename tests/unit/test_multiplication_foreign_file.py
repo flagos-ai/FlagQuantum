@@ -19,7 +19,7 @@ import pytest
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum import Circuit
 from flagquantum.core.ir import CircuitIR
-from flagquantum.drawer.arithmetic_symbols import multiplication_wire_symbol
+from flagquantum.drawer.arithmetic_symbols import multiplication_qubit_symbol
 from flagquantum.drawer.component_score import _label
 from flagquantum.drawer.register_score import RegisterStep, layout_register_score
 from flagquantum.drawer.register_score_data import register_score_data
@@ -225,7 +225,7 @@ def test_complete_source_wire_geometry(index: int) -> None:
     builder, inputs = BloqBuilder.from_signature(source.signature)
     original = builder.finalize(**builder.add_d(source, **inputs))
     assert_source_geometry(
-        register_score_data(score, register_wire_symbol=multiplication_wire_symbol),
+        register_score_data(score, register_qubit_symbol=multiplication_qubit_symbol),
         get_musical_score_data(original),
         ordered_ports=True,
     )

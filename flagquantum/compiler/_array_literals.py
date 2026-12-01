@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Adapted from locked Qualtran v0.7.0 serialization/args.py.
 
-"""Own pickle-free immutable array literals for compiler data and wire codecs."""
+"""Own pickle-free immutable array literals for compiler data and qubit codecs."""
 
 from io import BytesIO
 from typing import Any

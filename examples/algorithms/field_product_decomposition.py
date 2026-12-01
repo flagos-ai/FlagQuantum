@@ -15,17 +15,17 @@ from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.core.ir.program.registers import Register, RegisterSide
 from flagquantum.core.ir.program.signatures import Signature
 from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.controlled_not_symbols import controlled_not_wire_symbol
+from flagquantum.drawer.controlled_not_symbols import controlled_not_qubit_symbol
 from flagquantum.drawer.partition_symbols import (
-    partition_wire_symbol,
-    split_join_wire_symbol,
+    partition_qubit_symbol,
+    split_join_qubit_symbol,
 )
 from flagquantum.drawer.register_score import RegisterStep
 from flagquantum.drawer.register_score_data import (
     MusicalScoreData,
     RegisterWireSymbolSupplier,
     SymbolClass,
-    adjoint_wire_symbol,
+    adjoint_qubit_symbol,
     register_score_data,
 )
 
@@ -55,7 +55,7 @@ def field_product_symbols(
         function = functions[step.name]
         ports = tuple(r.name for r in function.registers or ())
         if ports == ("ctrl", "target"):
-            return controlled_not_wire_symbol(step, register, index)
+            return controlled_not_qubit_symbol(step, register, index)
         opcodes = {op.opcode for b in function.blocks for op in b.operations}
         if "allocate_register" in opcodes or "free_register" in opcodes:
             if register is None:
@@ -72,9 +72,9 @@ def field_product_symbols(
                     "text": label if len(label) <= 10 else label[:8] + "..",
                     "fontsize": 10,
                 }
-            symbol = partition_wire_symbol(step, register, index)
-            return adjoint_wire_symbol(*symbol) if label == "GF2MulK†" else symbol
-        return split_join_wire_symbol(step, register, index)
+            symbol = partition_qubit_symbol(step, register, index)
+            return adjoint_qubit_symbol(*symbol) if label == "GF2MulK†" else symbol
+        return split_join_qubit_symbol(step, register, index)
 
     return supply
 

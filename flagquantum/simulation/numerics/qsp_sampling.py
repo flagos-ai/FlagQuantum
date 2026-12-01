@@ -51,7 +51,7 @@ def check_gqsp_polynomial_pair_on_random_points_on_unit_circle(
     advancement. Polynomial and shape-only inputs retain NumPy's source
     construction/evaluation failures rather than being unwrapped or synthesized.
     This finite sample check is not an all-circle certificate.
-    No measurements, gates, work wires, or physical cost model are produced.
+    No measurements, gates, work qubits, or physical cost model are produced.
     """
     # NumPy constructor stubs exclude the source's failure-domain objects.
     left_value: Any = left

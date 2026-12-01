@@ -32,11 +32,11 @@ from flagquantum.compiler.registers.primitives.controlled_rotation_component imp
 from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.core.ir.program.registers import Register
 from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.controlled_not_symbols import controlled_not_wire_symbol
-from flagquantum.drawer.hadamard_symbols import hadamard_wire_symbol
+from flagquantum.drawer.controlled_not_symbols import controlled_not_qubit_symbol
+from flagquantum.drawer.hadamard_symbols import hadamard_qubit_symbol
 from flagquantum.drawer.partition_symbols import (
-    partition_wire_symbol,
-    split_join_wire_symbol,
+    partition_qubit_symbol,
+    split_join_qubit_symbol,
 )
 from flagquantum.drawer.register_score import RegisterStep
 from flagquantum.drawer.register_score_data import (
@@ -45,7 +45,7 @@ from flagquantum.drawer.register_score_data import (
     SymbolClass,
     register_score_data,
 )
-from flagquantum.drawer.rotation_symbols import rotation_wire_symbol
+from flagquantum.drawer.rotation_symbols import rotation_qubit_symbol
 
 
 def fourier_program(
@@ -91,11 +91,11 @@ def fourier_symbols(
         ports = functions[step.name].registers or ()
         names = tuple(p.name for p in ports)
         if step.name in {"hadamard", "fourier_h"}:
-            return hadamard_wire_symbol(step, register, index)
+            return hadamard_qubit_symbol(step, register, index)
         if step.name == "fourier_cx":
-            return controlled_not_wire_symbol(step, register, index)
+            return controlled_not_qubit_symbol(step, register, index)
         if step.name == "fourier_rz":
-            return rotation_wire_symbol(
+            return rotation_qubit_symbol(
                 step, register, index, axis="z", parameter=angle
             )
         if step.name in {"fourier_s", "fourier_sdg", "fourier_t", "fourier_tdg"}:
@@ -106,7 +106,7 @@ def fourier_symbols(
         if step.name == "swap":
             if register is None:
                 return "Text", {"text": "TwoBitSwap", "fontsize": 10}
-            return partition_wire_symbol(step, register, index)
+            return partition_qubit_symbol(step, register, index)
         if (
             names == ("ctrl", "phase_grad")
             and functions[step.name].blocks[0].operations
@@ -123,30 +123,30 @@ def fourier_symbols(
                     "text": label if len(label) <= 10 else label[:8] + "..",
                     "fontsize": 10,
                 }
-            return partition_wire_symbol(step, register, index)
+            return partition_qubit_symbol(step, register, index)
         if names == ("q", "phase_grad"):
             if register is None:
                 return "Text", {"text": "QFTPhaseGradient", "fontsize": 10}
             if register.name == "q":
                 return "TextBox", {"text": "QFTPhaseGradient"}
-            return partition_wire_symbol(step, register, index)
+            return partition_qubit_symbol(step, register, index)
         if names == ("a", "b", "result"):
             if register is None:
                 return "Text", {"text": "result += a*b", "fontsize": 10}
             if register.name == "result":
                 return "TextBox", {"text": "c+=a*b"}
-            return partition_wire_symbol(step, register, index)
+            return partition_qubit_symbol(step, register, index)
         if names in {("ctrl", "x", "phase_grad"), ("ctrl", "phase_grad")}:
             if register is None:
                 return "Text", {"text": "pg+=x>>1", "fontsize": 10}
             if register.name == "ctrl":
                 return "TextBox", {"text": "AddIntoPhaseGrad"}
-            return partition_wire_symbol(step, register, index)
+            return partition_qubit_symbol(step, register, index)
         if names == ("reg", "reg") and not any(p.shape_symbolic for p in ports):
             if register is None:
                 return "Text", {"text": "Cast", "fontsize": 10}
-            return partition_wire_symbol(step, register, index)
-        return split_join_wire_symbol(step, register, index)
+            return partition_qubit_symbol(step, register, index)
+        return split_join_qubit_symbol(step, register, index)
 
     return supply
 

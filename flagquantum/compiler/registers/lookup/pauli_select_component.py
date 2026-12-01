@@ -16,11 +16,11 @@ from ....core.ir.program.signatures import Signature
 from ..component_builder import ComponentProgramBuilder
 from ..component_expansion import expand_component_calls_once
 from ..component_gate_function import bit_gate_function
-from ..component_wire_graph import WireCall, wire_component_program
+from ..component_wire_graph import WireCall, qubit_component_program
 from ..control.unary_wire_calls import (
-    adjoint_unary_wire_program,
-    append_nested_unary_wire_calls,
-    bit_wire_call,
+    adjoint_unary_qubit_program,
+    append_nested_unary_qubit_calls,
+    bit_qubit_call,
 )
 
 
@@ -123,8 +123,8 @@ def pauli_select_component_pair(
         )
 
     if control_value == 0:
-        calls.append(bit_wire_call(Instruction("x", ports["control"])))
-    append_nested_unary_wire_calls(
+        calls.append(bit_qubit_call(Instruction("x", ports["control"])))
+    append_nested_unary_qubit_calls(
         calls,
         (ports["selection"],),
         (len(words),),
@@ -133,20 +133,20 @@ def pauli_select_component_pair(
         control=ports["control"][0] if control_value is not None else None,
     )
     if control_value == 0:
-        calls.append(bit_wire_call(Instruction("x", ports["control"])))
+        calls.append(bit_qubit_call(Instruction("x", ports["control"])))
     wire_signature = Signature(
         register for register in signature if target_width or register.name != "target"
     )
     wire_ports = {
         name: wires for name, wires in ports.items() if target_width or name != "target"
     }
-    forward = wire_component_program(wire_signature, wire_ports, wire_ports, calls)
+    forward = qubit_component_program(wire_signature, wire_ports, wire_ports, calls)
     if not target_width:
-        # The empty word owns a logical handle, never a physical wire identity.
+        # The empty word owns a logical handle, never a physical qubit identity.
         wrapper = ComponentProgramBuilder(signature)
         outputs = wrapper.call_program(
             forward, {name: wrapper.inputs[name] for name in wire_ports}
         )
         outputs["target"] = wrapper.inputs["target"]
         forward = expand_component_calls_once(wrapper.finalize(outputs))[0]
-    return forward, adjoint_unary_wire_program(forward, tuple(leaves))
+    return forward, adjoint_unary_qubit_program(forward, tuple(leaves))

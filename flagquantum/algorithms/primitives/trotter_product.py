@@ -107,7 +107,7 @@ class TrotterProduct:
 
     Each paired index and coefficient contributes one call at angle
     `2 * coefficient * timestep`. Pairing stops at the shorter sequence.
-    Register tuples are ordered most significant wire first, and all wires
+    Register tuples are ordered most significant qubit first, and all qubits
     belong to the caller. Terms may only emit within the declared ports.
     """
 
@@ -159,7 +159,7 @@ class TrotterProduct:
         )
 
     def resource_model(self) -> ComponentCost:
-        """Count the ordered calls without binding physical wires."""
+        """Count the ordered calls without binding physical qubits."""
         return self._cost(self._schedule())
 
     def make_on(

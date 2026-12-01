@@ -16,14 +16,14 @@ if TYPE_CHECKING:
 def _output_allocations(
     events: tuple[WorkspaceEvent, ...], outputs: Mapping[int, Qid]
 ) -> dict[int, int]:
-    """Find the final clean lease for each transferred output wire."""
+    """Find the final clean lease for each transferred output qubit."""
     pending = set(outputs)
     result: dict[int, int] = {}
     for index in range(len(events) - 1, -1, -1):
         if not pending:
             break
         event = events[index]
-        wires = pending.intersection(event.wires)
+        wires = pending.intersection(event.qubits)
         if not wires:
             continue
         if event.kind != "allocate" or event.dirty:
@@ -110,30 +110,30 @@ def _replay_workspace_operations(
             result.extend(op.transform_qubits(locate) for op in operations[start:stop])
             start = stop
             if event.kind == "allocate":
-                if set(event.wires).intersection(ports.keys() | live.keys()):
+                if set(event.qubits).intersection(ports.keys() | live.keys()):
                     raise ValueError(
                         "Cirq workspace may only lease private unbound wires"
                     )
-                if not event.wires:
+                if not event.qubits:
                     continue
                 allocate = manager.qborrow if event.dirty else manager.qalloc
-                supplied = allocate(len(event.wires))
-                if len(supplied) != len(event.wires):
+                supplied = allocate(len(event.qubits))
+                if len(supplied) != len(event.qubits):
                     manager.qfree(supplied)
                     raise ValueError("Cirq manager returned the wrong workspace size")
-                live.update(zip(event.wires, supplied, strict=True))
-                for wire in event.wires:
+                live.update(zip(event.qubits, supplied, strict=True))
+                for wire in event.qubits:
                     if final_allocations.get(wire) == index:
                         output_aliases[wire] = outputs[wire]
             elif event.kind == "free":
-                if event.wires:
-                    if not set(event.wires) <= live.keys() | pending_inputs:
+                if event.qubits:
+                    if not set(event.qubits) <= live.keys() | pending_inputs:
                         raise ValueError("Cirq workspace cannot free an unowned wire")
                     released = [
                         ports.pop(wire) if wire in pending_inputs else live.pop(wire)
-                        for wire in event.wires
+                        for wire in event.qubits
                     ]
-                    pending_inputs.difference_update(event.wires)
+                    pending_inputs.difference_update(event.qubits)
                     manager.qfree(released)
             else:
                 raise ValueError("Cirq workspace does not support retired wires")

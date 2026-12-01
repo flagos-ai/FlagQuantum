@@ -67,7 +67,7 @@ def test_existing_append_consumer_uses_actual_private_lifetimes(
             module, (tuple(range(data)),), clean=tuple(range(data, width))
         )
         assert bound.outputs == (tuple(range(data)),)
-        assert [(event.kind, event.wires) for event in bound.events] == [
+        assert [(event.kind, event.qubits) for event in bound.events] == [
             ("allocate", tuple(range(data, width))),
             ("free", tuple(range(data, width))),
         ]
@@ -181,7 +181,7 @@ def test_source_lifetimes_preserve_entangled_dirty_work_and_clean_zero(
     reference, outputs = composite.to_cirq_circuit_and_quregs(
         qubit_manager=Manager(), data=np.array([cirq.LineQubit(0)])
     )
-    assert [(event.kind, event.wires, event.dirty) for event in bound.events] == events
+    assert [(event.kind, event.qubits, event.dirty) for event in bound.events] == events
     assert tuple(outputs["data"]) == (cirq.LineQubit(0),)
     assert [(gate.name, gate.wires) for gate in bound.circuit.instructions] == [
         ("cx", (0, 1)),
@@ -286,11 +286,11 @@ def test_actual_builder_schedule_matches_original_connection_order(
     )
     assert not tuple(reference.all_operations())
     assert tuple(returned["data"]) == (cirq.LineQubit(0),)
-    assert [(event.kind, event.wires) for event in bound.events] == source_events
+    assert [(event.kind, event.qubits) for event in bound.events] == source_events
     assert bound.outputs == ((0,),) and bound.circuit.instructions == ()
     assert bound.events[0].wires == pool[:3]
     if case == "partial":
-        assert {event.wires for event in bound.events[1:]} == {
+        assert {event.qubits for event in bound.events[1:]} == {
             (wire,) for wire in pool[:3]
         }
     else:
@@ -571,7 +571,7 @@ def test_repeated_private_workspace_calls_schedule_before_expansion_and_reuse_po
         assert isinstance(returned, RegisterBinding)
         data = returned
     bound = bind_register_program(builder.finalize({"data": data}), ((2,),), clean=(0,))
-    assert [(event.kind, event.wires) for event in bound.events] == [
+    assert [(event.kind, event.qubits) for event in bound.events] == [
         ("allocate", (0,)),
         ("free", (0,)),
     ] * 2

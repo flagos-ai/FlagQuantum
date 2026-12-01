@@ -1,6 +1,6 @@
 # Copyright 2023 Google LLC
 # SPDX-License-Identifier: Apache-2.0
-# Adapted from Qualtran v0.7.0 CNOT.wire_symbol and Toffoli.wire_symbol.
+# Adapted from Qualtran v0.7.0 CNOT per-port glyph protocol and Toffoli per-port glyph protocol.
 # https://github.com/quantumlib/Qualtran/blob/bcb17bb25360ed68ce3bc084645db3e929799389/qualtran/bloqs/basic_gates/toffoli.py
 
 """Controlled-NOT presentation for scalar and shaped native register scores."""
@@ -10,7 +10,7 @@ from .register_score import RegisterStep
 from .register_score_data import SymbolClass
 
 
-def controlled_not_wire_symbol(
+def controlled_not_qubit_symbol(
     step: RegisterStep, register: Register | None, index: tuple[int, ...] | None
 ) -> tuple[SymbolClass, dict[str, str | int | bool]]:
     """Preserve source control and target glyphs for CNOT and Toffoli."""

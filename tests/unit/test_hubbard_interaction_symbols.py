@@ -19,7 +19,7 @@ import pytest
 from flagquantum.algorithms.primitives.hubbard_resource_model import (
     source_hubbard_interaction_signature,
 )
-from flagquantum.drawer.hubbard_symbols import hubbard_interaction_wire_symbol
+from flagquantum.drawer.hubbard_symbols import hubbard_interaction_qubit_symbol
 from flagquantum.drawer.register_score import RegisterStep, layout_register_score
 from flagquantum.drawer.register_score_data import (
     export_register_score_json,
@@ -83,7 +83,7 @@ def test_interaction_complete_layout_json_and_render_match_source(
     )
     data = register_score_data(
         layout,
-        register_wire_symbol=hubbard_interaction_wire_symbol,
+        register_qubit_symbol=hubbard_interaction_qubit_symbol,
     )
     assert_source_geometry(data, get_musical_score_data(graph), ordered_ports=True)
     serialized = export_register_score_json(data)

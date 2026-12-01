@@ -1,6 +1,6 @@
 # Copyright 2023 Google LLC
 # SPDX-License-Identifier: Apache-2.0
-# Adapted from Qualtran v0.7.0 musical-score records and Bloq.wire_symbol.
+# Adapted from Qualtran v0.7.0 musical-score records and Bloq per-port glyph protocol.
 # https://github.com/quantumlib/Qualtran/blob/bcb17bb25360ed68ce3bc084645db3e929799389/qualtran/drawing/musical_score.py
 
 """Translate register layout into musical-score presentation records and JSON."""
@@ -72,7 +72,7 @@ class MusicalScoreData(TypedDict):
     vlines: list[ScoreVerticalLine]
 
 
-def adjoint_wire_symbol(
+def adjoint_qubit_symbol(
     symbol: SymbolClass, attributes: dict[str, str | int | bool]
 ) -> tuple[SymbolClass, dict[str, str | int | bool]]:
     """Return the locked-source adjoint glyph with caller-owned attributes.
@@ -83,7 +83,7 @@ def adjoint_wire_symbol(
     their presentation. Invalid text attributes raise TypeError.
 
     Examples:
-        >>> adjoint_wire_symbol("TextBox", {"text": "S"})
+        >>> adjoint_qubit_symbol("TextBox", {"text": "S"})
         ('TextBox', {'text': 'S†'})
     """
     result = dict(attributes)
@@ -184,19 +184,19 @@ def register_score_data(
     score: RegisterScore,
     *,
     classical: Collection[str] = (),
-    wire_symbol: WireSymbolSupplier | None = None,
-    register_wire_symbol: RegisterWireSymbolSupplier | None = None,
+    qubit_symbol: WireSymbolSupplier | None = None,
+    register_qubit_symbol: RegisterWireSymbolSupplier | None = None,
 ) -> MusicalScoreData:
     """Create source-compatible glyph records with one symbol per through port.
 
     Lines retain their owned storage flavor. The optional classical set marks
     additional named lines when projecting a mixed register graph into the score.
-    An explicit wire_symbol callback supplies port glyphs and the connector label
+    An explicit qubit_symbol callback supplies port glyphs and the connector label
     (register=None, side=None), analogous to the source per-component protocol.
     It receives display identities only and cannot alter geometry or execution.
     Connector symbols use Text with text and fontsize, or TextBox with text.
 
-    Alternatively, register_wire_symbol receives Core register metadata and
+    Alternatively, register_qubit_symbol receives Core register metadata and
     the row-major element index, including () for scalars. Connector arguments
     are both None. Input then output adjacency groups follow the source cadence,
     including the discarded second THRU symbol. Native identities still own
@@ -208,7 +208,7 @@ def register_score_data(
     ports. Component titles longer than ten characters use eight plus "..".
     Plain layouts without declarations retain their display-identity labels.
     """
-    if wire_symbol is not None and register_wire_symbol is not None:
+    if qubit_symbol is not None and register_qubit_symbol is not None:
         raise ValueError("Choose one wire symbol callback form")
     classical_names = set(classical)
     unknown = classical_names - {line.register for line in score.lines}
@@ -235,7 +235,7 @@ def register_score_data(
             )
             for column in score.columns
         )
-        if register_wire_symbol is not None or wire_symbol is None
+        if register_qubit_symbol is not None or qubit_symbol is None
         else ()
     )
     symbol_order = _symbol_port_order(score)
@@ -282,7 +282,7 @@ def register_score_data(
     for column_index, column in enumerate(score.columns):
         step = column.step
         typed_symbols: dict[str, tuple[SymbolClass, dict[str, str | int | bool]]] = {}
-        if register_wire_symbol is not None:
+        if register_qubit_symbol is not None:
             for groups, keys_in_order in zip(
                 metadata[column_index], symbol_order[column.ordinal], strict=True
             ):
@@ -293,7 +293,7 @@ def register_score_data(
                 }
                 for key in keys_in_order:
                     declaration, index = contexts[key]
-                    glyph_record = register_wire_symbol(step, declaration, index)
+                    glyph_record = register_qubit_symbol(step, declaration, index)
                     typed_symbols.setdefault(key, glyph_record)
         default_labels = (
             {
@@ -303,8 +303,8 @@ def register_score_data(
                 for declaration, keys in groups
                 for key, index in zip(keys, declaration.all_idxs(), strict=True)
             }
-            if wire_symbol is None
-            and register_wire_symbol is None
+            if qubit_symbol is None
+            and register_qubit_symbol is None
             and (step.input_registers or step.output_registers)
             else {}
         )
@@ -315,15 +315,15 @@ def register_score_data(
                 side_of_port = "THRU" if register in step.outputs else "LEFT"
             else:
                 side_of_port = "RIGHT"
-            if register_wire_symbol is not None:
+            if register_qubit_symbol is not None:
                 glyph, attributes = typed_symbols[register]
             else:
                 glyph, attributes = (
                     _port_symbol(
                         step, register, side_of_port, text=default_labels.get(register)
                     )
-                    if wire_symbol is None
-                    else wire_symbol(step, register, side_of_port)
+                    if qubit_symbol is None
+                    else qubit_symbol(step, register, side_of_port)
                 )
             ports.append(
                 {
@@ -355,9 +355,9 @@ def register_score_data(
                 title = title[:8] + ".."
             label: ScoreLabel = {"text": title, "fontsize": 10}
             label_supplier = (
-                register_wire_symbol
-                if register_wire_symbol is not None
-                else wire_symbol
+                register_qubit_symbol
+                if register_qubit_symbol is not None
+                else qubit_symbol
             )
             if label_supplier is not None:
                 symbol, attributes = label_supplier(step, None, None)

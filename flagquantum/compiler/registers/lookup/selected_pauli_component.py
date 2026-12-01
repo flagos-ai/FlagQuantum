@@ -12,12 +12,12 @@ from ....core.ir.program import ProgramRecord
 from ....core.ir.program.register_types import opaque_register_type
 from ....core.ir.program.registers import Register
 from ....core.ir.program.signatures import Signature
-from ..component_wire_graph import WireCall, wire_component_program
+from ..component_wire_graph import WireCall, qubit_component_program
 from ..control.conjunction_program import and_component_program
 from ..control.unary_wire_calls import (
-    adjoint_unary_wire_program,
-    append_nested_unary_wire_calls,
-    bit_wire_call,
+    adjoint_unary_qubit_program,
+    append_nested_unary_qubit_calls,
+    bit_qubit_call,
 )
 
 
@@ -89,12 +89,12 @@ def selected_pauli_program(
 
     def leaf(index: int, enabled: int) -> None:
         calls.append(
-            bit_wire_call(
+            bit_qubit_call(
                 Instruction("c" + pauli.lower(), (enabled, ports["target"][index]))
             )
         )
 
-    append_nested_unary_wire_calls(
+    append_nested_unary_qubit_calls(
         calls, axes, tuple(bounds), work, leaf, control=predicate
     )
     if control_width == 2:
@@ -104,5 +104,5 @@ def selected_pauli_program(
                 {"ctrl": ports["control"], "target": (predicate,)},
             )
         )
-    record = wire_component_program(signature, ports, ports, calls)
-    return adjoint_unary_wire_program(record) if adjoint else record
+    record = qubit_component_program(signature, ports, ports, calls)
+    return adjoint_unary_qubit_program(record) if adjoint else record

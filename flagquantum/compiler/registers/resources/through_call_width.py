@@ -3,7 +3,7 @@
 # Connection liveness follows locked Qualtran v0.7.0 QubitCount.
 # https://github.com/quantumlib/Qualtran/blob/bcb17bb25360ed68ce3bc084645db3e929799389/qualtran/resource_counting/_qubit_counts.py
 
-"""Project finite through-wire calls into the existing width graph model."""
+"""Project finite through-qubit calls into the existing width graph model."""
 
 from __future__ import annotations
 
@@ -20,17 +20,17 @@ from ..._component_trace.width_schedule import (
 
 
 def through_call_width(
-    wire_count: int,
+    qubit_count: int,
     calls: Iterable[tuple[ResourceCall, tuple[int, ...]]],
     child: Callable[[ResourceCall], SymbolicInt],
 ) -> SymbolicInt:
     """Query local peaks in connection order, retaining all idle bystanders.
 
-    Each call consumes and returns exactly its listed wires. Allocation,
+    Each call consumes and returns exactly its listed qubits. Allocation,
     freeing and non-through logical outputs belong to their separate owners.
-    Register views may list multiple wires but retain one resource-call key.
+    Register views may list multiple qubits but retain one resource-call key.
     """
-    producers = dict.fromkeys(range(wire_count), 0)
+    producers = dict.fromkeys(range(qubit_count), 0)
     steps = [WidthStep("input")]
     keys = []
     edges = []

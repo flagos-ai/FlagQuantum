@@ -25,14 +25,14 @@ from flagquantum.core.ir.program.register_types import (
 )
 from flagquantum.core.ir.program.registers import Register, RegisterSide
 from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.drawer.addition_symbols import addition_wire_symbol
-from flagquantum.drawer.basis_symbols import pauli_basis_wire_symbol
-from flagquantum.drawer.bitwise_symbols import bitwise_wire_symbol
+from flagquantum.drawer.addition_symbols import addition_qubit_symbol
+from flagquantum.drawer.basis_symbols import pauli_basis_qubit_symbol
+from flagquantum.drawer.bitwise_symbols import bitwise_qubit_symbol
 from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.on_each_symbols import on_each_wire_symbol
+from flagquantum.drawer.on_each_symbols import on_each_qubit_symbol
 from flagquantum.drawer.partition_symbols import (
-    partition_wire_symbol,
-    split_join_wire_symbol,
+    partition_qubit_symbol,
+    split_join_qubit_symbol,
 )
 from flagquantum.drawer.register_score import RegisterStep
 from flagquantum.drawer.register_score_data import (
@@ -115,7 +115,7 @@ def subtraction_catalog_program(
 def subtraction_symbols(record: ProgramRecord) -> RegisterWireSymbolSupplier:
     """Reuse typed cast, Add, complement, repeated-X and partition symbols."""
     functions = {f.name: f for f in record.functions}
-    x_symbol = partial(pauli_basis_wire_symbol, gate="x")
+    x_symbol = partial(pauli_basis_qubit_symbol, gate="x")
 
     def supply(
         step: RegisterStep, register: Register | None, index: tuple[int, ...] | None
@@ -130,18 +130,18 @@ def subtraction_symbols(record: ProgramRecord) -> RegisterWireSymbolSupplier:
         ):
             if register is None:
                 return "Text", {"text": "Cast", "fontsize": 10}
-            return partition_wire_symbol(step, register, index)
+            return partition_qubit_symbol(step, register, index)
         if ports == ("a", "b"):
-            return addition_wire_symbol(
+            return addition_qubit_symbol(
                 replace(step, gate="add"),
                 None if register is None else register.name,
                 None if register is None else cast(PortSide, register.side.name),
             )
         if ports == ("x",):
-            return bitwise_wire_symbol(step, register, index, operation="bitwise_not")
+            return bitwise_qubit_symbol(step, register, index, operation="bitwise_not")
         if ports == ("q",):
             width = registers[0].bitsize
-            return on_each_wire_symbol(
+            return on_each_qubit_symbol(
                 replace(step, name=f"X⨂{width}"),
                 register,
                 index,
@@ -159,11 +159,11 @@ def subtraction_symbols(record: ProgramRecord) -> RegisterWireSymbolSupplier:
         if "allocate_register" in opcodes or "free_register" in opcodes:
             if register is None:
                 return "Text", {"text": "", "fontsize": 10}
-            symbol, _ = partition_wire_symbol(step, register, index)
+            symbol, _ = partition_qubit_symbol(step, register, index)
             return symbol, {
                 "text": "alloc" if register.side == RegisterSide.RIGHT else "free"
             }
-        return split_join_wire_symbol(step, register, index)
+        return split_join_qubit_symbol(step, register, index)
 
     return supply
 

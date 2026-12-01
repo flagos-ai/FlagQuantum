@@ -151,7 +151,7 @@ def test_mixed_arrays_match_full_source_geometry_callbacks_and_exports(
         else record
     )
     actual = register_score_data(
-        score, register_wire_symbol=native_symbols(actual_events)
+        score, register_qubit_symbol=native_symbols(actual_events)
     )
     expected = get_musical_score_data(original)
     assert_source_geometry(actual, expected, ordered_ports=True)
@@ -194,7 +194,7 @@ def test_mixed_matplotlib_matches_source_after_boundary_text_adaptation(
             if isinstance(record, ProgramRecord)
             else record
         ),
-        register_wire_symbol=native_symbols([]),
+        register_qubit_symbol=native_symbols([]),
     )
     expected = get_musical_score_data(original)
     by_position = {(p["seq_x"], p["y"]): p for p in actual["soqs"]}
@@ -305,7 +305,7 @@ def test_measured_parity_and_discard_preserve_storage_flavor_on_reused_lane(
     source_symbols(monkeypatch, original, [])
     before = bind_register_program(record, ((0,), (1,)), clean=(2,))
     score = component_register_score(record)
-    actual = register_score_data(score, register_wire_symbol=native_symbols([]))
+    actual = register_score_data(score, register_qubit_symbol=native_symbols([]))
     assert_source_geometry(actual, get_musical_score_data(original))
     assert {line.flavor for line in score.lines if line.lane == 0} == {
         "HLineFlavor.QUANTUM",

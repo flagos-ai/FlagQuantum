@@ -11,7 +11,7 @@ from ..core.ir.program.registers import Register
 from ..core.value_math import SymbolicInt
 
 
-def power_wire_symbols(
+def power_qubit_symbols(
     child_symbols: Sequence[str] | None,
     repetitions: SymbolicInt,
     *,
@@ -20,8 +20,8 @@ def power_wire_symbols(
     """Suffix resolved child labels or derive the source register fallback.
 
     A missing child diagram uses the ordered concrete register widths and the
-    whole Power title on the first wire. As in the source, an empty fallback
-    signature has no first wire and raises IndexError.
+    whole Power title on the first qubit. As in the source, an empty fallback
+    signature has no first qubit and raises IndexError.
     """
     if child_symbols is None:
         labels: list[str] = []

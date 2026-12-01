@@ -5,7 +5,7 @@
 # https://github.com/quantumlib/Qualtran/blob/bcb17bb25360ed68ce3bc084645db3e929799389/qualtran/bloqs/basic_gates/x_basis.py
 # https://github.com/quantumlib/Qualtran/blob/bcb17bb25360ed68ce3bc084645db3e929799389/qualtran/bloqs/basic_gates/z_basis.py
 
-"""Prepare a pinned basis vector on one caller-owned clean wire."""
+"""Prepare a pinned basis vector on one caller-owned clean qubit."""
 
 from typing import Literal
 
@@ -22,7 +22,7 @@ def _validate_basis_vector(basis: Basis, bit: int) -> None:
 
 
 def basis_state_ir(basis: Basis, bit: int, target: int) -> tuple[Instruction, ...]:
-    """Prepare zero/one (Z) or plus/minus (X) from a clean output wire."""
+    """Prepare zero/one (Z) or plus/minus (X) from a clean output qubit."""
     _validate_basis_vector(basis, bit)
     _validate_wires((target,))
     flips = (Instruction("x", (target,)),) if bit else ()

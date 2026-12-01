@@ -218,7 +218,7 @@ class PowerCall:
 
 @dataclass(frozen=True)
 class OnEachCall:
-    """One single-qubit resource call for every wire of the register."""
+    """One single-qubit resource call for every qubit of the register."""
 
     child: ResourceCall
     width: SymbolicInt

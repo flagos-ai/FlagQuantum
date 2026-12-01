@@ -21,7 +21,7 @@ def and_classical_values(
     """Create the predicate, or consume only its consistent logical output.
 
     Forward evaluation ignores an incoming target. Control objects are returned
-    unchanged. This raw callback does not impose compiler wire or bit validation.
+    unchanged. This raw callback does not impose compiler qubit or bit validation.
     """
     output = 1 if tuple(controls) == values else 0
     if not uncompute:

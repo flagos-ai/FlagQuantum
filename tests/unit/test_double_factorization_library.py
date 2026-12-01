@@ -206,7 +206,7 @@ def test_selected_physical_children_calls_all_complex_histories_and_work(
     live: set[int] = set()
     for event in bound.events:
         if event.kind == "allocate":
-            live.update(event.wires)
+            live.update(event.qubits)
         else:
-            live.difference_update(event.wires)
+            live.difference_update(event.qubits)
     assert not live

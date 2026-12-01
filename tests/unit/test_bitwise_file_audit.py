@@ -28,7 +28,7 @@ from flagquantum.compiler.registers.bits.bitwise import (
 )
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.value_math import SymbolicInt
-from flagquantum.drawer.bitwise_symbols import bitwise_wire_symbol
+from flagquantum.drawer.bitwise_symbols import bitwise_qubit_symbol
 from flagquantum.drawer.register_score import RegisterStep, layout_register_score
 from flagquantum.drawer.register_score_data import register_score_data
 from flagquantum.ecosystem.cirq._register_emitter import import_register_emitter
@@ -175,9 +175,9 @@ def test_complete_native_score_matches_source(
     score = layout_register_score(dict.fromkeys(names, 4), names, (step,))
     builder, inputs = BloqBuilder.from_signature(source.signature)
     original = builder.finalize(**builder.add_d(source, **inputs))
-    callback = partial(bitwise_wire_symbol, operation=operation, constant=constant)
+    callback = partial(bitwise_qubit_symbol, operation=operation, constant=constant)
     assert_source_geometry(
-        register_score_data(score, register_wire_symbol=callback),
+        register_score_data(score, register_qubit_symbol=callback),
         get_musical_score_data(original),
         ordered_ports=True,
     )

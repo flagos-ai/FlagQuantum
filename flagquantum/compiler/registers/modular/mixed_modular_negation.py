@@ -29,9 +29,9 @@ def mixed_modular_negation_program(
     """Negate a big-endian word in [0, modulus), preserving the modulus inputs.
 
     The highest modulus coefficient is literal True, as required by the
-    locked source. Lower coefficients may be constants, quantum wires or
+    locked source. Lower coefficients may be constants, quantum qubits or
     caller-defined classical slots. The caller supplies initially zero
-    clean wires. Leaf resets on known-zero work use that precondition.
+    clean qubits. Leaf resets on known-zero work use that precondition.
     The native extra-clean addition branch retains its recorded limitations.
     """
     if not target or len(target) != len(modulus) or modulus[0] is not True:

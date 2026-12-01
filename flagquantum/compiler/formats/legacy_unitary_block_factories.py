@@ -43,7 +43,7 @@ def unitary_block_factories(
     """Keep fixed-gate pairs locally and require exact owners for other children.
 
     Original TensorProduct tuple-of-Bloq serialization fails upstream. Its
-    direct native graph belongs to layout; this mapping invents no wire codec.
+    direct native graph belongs to layout; this mapping invents no qubit codec.
     Scoped parent constructors can observe the exact pair through on_pair;
     ordinary resolution does no additional inverse work without that observer.
     """

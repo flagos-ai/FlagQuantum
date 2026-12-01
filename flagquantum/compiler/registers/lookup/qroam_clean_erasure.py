@@ -25,7 +25,7 @@ def qroam_clean_measurement_erase_ir(
 ) -> tuple[Instruction, ...]:
     """Erase matching clean-bank outputs with X measurements and phase feedback.
 
-    Bank bits follow dataset, block cell, then big-endian wire order. The
+    Bank bits follow dataset, block cell, then big-endian qubit order. The
     bank outcomes occupy slots distinct from measured traversal scratch.
     First reverse signed routing so the remaining bank state is the literal
     XOR load. Every bank branch then acts as the coherent inverse scaled by

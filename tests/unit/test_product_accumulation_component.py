@@ -126,11 +126,11 @@ def test_complete_source_ports_live_word_and_primitives(
         assert counts["t"] + counts["tdg"] == 4 * (count + r - 1)
         assert counts["measure"] == counts["reset"] == count + r - 1
         assert (
-            sum(len(event.wires) for event in bound.events if event.kind == "allocate")
+            sum(len(event.qubits) for event in bound.events if event.kind == "allocate")
             == count + r - 1
         )
         assert (
-            sum(len(event.wires) for event in bound.events if event.kind == "free")
+            sum(len(event.qubits) for event in bound.events if event.kind == "free")
             == count + r - 1
         )
         assert (

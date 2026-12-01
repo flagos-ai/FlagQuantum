@@ -38,7 +38,7 @@ class UnaryAddressCursor:
             raise ValueError("Unary erasure requires a nonnegative result slot")
         self.address = address[::-1]
         pool = RegisterWorkspace(workspace)
-        self.workspace = pool.allocate(max(1, len(address))).wires
+        self.workspace = pool.allocate(max(1, len(address))).qubits
         self.control = control
         self.measurement_bit = measurement_bit
         self.address_space_size = 1 << len(address)
@@ -46,7 +46,7 @@ class UnaryAddressCursor:
 
     @property
     def match_qubit(self) -> int:
-        """Return the wire marking the current live address and control."""
+        """Return the qubit marking the current live address and control."""
         return self.workspace[0]
 
     def _flip(

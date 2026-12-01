@@ -203,7 +203,7 @@ def _resolve_component_program(
     argument referencing another row receives its resolved native function.
     Composites and unregistered constructors with stored connection graphs use
     the existing typed builder. A registered constructor keeps precedence over
-    its stored graph. Wire IDs and external gate payloads carry data for this
+    its stored graph. Qubit IDs and external gate payloads carry data for this
     boundary and cannot import constructors or supply missing executable leaves.
     """
     entries = _entry_index(library.entries)

@@ -86,7 +86,7 @@ def test_lp_interim_dependencies_publish_both_directions_and_controlled_rotation
         title, record, symbols = presentation
         directions.append(title)
         score = register_score_data(
-            component_register_score(record), register_wire_symbol=symbols
+            component_register_score(record), register_qubit_symbol=symbols
         )
         assert _canonical_score(dict(score)) == _canonical_score(
             _source_score(children[position].decompose_bloq())
@@ -106,7 +106,7 @@ def test_lp_interim_dependencies_publish_both_directions_and_controlled_rotation
                 continue
             assert child[0] == ("CRz†" if title.endswith("†") else "CRz")
             score = register_score_data(
-                component_register_score(child[1]), register_wire_symbol=child[2]
+                component_register_score(child[1]), register_qubit_symbol=child[2]
             )
             assert _canonical_score(dict(score)) == _canonical_score(
                 _source_score(nested_children[index].decompose_bloq())

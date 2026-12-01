@@ -214,7 +214,7 @@ class DoubleFactorizationBlockEncoding:
         return tuple((name, width) for name, width in self.layout if name in _SIGNAL)
 
     def requirements(self) -> tuple[int, int]:
-        """Return reusable scratch wires and feedback slots for the full block."""
+        """Return reusable scratch qubits and feedback slots for the full block."""
         outer_work, outer_slots = self.outer.requirements()
         inner_work, inner_slots = self.inner.requirements()
         indexed = self.metadata.workspace_size()

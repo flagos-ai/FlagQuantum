@@ -96,9 +96,9 @@ def carry_controlled_addition_ir(
     """Update target under a quantum enable and restore offset, carry and work.
 
     Target and offset are big-endian; extra high offset bits are preserved.
-    Width n >= 2 needs n clean wires and a reusable, separate result slot.
+    Width n >= 2 needs n clean qubits and a reusable, separate result slot.
     Subtraction follows the source carry-false NOT conjugation only.
-    The physical route emits source resets on borrowed work wires at first use.
+    The physical route emits source resets on borrowed work qubits at first use.
     """
     if type(carry_in) not in (int, bool) and not isinstance(
         carry_in, ClassicalFieldCoefficient

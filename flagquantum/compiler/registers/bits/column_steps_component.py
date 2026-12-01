@@ -44,26 +44,26 @@ def column_bit_functions() -> tuple[FunctionRecord, ...]:
 
 def append_column_steps(
     builder: ComponentProgramBuilder,
-    wires: dict[int, RegisterBinding],
+    qubits: dict[int, RegisterBinding],
     steps: Iterable[CompressionComponent],
     *,
     inverse: bool = False,
 ) -> None:
-    """Append the shared sequence and retain every returned SSA wire binding."""
+    """Append the shared sequence and retain every returned SSA qubit binding."""
     for kind, addresses in steps:
         x, y = addresses[:2]
         if kind == "cx":
             result = builder.call_dict(
-                "column_cx", {"ctrl": wires[x], "target": wires[y]}
+                "column_cx", {"ctrl": qubits[x], "target": qubits[y]}
             )
             control, target = result["ctrl"], result["target"]
             assert isinstance(control, RegisterBinding) and isinstance(
                 target, RegisterBinding
             )
-            wires[x], wires[y] = control, target
+            qubits[x], qubits[y] = control, target
         else:
             result = builder.call_dict(
                 "column_erase" if inverse else "column_and",
-                {"bits": np.array([wires[i] for i in addresses], dtype=object)},
+                {"bits": np.array([qubits[i] for i in addresses], dtype=object)},
             )
-            wires.update(zip(addresses, np.asarray(result["bits"]), strict=True))
+            qubits.update(zip(addresses, np.asarray(result["bits"]), strict=True))

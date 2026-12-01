@@ -52,7 +52,7 @@ def _finite_angle(value: float, scale: float = 1.0) -> float:
 def scalar_phase_ir(
     anchor: int, angle: float | Parameter | ParameterExpression
 ) -> tuple[Instruction, ...]:
-    """Multiply by exp(i * angle) using one existing wire of arbitrary state."""
+    """Multiply by exp(i * angle) using one existing qubit of arbitrary state."""
     _validate_wires((anchor,))
     if isinstance(angle, (Parameter, ParameterExpression)):
         error = scalar_literal_error(angle)
@@ -82,13 +82,13 @@ def scalar_sign_ir(
 
 
 def ccz_ir(
-    wires: tuple[int, int, int], *, conditions: tuple[tuple[int, int], ...] = ()
+    qubits: tuple[int, int, int], *, conditions: tuple[tuple[int, int], ...] = ()
 ) -> tuple[Instruction, ...]:
-    """Negate the all-ones basis state on three wires."""
-    _validate_wires(wires)
-    basis = Instruction("h", (wires[-1],))
+    """Negate the all-ones basis state on three qubits."""
+    _validate_wires(qubits)
+    basis = Instruction("h", (qubits[-1],))
     metadata = {"conditions": conditions} if conditions else {}
-    return (basis, Instruction("ccx", wires, metadata=metadata), basis)
+    return (basis, Instruction("ccx", qubits, metadata=metadata), basis)
 
 
 def global_phase_ir(
@@ -102,9 +102,9 @@ def global_phase_ir(
 ) -> tuple[Instruction, ...]:
     """Apply exp(i * pi * exponent) globally or on a binary control pattern.
 
-    Without controls, supply one arbitrary existing wire as a scalar
-    carrier. With controls, supply one value per wire, in tuple order.
-    Each extra control after the first needs one clean work wire and one
+    Without controls, supply one arbitrary existing qubit as a scalar
+    carrier. With controls, supply one value per qubit, in tuple order.
+    Each extra control after the first needs one clean work qubit and one
     classical slot. The measured inverse returns all work to zero.
     """
     theta = _finite_angle(exponent, pi)

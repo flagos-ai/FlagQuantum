@@ -83,7 +83,7 @@ def test_source_operands_feedback_all_small_branches_and_borrowed_entanglement(
         borrowed=borrowed,
     )
     bank_events = [e for e in bound.events if e.kind == "allocate"][:2]
-    banks = (tuple(e.wires for e in bank_events),)
+    banks = (tuple(e.qubits for e in bank_events),)
     assert all(event.dirty is bool(borrowed) for event in bank_events)
     bank_wires = {w for bank in banks for word in bank for w in word}
     work = tuple(
@@ -167,9 +167,9 @@ def test_source_operands_feedback_all_small_branches_and_borrowed_entanglement(
     live: set[int] = set()
     for event in bound.events:
         if event.kind == "allocate":
-            live.update(event.wires)
+            live.update(event.qubits)
         else:
-            live.difference_update(event.wires)
+            live.difference_update(event.qubits)
     assert not live
 
 
@@ -231,7 +231,7 @@ def test_blocked_original_multidata_examples_source_stream_and_complex_bank_chan
     )
     by_dataset = {
         dataset: tuple(
-            event.wires
+            event.qubits
             for event in allocated[position * cells : (position + 1) * cells]
         )
         for position, dataset in enumerate(allocation_order)
@@ -240,7 +240,7 @@ def test_blocked_original_multidata_examples_source_stream_and_complex_bank_chan
     bank_wires = {w for bank in banks for word in bank for w in word}
     work = tuple(
         dict.fromkeys(
-            w for event in allocated for w in event.wires if w not in bank_wires
+            w for event in allocated for w in event.qubits if w not in bank_wires
         )
     )
     reference, _ = original_select_swap_gates(

@@ -150,7 +150,7 @@ def test_full_swap_score_geometry(kind: str) -> None:
 
     from flagquantum.drawer.register_score import RegisterStep, layout_register_score
     from flagquantum.drawer.register_score_data import register_score_data
-    from flagquantum.drawer.swap_symbols import fredkin_wire_symbol, swap_wire_symbol
+    from flagquantum.drawer.swap_symbols import fredkin_qubit_symbol, swap_qubit_symbol
     from tests.unit.test_drawer_component_score import assert_source_geometry
     from tests.unit.test_register_tensor import native_signature
 
@@ -170,14 +170,14 @@ def test_full_swap_score_geometry(kind: str) -> None:
     builder, inputs = BloqBuilder.from_signature(source.signature)
     original = builder.finalize(**builder.add_d(source, **inputs))
     supplier = (
-        fredkin_wire_symbol
+        fredkin_qubit_symbol
         if kind == "controlled_bit"
-        else partial(swap_wire_symbol, controlled=kind == "controlled_word")
+        else partial(swap_qubit_symbol, controlled=kind == "controlled_word")
     )
     data = (
         register_score_data(score)
         if kind == "bit"
-        else register_score_data(score, register_wire_symbol=supplier)
+        else register_score_data(score, register_qubit_symbol=supplier)
     )
     assert_source_geometry(data, get_musical_score_data(original), ordered_ports=True)
 
@@ -239,23 +239,23 @@ def test_source_unknown_swap_labels_and_symbolic_diagram_refusal() -> None:
     from flagquantum.drawer.register_score import RegisterStep
     from flagquantum.drawer.swap_symbols import (
         controlled_swap_diagram_symbols,
-        fredkin_wire_symbol,
-        swap_wire_symbol,
+        fredkin_qubit_symbol,
+        swap_qubit_symbol,
     )
 
     reg = Register("unknown", opaque_register_type(1))
     foreign = ForeignRegister("unknown", QBit())
     step = RegisterStep("swap", ("unknown",), ("unknown",))
     with pytest.raises(ValueError, match="Bad register name"):
-        swap_wire_symbol(step, reg, ())
+        swap_qubit_symbol(step, reg, ())
     with pytest.raises(ValueError, match="Bad register name"):
         Swap(1).wire_symbol(foreign)
-    assert swap_wire_symbol(step, reg, (), controlled=True) == (
+    assert swap_qubit_symbol(step, reg, (), controlled=True) == (
         "Circle",
         {"filled": True},
     )
     assert type(CSwap(1).wire_symbol(foreign)).__name__ == "Circle"
-    assert fredkin_wire_symbol(step, reg, ()) == ("TextBox", {"text": "×"})
+    assert fredkin_qubit_symbol(step, reg, ()) == ("TextBox", {"text": "×"})
     assert TwoBitCSwap().wire_symbol(foreign).text == "×"
     args = cirq.CircuitDiagramInfoArgs.UNINFORMED_DEFAULT
     for value in (Integer(2), Symbol("n")):

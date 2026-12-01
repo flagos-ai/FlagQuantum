@@ -24,7 +24,7 @@ def in_place_sort_signature(length: SymbolicInt, dtype: RegisterType) -> Signatu
     """Retain through xs/pi ports and the original bounded index dtype.
 
     Word order is big-endian. Metadata may be symbolic. Physical sorting uses
-    the existing distinct-word emitter with caller-owned clean rank/work wires.
+    the existing distinct-word emitter with caller-owned clean rank/work qubits.
     """
     rank_width = ceil(log2(length))
     index = bounded_unsigned_register_type(rank_width, length)

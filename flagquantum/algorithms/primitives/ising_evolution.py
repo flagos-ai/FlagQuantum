@@ -93,7 +93,7 @@ class IsingXUnitary:
     def make_on(
         self, *, system: tuple[int, ...], angle: EvolutionAngle, adjoint: bool = False
     ) -> _BoundEvolution:
-        """Bind the ordered system wires to an appendable operation."""
+        """Bind the ordered system qubits to an appendable operation."""
         return _bind_evolution(
             system,
             self.emit({"system": system}, angle),
@@ -144,7 +144,7 @@ class IsingZZUnitary:
     def make_on(
         self, *, system: tuple[int, ...], angle: EvolutionAngle, adjoint: bool = False
     ) -> _BoundEvolution:
-        """Bind the ordered system wires to an appendable operation."""
+        """Bind the ordered system qubits to an appendable operation."""
         return _bind_evolution(
             system,
             self.emit({"system": system}, angle),

@@ -50,7 +50,7 @@ class EllipticCurveDoublePhase:
     Both phase stages share the coordinate state and use independent zeroed
     phase qubits and output slots. Scratch is reused on the clean child
     domain. The source consumes the coordinate registers with dirty release;
-    the native caller owns those wires and may inspect them after measurement.
+    the native caller owns those qubits and may inspect them after measurement.
     When the Montgomery factor differs from one, raw initialization may
     encode a different starting point. This preserves the stored source word.
     """

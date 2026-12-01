@@ -176,7 +176,7 @@ def test_specialized_control_calls_primitives_all_complex_branches_and_append(
         record, inputs, clean=tuple(range(logical, logical + k - 1 + a + b - 1))
     )
     allocations = tuple(
-        w for event in bound.events if event.kind == "allocate" for w in event.wires
+        w for event in bound.events if event.kind == "allocate" for w in event.qubits
     )
     assert_source(
         bound.circuit.instructions,

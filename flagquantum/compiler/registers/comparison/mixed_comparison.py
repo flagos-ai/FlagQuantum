@@ -4,7 +4,7 @@
 # https://github.com/quantumlib/Qualtran/blob/9a0c11a4ee7697c082fbf8f2e1e8bf4a71fcb453/kickmix/src/kickmix/gen/comparators/gen_cmp.cc
 # https://github.com/quantumlib/Qualtran/blob/9a0c11a4ee7697c082fbf8f2e1e8bf4a71fcb453/kickmix/src/kickmix/build/circuit_builder.cc
 
-"""Fixed-wire quantum comparison in the locked Kickmix carry schedule."""
+"""Fixed-qubit quantum comparison in the locked Kickmix carry schedule."""
 
 from dataclasses import replace
 from math import ceil, inf, isnan
@@ -41,13 +41,13 @@ def quantum_compare_ir(
 
     The equal-width words are big-endian. Workspace order matches the
     source's carry allocation and begins clean. The equality operand is a
-    Boolean, quantum wire, or defined classical slot. A measured carry
+    Boolean, quantum qubit, or defined classical slot. A measured carry
     ladder reuses one caller-owned classical slot. A three-control
-    operation without clean scratch borrows the lowest wire ID outside its
-    controls and target. Include that wire in the circuit width, even when
-    its ID is above every operand. The borrowed wire is restored.
+    operation without clean scratch borrows the lowest qubit ID outside its
+    controls and target. Include that qubit in the circuit width, even when
+    its ID is above every operand. The borrowed qubit is restored.
     A None target selects the source's phase mode. Scalar negations use
-    wire zero as an arbitrary-state phase carrier in native IR.
+    qubit zero as an arbitrary-state phase carrier in native IR.
     """
     width = len(left)
     if len(right) != width:
@@ -111,7 +111,7 @@ def quantum_compare_ir(
         load_equal = _flip(carry, or_equal)
         gates.extend(load_equal)
 
-    # Use the source's little-endian walk while preserving caller wire IDs.
+    # Use the source's little-endian walk while preserving caller qubit IDs.
     lhs, rhs = left[::-1], right[::-1]
     split = 0 if minimize_qubits else max(0, min(len(clean) - 1, width - 1))
     handoff = clean[split] if split else carry
@@ -213,9 +213,9 @@ def quantum_equal_ir(
 ) -> tuple[Instruction, ...]:
     """Apply the locked equality predicate to a target bit or its phase.
 
-    Words are big-endian. The right word may mix quantum wires, classical
+    Words are big-endian. The right word may mix quantum qubits, classical
     coefficients, and constants. At width two and above, the source uses
-    one initially clean wire per input bit and reuses one result slot.
+    one initially clean qubit per input bit and reuses one result slot.
     """
     width = len(left)
     if len(right) != width:
@@ -293,15 +293,15 @@ def mixed_less_than_ir(
     """Emit the locked comparison for equal-width mixed words.
 
     All words are big-endian. The full carry ladder requires width minus
-    one clean wires and one reusable result slot. Homogeneous quantum words
-    with fewer than width work wires use the dedicated quantum schedule.
+    one clean qubits and one reusable result slot. Homogeneous quantum words
+    with fewer than width work qubits use the dedicated quantum schedule.
     A None target selects a phase output.
     A bit tolerance below the input width compares only the most significant
     `ceil(btol) - 1` coefficients. A budget of one or less skips the
     comparison when below the word width. Infinity selects exact dispatch.
-    The three-clean-wire classical schedule uses the caller's
+    The three-clean-qubit classical schedule uses the caller's
     `low_space_bits` instead of the full ladder's single result slot. Physical
-    export can retain the source resets on leased clean wires.
+    export can retain the source resets on leased clean qubits.
     """
     width = len(left)
     if len(right) != width:
@@ -357,8 +357,10 @@ def mixed_less_than_ir(
     difference = _broadcast_controlled_flip(True, rhs, lhs)
     invert = tuple(Instruction("x", (wire,)) for wire in lhs)
 
-    def reset(wire: int | None) -> tuple[Instruction, ...]:
-        return reset_x_register_ir((wire,)) if emit_resets and wire is not None else ()
+    def reset(qubit: int | None) -> tuple[Instruction, ...]:
+        return (
+            reset_x_register_ir((qubit,)) if emit_resets and qubit is not None else ()
+        )
 
     if width == 1:
         scratch = workspace[0] if workspace and not minimize_qubits else None

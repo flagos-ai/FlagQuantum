@@ -17,7 +17,7 @@ from ..component_adjoint import adjoint_component_calls
 from ..component_builder import BindingCollection, ComponentProgramBuilder
 from ..component_control import control_component_via_predicate
 from ..component_gate_function import bit_gate_function
-from ..component_wire_graph import WireCall, wire_component_program
+from ..component_wire_graph import WireCall, qubit_component_program
 from ..control.conjunction_program import and_component_program, conjunction_program
 from ..control.control_predicate import ControlRegister
 from ..primitives.controlled_hadamard import controlled_hadamard_ir
@@ -153,7 +153,7 @@ def uniform_preparation_program(
             ((conjunction, operands), (rz, {"q": (predicate,)}), (erase, operands))
         )
         calls.extend((h, {"q": (wire,)}) for wire in high)
-    record = wire_component_program(signature, ports, ports, calls)
+    record = qubit_component_program(signature, ports, ports, calls)
     if not adjoint:
         return record
     components = tuple((child, inverses.get(id(child), child)) for child, _ in calls)

@@ -74,7 +74,7 @@ def test_measurement_slots_survive_nested_calls_and_reordered_array_outputs() ->
     }
     assert bound.classical_outputs == ((), (slots[1],), (slots[0],))
     assert Counter(gate.name for gate in bound.circuit.instructions) == {"measure": 2}
-    assert [(event.kind, event.wires) for event in bound.events] == [
+    assert [(event.kind, event.qubits) for event in bound.events] == [
         ("allocate", (3,)),
         ("free", (3,)),
     ]

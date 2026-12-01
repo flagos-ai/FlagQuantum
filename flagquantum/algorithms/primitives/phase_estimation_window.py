@@ -52,7 +52,7 @@ class PhaseEstimationWindow(PrepareOracle):
 
 @dataclass(frozen=True)
 class RectangularWindowState(PhaseEstimationWindow):
-    """Prepare uniform phase amplitudes on caller-supplied clean output wires."""
+    """Prepare uniform phase amplitudes on caller-supplied clean output qubits."""
 
     bitsize: SymbolicInt
 

@@ -42,7 +42,7 @@ from flagquantum.core.ir.program.register_types import (
 from flagquantum.core.ir.program.registers import Register, RegisterSide
 from flagquantum.core.ir.program.signatures import Signature
 from flagquantum.core.operator_schema import MAX_POWER_REPEATS
-from flagquantum.drawer.power_symbols import power_wire_symbols
+from flagquantum.drawer.power_symbols import power_qubit_symbols
 from flagquantum.simulation.unitary import get_unitary
 
 pytestmark = pytest.mark.unit
@@ -252,9 +252,9 @@ def test_original_atom_and_shaped_power_labels() -> None:
     ):
         powered = Power(source, 4)
         info = cirq.circuit_diagram_info(powered)
-        assert power_wire_symbols(labels, 4) == tuple(info.wire_symbols)
+        assert power_qubit_symbols(labels, 4) == tuple(info.wire_symbols)
     count = Symbol("n")
-    assert power_wire_symbols(("U", "target"), count) == ("U^n", "target^n")
+    assert power_qubit_symbols(("U", "target"), count) == ("U^n", "target^n")
 
 
 def test_power_owners_import_in_fresh_process() -> None:
@@ -301,10 +301,10 @@ def test_missing_child_diagram_uses_original_register_fallback(
         Register("word", opaque_register_type(width), shape=shape),
         Register("tail", opaque_register_type(2)),
     )
-    assert power_wire_symbols(None, 3, registers=registers) == expected
+    assert power_qubit_symbols(None, 3, registers=registers) == expected
     labels = ("custom", "")
     # A supplied child diagram takes precedence over register fallback.
-    assert power_wire_symbols(labels, 3, registers=registers) == ("custom^3", "^3")
+    assert power_qubit_symbols(labels, 3, registers=registers) == ("custom^3", "^3")
 
 
 @pytest.mark.ftqc_reference
@@ -333,6 +333,6 @@ def test_empty_and_symbolic_diagram_fallback_retains_source_failures(
     with pytest.raises(error):
         cirq.circuit_diagram_info(source)
     with pytest.raises(error):
-        power_wire_symbols(
+        power_qubit_symbols(
             None, 2, registers=(Register("q", opaque_register_type(width)),)
         )

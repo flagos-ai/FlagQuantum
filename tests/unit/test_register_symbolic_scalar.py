@@ -64,7 +64,7 @@ def test_nested_symbolic_calls_keep_clean_work_phase_and_gradient(
         outer.finalize(outer.call_dict("main", outer.inputs))
     )
     bound = bind_register_program(program, ((0,),), clean=(1,), entry="outer")
-    assert [(event.kind, event.wires) for event in bound.events] == [
+    assert [(event.kind, event.qubits) for event in bound.events] == [
         ("allocate", (1,)),
         ("free", (1,)),
     ]

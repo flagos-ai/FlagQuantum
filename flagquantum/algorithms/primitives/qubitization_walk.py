@@ -130,8 +130,8 @@ class QubitizationWalk:
             ),
         )
 
-    def wire_symbols(self) -> tuple[str, ...]:
-        """Return one source walk label per concrete logical wire."""
+    def qubit_symbols(self) -> tuple[str, ...]:
+        """Return one source walk label per concrete logical qubit."""
         return ("W",) * int(self.signature.n_qubits())
 
     @property

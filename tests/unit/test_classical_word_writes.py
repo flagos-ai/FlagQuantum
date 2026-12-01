@@ -523,7 +523,7 @@ def test_every_measured_write_history_complex_amplitude_and_clean_reuse() -> Non
         assert actual.reshape(4, 2)[:, 1].abs().max().item() == 0
     assert sum(g.name == "measure" for g in bound.circuit.instructions) == 2
     assert sum(g.name == "reset" for g in bound.circuit.instructions) == 2
-    assert [event.wires for event in bound.events] == [(2,), (2,), (2,), (2,)]
+    assert [event.qubits for event in bound.events] == [(2,), (2,), (2,), (2,)]
 
 
 def test_stored_append_path_is_independent_of_numerical_callback_and_flat_wrapper(

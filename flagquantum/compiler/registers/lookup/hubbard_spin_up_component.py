@@ -17,7 +17,7 @@ from ....core.ir.program.registers import Register
 from ....core.ir.program.signatures import Signature
 from ..component_builder import ComponentProgramBuilder
 from ..component_expansion import expand_component_calls_once
-from ..control.unary_wire_calls import adjoint_unary_wire_program
+from ..control.unary_wire_calls import adjoint_unary_qubit_program
 from ..layout.component_partition import partition_component_program
 from ..lookup.selected_pauli_component import selected_pauli_program
 
@@ -89,7 +89,7 @@ def hubbard_spin_up_program(
         root, predicate=lambda _, op: op.callee not in {"split_target", "join_target"}
     )[0]
     return (
-        adjoint_unary_wire_program(root, ((split, join), (join, split)))
+        adjoint_unary_qubit_program(root, ((split, join), (join, split)))
         if adjoint
         else root
     )

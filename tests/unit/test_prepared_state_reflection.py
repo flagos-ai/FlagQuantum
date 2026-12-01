@@ -165,7 +165,7 @@ def test_factories_symbolic_metadata_controls_and_source_declared_adjoint() -> N
         expected = source.controlled(control_values=(value,))
         actual = native.controlled(value)
         assert actual.control_value == expected.control_val
-        assert actual.wire_symbols() == tuple(
+        assert actual.qubit_symbols() == tuple(
             cirq.circuit_diagram_info(expected).wire_symbols
         )
     width = Symbol("n", positive=True, integer=True)
@@ -179,7 +179,7 @@ def test_factories_symbolic_metadata_controls_and_source_declared_adjoint() -> N
         == width
     )
     with pytest.raises(ValueError, match="concrete width"):
-        symbolic.wire_symbols()
+        symbolic.qubit_symbols()
     broken = PreparedStateReflection.around_zero((1,), global_phase=1j)
     assert broken.adjoint() is broken
     source_broken = (
@@ -260,7 +260,7 @@ def test_complete_source_factories_and_named_provider_order() -> None:
     assert_source_model(native.resource_model(cost, cost), original)
     zero = PreparedStateReflection.around_zero((1, 2, 3), 1, -1)
     source_zero = reference._refl_around_zero.make()
-    assert zero.wire_symbols() == ("@", *("R_L",) * 6)
+    assert zero.qubit_symbols() == ("@", *("R_L",) * 6)
     assert_source_model(
         zero.resource_model(ComponentCost("I", 6), ComponentCost("I", 6)), source_zero
     )

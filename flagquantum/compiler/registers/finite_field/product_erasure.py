@@ -86,7 +86,7 @@ def field_product_erase_ir(
     """Clear a known product on every X-measurement branch, preserving its inputs.
 
     Product must hold left*right over the supplied field. Outcome slots are
-    big-endian and remain caller-owned. Each consumed physical product wire
+    big-endian and remain caller-owned. Each consumed physical product qubit
     returns in zero. The operation uses no additional quantum work.
     """
     _validate_registers(left, right, product)

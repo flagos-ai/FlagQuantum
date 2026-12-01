@@ -26,7 +26,7 @@ def qsp_complementary_polynomial(
     checks root properties, not a rigorous polynomial bound. Preserve NumPy
     root order, allclose defaults, unit-root pairing, reciprocal verification,
     and interpolation from smaller roots. Empty/degenerate and ill-conditioned
-    cases retain source failures or numerical limitations. No gates, work wires,
+    cases retain source failures or numerical limitations. No gates, work qubits,
     or physical resource estimate are produced.
     """
     degree = len(coefficients) - 1

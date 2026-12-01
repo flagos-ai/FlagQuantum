@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Adapted from locked Qualtran v0.7.0 cirq_interop/_cirq_to_bloq.py.
 
-"""Rebuild typed component calls from finite, vendor-neutral wire identities."""
+"""Rebuild typed component calls from finite, vendor-neutral qubit identities."""
 
 from collections.abc import Iterable, Mapping
 
@@ -126,7 +126,7 @@ def _groups(register: Register, wires: tuple[int, ...]) -> NDArray[np.object_]:
         ) from error
 
 
-def wire_component_program(
+def qubit_component_program(
     signature: Signature,
     inputs: Mapping[str, tuple[int, ...]],
     outputs: Mapping[str, tuple[int, ...]],
@@ -137,7 +137,7 @@ def wire_component_program(
     """Recreate earliest-layer calls and lazy typed views without an SDK.
 
     Physical identities span both sides of every call. RIGHT-only ports own new
-    wires and LEFT-only ports consume them. Barrier positions start a new
+    qubits and LEFT-only ports consume them. Barrier positions start a new
     earliest-layer group, preserving explicitly nested source circuit moments.
     Existing component bodies continue
     owning gates and measurement feedback. Unreturned live words are freed.

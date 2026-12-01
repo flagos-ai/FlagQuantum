@@ -47,7 +47,7 @@ def field_frobenius_classical_value(
 
     Field arrays and optional galois result types stay inside this numerical
     boundary. Parameter failure behavior follows the original value callback.
-    Concrete executable wire admission is owned by Compiler.
+    Concrete executable qubit admission is owned by Compiler.
     """
     assert isinstance(value, encoding.gf_type)
     if adjoint:

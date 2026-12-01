@@ -33,7 +33,7 @@ from flagquantum.compiler.registers.component_power import (
     binary_power_program,
     power_word_program,
 )
-from flagquantum.compiler.registers.component_wire_graph import wire_component_program
+from flagquantum.compiler.registers.component_wire_graph import qubit_component_program
 from flagquantum.compiler.registers.phase.qubitization_phase_estimation_component import (
     qubitization_phase_estimation_program,
 )
@@ -454,7 +454,7 @@ def _snapshot_program(
         width = int(reg.total_bits())
         wires[reg.name] = tuple(range(cursor, cursor + width))
         cursor += width
-    return wire_component_program(
+    return qubit_component_program(
         Signature(ports),
         wires,
         wires,

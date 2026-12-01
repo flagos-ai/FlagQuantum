@@ -128,7 +128,7 @@ def test_su2_whole_source_geometry_and_allocator(mode: str) -> None:
     from flagquantum.core.ir.program.registers import Register
     from flagquantum.drawer.register_score import RegisterStep, layout_register_score
     from flagquantum.drawer.register_score_data import register_score_data
-    from flagquantum.drawer.su2_rotation_symbols import su2_rotation_wire_symbol
+    from flagquantum.drawer.su2_rotation_symbols import su2_rotation_qubit_symbol
     from tests.unit.test_drawer_component_score import assert_source_geometry
 
     allocator = SymbolAllocator()
@@ -153,7 +153,7 @@ def test_su2_whole_source_geometry_and_allocator(mode: str) -> None:
     }
     source = sources[mode]
     supplier = partial(
-        su2_rotation_wire_symbol,
+        su2_rotation_qubit_symbol,
         theta=source.theta,
         phi=source.phi,
         lambd=source.lambd,
@@ -167,7 +167,7 @@ def test_su2_whole_source_geometry_and_allocator(mode: str) -> None:
     builder, inputs = BloqBuilder.from_signature(source.signature)
     composite = builder.finalize(**builder.add_d(source, **inputs))
     assert_source_geometry(
-        register_score_data(score, register_wire_symbol=supplier),
+        register_score_data(score, register_qubit_symbol=supplier),
         get_musical_score_data(composite),
         ordered_ports=True,
     )

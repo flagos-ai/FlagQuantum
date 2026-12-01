@@ -14,7 +14,7 @@ from ..arithmetic.bounded_increment_component import (
 )
 from ..component_adjoint import adjoint_component_calls
 from ..component_gate_function import bit_gate_function
-from ..component_wire_graph import WireCall, wire_component_program
+from ..component_wire_graph import WireCall, qubit_component_program
 from ..control.conjunction_program import conjunction_program
 from ..layout.hubbard_signatures import hubbard_preparation_signature
 from ..preparation.uniform_preparation_component import (
@@ -133,7 +133,7 @@ def hubbard_prepare_program(
             (erase, predicate),
         )
     )
-    record = wire_component_program(signature, ports, ports, calls, barriers=(12,))
+    record = qubit_component_program(signature, ports, ports, calls, barriers=(12,))
     if not adjoint:
         return record
     inverses = {

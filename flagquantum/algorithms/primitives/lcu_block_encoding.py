@@ -39,11 +39,11 @@ def source_lcu_block_signature(
 
 @dataclass(frozen=True)
 class LCUBlockEncoding:
-    """Bind a zero-signal block on selection, through junk and target wires.
+    """Bind a zero-signal block on selection, through junk and target qubits.
 
     The wrapped SELECT block supplies the preparation used in the conjugation.
     For a controlled block, the specialized emitter receives the activation
-    value and the single wire named `control`. Preparation stays unconditional.
+    value and the single qubit named `control`. Preparation stays unconditional.
     """
 
     select_block: SelectBlockEncoding

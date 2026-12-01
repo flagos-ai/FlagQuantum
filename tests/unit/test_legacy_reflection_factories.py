@@ -248,9 +248,9 @@ def test_general_array_junk_exact_inverse_preserves_full_complex_operator() -> N
     live: set[int] = set()
     for event in bound.events:
         if event.kind == "allocate":
-            live.update(event.wires)
+            live.update(event.qubits)
         else:
-            live.difference_update(event.wires)
+            live.difference_update(event.qubits)
     assert not live
 
 

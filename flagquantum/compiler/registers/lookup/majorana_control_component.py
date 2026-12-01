@@ -28,7 +28,7 @@ from ..component_graph import _namespace_helpers
 from ..control.component_bookkeeping import bookkeeping_scalar_control_adder
 from ..control.conjunction_program import and_component_program
 from ..control.specialized_component_control import specialized_component_control_system
-from ..control.unary_wire_calls import bit_wire_call
+from ..control.unary_wire_calls import bit_qubit_call
 from ..primitives.controlled_y_component import (
     controlled_cirq_y_program,
     controlled_scalar_y_program,
@@ -95,7 +95,7 @@ def controlled_majorana_program(
             ("cy", (0, 1)),
             ("cz", (0, 1)),
         ):
-            template = bit_wire_call(Instruction(gate, wires))[0]
+            template = bit_qubit_call(Instruction(gate, wires))[0]
             if matches_component_definition(record, name, template):
                 adders[name] = _primitive_control(gate, import_module, cy_profile)
                 break
@@ -114,7 +114,7 @@ def _primitive_control(
     cy_profile: Literal["cirq", "scalar"],
 ) -> ControlAdder:
     if gate == "cz":
-        positive = bit_wire_call(Instruction("cz", (0, 1)))[0]
+        positive = bit_qubit_call(Instruction("cz", (0, 1)))[0]
         module, _ = specialized_component_control_system(
             positive, "q1", 1, 1, positive.functions[0].name
         )

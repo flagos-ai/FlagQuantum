@@ -83,7 +83,7 @@ class MultiplexedSwapLayout:
         return source_multiplexed_cswap_cost(*self._concrete_dimensions())
 
     def requirements(self) -> tuple[int, int]:
-        """Return the reserved clean wire and feedback slot counts."""
+        """Return the reserved clean qubit and feedback slot counts."""
         _, widths, controls, _ = self._concrete_dimensions()
         work = sum(widths) + controls - 1
         return work, work
@@ -96,7 +96,7 @@ class MultiplexedSwapLayout:
         *,
         adjoint: bool = False,
     ) -> tuple[Instruction, ...]:
-        """Bind ordered control, selection, target-array and output wires."""
+        """Bind ordered control, selection, target-array and output qubits."""
         shape, _, _, word = self._concrete_dimensions()
         ports = partition_register(
             data,
@@ -231,8 +231,8 @@ def control_multiplexed_cswap_ir(
 ) -> tuple[Instruction, ...]:
     """Add a generic outer control where the pinned unary graph can decompose.
 
-    The final work wire and slot belong to the per-pair CSwap predicate.
-    Earlier work wires and slots belong to the shared outer predicate.
+    The final work qubit and slot belong to the per-pair CSwap predicate.
+    Earlier work qubits and slots belong to the shared outer predicate.
     """
     if type(adjoint) is not bool:
         raise ValueError("Multiplexed swap adjoint flag must be boolean")

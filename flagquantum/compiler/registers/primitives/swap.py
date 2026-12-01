@@ -78,14 +78,14 @@ def _broadcast_controlled_swap_ir(
 
 
 def swap_bit_ir(left: int, right: int) -> tuple[Instruction, ...]:
-    """Emit the source atomic SWAP on two distinct wires."""
+    """Emit the source atomic SWAP on two distinct qubits."""
     return swap_register_ir((left,), (right,))
 
 
 def swap_register_ir(
     left: tuple[int, ...], right: tuple[int, ...]
 ) -> tuple[Instruction, ...]:
-    """Exchange corresponding pairs in declared order, with no auxiliary wires."""
+    """Exchange corresponding pairs in declared order, with no auxiliary qubits."""
     if not left or len(left) != len(right):
         raise ValueError("Swap requires equal nonempty register widths")
     _validate_wires((*left, *right))
@@ -93,7 +93,7 @@ def swap_register_ir(
 
 
 def source_swap_resource_formula(width: SymbolicInt) -> SymbolicResourceFormula:
-    """Count one abstract Clifford per pair and retain the original wire width."""
+    """Count one abstract Clifford per pair and retain the original qubit width."""
     if isinstance(width, (int, float)) and (type(width) is not int or width < 1):
         raise ValueError("Swap resources require a positive integer width")
     return SymbolicResourceFormula(0, width, 0, 2 * width)

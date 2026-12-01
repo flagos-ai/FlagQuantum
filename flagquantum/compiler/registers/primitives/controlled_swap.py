@@ -67,7 +67,7 @@ def controlled_swap_with_predicate_ir(
     """Apply exact register SWAP under the source's negative or mixed controls.
 
     One control requires no scratch. For multiple controls the shared ladder
-    owns one clean wire and one classical slot per prefix conjunction.
+    owns one clean qubit and one classical slot per prefix conjunction.
     """
     _validate_wires(
         (*left, *right, *workspace, *(q for word in controls for q in word))
@@ -118,7 +118,7 @@ def control_bit_cswap_ir(
 
     A single new control prepends its activation bit to the existing
     predicate. Multiple new controls wrap an atomic Fredkin, with the last
-    work wire and slot used by the inner conjunction.
+    work qubit and slot used by the inner conjunction.
     """
     outer, values = bind_control_registers(controls, registers)
     _validate_wires((*outer, *existing_controls, left, right, *workspace))
@@ -168,8 +168,8 @@ def control_register_cswap_ir(
 ) -> tuple[Instruction, ...]:
     """Control a register CSwap while preserving the source's per-pair Ands.
 
-    Reserve the last work wire and slot for each pair in turn. The other
-    pairs of work wires and slots belong to the outer control predicate.
+    Reserve the last work qubit and slot for each pair in turn. The other
+    pairs of work qubits and slots belong to the outer control predicate.
     """
     if not left or len(left) != len(right):
         raise ValueError("Controlled swap requires equal nonempty register widths")

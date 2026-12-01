@@ -99,7 +99,7 @@ def weighted_column_components(
 ]:
     """Return product/compression steps, live parity word and inverse steps.
 
-    Addresses follow the caller's wire layout. The final word is MSB first.
+    Addresses follow the caller's qubit layout. The final word is MSB first.
     AND targets consume workspace in order and remain live through the consumer.
     Inverse AND steps erase their known targets with measurement feedback.
     """

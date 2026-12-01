@@ -124,7 +124,7 @@ def test_signed_workspace_lifetime_uses_existing_clean_pool(width: int) -> None:
     assert len(record.functions[0].blocks[0].operations) == 2
     bound = bind_register_program(record, (), clean=tuple(range(width)))
     assert bound.outputs == () and bound.circuit.instructions == ()
-    assert [(event.kind, event.wires, event.dirty) for event in bound.events] == [
+    assert [(event.kind, event.qubits, event.dirty) for event in bound.events] == [
         ("allocate", tuple(range(width)), False),
         ("free", tuple(range(width)), False),
     ]

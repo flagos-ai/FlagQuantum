@@ -34,7 +34,7 @@ def gf2_add_coefficients_ir(
     *,
     control: int | bool | ClassicalFieldCoefficient | None = None,
 ) -> tuple[Instruction, ...]:
-    """XOR aligned quantum wires, classical slots, and constants into target.
+    """XOR aligned quantum qubits, classical slots, and constants into target.
 
     Both words use big-endian coefficient order. Emit from the least
     significant coefficient in the locked generator's broadcast order.

@@ -21,7 +21,7 @@ from flagquantum.algorithms.primitives.elliptic_curve_fixed_point import (
 from flagquantum.core.ir.program.register_types import quantum_bit_type
 from flagquantum.core.ir.program.registers import Register
 from flagquantum.drawer.elliptic_curve_symbols import (
-    elliptic_curve_addition_wire_symbol,
+    elliptic_curve_addition_qubit_symbol,
 )
 from flagquantum.drawer.register_score import RegisterStep, layout_register_score
 from flagquantum.drawer.register_score_data import register_score_data
@@ -44,7 +44,7 @@ def test_complete_callbacks_and_original_unknown_port_failure(
     point = ECPoint(x, y, 17)
     source = ECAddR(n, point) if window is None else ECWindowAddR(n, point, window)
     callback = partial(
-        elliptic_curve_addition_wire_symbol,
+        elliptic_curve_addition_qubit_symbol,
         x=x,
         y=y,
         windowed_width=None if window is None else n,
@@ -112,8 +112,8 @@ def test_complete_original_score_geometry_and_native_renderer(
     )
     observed = register_score_data(
         score,
-        register_wire_symbol=partial(
-            elliptic_curve_addition_wire_symbol,
+        register_qubit_symbol=partial(
+            elliptic_curve_addition_qubit_symbol,
             x=0,
             y=1,
             windowed_width=None if window is None else width,

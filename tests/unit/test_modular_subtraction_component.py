@@ -110,7 +110,7 @@ def source_stream(
                 for e in bound.events
                 if e.kind == "allocate" and e.instruction_offset == cursor
             )
-            return (), {"reg": event.wires}
+            return (), {"reg": event.qubits}
         atomic = bloq.as_composite_bloq()
         start = max(w for wires in old.values() for w in wires) + 100
         dummy = tuple(range(start, start + 1000))

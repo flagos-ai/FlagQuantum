@@ -22,11 +22,11 @@ _DTYPE = torch.complex128
 
 
 def noisy_pauli_rotation(
-    paulis: str, p1: float, p2: float, p3: float, wires: tuple[int, ...]
+    paulis: str, p1: float, p2: float, p3: float, qubits: tuple[int, ...]
 ) -> Instruction:
     """Apply the four rotations in source order on big-endian Pauli operands."""
-    if not paulis or len(paulis) != len(wires) or set(paulis) - set("IXYZ"):
-        raise ValueError("Expected a nonempty Pauli word matching the wires")
+    if not paulis or len(paulis) != len(qubits) or set(paulis) - set("IXYZ"):
+        raise ValueError("Expected a nonempty Pauli word matching the qubits")
     probabilities = (1 - p1 - p2 - p3, p1, p2, p3)
     if any(not 0 <= p <= 1 for p in probabilities):
         raise ValueError("Rotation probabilities must define a valid mixture")
@@ -43,19 +43,19 @@ def noisy_pauli_rotation(
     )
     channel = KrausChannel("noisy_pauli_rotation", kraus)
     return Instruction(
-        channel.name, wires, matrix=channel.kraus, metadata={"is_channel": True}
+        channel.name, qubits, matrix=channel.kraus, metadata={"is_channel": True}
     )
 
 
 def storage_error(
-    kind: str, probabilities: tuple[float, ...], wires: tuple[int, ...]
+    kind: str, probabilities: tuple[float, ...], qubits: tuple[int, ...]
 ) -> tuple[Instruction, ...]:
-    """Apply each independent X or Z storage error to its declared wire."""
+    """Apply each independent X or Z storage error to its declared qubit."""
     if kind not in ("X", "Z"):
         raise ValueError("Storage error must be X or Z")
     channel_factory = bit_flip_channel if kind == "X" else phase_flip_channel
     instructions = []
-    for probability, wire in zip(probabilities, wires, strict=True):
+    for probability, wire in zip(probabilities, qubits, strict=True):
         channel = channel_factory(
             torch.tensor(probability, dtype=torch.float64), dtype=_DTYPE, device="cpu"
         )

@@ -1,6 +1,6 @@
 # Copyright 2023 Google LLC
 # SPDX-License-Identifier: Apache-2.0
-# Adapted from Qualtran v0.7.0 rotation atom wire symbols.
+# Adapted from Qualtran v0.7.0 rotation atom qubit symbols.
 # https://github.com/quantumlib/Qualtran/blob/bcb17bb25360ed68ce3bc084645db3e929799389/qualtran/bloqs/basic_gates/rotation.py
 
 """Pauli power and radian labels for typed register scores."""
@@ -13,7 +13,7 @@ from .register_score import RegisterStep
 from .register_score_data import SymbolClass
 
 
-def rotation_wire_symbol(
+def rotation_qubit_symbol(
     step: RegisterStep,
     register: Register | None,
     index: tuple[int, ...] | None,

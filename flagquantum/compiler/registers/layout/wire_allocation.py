@@ -40,16 +40,18 @@ class WireAllocation:
         count = unsigned_size(count)
         reused = min(count, self._workspace.available_count(dirty=dirty))
         self._check_growth(count - reused)
-        previous = self._workspace.allocate(reused, dirty=dirty).wires if reused else ()
+        previous = (
+            self._workspace.allocate(reused, dirty=dirty).qubits if reused else ()
+        )
         fresh = tuple(range(self._next_wire, self._next_wire + count - reused))
         if fresh:
             self._workspace.adopt(fresh, dirty=dirty)
         self._next_wire += len(fresh)
         return previous + fresh
 
-    def free(self, wire: int) -> None:
-        """Release a single live temporary wire onto the LIFO free stack."""
-        self._workspace.free_wires((wire,))
+    def free(self, qubit: int) -> None:
+        """Release a single live temporary qubit onto the LIFO free stack."""
+        self._workspace.free_qubits((qubit,))
 
     def _check_growth(self, count: int) -> None:
         if count > MAX_NUM_QUBITS - self._next_wire:

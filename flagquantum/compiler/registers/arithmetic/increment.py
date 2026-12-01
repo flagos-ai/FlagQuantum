@@ -61,9 +61,9 @@ def increment_ir(
 ) -> tuple[Instruction, ...]:
     """Increment a big-endian target, preserving control and zero clean carries.
 
-    Supply max(0, n-2) clean wires with a quantum control, or max(0, n-3)
+    Supply max(0, n-2) clean qubits with a quantum control, or max(0, n-3)
     without one. Measured paths require one reusable classical result slot.
-    Extra supplied clean wires remain untouched. False is not an upstream
+    Extra supplied clean qubits remain untouched. False is not an upstream
     QubitOrTrue control and is refused explicitly.
     """
     if control is not True and type(control) is not int:

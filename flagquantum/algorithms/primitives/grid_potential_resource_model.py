@@ -81,7 +81,7 @@ def source_grid_pair_potential_cost(
     erase = source_out_of_place_add_cost(
         coordinate, adjoint=True, legacy_shims=legacy_shims
     )
-    # The source greedy schedule returns the system wires before the
+    # The source greedy schedule returns the system qubits before the
     # inverse-distance stages and releases coefficients after the cubic.
     calls = (
         CostCall(addition, 3, system - 2 * coordinate + 2 * difference),

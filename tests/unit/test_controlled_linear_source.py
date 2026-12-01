@@ -221,7 +221,7 @@ def test_one_bit_complete_operator_every_complex_branch_and_append(
         zip(("ctrl", "a", "b", "target"), inputs, strict=True)
     )
     allocations = tuple(
-        w for event in bound.events if event.kind == "allocate" for w in event.wires
+        w for event in bound.events if event.kind == "allocate" for w in event.qubits
     )
     assert_source(
         bound.circuit.instructions,

@@ -647,26 +647,26 @@ def import_cirq(
     circuit: Any,
     *,
     allow_lossy: bool = False,
-    wire_order: tuple[Any, ...] | None = None,
+    qubit_order: tuple[Any, ...] | None = None,
 ) -> CirqImportResult:
     """Convert a static Cirq ``Circuit`` to canonical FlagQuantum IR."""
 
     cirq = _cirq()
     if not isinstance(circuit, (cirq.Circuit, cirq.FrozenCircuit)):
         raise TypeError("from_cirq requires cirq.Circuit or cirq.FrozenCircuit")
-    if wire_order is not None:
+    if qubit_order is not None:
         if (
-            not isinstance(wire_order, tuple)
-            or not wire_order
-            or any(not isinstance(q, cirq.Qid) or q.dimension != 2 for q in wire_order)
-            or len(set(wire_order)) != len(wire_order)
-            or not circuit.all_qubits() <= set(wire_order)
+            not isinstance(qubit_order, tuple)
+            or not qubit_order
+            or any(not isinstance(q, cirq.Qid) or q.dimension != 2 for q in qubit_order)
+            or len(set(qubit_order)) != len(qubit_order)
+            or not circuit.all_qubits() <= set(qubit_order)
         ):
             raise ValueError(
-                "wire_order requires distinct two-dimensional qubits covering the circuit"
+                "qubit_order requires distinct two-dimensional qubits covering the circuit"
             )
     return _import_static_cirq(
-        cirq, circuit, allow_lossy=allow_lossy, wire_order=wire_order
+        cirq, circuit, allow_lossy=allow_lossy, qubit_order=qubit_order
     )
 
 
@@ -675,13 +675,13 @@ def _import_static_cirq(
     circuit: Any,
     *,
     allow_lossy: bool = False,
-    wire_order: tuple[Any, ...] | None = None,
+    qubit_order: tuple[Any, ...] | None = None,
 ) -> CirqImportResult:
     issues: list[CirqConversionIssue] = []
     wires = (
         _qubit_map(cirq, circuit, issues)
-        if wire_order is None
-        else {qubit: index for index, qubit in enumerate(wire_order)}
+        if qubit_order is None
+        else {qubit: index for index, qubit in enumerate(qubit_order)}
     )
     instructions: list[Instruction] = []
     _check_cirq_symbol_identity(cirq, circuit.all_operations())
@@ -811,9 +811,9 @@ def from_cirq(
     circuit: Any,
     *,
     allow_lossy: bool = False,
-    wire_order: tuple[Any, ...] | None = None,
+    qubit_order: tuple[Any, ...] | None = None,
 ) -> CircuitIR:
-    return import_cirq(circuit, allow_lossy=allow_lossy, wire_order=wire_order).ir
+    return import_cirq(circuit, allow_lossy=allow_lossy, qubit_order=qubit_order).ir
 
 
 def _export_gate(cirq: Any, instruction: Instruction, params: list[Any]) -> Any:

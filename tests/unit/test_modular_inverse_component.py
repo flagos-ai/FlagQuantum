@@ -76,9 +76,9 @@ def test_inlined_source_stream_directional_history_and_resources(
     peak = len(live)
     for event in bound.events:
         if event.kind == "allocate":
-            live.update(event.wires)
+            live.update(event.qubits)
         else:
-            live.difference_update(event.wires)
+            live.difference_update(event.qubits)
         peak = max(peak, len(live))
     assert peak == get_cost_value(source, QubitCount())
     assert live == {w for word in bound.outputs for w in word}

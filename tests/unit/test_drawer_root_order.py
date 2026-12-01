@@ -153,7 +153,7 @@ def test_root_typed_callbacks_preserve_source_events_and_stateful_glyphs(
     source_symbols(monkeypatch, source, source_events, numbered=True)
     actual = register_score_data(
         component_register_score(record),
-        register_wire_symbol=native_symbols(actual_events, numbered=True),
+        register_qubit_symbol=native_symbols(actual_events, numbered=True),
     )
     expected = get_musical_score_data(source)
     assert actual_events == source_events

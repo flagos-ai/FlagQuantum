@@ -367,7 +367,7 @@ def test_internal_karatsuba_arbitrary_target_complex_map_and_inverse(
         karatsuba_implementation_program(dtype(width, modulus), modulus=modulus)
     )
     data = 3 * width
-    active = max([data, *(wire + 1 for event in bound.events for wire in event.wires)])
+    active = max([data, *(wire + 1 for event in bound.events for wire in event.qubits)])
     count = active + 1
     state = torch.zeros(1 << count, dtype=torch.complex128)
     expected = torch.zeros_like(state)
@@ -418,7 +418,7 @@ def test_internal_karatsuba_all_pairs_arbitrary_target_sparse_state(
         karatsuba_implementation_program(dtype(width, modulus), modulus=modulus)
     )
     data = 3 * width
-    active = max([data, *(wire + 1 for event in bound.events for wire in event.wires)])
+    active = max([data, *(wire + 1 for event in bound.events for wire in event.qubits)])
     pairs = torch.arange(1 << (2 * width), dtype=torch.int64)
     mask = (1 << width) - 1
     target = (pairs * 19 + 7) & mask

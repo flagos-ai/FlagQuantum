@@ -32,10 +32,10 @@ def mixed_modular_addition_program(
     btol: float = inf,
     subtract: bool = False,
 ) -> ReversiblePhaseProgram:
-    """Build the fixed-wire modular operation for inputs in [0, modulus).
+    """Build the fixed-qubit modular operation for inputs in [0, modulus).
 
     Words use big-endian order. Modulus coefficients may be constants,
-    caller-defined classical bits, or quantum wires. Clean work starts at
+    caller-defined classical bits, or quantum qubits. Clean work starts at
     zero. Leaf resets on known-zero work are represented by that precondition.
     The returned artifact preserves the source effect scopes and their saved
     guards. Local execution uses bind_reversible_phase_execution.
@@ -71,9 +71,9 @@ def mixed_modular_addition_program(
         operations.extend(fragment.operations[len(prefix) :])
         used_width = max(used_width, fragment.n_bits)
 
-    def hmr(wire: int) -> None:
+    def hmr(qubit: int) -> None:
         nonlocal used_width
-        operations.append(ReversiblePhaseOperation("hmr", (wire,), result_bit=result))
+        operations.append(ReversiblePhaseOperation("hmr", (qubit,), result_bit=result))
         used_width = max(used_width, result + 1)
 
     sign, auxiliary = clean[:2]

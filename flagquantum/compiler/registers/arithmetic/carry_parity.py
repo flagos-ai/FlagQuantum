@@ -88,9 +88,9 @@ def carry_parity_ir(
 
     Words are big-endian and the target selects the least significant source
     positions. An absent offset bit is zero. Offset and carry-in may be
-    constants, defined classical slots or quantum wires. The clean carry, if
+    constants, defined classical slots or quantum qubits. The clean carry, if
     used, starts and ends at zero and reuses the caller's measurement slot.
-    A coherent three-control gate may borrow the lowest non-operand wire ID.
+    A coherent three-control gate may borrow the lowest non-operand qubit ID.
     The locked multi-bit path requires a quantum enable because the
     unconditional broadcasts have incompatible lengths.
     """

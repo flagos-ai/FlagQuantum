@@ -102,7 +102,9 @@ def test_create_and_consume_preserve_caller_spectator_and_empty_handles(
     )
     assert inverse.outputs == ()
     assert forward.circuit.instructions == inverse.circuit.instructions == ()
-    assert all(width not in event.wires for event in (*forward.events, *inverse.events))
+    assert all(
+        width not in event.qubits for event in (*forward.events, *inverse.events)
+    )
 
 
 @pytest.mark.parametrize(

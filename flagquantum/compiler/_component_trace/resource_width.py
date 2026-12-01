@@ -124,7 +124,7 @@ def query_resource_logical_width(
                 return smax(split, child(BookkeepingCall("join", 0)))
             local = child(node.child)
             join = child(BookkeepingCall("join", node.width))
-            # Each single-wire call has all other wires as live bystanders.
+            # Each single-qubit call has all other qubits as live bystanders.
             # Equal independent calls can share one representative occurrence.
             return estimate_connection_width(
                 [

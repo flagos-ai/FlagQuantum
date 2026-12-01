@@ -15,7 +15,7 @@ from ....core.ir.program.registers import Register
 from ....core.ir.program.signatures import Signature
 from ..component_builder import ComponentProgramBuilder
 from ..component_expansion import expand_component_calls_once
-from ..control.unary_wire_calls import adjoint_unary_wire_program
+from ..control.unary_wire_calls import adjoint_unary_qubit_program
 from ..lookup.majorana_component import majorana_program
 
 
@@ -56,4 +56,4 @@ def hubbard_majorana_program(
     builder = ComponentProgramBuilder(Signature(child.functions[0].registers or ()))
     root = builder.finalize(builder.call_program(child, builder.inputs))
     root = expand_component_calls_once(root)[0]
-    return adjoint_unary_wire_program(root) if adjoint else root
+    return adjoint_unary_qubit_program(root) if adjoint else root

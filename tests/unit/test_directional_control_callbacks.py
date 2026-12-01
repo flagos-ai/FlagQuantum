@@ -142,7 +142,7 @@ def test_directional_whole_existing_adjoint(old: int, new: int, expanded: bool) 
     )
     assert bound.outputs == ((0,), (1,), (2, 3))
     assert not any(
-        event.kind == "free" and set(event.wires) & set(range(4))
+        event.kind == "free" and set(event.qubits) & set(range(4))
         for event in bound.events
     )
     bits = {

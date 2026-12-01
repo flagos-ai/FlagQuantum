@@ -20,7 +20,7 @@ _DIRECTIONAL_BOXES: dict[RegisterSide, SymbolClass] = {
 }
 
 
-def and_wire_symbol(
+def and_qubit_symbol(
     step: RegisterStep,
     register: Register | None,
     index: tuple[int, ...] | None,
@@ -38,7 +38,7 @@ def and_wire_symbol(
     return "Circle", {"filled": bool(values[0] if control == 0 else values[1])}
 
 
-def multi_and_wire_symbol(
+def multi_and_qubit_symbol(
     step: RegisterStep,
     register: Register | None,
     index: tuple[int, ...] | None,

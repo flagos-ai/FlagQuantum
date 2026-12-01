@@ -58,7 +58,7 @@ def programmable_rotation_array_ir(
     Load and QROM workspace start and finish clean. A rotation may borrow
     the declared subset of QROM workspace and its associated classical slots
     between lookups. Interleavers may borrow the same declared scratch for a
-    scalar carrier. Each local stage must restore those wires before returning.
+    scalar carrier. Each local stage must restore those qubits before returning.
     An empty target retains source scalar rotations on the load controls.
     """
     if (

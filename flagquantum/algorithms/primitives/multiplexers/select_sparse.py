@@ -84,7 +84,7 @@ class SelectSparse:
 
     @staticmethod
     def source_requirements(num_spin_orb: int) -> tuple[int, int]:
-        """Return reusable clean wires and classical slots for the source path."""
+        """Return reusable clean qubits and classical slots for the source path."""
         if type(num_spin_orb) is int and num_spin_orb == 2:
             return 0, 0
         work = bounded_majorana_workspace(num_spin_orb, controlled=True)
@@ -109,7 +109,7 @@ class SelectSparse:
     def source_resource_model(
         cls, num_spin_orb: int, *, control_value: int | None = None
     ) -> ComponentCost:
-        """Count the locked SELECT graph without assigning physical wires."""
+        """Count the locked SELECT graph without assigning physical qubits."""
         signature = cls.source_signature(num_spin_orb, control_value=control_value)
         width = int(signature.n_qubits())
         active = num_spin_orb + (num_spin_orb - 1).bit_length()

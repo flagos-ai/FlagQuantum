@@ -1,6 +1,6 @@
 # Copyright 2023 Google LLC
 # SPDX-License-Identifier: Apache-2.0
-# Adapted from Qualtran v0.7.0 x_basis.py and z_basis.py wire symbols.
+# Adapted from Qualtran v0.7.0 x_basis.py and z_basis.py qubit symbols.
 # https://github.com/quantumlib/Qualtran/tree/bcb17bb25360ed68ce3bc084645db3e929799389/qualtran/bloqs/basic_gates
 
 """Native score labels for basis vectors and Pauli atoms."""
@@ -8,12 +8,12 @@
 from typing import Literal
 
 from ..core.ir.program.registers import Register
-from .partition_symbols import partition_wire_symbol
+from .partition_symbols import partition_qubit_symbol
 from .register_score import RegisterStep
 from .register_score_data import SymbolClass
 
 
-def basis_vector_wire_symbol(
+def basis_vector_qubit_symbol(
     step: RegisterStep,
     register: Register | None,
     index: tuple[int, ...] | None,
@@ -21,11 +21,11 @@ def basis_vector_wire_symbol(
     label: str,
 ) -> tuple[SymbolClass, dict[str, str | int | bool]]:
     """Use the vector value and the existing directional register glyph."""
-    symbol, attributes = partition_wire_symbol(step, register, ())
+    symbol, attributes = partition_qubit_symbol(step, register, ())
     return symbol, attributes if register is None else {"text": label}
 
 
-def pauli_basis_wire_symbol(
+def pauli_basis_qubit_symbol(
     step: RegisterStep,
     register: Register | None,
     index: tuple[int, ...] | None,

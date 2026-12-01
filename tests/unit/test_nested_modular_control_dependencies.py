@@ -148,7 +148,7 @@ def test_one_bit_comparison_full_primitives_complex_histories_and_append(
         for r, wires in zip(record.functions[0].registers or (), inputs, strict=True)
     }
     allocations = tuple(
-        w for event in bound.events if event.kind == "allocate" for w in event.wires
+        w for event in bound.events if event.kind == "allocate" for w in event.qubits
     )
     assert_source(
         bound.circuit.instructions,
@@ -469,7 +469,7 @@ def _assert_doubling_source_composition(record: Any, source: Any) -> Counter[str
             wire
             for event in local.events
             if event.kind == "allocate"
-            for wire in event.wires
+            for wire in event.qubits
         )
         output_ports: dict[str, tuple[int, ...]] = {}
         # Reassemble named array outputs from the flattened binding contract.

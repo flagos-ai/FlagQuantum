@@ -29,7 +29,7 @@ from flagquantum.core.ir.program.register_types import quantum_bit_type
 from flagquantum.core.ir.program.registers import Register
 from flagquantum.core.ir.program.signatures import Signature
 from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.partition_symbols import split_join_wire_symbol
+from flagquantum.drawer.partition_symbols import split_join_qubit_symbol
 from flagquantum.drawer.register_score_data import register_score_data
 from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
 from tests.unit.register_source_graph import source_line_qubit_index
@@ -115,7 +115,7 @@ def test_polynomial_control_keeps_typed_coefficient_order_and_state(
     assert_source_geometry(
         register_score_data(
             component_register_score(controlled),
-            register_wire_symbol=split_join_wire_symbol,
+            register_qubit_symbol=split_join_qubit_symbol,
         ),
         get_musical_score_data(composite),
         ordered_ports=True,

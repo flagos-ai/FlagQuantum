@@ -22,7 +22,7 @@ from flagquantum.algorithms.primitives.grid_potential_resource_model import (
     source_grid_pair_potential_signature,
     source_grid_potential_signature,
 )
-from flagquantum.drawer.chemistry_symbols import grid_energy_wire_symbol
+from flagquantum.drawer.chemistry_symbols import grid_energy_qubit_symbol
 from flagquantum.drawer.register_score import RegisterStep, layout_register_score
 from flagquantum.drawer.register_score_data import (
     export_register_score_json,
@@ -92,7 +92,7 @@ def test_energy_score_matches_frozen_source_and_survives_json_render(
     )
     data = register_score_data(
         layout,
-        register_wire_symbol=partial(grid_energy_wire_symbol, term=term, label=label),
+        register_qubit_symbol=partial(grid_energy_qubit_symbol, term=term, label=label),
     )
     assert_source_geometry(data, get_musical_score_data(graph), ordered_ports=True)
     serialized = export_register_score_json(data)

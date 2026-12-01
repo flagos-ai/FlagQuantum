@@ -362,7 +362,7 @@ def test_original_xgate_inference_and_mismatched_tensor_effect(
     assert [(gate.name, gate.wires) for gate in instructions] == [("x", (0,))] * (
         2 if output is None else 1
     )
-    assert [(event.kind, event.wires) for event in bound.events] == [
+    assert [(event.kind, event.qubits) for event in bound.events] == [
         ("allocate", (0,)),
         ("free", (0,)),
     ]

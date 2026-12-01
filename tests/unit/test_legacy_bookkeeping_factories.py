@@ -188,7 +188,7 @@ def test_complete_serialized_lifetime_view_gate_cycle_restores_complex_workspace
         record, ((1,),), clean=() if dirty else work, borrowed=work if dirty else ()
     )
     assert bound.outputs == ((1,),)
-    assert [(event.kind, event.wires, event.dirty) for event in bound.events] == [
+    assert [(event.kind, event.qubits, event.dirty) for event in bound.events] == [
         ("allocate", work, dirty),
         ("free", work, dirty),
     ]

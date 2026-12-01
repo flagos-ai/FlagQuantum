@@ -1993,6 +1993,8 @@ def test_tapered_h2_uccsd_trains_on_two_qubits(encoding: str | None) -> None:
 
 @pytest.mark.parametrize("name", REGISTER_EXAMPLES)
 def test_register_example_executes_its_workflow(name: str) -> None:
+    if name == "register_subtraction":
+        pytest.importorskip("numpy", reason="Typed register builder requires NumPy")
     output = _run(name)
     assert REGISTER_EXAMPLES[name] in output, output
 

@@ -22,7 +22,7 @@ class SelectSingleFactorization:
     """Apply the selected Jordan–Wigner pair on the successful branch.
 
     Spatial addresses p and q are big-endian and must select populated orbitals.
-    System wires are ordered by orbital, then spin. Both success flags must be
+    System qubits are ordered by orbital, then spin. Both success flags must be
     one. Pass the optional nonzero-factor flag for the second SELECT in the
     full encoding. An optional coefficient sign applies a phase on the same
     active branch. All caller-owned work starts and returns to zero.
@@ -40,7 +40,7 @@ class SelectSingleFactorization:
 
     @staticmethod
     def workspace_size(spin_orbitals: int, *, additional_control: bool = False) -> int:
-        """Return clean predicate wires followed by reusable Majorana work."""
+        """Return clean predicate qubits followed by reusable Majorana work."""
         predicate_size = 1 + int(additional_control)
         if type(spin_orbitals) is int and spin_orbitals == 2:
             return predicate_size

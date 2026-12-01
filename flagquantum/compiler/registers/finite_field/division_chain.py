@@ -2,7 +2,7 @@
 # Adapted from the locked Kickmix division and quotient erasure generators.
 # https://github.com/quantumlib/Qualtran/blob/9a0c11a4ee7697c082fbf8f2e1e8bf4a71fcb453/kickmix/src/kickmix/gen/gf_arithmetic/gen_gf_div.cc
 
-"""Binary-field division and measured erasure on fixed register wires."""
+"""Binary-field division and measured erasure on fixed register qubits."""
 
 from ....core.ir import Instruction
 from ..._component_trace.trace import ComponentCall
@@ -35,7 +35,7 @@ def _division_workspace(
         raise ValueError("Division requires equal dividend, divisor, and target widths")
     if len(workspace) != field_division_workspace_size(width):
         raise ValueError("Division workspace must fit the inverse word and chain")
-    # The two inputs are read in separate stages and may share wires.
+    # The two inputs are read in separate stages and may share qubits.
     _validate_registers(dividend, target, workspace)
     _validate_registers(divisor, target, workspace)
     return workspace[:width], workspace[width:]

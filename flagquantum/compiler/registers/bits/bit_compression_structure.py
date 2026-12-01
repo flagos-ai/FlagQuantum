@@ -13,7 +13,7 @@ CompressionComponent = tuple[Literal["cx", "and"], tuple[int, ...]]
 def compression_components(
     a: int, b: int, total: int, carry: int
 ) -> tuple[CompressionComponent, ...]:
-    """Return the source forward three-to-two adder over explicit wire identities."""
+    """Return the source forward three-to-two adder over explicit qubit identities."""
     return (
         ("cx", (a, b)),
         ("cx", (a, total)),

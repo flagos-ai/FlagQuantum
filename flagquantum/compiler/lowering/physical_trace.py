@@ -81,7 +81,7 @@ def _scoped_records(
 def lower_physical_trace(
     gates: tuple[Instruction, ...],
     inputs: int,
-    fallback_wire: int,
+    fallback_qubit: int,
     export: PhysicalTrace,
     *,
     reorder_feedback: bool = True,
@@ -92,7 +92,7 @@ def lower_physical_trace(
     setup = tuple(ClassicalXor((), bit).instruction() for bit in known)
     offsets: dict[int, int] = {}
     width = 1 + max(
-        fallback_wire, max((q for gate in gates for q in gate.wires), default=0)
+        fallback_qubit, max((q for gate in gates for q in gate.wires), default=0)
     )
     lowered = lower_reversible_phase(
         CircuitIR(width, (*setup, *gates)), operation_offsets=offsets

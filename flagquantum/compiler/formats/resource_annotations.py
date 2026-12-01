@@ -15,7 +15,7 @@ _FIELDS = ("clifford", "rotations", "t")
 
 
 def _annotation_factory() -> Any:
-    """Build the wire schema in its own lazy descriptor pool."""
+    """Build the qubit schema in its own lazy descriptor pool."""
     return message_factory(
         "ResourceAnnotation", tuple((name, "INT64") for name in _FIELDS)
     )
@@ -25,7 +25,7 @@ def serialize_resource_annotation(cost: GateCost) -> bytes:
     """Serialize legacy counts already reduced to T, rotations, and Clifford.
 
     Use the existing legacy budget projection for a factored gate model.
-    Sign and range are the proto3 signed int64 wire contract.
+    Sign and range are the proto3 signed int64 qubit contract.
     """
     if any((cost.and_bloq, cost.toffoli, cost.cswap, cost.measurement)):
         raise SerializationError("Resource annotation requires reduced legacy counts")

@@ -175,7 +175,7 @@ def test_concrete_foreign_lifetimes_roundtrip_supported_wire_dtypes(
         borrowed=(width,) if width == 0 else wires if dirty else (),
     )
     assert bound.circuit.instructions == () and bound.outputs == ()
-    assert [(event.kind, event.wires, event.dirty) for event in bound.events] == [
+    assert [(event.kind, event.qubits, event.dirty) for event in bound.events] == [
         ("allocate", wires, dirty),
         ("free", wires, dirty),
     ]
@@ -188,7 +188,7 @@ def test_concrete_foreign_lifetimes_roundtrip_supported_wire_dtypes(
         )
         assert not source_pool.live
         assert source_pool.events == [
-            (event.kind, event.wires, event.dirty) for event in bound.events
+            (event.kind, event.qubits, event.dirty) for event in bound.events
         ]
     else:
         try:

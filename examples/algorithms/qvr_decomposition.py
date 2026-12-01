@@ -33,8 +33,8 @@ from flagquantum.core.ir.program.register_types import fixed_point_register_type
 from flagquantum.core.ir.program.registers import Register
 from flagquantum.drawer.component_score import component_register_score
 from flagquantum.drawer.partition_symbols import (
-    partition_wire_symbol,
-    split_join_wire_symbol,
+    partition_qubit_symbol,
+    split_join_qubit_symbol,
 )
 from flagquantum.drawer.register_score import RegisterStep
 from flagquantum.drawer.register_score_data import (
@@ -43,7 +43,7 @@ from flagquantum.drawer.register_score_data import (
     SymbolClass,
     register_score_data,
 )
-from flagquantum.drawer.rotation_symbols import rotation_wire_symbol
+from flagquantum.drawer.rotation_symbols import rotation_qubit_symbol
 
 
 def qvr_program(
@@ -110,7 +110,7 @@ def qvr_symbols(
         step: RegisterStep, register: Register | None, index: tuple[int, ...] | None
     ) -> tuple[SymbolClass, dict[str, str | int | bool]]:
         if step.name in rotations:
-            return rotation_wire_symbol(
+            return rotation_qubit_symbol(
                 step,
                 register,
                 index,
@@ -121,7 +121,7 @@ def qvr_symbols(
         ports = functions[step.name].registers or ()
         names = tuple(r.name for r in ports)
         if names == ("reg", "reg") or names == ("reg",):
-            return split_join_wire_symbol(step, register, index)
+            return split_join_qubit_symbol(step, register, index)
         if register is None:
             if names == ("a", "result"):
                 label = "a^2"
@@ -139,7 +139,7 @@ def qvr_symbols(
             return "TextBox", {
                 "text": "QvrPhaseGradient" if "phase_grad" in names else "QvrZPow"
             }
-        return partition_wire_symbol(step, register, index)
+        return partition_qubit_symbol(step, register, index)
 
     return supply
 

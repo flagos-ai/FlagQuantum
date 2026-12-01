@@ -110,7 +110,7 @@ def recursive_lookup_operations(
                 )
             return
         lease = pool.allocate(1)
-        anc = lease.wires[0]
+        anc = lease.qubits[0]
         bit = word[-1]
         controls = () if parent is None else (parent,)
         operations.extend(

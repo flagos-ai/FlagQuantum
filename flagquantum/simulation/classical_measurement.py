@@ -17,7 +17,7 @@ from .classical_distributions import ClassicalDistribution
 
 @dataclass(frozen=True)
 class MeasurementOutcomePhase:
-    """Defer a sign until the named output wire's measured value is available."""
+    """Defer a sign until the named output qubit's measured value is available."""
 
     register: str
     index: tuple[int, ...] = ()
@@ -54,7 +54,7 @@ def apply_classical_phase(
 ) -> complex:
     """Apply a bound output sign or a validated numerical phase contribution.
 
-    The graph owner binds output wire names and indices to values before this
+    The graph owner binds output qubit names and indices to values before this
     call. This helper does not traverse a graph, validate output domains or
     validate the incoming accumulated phase a second time.
     """

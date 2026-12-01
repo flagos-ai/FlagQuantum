@@ -1,6 +1,6 @@
 # Copyright 2023 Google LLC
 # SPDX-License-Identifier: Apache-2.0
-# Adapted from Qualtran v0.7.0 CtrlSpec and _ControlledBase.wire_symbol.
+# Adapted from Qualtran v0.7.0 CtrlSpec and _ControlledBase per-port glyph protocol.
 # https://github.com/quantumlib/Qualtran/blob/bcb17bb25360ed68ce3bc084645db3e929799389/qualtran/_infra/controlled.py
 # Multi-control dispatch also follows bloqs/mcmt/multi_control_pauli.py.
 
@@ -13,11 +13,11 @@ from .register_score import RegisterStep
 from .register_score_data import (
     RegisterWireSymbolSupplier,
     SymbolClass,
-    adjoint_wire_symbol,
+    adjoint_qubit_symbol,
 )
 
 
-def control_register_wire_symbol(
+def control_register_qubit_symbol(
     register: Register, index: tuple[int, ...], values: tuple[int, ...] | None
 ) -> tuple[SymbolClass, dict[str, str | int | bool]]:
     """Draw a bit polarity or word value, with None for an unknown activation.
@@ -34,7 +34,7 @@ def control_register_wire_symbol(
     return "TextBox", {"text": str(value)}
 
 
-def controlled_wire_title(
+def controlled_qubit_title(
     symbol: SymbolClass, attributes: dict[str, str | int | bool]
 ) -> tuple[SymbolClass, dict[str, str | int | bool]]:
     """Wrap an existing Text title while preserving the source empty-title rule."""
@@ -44,7 +44,7 @@ def controlled_wire_title(
     return "Text", {"text": f"C[{text}]" if text != "" else "", "fontsize": 10}
 
 
-def control_predicate_wire_symbol(
+def control_predicate_qubit_symbol(
     step: "RegisterStep",
     register: Register | None,
     index: tuple[int, ...] | None,
@@ -54,8 +54,8 @@ def control_predicate_wire_symbol(
 ) -> tuple[SymbolClass, dict[str, str | int | bool]]:
     """Present grouped equality controls and directional predicate outputs."""
     if uncompute:
-        return adjoint_wire_symbol(
-            *control_predicate_wire_symbol(
+        return adjoint_qubit_symbol(
+            *control_predicate_qubit_symbol(
                 step,
                 None if register is None else register.adjoint(),
                 index,
@@ -68,7 +68,7 @@ def control_predicate_wire_symbol(
         if index is None:
             raise ValueError("Control presentation requires an element index")
         group = int(register.name[5:])
-        return control_register_wire_symbol(register, index, values[group])
+        return control_register_qubit_symbol(register, index, values[group])
     text = "C" if register.name == "target" else register.name
     if register.name != "target" and index:
         text += "[" + ", ".join(map(str, index)) + "]"
@@ -80,7 +80,7 @@ def control_predicate_wire_symbol(
     return glyphs[register.side], {"text": text}
 
 
-def multi_control_wire_symbol(
+def multi_control_qubit_symbol(
     step: "RegisterStep",
     register: Register | None,
     index: tuple[int, ...] | None,
@@ -104,4 +104,4 @@ def multi_control_wire_symbol(
         raise ValueError("Multi-control wire polarities are symbolic")
     if index is None:
         raise ValueError("Multi-control presentation requires an element index")
-    return control_register_wire_symbol(register, index, values)
+    return control_register_qubit_symbol(register, index, values)

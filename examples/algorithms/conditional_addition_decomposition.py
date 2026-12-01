@@ -18,7 +18,7 @@ from flagquantum.compiler.registers.arithmetic.conditional_addition_graph import
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
 from flagquantum.core.ir.program.signatures import Signature
 from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.partition_symbols import partition_wire_symbol
+from flagquantum.drawer.partition_symbols import partition_qubit_symbol
 from flagquantum.drawer.register_score_data import MusicalScoreData, register_score_data
 
 
@@ -56,5 +56,5 @@ def conditional_addition_score(
     # Frozen source drawings reject Controlled(BitwiseNot)'s TextBox title.
     return register_score_data(
         component_register_score(record, record.functions[0].name),
-        register_wire_symbol=partition_wire_symbol,
+        register_wire_symbol=partition_qubit_symbol,
     )

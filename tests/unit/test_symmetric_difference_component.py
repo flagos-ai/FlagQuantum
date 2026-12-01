@@ -128,9 +128,9 @@ def test_complete_signature_resources_all_small_sets_and_self_inverse(
     live: set[int] = set()
     for event in bound.events:
         if event.kind == "allocate":
-            live.update(event.wires)
+            live.update(event.qubits)
         else:
-            live.difference_update(event.wires)
+            live.difference_update(event.qubits)
     assert not live
 
 

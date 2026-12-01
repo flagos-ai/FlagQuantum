@@ -48,7 +48,7 @@ class CurveWindowProduct:
         workspace: tuple[int, ...],
         bits: tuple[int, ...],
     ) -> tuple[tuple[Instruction, ...], tuple[int, ...], tuple[Instruction, ...]]:
-        """Return compute, rotated product wires, and cleanup in matching layouts."""
+        """Return compute, rotated product qubits, and cleanup in matching layouts."""
         n, w = self.width, self.window
         if len(x) != n or len(y) != n or len(workspace) != self.work_size:
             raise ValueError(

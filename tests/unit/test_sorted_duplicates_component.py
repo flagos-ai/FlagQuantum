@@ -106,7 +106,7 @@ def source_stream(
             if event.kind == "allocate"
             and event.instruction_offset is not None
             and cursor <= event.instruction_offset < cursor + count
-            for w in event.wires
+            for w in event.qubits
         )
         if isinstance(bloq, LinearDepthHalfLessThan):
             if bloq.uncompute:
@@ -177,9 +177,9 @@ def test_whole_source_calls_operands_feedback_outputs_and_resources(
     peak = 0
     for event in bound.events:
         if event.kind == "allocate":
-            active.update(event.wires)
+            active.update(event.qubits)
         else:
-            active.difference_update(event.wires)
+            active.difference_update(event.qubits)
         peak = max(peak, len(active))
     assert not active
     assert logical + peak == get_cost_value(source, QubitCount())

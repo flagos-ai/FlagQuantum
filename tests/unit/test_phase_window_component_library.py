@@ -168,7 +168,7 @@ def test_rectangular_empty_graph_retains_tensor_failure_and_live_context() -> No
     )
     assert bound.outputs == ((),)
     assert bound.circuit.instructions == ()
-    assert all(event.wires == () and not event.dirty for event in bound.events)
+    assert all(event.qubits == () and not event.dirty for event in bound.events)
     columns = []
     for basis in range(2):
         initial = torch.zeros(2, dtype=torch.complex128)

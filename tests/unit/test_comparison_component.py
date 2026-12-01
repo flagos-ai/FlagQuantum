@@ -69,7 +69,7 @@ def integer_types(width: int, encoding: str) -> tuple[RegisterType, Any]:
 
 def allocation_order(bound: BoundRegisterProgram) -> tuple[int, ...]:
     return tuple(
-        w for event in bound.events if event.kind == "allocate" for w in event.wires
+        w for event in bound.events if event.kind == "allocate" for w in event.qubits
     )
 
 

@@ -121,23 +121,23 @@ def _control_body(
 
 def local_unitary_ir(
     matrix: Sequence[Sequence[complex]] | Matrix,
-    wires: tuple[int, ...],
+    qubits: tuple[int, ...],
     *,
     control: int | None = None,
 ) -> tuple[Instruction, ...]:
     """Synthesize a local matrix, optionally under one positive binary control.
 
-    Wires are ordered MSB first. No quantum work, measurement or classical slots
-    are required. The complete scalar phase is retained on an existing wire or
+    Qubits are ordered MSB first. No quantum work, measurement or classical slots
+    are required. The complete scalar phase is retained on an existing qubit or
     becomes a phase on the control. The result contains named native gates only.
     Invalid shapes, nonfinite/nonunitary matrices and larger target words raise
     ValueError. Larger algorithms must supply their own decomposed local leaves.
     """
-    _validate_wires(wires if control is None else (control, *wires))
-    if len(wires) not in (1, 2):
-        raise ValueError("Local unitary synthesis requires one or two target wires")
+    _validate_wires(qubits if control is None else (control, *qubits))
+    if len(qubits) not in (1, 2):
+        raise ValueError("Local unitary synthesis requires one or two target qubits")
     value = np.array(matrix, dtype=np.complex128, copy=True)
-    dimension = 1 << len(wires)
+    dimension = 1 << len(qubits)
     if (
         value.shape != (dimension, dimension)
         or not np.isfinite(value).all()
@@ -146,16 +146,16 @@ def local_unitary_ir(
         )
     ):
         raise ValueError("Local synthesis requires a finite unitary of matching shape")
-    if len(wires) == 1:
-        body = _exact_one(value.tolist(), wires[0])
+    if len(qubits) == 1:
+        body = _exact_one(value.tolist(), qubits[0])
         return body if control is None else _control_body(body, control)
     local = _kak_body(value)
     angle = _kak_scalar(value, local)
     body = tuple(
-        Instruction(g.name, tuple(wires[w] for w in g.wires), g.params) for g in local
+        Instruction(g.name, tuple(qubits[w] for w in g.wires), g.params) for g in local
     )
     if control is None:
-        return (*body, *scalar_phase_ir(wires[0], angle))
+        return (*body, *scalar_phase_ir(qubits[0], angle))
     return (
         *_control_body(body, control),
         Instruction("phase", (control,), params={"theta": angle}),

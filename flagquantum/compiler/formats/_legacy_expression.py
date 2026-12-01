@@ -460,7 +460,7 @@ def parse_legacy_expression(text: str) -> Expr:
             return value if isinstance(node.op, ast.UAdd) else -value
         elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mult):
             # Construct one product so intermediate scalar multiplication cannot
-            # distribute into a sum and change the source's printed wire value.
+            # distribute into a sum and change the source's printed qubit value.
             result = sympy.Mul(*factors(node))
             _check_integer_size(result)
             return result

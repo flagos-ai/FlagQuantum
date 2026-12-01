@@ -7,7 +7,7 @@ import pytest
 
 from flagquantum.core.ir.program.register_types import quantum_bit_type
 from flagquantum.core.ir.program.registers import Register
-from flagquantum.drawer.hadamard_symbols import hadamard_wire_symbol
+from flagquantum.drawer.hadamard_symbols import hadamard_qubit_symbol
 from flagquantum.drawer.register_score import RegisterStep
 from flagquantum.drawer.register_score_data import SymbolClass
 from flagquantum.testing._wire_symbols import assert_register_wire_symbols
@@ -60,17 +60,17 @@ def test_existing_drawer_records_and_source_text_diagnostics() -> None:
     step = RegisterStep("H")
     assert_wire_symbols_match_expected(source, [TextBox("H")])
     assert_register_wire_symbols(
-        registers, step, hadamard_wire_symbol, [("TextBox", {"text": "H"})]
+        registers, step, hadamard_qubit_symbol, [("TextBox", {"text": "H"})]
     )
     for expected in (["wrong"], []):
         with pytest.raises((AssertionError, IndexError)) as original:
             assert_wire_symbols_match_expected(source, expected)
         with pytest.raises(type(original.value)) as native:
             assert_register_wire_symbols(
-                registers, step, hadamard_wire_symbol, expected
+                registers, step, hadamard_qubit_symbol, expected
             )
         assert str(native.value) == str(original.value)
     with pytest.raises(AssertionError, match="does not match expected"):
         assert_register_wire_symbols(
-            registers, step, hadamard_wire_symbol, [("TextBox", {"text": "X"})]
+            registers, step, hadamard_qubit_symbol, [("TextBox", {"text": "X"})]
         )

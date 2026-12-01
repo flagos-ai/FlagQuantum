@@ -44,7 +44,7 @@ from flagquantum.compiler.registers.component_tensor_expansion import (
     expand_components_for_tensor,
 )
 from flagquantum.drawer.addition_symbols import (
-    addition_wire_symbol,
+    addition_qubit_symbol,
 )
 from flagquantum.drawer.register_score import RegisterStep
 from flagquantum.simulation.tensor_network.component_dense import (
@@ -142,11 +142,11 @@ def test_all_original_example_signatures_and_one_level_graphs(index: int) -> Non
 
 def test_native_glyph_admission_and_score_consumer() -> None:
     with pytest.raises(ValueError, match="addition display"):
-        addition_wire_symbol(RegisterStep("X", gate="x"), "x", "THRU")
+        addition_qubit_symbol(RegisterStep("X", gate="x"), "x", "THRU")
     with pytest.raises(ValueError, match="a or b"):
-        addition_wire_symbol(RegisterStep("Add", gate="add"), "c", "THRU")
+        addition_qubit_symbol(RegisterStep("Add", gate="add"), "c", "THRU")
     assert (
-        addition_wire_symbol(
+        addition_qubit_symbol(
             RegisterStep("A long constant title", gate="constant_add"), None, None
         )[1]["text"]
         == "A long c.."

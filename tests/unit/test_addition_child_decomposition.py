@@ -147,7 +147,7 @@ def test_out_of_place_child_both_directions_and_output_widths(
     assert label == "OutOfPlaceAdder"
     actual = register_score_data(
         component_register_score(template, template.functions[0].name),
-        register_wire_symbol=symbols,
+        register_qubit_symbol=symbols,
     )
     source = OutOfPlaceAdder(
         width, include_most_significant_bit=include_msb, is_adjoint=adjoint

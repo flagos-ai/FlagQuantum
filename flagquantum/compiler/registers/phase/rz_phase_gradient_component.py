@@ -37,7 +37,7 @@ def rz_via_phase_gradient_program(
         name: str, source: RegisterType, target: RegisterType
     ) -> FunctionRecord:
         signature = cast_signature(source, target)
-        # A raw Cast needs known wire dimensions, not a numerical value for
+        # A raw Cast needs known qubit dimensions, not a numerical value for
         # fractional metadata. Proposal 130 already admits these storage views.
         if any(
             isinstance(dtype.quantum_bits, sympy.Expr)

@@ -27,7 +27,7 @@ def field_polynomial_component_program(
     reverse: bool = False,
     packed_dtype: RegisterType | None = None,
 ) -> ProgramRecord:
-    """Bind a packed view and its typed coefficient array through the same wires."""
+    """Bind a packed view and its typed coefficient array through the same qubits."""
     if (
         coefficient.encoding != "finite_field"
         or executable_register_width(coefficient) != layout.coefficient_width

@@ -16,8 +16,8 @@ import pytest
 
 from flagquantum.core.ir.program.registers import Register, RegisterType
 from flagquantum.drawer.control_symbols import (
-    control_register_wire_symbol,
-    controlled_wire_title,
+    control_register_qubit_symbol,
+    controlled_qubit_title,
 )
 from tests.unit.test_register_control_predicate import (
     CASES,
@@ -41,7 +41,7 @@ def test_all_group_encodings_shapes_and_polarities(case: ControlCase) -> None:
         native = Register("control", RegisterType("opaque", width), shape)
         for index in native.all_idxs():
             expected = spec.wire_symbol(position, source, index).json_dict()
-            glyph, attributes = control_register_wire_symbol(
+            glyph, attributes = control_register_qubit_symbol(
                 native, index, pattern.values
             )
             assert (glyph, attributes) == (
@@ -57,12 +57,12 @@ def test_symbolic_activation_and_out_of_range_metadata_remain_presentable() -> N
 
     symbolic = CtrlSpec(cvs=Shaped((10,)))
     expected = symbolic.wire_symbol(0, SourceRegister("q", QBit())).json_dict()
-    assert control_register_wire_symbol(
+    assert control_register_qubit_symbol(
         Register("q", RegisterType("bit", 1)), (), None
     ) == (expected["symb_cls"], expected["symb_attributes"])
     signed = CtrlSpec(QInt(8), cvs=255)
     expected = signed.wire_symbol(0, SourceRegister("q", QInt(8))).json_dict()
-    assert control_register_wire_symbol(
+    assert control_register_qubit_symbol(
         Register("q", RegisterType("signed", 8)), (), (255,)
     ) == (expected["symb_cls"], expected["symb_attributes"])
 
@@ -80,7 +80,7 @@ def test_title_delegation_uses_source_wrapper(text: str) -> None:
     )()
     expected = Controlled(source, CtrlSpec()).wire_symbol(None).json_dict()
     attributes: dict[str, str | int | bool] = {"text": text, "fontsize": 17}
-    assert controlled_wire_title("Text", attributes) == (
+    assert controlled_qubit_title("Text", attributes) == (
         expected["symb_cls"],
         expected["symb_attributes"],
     )
@@ -89,4 +89,4 @@ def test_title_delegation_uses_source_wrapper(text: str) -> None:
 
 def test_non_text_title_is_rejected() -> None:
     with pytest.raises(ValueError, match="Text"):
-        controlled_wire_title("Circle", {"filled": True})
+        controlled_qubit_title("Circle", {"filled": True})

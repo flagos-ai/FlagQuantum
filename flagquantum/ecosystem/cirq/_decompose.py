@@ -39,7 +39,7 @@ def decompose_cirq_once(value: Any) -> list[Any] | None:
 def import_cirq_decomposition(value: Any) -> CirqImportResult | None:
     """Import one explicitly requested decomposition in input operand order.
 
-    An empty op tree still owns its complete logical wire extent. Extra wires
+    An empty op tree still owns its complete logical qubit extent. Extra qubits
     require a lifetime mapping before they can enter native IR.
     """
     cirq = _cirq()
@@ -65,4 +65,4 @@ def import_cirq_decomposition(value: Any) -> CirqImportResult | None:
             "Cirq decomposition allocates wires without a native lifetime binding"
         )
     circuit = cirq.Circuit(cirq.Moment([operation]) for operation in operations)
-    return _import_static_cirq(cirq, circuit, wire_order=wire_order)
+    return _import_static_cirq(cirq, circuit, qubit_order=wire_order)

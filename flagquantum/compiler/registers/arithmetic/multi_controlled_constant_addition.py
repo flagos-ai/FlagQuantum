@@ -35,8 +35,8 @@ def multi_controlled_add_constant_ir(
 ) -> tuple[Instruction, ...]:
     """Compute the control equality, apply AddK or its inverse, and erase equality.
 
-    For m>=2 controls and n target bits, supply m-1 predicate wires (junk first,
-    final predicate last), n constant wires and n-1 carries, all initially zero.
+    For m>=2 controls and n target bits, supply m-1 predicate qubits (junk first,
+    final predicate last), n constant qubits and n-1 carries, all initially zero.
     Both measured phases own distinct classical slots. Only the target changes.
     """
     if len(controls) < 2 or len(predicate_work) != len(controls) - 1:

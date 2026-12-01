@@ -97,7 +97,7 @@ def test_full_original_complex_operator_clean_padding_and_native_inverse(
         )(dtype(width, modulus), modulus=modulus)
     )
     data = 3 * width
-    active = max([data, *(wire + 1 for event in bound.events for wire in event.wires)])
+    active = max([data, *(wire + 1 for event in bound.events for wire in event.qubits)])
     count = active + 2
     desired = tuple(tuple(range(i * width, (i + 1) * width)) for i in range(3))
     instructions = bind_field_outputs(
@@ -149,7 +149,7 @@ def test_odd_width_every_raw_target_and_source_padding_free_points() -> None:
         _GF2MulViaKaratsubaImpl(_source_type(width, modulus)), bound, ports
     )
     data = 3 * width
-    active = max(wire + 1 for event in bound.events for wire in event.wires)
+    active = max(wire + 1 for event in bound.events for wire in event.qubits)
     count = active + 2
     # Enumerate every f/g/h word and both spectator values, independently
     # propagating the original primitive permutation without a dense operator.
@@ -167,7 +167,7 @@ def test_odd_width_every_raw_target_and_source_padding_free_points() -> None:
     for offset in range(len(gates) + 1):
         for event in bound.events:
             if event.kind == "free" and event.instruction_offset == offset:
-                for wire in event.wires:
+                for wire in event.qubits:
                     assert (
                         torch.count_nonzero((destinations >> (count - 1 - wire)) & 1)
                         == 0

@@ -65,9 +65,9 @@ def export_register_cirq(
     guarded_measurement_work: int | None = None,
     allow_lossy: bool = False,
 ) -> tuple[CirqExportResult, dict[str, _Qureg]]:
-    """Place an export on named register wires and return right ports.
+    """Place an export on named register qubits and return right ports.
 
-    The native circuit owns its physical allocation. Unbound native wires
+    The native circuit owns its physical allocation. Unbound native qubits
     remain temporary lines. Right-only ports can use caller-supplied qubits
     or fresh generated names. Through ports keep their input qubits.
     This boundary preserves the ordinary export diagnostics and instruction
@@ -76,8 +76,8 @@ def export_register_cirq(
     With a feedback key prefix, each measurement receives a unique key formed
     from the prefix and its instruction index. Classical conditions read the
     latest write to their native slot.
-    Guarded measurement may use a caller-owned clean physical wire outside
-    the register ports. The adapter restores that wire to zero.
+    Guarded measurement may use a caller-owned clean physical qubit outside
+    the register ports. The adapter restores that qubit to zero.
     """
     ir = ensure_circuit_ir(program)
     names = tuple(reg.name for reg in signature)

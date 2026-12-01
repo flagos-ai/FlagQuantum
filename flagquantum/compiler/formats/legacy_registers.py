@@ -1,6 +1,6 @@
 # Copyright 2023 Google LLC
 # SPDX-License-Identifier: Apache-2.0
-# Wire layout adapted from Qualtran v0.7.0 protos/registers.proto.
+# Qubit layout adapted from Qualtran v0.7.0 protos/registers.proto.
 # https://github.com/quantumlib/Qualtran/blob/bcb17bb25360ed68ce3bc084645db3e929799389/qualtran/protos/registers.proto
 
 """Legacy interchange for ordered, shaped register declarations."""

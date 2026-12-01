@@ -62,7 +62,7 @@ def source_generalized_qsp_cost(
     """Compose source call multiplicities with caller-declared child costs.
 
     Controlled child widths include the signal. The bare adjoint excludes it;
-    the rotation child excludes system wires. Child costs must account for
+    the rotation child excludes system qubits. Child costs must account for
     their own workspace. No synthesis price or U implementation is inferred.
     """
     if type(coefficient_count) is not int or coefficient_count < 2:

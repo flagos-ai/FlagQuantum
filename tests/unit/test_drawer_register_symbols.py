@@ -122,7 +122,7 @@ def test_add_typed_register_callbacks_and_all_glyphs_match_source(
     source_symbols(monkeypatch, original, expected_events, numbered)
     actual = register_score_data(
         component_register_score(record),
-        register_wire_symbol=native_symbols(actual_events, numbered),
+        register_qubit_symbol=native_symbols(actual_events, numbered),
     )
     expected = get_musical_score_data(original)
     assert actual_events == expected_events
@@ -142,7 +142,7 @@ def test_same_named_array_ports_use_declarations_and_indices(
     source_symbols(monkeypatch, original, source_events)
     actual = register_score_data(
         component_register_score(record),
-        register_wire_symbol=native_symbols(actual_events),
+        register_qubit_symbol=native_symbols(actual_events),
     )
     assert_source_geometry(actual, get_musical_score_data(original), ordered_ports=True)
     assert actual_events == source_events
@@ -180,7 +180,7 @@ def test_duplicate_through_output_callback_is_invoked_but_first_result_is_render
         assert reg is register
         return "TextBox", {"text": str(len(calls))}
 
-    data = register_score_data(score, register_wire_symbol=supply)
+    data = register_score_data(score, register_qubit_symbol=supply)
     assert calls == [(0,), (1,), (0,), (1,), None]
     assert [
         p["symb_attributes"]["text"]
@@ -218,8 +218,8 @@ def test_untyped_layout_synthesizes_scalar_metadata_without_parsing_display_name
         )
 
     assert register_score_data(
-        score, register_wire_symbol=typed
-    ) == register_score_data(score, wire_symbol=plain)
+        score, register_qubit_symbol=typed
+    ) == register_score_data(score, qubit_symbol=plain)
     assert len(seen) == 2
 
 
@@ -251,29 +251,29 @@ def test_typed_callback_errors_and_empty_steps(kind: str) -> None:
 
     if kind == "dual":
         with pytest.raises(ValueError, match="one wire symbol"):
-            register_score_data(score, wire_symbol=plain, register_wire_symbol=typed)
+            register_score_data(score, qubit_symbol=plain, register_qubit_symbol=typed)
         assert calls == []
     elif kind == "metadata":
         broken = replace(step, output_registers=(Register("q", register.dtype, (2,)),))
         bad = replace(score, columns=(replace(score.columns[0], step=broken),))
         with pytest.raises(ValueError, match="metadata"):
-            register_score_data(bad, register_wire_symbol=typed)
+            register_score_data(bad, register_qubit_symbol=typed)
         assert calls == []
     elif kind == "connector":
         with pytest.raises(ValueError, match="connector"):
-            register_score_data(score, register_wire_symbol=typed)
+            register_score_data(score, register_qubit_symbol=typed)
         assert len(calls) == 3
     elif kind == "boxed":
-        data = register_score_data(score, register_wire_symbol=typed)
+        data = register_score_data(score, register_qubit_symbol=typed)
         assert data["vlines"][0]["label"] == {"text": "custom"}
         assert len(calls) == 3
     elif kind == "callback":
         with pytest.raises(RuntimeError, match="symbol failed"):
-            register_score_data(score, register_wire_symbol=typed)
+            register_score_data(score, register_qubit_symbol=typed)
         assert len(calls) == 1
     else:
         empty = layout_register_score({}, (), (RegisterStep("empty"),))
-        assert register_score_data(empty, register_wire_symbol=typed)["soqs"] == []
+        assert register_score_data(empty, register_qubit_symbol=typed)["soqs"] == []
         assert calls == []
 
 
@@ -338,7 +338,7 @@ def test_input_through_output_shaped_callback_metadata_matches_source(
     actual_events: list[Event] = []
     source_symbols(monkeypatch, original, expected_events, numbered=True)
     actual = register_score_data(
-        score, register_wire_symbol=native_symbols(actual_events, numbered=True)
+        score, register_qubit_symbol=native_symbols(actual_events, numbered=True)
     )
     if 0 in shape:
         # The source's empty graph has no RightDangle node. Native empty scores
@@ -402,7 +402,7 @@ def test_final_return_order_drives_stateful_callbacks_and_existing_consumers(
     source_symbols(monkeypatch, original, expected_events, numbered=True)
     score = component_register_score(record)
     data = register_score_data(
-        score, register_wire_symbol=native_symbols(actual_events, numbered=True)
+        score, register_qubit_symbol=native_symbols(actual_events, numbered=True)
     )
     expected = get_musical_score_data(original)
     assert actual_events == expected_events
@@ -410,7 +410,7 @@ def test_final_return_order_drives_stateful_callbacks_and_existing_consumers(
     # Older hand-authored scores can omit return-order metadata.
     assert (
         register_score_data(
-            replace(score, output_order=()), register_wire_symbol=native_symbols([])
+            replace(score, output_order=()), register_qubit_symbol=native_symbols([])
         )["hlines"]
         == data["hlines"]
     )
@@ -450,9 +450,9 @@ def test_false_truth_value_callable_still_supplies_connector(typed: bool) -> Non
         {"q": 1}, ("q",), (RegisterStep("gate", ("q",), ("q",)),)
     )
     data = (
-        register_score_data(score, register_wire_symbol=supplier)
+        register_score_data(score, register_qubit_symbol=supplier)
         if typed
-        else register_score_data(score, wire_symbol=supplier)
+        else register_score_data(score, qubit_symbol=supplier)
     )
     assert supplier.calls == (3 if typed else 2)
     assert data["vlines"][0]["label"] == {"text": "caption", "fontsize": 13}
@@ -466,7 +466,7 @@ def test_synthesized_metadata_preserves_input_and_output_only_sides() -> None:
         outputs=("b", "idle"),
     )
     events: list[Event] = []
-    data = register_score_data(score, register_wire_symbol=native_symbols(events))
+    data = register_score_data(score, register_qubit_symbol=native_symbols(events))
     assert events == [
         ("a", "LEFT", (), ()),
         ("idle", "THRU", (), ()),
@@ -519,7 +519,7 @@ def test_boundary_adjacency_independent_calls_idle_wire_and_swapped_returns(
     source_symbols(monkeypatch, original, expected_events, numbered=True)
     expected = get_musical_score_data(original)
     actual = register_score_data(
-        score, register_wire_symbol=native_symbols(actual_events, numbered=True)
+        score, register_qubit_symbol=native_symbols(actual_events, numbered=True)
     )
     assert actual_events == expected_events
     assert_source_geometry(actual, expected, ordered_ports=True)
@@ -538,7 +538,7 @@ def test_boundary_adjacency_independent_calls_idle_wire_and_swapped_returns(
             port = glyphs[f"{ordinal},{key},Side.{side},()"]
             return port["symb_cls"], port["symb_attributes"]
 
-        assert register_score_data(score, wire_symbol=plain) == actual
+        assert register_score_data(score, qubit_symbol=plain) == actual
         assert seen == [
             value for column in score.columns for value in (*column.step.inputs, None)
         ]

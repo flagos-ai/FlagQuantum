@@ -129,7 +129,7 @@ def controlled_hadamard_ir(
 ) -> tuple[Instruction, ...]:
     """Emit the actual source H control dispatch at its local matrix leaf level.
 
-    Wires are distinct nonnegative native indices. Controls are ordered and
+    Qubits are distinct nonnegative native indices. Controls are ordered and
     arbitrary zero/one polarities are supported. No work or result slots are
     used. A single positive control retains canonical CH; the other paths keep
     source half-Y, shifted-X, extracted control phase and recursion order.

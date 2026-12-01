@@ -268,7 +268,7 @@ def test_raw_field_allocation_and_free_preserve_the_complete_spectator_state(
         borrowed=wires if dirty else (),
     )
     assert bound.outputs == ((width,),) and len(bound.events) == 2
-    assert all(width not in event.wires for event in bound.events)
+    assert all(width not in event.qubits for event in bound.events)
     original_pool = SourceWorkspace(() if dirty else wires, wires if dirty else ())
     allocation, release = Allocate(source_dtype, dirty), Free(source_dtype, dirty)
     operation, outputs = allocation.as_cirq_op(original_pool)
@@ -278,7 +278,7 @@ def test_raw_field_allocation_and_free_preserve_the_complete_spectator_state(
     )
     assert not original_pool.live
     assert original_pool.events == [
-        (event.kind, event.wires, event.dirty) for event in bound.events
+        (event.kind, event.qubits, event.dirty) for event in bound.events
     ]
     assert [(g.name, g.wires) for g in bound.circuit.instructions] == [
         ("h", (width,)),

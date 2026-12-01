@@ -77,7 +77,7 @@ def test_controlled_prefix_image_matches_original_classical_outputs_and_all_hist
         clean=tuple(range(logical, logical + 24)),
         allow_workspace_outputs=True,
     )
-    total = max(w for event in provisional.events for w in event.wires) + 1
+    total = max(w for event in provisional.events for w in event.qubits) + 1
     clean = tuple(range(logical, total))
     bound = bind_register_program(
         record, inputs, clean=clean, allow_workspace_outputs=True

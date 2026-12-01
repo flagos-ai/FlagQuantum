@@ -35,7 +35,7 @@ from flagquantum.compiler.registers.register_binding import bind_register_progra
 from flagquantum.core.ir.program import FunctionRecord, verify_program_record
 from flagquantum.core.ir.program.register_types import unsigned_register_type
 from flagquantum.core.ir.program.registers import Register
-from flagquantum.drawer.chemistry_symbols import grid_qvr_wire_symbol
+from flagquantum.drawer.chemistry_symbols import grid_qvr_qubit_symbol
 from flagquantum.drawer.register_score import RegisterStep, layout_register_score
 from flagquantum.drawer.register_score_data import (
     export_register_score_json,
@@ -177,7 +177,7 @@ def test_complete_original_score_geometry_json_and_rendered_labels(width: int) -
         (port, next(iter(source.signature)), ()),
     ):
         symbol = source.wire_symbol(source_reg, idx or ())
-        assert grid_qvr_wire_symbol(step, native_reg, idx) == (
+        assert grid_qvr_qubit_symbol(step, native_reg, idx) == (
             type(symbol).__name__,
             asdict(symbol),
         )
@@ -191,7 +191,7 @@ def test_complete_original_score_geometry_json_and_rendered_labels(width: int) -
         output_registers=(port,),
         outputs=("phi",),
     )
-    data = register_score_data(score, register_wire_symbol=grid_qvr_wire_symbol)
+    data = register_score_data(score, register_qubit_symbol=grid_qvr_qubit_symbol)
     assert_source_geometry(data, get_musical_score_data(graph), ordered_ports=True)
     assert json.loads(export_register_score_json(data)) == data
     figure, axes = draw_register_score(data)

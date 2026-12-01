@@ -37,11 +37,11 @@ def partition_signature(
 def partition_component_program(
     registers: tuple[Register, ...], name: str, reverse: bool
 ) -> ProgramRecord:
-    """Build quantum wire views or retain a mixed-domain logical declaration.
+    """Build quantum qubit views or retain a mixed-domain logical declaration.
 
     Classical parts retain their total storage width, as in the source. They
-    cannot physically reinterpret quantum wires as classical slots; the source
-    Cirq composite exporter also rejects output classical wires.
+    cannot physically reinterpret quantum qubits as classical slots; the source
+    Cirq composite exporter also rejects output classical qubits.
     """
     signature = partition_signature(registers, reverse=reverse)
     if any(

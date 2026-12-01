@@ -26,7 +26,7 @@ loss_policy = "fail_closed_unless_allow_lossy_true"
 [scalar_carrier_contract]
 proposal = "API_CHANGE_PROPOSAL_132_STATIC_SCALAR_PHASE_CARRIERS"
 approval = "explicit_user_approval_2026-11-30"
-wire_order = "optional_keyword_only_nonempty_distinct_two_dimensional_qubits"
+qubit_order = "optional_keyword_only_nonempty_distinct_two_dimensional_qubits"
 mapping = "declared_tuple_order_MSB_first"
 coverage = "all_operation_qubits_required_idle_carriers_permitted"
 default_mapping = "unchanged"

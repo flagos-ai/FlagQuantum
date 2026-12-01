@@ -93,7 +93,7 @@ def multiplication_operations(
         raise ValueError("Multiplication operands do not match concrete signature")
     operations, _ = _expand(entry.blocks[0], functions)
     # Sum allocation lifetimes only to size the synthetic binding pool. The SDK
-    # receives exactly the scratch wires actually used after physical binding.
+    # receives exactly the scratch qubits actually used after physical binding.
     capacity = sum(
         executable_register_width(op.register_type)
         for op in operations
@@ -129,7 +129,7 @@ def multiplication_operations(
         actual = tuple(q for _ in reg.all_idxs() for q in next(returned))
         output_map.update(zip(layouts[reg.name], actual, strict=True))
     scratch_indices = sorted(
-        {q for event in bound.events for q in event.wires if q >= logical}
+        {q for event in bound.events for q in event.qubits if q >= logical}
     )
     physical = (*range(logical), *scratch_indices)
     unreturned = iter(q for q in physical if q not in output_map.values())

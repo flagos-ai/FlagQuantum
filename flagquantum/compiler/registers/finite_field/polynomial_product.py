@@ -2,7 +2,7 @@
 # Adapted from the locked Kickmix Karatsuba generators.
 # https://github.com/quantumlib/Qualtran/blob/9a0c11a4ee7697c082fbf8f2e1e8bf4a71fcb453/kickmix/src/kickmix/gen/gf_arithmetic/gen_gf_mul.cc
 
-"""Fixed-wire product accumulation with the pinned Kickmix Karatsuba schedule."""
+"""Fixed-qubit product accumulation with the pinned Kickmix Karatsuba schedule."""
 
 from collections.abc import Iterator
 
@@ -36,7 +36,7 @@ def _scaled_polynomial_product(
     product_width = 2 * len(left) - 1
     overlap = max(0, product_width - shift)
     copied = min(shift, product_width)
-    # The upper ladder can share wires between CNOTs. Apply it high to low
+    # The upper ladder can share qubits between CNOTs. Apply it high to low
     # before accumulation and in reverse order afterward.
     upper = tuple(
         Instruction("cx", (target[2 * shift + i], target[shift + i]))
@@ -53,7 +53,7 @@ def _scaled_polynomial_product(
 def _polynomial_product(
     target: tuple[int, ...], left: tuple[int, ...], right: tuple[int, ...]
 ) -> Iterator[Instruction]:
-    """Add a carryless polynomial product on little-endian wires."""
+    """Add a carryless polynomial product on little-endian qubits."""
     width = len(left)
     if width == 1:
         yield Instruction("ccx", (left[0], right[0], target[0]))
@@ -117,7 +117,7 @@ def field_product_xor_ir(
     modulus: int,
     calls: list[ComponentCall] | None = None,
 ) -> tuple[Instruction, ...]:
-    """Add left*right into an arbitrary target over GF(2^m), on fixed wires.
+    """Add left*right into an arbitrary target over GF(2^m), on fixed qubits.
 
     Registers are disjoint, equally wide, and big-endian. The two factors
     are preserved and no quantum or classical workspace is needed.

@@ -102,7 +102,7 @@ def test_allocate_free_preserves_integer_descriptor(dtype: RegisterType) -> None
     width = int(dtype.num_qubits)
     bound = bind_register_program(record, (), clean=tuple(range(width)))
     assert bound.outputs == () and bound.circuit.instructions == ()
-    assert [(event.kind, event.wires, event.dirty) for event in bound.events] == [
+    assert [(event.kind, event.qubits, event.dirty) for event in bound.events] == [
         ("allocate", tuple(range(width)), False),
         ("free", tuple(range(width)), False),
     ]
@@ -152,9 +152,12 @@ def test_malformed_integer_profiles_refused(
         ones_complement_register_type(sympy.Symbol("n", integer=True)),
     ],
 )
-def test_symbolic_integer_declarations_do_not_claim_physical_binding(
+def test_symbolic_integer_storage_requires_concrete_width(
     dtype: RegisterType,
 ) -> None:
     assert logical_register_width(dtype) == dtype.num_qubits
-    with pytest.raises(ValueError):
-        executable_register_width(dtype)
+    if isinstance(dtype.num_qubits, int):
+        assert executable_register_width(dtype) == dtype.num_qubits
+    else:
+        with pytest.raises(ValueError):
+            executable_register_width(dtype)

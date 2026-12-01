@@ -1,6 +1,6 @@
 # Copyright 2024 Google LLC
 # SPDX-License-Identifier: Apache-2.0
-# Wire layout adapted from Qualtran v0.7.0 protos/ctrl_spec.proto.
+# Qubit layout adapted from Qualtran v0.7.0 protos/ctrl_spec.proto.
 # https://github.com/quantumlib/Qualtran/blob/bcb17bb25360ed68ce3bc084645db3e929799389/qualtran/protos/ctrl_spec.proto
 
 """Legacy control specification interchange with owned type and array codecs."""
@@ -62,7 +62,7 @@ def deserialize_control_spec(data: bytes) -> ControlClauses:
 
 
 def control_registers_from_spec(clauses: ControlClauses) -> tuple[ControlRegister, ...]:
-    """Bind concrete wire clauses to C-order native integer control groups."""
+    """Bind concrete qubit clauses to C-order native integer control groups."""
     registers = []
     for dtype, values in clauses:
         width = dtype.quantum_bits

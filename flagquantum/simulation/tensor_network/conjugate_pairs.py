@@ -17,7 +17,7 @@ def conjugate_pair_labels(
     """Encode existing labels as even forward or odd backward integers.
 
     The mapping is injective across both directions, including sparse labels.
-    It does not transpose axes or allocate physical wires. Invalid labels and
+    It does not transpose axes or allocate physical qubits. Invalid labels and
     non-boolean direction flags raise ValueError. Repeated labels are preserved
     because they may describe existing repeated-index contractions.
     """

@@ -290,9 +290,9 @@ def test_outer_controls_full_complex_branches_and_work_zero(
     live: set[int] = set()
     for event in bound.events:
         (
-            live.update(event.wires)
+            live.update(event.qubits)
             if event.kind == "allocate"
-            else live.difference_update(event.wires)
+            else live.difference_update(event.qubits)
         )
     assert not live
     if case == "zero" and not already:

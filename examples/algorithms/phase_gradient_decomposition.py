@@ -27,11 +27,11 @@ from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.core.ir.program.register_types import quantum_bit_type
 from flagquantum.core.ir.program.registers import Register
 from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.hadamard_symbols import hadamard_wire_symbol
-from flagquantum.drawer.on_each_symbols import on_each_wire_symbol
+from flagquantum.drawer.hadamard_symbols import hadamard_qubit_symbol
+from flagquantum.drawer.on_each_symbols import on_each_qubit_symbol
 from flagquantum.drawer.partition_symbols import (
-    partition_wire_symbol,
-    split_join_wire_symbol,
+    partition_qubit_symbol,
+    split_join_qubit_symbol,
 )
 from flagquantum.drawer.register_score import RegisterStep
 from flagquantum.drawer.register_score_data import (
@@ -40,7 +40,7 @@ from flagquantum.drawer.register_score_data import (
     SymbolClass,
     register_score_data,
 )
-from flagquantum.drawer.rotation_symbols import rotation_wire_symbol
+from flagquantum.drawer.rotation_symbols import rotation_qubit_symbol
 
 
 def gradient_program(
@@ -103,18 +103,18 @@ def gradient_symbols(
         names = tuple(r.name for r in ports)
         if step.name.startswith("power_"):
             i = int(step.name.rsplit("_", 1)[1])
-            return rotation_wire_symbol(
+            return rotation_qubit_symbol(
                 step, register, index, axis="z", parameter=exponent / 2**i, power=True
             )
         if step.name == "hadamard":
-            return hadamard_wire_symbol(step, register, index)
+            return hadamard_qubit_symbol(step, register, index)
         if names == ("q",):
-            return on_each_wire_symbol(
+            return on_each_qubit_symbol(
                 step,
                 register,
                 index,
                 width=ports[0].bitsize,
-                child_symbol=hadamard_wire_symbol,
+                child_symbol=hadamard_qubit_symbol,
             )
         if names == ("phase_grad",):
             if register is None:
@@ -130,7 +130,7 @@ def gradient_symbols(
                 }
             if register.name == "x":
                 return "TextBox", {"text": "AddIntoPhaseGrad"}
-            return partition_wire_symbol(step, register, index)
+            return partition_qubit_symbol(step, register, index)
         if names == ("reg",) and not function.blocks[0].arguments:
             return (
                 ("Text", {"text": "", "fontsize": 10})
@@ -140,8 +140,8 @@ def gradient_symbols(
         if names == ("reg", "reg") and all(not p.shape_symbolic for p in ports):
             if register is None:
                 return "Text", {"text": "Cast", "fontsize": 10}
-            return partition_wire_symbol(step, register, index)
-        return split_join_wire_symbol(step, register, index)
+            return partition_qubit_symbol(step, register, index)
+        return split_join_qubit_symbol(step, register, index)
 
     return supply
 

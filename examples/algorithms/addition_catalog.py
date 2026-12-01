@@ -30,7 +30,7 @@ from flagquantum.core.ir.program.register_types import (
 )
 from flagquantum.core.ir.program.registers import Register, RegisterSide
 from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.drawer.addition_symbols import addition_wire_symbol
+from flagquantum.drawer.addition_symbols import addition_qubit_symbol
 from flagquantum.drawer.call_graph import render_call_graph_svg
 from flagquantum.drawer.register_graph_table import signature_instance_table
 from flagquantum.drawer.register_score import RegisterStep
@@ -128,7 +128,7 @@ def addition_signature_data(
     column = score.columns[0]
     column = replace(column, step=replace(column.step, gate=call.operation))
     return register_score_data(
-        replace(score, columns=(column,)), wire_symbol=addition_wire_symbol
+        replace(score, columns=(column,)), wire_symbol=addition_qubit_symbol
     )
 
 
