@@ -373,7 +373,11 @@ def test_all_original_walk_eigenstates_exact_schedule_channels_and_resources(
                     False,
                 )
             )
-    qft_ir = qft(5, inverse=True).to_ir()
+    from tests.unit.test_textbook_phase_estimation import source_qft
+
+    # The source adjoint preserves the independent swap moment's order.
+    # Reversing a native flat stream reverses those independent swaps too.
+    qft_ir = CircuitIR(5, source_qft(5))
     emitted.extend(qft_ir.instructions)
     assert gates == tuple(emitted)
     native_qft = logical_operator(qft_ir, 5)

@@ -33,6 +33,7 @@ from ._gate_metadata import cirq_gate_signature
 from ._qubit_manager import InteropQubitManager
 from ._register_definition import _expand_native_definitions, _native_definition_module
 from ._register_export import _register_shape
+from ._register_gate import RegisterCirqGate
 from ._source_graph_operations import source_graph_operations
 from .conversion import (
     _check_cirq_symbol_identity,
@@ -89,6 +90,7 @@ def _register_operations(
         cirq.GreedyQubitManager(prefix="register_work", maximize_reuse=True)
     )
     context = cirq.DecompositionContext(manager)
+    matrix_recipes = 0
 
     def expand(
         operations: Iterable[Any],
@@ -96,6 +98,7 @@ def _register_operations(
         *,
         allow_definitions: bool = True,
     ) -> Iterator[Any]:
+        nonlocal matrix_recipes
         original = tuple(operations)
         _check_cirq_symbol_identity(cirq, original)
         frame = []
@@ -138,6 +141,30 @@ def _register_operations(
                         "Cirq register import requires untagged gate operations"
                     )
                 gate = operation.gate
+                if isinstance(gate, cirq.MatrixGate) and len(operation.qubits) == 1:
+                    # Keep the finite SDK recipe and its scalar phases in one
+                    # connected call. A zero-port scalar graph node would move
+                    # past later connected gates during graph serialization.
+                    anchor = min(circuit.all_qubits())
+                    qubits = tuple(dict.fromkeys((anchor, *operation.qubits)))
+                    recipe = cirq.decompose_once(operation)
+                    captured = import_cirq_feedback(
+                        cirq.Circuit(recipe, strategy=cirq.InsertStrategy.NEW),
+                        qubit_order=qubits,
+                    ).ir
+                    registers = tuple(
+                        Register(f"bit{i}", quantum_bit_type())
+                        for i in range(len(qubits))
+                    )
+                    native: Any = RegisterCirqGate(captured, Signature(registers))
+                    matrix_recipes += 1
+                    native.flagquantum_register_definition = bit_gate_function(
+                        f"matrix_recipe_{matrix_recipes}",
+                        registers,
+                        captured,
+                    )
+                    yield native.on(*qubits)
+                    continue
                 if any(qubit.dimension != 2 for qubit in operation.qubits):
                     raise ValueError(
                         "Cirq register import requires two-dimensional operands"

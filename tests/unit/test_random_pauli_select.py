@@ -44,7 +44,11 @@ def test_ordered_pauli_source_stream_and_complete_complex_operator(
     )
     offset = int(control is not None)
     ports = tuple((r.name, int(r.total_bits())) for r in source.signature)
-    original, swaps = _snapshot(source.adjoint() if adjoint else source, ports)
+    original, swaps = _snapshot(
+        source.adjoint() if adjoint else source,
+        ports,
+        expand_single_qubit_matrices=False,
+    )
     assert swaps == 0
     actual = CircuitIR(
         width + 2 + offset,
@@ -91,6 +95,7 @@ def test_ordered_pauli_signed_rows(control: int | None, adjoint: bool) -> None:
     original, _ = _snapshot(
         source.adjoint() if adjoint else source,
         tuple((r.name, int(r.total_bits())) for r in source.signature),
+        expand_single_qubit_matrices=False,
     )
     actual = CircuitIR(
         4 + offset,
@@ -138,7 +143,9 @@ def test_random_selector_actual_append_owns_no_work_and_reuses_original_stream(
         offset = int(control is not None)
         selector = evolve(source.block_encoding.select, control_val=control)
         original, _ = _snapshot(
-            selector, tuple((r.name, int(r.total_bits())) for r in selector.signature)
+            selector,
+            tuple((r.name, int(r.total_bits())) for r in selector.signature),
+            expand_single_qubit_matrices=False,
         )
         circuit = Circuit(width + 2 + offset, dtype=torch.complex128)
         circuit.append(
@@ -246,7 +253,9 @@ def test_omitted_rows_keep_original_identity_addresses(
     words = ("XI", "IZ", "YX")[:rows]
     source = TestPauliSelectOracle(2, 2, tuple(cirq.DensePauliString(w) for w in words))
     original, _ = _snapshot(
-        source.adjoint() if adjoint else source, (("selection", 2), ("target", 2))
+        source.adjoint() if adjoint else source,
+        (("selection", 2), ("target", 2)),
+        expand_single_qubit_matrices=False,
     )
     actual = CircuitIR(
         4, ordered_pauli_select_ir(words, (0, 1), (2, 3), adjoint=adjoint)

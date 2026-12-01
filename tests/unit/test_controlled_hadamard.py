@@ -90,7 +90,7 @@ def test_hadamard_front_end_matches_actual_source_calls(
         source_gate = source_gate**-1
     source = CirqGateAsBloq(source_gate)
     ports = tuple((reg.name, int(reg.total_bits())) for reg in source.signature)
-    original, swaps = _snapshot(source, ports)
+    original, swaps = _snapshot(source, ports, expand_single_qubit_matrices=False)
     assert swaps == 0 and original.n_wires == len(values) + 1
     actual = CircuitIR(
         len(values) + 1,

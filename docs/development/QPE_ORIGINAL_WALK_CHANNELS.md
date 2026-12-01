@@ -200,3 +200,29 @@ architecture,IR/API and whitespace checks pass. Focused register integration
 passes84 cases. Dependency policy retains578 existing findings with zero on
 the changed surface. Optional reference imports are guarded in the direct
 recipe fixture; the mandatory reference run executes all5 cases without skips.
+
+## CI decomposition boundary reconciliation — 2026-12-01
+
+Controlled-unitary and ordered-Pauli synthesis compare at the recursive SDK's
+local matrix leaf boundary. Their source capture now requests that boundary
+explicitly. Counts at this level include local matrix atoms and must not be
+reported as expanded elementary counts. Default component capture still expands
+single-qubit matrix recipes, including the twelve walk/QPE configurations above.
+
+The typed SDK importer now captures each finite single-qubit matrix recipe as a
+connected native call. This preserves the original placement of scalar phases
+and literal phase parameters. Previously, zero-port scalar nodes moved to the
+end of the graph and named phase selection changed literal aliases. No source
+implementation or decomposition recipe was modified.
+
+Textbook QPE now uses the source block adjoint ordering. The source retains the
+independent swap moment order, whereas a generic flat Circuit adjoint reverses
+that moment. Both remain the same full complex operator. The shared Fourier
+kernel preserves each source controlled-gradient block's operand order.
+
+Local verification passed 293 controlled-H, ordered SELECT, complex-phase,
+walk/QPE, Luis–Perina and direct matrix-recipe checks. Another 84 checks passed
+for typed Cirq import, recursive controls and QFT/QPE entry points. The complete
+75-check Fourier group also passed. Strict typing, formatting, lint and scope
+checks passed for the modified production owners. Remote full CI remains the
+merge acceptance authority.

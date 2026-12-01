@@ -63,6 +63,7 @@ def _snapshot(
     local_ports: tuple[str, ...] = (),
     scalar_carrier: bool = False,
     allow_empty_ports: bool = False,
+    expand_single_qubit_matrices: bool = True,
 ) -> tuple[CircuitIR, int]:
     from qualtran._infra.adjoint import Adjoint
     from qualtran._infra.bloq import (
@@ -192,7 +193,11 @@ def _snapshot(
             bare.gate, (cirq.ResetChannel, cirq.GlobalPhaseGate)
         ):
             return True
-        if isinstance(bare.gate, cirq.MatrixGate) and len(bare.qubits) == 1:
+        if (
+            expand_single_qubit_matrices
+            and isinstance(bare.gate, cirq.MatrixGate)
+            and len(bare.qubits) == 1
+        ):
             # Follow the SDK's finite single-qubit recipe, including its scalar
             # phase, before admitting a matrix as an opaque component leaf.
             return False
