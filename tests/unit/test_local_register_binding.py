@@ -302,3 +302,45 @@ def test_local_dense_binding_reuses_materialized_stream(
     assert actual.circuit.instructions == (gate,) * 8192
     assert actual.outputs == ((0,),)
     assert actual.events == ()
+
+
+def test_sparse_compaction_retains_unchanged_instruction_and_event_objects(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.compiler.registers import _local_register_binding as local
+    from flagquantum.compiler.registers.register_binding import (
+        BoundRegisterProgram,
+        WorkspaceEvent,
+    )
+    from flagquantum.core.ir.program import ProgramRecord
+
+    child = bit_gate_function(
+        "main",
+        (Register("q", quantum_bit_type()),),
+        CircuitIR(1, (Instruction("h", (0,)),)),
+    )
+    stable = Instruction("h", (0,))
+    moved = Instruction("cx", (0, 2))
+    stable_event = WorkspaceEvent(0, "allocate", (0,), False)
+    moved_event = WorkspaceEvent(1, "free", (2,), False)
+    original = BoundRegisterProgram(
+        CircuitIR(3, (stable, moved)),
+        ((0,),),
+        (stable_event, moved_event),
+    )
+
+    def bind(*args: Any, **kwargs: Any) -> BoundRegisterProgram:
+        return original
+
+    monkeypatch.setattr(local, "bind_register_program", bind)
+    actual = local._bind_local_register_program(ProgramRecord((child,)), "main")
+    assert actual.circuit.n_wires == 2
+    assert actual.circuit.instructions == (stable, Instruction("cx", (0, 1)))
+    assert actual.circuit.instructions[0] is stable
+    assert actual.circuit.instructions[1] is not moved
+    assert actual.events == (stable_event, replace(moved_event, wires=(1,)))
+    assert actual.events[0] is stable_event
+    assert actual.events[1] is not moved_event
+    assert original.circuit.n_wires == 3
+    assert moved.wires == (0, 2)
+    assert moved_event.wires == (2,)

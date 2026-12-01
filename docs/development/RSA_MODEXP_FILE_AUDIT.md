@@ -444,3 +444,20 @@ reused through complete binding equality. This removes one avoidable full-stream
 copy, but does not establish full 2,048-bit physical execution. Q-0471 remains
 open. Receipts use g2-dense-stream-{focused,equality,regression,cirq16,strict,
 black,ruff,architecture,ir,api}-20261201.log.
+
+## Per-object stream reuse for sparse physical compaction, 2026-12-01
+
+Physical compaction now preserves each existing Instruction and WorkspaceEvent
+whose wire operands are unchanged. Only objects with remapped wires are copied.
+The identity-map fast path remains intact. An 8-bit ModExp profile emits the same
+48,169 instructions and 4,711 events with peak traced binding memory reduced from
+36,631,572 to 21,042,858 bytes in paired local observations. Stored definitions,
+composed primitive counts and all measurement/cleanup events are identical.
+
+The complete seven-file regression passes 294 cases. Width-2/4 binding equality
+remains exact at 1,155/4,217 instructions and 155/467 events. Strict typing,
+Black/Ruff, Compiler scope, architecture, IR/API and whitespace checks pass.
+A sparse-map test verifies unchanged objects are retained while remapped objects
+are rebuilt, with the original binding left immutable. This is a physical-stream
+memory reduction, not a gate-count or full-width execution claim. Q-0471 remains
+open for the complete 2,048-bit stream.

@@ -96,13 +96,21 @@ def _bind_local_register_program(
             n_wires=len(wires),
             shape=(),
             instructions=tuple(
-                replace(gate, wires=tuple(wires[wire] for wire in gate.wires))
+                (
+                    gate
+                    if all(wires[wire] == wire for wire in gate.wires)
+                    else replace(gate, wires=tuple(wires[wire] for wire in gate.wires))
+                )
                 for gate in bound.circuit.instructions
             ),
         ),
         outputs=tuple(tuple(wires[wire] for wire in word) for word in bound.outputs),
         events=tuple(
-            replace(event, wires=tuple(wires[wire] for wire in event.wires))
+            (
+                event
+                if all(wires[wire] == wire for wire in event.wires)
+                else replace(event, wires=tuple(wires[wire] for wire in event.wires))
+            )
             for event in bound.events
         ),
     )
