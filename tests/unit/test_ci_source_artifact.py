@@ -43,8 +43,10 @@ def _allocate_source_area(
     )
     inherited = dict(line.split("=", 1) for line in exports.read_text().splitlines())
     assert inherited["FQ_CI_SOURCE_DIR"] == str(area)
+    assert inherited["FQ_CI_INDEX_FILE"] == str(area.parent / "runner.index")
     assert area.parent.parent == temporary and not area.exists()
     environment["FQ_CI_SOURCE_DIR"] = str(area)
+    environment["FQ_CI_INDEX_FILE"] = inherited["FQ_CI_INDEX_FILE"]
     return area
 
 
@@ -86,6 +88,12 @@ def test_source_artifact_restores_the_exact_tree_and_rejects_another_commit(
         for step in jobs[job]["steps"]
         if step.get("name") == "Restore and verify this run's exact source commit"
     )
+    assert 'GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git read-tree --empty' in restore
+    assert (
+        'GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git checkout --force --detach "$sha"'
+        in restore
+    )
+    assert 'GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git clean -ffdx' in restore
     probe = next(
         (
             step["run"]
@@ -106,11 +114,18 @@ def test_source_artifact_restores_the_exact_tree_and_rejects_another_commit(
         "RUNNER_TEMP": str(temporary),
     }
 
-    def git(*arguments: str, cwd: Path = source) -> str:
+    def git(
+        *arguments: str, cwd: Path = source, use_private_index: bool = False
+    ) -> str:
+        git_environment = {
+            key: value for key, value in environment.items() if key != "GIT_INDEX_FILE"
+        }
+        if use_private_index:
+            git_environment["GIT_INDEX_FILE"] = environment["FQ_CI_INDEX_FILE"]
         return subprocess.run(
             ["git", *arguments],
             cwd=cwd,
-            env=environment,
+            env=git_environment,
             check=True,
             capture_output=True,
             text=True,
@@ -118,17 +133,24 @@ def test_source_artifact_restores_the_exact_tree_and_rejects_another_commit(
         ).stdout.strip()
 
     def shell(
-        script: str, cwd: Path, *, check: bool = True
+        script: str, cwd: Path, *, check: bool = True, private_index: bool = False
     ) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
+        shell_environment = dict(environment)
+        shell_environment.pop("GIT_INDEX_FILE", None)
+        if private_index:
+            shell_environment["GIT_INDEX_FILE"] = environment["FQ_CI_INDEX_FILE"]
+        completed = subprocess.run(
             ["bash", "-eo", "pipefail", "-c", script],
             cwd=cwd,
-            env=environment,
-            check=check,
+            env=shell_environment,
+            check=False,
             capture_output=True,
             text=True,
             timeout=20,
         )
+        if check and completed.returncode:
+            raise AssertionError(completed.stderr)
+        return completed
 
     git("init")
     git("config", "user.name", "FlagQuantum")
@@ -175,6 +197,7 @@ def test_source_artifact_restores_the_exact_tree_and_rejects_another_commit(
             assert step["with"]["path"] == f"${{{{ steps.pack-source.outputs.{key} }}}}"
     # Downloaded artifact contents retain their consumer-facing paths.
     consumer_source = _allocate_source_area(jobs[job], environment, target)
+    environment["GITHUB_ENV"] = str(temporary / "restored-environment")
     consumer_incremental = consumer_source.parent / "incremental"
     shutil.copytree(full, consumer_source, dirs_exist_ok=True)
     shutil.copytree(incremental, consumer_incremental, dirs_exist_ok=True)
@@ -204,26 +227,39 @@ def test_source_artifact_restores_the_exact_tree_and_rejects_another_commit(
         )
     (consumer_source / "source.pack").write_bytes(full_pack)
 
+    git("init", cwd=target)
+    shared_lock = target / ".git" / "index.lock"
+    shared_lock.write_text("retained from an interrupted runner job\n")
     for attempt in range(2):
         if attempt:
-            git("sparse-checkout", "set", "--no-cone", "tracked.txt", cwd=target)
+            git(
+                "sparse-checkout",
+                "set",
+                "--no-cone",
+                "tracked.txt",
+                cwd=target,
+                use_private_index=True,
+            )
             (target / "tracked.txt").write_text("dirty\n")
             (target / "leftover.txt").write_text("stale\n")
         shell(restore, target)
+        environment["GIT_INDEX_FILE"] = environment["FQ_CI_INDEX_FILE"]
         shutil.copyfile(
             consumer_incremental / "source.pack",
             consumer_source / "source.pack",
         )
         if probe:
-            shell(probe, target)
+            shell(probe, target, private_index=True)
             assert output.read_text().splitlines()[-1] == "complete=true"
         assert git("rev-parse", "HEAD", cwd=target) == sha
-        assert git("status", "--porcelain", cwd=target) == ""
+        assert git("status", "--porcelain", cwd=target, use_private_index=True) == ""
         assert (target / "tracked.txt").read_text() == "current\n"
         assert (target / "unchanged.txt").read_text() == "cached baseline\n"
         assert (target / "binary.dat").read_bytes() == bytes(range(256))
         assert (target / "link").is_symlink()
         assert not (target / "leftover.txt").exists()
+        assert shared_lock.read_text() == "retained from an interrupted runner job\n"
+        assert Path(environment["FQ_CI_INDEX_FILE"]).is_file()
 
     (consumer_source / "source.sha").write_text(parent + "\n")
     assert shell(restore, target, check=False).returncode != 0
@@ -268,13 +304,37 @@ def test_checkout_jobs_use_the_exact_workflow_revision(job: str) -> None:
         for step in steps
         if step.get("name") == "Restore and verify this run's exact source commit"
     )
-    assert 'test "$(git rev-parse HEAD)" = "$GITHUB_SHA"' in restore
+    assert (
+        'test "$(GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git rev-parse HEAD)" = "$GITHUB_SHA"'
+        in restore
+    )
     download = next(
         step
         for step in steps
         if step.get("uses", "").startswith("actions/download-artifact@")
     )
     assert download["with"]["digest-mismatch"] == "error"
+
+
+@pytest.mark.parametrize("workflow", ["ci.yml", "local-gpu.yml"])
+def test_every_source_checkout_uses_a_private_git_index(workflow: str) -> None:
+    jobs = yaml.safe_load((ROOT / ".github/workflows" / workflow).read_text())["jobs"]
+    restorers = [
+        step["run"]
+        for job in jobs.values()
+        for step in job["steps"]
+        if step.get("name") == "Restore and verify this run's exact source commit"
+    ]
+    assert restorers
+    for restore in restorers:
+        assert 'GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git read-tree --empty' in restore
+        assert (
+            'GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git checkout --force --detach "$sha"'
+            in restore
+        )
+        assert 'GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git clean -ffdx' in restore
+        assert 'GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git rev-parse HEAD' in restore
+        assert 'echo "GIT_INDEX_FILE=$FQ_CI_INDEX_FILE" >> "$GITHUB_ENV"' in restore
 
 
 def test_partial_source_caches_get_bounded_verified_api_repair_before_full_transfer() -> (

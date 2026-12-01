@@ -78,3 +78,26 @@ scientific calls, resource checks, installed-source and complete CI gates with
 all executed jobs below 600 seconds before qualification. Prior local default,
 cold source and immutable-original-artifact proofs are not relabelled as that
 new head's acceptance. No merge, force push, workload cut or Rust is included.
+
+## Persistent runner Git index isolation
+
+PR 1374 head a671b84025d2aa26cce9c8d48ffc91de174504da has three failed coverage
+shards on runner fq-mc550-121-cpu07. Each failed before tests at source restore;
+the log reports that the shared repository .git/index.lock already exists.
+Give each source-restoring job in CI and Local GPU a private FQ_CI_INDEX_FILE
+under its already unique RUNNER_TEMP source area. Keep it unset for index-pack;
+apply it to read-tree, checkout and clean, verify HEAD through that index, then
+export it for the remainder of the job. Keep exact commit, tree, source-pack
+verification and cleanup unchanged. Extend the
+source-restore fixture to execute against a private index and prove the shared
+repository .git/index is not used. Validate every affected YAML job and the
+existing restore tests before updating the existing PR. Do not delete a lock or
+change runner concurrency based on this evidence.
+
+Local acceptance: source-artifact and transport-bound regressions pass all 62
+cases in 15.75 seconds; shared-runner checkout and routing regressions pass all
+32 cases in 1.75 seconds. All 22 expanded restore steps require the private
+index. The executable fixtures preserve a pre-existing shared index lock across
+two exact-source restores, sparse-checkout recovery, full source-byte checks
+and wrong-commit refusal. Ruff and diff checks pass. Current-head CI remains
+required; these local results do not certify the 600-second execution target.
