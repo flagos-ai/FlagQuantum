@@ -5,6 +5,11 @@ from dataclasses import replace
 
 from ...core.ir.program import FunctionRecord, ProgramRecord, verify_program_record
 from ...core.ir.program.register_verifier import executable_register_width
+from .component_schedule import (
+    _argument_widths,
+    _result_widths,
+    local_operation_order,
+)
 from .entry_bindings import entry_input_layout
 from .register_binding import (
     BoundRegisterProgram,
@@ -18,7 +23,7 @@ def _bind_local_register_program(
 ) -> BoundRegisterProgram:
     """Reuse physical binding with local inputs and conservative work capacity.
 
-    The sum of expanded allocations bounds each pool without guessing a limit
+    Scheduled live storage bounds each pool without guessing a limit
     or retrying failed bindings. Only wires actually used by the bound component
     survive compaction. Work ownership and release are checked by the existing
     binder. The caller receives transferred outputs and their lifetime events.
@@ -102,8 +107,9 @@ def _bind_local_register_program(
 def _allocation_capacity(
     functions: Mapping[str, FunctionRecord], entry: str
 ) -> dict[bool, int]:
-    """Count expanded allocations once per definition, retaining call multiplicity."""
+    """Bound both pools using shared scheduled allocation/free summaries."""
     capacities: dict[str, dict[bool, int]] = {}
+    lifetimes: dict[str, tuple[int, int]] = {}
     pending = [(entry, False)]
     while pending:
         name, expanded = pending.pop()
@@ -119,16 +125,35 @@ def _allocation_capacity(
             )
             continue
         capacity = {False: 0, True: 0}
-        for operation in reversed(operations):
+        widths = _argument_widths(functions[name], False)
+        for operation in operations:
+            widths.update(_result_widths(operation, functions, False))
+        live = peak = 0
+        for position in local_operation_order(functions[name], functions):
+            operation = operations[position]
             if operation.opcode == "call":
                 child = capacities[operation.callee or ""]
                 capacity[False] += child[False]
                 capacity[True] += child[True]
+                child_live, child_peak = lifetimes[operation.callee or ""]
+                peak = max(peak, live + child_peak)
+                live += child_live
             elif operation.opcode == "allocate_register":
                 assert operation.register_type is not None
                 assert operation.workspace_dirty is not None
-                capacity[operation.workspace_dirty] += executable_register_width(
-                    operation.register_type
-                )
+                width = executable_register_width(operation.register_type)
+                capacity[operation.workspace_dirty] += width
+                live += width
+                peak = max(peak, live)
+            elif operation.opcode == "free_register":
+                width = widths[operation.operands[0]]
+                assert isinstance(width, int)
+                live -= width
         capacities[name] = capacity
-    return capacities[entry]
+        lifetimes[name] = (live, peak)
+    input_widths, _ = entry_input_layout(functions[entry], ())
+    peak = sum(input_widths) + lifetimes[entry][1]
+    # A joined word can contain wires from both pools, regardless of the free
+    # operation's dirty flag. Total live storage safely bounds either pool.
+    # Ignore measurement retirement, leaving a conservative upper bound.
+    return {dirty: min(total, peak) for dirty, total in capacities[entry].items()}

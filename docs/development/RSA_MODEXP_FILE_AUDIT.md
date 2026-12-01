@@ -370,3 +370,30 @@ cirq16}-20261201.log in the reference environment. The previous complete2048
 stored graph evidence is reused because this change does not alter its builder.
 
 Cirq1.6 complete local/register/runtime replay passes27cases with2existing warnings.
+
+## Scheduled local workspace capacity, 2026-12-01
+
+Local physical binding now composes allocation/free lifetime summaries over the
+same per-function physical schedule as the existing binder. Each summary retains
+net live storage and its maximum prefix. Initial quantum input storage is counted
+conservatively. Total live storage bounds either pool independently, capped by
+that pool's original cumulative allocation bound. Free operations use physical
+operand widths, never their dirty flag as a proxy for original pool ownership.
+Measurement retirement is ignored conservatively. No workspace API changes.
+
+The complete five-file local/register/graph/ModExp consumer regression passes
+66 cases. Six full width2/4 multiplication and ModExp bindings equal published
+4f41d49ec, including instructions, events and outputs. Mixed-pool joined frees
+with either dirty flag, transferred outputs and input reuse pass. Cirq1.6 replay
+passes30cases with2existing warnings. Strict typing passes2files; format, scope,
+architecture, IR/API and whitespace checks pass.
+
+The existing power20 capacity probe has23definitions and44stored operations.
+Its cumulative bound is3,145,728clean bits; scheduled capacity is4clean bits,
+including one conservative input bit. Analysis takes0.000898250seconds in this
+observation. This measures capacity reservation, not primitive throughput or an
+executed power20 circuit. The original literal sum takes0.494237875seconds.
+Complete2048stored graph evidence is reused. Its full physical stream remains
+open, including materialized instructions and overall resource limits.
+
+Receipts are g2-live-capacity-{regression,equality,quality,profile,cirq16}-20261201.log.

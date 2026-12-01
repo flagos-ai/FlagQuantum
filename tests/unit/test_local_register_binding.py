@@ -188,7 +188,7 @@ def test_registerless_scalar_export_replays_its_clean_lease() -> None:
 
 
 @pytest.mark.parametrize("dirty", [False, True])
-def test_shared_allocation_capacity_retains_every_call_occurrence(dirty: bool) -> None:
+def test_shared_allocation_capacity_reuses_released_storage(dirty: bool) -> None:
     from flagquantum.compiler.registers._local_register_binding import (
         _allocation_capacity,
     )
@@ -203,11 +203,11 @@ def test_shared_allocation_capacity_retains_every_call_occurrence(dirty: bool) -
     record = binary_power_program(child, 20)
     functions = {function.name: function for function in record.functions}
     capacity = _allocation_capacity(functions, record.functions[0].name)
-    assert capacity == {dirty: 3 * 2**20, not dirty: 0}
+    assert capacity == {dirty: 4, not dirty: 0}
 
 
 @pytest.mark.parametrize("dirty", [False, True])
-def test_shared_capacity_matches_literal_expanded_allocation_sum(dirty: bool) -> None:
+def test_shared_capacity_bounds_literal_expanded_allocation_sum(dirty: bool) -> None:
     from flagquantum.compiler.registers._local_register_binding import (
         _allocation_capacity,
     )
@@ -233,4 +233,41 @@ def test_shared_capacity_matches_literal_expanded_allocation_sum(dirty: bool) ->
             expected[operation.workspace_dirty] += executable_register_width(
                 operation.register_type
             )
-    assert _allocation_capacity(functions, record.functions[0].name) == expected
+    capacity = _allocation_capacity(functions, record.functions[0].name)
+    assert capacity == {dirty: 3, not dirty: 0}
+    assert capacity[dirty] < expected[dirty]
+
+
+def test_local_capacity_retains_unreleased_call_outputs() -> None:
+    from flagquantum.compiler.registers._local_register_binding import (
+        _allocation_capacity,
+    )
+    from flagquantum.core.ir.program.registers import RegisterSide
+
+    bit = quantum_bit_type()
+    builder = ComponentProgramBuilder(
+        Signature((Register("output", bit, shape=(3,), side=RegisterSide.RIGHT),))
+    )
+    outputs = tuple(builder.allocate(dtype=bit) for _ in range(3))
+    record = builder.finalize({"output": outputs})
+    functions = {function.name: function for function in record.functions}
+    assert _allocation_capacity(functions, "main") == {False: 3, True: 0}
+    bound = _bind_local_register_program(record, "main")
+    assert bound.outputs == ((0,), (1,), (2,))
+
+
+@pytest.mark.parametrize("dirty", [False, True])
+def test_local_capacity_returns_mixed_word_to_original_pools(dirty: bool) -> None:
+    builder = ComponentProgramBuilder(Signature(()))
+    clean = builder.allocate(dtype=quantum_bit_type())
+    borrowed = builder.allocate(dtype=quantum_bit_type(), dirty=True)
+    builder.free(builder.join((clean, borrowed)), dirty=dirty)
+    clean = builder.allocate(dtype=quantum_bit_type())
+    borrowed = builder.allocate(dtype=quantum_bit_type(), dirty=True)
+    builder.free(builder.join((clean, borrowed)), dirty=not dirty)
+    record = builder.finalize({})
+    actual = _bind_local_register_program(record, "main")
+    expected = bind_register_program(
+        record, (), clean=(0,), borrowed=(1,), allow_workspace_outputs=True
+    )
+    assert actual == expected
