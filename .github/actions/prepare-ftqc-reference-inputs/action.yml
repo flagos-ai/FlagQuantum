@@ -1,5 +1,5 @@
-name: Prepare frozen FTQC sources and format/lint tools
-description: Verify pinned source snapshots and supply the two isolated source-tool profiles.
+name: Prepare frozen FTQC sources and source tools
+description: Verify pinned source snapshots and supply isolated source-tool profiles.
 runs:
   using: composite
   steps:
@@ -9,6 +9,27 @@ runs:
         python tools/ftqc_source_inputs.py \
           --archive-cache "${RUNNER_TEMP}/ftqc-source-archives" \
           --destination ../ftqc-reference-env
+    - name: Supply verified notebook assets omitted from the reference wheel
+      shell: bash
+      run: |
+        python - <<'PYTHON'
+        import hashlib
+        import shutil
+        from pathlib import Path
+        from urllib.request import urlopen
+        import qualtran
+
+        source = Path('../ftqc-reference-env')
+        package = Path(qualtran.__file__).parent
+        for notebook in (source / 'qualtran').rglob('*.ipynb'):
+            target = package / notebook.relative_to(source / 'qualtran')
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(notebook, target)
+        with urlopen('https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js', timeout=30) as response:
+            data = response.read(1024 * 1024 + 1)
+        assert hashlib.sha256(data).hexdigest() == 'f2094bbf6141b359722c4fe454eb6c4b0f0e42cc10cc7af921fc158fceb86539'
+        (source / 'd3-7.9.0.min.js').write_bytes(data)
+        PYTHON
     - name: Install isolated source format and lint tools
       shell: bash
       run: |
@@ -18,6 +39,29 @@ runs:
         python -m pip install --disable-pip-version-check --no-cache-dir --no-deps --only-binary=:all: --retries 0 --timeout 30 \
           --target ../ftqc-reference-env/lint-deps \
           -r <(python tools/architecture/check_dependency_policy.py --print-test-environment ftqc-reference-lint)
+        python -m pip install --disable-pip-version-check --no-cache-dir --no-deps --only-binary=:all: --retries 0 --timeout 30 \
+          --target ../ftqc-reference-env/mypy-profile-deps \
+          -r <(python tools/architecture/check_dependency_policy.py --print-test-environment ftqc-reference-mypy)
+        python -m pip install --disable-pip-version-check --no-cache-dir --no-deps --only-binary=:all: --retries 0 --timeout 30 \
+          --target ../ftqc-reference-env/protobuf-build-deps \
+          -r <(python tools/architecture/check_dependency_policy.py --print-test-environment ftqc-reference-protobuf)
+        python -m pip install --disable-pip-version-check --no-cache-dir --no-deps --only-binary=:all: --retries 0 --timeout 30 \
+          --target ../ftqc-reference-env/requirement-lock-deps \
+          -r <(python tools/architecture/check_dependency_policy.py --print-test-environment ftqc-reference-lock)
+        python -m pip download --disable-pip-version-check --no-cache-dir --no-deps --only-binary=:all: --retries 0 --timeout 30 \
+          --dest ../ftqc-reference-env/requirement-lock-wheels packaging==25.0
+    - name: Install pinned source context packer
+      shell: bash
+      run: |
+        timeout 180 npm install --prefix ../ftqc-reference-env/repomix-deps \
+          --ignore-scripts --no-audit --no-fund --save-exact repomix@1.18.1
+        python - <<'PYTHON'
+        import json
+        from pathlib import Path
+
+        lock = json.loads(Path('../ftqc-reference-env/repomix-deps/package-lock.json').read_text())
+        assert lock['packages']['node_modules/repomix']['integrity'] == 'sha512-XtV1qD6akJSigQ3fBRex5v+rWcGa4i9cm2FL/M/PEtzO3u1uDiso3CtNbhlZiMIqJstAdy8mj2m1ynOzNnNB3g=='
+        PYTHON
     - name: Require reference dependencies during collected comparisons
       shell: bash
       run: echo "FLAGQUANTUM_REQUIRE_FTQC_DEPENDENCIES=1" >> "$GITHUB_ENV"

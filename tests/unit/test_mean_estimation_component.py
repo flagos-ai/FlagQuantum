@@ -314,7 +314,7 @@ def test_source_entangled_junk_counterexample_is_exposed_without_resetting_work(
         and event.instruction_offset is not None
         and event.instruction_offset >= phase_end
     )
-    (junk_wire,) = junk_event.wires
+    (junk_wire,) = junk_event.qubits
     ops, ports = _source_operations(source.reflect)
     public = tuple(q for r in source.reflect.signature for q in ports[r.name].flat)
     literal = cirq.Circuit(ops)

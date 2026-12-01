@@ -146,7 +146,7 @@ def test_native_git_ignores_artifacts_but_retains_templates_and_evidence(
     retained = [
         ".env.example",
         ".env.prod.template",
-        "benchmarks/results/a/run.log",
+        "artifacts/benchmarks/a/run.log",
         "flagquantum/algorithms/example.py",
         "docs/development/guide.md",
         "tests/unit/data/circuit.json",

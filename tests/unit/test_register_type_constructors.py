@@ -240,12 +240,14 @@ def test_actual_consumers_accept_factory_replacement(
         work = tuple(range(5, 5 + baseline.workspace_size))
         bits = tuple(range(baseline.workspace_size))
         expected = baseline.bind_packed(tuple(range(5)), work, bits)
-        monkeypatch.setattr(qrom_table, "opaque_register_type", opaque)
-        monkeypatch.setattr(qrom_table, "bounded_unsigned_register_type", bounded)
+        from flagquantum.compiler.registers.lookup import qrom_declaration
+
+        monkeypatch.setattr(qrom_declaration, "opaque_register_type", opaque)
+        monkeypatch.setattr(qrom_declaration, "bounded_unsigned_register_type", bounded)
         table = qrom_table.QromTable.from_data([0, 1, 2, 3], num_controls=1)
         assert table.signature == baseline.signature
         assert table.bind_packed(tuple(range(5)), work, bits) == expected
-        assert events == [("opaque", 1), ("bounded", 2, 4), ("opaque", 2)]
+        assert events == [("bounded", 2, 4), ("opaque", 1), ("opaque", 2)]
 
 
 @pytest.mark.parametrize("kind", ["bit", "opaque", "uint", "bounded"])

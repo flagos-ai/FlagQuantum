@@ -1,12 +1,9 @@
 """Empty source polynomial views retain typed metadata and physical spectators."""
 
 # Optional comparison dependencies must be checked before dependent imports.
-import pytest
-
-pytest.importorskip("qualtran")
-
-
 from dataclasses import replace
+
+import pytest
 
 from tests._reference_dependencies import unavailable_reference
 
@@ -14,6 +11,7 @@ try:
     import numpy as np
 except ModuleNotFoundError as error:
     unavailable_reference(error)
+pytest.importorskip("qualtran")
 import sympy
 import torch
 from qualtran import QGF, QGFPoly

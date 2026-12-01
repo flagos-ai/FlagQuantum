@@ -269,7 +269,7 @@ def test_source_gate_graph_and_bank_channel(
     for bank in reversed(leases):
         for lease in reversed(bank):
             bank_pool.free(lease)
-    assert bank_pool.allocate(len(bank_wires), dirty=dirty).wires == bank_wires
+    assert bank_pool.allocate(len(bank_wires), dirty=dirty).qubits == bank_wires
     assert_source(gates, expected)
     graph = source.adjoint() if adjoint else source
     model = get_cost_value(graph, QECGatesCost())

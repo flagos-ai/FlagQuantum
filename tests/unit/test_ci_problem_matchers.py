@@ -174,19 +174,35 @@ def test_existing_quality_job_registers_declared_matchers_before_consumers() -> 
     workflow: dict[str, Any] = yaml.safe_load(
         (ROOT / ".github/workflows/ci.yml").read_text()
     )
-    steps = workflow["jobs"]["quality"]["steps"]
-    registration = next(
-        index
-        for index, step in enumerate(steps)
-        if step.get("name") == "Register quality diagnostic matchers"
-    )
-    assert "actions/checkout@" in str(steps[:registration])
-    for name in ("black", "mypy", "pylint"):
-        assert (
-            "::add-matcher::.github/problem-matchers/" + name + ".json"
-            in steps[registration]["run"]
+    for job, registration_name, matchers, consumers in (
+        (
+            "quality",
+            "Register type diagnostic matcher",
+            ("mypy",),
+            ("mypy --strict",),
+        ),
+        (
+            "quality-style",
+            "Register style diagnostic matchers",
+            ("black", "pylint"),
+            (
+                "black --check flagquantum tests tools",
+                "ruff check --output-format github flagquantum tests tools",
+            ),
+        ),
+    ):
+        steps = workflow["jobs"][job]["steps"]
+        registration = next(
+            index
+            for index, step in enumerate(steps)
+            if step.get("name") == registration_name
         )
-    runs = [step.get("run", "") for step in steps[registration + 1 :]]
-    assert "black --check flagquantum tests tools" in runs
-    assert "ruff check --output-format github flagquantum tests tools" in runs
-    assert any("mypy --strict" in run for run in runs)
+        assert "actions/checkout@" in str(steps[:registration])
+        for name in matchers:
+            assert (
+                "::add-matcher::.github/problem-matchers/" + name + ".json"
+                in steps[registration]["run"]
+            )
+        runs = [step.get("run", "") for step in steps[registration + 1 :]]
+        for command in consumers:
+            assert any(command in run for run in runs)

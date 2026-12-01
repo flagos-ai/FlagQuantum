@@ -782,7 +782,7 @@ def test_gate_releases_left_input_without_freeing_caller_qid(
     )
     assert bound.circuit.instructions == (Instruction("x", (0,)),)
     (release,) = bound.events
-    assert (release.kind, release.wires, release.instruction_offset) == (
+    assert (release.kind, release.qubits, release.instruction_offset) == (
         "free",
         (0,),
         1,
