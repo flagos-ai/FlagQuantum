@@ -970,3 +970,59 @@ def test_accumulation_bounds_retain_invalid_input_refusal(text: str) -> None:
     wire = native._integer_message()(sympy_expr=text).SerializeToString()
     with pytest.raises(SerializationError):
         native.deserialize_integer_argument(wire)
+
+
+@pytest.mark.parametrize(
+    "text",
+    (
+        "LaplaceTransform(sin(x), x, s)",
+        "InverseLaplaceTransform(1/(s + 1), s, x, 0)",
+        "FourierTransform(exp(-x**2), x, s)",
+        "InverseFourierTransform(exp(-s**2), s, x)",
+        "SineTransform(exp(-x), x, s)",
+        "InverseSineTransform(1/(s**2 + 1), s, x)",
+        "CosineTransform(exp(-x), x, s)",
+        "InverseCosineTransform(1/(s**2 + 1), s, x)",
+        "MellinTransform(exp(-x), x, s)",
+        "InverseMellinTransform(gamma(s), s, x, 0, 1)",
+        "HankelTransform(exp(-x), x, s, 0)",
+        "InverseHankelTransform(exp(-s), s, x, 0)",
+        "2 + LaplaceTransform(sin(x), x, s)",
+        "Piecewise((FourierTransform(exp(-x**2), x, s), s > 0), (0, True))",
+    ),
+)
+def test_integral_transform_arguments_match_unchanged_source(text: str) -> None:
+    source = import_module("qualtran.serialization.args")
+    proto = import_module("qualtran.protos.args_pb2")
+    value = source.int_or_sympy_from_proto(proto.IntOrSympy(sympy_expr=text))
+    wire = source.int_or_sympy_to_proto(value)
+    expected = source.int_or_sympy_from_proto(wire)
+    actual = native.deserialize_integer_argument(wire.SerializeToString())
+    assert actual == expected
+    assert type(actual) is type(expected)
+    assert native.serialize_integer_argument(actual) == wire.SerializeToString()
+    library = import_module("qualtran.protos.bloq_pb2").BloqLibrary(name="transform")
+    row = library.table.add(bloq_id=0)
+    row.bloq.name = "fixture"
+    row.bloq_counts[0].CopyFrom(wire)
+    payload = library.SerializeToString(deterministic=True)
+    restored = deserialize_component_library(payload)
+    assert restored.entries[0].counts == ((0, expected),)
+    assert serialize_component_library(restored) == payload
+
+
+@pytest.mark.parametrize(
+    "text",
+    (
+        "LaplaceTransform(x[0], x, s)",
+        "InverseLaplaceTransform(1/s, s, x)",
+        "FourierTransform(x.real, x, s)",
+        "MellinTransform(x[0], x, s)",
+        "HankelTransform(__import__('os'), x, s, 0)",
+        "LaplaceTransform(sin(x), x, s, evaluate=False)",
+    ),
+)
+def test_integral_transform_arguments_preserve_invalid_refusals(text: str) -> None:
+    wire = native._integer_message()(sympy_expr=text).SerializeToString()
+    with pytest.raises(SerializationError):
+        native.deserialize_integer_argument(wire)

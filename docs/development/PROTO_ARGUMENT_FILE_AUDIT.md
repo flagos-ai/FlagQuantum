@@ -628,3 +628,29 @@ g2-accumulation-full-20261201.log and g2-accumulation-quality-20261201.log.
 This format change adds no quantum gate, resource formula or work register.
 Existing executable complex-state, feedback and cleanup evidence is reused.
 Q-0864 remains open for its complete grammar and pending Proposal 135.
+
+## Integral-transform constructor dependency, 2026-12-01
+
+The unchanged argument decoder constructs all twelve forward/inverse Laplace,
+Fourier, sine, cosine, Mellin and Hankel expression families. The existing
+bounded AST dispatcher now admits those named constructors through its existing
+constructor-argument owner. No arbitrary function lookup or Python evaluation
+is introduced. Fourteen original-wire cases preserve exact expression classes,
+canonical bytes, nested arithmetic/Piecewise and component-library counts.
+Six malformed or forbidden-syntax inputs retain SerializationError. An initial
+negative test incorrectly assumed a two-argument LaplaceTransform must fail.
+The source permits that lazy expression, so that assumption was removed.
+
+The complete argument file passes 455 cases. Eight complete native serialization
+consumers and seven unchanged source files pass 585 cases with 105 existing
+warnings. Both changed Python files pass strict typing, Black/Ruff, Compiler
+scope, architecture, IR/API and whitespace checks. Source args.py remains frozen
+and its existing blob assertion passes. Receipts use g2-transforms-{regression,
+full,strict,black,ruff,architecture,ir,api}-20261201.log. The initial source
+constructor survey is g2-transform-constructor-intake-20261201.json.
+
+These format operations emit zero quantum primitives, own no work registers
+and introduce no analytical resource model. Existing executable Piecewise
+complex-state, measurement-history and cleanup evidence remains in the complete
+argument consumer. Q-0864 remains open for pending Proposal 135, undefined
+functions, remaining constructor grammar and the explicit algebraic-root budget.
