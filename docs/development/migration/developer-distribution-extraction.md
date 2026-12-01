@@ -193,3 +193,18 @@ eight qualified recipients, preserving runtime/coverage separation assertions.
 Qualification: complete workflow/partition76passed11.46s; corrected complete
 routing/hardware56passed2.33s. Ruff, Black and diff whitespace pass. Remote job
 wall times remain unqualified until the changed head executes.
+
+## Distributed contract partition timing correction
+
+Before edits, record currentf568 job142837229861 passing but exceeding the600s
+wall objective at606s. Test execution492s plus preparation and54s between-step
+gaps leaves inadequate margin. Increase command1 benchmark_contract/release_gate
+selection from2to4deterministic partitions, retaining complete markers, command0
+four partitions, the sole two-rank probe and strict distributed-cpu aggregate.
+Use the existing qualified generic CPU pool and trust/fork guards. No tests are
+removed, filtered or weakened. Update the explicit matrix witness and run the
+complete workflow, partition, routing and hardware policy files before commit.
+Do not cancel the currently live run solely to make an observation disappear.
+
+Qualification: complete workflow/partition/routing/hardware132passed13.69s;
+RuffBlack/diff checks pass. Wall-time qualification requires changed-head CI.

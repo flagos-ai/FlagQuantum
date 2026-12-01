@@ -2767,8 +2767,10 @@ jobs:
           - {command: 0, shard: 1, shards: 4}
           - {command: 0, shard: 2, shards: 4}
           - {command: 0, shard: 3, shards: 4}
-          - {command: 1, shard: 0, shards: 2}
-          - {command: 1, shard: 1, shards: 2}
+          - {command: 1, shard: 0, shards: 4}
+          - {command: 1, shard: 1, shards: 4}
+          - {command: 1, shard: 2, shards: 4}
+          - {command: 1, shard: 3, shards: 4}
     env:
       OMP_NUM_THREADS: "1"
       MKL_NUM_THREADS: "1"

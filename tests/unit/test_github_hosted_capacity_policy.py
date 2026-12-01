@@ -898,7 +898,7 @@ def test_distributed_matrix_runs_both_complete_selections_and_one_rank_probe() -
     rows = job["strategy"]["matrix"]["include"]
     assert rows == [
         {"command": command, "shard": shard, "shards": count}
-        for command, count in [(0, 4), (1, 2)]
+        for command, count in [(0, 4), (1, 4)]
         for shard in range(count)
     ]
     assert job["strategy"]["fail-fast"] is False
