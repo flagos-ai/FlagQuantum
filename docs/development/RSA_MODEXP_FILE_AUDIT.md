@@ -397,3 +397,25 @@ Complete2048stored graph evidence is reused. Its full physical stream remains
 open, including materialized instructions and overall resource limits.
 
 Receipts are g2-live-capacity-{regression,equality,quality,profile,cirq16}-20261201.log.
+
+## Consumed quantum SSA mappings, 2026-12-01
+
+The finite call expander releases consumed qubit mappings in primitive and
+call frames after ownership transfer. Classical, packed-register and scalar
+mappings retain their existing behavior. Returned values retain exact indices.
+Missing callees are resolved before their operands, preserving the existing
+incremental missing-dependency diagnostic. No source graph or primitive changes.
+
+Two complete ModExp expansions at widths2/4 equal published5b52b4f9f, including
+4,864/17,538 operations and returned values. A nested4,096gate regression retains
+one live mapping across the active frames instead of historical qubit versions.
+The full seven-file consumer group passes292cases, including classical feedback,
+register binding and incremental/deep call expansion. Cirq1.6 focused replay
+passes64cases with1existing warning. Strict2 and all strict checks pass.
+The first concentrated run exposed a changed diagnostic order, which was fixed
+before acceptance. Initial quality invocation had a misspelled test path and then
+encountered a temporary disk-full write; corrected final checks all pass.
+
+Receipts use g2-ssa-release-{focused,equality,regression,quality,cirq16}-20261201.log.
+This reduces invocation-map retention. Full physical instruction materialization
+and complete2048physical stream remain open. No new parent acceptance.

@@ -106,11 +106,14 @@ def _iter_expand(
             if frames:
                 frames[-1].values.update(zip(frame.targets, returned, strict=True))
             continue
-        operands = tuple(frame.values[value] for value in operation.operands)
         if operation.opcode == "call":
             callee = functions[operation.callee or ""]
+            operands = tuple(frame.values[value] for value in operation.operands)
             body = callee.blocks[0]
             assert body.return_values is not None
+            for value in operation.operands:
+                if value.kind == "qubit":
+                    del frame.values[value]
             frames.append(
                 _CallFrame(
                     iter(body.operations),
@@ -120,6 +123,7 @@ def _iter_expand(
                 )
             )
             continue
+        operands = tuple(frame.values[value] for value in operation.operands)
         clauses = _remap_conditions(operation.condition_clauses, frame.values)
         if operation.condition_clauses and not clauses:
             # Aliased classical arguments can make every conjunction false.
@@ -130,6 +134,9 @@ def _iter_expand(
                 else operands
             )
             frame.values.update(zip(operation.results, forwarded, strict=True))
+            for value in operation.operands:
+                if value.kind == "qubit" and value not in operation.results:
+                    del frame.values[value]
             continue
         results = tuple(
             ValueRef(block.name, next_index + index, value.kind)
@@ -146,6 +153,11 @@ def _iter_expand(
             condition_clauses=clauses,
         )
         frame.values.update(zip(operation.results, results, strict=True))
+        # Quantum SSA operands transfer ownership exactly once. Classical and
+        # scalar values can have later reads and retain their mappings.
+        for value in operation.operands:
+            if value.kind == "qubit" and value not in operation.results:
+                del frame.values[value]
         yield expanded
     return returned
 

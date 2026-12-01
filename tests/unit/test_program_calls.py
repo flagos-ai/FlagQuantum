@@ -1,6 +1,7 @@
 """Finite gate calls preserve shared SSA, ownership and payload attestation."""
 
 from dataclasses import replace
+from types import GeneratorType
 
 import pytest
 
@@ -18,6 +19,30 @@ from flagquantum.core.ir.program import (
 from tests.unit.program_call_fixtures import wrap_circuit
 
 pytestmark = pytest.mark.unit
+
+
+def test_call_expansion_releases_consumed_quantum_mappings() -> None:
+    from flagquantum.compiler.registers.program_calls import _iter_expand
+
+    circuit = CircuitIR(1, (Instruction("x", (0,)),) * 4096)
+    record = wrap_circuit(circuit, 3)
+    assert verify_program_record(record) == ()
+    functions = {function.name: function for function in record.functions}
+    expansion = _iter_expand(record.functions[0].blocks[0], functions)
+    assert isinstance(expansion, GeneratorType)
+    count = 0
+    while True:
+        try:
+            operation = next(expansion)
+        except StopIteration as complete:
+            assert complete.value == (operation.results[0],)
+            break
+        assert operation.opcode == "x"
+        assert expansion.gi_frame is not None
+        frames = expansion.gi_frame.f_locals["frames"]
+        assert sum(len(frame.values) for frame in frames) == 1
+        count += 1
+    assert count == 4096
 
 
 def codes(record: ProgramRecord) -> set[str]:
