@@ -52,7 +52,7 @@ jobs:
     needs: validate
     runs-on: ubuntu-latest
     concurrency:
-      group: flagquantum-gh-5
+      group: flagquantum-gh-4
       queue: max
     timeout-minutes: 10
     permissions:

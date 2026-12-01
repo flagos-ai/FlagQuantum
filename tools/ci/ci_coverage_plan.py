@@ -188,7 +188,7 @@ def write_plan(nodeids: tuple[str, ...], directory: Path, requested: int) -> int
         entries.append(
             {
                 "shard": i,
-                "hosted-bucket": i % 8,
+                "hosted-bucket": (0, 1, 2, 3, 4, 6, 7)[i % 7],
                 "exclusive": len(nodes) == 1
                 and max(
                     hints.get(nodes[0], default),
