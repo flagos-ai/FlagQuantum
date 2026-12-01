@@ -81,6 +81,12 @@ new head's acceptance. No merge, force push, workload cut or Rust is included.
 
 ## Persistent runner Git index isolation
 
+Follow-up before implementation: run46751914610 restores the exact source but
+offline containers omit GIT_INDEX_FILE and read stale shared tracked paths.
+Forward the already-mounted private index into offline-cpu containers; retain
+all isolation, dependency, network and source assertions. Validate the actual
+Docker invocation using the offline environment fixture.
+
 PR 1374 head a671b84025d2aa26cce9c8d48ffc91de174504da has three failed coverage
 shards on runner fq-mc550-121-cpu07. Each failed before tests at source restore;
 the log reports that the shared repository .git/index.lock already exists.
