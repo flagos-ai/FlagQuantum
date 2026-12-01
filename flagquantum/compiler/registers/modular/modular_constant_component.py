@@ -28,6 +28,28 @@ def controlled_modular_constant_program(
         raise ValueError("Modular constant direction requires a boolean")
     word = unsigned_register_type(width)
     addition = controlled_modular_addition_program(word, modulus)
+    record = _controlled_modular_constant_program(width, value, addition)
+    if not adjoint:
+        return record
+    return _controlled_modular_constant_program(
+        width,
+        value,
+        addition,
+        inverse_addition=controlled_modular_addition_program(
+            word, modulus, adjoint=True
+        ),
+    )
+
+
+def _controlled_modular_constant_program(
+    width: int,
+    value: int,
+    addition: ProgramRecord,
+    *,
+    inverse_addition: ProgramRecord | None = None,
+) -> ProgramRecord:
+    """Wrap an existing modular addition with the source constant lifetime."""
+    word = unsigned_register_type(width)
     builder = ComponentProgramBuilder(
         Signature.build_from_dtypes(ctrl=quantum_bit_type(), x=word),
         (
@@ -42,7 +64,7 @@ def controlled_modular_constant_program(
     )
     builder.call_dict("mod_constant_effect", {"val": added["x"]})
     record = builder.finalize({"ctrl": added["ctrl"], "x": added["y"]})
-    if not adjoint:
+    if inverse_addition is None:
         return record
     state = ProgramRecord((integer_basis_function("mod_constant_state", word, value),))
     effect = ProgramRecord(
@@ -55,7 +77,7 @@ def controlled_modular_constant_program(
             (effect, state),
             (
                 addition,
-                controlled_modular_addition_program(word, modulus, adjoint=True),
+                inverse_addition,
             ),
         ),
     )

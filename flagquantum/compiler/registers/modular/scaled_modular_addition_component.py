@@ -14,8 +14,9 @@ from ....core.ir.program.signatures import Signature
 from ..component_adjoint import adjoint_component_calls
 from ..component_builder import ComponentProgramBuilder
 from ..control.conjunction_program import and_component_program
+from .controlled_modular_addition_component import controlled_modular_addition_program
 from .modular_addition import modular_add_requirements
-from .modular_constant_component import controlled_modular_constant_program
+from .modular_constant_component import _controlled_modular_constant_program
 
 
 def scaled_modular_addition_program(
@@ -51,20 +52,33 @@ def scaled_modular_addition_program(
         (erase, compute),
     ]
     additions: dict[int, str] = {}
+    addition_body: ProgramRecord | None = None
+    inverse_addition_body: ProgramRecord | None = None
     for i in range(width):
         result = builder.call_program(
             compute, {"ctrl": np.array([ctrl, xs[i]])}, entry="scale_and"
         )
         constant = (scale * 2 ** (width - 1 - i)) % modulus
         if constant not in additions:
-            addition = controlled_modular_constant_program(width, modulus, constant)
+            if addition_body is None:
+                addition_body = controlled_modular_addition_program(word, modulus)
+                if adjoint:
+                    inverse_addition_body = controlled_modular_addition_program(
+                        word, modulus, adjoint=True
+                    )
+            addition = _controlled_modular_constant_program(
+                width, constant, addition_body
+            )
             additions[constant] = builder.import_program(addition)
             if adjoint:
                 pairs.append(
                     (
                         addition,
-                        controlled_modular_constant_program(
-                            width, modulus, constant, adjoint=True
+                        _controlled_modular_constant_program(
+                            width,
+                            constant,
+                            addition_body,
+                            inverse_addition=inverse_addition_body,
                         ),
                     )
                 )

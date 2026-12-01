@@ -245,3 +245,9 @@ it was terminated and reaped. A separate extended-budget attempt is recorded
 independently. No complete 2048-bit graph or literal physical stream is claimed.
 The next work must distinguish stored graph completion, physical stream
 expansion and numerical simulation instead of treating them as one result.
+
+## Reuse controlled addition within one scaled construction, 2026-12-01
+
+The constant owner now separates its source ket/add/effect composition from constructing the common controlled modular-add body. Scaled addition constructs that immutable body once per invocation and its exact inverse once when needed. Each constant retains its original complete Program and independent state/effect lifetime. There is no persistent cache. Ten forward/inverse Programs at widths 2, 4 and 8 equal published 6403bde52 field for field; eight width-2/4 full bindings also equal, including instructions, feedback and allocation events. Existing source phase/channel/cleanup and separate primitive/model evidence therefore remains applicable.
+
+The complete affected four-file regression passes 146 cases with 12 existing warnings. Cirq 1.6 source/component and construction regression passes 95 cases. Local integration passes 154 cases. Strict three-file typing, Black/Ruff, Compiler scope, architecture, IR/API and whitespace pass. Eight explicit construction tests verify one dependency per direction and invocation-scoped lifetime. Single local width-4 negative-scale samples changed from 0.577 to 0.339 seconds forward and 3.709 to 2.077 seconds inverse; these are concurrent local observations rather than performance certification. No primitive or source cost changes occur. The full 2048-bit physical demonstration remains open. An initial integration command selected a nonexistent file and collected zero tests; its output is excluded, and the actual three-file 154-case integration run is retained separately.
