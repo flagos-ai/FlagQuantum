@@ -18,9 +18,10 @@ except ModuleNotFoundError as _dependency_error:
 
 from collections.abc import Iterable, Mapping
 from functools import cached_property
-from typing import TYPE_CHECKING, Any, Literal, Self, TypeAlias
+from typing import TYPE_CHECKING, Any, Literal, TypeAlias
 
 import attrs
+from typing_extensions import Self
 
 from tests._reference_dependencies import unavailable_reference
 

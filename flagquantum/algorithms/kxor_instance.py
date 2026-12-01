@@ -27,8 +27,8 @@ from ..core.value_parameters import is_symbolic_value as is_symbolic
 from ..simulation.value_dimensions import SymbolicSequenceLength as HasLength
 from ..simulation.value_dimensions import value_length as slen
 
+# A subset of variables.
 Scope: TypeAlias = tuple[int, ...] | HasLength
-"""A subset of variables"""
 
 
 def _sort_scope(scope: Scope) -> Scope:
