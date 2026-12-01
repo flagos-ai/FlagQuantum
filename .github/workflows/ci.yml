@@ -3578,7 +3578,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/fq-reference-coverage"
           index=$((FQ_COVERAGE_SHARDS + ${{ matrix.shard }}))
           export COVERAGE_FILE="$RUNNER_TEMP/fq-reference-coverage/.coverage.$index"
-          python -m pytest tests -m "ftqc_reference" -n 2 --dist=worksteal -ra --tb=short \
+          python -m pytest tests -m "ftqc_reference" -n 2 --dist=worksteal -ra --tb=short --maxfail=1 \
             -p tools.ci.pytest_shard --fq-shard-count 32 --fq-shard-index ${{ matrix.shard }} \
             --cov=flagquantum --cov-report=
           echo "database=$COVERAGE_FILE" >> "$GITHUB_OUTPUT"
