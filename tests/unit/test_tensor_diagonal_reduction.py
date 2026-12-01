@@ -288,7 +288,7 @@ def test_diagonal_tolerance_and_ambient_gradient_match_source_boundary() -> None
     original = dense(nodes, ())
     source = qtn.TensorNetwork([qtn.Tensor(n.tensor, n.labels) for n in nodes])
     source.diagonal_reduce_(output_inds=(), atol=0)
-    reference = source.contract(output_inds=())
+    reference = source.contract(output_inds=(), backend="torch")
     actual_gradient = torch.autograd.grad(reduced, parameter, retain_graph=True)[0]
     source_gradient = torch.autograd.grad(reference, parameter, retain_graph=True)[0]
     ambient = torch.autograd.grad(original, parameter)[0]

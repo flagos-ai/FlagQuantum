@@ -1,10 +1,10 @@
 """Complete frozen setup entry and existing native metadata build consumer."""
 
 import runpy
+import sys
 from collections.abc import Callable, Mapping
 from email.parser import Parser
 from hashlib import sha1
-from importlib import import_module
 from pathlib import Path
 from typing import cast
 from unittest.mock import patch
@@ -15,9 +15,9 @@ from setuptools.build_meta import prepare_metadata_for_build_wheel
 
 from flagquantum.version import __version__
 
-try:
+if sys.version_info >= (3, 11):
     import tomllib
-except ModuleNotFoundError:  # pragma: no cover - Python 3.10
+else:  # pragma: no cover - Python 3.10
     import tomli as tomllib
 
 pytestmark = pytest.mark.unit
@@ -36,9 +36,7 @@ SourceSetup = tuple[Path, Mapping[str, object], Mapping[str, object]]
 @pytest.fixture
 def source_setup(monkeypatch: pytest.MonkeyPatch) -> SourceSetup:
     """Execute the actual frozen script, intercepting distribution construction."""
-    package = import_module("qualtran")
-    assert package.__file__ is not None
-    root = Path(package.__file__).resolve().parents[1]
+    root = ROOT.parent / "ftqc-reference-env"
     for name, blob in SOURCE_BLOBS.items():
         raw = (root / name).read_bytes()
         assert sha1(f"blob {len(raw)}\0".encode() + raw).hexdigest() == blob
