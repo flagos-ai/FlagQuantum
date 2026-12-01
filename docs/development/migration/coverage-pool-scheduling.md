@@ -39,3 +39,9 @@ execute the actual workflow guard with qualified and unqualified recipients;
 the guard accepts only the former. Coverage planning retains the same shard
 files and changes only the seven qualified singleton runner selectors. Black
 and Ruff pass. Remote workload and duration acceptance remains outstanding.
+
+A paired planner comparison uses the actual pre-change implementation and
+3409 nodes across 205 files and 256 nonempty shards. Every shard file and the
+complete plan.json are byte-identical. The only seven matrix differences are
+the declared singleton runner selectors. This proves planner equivalence for
+that complete fixture; remote actual-workload selection remains required.
