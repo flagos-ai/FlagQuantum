@@ -1,12 +1,17 @@
 """Mixed phase protocols transform stored calls rather than guessed signatures."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 import sys
 from itertools import product
 from typing import Any
 from unittest.mock import patch
 
 import numpy as np
-import pytest
 
 from flagquantum.compiler.formats.legacy_component_library import (
     deserialize_component_library,

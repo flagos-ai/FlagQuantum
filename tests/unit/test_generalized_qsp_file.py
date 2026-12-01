@@ -1,11 +1,16 @@
 """Complete GQSP metadata and source declarations reuse accepted execution owners."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from collections.abc import Mapping
 from hashlib import sha1
 from pathlib import Path
 
 import numpy as np
-import pytest
 import sympy
 import torch
 
@@ -207,6 +212,7 @@ def test_symbolic_expression_graph_and_typed_signature() -> None:
 def test_all_original_factories_through_existing_append(
     p: tuple[complex, ...], power: int
 ) -> None:
+    pytest.importorskip("cirq")
     import cirq
 
     from flagquantum.compiler.registers.primitives.pauli_rotation import pauli_power_ir

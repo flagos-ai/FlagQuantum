@@ -120,14 +120,14 @@ def _pauli_matrix(pauli: str, *, device: torch.device) -> torch.Tensor:
 def collect_run(args: argparse.Namespace) -> dict[str, object]:
     """Execute one host/compiler lane of the fixed SV-011 matrix."""
 
-    from flagquantum.kernels.provenance import triton_compiler_provenance
-    from flagquantum.kernels.triton.statevector_pauli_rotation import (
+    from flagquantum.simulation.kernels.provenance import triton_compiler_provenance
+    from flagquantum.simulation.kernels.triton.statevector_pauli_rotation import (
         apply_complex64_local_pauli_rotation_2q,
     )
-    from flagquantum.simulation.statevector.operations import (
+    from flagquantum.simulation.statevector.diagonal_matrix_dispatch import (
         _apply_diagonal_matrix,
-        _apply_matrix_layout,
     )
+    from flagquantum.simulation.statevector.operations import _apply_matrix_layout
 
     if not torch.cuda.is_available():
         raise RuntimeError("CUDA is required for SV-011 benchmark evidence")

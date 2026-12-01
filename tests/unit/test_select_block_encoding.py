@@ -34,6 +34,8 @@ pytestmark = pytest.mark.unit
 def test_select_block_source_ports_and_measured_branches(
     packed: bool, adjoint: bool
 ) -> None:
+    pytest.importorskip("cirq")
+    pytest.importorskip("numpy")
     pytest.importorskip("qualtran")
     import cirq
     import numpy as np

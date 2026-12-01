@@ -1,5 +1,11 @@
 """Folded T-cost paths follow the locked source DFS and weight order."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("qualtran")
+
+
 import csv
 import importlib.util
 from collections.abc import Callable, Mapping
@@ -8,7 +14,6 @@ from itertools import islice
 from pathlib import Path
 from typing import Any
 
-import pytest
 from qualtran._infra.bloq import Bloq
 
 from flagquantum.compiler._component_trace.call_graph import modeled_call_graph

@@ -1,5 +1,11 @@
 """Execute every original and native instance-loading notebook cell."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("qualtran")
+
+
 import builtins
 import json
 from collections.abc import Mapping, Sequence
@@ -7,7 +13,6 @@ from hashlib import sha1
 from pathlib import Path
 from types import ModuleType
 
-import pytest
 from qualtran.resource_counting import QECGatesCost, get_cost_value
 
 from tests.unit.test_addition_file_audit import execute

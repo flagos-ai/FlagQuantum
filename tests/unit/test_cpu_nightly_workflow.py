@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 import yaml
 
-from tools.ci_tier import CI_TIERS
+from tools.ci.ci_tier import CI_TIERS
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
@@ -64,7 +64,9 @@ def test_nightly_environment_is_cpu_only_and_prepared_before_execution() -> None
     prerequisites = next(step for step in steps if "dot -V" in step.get("run", ""))
     assert 'hasattr(kickmix, "Simulator")' in prerequisites["run"]
     execution = next(
-        step for step in steps if step.get("run") == "python tools/ci_tier.py nightly"
+        step
+        for step in steps
+        if step.get("run") == "python tools/ci/ci_tier.py nightly"
     )
     assert steps.index(install) < steps.index(prerequisites) < steps.index(execution)
     assert execution["timeout-minutes"] == "90"
@@ -80,11 +82,11 @@ def test_real_nightly_dispatch_selection_and_exit_status(
     command = next(
         step["run"]
         for step in job["steps"]
-        if step.get("run") == "python tools/ci_tier.py nightly"
+        if step.get("run") == "python tools/ci/ci_tier.py nightly"
     )
     arguments = shlex.split(command)
-    config = tmp_path / "pytest.ini"
-    config.write_bytes((ROOT / "pytest.ini").read_bytes())
+    config = tmp_path / "pyproject.toml"
+    config.write_bytes((ROOT / "pyproject.toml").read_bytes())
     fixture = tmp_path / "test_nightly_selection.py"
     fixture.write_text(textwrap.dedent("""
         import os

@@ -1,11 +1,17 @@
 """Finite source GQSP stages execute through the native append protocol."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("cirq")
+pytest.importorskip("numpy")
+
+
 from collections import Counter
 from typing import Literal
 
 import cirq
 import numpy as np
-import pytest
 import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation

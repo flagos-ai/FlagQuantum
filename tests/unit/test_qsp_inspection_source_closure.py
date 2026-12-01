@@ -1,5 +1,11 @@
 """Whole-source QSP inspection parity, including implicit FFT and failures."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 import builtins
 import warnings
 from collections.abc import Callable
@@ -7,7 +13,6 @@ from types import ModuleType
 from typing import Any
 
 import numpy as np
-import pytest
 from numpy.polynomial import Polynomial
 from numpy.typing import NDArray
 from scipy.fft import fft

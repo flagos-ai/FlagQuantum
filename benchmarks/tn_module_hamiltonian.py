@@ -28,7 +28,7 @@ Examples
 Write a development artifact payload::
 
     OMP_NUM_THREADS=1 python benchmarks/tn_module_hamiltonian.py \
-        --output artifacts/development/tn_module_hamiltonian_cpu_20261027/summary.json
+        --output artifacts/validation/tn_module_hamiltonian_cpu_20261027/summary.json
 
 A single-width smoke run::
 
@@ -57,7 +57,7 @@ from typing import Any
 import torch
 
 import flagquantum as fq
-from flagquantum.algorithms import Hamiltonian, pauli_term
+from flagquantum.algorithms.primitives.hamiltonian import Hamiltonian, pauli_term
 from flagquantum.simulation.tensor_network.observables import (
     build_tensor_network_hamiltonian_expectation,
 )

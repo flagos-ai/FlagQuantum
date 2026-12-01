@@ -9,6 +9,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from math import acos, pi
 
+from flagquantum.compiler.construction.composition import inverted_instruction
+
 from ...compiler._component_trace.call_graph import (
     SymbolicCallGraph,
     symbolic_call_graph,
@@ -41,7 +43,6 @@ from ...compiler.registers.primitives.controlled_rotation import controlled_rz_i
 from ...compiler.registers.primitives.controlled_rotation_component import (
     controlled_rz_program,
 )
-from ...core._composition import inverted_instruction
 from ...core.ir import CircuitIR, Instruction
 from ...core.ir.program import ProgramRecord
 from ...core.ir.program.register_bindings import RegisterBinding

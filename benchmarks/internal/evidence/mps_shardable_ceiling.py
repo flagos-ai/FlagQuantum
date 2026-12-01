@@ -31,6 +31,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from tools.architecture.source_relocations import source_path
+
 # The manifest keys that freeze the calibration. They are named here rather than
 # spelled out at each use so a reader can see the whole freeze in one place.
 SERIAL_FRACTION_KEY = "measured_serial_fraction"
@@ -110,9 +112,7 @@ def calibration_errors(
         )
         return tuple(errors)
 
-    path = Path(str(declared))
-    if root is not None:
-        path = root / path
+    path = source_path(root if root is not None else Path("."), str(declared))
     if not path.is_file():
         errors.append(f"speed_workload[{declared}]: absent")
         return tuple(errors)

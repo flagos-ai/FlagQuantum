@@ -1,11 +1,16 @@
 """Compare the native default ADCR control loop with unchanged Quimb source."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from collections.abc import Sequence
 from dataclasses import replace
 from typing import Any
 
 import numpy as np
-import pytest
 import torch
 
 from flagquantum.simulation.tensor_network.full_simplification import (

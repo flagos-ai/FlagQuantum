@@ -17,11 +17,12 @@ from typing import Any, Protocol, runtime_checkable
 
 import torch
 
-from ..compute import (
+from flagquantum.compute.local import (
     discover_platform_devices,
     get_platform_runtime,
     resolve_platform_device,
 )
+
 from ..core.ir import CircuitIR
 from ..core.runtime_config import get_runtime_config
 from .audit.vocabulary import (
@@ -282,10 +283,6 @@ def get_backend_capabilities(
     return registry[key]
 
 
-def set_active_backend(name: str = "pytorch") -> BackendCapabilities:
-    return get_backend_capabilities(name)
-
-
 def get_active_backend() -> str:
     return str(get_runtime_config().backend)
 
@@ -473,7 +470,6 @@ __all__ = [
     "resolve_backend_executor",
     "resolve_device",
     "resolve_dtype",
-    "set_active_backend",
     "unregister_backend",
     "with_accelerators",
 ]

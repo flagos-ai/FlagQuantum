@@ -3,14 +3,20 @@
 from collections.abc import Callable, Sequence
 from typing import cast
 
+from flagquantum.compiler.frontends._structured.model import (
+    HybridProgram,
+    Operation,
+    Value,
+    ValueId,
+)
+
 from .._component_trace.width_schedule import (
     WidthConnection,
     WidthStep,
     estimate_connection_width,
 )
-from .._hybrid.model import HybridProgram, Operation, Value, ValueId
-from .register_expansion import expand_register_calls
-from .register_profile import register_width, verify_register_program
+from .codegen.register_expansion import expand_register_calls
+from .verification.register_profile import register_width, verify_register_program
 
 
 def estimate_register_program_width(

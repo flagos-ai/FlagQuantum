@@ -1,11 +1,16 @@
 """Source A/D operation traces, finite structure and explicit gradient boundaries."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from collections.abc import Sequence
 from dataclasses import replace
 from typing import Any
 
 import numpy as np
-import pytest
 import torch
 
 from flagquantum.simulation.tensor_network.diagonal_reduction import (

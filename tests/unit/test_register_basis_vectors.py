@@ -1,9 +1,14 @@
 """Integer vector decomposition, complex overlaps and existing zero consumers."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from typing import Any
 
 import numpy as np
-import pytest
 import torch
 
 from flagquantum.core.ir.program.registers import Register, RegisterSide, RegisterType

@@ -1,10 +1,15 @@
 """Check absolute complex operators of local matrix synthesis and its controls."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 import sys
 from itertools import product
 
 import numpy as np
-import pytest
 import torch
 from numpy.typing import NDArray
 

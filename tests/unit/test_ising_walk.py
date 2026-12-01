@@ -24,6 +24,7 @@ pytestmark = pytest.mark.unit
 @pytest.mark.parametrize("labels", [(9,), (9, 2), (9, 2, 7, 1)])
 @pytest.mark.parametrize("strengths", [(1.0, -0.5), (0.0, 2.0), (-2.0, 0.0)])
 def test_raw_periodic_ising_terms_match_source(labels, strengths) -> None:
+    pytest.importorskip("cirq")
     pytest.importorskip("qualtran")
     import cirq
     from qualtran.bloqs.chemistry.ising.hamiltonian import (

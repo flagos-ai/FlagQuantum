@@ -1,7 +1,12 @@
 """Replace source-backed metadata constructors without changing consumers."""
 
-import numpy as np
+# Optional comparison dependencies must be checked before dependent imports.
 import pytest
+
+pytest.importorskip("numpy")
+
+
+import numpy as np
 import sympy
 
 from flagquantum.core.ir.program.registers import Register, RegisterType

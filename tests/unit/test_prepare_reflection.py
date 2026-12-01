@@ -65,6 +65,7 @@ def layout(width, value):
 @pytest.mark.parametrize("width,value", [(0, None), (1, 0), (2, 1), (3, None)])
 @pytest.mark.parametrize("coefficient", [1, 1j])
 def test_pinned_identity_leaf_order_and_gate_counts(width, value, coefficient):
+    pytest.importorskip("cirq")
     pytest.importorskip("qualtran")
     import cirq
     from qualtran.bloqs.mcmt import MultiControlZ
@@ -210,6 +211,7 @@ def test_append_complex_reflection_and_adjoint(count, value):
 
 @pytest.mark.ftqc_reference
 def test_locked_adjoint_keeps_nonreal_phase():
+    pytest.importorskip("numpy")
     pytest.importorskip("qualtran")
     import numpy as np
     from qualtran.bloqs.reflections.reflection_using_prepare import (

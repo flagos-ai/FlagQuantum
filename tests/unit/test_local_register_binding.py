@@ -166,6 +166,7 @@ def test_registerless_scalar_records_physical_carrier_lease() -> None:
 
 
 def test_registerless_scalar_export_replays_its_clean_lease() -> None:
+    pytest.importorskip("numpy")
     import numpy as np
     import torch
 

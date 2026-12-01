@@ -161,6 +161,8 @@ def test_empty_target_and_invalid_inputs() -> None:
 def test_full_source_complex_map_and_erasure_histories(
     count: int, values: tuple[int, ...], adjoint: bool
 ) -> None:
+    pytest.importorskip("cirq")
+    pytest.importorskip("numpy")
     pytest.importorskip("qualtran")
     import cirq
     import numpy as np
@@ -266,6 +268,7 @@ def reference_uniform_preparation_gates(
     adjoint: bool,
 ) -> tuple[Instruction, ...]:
     """Read the locked uniform stages with caller-selected wires and feedback slots."""
+    pytest.importorskip("cirq")
     pytest.importorskip("qualtran")
     import cirq
     from qualtran._infra.gate_with_registers import split_qubits
@@ -480,6 +483,8 @@ def test_pinned_outer_generator_and_inner_source_streams(
 
 @pytest.mark.ftqc_reference
 def test_empty_source_binding_and_concrete_resource_model() -> None:
+    pytest.importorskip("cirq")
+    pytest.importorskip("numpy")
     pytest.importorskip("qualtran")
     import cirq
     import numpy as np

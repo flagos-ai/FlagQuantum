@@ -1,9 +1,14 @@
 """Measurement copy leaves match source tensors, channels and branch amplitudes."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from typing import Any
 
 import numpy as np
-import pytest
 import torch
 
 from flagquantum.simulation.tensor_network.conjugate_pairs import tensor_conjugate_pairs

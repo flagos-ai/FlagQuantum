@@ -34,6 +34,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 def test_complete_hubbard_and_shared_majorana_graphs(
     dimension: int, controlled: bool, pauli: Literal["X", "Y"], adjoint: bool
 ) -> None:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran.bloqs.chemistry.hubbard_model.qubitization.select_hubbard import (
         HubbardMajorannaOperator,
@@ -82,6 +83,7 @@ def test_complete_hubbard_and_shared_majorana_graphs(
 def test_shared_small_complete_operator_every_measurement_history(
     controlled: bool, pauli: Literal["X", "Y", "Z"], adjoint: bool
 ) -> None:
+    pytest.importorskip("cirq")
     import cirq
 
     from tests.unit.test_majorana_source_binding import _expected_matrix

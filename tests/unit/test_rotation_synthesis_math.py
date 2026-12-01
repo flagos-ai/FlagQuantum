@@ -1,11 +1,16 @@
 """Differential coverage for the locked rotation synthesis numerical owners."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from hashlib import sha1
 from pathlib import Path
 from typing import Any
 
 import numpy as np
-import pytest
 
 from flagquantum.synth._rotation_math import MathConfig, NumpyConfig, isclose, with_dps
 from flagquantum.synth._rotation_types import Real, is_int

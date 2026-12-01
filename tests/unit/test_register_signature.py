@@ -1,10 +1,15 @@
 """Signature metadata and real consumers match unchanged pinned source calls."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from itertools import product
 from types import SimpleNamespace
 
 import numpy as np
-import pytest
 import sympy
 
 from flagquantum.core.ir.program.registers import Register, RegisterSide, RegisterType

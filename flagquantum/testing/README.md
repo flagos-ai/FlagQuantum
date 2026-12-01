@@ -1,6 +1,6 @@
 # Testing
 
-This package contains reusable correctness, conformance, watchdog, and evidence
+This package contains reusable correctness, conformance, and evidence
 validation helpers. It lets repository tests and extension authors apply the
 same acceptance rules without copying them into each test suite.
 
@@ -10,7 +10,7 @@ Testing owns:
 
 - deterministic certification cases and reproducible failure artifacts;
 - versioned tolerance policies;
-- watchdog progress records and stall diagnosis;
+- historical public watchdog imports, whose implementation belongs to Runtime;
 - validation of MPS numerical, capacity, stability, communication, scaling,
   and portability evidence.
 
@@ -197,3 +197,13 @@ It preserves source phase/work diagnostics and validates every chunk. Run
 `tests/unit/test_physical_register_fuzz.py` for complete source observations and
 injected later-chunk faults. The source `neg()` namespace failure remains
 explicit in the audit.
+
+
+Production training imports the watchdog directly from
+`flagquantum.runtime.observability.watchdog`. The three existing published types
+and their historical class/method pickle locators remain available through
+`flagquantum.testing.watchdog` and this namespace. That module is an explicit
+public serialization facade; it defines no watchdog implementation and has no
+private fallback. Runtime and Integration own this compatibility scope. Removal
+requires an approved versioned public-payload migration and release-policy
+window; there is no automatic 0.5.0 deletion.

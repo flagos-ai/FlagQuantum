@@ -1,5 +1,11 @@
 """Tutorial word graphs retain the frozen root and one-level expansion."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 import builtins
 import json
 from collections.abc import Mapping, Sequence
@@ -10,7 +16,6 @@ from types import ModuleType
 from typing import Any
 
 import numpy as np
-import pytest
 import sympy
 
 from flagquantum.algorithms.kikuchi_guiding_resource_graph import (

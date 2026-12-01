@@ -42,6 +42,7 @@ def frozen_sources():
 def test_energy_score_matches_frozen_source_and_survives_json_render(
     term, label, electrons, grid_points
 ):
+    pytest.importorskip("matplotlib")
     from matplotlib import pyplot as plt
     from qualtran import BloqBuilder
     from qualtran.bloqs.chemistry.trotter.grid_ham import (

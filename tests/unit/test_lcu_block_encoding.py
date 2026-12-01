@@ -31,6 +31,7 @@ pytestmark = pytest.mark.unit
 @pytest.mark.parametrize("adjoint", [False, True])
 @pytest.mark.ftqc_reference
 def test_lcu_block_source_gates_control_and_all_branches(control_value, adjoint):
+    pytest.importorskip("cirq")
     pytest.importorskip("qualtran")
     import cirq
     from attrs import frozen

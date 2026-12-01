@@ -1,9 +1,14 @@
 """X measurement tensors preserve original environment basis and branch phases."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from collections import Counter
 
 import numpy as np
-import pytest
 import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation

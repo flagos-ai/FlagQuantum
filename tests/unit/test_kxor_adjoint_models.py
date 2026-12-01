@@ -1,6 +1,11 @@
 """Price inverse k-XOR entry paths using the existing exact adder polarity."""
 
+# Optional comparison dependencies must be checked before dependent imports.
 import pytest
+
+pytest.importorskip("qualtran")
+
+
 import sympy
 from qualtran import DecomposeTypeError
 from qualtran.bloqs.optimization.k_xor_sat import kikuchi_adjacency_matrix as source

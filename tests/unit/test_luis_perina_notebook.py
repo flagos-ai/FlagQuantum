@@ -1,5 +1,11 @@
 """Execute all original and native Luis–Perina notebook cells."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 import builtins
 import json
 from collections.abc import Mapping, Sequence
@@ -9,7 +15,6 @@ from types import ModuleType
 from typing import Any
 
 import numpy as np
-import pytest
 
 from flagquantum.core.value_math import SymbolicReal
 from tests.unit.test_addition_file_audit import execute

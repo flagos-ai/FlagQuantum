@@ -1,8 +1,10 @@
 """Test-only producers of the shared register profile; no native source parser."""
 
-from flagquantum.compiler._construction.frontend_python import capture
-from flagquantum.compiler._construction.register_profile import register_type
-from flagquantum.compiler._hybrid.model import (
+from flagquantum.compiler._construction.frontend.python import capture
+from flagquantum.compiler._construction.verification.register_profile import (
+    register_type,
+)
+from flagquantum.compiler.frontends._structured.model import (
     QUANTUM_EFFECT,
     Block,
     HybridProgram,

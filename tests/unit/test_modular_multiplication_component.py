@@ -50,6 +50,7 @@ def source_stream(
     slots = MeasurementSlots(bound.circuit.instructions)
 
     def leaf(bloq: Any, old: SourcePorts, desired: SourcePorts) -> SourceResult | None:
+        pytest.importorskip("numpy")
         nonlocal cursor
         if (
             bloq is source

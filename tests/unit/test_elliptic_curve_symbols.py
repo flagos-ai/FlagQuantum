@@ -60,6 +60,7 @@ def test_complete_callbacks_and_original_unknown_port_failure(
 def test_complete_original_score_geometry_and_native_renderer(
     window: int | None,
 ) -> None:
+    pytest.importorskip("matplotlib")
     from matplotlib import pyplot as plt
     from qualtran import BloqBuilder
     from qualtran.bloqs.cryptography.ecc import ECAddR, ECPoint, ECWindowAddR

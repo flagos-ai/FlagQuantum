@@ -1,11 +1,16 @@
 """Pinned dense grouping and native numerical-boundary replacement audit."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from collections.abc import Callable
 from itertools import product
 from typing import Any
 
 import numpy as np
-import pytest
 import torch
 from numpy.typing import NDArray
 

@@ -25,6 +25,8 @@ pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
 @pytest.mark.parametrize("minus", (False, True))
 def test_source_ket_calls_amplitudes_resources_and_append(minus: bool) -> None:
+    pytest.importorskip("cirq")
+    pytest.importorskip("numpy")
     import cirq
     import numpy as np
     from qualtran.bloqs.basic_gates import MinusState, PlusState
@@ -88,6 +90,8 @@ def test_source_ket_calls_amplitudes_resources_and_append(minus: bool) -> None:
 
 @pytest.mark.parametrize("minus", (False, True))
 def test_source_effects_remain_logical_and_tensor_owned(minus: bool) -> None:
+    pytest.importorskip("cirq")
+    pytest.importorskip("numpy")
     import cirq
     import numpy as np
     from qualtran.bloqs.basic_gates import (

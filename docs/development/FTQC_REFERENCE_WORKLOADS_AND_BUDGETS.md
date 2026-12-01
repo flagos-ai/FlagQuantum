@@ -275,7 +275,7 @@ Every implementation/evidence PR must continue to include a real public-user cod
 
 ### Stage A admission implementation: optional RSS watchdog
 
-`tools/run_with_watchdog.py --rss-limit-bytes 2147483648` adds opt-in POSIX process-group RSS supervision to the existing wall-time watchdog. Existing hardware invocations omit the flag and do not query RSS. The supported workload is a trusted local command whose children remain in its owned process group; this is not isolation against untrusted commands escaping with `setsid`, an allocator limit, or a cgroup boundary. Shared pages may be counted once per group member. Short-lived allocations or processes between observations can be missed.
+`tools/ci/run_with_watchdog.py --rss-limit-bytes 2147483648` adds opt-in POSIX process-group RSS supervision to the existing wall-time watchdog. Existing hardware invocations omit the flag and do not query RSS. The supported workload is a trusted local command whose children remain in its owned process group; this is not isolation against untrusted commands escaping with `setsid`, an allocator limit, or a cgroup boundary. Shared pages may be counted once per group member. Short-lived allocations or processes between observations can be missed.
 
 The monitor queries `ps` with a 50 ms query timeout, checks actual observation gaps against 100 ms, and stops on an unavailable/malformed query or excessive gap. An unavailable initial query prevents command launch (exit 125). A live RSS exceedance, lost accounting, excessive sampling gap, no live positive-RSS observation, or children outliving the launcher stops the owned group (exit 124). Otherwise the command's exit code is preserved. SIGTERM and Python interruption run owned-group cleanup; SIGKILL of the supervisor cannot run Python cleanup. Reuse parent/campaign supervision for that external failure boundary.
 
@@ -296,7 +296,7 @@ print("HTH probabilities:", *[f"{float(p):.8f}" for p in probabilities[0]])
 Run from the source checkout in an environment permitting read-only POSIX `ps` accounting:
 
 ```bash
-PYTHONPATH=. python tools/run_with_watchdog.py --phase ftqc-reference \
+PYTHONPATH=. python tools/ci/run_with_watchdog.py --phase ftqc-reference \
   --stall-seconds 10 --timeout-seconds 120 --rss-limit-bytes 2147483648 \
   --diagnostics /tmp/ftqc-rss-reference -- python /tmp/ftqc_rss_example.py
 ```
@@ -311,7 +311,7 @@ A fresh Python 3.12.14 / Torch 2.14.1 core install preserves all 828 package Pyt
 
 After admission, the maintained observer's shot envelope alone extends from 4096 to 65536, as explicitly approved for Stage A. Batch limits, defaults, numerical code, sampler/decoder APIs and CI performance thresholds are unchanged. The independent #825 matrix already covers distance/entry/batch combinations at 1025 shots; this pilot measures the different gate-bound construction workload and increased **total shots** at fixed d=3/batch=32. It does not duplicate that matrix or replace its producer. Independent #830 compiler preparation optimization is part of the new base, not an optimization credited to this pilot.
 
-[All twelve process records](evidence/ftqc_stage_a_20261025.json) bind clean obtainable producer `03d7c7b9b292e806856a301fb547d336cd452953`, based on main `dabc1050062fe97c466839434454b7bd379a9331`. Subsequent commits add only documentation/data. Apple M5 CPU, Python 3.12.14 / Torch 2.14.1 / Stim 1.16.0 / PyMatching 2.4.0, one Torch/OMP/MKL/OpenBLAS thread. Source measurements use the existing optional SDK overlay with the fresh core runtime; this is distinct from the separate real installed profiles. Every point completed once, with one retained host warm-up and three fresh measured processes. The campaign took 35.85182929200528 seconds; original retained files occupy 175635 bytes, below the approved 45-minute / 128-MiB budgets. There were no failed or retried cases. All RSS sampled peaks and actual observation gaps remained within approved limits. Hostname and absolute-path metadata alone are redacted in the public copy, all numerical values are unchanged, and original producer digests are retained.
+[All twelve process records](../../artifacts/validation/ftqc_stage_a_20261025.json) bind clean obtainable producer `03d7c7b9b292e806856a301fb547d336cd452953`, based on main `dabc1050062fe97c466839434454b7bd379a9331`. Subsequent commits add only documentation/data. Apple M5 CPU, Python 3.12.14 / Torch 2.14.1 / Stim 1.16.0 / PyMatching 2.4.0, one Torch/OMP/MKL/OpenBLAS thread. Source measurements use the existing optional SDK overlay with the fresh core runtime; this is distinct from the separate real installed profiles. Every point completed once, with one retained host warm-up and three fresh measured processes. The campaign took 35.85182929200528 seconds; original retained files occupy 175635 bytes, below the approved 45-minute / 128-MiB budgets. There were no failed or retried cases. All RSS sampled peaks and actual observation gaps remained within approved limits. Hostname and absolute-path metadata alone are redacted in the public copy, all numerical values are unchanged, and original producer digests are retained.
 
 | Point | Producer phase/pipeline median (s) | External case median (s) | Maximum sampled group RSS (bytes) | Maximum observed gap (s) | Logical failures per seeded measured process |
 | --- | --- | --- | --- | --- | --- |
@@ -327,7 +327,7 @@ A reader can reproduce each declared process through the existing tools. The fol
 
 ```bash
 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 PYTHONPATH=. \
-python tools/run_with_watchdog.py --phase A2-16384 \
+python tools/ci/run_with_watchdog.py --phase A2-16384 \
   --stall-seconds 120 --timeout-seconds 120 --rss-limit-bytes 2147483648 \
   --diagnostics /tmp/ftqc-a2-supervisor -- \
   python -m flagquantum.benchmarking run qec_memory_sampling \

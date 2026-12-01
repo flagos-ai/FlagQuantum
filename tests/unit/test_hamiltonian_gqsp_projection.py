@@ -1,11 +1,17 @@
 """Run the complete locked random Hamiltonian projection grid through append."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("cirq")
+pytest.importorskip("numpy")
+
+
 from collections.abc import Mapping
 from typing import Any
 
 import cirq
 import numpy as np
-import pytest
 import torch
 from scipy.linalg import block_diag, expm
 

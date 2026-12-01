@@ -1,5 +1,11 @@
 """Complete locked tensor report and native deadline-process task acceptance."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 import csv
 import hashlib
 import multiprocessing
@@ -14,7 +20,6 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-import pytest
 import torch
 
 from flagquantum.core.ir.program import ProgramRecord

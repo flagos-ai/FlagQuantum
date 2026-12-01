@@ -331,6 +331,7 @@ def test_symbolic_swap_with_zero(source_network: Any) -> None:
 def test_original_classical_swap_with_zero_stage_contract(
     source_network: Any, shape: tuple[int, ...], upper: int
 ) -> None:
+    pytest.importorskip("numpy")
     import numpy as np
 
     from flagquantum.compiler.registers.lookup.swap_with_zero import (
@@ -394,6 +395,7 @@ def assert_swap_with_zero_signature(native: Signature, source: Any) -> None:
 def test_swap_with_zero_callback_mutates_the_original_view(
     source_network: Any, reverse_inputs: bool
 ) -> None:
+    pytest.importorskip("numpy")
     import numpy as np
 
     native = SwapWithZeroExample((1, 2), 4, (2, 3))
@@ -416,6 +418,7 @@ def test_swap_with_zero_callback_mutates_the_original_view(
 def test_swap_with_zero_zero_bit_selector_boundary(
     source_network: Any, widths: tuple[int, ...], shape: tuple[int, ...]
 ) -> None:
+    pytest.importorskip("numpy")
     import numpy as np
 
     native = SwapWithZeroExample(widths, 2, shape)

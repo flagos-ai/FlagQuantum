@@ -41,6 +41,8 @@ def test_fourier_declared_model_matches_original_resource_query(k, n):
 @pytest.mark.ftqc_reference
 @pytest.mark.parametrize("k,n", [(0, 1), (1, 4), (2, 3), (-2, 5)])
 def test_locked_fermionic_fourier_stream_resources_and_complex_state(k, n):
+    pytest.importorskip("cirq")
+    pytest.importorskip("numpy")
     pytest.importorskip("qualtran")
     import cirq
     import numpy as np
@@ -100,6 +102,7 @@ def test_locked_fermionic_fourier_stream_resources_and_complex_state(k, n):
 
 @pytest.mark.ftqc_reference
 def test_locked_adjoint_flag_does_not_change_source_decomposition():
+    pytest.importorskip("numpy")
     pytest.importorskip("qualtran")
     import numpy as np
     from qualtran.bloqs.qft.two_bit_ffft import TwoBitFFFT

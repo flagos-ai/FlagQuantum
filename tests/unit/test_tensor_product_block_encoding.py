@@ -77,6 +77,7 @@ def test_original_overrides_preserve_full_complex_auxiliary_ports():
 
 @pytest.mark.ftqc_reference
 def test_original_nested_x_x_cnot_cirq_export():
+    pytest.importorskip("cirq")
     import cirq
     from qualtran.bloqs.basic_gates import CNOT, XGate
     from qualtran.bloqs.block_encoding.tensor_product import TensorProduct
@@ -217,9 +218,7 @@ def _source(kinds, mixed):
         child = (
             Add(QUInt(int(kind[-1])))
             if kind.startswith("add")
-            else TGate()
-            if kind == "t"
-            else CNOT()
+            else TGate() if kind == "t" else CNOT()
         )
         children.append(
             Unitary(

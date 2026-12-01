@@ -17,7 +17,13 @@ from typing import Any
 import torch
 import torch.distributed as dist
 
-from ....compute import get_platform_runtime
+from flagquantum.compute.local import get_platform_runtime
+from flagquantum.runtime.distributed import placement as _placement
+from flagquantum.simulation.tensor_network.local import build_local_tensor_network
+from flagquantum.simulation.tensor_network.observables import (
+    build_tensor_network_expectation,
+)
+
 from ....simulation.mps.rank_local import (
     tensor_nbytes as _tensor_nbytes,
 )
@@ -28,8 +34,6 @@ from ....simulation.tensor_network.contraction import (
 from ....simulation.tensor_network.entrypoints import (
     _amplitude_batch_projection,
     _amplitude_projection,
-    build_tensor_network,
-    build_tensor_network_expectation,
     run_tensor_network,
 )
 from ....simulation.tensor_network.models import (
@@ -54,7 +58,6 @@ from ...distributed.context import (
     TorchDistributedContext,
     _rank_placement_summary,
     init_torch_distributed,
-    resolve_node_count,
 )
 from ...planner.tn_calibration import TNWorkingSetCalibration
 from .joint_planning import (
@@ -556,7 +559,7 @@ def _resolve_rank_placement(
     placement["local_world_size"] = resolved
     placement["local_rank"] = (context.local_rank if context else 0) % resolved
     placement["node_rank"] = (context.rank if context else 0) // resolved
-    placement["node_count"] = resolve_node_count(int(world_size), resolved)
+    placement["node_count"] = _placement.resolve_node_count(int(world_size), resolved)
     placement["local_world_size_source"] = source
     return placement
 
@@ -638,7 +641,7 @@ def distributed_tensor_network_amplitude(
         options=options,
     )
 
-    plan = build_tensor_network(
+    plan = build_local_tensor_network(
         circuit_or_ir,
         bsz=int(options.get("bsz", 1)),
         device=options.get("device", "cpu"),
@@ -713,7 +716,7 @@ def distributed_tensor_network_expectation(
         options=options,
     )
 
-    ket_plan = build_tensor_network(
+    ket_plan = build_local_tensor_network(
         circuit_or_ir,
         bsz=int(options.get("bsz", 1)),
         device=options.get("device", "cpu"),
@@ -787,7 +790,7 @@ def distributed_tensor_network_amplitudes(
         options=options,
     )
 
-    plan = build_tensor_network(
+    plan = build_local_tensor_network(
         circuit_or_ir,
         bsz=int(options.get("bsz", 1)),
         device=options.get("device", "cpu"),
@@ -861,7 +864,7 @@ def distributed_tensor_network_expectations(
         options=options,
     )
 
-    plan = build_tensor_network(
+    plan = build_local_tensor_network(
         circuit_or_ir,
         bsz=int(options.get("bsz", 1)),
         device=options.get("device", "cpu"),
@@ -926,7 +929,7 @@ def run_distributed_tensor_network(
         options=options,
     )
 
-    plan = build_tensor_network(
+    plan = build_local_tensor_network(
         circuit_or_ir,
         bsz=int(options.get("bsz", 1)),
         device=options.get("device", "cpu"),

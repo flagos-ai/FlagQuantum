@@ -337,6 +337,7 @@ def _retained_source_walk_channel(
     measurement_outcome: int = 1,
 ) -> dict[int, complex]:
     """Execute unchanged source recipes with explicitly shared signal storage."""
+    pytest.importorskip("cirq")
     import cirq
     from qualtran._infra.gate_with_registers import get_named_qubits
     from qualtran.bloqs.reflections.reflection_using_prepare import (

@@ -4,12 +4,17 @@ The source-backed backend is a test-only contract stand-in. It does not enter
 Core and does not pretend that component calls or graph execution are ported.
 """
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 import builtins
 from dataclasses import FrozenInstanceError
 from itertools import product
 
 import numpy as np
-import pytest
 import sympy
 
 from flagquantum.core.ir.program.registers import Register, RegisterSide, RegisterType

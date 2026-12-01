@@ -4,12 +4,18 @@ from dataclasses import replace
 
 import pytest
 
-from flagquantum.compiler._construction.register_lowering import (
+from flagquantum.compiler._construction.codegen.registers import (
     schedule_register_program,
 )
-from flagquantum.compiler._construction.register_profile import verify_register_program
-from flagquantum.compiler._hybrid.model import Block, HybridProgram, Region
-from flagquantum.compiler._hybrid.verifier import HybridVerificationError
+from flagquantum.compiler._construction.verification.register_profile import (
+    verify_register_program,
+)
+from flagquantum.compiler.frontends._structured.model import (
+    Block,
+    HybridProgram,
+    Region,
+)
+from flagquantum.compiler.frontends._structured.verifier import HybridVerificationError
 from tests.register_program_cases import Registers
 
 pytestmark = pytest.mark.unit

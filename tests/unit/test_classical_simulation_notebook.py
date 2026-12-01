@@ -1,5 +1,11 @@
 """Every locked classical-simulation cell and native cell executes independently."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 import ast
 import builtins
 import hashlib
@@ -8,7 +14,6 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-import pytest
 import torch
 
 from examples.algorithms.classical_simulation import addition_state, addition_trace
@@ -48,6 +53,7 @@ def execute(
 def test_complete_original_and_native_notebooks(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    pytest.importorskip("matplotlib")
     import matplotlib
 
     matplotlib.use("Agg")

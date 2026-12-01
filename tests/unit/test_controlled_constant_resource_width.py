@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("qualtran")
+
+
 import csv
 import hashlib
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, Literal, get_args
 
-import pytest
 from qualtran._infra.bloq import Bloq
 from sympy import Integer
 

@@ -1,7 +1,12 @@
 """Check the authoring tutorial's estimates, ordered data and physical example."""
 
-import numpy as np
+# Optional comparison dependencies must be checked before dependent imports.
 import pytest
+
+pytest.importorskip("numpy")
+
+
+import numpy as np
 
 from examples.algorithms.chemistry_authoring import (
     DensePreparationSketch,

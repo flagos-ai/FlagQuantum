@@ -1,11 +1,17 @@
 """Whole-source neighbor declarations, costs and literal typed root wiring."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+pytest.importorskip("qualtran")
+
+
 from dataclasses import replace
 from hashlib import sha1
 from pathlib import Path
 
 import numpy as np
-import pytest
 import sympy
 from qualtran import DecomposeNotImplementedError, DecomposeTypeError
 from qualtran.bloqs.optimization.k_xor_sat import kikuchi_adjacency_list as source

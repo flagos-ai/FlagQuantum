@@ -44,6 +44,7 @@ def _capture(source_object: Any) -> tuple[SelectBlockEncoding, CircuitRegisterEm
 def _expected_matrix(
     target_gate: Any, target_width: int, control_width: int
 ) -> torch.Tensor:
+    pytest.importorskip("cirq")
     import cirq
 
     target_matrix = torch.as_tensor(cirq.unitary(target_gate), dtype=torch.complex128)
@@ -79,6 +80,7 @@ def _expected_matrix(
 def test_external_gate_and_multi_control_all_measurement_branches(
     source: Any, controls: int, gate_name: str
 ) -> None:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran import BQUInt, QAny, Register
     from qualtran.resource_counting import QECGatesCost, QubitCount, get_cost_value
@@ -157,6 +159,7 @@ def test_external_gate_and_multi_control_all_measurement_branches(
 def test_named_nested_axes_use_row_major_targets_and_clean_accumulator(
     source: Any,
 ) -> None:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran import BQUInt, QAny, Register
 
@@ -205,6 +208,7 @@ def test_named_nested_axes_use_row_major_targets_and_clean_accumulator(
 def test_symbolic_ports_require_binding_and_symbolic_extents_remain_source_errors(
     source: Any,
 ) -> None:
+    pytest.importorskip("cirq")
     import attrs
     import cirq
     from qualtran import BQUInt, Register
@@ -235,6 +239,7 @@ def test_uncontrolled_singleton_retains_locked_source_failure(source: Any) -> No
 
 
 def test_separate_source_control_registers_leave_dirty_accumulator(source: Any) -> None:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran import BQUInt, QBit, Register
 

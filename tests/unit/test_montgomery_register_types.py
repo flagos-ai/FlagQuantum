@@ -1,7 +1,12 @@
 """Montgomery constructor metadata retains original unvalidated field identity."""
 
-import numpy as np
+# Optional comparison dependencies must be checked before dependent imports.
 import pytest
+
+pytest.importorskip("numpy")
+
+
+import numpy as np
 import sympy
 
 from flagquantum.core.ir.program.registers import Register, RegisterType

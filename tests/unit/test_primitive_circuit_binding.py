@@ -152,6 +152,7 @@ def test_custom_matrix_phase_and_spectator_survive_binding() -> None:
 
 @pytest.mark.ftqc_reference
 def test_actual_foreign_erasure_import_binds_to_existing_native_primitive() -> None:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran.bloqs.mcmt import And
 

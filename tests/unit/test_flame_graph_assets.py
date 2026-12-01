@@ -7,7 +7,7 @@ from xml.etree import ElementTree
 
 import pytest
 
-from tools.verify_distribution_artifacts import (
+from tools.release.verify_distribution_artifacts import (
     REQUIRED_MEMBER_SUFFIXES,
     _missing_required_members,
 )

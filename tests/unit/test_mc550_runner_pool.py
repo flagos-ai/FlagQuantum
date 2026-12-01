@@ -48,7 +48,11 @@ def test_mc550_validation_targets_every_exact_slot_only_when_requested() -> None
     assert "${{ matrix.host }}" in job["runs-on"]
     assert "${{ matrix.slot }}" in job["runs-on"]
     assert job["needs"] == "prepare-source"
-    assert job["steps"][0]["with"]["digest-mismatch"] == "error"
+    download = next(
+        step for step in job["steps"] if step.get("id") == "source-incremental-download"
+    )
+    assert download["uses"] == "actions/download-artifact@v8.0.2"
+    assert download["with"]["digest-mismatch"] == "error"
     restore = next(
         step["run"]
         for step in job["steps"]

@@ -1,5 +1,11 @@
 """Execute complete frozen and native textbook-QPE notebook responsibilities."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 import builtins
 import json
 from collections.abc import Mapping, Sequence
@@ -8,7 +14,6 @@ from pathlib import Path
 from types import ModuleType
 
 import numpy as np
-import pytest
 
 from tests.unit.test_addition_file_audit import execute
 from tests.unit.test_first_quantization_resource_model import assert_source_model

@@ -17,10 +17,10 @@ emission, which is the relation the unitary satisfies.
 
 from __future__ import annotations
 
-import math
 from collections.abc import Sequence
 
 from ...circuit import Circuit
+from ...compiler.registers._fourier_kernels import qft_instructions
 
 __all__ = ["append_qft", "qft"]
 
@@ -90,17 +90,8 @@ def _qft_circuit(n_qubits: int, *, with_reverse: bool = True) -> Circuit:
         The forward transform, its qubits numbered ``0`` to ``n_qubits - 1``.
     """
     circuit = Circuit(n_qubits)
-    # Adapted from Qualtran v0.7.0 QFTTextBook, Copyright 2023 Google LLC, Apache-2.0.
-    # https://github.com/quantumlib/Qualtran/blob/bcb17bb25360ed68ce3bc084645db3e929799389/qualtran/bloqs/qft/qft_text_book.py
-    for control in range(n_qubits):
-        for target in range(control - 1, -1, -1):
-            circuit.gate(
-                "cphase",
-                (control, target),
-                theta=math.pi / 2 ** (control - target),
-            )
-        circuit.gate("h", control)
-    if with_reverse:
-        for position in range(n_qubits // 2):
-            circuit.gate("swap", (position, n_qubits - 1 - position))
+    for instruction in qft_instructions(
+        tuple(range(n_qubits)), with_reverse=with_reverse
+    ):
+        circuit.gate(instruction.name, instruction.wires, **instruction.params)
     return circuit

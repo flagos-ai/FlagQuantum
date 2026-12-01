@@ -105,6 +105,7 @@ def test_all_original_parallel_cases_keep_pair_and_history_order(
     [(True, k) for k in (2, 4, 8, 16)] + [(False, k) for k in (1, 2, 4, 8, 16)],
 )
 def test_original_seeded_lists_and_history_bits(merge: bool, count: int) -> None:
+    pytest.importorskip("numpy")
     import numpy as np
     from qualtran.bloqs.arithmetic.sorting import BitonicMerge, BitonicSort
 

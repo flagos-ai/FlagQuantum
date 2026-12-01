@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="assets/logo_flagquantum.png" alt="FlagQuantum" width="520">
+  <img src="docs/assets/logo_flagquantum.png" alt="FlagQuantum" width="520">
 
 <p><strong>Quantum computing, built for learning.</strong></p>
 <p>A PyTorch-first framework for differentiable quantum computing and quantum AI.</p>
@@ -127,7 +127,7 @@ FLAGQUANTUM_TEST_ASCEND_910C=1 python -m pytest \
 ```
 
 Quantum state, gradients and optimizer updates remain on `flagos`. The
-[acceptance record](artifacts/ascend_910c_20261030.json) states the measured
+[acceptance record](artifacts/validation/ascend_910c_20261030.json) states the measured
 functions and topology. This is hardware development support; production,
 performance and capacity certification remain outside the claim. Optional
 third-party runtimes retain their own hardware requirements.
@@ -162,7 +162,7 @@ print(result.expectation())
 ```
 
 For a complete classical–quantum model, follow the
-[hybrid training example](examples/quick_start.py). The published wheel contains
+[hybrid training example](examples/training/quick_start.py). The published wheel contains
 the `flagquantum` package only, so `examples/` comes from a clone of this
 repository: `git clone https://github.com/flagos-ai/FlagQuantum.git` and run the
 examples from that working copy.

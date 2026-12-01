@@ -9,8 +9,8 @@ import torch
 import flagquantum as fq
 from flagquantum import _api, synth
 from flagquantum.errors import PlanningError
-from flagquantum.services import synthesis
-from tests.integration.test_synthesis_register_workflow import check_state
+from flagquantum.synth import _workflow as synthesis
+from tests.synthesis_workflow_helpers import check_state
 
 pytestmark = pytest.mark.integration
 
@@ -228,7 +228,7 @@ def test_native_phase_is_refused_before_source_acquisition(kind, tmp_path, monke
     "target", [{"topology": "line"}, {"basis": ("x", "cx")}, {"basis": []}]
 )
 def test_phase_targets_refuse_before_capture_or_basis_iteration(target, monkeypatch):
-    from flagquantum.services import synthesis
+    from flagquantum.synth import _workflow as synthesis
 
     monkeypatch.setattr(
         synthesis,
@@ -302,7 +302,8 @@ def test_default_and_explicit_value_preserve_circuit_report_and_named_result():
 
 def test_public_example_has_no_private_imports_gates_or_decoding():
     source = (
-        Path(__file__).resolve().parents[2] / "examples/synthesis_phase_oracle.py"
+        Path(__file__).resolve().parents[2]
+        / "examples/synthesis/tutorials/control/phase_oracle/main.py"
     ).read_text()
     assert 'output_mode="phase"' in source
     assert "fq.run(program)" in source

@@ -21,6 +21,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 def test_blocked_lookup_restores_owned_and_borrowed_banks(
     dirty: bool, adjoint: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    pytest.importorskip("numpy")
     import numpy as np
     from qualtran.bloqs.data_loading.select_swap_qrom import SelectSwapQROM
     from qualtran.resource_counting import QECGatesCost, get_cost_value
@@ -106,6 +107,7 @@ def test_blocked_lookup_restores_owned_and_borrowed_banks(
 def test_original_missing_selector_boundaries(
     shape: tuple[int, ...], block: tuple[int, ...], error: str
 ) -> None:
+    pytest.importorskip("numpy")
     import numpy as np
     from qualtran import BloqError
     from qualtran.bloqs.data_loading.select_swap_qrom import SelectSwapQROM
@@ -123,6 +125,7 @@ def test_original_missing_selector_boundaries(
 def test_partition_only_keeps_shaped_views_without_a_cirq_operation(
     reverse: bool,
 ) -> None:
+    pytest.importorskip("numpy")
     import numpy as np
     from qualtran import QAny, Register
     from qualtran.bloqs.bookkeeping import Partition
@@ -158,6 +161,7 @@ def test_partition_only_keeps_shaped_views_without_a_cirq_operation(
 def test_two_word_partition_family_uses_the_same_view_owner(
     kind: str, adjoint: bool
 ) -> None:
+    pytest.importorskip("numpy")
     import numpy as np
     from qualtran.bloqs.bookkeeping import Join2, Split2
 

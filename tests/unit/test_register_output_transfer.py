@@ -2,6 +2,12 @@
 
 from __future__ import annotations
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import replace
@@ -9,7 +15,6 @@ from itertools import product
 from typing import Any
 
 import numpy as np
-import pytest
 import torch
 
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
@@ -114,6 +119,7 @@ def test_allocated_right_port_matches_original_source_contract(
 def test_returned_work_preserves_source_complex_joint_state_and_permutation(
     dirty: bool,
 ) -> None:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran import (
         BloqBuilder,

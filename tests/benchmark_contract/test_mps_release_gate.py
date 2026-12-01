@@ -44,7 +44,7 @@ from flagquantum.runtime.observability.evidence import (
     RuntimeProvenance,
     create_evidence_artifact,
 )
-from tools.promote_release_candidates import main as promote_main
+from tools.release.promote_release_candidates import main as promote_main
 
 pytestmark = [pytest.mark.benchmark_contract, pytest.mark.release_gate]
 
@@ -694,7 +694,7 @@ def test_the_baseline_directory_stays_outside_the_promoted_release_directory() -
 
     assert path != RESULTS
     assert RESULTS not in path.parents
-    assert path.is_relative_to("benchmarks/results")
+    assert path.is_relative_to("artifacts/benchmarks")
 
 
 def test_a_baseline_directory_under_the_promoted_set_is_rejected() -> None:
@@ -1142,7 +1142,7 @@ def test_every_manifest_state_blocker_is_reachable() -> None:
     # are absent or no longer match the digests the manifest records.
     drifted = _sealable_topology_manifest()
     drifted["capacity_workload"]["premise_provenance"]["absent_sources"] = [
-        "benchmarks/results/local/does_not_exist.log"
+        "artifacts/benchmarks/local/does_not_exist.log"
     ]
     assert "capacity_premise_evidence_not_verifiable" in blockers_for(
         drifted, _payloads(drifted)
@@ -1262,7 +1262,7 @@ def test_the_blocker_vocabulary_is_fully_accounted_for() -> None:
     assert accounted - emitted == set()
 
 
-# ``benchmarks/results/scalability/README.md`` is the published release contract:
+# ``artifacts/benchmarks/scalability/README.md`` is the published release contract:
 # its Phase 5 section lists the fields an MPS payload must add. One entry per
 # bullet here, in the order the README states them, naming the blockers that
 # enforce the bullet.
@@ -1443,7 +1443,7 @@ def test_the_published_release_contract_is_what_the_gate_enforces() -> None:
     rather than against a copy of it.
     """
 
-    readme = Path("benchmarks/results/scalability/README.md").read_text(
+    readme = Path("artifacts/benchmarks/scalability/README.md").read_text(
         encoding="utf-8"
     )
     section = readme[readme.index("## Phase 5 MPS Preparation") :]

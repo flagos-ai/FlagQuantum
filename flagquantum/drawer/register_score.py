@@ -13,12 +13,13 @@ from graphlib import TopologicalSorter
 from math import prod
 from typing import Literal
 
-from ..compiler._construction.register_expansion import expand_register_calls
-from ..compiler._construction.register_profile import (
+from flagquantum.compiler.frontends._structured.model import HybridProgram, ValueId
+
+from ..compiler._construction.codegen.register_expansion import expand_register_calls
+from ..compiler._construction.verification.register_profile import (
     register_width,
     verify_register_program,
 )
-from ..compiler._hybrid.model import HybridProgram, ValueId
 from ..compiler.registers.control.multi_control import multi_and_stages
 from ..core.ir.program.register_types import opaque_register_type
 from ..core.ir.program.registers import Register, RegisterSide

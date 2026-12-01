@@ -8,13 +8,14 @@ from importlib import import_module
 from numbers import Number
 from typing import Any, Literal
 
+from flagquantum.core.operators.schema import get_operator_schema
+
 from ...compiler.formats.symbolic_parameters import symbolic_parameter_value
 from ...core.classical_control import (
     instruction_condition_clauses,
     validate_classical_control,
 )
 from ...core.ir import CircuitIR, Instruction, ensure_circuit_ir
-from ...core.operator_schema import get_operator_schema
 from ...core.parameters import Parameter, ParameterExpression
 from ._register_feedback import RegisterFeedback
 from .models import (

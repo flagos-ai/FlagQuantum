@@ -94,6 +94,8 @@ def test_empty_word_lifetimes_remain_distinct_from_empty_wire_release():
 @pytest.mark.ftqc_reference
 @pytest.mark.parametrize("dirty", [False, True])
 def test_pool_partial_release_matches_original_source_split_join_manager_events(dirty):
+    pytest.importorskip("cirq")
+    pytest.importorskip("numpy")
     import cirq
     import numpy as np
     from qualtran import BloqBuilder, QAny, Signature

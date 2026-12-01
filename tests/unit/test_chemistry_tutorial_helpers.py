@@ -1,12 +1,19 @@
 """Complete frozen chemistry helper numerics and real figure consumers."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("matplotlib")
+pytest.importorskip("numpy")
+pytest.importorskip("qualtran")
+
+
 import hashlib
 from importlib import import_module
 from pathlib import Path
 
 import matplotlib
 import numpy as np
-import pytest
 
 from examples.algorithms.chemistry_authoring import authoring_integrals
 from examples.algorithms.chemistry_scaling import (

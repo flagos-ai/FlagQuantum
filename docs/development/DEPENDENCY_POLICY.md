@@ -1,6 +1,6 @@
 # Python and dependency policy
 
-The executable support matrix is `dependency-policy.toml`. FlagQuantum core
+The executable support matrix is `config/dependency-policy.toml`. FlagQuantum core
 supports Python 3.10–3.12 and accepts PyTorch 2.10.x–2.14.x. The native extension is
 built once against the PyTorch 2.10 Stable ABI and shipped as a CPython 3.10+
 limited-API wheel. CI then loads that same binary with every declared PyTorch
@@ -45,7 +45,7 @@ users need none of these source-build steps.
 
 Every optional dependency
 group in `pyproject.toml` must have an exact, classified entry in that matrix;
-`python tools/check_dependency_policy.py` rejects missing groups, requirement
+`python tools/architecture/check_dependency_policy.py` rejects missing groups, requirement
 drift, unclassified extras and aggregate extras that no longer equal their
 components.
 
@@ -83,7 +83,7 @@ installs `.[dev]` and PyTorch only, then collects `tests` and runs `tools`, so a
 module-level `import numpy` — or `import stim`, `import qiskit`, `import jax` —
 is a collection error on that lane and a passing suite on every developer
 machine that happens to have the extra installed. That asymmetry is the defect
-two suites shipped once each. `tools/check_dependency_policy.py` now reads the
+two suites shipped once each. `tools/architecture/check_dependency_policy.py` now reads the
 `tests` and `tools` sources and reports any reference to a
 `core_forbidden_imports` root that is not inside a `try` that absorbs the import
 error, a `pytest.importorskip` of that root, or a skip on a `find_spec` of that
@@ -134,7 +134,7 @@ aspirational compatibility.
 The `dev` extra is bounded like the runtime extras, because it is the toolchain
 this repository installs to check itself: an unbounded entry lets an upstream
 release change that toolchain and break `main` with no commit and no diff.
-`python tools/check_dependency_policy.py` rejects an unbounded development
+`python tools/architecture/check_dependency_policy.py` rejects an unbounded development
 requirement, so the bound is a checked property rather than a convention. The
 static gates record their oldest and newest verified release in `[tested]`, and
 the `dependency-bounds` lane installs exactly that floor and re-runs `ruff`,
@@ -154,3 +154,26 @@ build metadata only. Examples, tests, benchmarks, generated caches, datasets
 and model snapshots are forbidden. Versioned example assets live outside Git
 and are described by `examples/assets/manifest.json` with byte sizes and
 SHA-256 checksums.
+
+## Optional OpenFermion object migration
+
+The `openfermion` extra is a separate scientific interoperability installation,
+owned by Ecosystem maintainers. It pins OpenFermion 1.7.1, the release verified
+with real ordered operator products, sparse actions, and native measurement
+consumers. It is excluded from core, `all`, and `interop-all`. The dedicated
+Python 3.10/3.12 workflow installs the extra and checks the resolved environment
+with `pip check`; native lanes continue without it.
+
+OpenFermion uses Apache-2.0, whose source license and provenance are retained in
+`third_party/openfermion/`. This adapter copies no upstream source. The explicit
+conversion environment inherits upstream's scientific dependency graph, including
+Cirq, NumPy, SciPy, SymPy, h5py and networkx. This is not a security certification
+of every transitive version. The exact upstream pin bounds the tested object
+contract; monthly dependency review and expedited security updates apply to this
+extra as to the other optional boundaries. Install it only when migrating foreign
+objects; importing native science or the adapter does not load that graph.
+
+The replacement interface is the existing native FermionOperator/PauliOperator
+consumer. The exit condition is the end of foreign-object migration demand;
+Ecosystem maintainers may remove this experimental adapter and its extra before
+the next Stable Core freeze. No native consumer changes are needed.

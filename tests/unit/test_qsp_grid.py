@@ -1,7 +1,12 @@
 """FFT-grid source parity does not imply a full unit-circle certificate."""
 
-import numpy as np
+# Optional comparison dependencies must be checked before dependent imports.
 import pytest
+
+pytest.importorskip("numpy")
+
+
+import numpy as np
 import torch
 from numpy.typing import NDArray
 from scipy import fft as scipy_fft

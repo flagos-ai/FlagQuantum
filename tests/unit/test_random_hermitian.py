@@ -1,10 +1,15 @@
 """Sampling preserves the original matrix, RNG consumption, and failure order."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from collections.abc import Callable
 from typing import Any
 
 import numpy as np
-import pytest
 import torch
 from numpy.typing import NDArray
 

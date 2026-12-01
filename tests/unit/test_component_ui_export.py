@@ -117,6 +117,7 @@ def test_all_scalar_encodings_hashes_and_wrapper_collision() -> None:
 def test_full_catalog_export_protocol_with_supplied_scores(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, diagram_profile: str
 ) -> None:
+    pytest.importorskip("matplotlib")
     import matplotlib.pyplot as plt
     from qualtran import BloqExample, DecomposeNotImplementedError, DecomposeTypeError
     from qualtran.bloqs.cryptography.rsa.rsa_mod_exp import ModExp

@@ -18,6 +18,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 def test_computed_controlled_and_retains_original_full_unitary(
     values: tuple[int, int, int],
 ) -> None:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran import CtrlSpec
     from qualtran.bloqs.mcmt import And
@@ -54,6 +55,7 @@ def test_computed_controlled_and_retains_original_full_unitary(
 def test_erasing_controlled_and_respects_explicit_nonunitary_source(
     controls: int, value: int
 ) -> None:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran import CtrlSpec
     from qualtran.bloqs.mcmt import And
@@ -71,6 +73,7 @@ def test_erasing_controlled_and_respects_explicit_nonunitary_source(
 def test_complete_hubbard_generic_controls_reach_original_erasure_boundary(
     kind: str, existing: bool, activation: int | tuple[int, ...]
 ) -> None:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran import CtrlSpec, DecomposeTypeError
     from qualtran.bloqs.chemistry.hubbard_model.qubitization.select_hubbard import (

@@ -2,6 +2,12 @@
 
 from __future__ import annotations
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import replace
@@ -9,7 +15,6 @@ from itertools import product
 from typing import Any
 
 import numpy as np
-import pytest
 import torch
 
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
@@ -115,6 +120,7 @@ def test_existing_append_consumer_uses_actual_private_lifetimes(
 def test_source_lifetimes_preserve_entangled_dirty_work_and_clean_zero(
     dirty: bool, free_dirty: bool
 ) -> None:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran import BloqBuilder, QBit
     from qualtran import Signature as SourceSignature
@@ -212,6 +218,7 @@ def test_source_lifetimes_preserve_entangled_dirty_work_and_clean_zero(
 def test_actual_builder_schedule_matches_original_connection_order(
     case: str, dirty: bool
 ) -> None:
+    pytest.importorskip("cirq")
     from qualtran import BloqBuilder, QAny
     from qualtran import Signature as SourceSignature
     from qualtran._infra.binst_graph_iterators import greedy_topological_sort

@@ -1,11 +1,16 @@
 """Complete logical algorithm summaries through existing resource owners."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("qualtran")
+
+
 from dataclasses import asdict
 from hashlib import sha1
 from importlib import import_module
 from pathlib import Path
 
-import pytest
 from qualtran import Bloq
 from qualtran.bloqs import basic_gates, mcmt, rotations
 from qualtran.surface_code import AlgorithmSummary

@@ -43,7 +43,7 @@ fourth is about the policy rather than the lanes, which is what made the
 `cotengra` probe above invisible to the second.
 
 What a lane runs is read from the `-m` expressions in the workflows and from the
-`tools/ci_tier.py` tiers they invoke, so a job whose selection lives in a tier is
+`tools/ci/ci_tier.py` tiers they invoke, so a job whose selection lives in a tier is
 seen too.
 """
 
@@ -57,15 +57,16 @@ from typing import NamedTuple
 
 import pytest
 
-from tools.check_dependency_policy import distribution_name, load_toml
-from tools.ci_tier import CI_TIERS
+from tests.unit.test_test_reachability_policy import _test_files
+from tools.architecture.check_dependency_policy import distribution_name, load_toml
+from tools.ci.ci_tier import CI_TIERS
 
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW_DIR = ROOT / ".github" / "workflows"
 CI_WORKFLOW = "ci.yml"
-POLICY = ROOT / "dependency-policy.toml"
+POLICY = ROOT / "config" / "dependency-policy.toml"
 # Where an opt-in device run is recorded, since no lane can supply its variable.
 MANUAL = ROOT / "docs/development/TESTING.md"
 
@@ -236,7 +237,7 @@ def _job_blocks() -> list[tuple[str, str, str]]:
 
 
 def _tier_expressions(text: str) -> list[str]:
-    """The `-m` expressions of every `tools/ci_tier.py <tier>` this text invokes.
+    """The `-m` expressions of every `tools/ci/ci_tier.py <tier>` this text invokes.
 
     Read from the tier's command tuples rather than from their rendered text,
     which joins the arguments and loses the quoting around an expression.
@@ -611,7 +612,7 @@ class Row(NamedTuple):
 
 def _audit() -> list[Row]:
     rows: list[Row] = []
-    for path in sorted((ROOT / "tests").rglob("test_*.py")):
+    for path in _test_files():
         source = path.read_text(encoding="utf-8")
         tree = ast.parse(source, filename=str(path))
         relative = path.relative_to(ROOT).as_posix()
@@ -845,6 +846,8 @@ def test_the_lane_audit_reads_the_workflows_it_claims_to() -> None:
             "stim",
             "pymatching",
             "kaiwu",
+            "chemistry-pyscf",
+            "chemistry-hdf5",
         }
     )
     assert coverage.expressions == (
@@ -860,6 +863,14 @@ def test_the_lane_audit_reads_the_workflows_it_claims_to() -> None:
     # The coverage lane does select a device-marked test, and cannot run it.
     assert coverage.selects({"gpu", "integration"}, "tests/unrelated.py")
     assert not coverage.runs({"gpu", "integration"}, "tests/unrelated.py")
+
+    chemistry_path = "tests/integration/test_native_chemistry_driver.py"
+    chemistry_rows = [row for row in _audit() if row.path == chemistry_path]
+    assert chemistry_rows
+    assert all("pyscf" in row.probes for row in chemistry_rows)
+    native_fermion = by_name["native-fermion"]
+    assert "chemistry-pyscf" in native_fermion.extras
+    assert native_fermion.runs({"integration"}, chemistry_path)
 
     triton = by_name["triton-optional"]
     assert "cuda" in triton.extras

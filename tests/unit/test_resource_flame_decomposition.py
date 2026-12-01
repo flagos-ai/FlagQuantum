@@ -1,12 +1,17 @@
 """Compare automatically expanded native resource roots with frozen source graphs."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("qualtran")
+
+
 import csv
 from hashlib import sha1
 from math import pi
 from pathlib import Path
 from typing import Any
 
-import pytest
 from qualtran._infra.bloq import Bloq
 
 from flagquantum.compiler._component_trace.call_graph import _build_call_graph

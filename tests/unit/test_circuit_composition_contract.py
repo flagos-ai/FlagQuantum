@@ -21,7 +21,6 @@ import importlib.util
 import inspect
 import json
 import math
-import pathlib
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
@@ -39,9 +38,10 @@ from flagquantum.core import (
     POWER_RULES,
 )
 from flagquantum.core.ir import IR_VERSION, Instruction, IRValidationError
-from flagquantum.core.operator_schema import MAX_POWER_REPEATS
+from flagquantum.core.operators.schema import MAX_POWER_REPEATS
 from flagquantum.ecosystem.conformance import semantic_fingerprint
 from flagquantum.errors import CapabilityError, ValidationError
+from tools.architecture.source_relocations import source_path
 
 try:
     import tomllib
@@ -222,7 +222,7 @@ def test_contract_header_names_the_surface_and_its_authorization() -> None:
         "control_rule_source",
         "control_expansion_implementation",
     ):
-        assert (ROOT / contract[field]).is_file(), field
+        assert source_path(ROOT, contract[field]).is_file(), field
     for proposal in contract["authorization"]:
         assert (ROOT / proposal).is_file(), proposal
 
@@ -372,7 +372,7 @@ def test_compose_expands_to_the_hand_built_program() -> None:
     """Expansion, instruction by instruction: the composed program is the hand-built one.
 
     `expansion_tests` in the contract names this test, and
-    `tools/check_circuit_composition_contract.py` refuses a name that is not here. The
+    `tools/validation/check_circuit_composition_contract.py` refuses a name that is not here. The
     measurement is exact equality of the emitted instruction lists, not a state
     comparison: two different programs can reach the same state, and the contract claims
     the emitted program.
@@ -674,7 +674,7 @@ def test_the_power_flags_hold_on_a_measured_repetition() -> None:
     # `max_emitted_instructions`: the bound is the implementation's constant, read from
     # its own module rather than restated, and the refusal reports it.
     assert power["max_emitted_instructions"] == MAX_POWER_REPEATS
-    assert (ROOT / power["max_emitted_instructions_source"]).is_file()
+    assert source_path(ROOT, power["max_emitted_instructions_source"]).is_file()
     with pytest.raises(ValueError, match=str(MAX_POWER_REPEATS)):
         block.power(MAX_POWER_REPEATS)
 
@@ -847,7 +847,7 @@ def test_the_control_flags_hold_on_a_measured_control() -> None:
     # from the operator schema, so the contract cannot point at a copy.
     for field in ("single_control_partner_source", "max_ladder_level_source"):
         assert control[field] == "flagquantum/core/operator_schema.py"
-    assert pathlib.Path(ROOT / control["single_control_partner_source"]).is_file()
+    assert source_path(ROOT, control["single_control_partner_source"]).is_file()
     assert control["angle_handling"].startswith("scaled in place")
 
     # `emitted_opcodes_are_registered`: a rule that reached for an opcode the registry
@@ -861,7 +861,7 @@ def test_control_expands_to_the_hand_built_ladder() -> None:
     """Expansion, instruction by instruction: the controlled program is the hand-built one.
 
     `expansion_tests` in the contract names this test, and
-    `tools/check_circuit_composition_contract.py` refuses a name that is not here. Both
+    `tools/validation/check_circuit_composition_contract.py` refuses a name that is not here. Both
     halves of the claim are measured: the emitted instruction list is compared with the
     program a user would have written, exact and in order, and the result is then applied
     to a basis and compared with the diagonal the definition of a controlled gate names,
@@ -1012,7 +1012,7 @@ def test_composition_adds_no_ir_field_and_no_root_export() -> None:
     assert contract["root_export_effect"] == "none"
     family = {"compose", "adjoint", "power"}
     assert not [name for name in fq.__all__ if name in family]
-    # The count itself is pinned by `tools/public_api_snapshot.py`; this is the same
+    # The count itself is pinned by `tools/architecture/public_api_snapshot.py`; this is the same
     # claim read from the other side, that the family is a family of methods. The
     # literal count this test used to carry (`37`) was correct when this slice was
     # measured and stale once `fq.jacobian`, `fq.jvp`, and `fq.vjp` landed, which is
@@ -1059,7 +1059,7 @@ def test_the_refusal_vocabulary_is_unique_and_complete() -> None:
             "control",
         }, row["code"]
         assert row["exception"] in _EXCEPTIONS, row["exception"]
-        assert (ROOT / row["message_source"]).is_file(), row["message_source"]
+        assert source_path(ROOT, row["message_source"]).is_file(), row["message_source"]
         if row["reachable"] is False:
             assert row.get("reachability_note"), row["code"]
     # The internal-only list is the contract explaining a gap in its own vocabulary: it
@@ -1067,7 +1067,7 @@ def test_the_refusal_vocabulary_is_unique_and_complete() -> None:
     # list stays a statement about this surface instead of a parking space.
     for entry in contract["issue_codes"]["internal_only"]:
         assert entry["exception"] == "ValueError", entry
-        source = (ROOT / entry["source"]).read_text(encoding="utf-8")
+        source = source_path(ROOT, entry["source"]).read_text(encoding="utf-8")
         assert entry["message_phrase"] in source, entry
         assert entry["owner"] in source, entry
         assert entry["reason"]
@@ -1119,7 +1119,7 @@ def test_every_contracted_phrase_still_occurs_in_its_source(
     # the trigger test above; the unreachable row has no other check, because no user
     # path raises it -- yet the vocabulary is frozen either way, so its phrase must
     # remain in the code that would report it.
-    source = (ROOT / row["message_source"]).read_text(encoding="utf-8")
+    source = source_path(ROOT, row["message_source"]).read_text(encoding="utf-8")
 
     assert row["message_phrase"] in source, row["code"]
 
@@ -1201,15 +1201,15 @@ def test_the_power_census_is_the_declared_rule_split() -> None:
 
 
 # --------------------------------------------------------------------------------------
-# The gate: `tools/check_circuit_composition_contract.py`
+# The gate: `tools/validation/check_circuit_composition_contract.py`
 # --------------------------------------------------------------------------------------
 #
 # The tests above ask whether the contract is true of the code. This section asks the
 # other question: is the contract still enforced as a *gate*? The gate is what CI and
-# `tools/pre_push.py` run, so a clause it stopped reading is a clause nobody checks. Each
+# `tools/ci/pre_push.py` run, so a clause it stopped reading is a clause nobody checks. Each
 # mutation below patches one clause and requires the gate to name it.
 
-_GATE_PATH = ROOT / "tools" / "check_circuit_composition_contract.py"
+_GATE_PATH = ROOT / "tools" / "validation/check_circuit_composition_contract.py"
 _GATE_SPEC = importlib.util.spec_from_file_location(
     "check_circuit_composition_contract", _GATE_PATH
 )
@@ -1226,9 +1226,9 @@ def test_the_composition_gate_runs_in_ci_and_before_push() -> None:
     """A gate that no workflow invokes is a script, not a gate."""
 
     workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-    assert "python tools/check_circuit_composition_contract.py" in workflow
-    pre_push = (ROOT / "tools/pre_push.py").read_text(encoding="utf-8")
-    assert '"tools/check_circuit_composition_contract.py"' in pre_push
+    assert "python tools/validation/check_circuit_composition_contract.py" in workflow
+    pre_push = (ROOT / "tools/ci/pre_push.py").read_text(encoding="utf-8")
+    assert '"tools/validation/check_circuit_composition_contract.py"' in pre_push
 
 
 def test_the_gate_and_this_file_agree_on_the_expansion_tests() -> None:

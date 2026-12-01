@@ -1,11 +1,16 @@
 """General amplitude oracles retain their source convention and quantization."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from hashlib import sha1
 from itertools import product
 from pathlib import Path
 
 import numpy as np
-import pytest
 import torch
 
 from flagquantum.algorithms.primitives.sparse_matrix_block_encoding import (

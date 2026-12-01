@@ -56,6 +56,8 @@ def test_original_composite_adjoint_stream_and_resources(
     position: bool,
     pattern: str,
 ) -> None:
+    pytest.importorskip("cirq")
+    pytest.importorskip("numpy")
     pytest.importorskip("qualtran")
     import cirq
     import numpy as np
@@ -247,6 +249,7 @@ def test_direction_is_validated_before_child_callback() -> None:
 def test_original_nonselfadjoint_phase_child_stream(
     shape: tuple[int, ...], widths: tuple[int, ...], controlled: bool, adjoint: bool
 ) -> None:
+    pytest.importorskip("numpy")
     pytest.importorskip("qualtran")
     import numpy as np
     from qualtran import BQUInt, Register

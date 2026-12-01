@@ -46,11 +46,12 @@ import torch
 
 import flagquantum as fq
 from flagquantum.errors import CapabilityError
+from tools.architecture.source_relocations import source_path
 
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[2]
-MATURITY = ROOT / "capability-maturity.toml"
+MATURITY = ROOT / "config" / "capability-maturity.toml"
 PARITY = ROOT / "contracts/cudaq-parity-matrix.toml"
 CAPABILITY = "density_matrix_execution"
 PARITY_ROW = "backend_density_matrix"
@@ -141,7 +142,8 @@ def test_the_maturity_entry_names_only_paths_that_exist() -> None:
     ):
         value = capability.get(field)
         assert isinstance(value, str) and value, field
-        assert (ROOT / value).exists(), f"{field} does not exist: {value}"
+        current = source_path(ROOT, value)
+        assert current.exists(), f"{field} does not exist: {value} -> {current}"
 
 
 def test_the_entry_declares_the_evidence_its_level_requires() -> None:
@@ -260,7 +262,7 @@ def test_a_channel_carrying_program_is_routed_rather_than_read_off_a_statevector
 def test_wire_zero_is_the_high_order_index() -> None:
     """The published convention, asserted against ``torch.kron`` and not itself."""
 
-    from flagquantum.simulation.density_matrix import expand_operator
+    from flagquantum.core.operators.embedding import expand_operator
 
     x = torch.tensor([[0, 1], [1, 0]], dtype=torch.complex64)
     eye = torch.eye(2, dtype=torch.complex64)
@@ -462,7 +464,7 @@ def test_a_declared_gradient_requirement_is_not_a_post_condition_here() -> None:
 def test_a_mid_circuit_measurement_is_not_expressible_on_this_route() -> None:
     """The entry names the absence, and the operator vocabulary is where it lives."""
 
-    from flagquantum.core.operator_schema import OPERATOR_SCHEMAS
+    from flagquantum.core.operators.schema import OPERATOR_SCHEMAS
 
     opcodes = set(OPERATOR_SCHEMAS)
     assert "measure" not in opcodes
@@ -529,7 +531,8 @@ def test_the_limit_binds_a_scene_level_noise_model_too() -> None:
     the noise somewhere other than the program.
     """
 
-    from flagquantum.noise import NoiseModel, depolarizing_channel
+    from flagquantum.core.noise import NoiseModel
+    from flagquantum.core.operators.channels import depolarizing_channel
 
     program = fq.Circuit(4).h(0).cx(0, 1)
     model = NoiseModel().add("cx", depolarizing_channel(0.2))
@@ -569,7 +572,8 @@ def test_the_parity_row_cites_this_capability() -> None:
     assert "maturity_refs" not in row
     for evidence in row["evidence"]:
         assert not evidence.startswith("search:"), evidence
-        assert (ROOT / evidence).exists(), evidence
+        current = source_path(ROOT, evidence)
+        assert current.exists(), f"{evidence} -> {current}"
 
 
 def test_the_parity_row_no_longer_says_the_capability_is_unregistered() -> None:

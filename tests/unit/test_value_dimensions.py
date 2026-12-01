@@ -1,7 +1,12 @@
 """Native numerical dimensions retain original symbolic descriptor behavior."""
 
-import numpy as np
+# Optional comparison dependencies must be checked before dependent imports.
 import pytest
+
+pytest.importorskip("numpy")
+
+
+import numpy as np
 import sympy
 
 from flagquantum.core.value_parameters import is_symbolic_value

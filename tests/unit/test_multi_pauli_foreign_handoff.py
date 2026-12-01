@@ -1,5 +1,12 @@
 """Complete deprecated generic Pauli-child handoff and wire dispatch."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("cirq")
+pytest.importorskip("numpy")
+
+
 import builtins
 from collections import Counter
 from functools import partial
@@ -7,7 +14,6 @@ from typing import Any
 
 import cirq
 import numpy as np
-import pytest
 import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation

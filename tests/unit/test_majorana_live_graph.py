@@ -29,6 +29,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 def test_complete_live_graph_all_complex_measurement_branches(
     source: Any, controls: int, gate_name: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran._infra.data_types import BQUInt, QAny
     from qualtran._infra.registers import Register
@@ -117,6 +118,8 @@ def test_complete_live_graph_all_complex_measurement_branches(
 
 
 def test_opaque_unitary_uses_owned_capture_without_source_json(source: Any) -> None:
+    pytest.importorskip("cirq")
+    pytest.importorskip("numpy")
     import cirq
     import numpy as np
     from numpy.typing import NDArray
@@ -193,6 +196,7 @@ def test_opaque_unitary_uses_owned_capture_without_source_json(source: Any) -> N
 def test_three_control_word_live_capture_bypasses_source_serialization_failure(
     source: Any, gate_name: str
 ) -> None:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran._infra.data_types import BQUInt, QAny
     from qualtran._infra.registers import Register

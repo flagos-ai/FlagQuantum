@@ -181,6 +181,7 @@ def test_entangled_all_ports_and_all_measurement_branches(count, controlled, adj
 def test_measured_children_reuse_private_pool_and_clean_every_branch(
     count, controlled, adjoint
 ):
+    pytest.importorskip("numpy")
     import numpy as np
     from qualtran import QUInt
     from qualtran.bloqs.arithmetic.addition import Add

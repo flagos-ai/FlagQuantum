@@ -1,7 +1,12 @@
 """Source random draw consumption and finite GQSP pair checks."""
 
-import numpy as np
+# Optional comparison dependencies must be checked before dependent imports.
 import pytest
+
+pytest.importorskip("numpy")
+
+
+import numpy as np
 from numpy.polynomial import Polynomial
 
 from flagquantum.simulation.numerics.qsp_sampling import (

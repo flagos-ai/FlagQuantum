@@ -5,7 +5,8 @@
 
 """Count exact declared call identities at a chosen gate boundary."""
 
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
+from typing import cast
 
 from .call_graph import Generalizer, compose_cost_generalizer
 from .resource_generalization import (
@@ -49,7 +50,14 @@ def count_selected_calls(
     when separately declared as calls.
     """
     targets = frozenset(selected)
-    generalize: Generalizer[ResourceCall] = compose_cost_generalizer(generalizer)
+    compose = cast(
+        Callable[
+            [Generalizer[ResourceCall] | Sequence[Generalizer[ResourceCall]] | None],
+            Callable[[ResourceCall | None], ResourceCall | None],
+        ],
+        compose_cost_generalizer,
+    )
+    generalize = compose(generalizer)
     cache: dict[ResourceCall, dict[ResourceCall, SymbolicInt]] = {}
     active: set[ResourceCall] = set()
 

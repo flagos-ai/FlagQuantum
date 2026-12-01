@@ -1,10 +1,15 @@
 """Source coefficient rescaling, alias gates and complete measured states."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from itertools import product
 from math import sqrt
 
 import numpy as np
-import pytest
 import torch
 
 from flagquantum.algorithms.primitives.linear_combination_preparation import (

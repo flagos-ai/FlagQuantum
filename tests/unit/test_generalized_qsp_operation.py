@@ -1,12 +1,18 @@
 """Named GQSP binding consumes the existing numerical and Compiler paths."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("cirq")
+pytest.importorskip("numpy")
+
+
 from collections import Counter
 from collections.abc import Mapping
 from typing import Literal
 
 import cirq
 import numpy as np
-import pytest
 import torch
 from numpy.typing import NDArray
 

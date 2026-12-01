@@ -32,6 +32,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 def test_complete_source_binding_preserves_directions_and_control_behavior(
     source: Any, shape: tuple[int, ...], control: int | None
 ) -> None:
+    pytest.importorskip("numpy")
     import numpy as np
     from qualtran.bloqs.basic_gates import Hadamard, TGate, XGate, ZGate
 

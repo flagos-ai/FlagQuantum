@@ -1,3 +1,8 @@
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
 # Copyright 2025 Google LLC
 # SPDX-License-Identifier: Apache-2.0
 # Adapted from the locked Qualtran zw_test.py cases.
@@ -6,7 +11,6 @@ import itertools
 from typing import Any
 
 import numpy as np
-import pytest
 
 from flagquantum.synth import _rings as rings
 from flagquantum.synth import _rotation_math as mc
@@ -41,9 +45,9 @@ def test_conjugate(p: tuple[int, int, int, int]) -> None:
     v = rings.ZW(p)
     c = v.conjugate()
     assert np.isclose(v.mag(_SQRT_2), c.mag(_SQRT_2))
-    assert np.isclose(complex(v * v.conjugate()).imag, 0), (
-        f"{v=} {v.conjugate()} {v * v.conjugate()}"
-    )
+    assert np.isclose(
+        complex(v * v.conjugate()).imag, 0
+    ), f"{v=} {v.conjugate()} {v * v.conjugate()}"
     assert np.isclose(v.arg(mc.NumpyConfig) + c.arg(mc.NumpyConfig), 0) or np.isclose(
         v.arg(mc.NumpyConfig) + c.arg(mc.NumpyConfig), 2 * np.pi
     )

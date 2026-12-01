@@ -2,7 +2,7 @@
 
 import pytest
 
-from flagquantum.compiler._hybrid.verifier import HybridVerificationError
+from flagquantum.compiler.frontends._structured.verifier import HybridVerificationError
 from flagquantum.ecosystem._qmod.adapter import SUPPORTED_SOURCE_VERSION, parse_qmod
 
 pytestmark = pytest.mark.unit
@@ -136,7 +136,7 @@ def test_distinct_output_formals_cannot_alias_one_actual():
 
 
 def test_definition_count_budget_is_explicit():
-    helpers = [f"qfunc f{i}(output q:qbit) {{ q=0; }}" for i in range(32)]
+    helpers = [f"qfunc f{i}(output q:qbit) {{ q=0; }}" for i in range(64)]
     with pytest.raises(HybridVerificationError, match="qmod.budget.functions"):
         parse(" ".join(helpers) + " qfunc main(output q:qbit) { q=0; }")
 

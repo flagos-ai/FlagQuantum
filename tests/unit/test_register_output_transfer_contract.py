@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from collections.abc import Iterable
 
 import numpy as np
-import pytest
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
@@ -15,6 +20,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 def test_source_allocated_output_retains_manager_ownership_and_wire_order(
     width: int, dirty: bool
 ) -> None:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran import BloqBuilder, QAny, Register, Side, Signature
     from qualtran.resource_counting import QECGatesCost, QubitCount, get_cost_value
@@ -58,6 +64,7 @@ def test_source_allocated_output_retains_manager_ownership_and_wire_order(
 def test_source_default_manager_rejects_releasing_unmanaged_caller_input(
     dirty: bool,
 ) -> None:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran import BloqBuilder, QAny, Register, Side, Signature
 

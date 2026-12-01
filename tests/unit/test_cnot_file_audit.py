@@ -96,6 +96,8 @@ def test_factory_atomic_cost_truth_table_and_glyphs() -> None:
 
 
 def test_native_bell_append_and_source_inverse() -> None:
+    pytest.importorskip("cirq")
+    pytest.importorskip("numpy")
     import cirq
     import numpy as np
     from qualtran import BloqBuilder
@@ -139,6 +141,7 @@ def test_native_bell_append_and_source_inverse() -> None:
 
 @pytest.mark.pennylane
 def test_existing_pennylane_export_matches_original_cnot_matrix() -> None:
+    pytest.importorskip("numpy")
     import numpy as np
 
     qml = pytest.importorskip("pennylane")

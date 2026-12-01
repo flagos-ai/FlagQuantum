@@ -44,7 +44,7 @@ jobs:
       - name: Measure the pinned Linux x86 corpus
         run: |
           mkdir -p hardware-run
-          "$BENCHMARK_VENV/bin/python" tools/run_with_watchdog.py \
+          "$BENCHMARK_VENV/bin/python" tools/ci/run_with_watchdog.py \
             --phase linux-x86-cpu-corpus \
             --stall-seconds 180 \
             --timeout-seconds 900 \
@@ -61,7 +61,7 @@ jobs:
               --json-output hardware-run/current.json
       - name: Enforce the internal and external performance floors
         run: |
-          baseline=benchmarks/results/comparison/linux_x86_cpu_regression_baseline_20261004.json
+          baseline=artifacts/benchmarks/comparison/linux_x86_cpu_regression_baseline_20261004.json
           for engine in qiskit_aer pennylane_lightning_qubit; do
             "$BENCHMARK_VENV/bin/python" -m flagquantum.benchmarking \
               cpu_performance_gate \

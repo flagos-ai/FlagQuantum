@@ -165,6 +165,7 @@ def test_external_measured_arithmetic_child_preserves_all_branches_and_work(
 def test_source_controlled_and_boundary_is_not_replaced_by_another_circuit(
     uncompute: bool,
 ) -> None:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran import DecomposeTypeError, QUInt
     from qualtran.bloqs.arithmetic import Add
@@ -205,6 +206,7 @@ def test_original_object_serialization_failure_is_separate_from_native_ir(
 
 
 def test_shaped_external_child_uses_original_partition_admission() -> None:
+    pytest.importorskip("numpy")
     from dataclasses import dataclass
 
     import numpy as np

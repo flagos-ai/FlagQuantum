@@ -2,17 +2,17 @@
 
 import pytest
 
-from examples.synthesis_local_registers import local_composition
-from flagquantum.compiler._construction.frontend_python import capture
-from flagquantum.compiler._construction.register_lowering import (
+from flagquantum.compiler._construction.codegen.registers import (
     schedule_register_program,
 )
+from flagquantum.compiler._construction.frontend.python import capture
 from flagquantum.compiler._construction.register_width_model import (
     estimate_register_program_width,
 )
-from flagquantum.compiler._hybrid.model import Operation
-from flagquantum.compiler._hybrid.verifier import HybridVerificationError
+from flagquantum.compiler.frontends._structured.model import Operation
+from flagquantum.compiler.frontends._structured.verifier import HybridVerificationError
 from tests.register_program_cases import Registers, product
+from tools.synthesis_compiler_examples.local_registers.main import local_composition
 
 pytestmark = pytest.mark.unit
 

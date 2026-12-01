@@ -1,11 +1,16 @@
 """Check the remaining pinned X-basis source fixtures at native entry points."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from collections import Counter
 from dataclasses import asdict
 from typing import Any, Literal
 
 import numpy as np
-import pytest
 import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
@@ -28,9 +33,11 @@ from flagquantum.simulation.classical_truth_table import (
     register_classical_truth_table,
 )
 from flagquantum.simulation.tensor_network.entrypoints import (
-    build_tensor_network,
     tensor_network_basis_effect,
     tensor_network_basis_measurement,
+)
+from flagquantum.simulation.tensor_network.local import (
+    build_local_tensor_network as build_tensor_network,
 )
 from flagquantum.simulation.unitary import get_unitary
 from tests.unit.register_source_graph import (
@@ -46,6 +53,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
 @pytest.mark.parametrize("bit", [0, 1])
 def test_original_x_basis_preparation_followed_by_x(bit: int) -> None:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran import BloqBuilder
     from qualtran.bloqs.basic_gates import MinusState, PlusState, XGate

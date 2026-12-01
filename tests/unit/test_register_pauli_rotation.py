@@ -9,12 +9,12 @@ from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.circuit import Circuit
 from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
 from flagquantum.compiler._component_trace.resource_generalization import RotationCall
+from flagquantum.compiler.construction.composition import controlled_instruction
 from flagquantum.compiler.registers.primitives.pauli_rotation import (
     PauliAxis,
     pauli_power_ir,
     pauli_rotation_ir,
 )
-from flagquantum.core._composition import controlled_instruction
 from flagquantum.core.ir import Instruction
 
 pytestmark = pytest.mark.unit

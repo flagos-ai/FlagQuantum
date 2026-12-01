@@ -65,6 +65,8 @@ def _source(
     normalization: Any = 3.0,
     local_select: bool = False,
 ) -> Any:
+    pytest.importorskip("cirq")
+    pytest.importorskip("numpy")
     import cirq
     import numpy as np
     from attrs import frozen
@@ -313,6 +315,8 @@ def test_prepare_only_local_output_still_executes_without_selection() -> None:
 
 @pytest.mark.parametrize("adjoint", (False, True))
 def test_consumed_local_input_can_return_as_another_logical_port(adjoint: bool) -> None:
+    pytest.importorskip("cirq")
+    pytest.importorskip("numpy")
     import cirq
     import numpy as np
     from attrs import evolve, frozen

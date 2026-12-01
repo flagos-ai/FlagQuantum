@@ -210,6 +210,7 @@ def test_complete_complex_source_matrix_and_every_flag_measurement(ancs, adjoint
 
 
 def _signal_source(kinds, ancs):
+    pytest.importorskip("numpy")
     import numpy as np
     from attrs import frozen
     from qualtran import Signature

@@ -1,10 +1,15 @@
 """Shared scalar width mathematics preserves pinned source outcomes and types."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 import math
 import warnings
 
 import numpy as np
-import pytest
 import sympy
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

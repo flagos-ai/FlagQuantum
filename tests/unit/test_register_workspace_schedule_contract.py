@@ -1,7 +1,12 @@
 """Pinned physical-lifetime witnesses for the next workspace lowering slice."""
 
-import numpy as np
+# Optional comparison dependencies must be checked before dependent imports.
 import pytest
+
+pytest.importorskip("numpy")
+
+
+import numpy as np
 import torch
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
@@ -10,6 +15,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 @pytest.mark.parametrize("dirty", [False, True])
 @pytest.mark.parametrize("width", [1, 3])
 def test_source_allocation_can_be_split_and_freed_one_bit_at_a_time(width, dirty):
+    pytest.importorskip("cirq")
     import cirq
     from qualtran import BloqBuilder, QAny, Signature
 
@@ -49,6 +55,7 @@ def test_source_allocation_can_be_split_and_freed_one_bit_at_a_time(width, dirty
 
 @pytest.mark.parametrize("dirty", [False, True])
 def test_source_releases_join_of_distinct_allocations_as_one_register(dirty):
+    pytest.importorskip("cirq")
     import cirq
     from qualtran import BloqBuilder, QAny, Signature
 
@@ -89,6 +96,7 @@ def test_source_releases_join_of_distinct_allocations_as_one_register(dirty):
 
 @pytest.mark.parametrize("dirty", [False, True])
 def test_source_clean_and_borrowed_work_preserve_full_complex_joint_state(dirty):
+    pytest.importorskip("cirq")
     import cirq
     from qualtran import BloqBuilder, QBit, Signature
     from qualtran.bloqs.basic_gates import CNOT

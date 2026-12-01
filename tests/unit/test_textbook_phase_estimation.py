@@ -1,5 +1,12 @@
 """Complete textbook QPE composition, source powers and measured PREPARE."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("cirq")
+pytest.importorskip("numpy")
+
+
 from collections import Counter
 from collections.abc import Mapping
 from dataclasses import replace
@@ -10,7 +17,6 @@ from pathlib import Path
 
 import cirq
 import numpy as np
-import pytest
 import sympy
 import torch
 

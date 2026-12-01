@@ -1,5 +1,11 @@
 """Whole locked graphviz notebook and standalone native graph workflow."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 import builtins
 import hashlib
 import json
@@ -9,7 +15,6 @@ from typing import Any
 from xml.etree import ElementTree
 
 import numpy as np
-import pytest
 
 from examples.algorithms.register_graphs import composite_dot, parallel_program
 from flagquantum.core.ir.program.registers import Register, RegisterSide, RegisterType

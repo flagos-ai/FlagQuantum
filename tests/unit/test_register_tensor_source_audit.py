@@ -1,11 +1,16 @@
 """Raw register tensor source audit and replacement of validated consumers."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from collections.abc import Callable
 from itertools import product
 from typing import Any
 
 import numpy as np
-import pytest
 import sympy
 from numpy.typing import NDArray
 

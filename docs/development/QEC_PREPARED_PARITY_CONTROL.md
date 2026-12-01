@@ -80,10 +80,10 @@ no seed selection, extra samples or post-hoc speed threshold is permitted.
 
 ## Collected evidence
 
-[Protocol, exact observer/controllers and review](evidence/qec_prepared_parity_control_20261025.json)
+[Protocol, exact observer/controllers and review](../../artifacts/validation/qec_prepared_parity_control_20261025.json)
 link the complete raw observations for
-[host A](evidence/qec_prepared_parity_control_20261025_host_a.json) and
-[host B](evidence/qec_prepared_parity_control_20261025_host_b.json).
+[host A](../../artifacts/validation/qec_prepared_parity_control_20261025_host_a.json) and
+[host B](../../artifacts/validation/qec_prepared_parity_control_20261025_host_b.json).
 All warmups and diagnostics are retained. Public records use anonymous host
 labels and omit GPU UUIDs, SSH aliases and container identifiers; original
 private archives retain those identifiers and their transfer SHA256 digests.

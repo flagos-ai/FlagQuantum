@@ -16,8 +16,10 @@ from flagquantum.simulation.classical_basis_vectors import (
     integer_basis_classical_values,
 )
 from flagquantum.simulation.tensor_network.entrypoints import (
-    build_tensor_network,
     tensor_network_basis_effect,
+)
+from flagquantum.simulation.tensor_network.local import (
+    build_local_tensor_network as build_tensor_network,
 )
 
 

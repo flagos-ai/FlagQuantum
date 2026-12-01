@@ -1,5 +1,11 @@
 """Execute all walk notebook cells with frozen factory data and owned bindings."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 import builtins
 import json
 from collections.abc import Mapping, Sequence
@@ -8,7 +14,6 @@ from pathlib import Path
 from types import ModuleType
 
 import numpy as np
-import pytest
 import torch
 
 from tests.unit.test_addition_file_audit import execute

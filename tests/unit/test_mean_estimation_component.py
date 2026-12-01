@@ -81,6 +81,7 @@ def _check(
     *,
     every_column_history: bool = True,
 ) -> Counter[str]:
+    pytest.importorskip("cirq")
     import cirq
 
     assert verify_program_record(program) == ()
@@ -159,6 +160,7 @@ def _check(
 def test_literal_mean_dependencies_and_both_exact_directions(
     kind: str, precision: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran.bloqs.mean_estimation.mean_estimation_operator import (
         CodeForRandomVariable as SourceCode,
@@ -272,6 +274,7 @@ def test_measured_encoder_and_clean_synthesizer_junk_share_owned_pool(
 def test_source_entangled_junk_counterexample_is_exposed_without_resetting_work() -> (
     None
 ):
+    pytest.importorskip("cirq")
     import cirq
     from qualtran.bloqs.mean_estimation.mean_estimation_operator import (
         CodeForRandomVariable as SourceCode,
@@ -495,6 +498,7 @@ def test_pair_observer_keeps_complete_forward_definition_and_requires_exact_owne
 def test_explicit_caller_junk_preserves_full_source_action_and_clean_private_work() -> (
     None
 ):
+    pytest.importorskip("cirq")
     import cirq
     from qualtran.bloqs.mean_estimation.mean_estimation_operator import (
         CodeForRandomVariable as SourceCode,
@@ -558,6 +562,7 @@ def test_explicit_caller_junk_preserves_full_source_action_and_clean_private_wor
 def test_default32_full_gate_stream_with_sparse_verifier_avoids_dense_work_state() -> (
     None
 ):
+    pytest.importorskip("cirq")
     import cirq
     from qualtran.bloqs.mean_estimation.mean_estimation_operator import (
         CodeForRandomVariable as SourceCode,

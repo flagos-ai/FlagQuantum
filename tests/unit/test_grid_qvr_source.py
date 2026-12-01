@@ -147,6 +147,7 @@ def test_factory_and_docspec_and_invalid_constructor_metadata() -> None:
 
 @pytest.mark.parametrize("width", (0, 1, 12))
 def test_complete_original_score_geometry_json_and_rendered_labels(width: int) -> None:
+    pytest.importorskip("matplotlib")
     import matplotlib.pyplot as plt
     from attrs import asdict
     from qualtran import BloqBuilder

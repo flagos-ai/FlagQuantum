@@ -1,10 +1,15 @@
 """Complete supplied-coefficient conversion uses the unchanged source codec."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from itertools import product
 from typing import Any
 
 import numpy as np
-import pytest
 
 from flagquantum.ecosystem.inverse_sqrt_coefficients import (
     inverse_sqrt_coefficient_qrom_data,

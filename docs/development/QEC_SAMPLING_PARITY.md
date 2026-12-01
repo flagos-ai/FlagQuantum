@@ -30,7 +30,7 @@ existing nominal-decimal precision limitation remain unchanged.
 
 ## Fixed comparison and retained counterexample
 
-[Protocols, profiles, all warmups and raw paired observations](evidence/qec_sampling_parity_cpu_20261025.json)
+[Protocols, profiles, all warmups and raw paired observations](../../artifacts/validation/qec_sampling_parity_cpu_20261025.json)
 record baseline `7bd873856c13275c140e4be622560ab008bea60f` and frozen byte
 producer `e132e74ab0d7f978b240e780686e9d38d47fad54`.
 Two shared Xeon Platinum 8358 hosts, labelled a800-171/172, independently replay

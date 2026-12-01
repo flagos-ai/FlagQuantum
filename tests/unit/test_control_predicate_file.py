@@ -1,5 +1,11 @@
 """Whole-file acceptance for the locked grouped conjunction and notebook."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from collections import Counter
 from hashlib import sha1
 from importlib.metadata import version
@@ -8,7 +14,6 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-import pytest
 from sympy import Symbol
 
 from examples.algorithms.control_predicate_catalog import (

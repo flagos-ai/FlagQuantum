@@ -1,10 +1,15 @@
 """Actual k-XOR lookup calls transfer scope storage and retain bodyless controls."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from itertools import product
 from typing import Any
 
 import numpy as np
-import pytest
 import torch
 
 from flagquantum.algorithms.kxor_instance import Constraint, KXorInstance

@@ -1,12 +1,17 @@
 """Complete original tensor-protocol tests with native boundary replacements."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 import ast
 import inspect
 from collections.abc import Mapping
 from typing import Any
 
 import numpy as np
-import pytest
 import torch
 
 from flagquantum.core.ir.program import FunctionRecord

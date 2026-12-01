@@ -41,6 +41,7 @@ def frozen_source() -> None:
 def test_actual_su2_directions_source_stream_complex_columns_and_models(
     angles: tuple[float, float, float, float],
 ) -> None:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran.bloqs.basic_gates import SU2RotationGate
     from qualtran.resource_counting import QECGatesCost, QubitCount, get_cost_value

@@ -1,10 +1,15 @@
 """All four source Beverland formulas with replaceable rotation preparation."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("qualtran")
+
+
 from dataclasses import asdict
 from hashlib import sha1
 from pathlib import Path
 
-import pytest
 from qualtran.resource_counting import GateCounts
 from qualtran.surface_code import AlgorithmSummary, QECScheme
 from qualtran.surface_code import beverland_et_al_model as source

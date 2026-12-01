@@ -1,12 +1,17 @@
 """Whole-source factory interface, catalysis stages and parallel composition."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("qualtran")
+
+
 from collections.abc import Callable
 from dataclasses import asdict
 from hashlib import sha1
 from importlib import import_module
 from pathlib import Path
 
-import pytest
 import sympy
 from qualtran.resource_counting import GateCounts
 from qualtran.surface_code import CCZ2TFactory, MultiFactory, QECScheme

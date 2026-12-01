@@ -4,7 +4,6 @@ import hashlib
 import json
 import subprocess
 import sys
-import time
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
@@ -19,14 +18,15 @@ from flagquantum.ecosystem.simulators import (
     _calibration,
     recommend,
 )
-from flagquantum.ecosystem.simulators._evidence import bundled_report
+from flagquantum.ecosystem.simulators._evidence import SOURCE_PATH, bundled_report
+from tools.architecture.source_relocations import source_path
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
 REPORT = (
     ROOT
+    / "artifacts"
     / "benchmarks"
-    / "results"
     / "comparison"
     / "simulator_comparison_cpu_arm64_20260923.json"
 )
@@ -99,7 +99,8 @@ def test_bundled_advisor_evidence_tracks_the_measured_report() -> None:
             available_engines=ALL_ENGINES,
         )
 
-        assert decision.evidence_source == REPORT.relative_to(ROOT).as_posix()
+        assert decision.evidence_source == SOURCE_PATH
+        assert source_path(ROOT, decision.evidence_source) == REPORT
         assert decision.evidence_sha256 == hashlib.sha256(raw).hexdigest()
         by_engine = {candidate.engine: candidate for candidate in decision.candidates}
         for engine, measured in measured_row["engines"].items():
@@ -124,7 +125,7 @@ def test_workload_manifest_binds_builder_ir_to_existing_timing_rows() -> None:
 
     assert manifest["schema"] == "flagquantum.simulator_workload_ir_manifest.v1"
     assert manifest["benchmark_report"] == {
-        "path": REPORT.relative_to(ROOT).as_posix(),
+        "path": SOURCE_PATH,
         "sha256": hashlib.sha256(REPORT.read_bytes()).hexdigest(),
     }
     assert hashlib.sha256(raw).hexdigest() == (
@@ -294,9 +295,11 @@ def test_live_calibration_excludes_a_faster_incorrect_backend(
 ) -> None:
     circuit = fq.Circuit(2, dtype=torch.complex128).h(0).cx(0, 1)
 
+    clock = _VirtualClock()
+
     def fake_runner(engine: str):
         def execute(ir):
-            time.sleep(0.001 if engine == "flagquantum_native" else 0.0001)
+            clock.advance(0.001 if engine == "flagquantum_native" else 0.0001)
             state = torch.zeros(ir.shape, dtype=torch.complex128)
             if engine == "flagquantum_native":
                 state[..., 0] = 2**-0.5
@@ -307,6 +310,7 @@ def test_live_calibration_excludes_a_faster_incorrect_backend(
 
         return execute
 
+    monkeypatch.setattr("time.perf_counter", clock)
     monkeypatch.setattr(_calibration, "_runner", fake_runner)
     decision = recommend(
         circuit,

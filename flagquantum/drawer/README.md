@@ -237,7 +237,7 @@ ends at its release. The lowest free lane is reused for later allocations.
 ```python
 from pathlib import Path
 
-from examples.synthesis_local_registers import local_composition
+from tools.synthesis_compiler_examples.local_registers.main import local_composition
 from flagquantum.drawer.register_score import register_program_score
 from flagquantum.drawer.register_score_data import (
     export_register_score_json,

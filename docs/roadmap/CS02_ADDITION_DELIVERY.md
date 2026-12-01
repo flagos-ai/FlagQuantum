@@ -62,8 +62,8 @@ without presenting a future Python frontend as an available API:
 
 ```python
 import flagquantum as fq
-from flagquantum.compiler._construction.lowering import lower_arithmetic
-from flagquantum.compiler._construction.profile import uint_type
+from flagquantum.compiler._construction.codegen.arithmetic import lower_arithmetic
+from flagquantum.compiler._construction.verification.profile import uint_type
 from flagquantum.compiler._hybrid.model import (
     Block, HybridProgram, Operation, Region, Value, ValueId,
 )
@@ -130,9 +130,9 @@ python -m pytest tests/team/compiler/test_construction_addition.py \
   tests/team/compiler/test_construction_semantics.py \
   tests/team/compiler/test_construction_dependencies.py \
   tests/integration/test_construction_execution_boundary.py -q
-python tools/check_architecture.py
-python tools/check_dependency_policy.py
-python tools/public_api_snapshot.py
+python tools/architecture/check_architecture.py
+python tools/architecture/check_dependency_policy.py
+python tools/architecture/public_api_snapshot.py
 ```
 
 Local validation: 146 focused tests passed, followed by 36 existing hybrid,

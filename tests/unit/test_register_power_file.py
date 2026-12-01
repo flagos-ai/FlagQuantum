@@ -1,12 +1,17 @@
 """Cover the complete locked Power test file through native owners."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 import subprocess
 import sys
 from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
-import pytest
 import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
@@ -233,6 +238,7 @@ def test_flattened_signed_power_matches_source_exactly(inner: int, outer: int) -
 
 @pytest.mark.ftqc_reference
 def test_original_atom_and_shaped_power_labels() -> None:
+    pytest.importorskip("cirq")
     pytest.importorskip("qualtran")
     import cirq
     from qualtran.bloqs.basic_gates import Power
@@ -270,6 +276,7 @@ def test_power_owners_import_in_fresh_process() -> None:
 def test_missing_child_diagram_uses_original_register_fallback(
     width: int, shape: tuple[int, ...]
 ) -> None:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran import Bloq, QAny
     from qualtran import Register as SourceRegister
@@ -305,6 +312,7 @@ def test_missing_child_diagram_uses_original_register_fallback(
 def test_empty_and_symbolic_diagram_fallback_retains_source_failures(
     symbolic: bool,
 ) -> None:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran import Bloq, QAny
     from qualtran import Register as SourceRegister

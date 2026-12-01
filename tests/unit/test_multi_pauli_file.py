@@ -1,5 +1,12 @@
 """Whole-file parity for locked Pauli controls and independent CNOT fanout."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("cirq")
+pytest.importorskip("numpy")
+
+
 from collections import Counter
 from collections.abc import Iterable
 from hashlib import sha1
@@ -10,7 +17,6 @@ from typing import Any
 
 import cirq
 import numpy as np
-import pytest
 from sympy import Symbol
 
 from examples.algorithms.multi_pauli_catalog import (

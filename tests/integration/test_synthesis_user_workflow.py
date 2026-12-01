@@ -8,11 +8,11 @@ import pytest
 import torch
 
 import flagquantum as fq
-from examples.algorithms.synthesis_trial import polynomial, pressure
+from examples.synthesis.tutorials.getting_started.trial.main import polynomial, pressure
 from flagquantum import synth
 from flagquantum.core.ir import Instruction
 from flagquantum.runtime.execution_plan import ExecutionPlan
-from flagquantum.services import _synthesis_readout as readout
+from flagquantum.runtime.results import readout
 
 pytestmark = pytest.mark.integration
 
@@ -198,7 +198,7 @@ def test_changed_options_same_size_program_and_logical_bindings_are_refused() ->
 def test_compiler_prediction_is_bound_to_actual_runtime_even_if_fake_claims_success(
     monkeypatch,
 ) -> None:
-    from flagquantum.services import synthesis as workflow
+    from flagquantum.synth import _workflow as workflow
 
     original = workflow.select_arithmetic
 
@@ -222,9 +222,27 @@ def test_compiler_prediction_is_bound_to_actual_runtime_even_if_fake_claims_succ
         _program()
 
 
+def test_u3_cx_basis_preserves_arithmetic_state() -> None:
+    reference = _program()
+    lowered = _program(basis=("u3", "cx"))
+    assert {
+        instruction.name
+        for instruction in lowered.selection.selected.target.executable.instructions
+    } <= {
+        "u3",
+        "cx",
+    }
+    torch.testing.assert_close(
+        fq.run(lowered).statevector(),
+        fq.run(reference).statevector(),
+        rtol=0,
+        atol=1e-12,
+    )
+
+
 def test_unsupported_basis_topology_and_target_fail_without_execution() -> None:
     with pytest.raises(synth.SynthesisError) as caught:
-        _program(basis=("u3", "cx"))
+        _program(basis=("x", "cx"))
     assert (
         not caught.value.repairs
         and caught.value.selection.diagnostics[0].code == "selection.unsupported_target"
@@ -241,7 +259,7 @@ def test_unsupported_basis_topology_and_target_fail_without_execution() -> None:
 
 
 def test_physical_port_substitution_and_mutated_compiler_stages_are_refused() -> None:
-    from flagquantum.services._synthesis_execution import inspect_execution
+    from flagquantum.runtime.planner.synthesis import inspect_execution
 
     program = _program()
     forged = inspect_execution(

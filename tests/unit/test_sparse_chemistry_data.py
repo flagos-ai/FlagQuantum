@@ -1,7 +1,12 @@
 """Compare sparse integral representatives and all source QROAM datasets."""
 
-import numpy as np
+# Optional comparison dependencies must be checked before dependent imports.
 import pytest
+
+pytest.importorskip("numpy")
+
+
+import numpy as np
 
 from flagquantum.algorithms.primitives.sparse_chemistry_data import (
     sparse_chemistry_data,

@@ -87,6 +87,7 @@ def test_controlled_phase_source_parent_and_distinct_point_roles(
 def test_phase_predicate_control_has_a_distinct_positive_owner(
     values: int | tuple[int, ...],
 ) -> None:
+    pytest.importorskip("numpy")
     import numpy as np
     from qualtran import CtrlSpec
     from qualtran._infra.controlled import Controlled

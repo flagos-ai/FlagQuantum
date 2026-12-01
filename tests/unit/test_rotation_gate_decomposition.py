@@ -133,6 +133,8 @@ def test_exact_component_stream_all_branches_work_zero_and_inverse(
 def test_owned_symbolic_angle_through_catalog_append(
     originals: tuple[Any, dict[str, Any]],
 ) -> None:
+    pytest.importorskip("cirq")
+    pytest.importorskip("numpy")
     import cirq
     import numpy as np
 

@@ -1,5 +1,12 @@
 """Full frozen qubitization-QPE composition and independent child ownership."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("cirq")
+pytest.importorskip("numpy")
+
+
 from collections import Counter
 from collections.abc import Mapping
 from dataclasses import replace
@@ -11,7 +18,6 @@ from typing import Any
 
 import cirq
 import numpy as np
-import pytest
 import sympy
 import torch
 

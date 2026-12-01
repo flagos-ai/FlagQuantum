@@ -146,8 +146,10 @@ def test_raw_state_and_effect_values_bind_existing_complex_quantum_consumers(
         int_state_ir,
     )
     from flagquantum.simulation.tensor_network.entrypoints import (
-        build_tensor_network,
         tensor_network_basis_effect,
+    )
+    from flagquantum.simulation.tensor_network.local import (
+        build_local_tensor_network as build_tensor_network,
     )
 
     prepared = integer_basis_classical_values(value, width)["val"]

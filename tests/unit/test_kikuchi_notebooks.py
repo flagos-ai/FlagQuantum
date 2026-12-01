@@ -1,5 +1,11 @@
 """Execute complete frozen and native Kikuchi list/matrix/block/guiding notebooks."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("qualtran")
+
+
 import builtins
 import json
 from collections.abc import Mapping, Sequence
@@ -7,7 +13,6 @@ from hashlib import sha1
 from pathlib import Path
 from types import ModuleType
 
-import pytest
 import sympy
 from qualtran.resource_counting import QECGatesCost, get_cost_value
 

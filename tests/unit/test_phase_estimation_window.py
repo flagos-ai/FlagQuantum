@@ -1,5 +1,12 @@
 """Complete rectangular window source and existing PREPARE append binding."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("cirq")
+pytest.importorskip("numpy")
+
+
 import inspect
 from collections import Counter
 from hashlib import sha1
@@ -7,7 +14,6 @@ from pathlib import Path
 
 import cirq
 import numpy as np
-import pytest
 import sympy
 import torch
 

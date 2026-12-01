@@ -1,5 +1,11 @@
 """Shaped target callbacks and symbolic declarations retain source control graphs."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from collections import Counter
 from dataclasses import replace
 from itertools import product
@@ -7,7 +13,6 @@ from math import prod
 from typing import Any
 
 import numpy as np
-import pytest
 import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation

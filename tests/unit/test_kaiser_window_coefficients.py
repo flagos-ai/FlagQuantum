@@ -1,7 +1,12 @@
 """Compare the complete frozen Kaiser numerical expression without a circuit."""
 
-import numpy as np
+# Optional comparison dependencies must be checked before dependent imports.
 import pytest
+
+pytest.importorskip("numpy")
+
+
+import numpy as np
 
 from flagquantum.simulation.numerics.kaiser_window import kaiser_window_coefficients
 

@@ -1,11 +1,16 @@
 """Proposal 125 preserves literal raw field storage and numerical boundaries."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("qualtran")
+
+
 import builtins
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-import pytest
 import sympy
 import torch
 from qualtran import QGF, QGFPoly
@@ -38,7 +43,7 @@ from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
 from flagquantum.simulation.finite_field_polynomial_encoding import (
     FiniteFieldPolynomialEncoding,
 )
-from tools.check_dependency_policy import load_toml
+from tools.architecture.check_dependency_policy import load_toml
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 PROFILES = ((3, 1), (5, 1), (3, 2))

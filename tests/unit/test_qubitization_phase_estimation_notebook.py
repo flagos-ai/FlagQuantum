@@ -1,5 +1,11 @@
 """Execute every frozen factory cell and its owned declaration counterpart."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 import builtins
 import json
 import os
@@ -11,7 +17,6 @@ from pathlib import Path
 from types import ModuleType
 
 import numpy as np
-import pytest
 
 from flagquantum.core.ir.program.register_types import (
     bounded_unsigned_register_type,

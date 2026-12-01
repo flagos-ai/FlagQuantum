@@ -119,13 +119,11 @@ from flagquantum.compiler.optimization.one_qubit_synthesis import (  # noqa: E40
     _MODULAR_FOLD_LIMIT,
     is_identity_one_qubit,
 )
-from flagquantum.compiler.pipeline import (  # noqa: E402
-    _ROTATION_PARAM,
-    _is_zero,
-    remove_identity_gates,
-)
+from flagquantum.compiler.optimization.canonicalization import _ROTATION_PARAM
+from flagquantum.compiler.optimization.canonicalization import _is_zero
+from flagquantum.compiler.pipeline import remove_identity_gates
 from flagquantum.core.ir import CircuitIR, Instruction  # noqa: E402
-from flagquantum.core.operator_schema import OPERATOR_SCHEMAS  # noqa: E402
+from flagquantum.core.operators.schema import OPERATOR_SCHEMAS  # noqa: E402
 
 SCHEMA = "flagquantum_compiler_identity_elimination_benchmark_v1"
 
@@ -756,10 +754,10 @@ def rule_contract() -> dict[str, Any]:
         }
     )
     return {
-        "pass_module": "flagquantum/compiler/pipeline.py",
+        "pass_module": "flagquantum/compiler/optimization/canonicalization.py",
         "predicate_module": "flagquantum/compiler/optimization/one_qubit_synthesis.py",
         "pass_module_line_count": len(
-            Path("flagquantum/compiler/pipeline.py")
+            Path("flagquantum/compiler/optimization/canonicalization.py")
             .read_text(encoding="utf-8")
             .splitlines()
         ),
@@ -785,7 +783,7 @@ def rule_contract() -> dict[str, Any]:
         ),
         "tolerance": 0.0,
         "tolerance_source": (
-            "exact scalar zero in pipeline._is_zero; nonzero folded residues are "
+            "exact scalar zero in canonicalization._is_zero; nonzero folded residues are "
             "retained independently of the matrix/execution residual tolerance"
         ),
         "modular_fold_limit": _MODULAR_FOLD_LIMIT,

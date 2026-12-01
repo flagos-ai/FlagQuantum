@@ -1,10 +1,15 @@
 """Frozen complete guiding-state declarations and coherent zero-flag execution."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("qualtran")
+
+
 from collections import Counter
 from itertools import product
 from typing import Any
 
-import pytest
 import sympy
 import torch
 from qualtran._infra.bloq import DecomposeNotImplementedError

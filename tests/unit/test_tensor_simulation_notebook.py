@@ -4,13 +4,18 @@ Only the original presentation calls are intercepted: Graphviz is optional.
 No reference constructor, tensor supplier, flattening or contraction is replaced.
 """
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 import hashlib
 import json
 from pathlib import Path
 from typing import Any
 
 import numpy as np
-import pytest
 import torch
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
@@ -37,6 +42,7 @@ def test_complete_source_and_native_workflows(
     capsys: pytest.CaptureFixture[str],
     tmp_path: Path,
 ) -> None:
+    pytest.importorskip("matplotlib")
     import matplotlib
 
     matplotlib.use("Agg")

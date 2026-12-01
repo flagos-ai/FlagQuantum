@@ -219,6 +219,8 @@ def test_original_banded_objects_all_leaf_branches_and_directional_storage() -> 
 
 
 def test_original_same_name_sided_gate_wrapper_failure_is_not_patched() -> None:
+    pytest.importorskip("cirq")
+    pytest.importorskip("numpy")
     import cirq
     import numpy as np
 
@@ -237,6 +239,7 @@ def test_original_same_name_sided_gate_wrapper_failure_is_not_patched() -> None:
 def test_returned_wire_aliases_and_allocated_outputs_are_restored_and_priced(
     new_output: bool,
 ) -> None:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran.bloqs.block_encoding.sparse_matrix_hermitian import (
         UniformSqrtEntryOracle,
@@ -285,6 +288,7 @@ def test_returned_wire_aliases_and_allocated_outputs_are_restored_and_priced(
 
 @pytest.mark.parametrize("fault", ("borrow", "external", "alias"))
 def test_unknown_or_dirty_storage_is_not_assumed_clean(fault: str) -> None:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran.bloqs.block_encoding.sparse_matrix_hermitian import (
         UniformSqrtEntryOracle,

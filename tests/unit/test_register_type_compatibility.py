@@ -1,9 +1,14 @@
 """Pinned consistency decisions over native quantum and classical metadata."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from enum import Enum
 
 import numpy as np
-import pytest
 import sympy
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

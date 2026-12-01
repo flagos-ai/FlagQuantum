@@ -1,10 +1,15 @@
 """THC alias row order, named QROAM dependencies, and complete complex branches."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from itertools import product
 from math import sqrt
 
 import numpy as np
-import pytest
 
 from flagquantum.algorithms.primitives.thc_chemistry_data import thc_chemistry_data
 from flagquantum.compiler._component_trace.resource_comparison import (

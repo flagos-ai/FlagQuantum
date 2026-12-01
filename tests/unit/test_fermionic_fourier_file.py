@@ -1,11 +1,16 @@
 """Verify source tensor order, declared calls, and the native inverse."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from cmath import exp
 from itertools import product
 from math import pi
 
 import numpy as np
-import pytest
 import torch
 from sympy import Symbol
 

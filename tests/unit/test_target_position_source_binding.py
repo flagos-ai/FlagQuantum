@@ -35,6 +35,8 @@ pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 def test_callable_source_directions_native_replacement_and_models(
     source: Any, shape: tuple[int, ...], controls: int, family: str
 ) -> None:
+    pytest.importorskip("cirq")
+    pytest.importorskip("numpy")
     import cirq
     import numpy as np
     from qualtran import BQUInt, QAny, Register
@@ -145,6 +147,7 @@ def test_callable_source_directions_native_replacement_and_models(
 
 
 def test_symbolic_width_is_bound_before_capturing_the_callable(source: Any) -> None:
+    pytest.importorskip("cirq")
     import attrs
     import cirq
     from qualtran import BQUInt, Register

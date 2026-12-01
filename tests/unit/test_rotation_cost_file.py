@@ -1,11 +1,16 @@
 """Complete frozen rotation-cost interfaces, models and presets."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("qualtran")
+
+
 from collections.abc import Callable
 from dataclasses import FrozenInstanceError, asdict
 from hashlib import sha1
 from pathlib import Path
 
-import pytest
 from qualtran.surface_code import rotation_cost_model as source
 
 from flagquantum.qec.resources.rotation_synthesis import (

@@ -50,7 +50,7 @@ jobs:
         timeout-minutes: 20
         run: |
           python -m pip install --no-build-isolation -e '.[dev,jax,viz,interop-all]'
-          python -m pip install -r <(python tools/check_dependency_policy.py --print-test-environment ftqc-reference)
+          python -m pip install -r <(python tools/architecture/check_dependency_policy.py --print-test-environment ftqc-reference)
           python -m pip check
       - uses: ./.github/actions/prepare-ftqc-reference-inputs
         timeout-minutes: 7
@@ -69,4 +69,4 @@ jobs:
           PYTHON
       - name: Run the existing complete CPU nightly tier
         timeout-minutes: 90
-        run: python tools/ci_tier.py nightly
+        run: python tools/ci/ci_tier.py nightly

@@ -42,6 +42,7 @@ pytestmark = pytest.mark.unit
 )
 @pytest.mark.ftqc_reference
 def test_bounded_pauli_source_gates_and_cost(words, width, value, reversed_wires):
+    pytest.importorskip("cirq")
     pytest.importorskip("qualtran")
     import cirq
     from qualtran.bloqs.multiplexers.select_pauli_lcu import (

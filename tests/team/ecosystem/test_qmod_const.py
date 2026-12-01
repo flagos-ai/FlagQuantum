@@ -2,7 +2,7 @@
 
 import pytest
 
-from flagquantum.compiler._hybrid.verifier import HybridVerificationError
+from flagquantum.compiler.frontends._structured.verifier import HybridVerificationError
 from flagquantum.ecosystem._qmod.adapter import (
     SUPPORTED_SOURCE_VERSION,
     QmodImport,
@@ -63,8 +63,8 @@ def test_source_order_is_translated_to_const_first_owned_call_abi(
         ("input q:qbit", "", "qmod.role"),
         ("input const q:qbit", "", "qmod.role"),
         ("output const q:qbit", "", "qmod.role"),
-        ("q:qbit", "", "qmod.role"),
-        ("const q:qbit[]", "", "qmod.type"),
+        ("q:qbit", "allocate(q);", "qmod.scope"),
+        ("const q:qbit[]", "", "qmod.oracle"),
         ("const q:qbit,const q:qbit", "", "qmod.name"),
         ("const q:qbit", "H(q);", "construction.register.const"),
         ("const q:qbit", "Z(q);", "construction.register.const"),

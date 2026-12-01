@@ -36,8 +36,8 @@ dunders_public = true
 dunder_note = "a dunder is Python's public protocol, so `Circuit.__init__` is a user entry point: `fq.Circuit(n_wires=3)` is the single most user-visible call in the package. An underscore-only rule hid it, and every other public constructor, in the excluded bucket"
 measured_canonical = 341
 measured_deprecated_aliases = 11
-measured_private = 251
-private_note = "private code keeps `wire` names; it is measured so the exclusion stays honest, and the gate requires this bucket to stay non-empty so the boundary cannot silently become vacuous. It was 226 until two independent changes each removed one site, neither able to see the other: `flagquantum/twin/region_model.py::_remap_wires::wires` left when the Twin region composer began relabelling through `flagquantum.core.qubit_mapping.remap_qubits`, and `flagquantum/runtime/executors/statevector/reverse_adjoint_sweep.py::_local_expectation_z_hamiltonian_adjoint::n_wires` left when that adjoint seed moved into `reverse_observable.py` as `hamiltonian_adjoint_seed`, which reads `n_qubits` and returned the sweep module to the architecture ceiling. Each branch re-measured 226 to 225 on its own, and main is the first tree to hold both, so 224 is main's own measurement. The merged tree measures 252, re-measured here rather than added from the two parents, and the delta decomposes in both directions: the 30 sites the merge has and main does not are the branch's own private helpers -- 15 in `simulation/lindblad_request.py`, four in each of `simulation/stabilizer/engine.py` and `compiler/routing.py`, three in `compiler/qir.py`, two in `algorithms/chemistry.py`, and one each in `compiler/target_conformance.py` and `core/ir/__init__.py` -- every one a branch-only module or helper whose private spelling main's side had already renamed, so none is work the merge dropped; the two main has and the merge does not are `core/ir.py::_normalize_wires::wires`, which the branch replaced with `_normalize_count`, and `qec/dem_construction.py::_inject_measurement_flip::ancilla_wire`, which the merged file spells `ancilla_qubit`. Both directions are renames of private names in a bucket no ledger covers. Only the private bucket moved -- `measured_canonical` and `measured_deprecated_aliases` did not -- which is what makes this a re-measurement rather than a relaxed threshold. The annotated Stim bridge subsequently moves the unchanged `_pauli_letters(n_wires, ...)` helper from `simulation/stabilizer/engine.py` into the private `simulation/stabilizer/_validation.py` module. The public-module census excludes that module, so the live private bucket is now 251; canonical and deprecated-alias counts, migration ledgers and all exclusion rules are unchanged. This records a private implementation relocation, not public migration progress"
+measured_private = 250
+private_note = "private code keeps `wire` names; it is measured so the exclusion stays honest, and the gate requires this bucket to stay non-empty so the boundary cannot silently become vacuous. It was 226 until two independent changes each removed one site, neither able to see the other: `flagquantum/twin/region_model.py::_remap_wires::wires` left when the Twin region composer began relabelling through `flagquantum.core.qubit_mapping.remap_qubits`, and `flagquantum/runtime/executors/statevector/reverse_adjoint_sweep.py::_local_expectation_z_hamiltonian_adjoint::n_wires` left when that adjoint seed moved into `reverse_observable.py` as `hamiltonian_adjoint_seed`, which reads `n_qubits` and returned the sweep module to the architecture ceiling. Each branch re-measured 226 to 225 on its own, and main is the first tree to hold both, so 224 is main's own measurement. The merged tree measures 252, re-measured here rather than added from the two parents, and the delta decomposes in both directions: the 30 sites the merge has and main does not are the branch's own private helpers -- 15 in `simulation/lindblad_request.py`, four in each of `simulation/stabilizer/engine.py` and `compiler/routing.py`, three in `compiler/qir.py`, two in `algorithms/chemistry.py`, and one each in `compiler/target_conformance.py` and `core/ir/__init__.py` -- every one a branch-only module or helper whose private spelling main's side had already renamed, so none is work the merge dropped; the two main has and the merge does not are `core/ir.py::_normalize_wires::wires`, which the branch replaced with `_normalize_count`, and `qec/dem_construction.py::_inject_measurement_flip::ancilla_wire`, which the merged file spells `ancilla_qubit`. Both directions are renames of private names in a bucket no ledger covers. Only the private bucket moved -- `measured_canonical` and `measured_deprecated_aliases` did not -- which is what makes this a re-measurement rather than a relaxed threshold. The annotated Stim bridge subsequently moves the unchanged `_pauli_letters(n_wires, ...)` helper from `simulation/stabilizer/engine.py` into the private `simulation/stabilizer/_validation.py` module. The public-module census excludes that module, so the live private bucket is now 251; canonical and deprecated-alias counts, migration ledgers and all exclusion rules are unchanged. This records a private implementation relocation, not public migration progress The exact-argument private forwarding retirement removes only simulation/statevector/local.py::_expectation_z::wires, leaving the numerical definition in measurement_ops.py and updating Circuit to call it directly. The measured private bucket is 250; public canonical/alias measurements, vocabulary ledgers, exclusions, schemas and zero-mismatch invariants are unchanged."
 
 [naming]
 # One rule, applied by root substitution. A hand-written list per slice would
@@ -164,7 +164,7 @@ reason = "the executed dtype example constructs `CircuitIR` directly, and `n_wir
 keywords = ["n_wires="]
 
 [docstring]
-measured_tokens = 42
+measured_tokens = 40
 measured_reproduce = "python -c \"import sys; sys.path.insert(0, 'tools'); from census_wire_vocabulary import docstring_census as f; print(len(f()))\""
 owner = "WD-2"
 condition = "exempt: each entry names the containers and the token multiset they may show, and the gate reconciles per container, so a second occurrence inside an already-exempt docstring needs its own row; every other docstring and comment in the package must show none, and the comparison is a multiset rather than a total, so moving a token from an exempt docstring to a live one cannot balance out"
@@ -196,7 +196,7 @@ identifier = [
     "flagquantum/algorithms/kmedians.py::_nearest_centroid::n_wires",
     "flagquantum/algorithms/qubo.py::_constant_wire::n_wires",
     "flagquantum/circuit.py::Circuit._require_width_covers_recorded_qubits::wire",
-    "flagquantum/compiler/pipeline.py::_WireLocalProgram.last_touching::wires",
+    "flagquantum/compiler/optimization/canonicalization.py::_WireLocalProgram.last_touching::wires",
     "flagquantum/ecosystem/simulators/advisor.py::_recommend_profile::n_wires",
     "flagquantum/runtime/executors/statevector/planning.py::_validate_distributed_statevector_plan::n_wires",
     "flagquantum/runtime/measurements.py::_ideal_probabilities::n_wires",
@@ -205,8 +205,6 @@ identifier = [
     "flagquantum/runtime/measurements.py::_pauli_basis_distribution::wires",
     "flagquantum/runtime/measurements.py::_pauli_basis_distribution::wires",
     "flagquantum/runtime/measurements.py::_reduced_joint_marginal::n_wires",
-    "flagquantum/simulation/statevector/local.py::_expectation_z::n_wires",
-    "flagquantum/simulation/statevector/local.py::_expectation_z::wire",
     "flagquantum/simulation/statevector/operations.py::_apply_single_wire_matrix::n_wires",
     "flagquantum/simulation/statevector/operations.py::_apply_single_wire_matrix::n_wires",
     "flagquantum/simulation/statevector/operations.py::_cx_sequence_index_dtype::n_wires",
@@ -384,14 +382,14 @@ canonical = [
     "flagquantum/circuit.py::Circuit.expectation_z::wires",
     "flagquantum/circuit.py::Circuit.gate::wires",
     "flagquantum/compiler/topology/directed_topology.py::DirectedCouplingMap.__init__::n_wires",
-    "flagquantum/compiler/layout.py::Layout.map_wires::wires",
-    "flagquantum/compiler/layout.py::remove_layout_restore.rename::wires",
+    "flagquantum/compiler/topology/layout.py::Layout.map_wires::wires",
+    "flagquantum/compiler/topology/layout.py::remove_layout_restore.rename::wires",
     "flagquantum/compiler/optimization/one_qubit_synthesis.py::synthesize_one_qubit_matrix::wire",
-    "flagquantum/compiler/openqasm.py::emit_openqasm::result_wires",
-    "flagquantum/compiler/routing.py::CouplingMap.__init__::n_wires",
-    "flagquantum/compiler/routing.py::CouplingMap.line::n_wires",
-    "flagquantum/compiler/routing.py::CouplingMap.neighbors::wire",
-    "flagquantum/compiler/routing.py::CouplingMap.ring::n_wires",
+    "flagquantum/compiler/formats/openqasm.py::emit_openqasm::result_wires",
+    "flagquantum/compiler/topology/routing.py::CouplingMap.__init__::n_wires",
+    "flagquantum/compiler/topology/routing.py::CouplingMap.line::n_wires",
+    "flagquantum/compiler/topology/routing.py::CouplingMap.neighbors::wire",
+    "flagquantum/compiler/topology/routing.py::CouplingMap.ring::n_wires",
     "flagquantum/compiler/optimization/two_qubit_synthesis.py::synthesize_two_qubit::wires",
     "flagquantum/core/ir/__init__.py::from_engine_qir::n_wires",
     "flagquantum/core/qubit_mapping.py::remap_qubits::wires",
@@ -982,14 +980,14 @@ sites = [
     "flagquantum/benchmarking/statevector_local.py::build_workload::n_wires",
     "flagquantum/benchmarking/statevector_local.py::run_benchmark::n_wires",
     "flagquantum/compiler/topology/directed_topology.py::DirectedCouplingMap.__init__::n_wires",
-    "flagquantum/compiler/layout.py::Layout.map_wires::wires",
-    "flagquantum/compiler/layout.py::remove_layout_restore.rename::wires",
+    "flagquantum/compiler/topology/layout.py::Layout.map_wires::wires",
+    "flagquantum/compiler/topology/layout.py::remove_layout_restore.rename::wires",
     "flagquantum/compiler/optimization/one_qubit_synthesis.py::synthesize_one_qubit_matrix::wire",
-    "flagquantum/compiler/openqasm.py::emit_openqasm::result_wires",
-    "flagquantum/compiler/routing.py::CouplingMap.__init__::n_wires",
-    "flagquantum/compiler/routing.py::CouplingMap.line::n_wires",
-    "flagquantum/compiler/routing.py::CouplingMap.neighbors::wire",
-    "flagquantum/compiler/routing.py::CouplingMap.ring::n_wires",
+    "flagquantum/compiler/formats/openqasm.py::emit_openqasm::result_wires",
+    "flagquantum/compiler/topology/routing.py::CouplingMap.__init__::n_wires",
+    "flagquantum/compiler/topology/routing.py::CouplingMap.line::n_wires",
+    "flagquantum/compiler/topology/routing.py::CouplingMap.neighbors::wire",
+    "flagquantum/compiler/topology/routing.py::CouplingMap.ring::n_wires",
     "flagquantum/compiler/optimization/two_qubit_synthesis.py::synthesize_two_qubit::wires",
     "flagquantum/deployment/cloud.py::expectation_z_from_counts::wires",
     "flagquantum/deployment/routing_evidence.py::build_deployment_routing_evidence::n_wires",
@@ -1225,13 +1223,13 @@ files = [
     "flagquantum/benchmarking/statevector_cpu_paths.py",
     "flagquantum/benchmarking/statevector_local.py",
     "flagquantum/compiler/topology/directed_topology.py",
-    "flagquantum/compiler/layout.py",
+    "flagquantum/compiler/topology/layout.py",
     "flagquantum/compiler/optimization/one_qubit_synthesis.py",
-    "flagquantum/compiler/openqasm.py",
-    "flagquantum/compiler/openqasm_import.py",
+    "flagquantum/compiler/formats/openqasm.py",
+    "flagquantum/compiler/formats/openqasm_import.py",
     "flagquantum/compiler/artifacts/physical_plan.py",
-    "flagquantum/compiler/qcis.py",
-    "flagquantum/compiler/routing.py",
+    "flagquantum/compiler/formats/qcis.py",
+    "flagquantum/compiler/topology/routing.py",
     "flagquantum/compiler/topology/topology_legalization.py",
     "flagquantum/compiler/optimization/two_qubit_synthesis.py",
     "flagquantum/deployment/cloud.py",
@@ -1282,16 +1280,16 @@ canonical = [
     "flagquantum/algorithms/svd.py::SingularValueResult::n_counting_wires",
     "flagquantum/circuit.py::Circuit::n_wires",
     "flagquantum/compiler/topology/directed_topology.py::DirectedCouplingMap::n_wires",
-    "flagquantum/compiler/layout.py::Layout::map_wires",
-    "flagquantum/compiler/layout.py::Layout::n_wires",
-    "flagquantum/compiler/openqasm_import.py::OpenQASMImport::n_wires",
+    "flagquantum/compiler/topology/layout.py::Layout::map_wires",
+    "flagquantum/compiler/topology/layout.py::Layout::n_wires",
+    "flagquantum/compiler/formats/openqasm_import.py::OpenQASMImport::n_wires",
     "flagquantum/compiler/artifacts/physical_plan.py::MappingTransition::physical_wires",
     "flagquantum/compiler/artifacts/physical_plan.py::PhysicalCircuitPlan::coupling_n_wires",
     "flagquantum/compiler/artifacts/physical_plan.py::PhysicalCircuitPlan::logical_wire_count",
     "flagquantum/compiler/artifacts/physical_plan.py::PhysicalInstructionRecord::logical_wires",
     "flagquantum/compiler/artifacts/physical_plan.py::PhysicalInstructionRecord::physical_wires",
-    "flagquantum/compiler/qcis.py::QCISInstruction::wires",
-    "flagquantum/compiler/routing.py::CouplingMap::n_wires",
+    "flagquantum/compiler/formats/qcis.py::QCISInstruction::wires",
+    "flagquantum/compiler/topology/routing.py::CouplingMap::n_wires",
     "flagquantum/compiler/topology/topology_legalization.py::TopologyLegalizationResult::logical_wire_count",
     "flagquantum/core/operator_schema.py::GateInfo::n_wires",
     "flagquantum/core/operator_schema.py::OperatorSchema::wire_convention",
@@ -1731,7 +1729,7 @@ replacement = "qubits"
 site = "flagquantum/runtime/result.py::MeasurementResult::wires"
 replacement = "qubits"
 [[attribute_aliases.sites]]
-site = "flagquantum/compiler/openqasm_import.py::OpenQASMImport::n_wires"
+site = "flagquantum/compiler/formats/openqasm_import.py::OpenQASMImport::n_wires"
 replacement = "n_qubits"
 [[attribute_aliases.sites]]
 site = "flagquantum/deployment/cloud.py::CloudBackendProfile::n_wires"
@@ -2052,11 +2050,11 @@ site = "flagquantum/compiler/topology/directed_topology.py::DirectedCouplingMap:
 replacement = "n_qubits"
 declaration = "field"
 [[attribute_retirement.sites]]
-site = "flagquantum/compiler/layout.py::Layout::map_wires"
+site = "flagquantum/compiler/topology/layout.py::Layout::map_wires"
 replacement = "map_qubits"
 declaration = "member"
 [[attribute_retirement.sites]]
-site = "flagquantum/compiler/layout.py::Layout::n_wires"
+site = "flagquantum/compiler/topology/layout.py::Layout::n_wires"
 replacement = "n_qubits"
 declaration = "member"
 [[attribute_retirement.sites]]
@@ -2080,11 +2078,11 @@ site = "flagquantum/compiler/artifacts/physical_plan.py::PhysicalInstructionReco
 replacement = "physical_qubits"
 declaration = "field"
 [[attribute_retirement.sites]]
-site = "flagquantum/compiler/qcis.py::QCISInstruction::wires"
+site = "flagquantum/compiler/formats/qcis.py::QCISInstruction::wires"
 replacement = "qubits"
 declaration = "field"
 [[attribute_retirement.sites]]
-site = "flagquantum/compiler/routing.py::CouplingMap::n_wires"
+site = "flagquantum/compiler/topology/routing.py::CouplingMap::n_wires"
 replacement = "n_qubits"
 declaration = "field"
 [[attribute_retirement.sites]]

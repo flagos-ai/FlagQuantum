@@ -22,15 +22,18 @@ from flagquantum.simulation import (
     evolve_density_matrix,
     plan_density_matrix_evolution,
 )
-from flagquantum.simulation.lindblad import (
+from flagquantum.simulation.dynamics.generator import Liouvillian
+from flagquantum.simulation.dynamics.integrators import advance_interval
+from flagquantum.simulation.dynamics.problem import (
     _normalize_collapse_operators,
     _normalize_hamiltonian,
 )
-from flagquantum.simulation.lindblad_generator import Liouvillian
-from flagquantum.simulation.lindblad_integrators import advance_interval
-from flagquantum.simulation.matrix_free_exponential import exponential_action
-from flagquantum.simulation.matrix_free_hamiltonian import PauliSum, PauliSumTerm
-from flagquantum.simulation.matrix_free_linear_solve import gmres
+from flagquantum.simulation.numerics.matrix_free.exponential import exponential_action
+from flagquantum.simulation.numerics.matrix_free.hamiltonian import (
+    PauliSum,
+    PauliSumTerm,
+)
+from flagquantum.simulation.numerics.matrix_free.linear_solve import gmres
 
 pytestmark = pytest.mark.unit
 

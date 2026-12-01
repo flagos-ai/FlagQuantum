@@ -1,12 +1,17 @@
 """Whole-source physical model composition, defaults and real consumer replacement."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("qualtran")
+
+
 from dataclasses import asdict
 from functools import lru_cache
 from hashlib import sha1
 from importlib import import_module
 from pathlib import Path
 
-import pytest
 from qualtran.resource_counting import GateCounts
 from qualtran.surface_code import AlgorithmSummary
 from qualtran.surface_code import PhysicalCostModel as SourceModel

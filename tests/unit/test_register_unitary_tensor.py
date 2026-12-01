@@ -1,11 +1,16 @@
 """Gate-to-register tensors retain source projection, phase and Torch gradients."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from collections.abc import Mapping
 from itertools import product
 from typing import Any
 
 import numpy as np
-import pytest
 import torch
 
 from flagquantum.core.ir.program.registers import Register, RegisterSide, RegisterType
@@ -70,6 +75,7 @@ def ports(
 def test_complete_gate_supplier_data_and_axes_match_original(
     sides: tuple[RegisterSide, ...], shape: tuple[int, ...], dtype: torch.dtype
 ) -> None:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran.cirq_interop._cirq_to_bloq import _my_tensors_from_gate
 
@@ -206,6 +212,7 @@ def test_invalid_unitary_boundary_fails_before_projection(defect: str) -> None:
 def test_actual_phase_bearing_component_provider_and_append_path(
     angle_index: int,
 ) -> None:
+    pytest.importorskip("cirq")
     import cirq
 
     import flagquantum as fq

@@ -43,6 +43,7 @@ CASES = [
 @pytest.mark.ftqc_reference
 @pytest.mark.parametrize("m,n,values,adjoint", CASES)
 def test_original_controlled_via_and_gate_dependencies(m, n, values, adjoint):
+    pytest.importorskip("numpy")
     import numpy as np
     from qualtran import CtrlSpec, QUInt
     from qualtran.bloqs.arithmetic.addition import AddK
@@ -119,6 +120,7 @@ def test_all_complex_input_and_measurement_branches_restore_every_work_wire(
 @pytest.mark.parametrize("m,n,values,adjoint", CASES)
 @pytest.mark.parametrize("legacy", (False, True))
 def test_original_resource_categories_and_peak(m, n, values, adjoint, legacy):
+    pytest.importorskip("numpy")
     from dataclasses import fields
 
     import numpy as np

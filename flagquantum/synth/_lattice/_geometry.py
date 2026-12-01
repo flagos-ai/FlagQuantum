@@ -153,7 +153,9 @@ class Ellipse:
     D: NDArray[Any]
     center: NDArray[Any]
 
-    def __init__(self, D: ArrayLike, center: ArrayLike = (0, 0)) -> None:  # noqa: N803
+    def __init__(
+        self, D: ArrayLike | list[list[Real]], center: ArrayLike = (0, 0)  # noqa: N803
+    ) -> None:
         object.__setattr__(self, "D", np.array(D))
         object.__setattr__(self, "center", np.array(center))
         diff = self.D[0, 1] - self.D[1, 0]
@@ -166,9 +168,9 @@ class Ellipse:
             assert np.isclose(diff, 0), f"{diff=} {self.D=}"
 
         assert self._det >= 0, f"det has to be positive: {self} det={self._det}"
-        assert self._trace >= 0, (
-            f"trace has to be positive:  {self} trace={self._trace}"
-        )
+        assert (
+            self._trace >= 0
+        ), f"trace has to be positive:  {self} trace={self._trace}"
 
     @functools.cached_property
     def _det(self) -> Real:

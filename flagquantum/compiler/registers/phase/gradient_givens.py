@@ -5,8 +5,8 @@
 
 """Lower the phase-gradient Givens Clifford ladder and its phase rotations."""
 
-from ....core._composition import inverted_instruction
 from ....core.ir import Instruction
+from ...construction.composition import inverted_instruction
 from ..bits.bitwise import _validate_wires
 from .rz_phase_gradient import rz_via_phase_gradient_ir
 

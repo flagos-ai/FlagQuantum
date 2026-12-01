@@ -18,8 +18,10 @@ from flagquantum.compiler.registers.layout.int_vector import (
 )
 from flagquantum.core.ir import Instruction
 from flagquantum.simulation.tensor_network.entrypoints import (
-    build_tensor_network,
     tensor_network_basis_effect,
+)
+from flagquantum.simulation.tensor_network.local import (
+    build_local_tensor_network as build_tensor_network,
 )
 from tests._reference_dependencies import unavailable_reference
 

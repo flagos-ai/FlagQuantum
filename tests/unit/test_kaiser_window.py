@@ -1,5 +1,11 @@
 """Complete Kaiser source declaration, tensor and quantized-child evidence."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from collections import Counter
 from hashlib import sha1
 from itertools import product
@@ -7,7 +13,6 @@ from math import sqrt
 from pathlib import Path
 
 import numpy as np
-import pytest
 import sympy
 import torch
 
@@ -204,6 +209,7 @@ def test_original_missing_decomposition_and_precision_boundaries() -> None:
 def test_numerical_owner_replacement_preserves_append_and_model(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    pytest.importorskip("numpy")
     from numpy.typing import NDArray
     from qualtran.bloqs.phase_estimation.kaiser_window_state import (
         KaiserWindowState as Source,

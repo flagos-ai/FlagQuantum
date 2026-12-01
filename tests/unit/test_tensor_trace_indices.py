@@ -1,11 +1,16 @@
 """Discard index reindexing matches source channels and existing partial traces."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from collections import Counter
 from itertools import combinations, product
 from typing import Any
 
 import numpy as np
-import pytest
 import torch
 
 from flagquantum.simulation.tensor_network.conjugate_pairs import (
@@ -103,8 +108,10 @@ def test_all_three_bit_subsets_original_reindex_and_mixed_density(
 def test_existing_circuit_partial_trace_bell_ghz_and_coherences(discard: int) -> None:
     import flagquantum as fq
     from flagquantum.simulation.tensor_network.entrypoints import (
-        build_tensor_network,
         tensor_network_discard_qubit,
+    )
+    from flagquantum.simulation.tensor_network.local import (
+        build_local_tensor_network as build_tensor_network,
     )
 
     circuit = fq.Circuit(3, dtype=torch.complex128).h(0).s(0).cx(0, 1).cx(1, 2)

@@ -11,13 +11,13 @@ from __future__ import annotations
 
 import torch
 
-from ..kernels.catalog import (
+from flagquantum.simulation.kernels.catalog import (
     KernelImplementation,
     KernelMatchResult,
     KernelRequest,
     match_kernel_implementations,
 )
-from .kernel_dispatch import (
+from flagquantum.simulation.kernels.dispatch import (
     _catalog_declares_kernel,
     _operand_kernel_axis,
     _require_cataloged_kernel,
@@ -103,7 +103,7 @@ def _apply_cataloged_density_matmul(
         device_type=left.device.type,
         dtype=str(left.dtype).removeprefix("torch."),
     )
-    from ..kernels.triton.complex_bmm import fused_complex_bmm
+    from flagquantum.simulation.kernels.triton.complex_bmm import fused_complex_bmm
 
     return fused_complex_bmm(left, right)
 

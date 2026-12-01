@@ -88,6 +88,7 @@ def test_actual_mod_add_source_all_binary_inputs_and_history_proof(
 
 
 def test_private_modular_feedback_keys_do_not_shadow_source_records() -> None:
+    pytest.importorskip("cirq")
     import cirq
 
     from flagquantum.ecosystem.cirq._feedback_import import import_cirq_feedback

@@ -143,6 +143,7 @@ def test_complete_bound_identity_reflection_and_all_inverse_histories(
 
 
 def test_factories_symbolic_metadata_controls_and_source_declared_adjoint() -> None:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran.bloqs.reflections import reflection_using_prepare
 
@@ -296,6 +297,7 @@ def test_complete_source_factories_and_named_provider_order() -> None:
 
 @pytest.mark.parametrize("existing", (None, 0, 1))
 def test_shared_grouped_and_repeated_reflection_controls(existing: int | None) -> None:
+    pytest.importorskip("numpy")
     import numpy as np
     from qualtran import CtrlSpec
     from qualtran.bloqs.reflections.reflection_using_prepare import (

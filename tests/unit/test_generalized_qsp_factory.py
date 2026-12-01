@@ -1,10 +1,16 @@
 """Source polynomial factories and signal precision feed the existing append path."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("cirq")
+pytest.importorskip("numpy")
+
+
 from collections.abc import Mapping
 
 import cirq
 import numpy as np
-import pytest
 import torch
 from numpy.typing import NDArray
 from scipy.fft import fft as scipy_fft

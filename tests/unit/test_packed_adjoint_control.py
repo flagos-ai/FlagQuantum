@@ -2,6 +2,12 @@
 
 from __future__ import annotations
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 import re
 from collections import Counter
 from collections.abc import Callable
@@ -9,7 +15,6 @@ from itertools import product
 from typing import Any
 
 import numpy as np
-import pytest
 import torch
 
 from flagquantum.compiler._component_trace.program_call_graph import (

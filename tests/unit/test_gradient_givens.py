@@ -161,6 +161,7 @@ def test_source_givens_ports_gates_and_counts(width, complex_rotation, adjoint):
 def test_all_small_measurement_histories_and_complex_amplitudes(
     complex_rotation, adjoint
 ):
+    pytest.importorskip("cirq")
     pytest.importorskip("qualtran")
     import cirq
     from qualtran import Adjoint

@@ -28,6 +28,7 @@ PATTERNS = tuple(
 
 @pytest.fixture(scope="module", autouse=True)
 def frozen_hadamard_frontend() -> None:
+    pytest.importorskip("cirq")
     from cirq.ops import common_gates
 
     folder = Path(common_gates.__file__).parent
@@ -66,6 +67,7 @@ def test_hadamard_front_end_matches_actual_source_calls(
     values: tuple[int, ...],
     adjoint: bool,
 ) -> None:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran.cirq_interop import CirqGateAsBloq
 
@@ -109,6 +111,7 @@ def test_invalid_polarity_is_rejected(values: tuple[int, ...]) -> None:
 def test_source_ccz_adjacency_on_noncontiguous_line_wires(
     controls: tuple[int, ...], target: int, adjoint: bool
 ) -> None:
+    pytest.importorskip("cirq")
     import cirq
 
     from flagquantum.ecosystem.cirq._component_snapshot import _has_explicit_matrix

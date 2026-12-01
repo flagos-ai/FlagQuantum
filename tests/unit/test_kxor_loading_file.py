@@ -1,5 +1,12 @@
 """Complete k-XOR loader source, concrete QROM branches and declared oracles."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+pytest.importorskip("qualtran")
+
+
 from collections import Counter
 from hashlib import sha1
 from itertools import product
@@ -7,7 +14,6 @@ from math import sqrt
 from pathlib import Path
 
 import numpy as np
-import pytest
 import sympy
 import torch
 from qualtran import CtrlSpec, DecomposeNotImplementedError

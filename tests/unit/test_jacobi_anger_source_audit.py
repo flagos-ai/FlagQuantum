@@ -1,5 +1,11 @@
 """Default Bessel call-chain parity, optional dependencies and original consumers."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 import builtins
 import cmath
 import warnings
@@ -8,7 +14,6 @@ from types import ModuleType
 from typing import Any
 
 import numpy as np
-import pytest
 import sympy
 from numpy.typing import NDArray
 from scipy import special

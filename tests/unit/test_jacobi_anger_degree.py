@@ -1,7 +1,12 @@
 """Source threshold visitation and symbolic degree formulas remain separate."""
 
-import numpy as np
+# Optional comparison dependencies must be checked before dependent imports.
 import pytest
+
+pytest.importorskip("numpy")
+
+
+import numpy as np
 import sympy
 from scipy import special
 

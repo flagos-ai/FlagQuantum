@@ -1,7 +1,12 @@
 """Original representation methods retain pow cast asymmetry and numeric types."""
 
-import numpy as np
+# Optional comparison dependencies must be checked before dependent imports.
 import pytest
+
+pytest.importorskip("numpy")
+
+
+import numpy as np
 import sympy
 
 from flagquantum.simulation.montgomery_values import (

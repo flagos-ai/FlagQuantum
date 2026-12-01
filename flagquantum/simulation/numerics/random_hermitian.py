@@ -7,7 +7,7 @@
 
 """Source-order real symmetric matrix sampling with source-compatible RNG selection."""
 
-from typing import Protocol
+from typing import Protocol, cast
 
 import numpy as np
 from numpy.typing import NDArray
@@ -35,9 +35,9 @@ def random_hermitian_matrix(
     """
     sampler: _NormalSampler
     if random_state is None:
-        sampler = np.random
+        sampler = cast(_NormalSampler, np.random)
     elif isinstance(random_state, int):
-        sampler = np.random.RandomState(random_state)
+        sampler = cast(_NormalSampler, np.random.RandomState(random_state))
     else:
         sampler = random_state
     matrix: NDArray[np.float64] = sampler.randn(dimension, dimension)

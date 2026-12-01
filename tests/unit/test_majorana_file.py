@@ -48,6 +48,7 @@ def source() -> Any:
 def test_original_flat_stream_and_complex_state(
     width: int, targets: int, pauli: str, source: Any
 ) -> None:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran import BQUInt, Register
 
@@ -133,6 +134,7 @@ def test_original_flat_stream_and_complex_state(
 def test_flat_singleton_and_z_boundaries(
     width: int, targets: int, pauli: str, source: Any
 ) -> None:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran import BQUInt, Register
 
@@ -165,6 +167,7 @@ def test_flat_singleton_and_z_boundaries(
 
 
 def test_original_empty_selection_is_outside_bounded_execution(source: Any) -> None:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran import BQUInt, Register
 

@@ -15,8 +15,10 @@ from flagquantum.compiler.registers.primitives.pauli_gate import pauli_gate_ir
 from flagquantum.ecosystem.cirq import to_cirq
 from flagquantum.ecosystem.pennylane import from_pennylane, to_pennylane
 from flagquantum.simulation.tensor_network.entrypoints import (
-    build_tensor_network,
     tensor_network_basis_effect,
+)
+from flagquantum.simulation.tensor_network.local import (
+    build_local_tensor_network as build_tensor_network,
 )
 from flagquantum.simulation.unitary import get_unitary
 from tests._reference_dependencies import unavailable_reference

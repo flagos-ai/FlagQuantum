@@ -1,12 +1,17 @@
 """Source-default Cotengra width, threshold policy and existing dense consumers."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 import builtins
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
-import pytest
 import torch
 
 from flagquantum.core.ir.program.registers import Register, RegisterSide, RegisterType

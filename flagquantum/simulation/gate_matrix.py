@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any
 
 import torch
 
+from flagquantum.core.operators.schema import canonical_opcode, get_operator_schema
+
 from ..core.ir import Instruction
-from ..core.operator_schema import canonical_opcode, get_operator_schema
 from ..core.parameters import value_to_tensor
 from ..core.runtime_config import get_runtime_config
 from ..errors import CapabilityError, ValidationError
@@ -297,3 +298,11 @@ def gate_matrix(
 
 
 __all__ = ("gate_matrix", "parameter_tensor")
+
+
+def _tensor_product_matrices(matrices: Sequence[torch.Tensor]) -> torch.Tensor:
+    """Compose one nonempty local block in its supplied qubit order."""
+    combined = matrices[0]
+    for matrix in matrices[1:]:
+        combined = torch.kron(combined, matrix)
+    return combined

@@ -1,10 +1,15 @@
 """Complete frozen Kikuchi matrix-entry declarations and direct dependencies."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("qualtran")
+
+
 from dataclasses import replace
 from hashlib import sha1
 from pathlib import Path
 
-import pytest
 import sympy
 from qualtran import DecomposeNotImplementedError
 from qualtran.bloqs.optimization.k_xor_sat import kikuchi_adjacency_matrix as source

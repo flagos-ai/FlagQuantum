@@ -1,3 +1,9 @@
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("cirq")
+pytest.importorskip("numpy")
+
 #  Copyright 2025 Google LLC
 #
 #  Licensed under the Apache License, Version 2.0 (the "License");
@@ -19,7 +25,6 @@ import sys
 
 import cirq
 import numpy as np
-import pytest
 from numpy.typing import NDArray
 
 from flagquantum.synth._rotation_generation import (

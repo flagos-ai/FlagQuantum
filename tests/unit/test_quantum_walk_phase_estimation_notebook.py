@@ -1,5 +1,12 @@
 """Complete quantum-walk notebook costs and its distinct physical wire order."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("cirq")
+pytest.importorskip("numpy")
+
+
 import builtins
 import json
 import os
@@ -16,7 +23,6 @@ from typing import Any
 
 import cirq
 import numpy as np
-import pytest
 import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation

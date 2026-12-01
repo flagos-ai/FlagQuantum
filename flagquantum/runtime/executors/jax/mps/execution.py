@@ -2,23 +2,23 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
-from .....simulation.jax.mps.batched import (
+from flagquantum.core.ir import ensure_circuit_ir
+from flagquantum.simulation.mps.jax.batched import (
     jax_mps_apply_one_batched as _apply_one_jax_mps_tensor,
 )
-from .....simulation.jax.mps.batched import (
+from flagquantum.simulation.mps.jax.batched import (
     jax_mps_apply_two_batched as _apply_two_jax_mps_tensors,
 )
+
 from ....distributed.backend_policy import DistributedBackendPolicy
 from ..array_conversions import (
     _gate_matrix_as_jax,
-    _jax_split_record,
     _parameterized_gate_matrix_as_jax,
 )
 from ..backend_dispatch import plan_jax_distributed_quantum_backend
-from ..planning_core import _as_ir
 from ..runtime_environment import (
     _jax_array_nbytes,
     _jax_complex_dtype,
@@ -87,7 +87,7 @@ def run_jax_sharded_mps(
     )
     if complex_bytes is None:
         complex_bytes = 16 if dtype == torch.complex128 else 8
-    ir = _as_ir(circuit_or_ir)
+    ir = ensure_circuit_ir(circuit_or_ir)
     jax_dtype = _jax_complex_dtype(complex_bytes)
     torch_dtype = _torch_complex_dtype(complex_bytes)
     jax_device = _resolve_jax_device(device)
@@ -389,3 +389,23 @@ def _jax_parameterized_mps_rank_tensors(
         truncation_records,
         boundary_protocols,
     )
+
+
+def _jax_split_record(
+    split_info: Mapping[str, Any],
+    *,
+    bond: int,
+    max_bond: int | None,
+    cutoff: float,
+) -> dict[str, Any] | None:
+    if split_info.get("method") != "svd":
+        return None
+    return {
+        "bond": int(bond),
+        "kept_rank": int(split_info["rank"]),
+        "original_rank": int(split_info["original_rank"]),
+        "discarded_weight": float(split_info["discarded_weight"]),
+        "max_bond": max_bond,
+        "cutoff": float(cutoff),
+        "source": "jax_sharded_mps_two_site",
+    }

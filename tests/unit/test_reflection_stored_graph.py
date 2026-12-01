@@ -1,9 +1,14 @@
 """Frozen zero-reflection dependencies and complete complex branch operators."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from itertools import product
 
 import numpy as np
-import pytest
 import torch
 
 from flagquantum import Circuit

@@ -45,8 +45,10 @@ def test_actual_x_basis_foreign_factories_and_native_consumers(
     from flagquantum.compiler.registers.register_binding import bind_register_program
     from flagquantum.ecosystem.cirq._register_import import import_cirq_register_optree
     from flagquantum.simulation.tensor_network.entrypoints import (
-        build_tensor_network,
         tensor_network_basis_effect,
+    )
+    from flagquantum.simulation.tensor_network.local import (
+        build_local_tensor_network as build_tensor_network,
     )
     from tests.unit.test_subtraction_foreign_file import native_signature
 

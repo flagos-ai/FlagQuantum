@@ -1,5 +1,11 @@
 """Whole-file tests for the locked shared-target indexed component."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 import ast
 from collections import Counter
 from hashlib import sha1
@@ -9,7 +15,6 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-import pytest
 import torch
 
 from examples.algorithms.lth_component_catalog import (

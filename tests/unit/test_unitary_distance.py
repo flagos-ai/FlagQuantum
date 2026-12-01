@@ -1,10 +1,15 @@
 """Phase-insensitive distance is distinct from amplitude conformance."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 import warnings
 from typing import Any
 
 import numpy as np
-import pytest
 
 from flagquantum.simulation.numerics.unitary_distance import (
     unitary_distance_ignoring_global_phase,
@@ -128,6 +133,7 @@ def test_empty_square_retains_division_warning_and_scalar_type() -> None:
 
 @pytest.mark.parametrize("dimension", [2, 3])
 def test_original_matrix_test_with_native_replacement(dimension: int) -> None:
+    pytest.importorskip("cirq")
     from cirq.testing import random_unitary
 
     # Original matrix_test.py scenario, with only the metric replaced.

@@ -23,6 +23,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 def test_modneg_source_graph_full_residue_channel_and_complex_append(
     width: int, modulus: int
 ) -> None:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran import QUInt
     from qualtran._infra.gate_with_registers import get_named_qubits
@@ -95,6 +96,7 @@ def test_modneg_source_graph_full_residue_channel_and_complex_append(
 
 
 def test_source_graph_alias_permutation_and_atomic_decline() -> None:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran import BloqBuilder, QBit, Register
     from qualtran import Signature as SourceSignature

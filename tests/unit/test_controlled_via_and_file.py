@@ -1,5 +1,11 @@
 """Verify the pinned ControlledViaAnd fixtures and teaching graph."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from hashlib import sha1
 from importlib.metadata import version
 from itertools import product
@@ -7,7 +13,6 @@ from pathlib import Path
 from typing import Any, Literal
 
 import numpy as np
-import pytest
 import torch
 
 from examples.algorithms.controlled_via_and import ControlledHadamardExample

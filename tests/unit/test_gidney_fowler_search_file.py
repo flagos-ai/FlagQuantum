@@ -1,10 +1,15 @@
 """Complete budget and ordered-grid source definitions and original examples."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("qualtran")
+
+
 from dataclasses import asdict
 from hashlib import sha1
 from pathlib import Path
 
-import pytest
 from qualtran.resource_counting import GateCounts
 from qualtran.surface_code import CCZ2TFactory, MultiFactory, SimpleDataBlock
 from qualtran.surface_code import gidney_fowler_model as source

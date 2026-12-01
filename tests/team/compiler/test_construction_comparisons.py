@@ -4,10 +4,13 @@ from dataclasses import replace
 
 import pytest
 
-from flagquantum.compiler._construction.frontend_python import capture
-from flagquantum.compiler._construction.lifetimes import analyze_lifetimes
-from flagquantum.compiler._construction.profile import uint_type, verify_construction
-from flagquantum.compiler._hybrid.model import (
+from flagquantum.compiler._construction.analysis.lifetimes import analyze_lifetimes
+from flagquantum.compiler._construction.frontend.python import capture
+from flagquantum.compiler._construction.verification.profile import (
+    uint_type,
+    verify_construction,
+)
+from flagquantum.compiler.frontends._structured.model import (
     INDEX,
     Block,
     HybridProgram,
@@ -15,7 +18,7 @@ from flagquantum.compiler._hybrid.model import (
     Region,
     Value,
 )
-from flagquantum.compiler._hybrid.verifier import HybridVerificationError
+from flagquantum.compiler.frontends._structured.verifier import HybridVerificationError
 from tests.team.compiler.test_construction_python import _cell
 
 pytestmark = pytest.mark.unit

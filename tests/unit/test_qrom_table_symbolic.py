@@ -1,10 +1,15 @@
 """Unknown-data QROM factories retain original symbolic metadata and declarations."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from dataclasses import replace
 from itertools import product
 
 import numpy as np
-import pytest
 import sympy
 
 from flagquantum.compiler.registers.lookup.qrom_table import QromTable

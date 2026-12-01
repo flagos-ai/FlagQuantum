@@ -44,8 +44,8 @@ python -m pytest tests/unit/test_benchmark_runner_contract.py \
   tests/benchmark_contract/test_statevector_scaling_report.py \
   tests/benchmark_contract/test_statevector_weak_scaling_report.py \
   tests/benchmark_contract/test_statevector_training_scaling_report.py -q
-python tools/check_architecture.py
-python tools/check_dependency_policy.py
+python tools/architecture/check_architecture.py
+python tools/architecture/check_dependency_policy.py
 ```
 
 Keep workload, seed, precision, warmup, sample count, environment, comparison
@@ -116,9 +116,9 @@ flagquantum-benchmark run simulator_workload_corpus \
   --workloads random_clifford_statevector dense_nonlocal_statevector \
   --n-wires 18 22 --engines flagquantum_native \
   --threads 1 --warmup 1 --iterations 9 --calls-per-sample 1 \
-  --refresh-from benchmarks/results/comparison/simulator_workload_corpus_cpu_arm64_20260924.json \
-  --json-output benchmarks/results/comparison/simulator_workload_corpus_cpu_arm64_20260924.json \
-  --markdown-output benchmarks/results/comparison/SIMULATOR_WORKLOAD_CORPUS_CPU_ARM64_20260924.md
+  --refresh-from artifacts/benchmarks/comparison/simulator_workload_corpus_cpu_arm64_20260924.json \
+  --json-output artifacts/benchmarks/comparison/simulator_workload_corpus_cpu_arm64_20260924.json \
+  --markdown-output artifacts/benchmarks/comparison/SIMULATOR_WORKLOAD_CORPUS_CPU_ARM64_20260924.md
 ```
 
 The refreshed cases may be a subset of the baseline; every case you do not

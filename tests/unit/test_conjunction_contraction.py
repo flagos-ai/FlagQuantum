@@ -1,11 +1,16 @@
 """Original occurrence selection and same-path contraction-info accounting."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 import runpy
 from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
-import pytest
 import torch
 
 from examples.algorithms.conjunction_contraction import (

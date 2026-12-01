@@ -1,11 +1,16 @@
 """Zero-input phaseful measurement/discard through existing native owners."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any, Literal
 
 import numpy as np
-import pytest
 import torch
 
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder

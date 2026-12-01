@@ -1,6 +1,11 @@
 """Close the concrete/symbolic comparator dependency of the k-XOR RHS graph."""
 
+# Optional comparison dependencies must be checked before dependent imports.
 import pytest
+
+pytest.importorskip("qualtran")
+
+
 import sympy
 from qualtran.bloqs.arithmetic.comparison import LessThanConstant
 from qualtran.resource_counting import QECGatesCost, get_cost_value

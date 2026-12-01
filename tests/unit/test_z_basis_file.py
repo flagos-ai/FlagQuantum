@@ -17,9 +17,11 @@ from flagquantum.ecosystem.pennylane import from_pennylane, to_pennylane
 from flagquantum.runtime.dynamic.circuit import DynamicCircuit
 from flagquantum.runtime.dynamic.execution import run_dynamic
 from flagquantum.simulation.tensor_network.entrypoints import (
-    build_tensor_network,
     tensor_network_basis_effect,
     tensor_network_basis_measurement,
+)
+from flagquantum.simulation.tensor_network.local import (
+    build_local_tensor_network as build_tensor_network,
 )
 from flagquantum.simulation.unitary import get_unitary
 

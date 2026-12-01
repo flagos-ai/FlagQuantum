@@ -1,11 +1,16 @@
 """Per-bit zero kets connect native initialized graphs to original pure states."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from dataclasses import replace
 from itertools import product
 from typing import Any
 
 import numpy as np
-import pytest
 import torch
 
 from flagquantum.compiler.registers.component_graph import iter_component_calls

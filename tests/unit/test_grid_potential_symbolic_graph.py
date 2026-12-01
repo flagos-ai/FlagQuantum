@@ -1,10 +1,15 @@
 """Full symbolic potential graphs retain exact source edges and static banks."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from collections import Counter
 from typing import Any
 
 import numpy as np
-import pytest
 import sympy
 
 from flagquantum.compiler.formats.grid_potential_graph import (

@@ -2,9 +2,8 @@
 
 import pytest
 
-from examples.synthesis_local_registers import local_composition
-from flagquantum.compiler._construction.frontend_python import capture
-from flagquantum.compiler._hybrid.verifier import HybridVerificationError
+from flagquantum.compiler._construction.frontend.python import capture
+from flagquantum.compiler.frontends._structured.verifier import HybridVerificationError
 from flagquantum.drawer.register_score import (
     RegisterLine,
     RegisterStep,
@@ -12,6 +11,7 @@ from flagquantum.drawer.register_score import (
     register_program_score,
 )
 from tests.register_program_cases import Registers, product
+from tools.synthesis_compiler_examples.local_registers.main import local_composition
 
 pytestmark = pytest.mark.unit
 

@@ -14,10 +14,10 @@ runs:
       run: |
         python -m pip install --disable-pip-version-check --no-cache-dir --no-deps --only-binary=:all: --retries 0 --timeout 30 \
           --target ../ftqc-reference-env/format-command-deps \
-          -r <(python tools/check_dependency_policy.py --print-test-environment ftqc-reference-format)
+          -r <(python tools/architecture/check_dependency_policy.py --print-test-environment ftqc-reference-format)
         python -m pip install --disable-pip-version-check --no-cache-dir --no-deps --only-binary=:all: --retries 0 --timeout 30 \
           --target ../ftqc-reference-env/lint-deps \
-          -r <(python tools/check_dependency_policy.py --print-test-environment ftqc-reference-lint)
+          -r <(python tools/architecture/check_dependency_policy.py --print-test-environment ftqc-reference-lint)
     - name: Require reference dependencies during collected comparisons
       shell: bash
       run: echo "FLAGQUANTUM_REQUIRE_FTQC_DEPENDENCIES=1" >> "$GITHUB_ENV"

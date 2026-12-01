@@ -12,7 +12,7 @@ from urllib.request import Request
 
 import pytest
 
-from tools.ci_source_archive import _Commit, _Redirect, _restore, _verified_commit
+from tools.ci.ci_source_archive import _Commit, _Redirect, _restore, _verified_commit
 
 pytestmark = pytest.mark.unit
 
@@ -177,15 +177,21 @@ def test_redirects_do_not_forward_the_api_token_to_another_host() -> None:
     assert not redirected.has_header("Authorization")
 
 
+@pytest.mark.parametrize("batch_mode", ["rest", "truncated", "unclassified"])
 def test_api_objects_restore_exact_source_and_reuse_cache(
-    tmp_path: Path, source: _Source
+    tmp_path: Path,
+    source: _Source,
+    monkeypatch: pytest.MonkeyPatch,
+    batch_mode: str,
 ) -> None:
     import base64
+    import re
 
-    from tools.ci_source_archive import _checkout, _materialize_api
+    from tools.ci.ci_source_archive import _checkout, _materialize_api
 
     directory = source.archive.parent / "source"
     calls = []
+    corrupt = False
 
     def get_json(path: str) -> object:
         calls.append(path)
@@ -202,30 +208,85 @@ def test_api_objects_restore_exact_source_and_reuse_cache(
                 )
             return {"sha": sha, "truncated": False, "tree": entries}
         raw = _git(directory, "cat-file", "blob", sha)
+        if corrupt:
+            raw += b"altered"
         return {
             "sha": sha,
             "encoding": "base64",
             "content": base64.b64encode(raw).decode(),
         }
 
+    get_objects = None
+    if batch_mode != "rest":
+        from http.client import IncompleteRead
+
+        from tools.ci.ci_source_archive import _GraphQLSource
+
+        def source_query(self: _GraphQLSource, fields: str) -> dict[str, object]:
+            if batch_mode == "truncated":
+                raise IncompleteRead(b"partial batch")
+            assert (
+                " text" not in fields
+            ), "Unclassified blobs must use verified REST bytes"
+            result: dict[str, object] = {}
+            for alias, sha in re.findall(r'o(\d+):object\(oid:"([0-9a-f]+)"\)', fields):
+                kind = _git(directory, "cat-file", "-t", sha).decode().strip()
+                if kind == "blob":
+                    # GitHub returns null classification for large truncated blobs.
+                    result[f"o{alias}"] = {
+                        "oid": sha,
+                        "byteSize": len(_git(directory, "cat-file", "blob", sha)),
+                        "isBinary": None,
+                        "isTruncated": True,
+                    }
+                else:
+                    entries = []
+                    for record in _git(directory, "ls-tree", "-z", sha).split(b"\0"):
+                        if record:
+                            header, name = record.decode().split("\t", 1)
+                            mode, child_kind, child_sha = header.split()
+                            entries.append(
+                                {
+                                    "mode": int(mode, 8),
+                                    "name": name,
+                                    "type": child_kind,
+                                    "oid": child_sha,
+                                }
+                            )
+                    result[f"o{alias}"] = {"oid": sha, "entries": entries}
+            return result
+
+        monkeypatch.setattr(_GraphQLSource, "_query", source_query)
+        client = _GraphQLSource("https://api.github.com/graphql", "owner/repo", {})
+
+        def get_objects(missing: list[tuple[str, str]]) -> list[object]:
+            return client.objects(missing, get_json)
+
     workspace = tmp_path / "api-workspace"
     workspace.mkdir()
-    assert _materialize_api(workspace, source.commit, get_json)
+    assert _materialize_api(workspace, source.commit, get_json, get_objects=get_objects)
     _checkout(workspace, source.commit, None)
     assert _git(workspace, "status", "--porcelain") == b""
     assert (workspace / "ignored.data").read_bytes() == bytes(range(256))
     assert (workspace / "link").is_symlink()
     calls.clear()
-    assert _materialize_api(workspace, source.commit, get_json)
+    assert _materialize_api(workspace, source.commit, get_json, get_objects=get_objects)
     assert calls == []
     blob = _git(directory, "rev-parse", "HEAD:tracked.txt").decode().strip()
     (workspace / ".git/objects" / blob[:2] / blob[2:]).unlink()
-    assert _materialize_api(workspace, source.commit, get_json)
+    assert _materialize_api(workspace, source.commit, get_json, get_objects=get_objects)
     assert calls == [f"/git/blobs/{blob}"]
+    if batch_mode == "unclassified":
+        (workspace / ".git/objects" / blob[:2] / blob[2:]).unlink()
+        corrupt = True
+        with pytest.raises(ValueError, match="SHA"):
+            _materialize_api(
+                workspace, source.commit, get_json, get_objects=get_objects
+            )
 
 
 def test_api_truncated_tree_requires_archive(tmp_path: Path, source: _Source) -> None:
-    from tools.ci_source_archive import _materialize_api
+    from tools.ci.ci_source_archive import _materialize_api
 
     assert not _materialize_api(
         tmp_path,
@@ -234,14 +295,24 @@ def test_api_truncated_tree_requires_archive(tmp_path: Path, source: _Source) ->
     )
 
 
-@pytest.mark.parametrize("removal", ["success", "auto-removal", "persistent"])
+@pytest.mark.parametrize(
+    "removal",
+    [
+        "success",
+        "auto-removal",
+        "persistent",
+        "timeout-auto-removal",
+        "timeout-then-success",
+        "timeout-persistent",
+    ],
+)
 @pytest.mark.parametrize("imported_image", [False, True])
 def test_cleanup_only_removes_previous_container_for_this_runner_and_workspace(
     tmp_path, monkeypatch, removal, imported_image
 ):
     import json
 
-    from tools import ci_source_archive as archive
+    from tools.ci import ci_source_archive as archive
 
     monkeypatch.setenv("RUNNER_ENVIRONMENT", "self-hosted")
     monkeypatch.setenv("RUNNER_NAME", "cpu01")
@@ -278,8 +349,16 @@ def test_cleanup_only_removes_previous_container_for_this_runner_and_workspace(
             return subprocess.CompletedProcess(arguments, 0, json.dumps(metadata), "")
         if arguments[1] == "rm":
             assert arguments[2:] == ["--force", ids[0]]
+            removal_count = sum(command[1] == "rm" for command in calls)
+            if removal.startswith("timeout") and (
+                removal != "timeout-then-success" or removal_count == 1
+            ):
+                raise subprocess.TimeoutExpired(arguments, kwargs["timeout"])
             return subprocess.CompletedProcess(
-                arguments, int(removal != "success"), "", "removal already in progress"
+                arguments,
+                int(removal not in {"success", "timeout-then-success"}),
+                "",
+                "removal already in progress",
             )
         if "{{.ID}} {{.Image}}" in arguments:
             return subprocess.CompletedProcess(
@@ -289,26 +368,38 @@ def test_cleanup_only_removes_previous_container_for_this_runner_and_workspace(
                 "",
             )
         return subprocess.CompletedProcess(
-            arguments, 0, ids[0] if removal == "persistent" else "", ""
+            arguments,
+            0,
+            (
+                ids[0]
+                if removal
+                in {"persistent", "timeout-persistent", "timeout-then-success"}
+                else ""
+            ),
+            "",
         )
 
     monkeypatch.setattr(archive.subprocess, "run", command)
     monkeypatch.setattr(archive.time, "sleep", lambda _: None)
-    if removal == "persistent":
+    if removal in {"persistent", "timeout-persistent"}:
         with pytest.raises(
             RuntimeError, match="Could not remove previous CI containers"
-        ):
+        ) as failure:
             archive.cleanup_runner_containers()
+        if removal == "timeout-persistent":
+            assert "timed out" in str(failure.value)
     else:
         archive.cleanup_runner_containers()
     assert not any(ids[3] in command for command in calls)
     assert sum(command[1] == "rm" for command in calls) == (
-        2 if removal == "persistent" else 1
+        2
+        if removal in {"persistent", "timeout-persistent", "timeout-then-success"}
+        else 1
     )
 
 
 def test_cleanup_does_not_access_docker_on_hosted_or_non_docker_runners(monkeypatch):
-    from tools import ci_source_archive as archive
+    from tools.ci import ci_source_archive as archive
 
     monkeypatch.setenv("RUNNER_ENVIRONMENT", "github-hosted")
     monkeypatch.setattr(
@@ -318,3 +409,215 @@ def test_cleanup_does_not_access_docker_on_hosted_or_non_docker_runners(monkeypa
     monkeypatch.setenv("RUNNER_ENVIRONMENT", "self-hosted")
     monkeypatch.setattr(archive.shutil, "which", lambda _: None)
     archive.cleanup_runner_containers()
+
+
+@pytest.mark.parametrize("tamper", [False, True])
+def test_large_source_addition_uses_bounded_parallel_verified_objects(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tamper: bool
+) -> None:
+    import base64
+    from threading import Barrier, Lock
+
+    from tools.ci.ci_source_archive import _checkout, _materialize_api
+
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+    directory = tmp_path / "source"
+    directory.mkdir()
+    _git(directory, "init", "--quiet")
+    for index in range(96):
+        (directory / f"example-{index:03d}.txt").write_text(
+            f"original source {index}\n"
+        )
+    _git(directory, "add", ".")
+    tree = _git(directory, "write-tree").decode().strip()
+    raw = f"tree {tree}\nauthor Test <test@example.org> 1 +0000\ncommitter Test <test@example.org> 1 +0000\n\nsource\n".encode()
+    sha = (
+        _git(directory, "hash-object", "-t", "commit", "-w", "--stdin", data=raw)
+        .decode()
+        .strip()
+    )
+    objects: dict[str, object] = {}
+    entries = []
+    for record in _git(directory, "ls-tree", "-z", tree).split(b"\0"):
+        if not record:
+            continue
+        header, filename = record.decode().split("\t", 1)
+        mode, kind, child_sha = header.split()
+        entries.append({"mode": mode, "type": kind, "sha": child_sha, "path": filename})
+        content = (
+            b"altered" if tamper else _git(directory, "cat-file", "blob", child_sha)
+        )
+        objects[f"/git/blobs/{child_sha}"] = {
+            "sha": child_sha,
+            "encoding": "base64",
+            "content": base64.b64encode(content).decode(),
+        }
+    objects[f"/git/trees/{tree}"] = {"sha": tree, "tree": entries}
+    barrier = Barrier(8, timeout=10)
+    lock = Lock()
+    calls: list[str] = []
+
+    def get_json(path: str) -> object:
+        with lock:
+            calls.append(path)
+        if path.startswith("/git/blobs/"):
+            barrier.wait()
+        return objects[path]
+
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    commit = _Commit(sha, tree, raw)
+    if tamper:
+        with pytest.raises(ValueError, match="does not match its SHA"):
+            _materialize_api(workspace, commit, get_json)
+        with pytest.raises(subprocess.CalledProcessError):
+            _git(workspace, "rev-parse", "--verify", "HEAD")
+        return
+    assert _materialize_api(workspace, commit, get_json)
+    assert len(calls) == 97
+    _checkout(workspace, commit, None)
+    assert _git(workspace, "write-tree").decode().strip() == tree
+    assert _git(workspace, "status", "--porcelain") == b""
+    calls.clear()
+    assert _materialize_api(workspace, commit, get_json)
+    assert calls == []
+
+
+@pytest.mark.parametrize("lazy_guard", [True, False])
+def test_partial_clone_cache_repair_never_uses_implicit_git_fetch(
+    tmp_path: Path, source: _Source, monkeypatch: pytest.MonkeyPatch, lazy_guard: bool
+) -> None:
+    import base64
+    import shlex
+
+    from tools.ci.ci_source_archive import _checkout, _materialize_api
+
+    directory = source.archive.parent / "source"
+    _git(directory, "config", "uploadpack.allowFilter", "true")
+    workspace = tmp_path / "partial-workspace"
+    _git(
+        tmp_path,
+        "clone",
+        "--quiet",
+        "--filter=blob:none",
+        "--no-checkout",
+        directory.as_uri(),
+        str(workspace),
+    )
+    assert (
+        _git(workspace, "config", "--get", "remote.origin.promisor").strip() == b"true"
+    )
+    marker = tmp_path / "implicit-fetch"
+    helper = tmp_path / "reject-upload-pack.sh"
+    helper.write_text(
+        f"#!/bin/sh\nprintf blocked > {shlex.quote(str(marker))}\nexit 99\n"
+    )
+    helper.chmod(0o755)
+    _git(workspace, "config", "remote.origin.uploadpack", shlex.quote(str(helper)))
+    missing = _git(
+        workspace, "rev-list", "--objects", "--missing=print", "--no-walk", "HEAD"
+    )
+    assert any(line.startswith(b"?") for line in missing.splitlines())
+    assert not marker.exists()
+    if not lazy_guard:
+        from tools.ci import ci_source_archive as archive
+
+        monkeypatch.delenv("GIT_NO_LAZY_FETCH", raising=False)
+
+        def local_git(
+            directory: Path, *arguments: str, data: bytes | None = None
+        ) -> str:
+            return _git(directory, *arguments, data=data).decode().strip()
+
+        monkeypatch.setattr(archive, "_git", local_git)
+    calls = []
+
+    def get_json(path: str) -> object:
+        calls.append(path)
+        assert path.startswith("/git/blobs/")
+        sha = path.rsplit("/", 1)[1]
+        raw = _git(directory, "cat-file", "blob", sha)
+        return {
+            "sha": sha,
+            "encoding": "base64",
+            "content": base64.b64encode(raw).decode(),
+        }
+
+    assert _materialize_api(workspace, source.commit, get_json)
+    assert calls
+    assert not marker.exists(), "cache verification attempted an implicit Git fetch"
+    _checkout(workspace, source.commit, None)
+    assert _git(workspace, "status", "--porcelain") == b""
+    assert not marker.exists()
+
+
+@pytest.mark.parametrize(
+    "metadata",
+    [
+        {"byteSize": 1, "isTruncated": True},
+        {"byteSize": 1, "isBinary": None, "isTruncated": False},
+        {"byteSize": 1, "isBinary": "false", "isTruncated": True},
+        {"byteSize": 1, "isBinary": 0, "isTruncated": True},
+        {"byteSize": 1, "isBinary": False, "isTruncated": None},
+        {"byteSize": True, "isBinary": None, "isTruncated": True},
+    ],
+)
+def test_nullable_classification_does_not_admit_malformed_blob_metadata(
+    monkeypatch: pytest.MonkeyPatch, metadata: dict[str, object]
+) -> None:
+    from tools.ci.ci_source_archive import _GraphQLSource
+
+    sha = "a" * 40
+
+    def source_query(self: _GraphQLSource, fields: str) -> dict[str, object]:
+        return {"o0": {"oid": sha, **metadata}}
+
+    def forbidden_rest(path: str) -> object:
+        raise AssertionError("Malformed metadata must be refused before REST")
+
+    monkeypatch.setattr(_GraphQLSource, "_query", source_query)
+    client = _GraphQLSource("https://api.github.com/graphql", "owner/repo", {})
+    with pytest.raises(ValueError, match="incomplete source blob metadata"):
+        client.objects([(sha, "blob")], forbidden_rest)
+
+
+def test_source_archive_restores_complete_local_upload_action(tmp_path: Path) -> None:
+    root = Path(__file__).resolve().parents[2]
+    source = tmp_path / "source"
+    source.mkdir()
+    _git(source, "init", "--quiet")
+    _git(source, "config", "user.name", "FlagQuantum")
+    _git(source, "config", "user.email", "liuwei.chem.phys@gmail.com")
+    vendor = ".github/actions/upload-artifact/vendor"
+    paths = [
+        f"{vendor}/{name}" for name in ("action.yml", "LICENSE", "dist/upload/index.js")
+    ]
+    paths.append(".github/actions/upload-artifact/action.yml")
+    for name in paths:
+        target = source / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((root / name).read_bytes())
+    _git(source, "add", "--force", "--all")
+    _git(source, "commit", "--quiet", "-m", "source upload closure")
+    commit = _Commit(
+        _git(source, "rev-parse", "HEAD").decode().strip(),
+        _git(source, "rev-parse", "HEAD^{tree}").decode().strip(),
+        _git(source, "cat-file", "commit", "HEAD"),
+    )
+    archive = tmp_path / "source.tar"
+    _git(
+        source,
+        "archive",
+        "--format=tar",
+        "--prefix=source/",
+        "-o",
+        str(archive),
+        "HEAD",
+    )
+    destination = tmp_path / "restored"
+    destination.mkdir()
+    _restore(destination, archive, commit)
+    for name in paths:
+        assert (destination / name).read_bytes() == (root / name).read_bytes()
+    assert _git(destination, "status", "--porcelain") == b""

@@ -1,5 +1,11 @@
 """Complete pinned symbolic mathematics retains scalar and consumer semantics."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 import warnings
 from collections.abc import Callable
 from hashlib import sha1
@@ -7,7 +13,6 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-import pytest
 import sympy
 
 from flagquantum.core import value_math as native

@@ -1,11 +1,16 @@
 """Compare the complete frozen Kikuchi Hamiltonian and both sparse wrappers."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("qualtran")
+
+
 from collections import Counter
 from dataclasses import replace
 from hashlib import sha1
 from pathlib import Path
 
-import pytest
 import sympy
 from qualtran import Bloq
 from qualtran.bloqs.basic_gates import Swap

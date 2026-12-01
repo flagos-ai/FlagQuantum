@@ -91,6 +91,8 @@ def test_actual_factory_atom_binding_adjoint_and_model() -> None:
 
 
 def test_original_cirq_and_pennylane_assertions() -> None:
+    pytest.importorskip("cirq")
+    pytest.importorskip("pennylane")
     import cirq
     import pennylane as qml
     from qualtran.bloqs.basic_gates import Toffoli

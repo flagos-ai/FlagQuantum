@@ -12,10 +12,11 @@ from dataclasses import dataclass
 from math import isfinite
 from typing import Protocol, TypeAlias
 
+from flagquantum.compiler.construction.composition import inverted_instruction
+
 from ...circuit import Circuit
 from ...compiler._component_trace.resource_model import ComponentCost, CostCall
 from ...compiler.registers.layout.partition import RegisterLayout, unpartition_register
-from ...core._composition import inverted_instruction
 from ...core.ir import CircuitIR, Instruction
 from ...core.ir.program.signatures import Signature
 from ...core.parameters import Parameter, ParameterExpression

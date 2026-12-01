@@ -1,5 +1,11 @@
 """Frozen MBUC notebook, numerical phases and physical exact branch acceptance."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 import builtins
 import hashlib
 import json
@@ -9,7 +15,6 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-import pytest
 import torch
 
 from examples.algorithms.measurement_uncomputation import (
@@ -63,6 +68,7 @@ def test_complete_original_and_native_asset(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
+    pytest.importorskip("matplotlib")
     import matplotlib
 
     matplotlib.use("Agg")

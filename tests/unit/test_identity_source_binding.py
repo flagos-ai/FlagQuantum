@@ -34,6 +34,7 @@ def frozen_source() -> None:
 def test_actual_identity_source_capture_and_native_replacement(
     width: int, controlled: bool
 ) -> None:
+    pytest.importorskip("numpy")
     import numpy as np
     from qualtran import CtrlSpec, QBit, QUInt
     from qualtran.bloqs.basic_gates import Identity
@@ -73,6 +74,7 @@ def test_actual_identity_source_capture_and_native_replacement(
 
 
 def test_identity_single_wire_cirq_and_pennylane_round_trip() -> None:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran.bloqs.basic_gates import Identity
 
@@ -107,6 +109,7 @@ def test_zero_width_source_export_and_unbound_capture_failures() -> None:
 
 
 def test_classical_control_dispatch_is_not_quantum_register_capture() -> None:
+    pytest.importorskip("numpy")
     import numpy as np
     from qualtran import CBit, CtrlSpec
     from qualtran.bloqs.basic_gates import Identity
@@ -123,6 +126,7 @@ def test_classical_control_dispatch_is_not_quantum_register_capture() -> None:
 def test_identity_classical_control_uses_shared_tensor_and_feedback(
     polarity: int,
 ) -> None:
+    pytest.importorskip("numpy")
     import numpy as np
     from qualtran import CBit, CtrlSpec
     from qualtran.bloqs.basic_gates import Identity

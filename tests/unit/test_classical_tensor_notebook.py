@@ -4,6 +4,12 @@ Foreign constructors exist only in this test boundary. The notebook bytes and
 assertions stay unchanged; numerical data and drawing come from native owners.
 """
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 import hashlib
 import json
 import math
@@ -12,7 +18,6 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-import pytest
 import torch
 
 from examples.algorithms.classical_tensor_crosscheck import prepare_classical_crosscheck
@@ -111,6 +116,7 @@ def test_every_original_notebook_cell_uses_native_numerics_and_drawing(
     capsys: pytest.CaptureFixture[str],
     pytestconfig: pytest.Config,
 ) -> None:
+    pytest.importorskip("matplotlib")
     import matplotlib
 
     matplotlib.use("Agg")
@@ -257,6 +263,7 @@ def test_bounded_example_main(capsys: pytest.CaptureFixture[str]) -> None:
 def test_native_notebook_runs_without_reference_boundary_adapters(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    pytest.importorskip("matplotlib")
     import matplotlib
 
     matplotlib.use("Agg")

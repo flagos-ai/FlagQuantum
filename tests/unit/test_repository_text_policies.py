@@ -12,7 +12,7 @@ import pytest
 import yaml
 
 from tests.unit.test_development_tools import REFERENCE
-from tools.check_docs_links import violations
+from tools.docs.check_docs_links import violations
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 ROOT = Path(__file__).resolve().parents[2]

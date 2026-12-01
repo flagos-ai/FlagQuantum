@@ -12,7 +12,7 @@ except ModuleNotFoundError:  # pragma: no cover - Python 3.10
     import tomli as tomllib
 
 from tests.unit.test_development_tools import REFERENCE
-from tools.check_docs_links import link_targets, violations
+from tools.docs.check_docs_links import link_targets, violations
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 ROOT = Path(__file__).resolve().parents[2]

@@ -60,6 +60,7 @@ def _label(node: Any) -> str:
 def test_original_fixture_declarations_and_all_measurement_outcomes(
     source: Any,
 ) -> None:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran.resource_counting import QECGatesCost, QubitCount, get_cost_value
     from qualtran.resource_counting.generalizers import ignore_split_join
@@ -141,6 +142,7 @@ def test_original_fixture_declarations_and_all_measurement_outcomes(
 def test_original_make_on_wire_order_and_grid(
     width: int, count: int, label: Pauli, source: Any
 ) -> None:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran import BQUInt, QAny, Register
 
@@ -207,6 +209,7 @@ def test_original_make_on_wire_order_and_grid(
 
 
 def test_controlled_non_pauli_child_on_its_original_target(source: Any) -> None:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran import BQUInt, Register
 

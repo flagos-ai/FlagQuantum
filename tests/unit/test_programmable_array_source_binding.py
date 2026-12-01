@@ -1,11 +1,16 @@
 """Import local external gates while retaining the original QROM array program."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from collections import Counter
 from dataclasses import replace
 from typing import Any
 
 import numpy as np
-import pytest
 import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
@@ -55,6 +60,7 @@ def test_external_local_gate_array_full_operators_and_owned_replacement(
     opaque: bool,
     synthesize: bool,
 ) -> None:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran.bloqs.rotations import programmable_rotation_gate_array_test as cases
 
@@ -241,6 +247,7 @@ def test_external_local_gate_array_full_operators_and_owned_replacement(
 
 
 def test_provider_decomposition_precedes_unitary_protocol(source_module: Any) -> None:
+    pytest.importorskip("cirq")
     import cirq
 
     class DecomposableGate(cirq.Gate):

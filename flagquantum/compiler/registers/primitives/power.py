@@ -5,10 +5,10 @@
 
 """Literal repetition of an already bound, in-place register operation."""
 
-from ....core._composition import copy_instruction, inverted_instruction
 from ....core.classical_control import validate_classical_control
 from ....core.ir import CircuitIR, Instruction
-from ....core.operator_schema import MAX_POWER_REPEATS
+from ....core.operators.schema import MAX_POWER_REPEATS
+from ...construction.composition import copy_instruction, inverted_instruction
 
 
 def register_power_ir(

@@ -51,7 +51,7 @@ class GridOperator:
 
     matrix: NDArray[np.object_]
 
-    def __init__(self, matrix: ArrayLike) -> None:
+    def __init__(self, matrix: ArrayLike | list[list[_zsqrt2.ZSqrt2]]) -> None:
         m = np.array(matrix)
         object.__setattr__(self, "matrix", m)
         assert m.shape == (2, 2)

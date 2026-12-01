@@ -257,6 +257,7 @@ def test_original_large_constant_and_scaled_classical_grids(
 
 
 def test_original_controlled_constant_tensor_blocks(source_module: Any) -> None:
+    pytest.importorskip("numpy")
     import numpy as np
 
     original = source_module._cmod_add_k_small.make()

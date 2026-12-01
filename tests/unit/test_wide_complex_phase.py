@@ -142,6 +142,7 @@ def test_existing_append_phase_uses_wide_lookup_and_erases_work(
 
 
 def _literal_source_phase(value: int, width: int, precision: int) -> complex:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran.bloqs.arithmetic.trigonometric import ArcTan
 
@@ -169,6 +170,8 @@ def _literal_source_phase(value: int, width: int, precision: int) -> complex:
 def test_wide_mean_pair_retains_literal_source_phases_and_both_directions(
     width: int, precision: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    pytest.importorskip("cirq")
+    pytest.importorskip("numpy")
     import sys
 
     import cirq

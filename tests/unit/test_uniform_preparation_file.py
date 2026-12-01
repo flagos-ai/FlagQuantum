@@ -114,6 +114,7 @@ def test_original_factories(kind: str, source_module: Any) -> None:
 
 
 def test_original_wire_labels_and_control_identity(source_module: Any) -> None:
+    pytest.importorskip("cirq")
     import cirq
 
     op = UniformPreparationExample(5, (1, 0))
@@ -130,6 +131,7 @@ def test_original_wire_labels_and_control_identity(source_module: Any) -> None:
 def test_original_state_grid(
     count: int, values: tuple[int, ...], source_module: Any
 ) -> None:
+    pytest.importorskip("cirq")
     import cirq
 
     op = UniformPreparationExample(count, values)

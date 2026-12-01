@@ -30,7 +30,7 @@ Run:
 python -m tools.audit_register_component_scope
 ```
 
-The checked-in [audit evidence](evidence/register_component_scope_audit.json)
+The checked-in [audit evidence](../../artifacts/validation/register_component_scope_audit.json)
 records source fingerprints, dataclass fields, actual verifier diagnostics and
 exact static/dynamic round trips. It is a dated capability observation, not a
 permanent restriction on future support. Regenerate it after an authorized

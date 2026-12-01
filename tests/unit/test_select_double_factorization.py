@@ -1,10 +1,15 @@
 """Check selected DF rotations, the signed phase and scratch restoration."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from itertools import product
 from math import cos, sin, sqrt, tau
 
 import numpy as np
-import pytest
 
 from flagquantum.algorithms.primitives.multiplexers.select_double_factorization import (
     SelectDoubleFactorization,

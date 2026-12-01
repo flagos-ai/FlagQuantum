@@ -58,6 +58,7 @@ def test_generic_fixed_targets_keep_source_call_graph_and_all_complex_branches(
     locked_source: Any,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran._infra.adjoint import Adjoint
 

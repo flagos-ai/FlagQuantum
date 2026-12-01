@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from tools.check_qiskit_interop_contract import contract_errors, load_toml
+from tools.validation.check_qiskit_interop_contract import contract_errors, load_toml
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 def _inputs() -> tuple[dict[str, Any], dict[str, Any]]:
     return (
         load_toml(ROOT / "contracts" / "qiskit-interop-contract.toml"),
-        load_toml(ROOT / "dependency-policy.toml"),
+        load_toml(ROOT / "config" / "dependency-policy.toml"),
     )
 
 

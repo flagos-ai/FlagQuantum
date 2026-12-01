@@ -102,6 +102,7 @@ def test_actual_atoms_named_binding_adjoint_and_independent_models(
 
 
 def test_original_hadamard_pennylane_and_cirq_round_trips() -> None:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran.bloqs.basic_gates import Hadamard
     from qualtran.cirq_interop import cirq_gate_to_bloq

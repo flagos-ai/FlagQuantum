@@ -1,12 +1,17 @@
 """Map every frozen phase-estimation package entry to its domain-owned module."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 import ast
 from hashlib import sha1
 from importlib import import_module
 from pathlib import Path
 
 import numpy as np
-import pytest
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 

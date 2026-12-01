@@ -43,6 +43,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
 
 def test_one_bit_generic_inverse_control_complete_operator_and_append() -> None:
+    pytest.importorskip("numpy")
     import numpy as np
     import torch
 
@@ -126,6 +127,7 @@ def test_generic_inverse_control_retains_every_available_source_layer(
 def test_specialized_control_calls_primitives_all_complex_branches_and_append(
     values: tuple[int, ...], a: int, b: int, adjoint: bool
 ) -> None:
+    pytest.importorskip("numpy")
     import numpy as np
     import torch
     from qualtran.resource_counting import QECGatesCost, get_cost_value

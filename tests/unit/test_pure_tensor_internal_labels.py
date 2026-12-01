@@ -1,9 +1,14 @@
 """Factored pure suppliers share the existing graph-owned numerical namespace."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from collections.abc import Callable, Iterable, Mapping
 
 import numpy as np
-import pytest
 import torch
 
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder

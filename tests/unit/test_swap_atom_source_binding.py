@@ -175,6 +175,7 @@ def test_full_swap_score_geometry(kind: str) -> None:
 @pytest.mark.parametrize("width", (0, 1, 3))
 @pytest.mark.parametrize("unicode", (False, True))
 def test_original_controlled_swap_complete_diagram(width: int, unicode: bool) -> None:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran.bloqs.basic_gates.swap import CSwap
 
@@ -191,6 +192,7 @@ def test_original_controlled_swap_complete_diagram(width: int, unicode: bool) ->
 
 
 def test_source_make_on_inference_and_four_bit_full_operator() -> None:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran.bloqs.basic_gates.swap import CSwap
 
@@ -215,6 +217,7 @@ def test_source_make_on_inference_and_four_bit_full_operator() -> None:
 
 
 def test_source_unknown_swap_labels_and_symbolic_diagram_refusal() -> None:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran import QBit
     from qualtran import Register as ForeignRegister

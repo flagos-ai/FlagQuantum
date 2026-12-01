@@ -1,9 +1,14 @@
 """Source symbolic protocol order, raw checker results and real codec consumers."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 import builtins
 
 import numpy as np
-import pytest
 import sympy
 
 from flagquantum.core.value_parameters import is_symbolic_value

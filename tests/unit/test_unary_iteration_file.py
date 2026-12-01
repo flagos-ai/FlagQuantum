@@ -198,6 +198,7 @@ def test_original_multiple_axes(shape: tuple[int, int, int], source: Any) -> Non
 
 
 def test_original_nonzero_loop_and_empty_ranges(source: Any) -> None:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran import GateWithRegisters, Signature
 
@@ -255,6 +256,7 @@ def test_original_nonzero_loop_and_empty_ranges(source: Any) -> None:
 
 
 def test_offset_pruning_folds_only_contained_regions(source: Any) -> None:
+    pytest.importorskip("cirq")
     import cirq
 
     def can_fold(left: int, right: int) -> bool:

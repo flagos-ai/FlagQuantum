@@ -196,6 +196,7 @@ def test_actual_select_keeps_nonidentity_native_signal_and_excludes_prepare_junk
 def test_named_children_full_operator_and_complex_state_for_every_small_history(
     control: int | None, adjoint: bool
 ) -> None:
+    pytest.importorskip("cirq")
     import cirq
     from attrs import frozen
     from qualtran._infra.data_types import QBit
@@ -324,6 +325,7 @@ def test_emitter_admission_and_binding_are_owned_and_exact() -> None:
 def test_original_hubbard_composed_providers_full_sparse_complex_output(
     packed: bool, control: int | None, adjoint: bool
 ) -> None:
+    pytest.importorskip("cirq")
     import cirq
     from attrs import evolve
     from qualtran._infra.gate_with_registers import get_named_qubits

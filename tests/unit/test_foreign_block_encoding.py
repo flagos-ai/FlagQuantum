@@ -176,6 +176,7 @@ def test_symbolic_and_nonidentity_signal_objects_fail_before_capture() -> None:
 def test_original_dense_source_leaf_is_not_synthesized_or_given_fake_cost(
     width: int,
 ) -> None:
+    pytest.importorskip("numpy")
     import numpy as np
     from qualtran import DecomposeNotImplementedError
     from qualtran.bloqs.block_encoding.unitary import Unitary

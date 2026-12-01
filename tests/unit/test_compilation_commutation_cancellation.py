@@ -21,7 +21,9 @@ import random
 import pytest
 import torch
 
+import flagquantum.compiler.optimization.pass_registry as _stage_pass_registry
 from flagquantum.compiler import optimize
+from flagquantum.compiler.optimization.canonicalization import _SELF_INVERSE
 from flagquantum.compiler.optimization.commutation import analyze_commutation, commute
 from flagquantum.compiler.optimization.commutation_cancellation import (
     _is_cancellable,
@@ -37,7 +39,10 @@ from flagquantum.compiler.optimization.optimization_levels import (
     DEFAULT_OPTIMIZATION_LEVEL,
     OPTIMIZATION_LEVEL_STAGES,
 )
-from flagquantum.compiler.pipeline import _SELF_INVERSE, _optimize_to_fixed_point
+from flagquantum.compiler.optimization.pass_registry import (
+    _cancel_commuting_self_inverse,
+)
+from flagquantum.compiler.pipeline import _optimize_to_fixed_point
 from flagquantum.core.ir import CircuitIR, Instruction, IRValidationError
 
 pytestmark = pytest.mark.unit
@@ -401,6 +406,7 @@ def test_the_pass_is_wired_into_the_fixed_point_loop_exactly_once() -> None:
 
     import ast
     import importlib
+    from pathlib import Path
 
     composition = OPTIMIZATION_LEVEL_STAGES[DEFAULT_OPTIMIZATION_LEVEL]
     assert composition.count("cancel_commuting_self_inverse") == 1
@@ -410,7 +416,8 @@ def test_the_pass_is_wired_into_the_fixed_point_loop_exactly_once() -> None:
 
     module = importlib.import_module("flagquantum.compiler.pipeline")
     assert module.__file__ is not None
-    with open(module.__file__, encoding="utf-8") as handle:
+    implementation = Path(module.__file__).parent / "optimization/pipeline.py"
+    with open(implementation, encoding="utf-8") as handle:
         tree = ast.parse(handle.read())
 
     loop = next(
@@ -434,7 +441,7 @@ def test_the_pass_is_wired_into_the_fixed_point_loop_exactly_once() -> None:
     assert [
         name
         for name, function in module.BUILTIN_PASSES.items()
-        if function is module._cancel_commuting_self_inverse
+        if function is _cancel_commuting_self_inverse
     ] == ["cancel_commuting_self_inverse"]
 
     probe = CircuitIR(
@@ -453,14 +460,16 @@ def test_the_pass_is_wired_into_the_fixed_point_loop_exactly_once() -> None:
     # This pass alone frees the two rotations rather than merging them; the merge
     # is `merge_adjacent_rotations`, which the sequence places after it.
     assert _names(routed(probe)) == ["rz", "rz"]
-    # The composition point names the analysis once, to register it, and never
+    # The registry names the analysis once, to register it, and never
     # computes it: `analyze_commutation` may appear as an import and as the body of
     # the one function that is registered as the `commutation_blocks` analysis, and
     # nowhere else. A pass that reached for it directly would be a second route to
     # the same fact, which is what the registry replaced.
+    registry_source = Path(module.__file__).parent / "optimization/pass_registry.py"
+    registry_tree = ast.parse(registry_source.read_text(encoding="utf-8"))
     calls = [
         node
-        for node in ast.walk(tree)
+        for node in ast.walk(registry_tree)
         if isinstance(node, ast.Call)
         and isinstance(node.func, ast.Name)
         and node.func.id == "analyze_commutation"
@@ -468,11 +477,14 @@ def test_the_pass_is_wired_into_the_fixed_point_loop_exactly_once() -> None:
     assert len(calls) == 1
     registered = [
         name
-        for name, spec in module._BUILTIN_ANALYSES.items()
+        for name, spec in _stage_pass_registry._BUILTIN_ANALYSES.items()
         if getattr(spec.function, "__name__", None) == "_commutation_blocks"
     ]
     assert registered == ["commutation_blocks"]
-    assert module._BUILTIN_ANALYSES["commutation_blocks"].program_independent is False
+    assert (
+        _stage_pass_registry._BUILTIN_ANALYSES["commutation_blocks"].program_independent
+        is False
+    )
     # Nothing in the pipeline reaches for the analysis directly either: the one
     # call site below is the registered analysis this pass declares, and a second
     # route to the same fact is what the registry replaced.
@@ -604,7 +616,7 @@ def test_a_single_qubit_self_inverse_gate_gains_no_reach_from_this_pass(
     claim with a boundary instead of a hope.
     """
 
-    from flagquantum.core.operator_schema import OPERATOR_SCHEMAS
+    from flagquantum.core.operators.schema import OPERATOR_SCHEMAS
 
     commuters = []
     for other in sorted(OPERATOR_SCHEMAS):

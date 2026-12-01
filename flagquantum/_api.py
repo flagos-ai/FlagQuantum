@@ -13,16 +13,17 @@ from torch import Tensor
 if TYPE_CHECKING:
     from torch import Generator
 
+    from flagquantum.core.measurement import OutputRequest
+    from flagquantum.core.noise import NoiseModel
+    from flagquantum.runtime.evolution import LindbladPlan
+    from flagquantum.runtime.results import ExecutionResult
+
     from .circuit import Circuit
     from .core.ir import CircuitIR
     from .core.ising import IsingBraidProgram
     from .gradients import GradientResult
-    from .lindblad import LindbladPlan
-    from .noise import NoiseModel
-    from .observables import OutputRequest
     from .runtime.execution_plan import ExecutionPlan
     from .runtime.options import ExecutionOptions
-    from .runtime.result import ExecutionResult
     from .synth import Program as SynthesisProgram
 
 
@@ -59,7 +60,7 @@ def compile(
             raise ValueError("target must use the form 'provider:backend'")
         if provider_name.lower() != "quafu":
             raise ValueError(f"unsupported compiler target provider {provider_name!r}")
-        provider = import_module(".remote", __package__).QuafuProvider()
+        provider = import_module(".compute.remote", __package__).QuafuProvider()
         resolved_target = {
             "provider": "quafu",
             "backend": backend,
@@ -106,8 +107,19 @@ def run(
     target_qubits: Sequence[int] | None = None,
     shots: int | None = None,
     name: str | None = None,
+    initial_state: Tensor | None = None,
+    inputs: Mapping[str, float | Tensor] | None = None,
 ) -> ExecutionResult:
     """Execute locally, or compile and execute on one named remote target.
+
+    Args:
+        initial_state: Per-execution normalized CPU statevector for an ordinary
+            static Circuit or an input-compatible ExecutionPlan. Shape and
+            precision must match the program. Plans retain the requirement,
+            not the input amplitudes; supply an input again on replay.
+        inputs: Named real scalar angles declared with ``fq.Parameter``. This
+            CPU statevector route preserves PyTorch gradients. Supply all names
+            on every execution; external initial states cannot be combined yet.
 
     Examples:
         >>> import flagquantum as fq
@@ -122,11 +134,71 @@ def run(
         >>> _ = dynamic.conditional("x", 1, classical_bit=0)
         >>> fq.run(dynamic, shots=8).samples.shape
         torch.Size([8, 2])
+
+        Reuse an external-input plan with a fresh state:
+
+        >>> import torch
+        >>> initial = torch.tensor([0, 1], dtype=torch.complex64)
+        >>> circuit = fq.Circuit(1, dtype=torch.complex64).x(0)
+        >>> result = fq.run(circuit, initial_state=initial)
+        >>> fq.run(result.plan, initial_state=initial).statevector().shape
+        torch.Size([1, 2])
+
+        Bind fresh angles without replanning the accepted symbolic plan:
+
+        >>> program = fq.Circuit(1).ry(0, fq.Parameter("theta"))
+        >>> first = fq.run(program, inputs={"theta": 0.4})
+        >>> fq.run(first.plan, inputs={"theta": 0.8}).statevector().shape
+        torch.Size([1, 2])
     """
+
+    if inputs is not None:
+        from .circuit import Circuit
+        from .errors import CapabilityError
+        from .runtime.execution_plan import ExecutionPlan
+
+        if initial_state is not None:
+            raise CapabilityError("inputs and initial_state cannot be combined yet")
+        if type(program_or_plan) is not Circuit and not isinstance(
+            program_or_plan, ExecutionPlan
+        ):
+            raise CapabilityError(
+                "runtime inputs accept ordinary Circuit sources or compatible ExecutionPlans only"
+            )
+        if any(
+            value is not None
+            for value in (noise_model, compiler, target, target_qubits, shots, name)
+        ):
+            raise CapabilityError(
+                "runtime inputs have no noise, shots or remote execution route"
+            )
+
+    if initial_state is not None:
+        from .circuit import Circuit
+        from .errors import CapabilityError
+        from .runtime.execution_plan import ExecutionPlan
+
+        if not isinstance(initial_state, Tensor):
+            raise TypeError(
+                "initial_state must be a torch.Tensor or torch.nn.Parameter"
+            )
+        if type(program_or_plan) is not Circuit and not isinstance(
+            program_or_plan, ExecutionPlan
+        ):
+            raise CapabilityError(
+                "external initial_state accepts ordinary Circuit sources or compatible ExecutionPlans only"
+            )
+        if any(
+            value is not None
+            for value in (noise_model, compiler, target, target_qubits, shots, name)
+        ):
+            raise CapabilityError(
+                "external initial_state has no noise, shots or remote execution route"
+            )
 
     # A synthesis product has already loaded its canonical owner. Ordinary
     # circuit execution must not import application services to identify it.
-    synthesis = sys.modules.get("flagquantum.services.synthesis")
+    synthesis = sys.modules.get("flagquantum.synth._workflow")
     if synthesis is not None and isinstance(program_or_plan, synthesis.Program):
         if type(program_or_plan) is not synthesis.Program:
             raise TypeError(
@@ -152,7 +224,7 @@ def run(
 
     # A created LindbladPlan has already loaded its module. Keep ordinary
     # circuit execution free of an eager dynamics import.
-    dynamics = sys.modules.get("flagquantum.lindblad._plan")
+    dynamics = sys.modules.get("flagquantum.runtime.evolution._plan")
     if dynamics is not None and isinstance(program_or_plan, dynamics.LindbladPlan):
         if any(
             value is not None
@@ -191,6 +263,13 @@ def run(
         if isinstance(program_or_plan, ExecutionPlan):
             if outputs is not None:
                 raise TypeError("outputs must be None when executing an ExecutionPlan")
+            if inputs is not None:
+                return run_local(
+                    program_or_plan,
+                    options=options,
+                    noise_model=noise_model,
+                    inputs=inputs,
+                )
             return run_local(program_or_plan, options=options, noise_model=noise_model)
         if noise_model is not None:
             raise CapabilityError("native Ising execution has no noise-model route")
@@ -261,6 +340,22 @@ def run(
             )
         from .runtime.execution import run as run_local
 
+        if inputs is not None:
+            return run_local(
+                program_or_plan,
+                options=options,
+                measurements=measurements,
+                noise_model=noise_model,
+                inputs=inputs,
+            )
+        if initial_state is not None:
+            return run_local(
+                program_or_plan,
+                options=options,
+                measurements=measurements,
+                noise_model=noise_model,
+                initial_state=initial_state,
+            )
         return run_local(
             program_or_plan,
             options=options,
@@ -313,7 +408,7 @@ def run(
     remote_program = cast("Circuit | CircuitIR | ExecutionPlan", program_or_plan)
 
     if target is not None and separator == ":" and provider_name.lower() == "jiuding":
-        from .remote.compute.execution import execute_jiuding
+        from flagquantum.compute.remote.compute.execution import execute_jiuding
 
         return execute_jiuding(
             program_or_plan,
@@ -347,7 +442,10 @@ def run(
                 "Azure Quantum fq.run does not accept target_qubits; "
                 "the QIR target compiler owns physical mapping"
             )
-        from .remote.qpu.execution import execute_azure, validate_azure_output
+        from flagquantum.compute.remote.qpu.execution import (
+            execute_azure,
+            validate_azure_output,
+        )
 
         output = validate_azure_output(remote_program, outputs)
         source = import_module(".core.ir", __package__).ensure_circuit_ir(
@@ -381,8 +479,11 @@ def run(
             "target='azure:<target-id>'"
         )
 
-    from .remote.qpu.execution import execute_quafu, validate_quafu_output
-    from .remote.qpu.quafu import _validate_quafu_shots
+    from flagquantum.compute.remote.qpu.execution import (
+        execute_quafu,
+        validate_quafu_output,
+    )
+    from flagquantum.compute.remote.qpu.quafu import _validate_quafu_shots
 
     output = validate_quafu_output(remote_program, outputs)
     _validate_quafu_shots(target, shots)
@@ -677,3 +778,36 @@ def from_openqasm(source: str) -> Any:
 
 
 __all__: tuple[str, ...] = ()
+
+
+def capabilities(*, refresh: bool = False) -> dict[str, Any]:
+    """Return the installed runtime capabilities in a machine-readable shape."""
+
+    from flagquantum.algorithms.optimization.ground_state import (
+        ground_state_vqe_capability,
+    )
+    from flagquantum.runtime.backend_registry import capability_summary, list_backends
+    from flagquantum.version import __version__
+
+    backends = {}
+    for name in list_backends(refresh=refresh):
+        try:
+            backends[name] = capability_summary(name, refresh=refresh)
+        except (RuntimeError, ValueError, ImportError) as exc:
+            backends[name] = {"name": name, "available": False, "reason": str(exc)}
+    return {
+        "schema": "flagquantum_service_capabilities_v1",
+        "version": __version__,
+        "backends": backends,
+        "contracts": {
+            "ir_validation": True,
+            "execution_planning": True,
+            "deployment_preflight": True,
+            "deployment_identity_validation": True,
+            "ground_state_vqe_v1": True,
+        },
+        "ground_state_vqe": ground_state_vqe_capability(),
+    }
+
+
+capabilities.__module__ = "flagquantum.services.preflight"

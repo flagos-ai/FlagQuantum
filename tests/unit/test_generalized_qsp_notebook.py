@@ -1,5 +1,12 @@
 """Execute the complete frozen/native GQSP notebooks and their append example."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("cirq")
+pytest.importorskip("numpy")
+
+
 import builtins
 import json
 from collections.abc import Mapping, Sequence
@@ -9,7 +16,6 @@ from types import ModuleType
 
 import cirq
 import numpy as np
-import pytest
 
 from tests.unit.test_addition_file_audit import execute
 

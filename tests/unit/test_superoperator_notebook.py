@@ -1,5 +1,11 @@
 """Execute every frozen supertensor cell and the independent native workflow."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 import ast
 import builtins
 import hashlib
@@ -9,7 +15,6 @@ from pathlib import Path
 from typing import Any, Literal
 
 import numpy as np
-import pytest
 import torch
 
 from examples.algorithms.superoperator_workflow import (
@@ -78,6 +83,7 @@ def test_complete_notebook_asset_and_independent_execution(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
+    pytest.importorskip("matplotlib")
     import matplotlib
 
     matplotlib.use("Agg")

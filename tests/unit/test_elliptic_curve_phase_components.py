@@ -1,5 +1,11 @@
 """Original ECC phase roots retain point powers, terminal gaps and dirty exits."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 import sys
 from collections.abc import Callable
 from hashlib import sha1
@@ -10,7 +16,6 @@ from typing import Any
 from unittest.mock import patch as mock_patch
 
 import numpy as np
-import pytest
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.algorithms.primitives.elliptic_curve_fixed_point import (

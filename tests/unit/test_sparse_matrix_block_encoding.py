@@ -1,12 +1,17 @@
 """Compare the frozen sparse-access block and oracle costs and amplitudes."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from collections import Counter
 from itertools import product
 from math import sqrt
 from typing import Any, Literal
 
 import numpy as np
-import pytest
 import torch
 
 from flagquantum import Circuit
@@ -95,14 +100,18 @@ def _assert_locked_sparse_primitive_flow(
         if isinstance(base, (Add, AddK)):
             stage_work = carries if isinstance(base, Add) else (*constant, *carries)
             feedback = dict(zip(carries, slots[: len(carries)], strict=True))
-            return reference_arithmetic_gates(
-                bloq, inputs, stage_work, feedback
-            ), inputs
+            return (
+                reference_arithmetic_gates(bloq, inputs, stage_work, feedback),
+                inputs,
+            )
         if isinstance(bloq, Swap):
-            return tuple(
-                Instruction("swap", pair)
-                for pair in zip(inputs["x"], inputs["y"], strict=True)
-            ), inputs
+            return (
+                tuple(
+                    Instruction("swap", pair)
+                    for pair in zip(inputs["x"], inputs["y"], strict=True)
+                ),
+                inputs,
+            )
         if isinstance(bloq, QROM):
             return source_qrom_gates(bloq, inputs, qrom_work, qrom_slots), inputs
         sign = -1 if inverse else 1
@@ -624,9 +633,7 @@ def test_resolved_symbolic_sparse_declarations_execute_original_call_chain(
     symbolic_count = (
         2**n
         if configuration == "original"
-        else 2
-        if configuration == "two-entries"
-        else s
+        else 2 if configuration == "two-entries" else s
     )
     symbolic_band = b if configuration == "symbolic-band" else 1
     symbolic_index = (

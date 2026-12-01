@@ -129,12 +129,12 @@ focused source/native tests pass again. Previous complete source, ownership,
 complex-amplitude, append and resource evidence is reused because the HTML
 is byte-identical; no new numerical or quantum behavior was introduced.
 
-[The receipt](evidence/component_quickstarter/20261126/receipt.json) records the
+[The receipt](../../artifacts/validation/component_quickstarter/20261126/receipt.json) records the
 HTML/source hashes, checks and screenshot hashes. Review images:
-[desktop](evidence/component_quickstarter/20261126/desktop.png),
-[mobile](evidence/component_quickstarter/20261126/mobile.png),
-[highlighted code](evidence/component_quickstarter/20261126/highlighted-code.png),
-and [plain code](evidence/component_quickstarter/20261126/plain-code.png).
+[desktop](../../artifacts/validation/component_quickstarter/20261126/desktop.png),
+[mobile](../../artifacts/validation/component_quickstarter/20261126/mobile.png),
+[highlighted code](../../artifacts/validation/component_quickstarter/20261126/highlighted-code.png),
+and [plain code](../../artifacts/validation/component_quickstarter/20261126/plain-code.png).
 The isolated browser profiles and HTTP server were removed or terminated.
 Hosted services and other browser engines are outside this renderer evidence.
 The original generated Register(bitsize=...) failure remains recorded above.

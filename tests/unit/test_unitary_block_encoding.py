@@ -394,6 +394,7 @@ def test_child_model_includes_all_system_ports():
 
 @pytest.mark.ftqc_reference
 def test_original_shaped_ports_and_symbolic_declarations() -> None:
+    pytest.importorskip("numpy")
     from dataclasses import dataclass
 
     import numpy as np
@@ -499,6 +500,7 @@ def test_original_shaped_ports_and_symbolic_declarations() -> None:
 def test_generic_unitary_control_preserves_complex_branches(
     pattern: tuple[int, ...], adjoint: bool, aux: bool
 ) -> None:
+    pytest.importorskip("numpy")
     import numpy as np
     from qualtran import CtrlSpec
     from qualtran.bloqs.basic_gates import TGate

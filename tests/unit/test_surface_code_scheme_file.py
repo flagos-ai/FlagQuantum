@@ -1,9 +1,14 @@
 """Compare the complete frozen scheme and replace real estimation consumers."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("qualtran")
+
+
 from hashlib import sha1
 from pathlib import Path
 
-import pytest
 from qualtran.surface_code import qec_scheme as source
 
 from flagquantum.compiler._component_trace.resource_model import (

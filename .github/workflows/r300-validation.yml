@@ -154,7 +154,7 @@ jobs:
         run: |
           python - <<'PY'
           import torch
-          from flagquantum.simulation.native_cpu import adjoint
+          from flagquantum.simulation.kernels.native_cpu import adjoint
 
           assert torch.version.cuda is None
           assert adjoint.native_cpu_adjoint_available(), repr(adjoint._EXTENSION_ERROR)
@@ -172,7 +172,7 @@ jobs:
         if: matrix.python == '3.12'
         run: >-
           PYTEST_ADDOPTS="-n $FQ_PYTEST_WORKERS --dist=worksteal --durations=25"
-          python tools/ci_tier.py pr-default
+          python tools/ci/ci_tier.py pr-default
       - uses: actions/upload-artifact@v4
         if: ${{ always() && env.FQ_CI_REPORT_DIR != '' }}
         with:

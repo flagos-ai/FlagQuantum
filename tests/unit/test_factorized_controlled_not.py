@@ -1,12 +1,17 @@
 """Pinned COPY/XOR data, fresh edges, phase, gradients and physical consumers."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from collections import Counter
 from dataclasses import replace
 from functools import partial
 from itertools import permutations
 
 import numpy as np
-import pytest
 import torch
 
 from examples.algorithms.factorized_controlled_not import (

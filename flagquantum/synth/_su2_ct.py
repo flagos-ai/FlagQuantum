@@ -63,7 +63,11 @@ class SU2CliffordT:
     matrix: NDArray[np.object_]
     gates: tuple[str, ...] | None
 
-    def __init__(self, matrix: ArrayLike, gates: tuple[str, ...] | None = None) -> None:
+    def __init__(
+        self,
+        matrix: ArrayLike | Sequence[Sequence[_zw.ZW]],
+        gates: tuple[str, ...] | None = None,
+    ) -> None:
         object.__setattr__(self, "matrix", np.asarray(matrix))
         object.__setattr__(self, "gates", gates)
 

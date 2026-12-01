@@ -35,6 +35,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
 
 def source_prepare(width, junk):
+    pytest.importorskip("numpy")
     import numpy as np
     from attrs import frozen
     from qualtran import QAny, QBit, Register
@@ -76,6 +77,7 @@ def source_prepare(width, junk):
 
 
 def fixture(mode, auxiliary, controlled, inverse):
+    pytest.importorskip("numpy")
     import numpy as np
     from attrs import evolve
     from qualtran.bloqs.basic_gates import XGate, ZGate
@@ -352,6 +354,7 @@ def test_all_complex_logical_inputs_measurement_branches_and_work(
     ["prepare_width", "select_width", "both_width", "target_width", "target_name"],
 )
 def test_original_constructor_rejects_incompatible_oracles(case):
+    pytest.importorskip("numpy")
     import numpy as np
     from attrs import evolve
     from qualtran import QAny, Register

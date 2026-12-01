@@ -1,7 +1,12 @@
 """Root selection and diagnostic boundaries match unchanged source."""
 
-import numpy as np
+# Optional comparison dependencies must be checked before dependent imports.
 import pytest
+
+pytest.importorskip("numpy")
+
+
+import numpy as np
 from numpy.polynomial import Polynomial
 from numpy.typing import NDArray
 

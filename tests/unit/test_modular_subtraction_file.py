@@ -1,5 +1,11 @@
 """Whole-file checks for modular subtraction and the source package exports."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 import ast
 from collections import Counter
 from dataclasses import replace
@@ -11,7 +17,6 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-import pytest
 from sympy import symbols
 
 from examples.algorithms.modular_subtraction_catalog import modular_subtraction_examples

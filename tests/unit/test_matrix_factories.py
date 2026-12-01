@@ -38,6 +38,7 @@ def test_matrix_constructor_exact_entries_full_complex_columns_and_source_free_a
     locked_source: Any,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    pytest.importorskip("cirq")
     import cirq
 
     source_module = import_module("qualtran.bloqs.for_testing.matrix_gate")
@@ -94,6 +95,7 @@ def test_matrix_constructor_exact_entries_full_complex_columns_and_source_free_a
 def test_matrix_payload_is_copied_and_does_not_relax_core_matrix_or_scalar_contract(
     locked_source: Any,
 ) -> None:
+    pytest.importorskip("numpy")
     import numpy as np
 
     from flagquantum.core.ir.program import FunctionRecord

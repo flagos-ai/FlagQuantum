@@ -3,8 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from tools.check_dependency_policy import load_toml
-from tools.ci_tier import CI_TIERS
+from tools.architecture.check_dependency_policy import load_toml
+from tools.ci.ci_tier import CI_TIERS
 
 pytestmark = pytest.mark.unit
 
@@ -40,6 +40,13 @@ NUMBER_WORDS = {
     "twenty-four": 24,
     "twenty-five": 25,
     "twenty-six": 26,
+    "twenty-seven": 27,
+    "twenty-eight": 28,
+    "twenty-nine": 29,
+    "thirty": 30,
+    "thirty-one": 31,
+    "thirty-two": 32,
+    "thirty-three": 33,
 }
 
 
@@ -76,40 +83,29 @@ def test_testing_manual_distinguishes_required_workflows():
 def test_testing_manual_lists_current_commands():
     text = _read("docs/development/TESTING.md")
     for command in (
-        "python tools/ci_tier.py pr-default",
-        "python tools/ci_tier.py pr-runtime",
-        "python tools/ci_tier.py pr-distributed",
-        "python tools/ci_tier.py gpu-scheduled",
-        "python tools/ci_tier.py multinode-scheduled",
-        "python tools/ci_tier.py release",
+        "python tools/ci/ci_tier.py pr-default",
+        "python tools/ci/ci_tier.py pr-runtime",
+        "python tools/ci/ci_tier.py pr-distributed",
+        "python tools/ci/ci_tier.py gpu-scheduled",
+        "python tools/ci/ci_tier.py multinode-scheduled",
+        "python tools/ci/ci_tier.py release",
         'python -m pytest -m "smoke or unit" -q',
-        'python -m pytest -m "integration" -q',
+        'python -m pytest -m "integration and not slow" -q',
         'python -m pytest -m "distributed_cpu or release_gate or benchmark_contract" -q',
         'python -m pytest -m "distributed_accel and gpu" -q',
         'python -m pytest -m "distributed_multinode" -q',
-        "python benchmarks/audit_results.py --input benchmarks/results",
-        "python benchmarks/audit_results.py --input benchmarks/results/scalability --require-scalability",
+        "python benchmarks/audit_results.py --input artifacts/benchmarks",
+        "python benchmarks/audit_results.py --input artifacts/benchmarks/scalability --require-scalability",
     ):
         assert command in text
 
 
 def _registered_markers() -> list[str]:
-    """Read the marker names declared in pytest.ini's ``markers`` block."""
-    declarers = ("    ", "\t")
-    markers: list[str] = []
-    in_block = False
-    for line in _read("pytest.ini").splitlines():
-        if line.strip() == "markers =":
-            in_block = True
-            continue
-        if not in_block:
-            continue
-        if not line.startswith(declarers) or ":" not in line:
-            if line.strip():
-                break
-            continue
-        markers.append(line.strip().split(":", 1)[0].strip())
-    return markers
+    """Read marker names from the single project configuration authority."""
+    declarations = load_toml(Path("pyproject.toml"))["tool"]["pytest"]["ini_options"][
+        "markers"
+    ]
+    return [marker.split(":", 1)[0].strip() for marker in declarations]
 
 
 def test_testing_manual_documents_every_marker_with_proof_boundary():
@@ -131,7 +127,7 @@ def test_testing_manual_matches_ci_tier_commands_and_boundaries():
     normalized = " ".join(text.split())
 
     for tier_name, tier in CI_TIERS.items():
-        assert f"python tools/ci_tier.py {tier_name}" in text
+        assert f"python tools/ci/ci_tier.py {tier_name}" in text
         for command_line in tier.command_lines():
             if tier_name in {"nightly", "release"} and command_line.startswith(
                 "python -m pytest"
@@ -172,8 +168,8 @@ def test_testing_manual_aligned_with_agents():
     docs = _read("docs/development/TESTING.md")
     agents = _read("AGENTS.md")
     normalized_docs = " ".join(docs.split())
-    assert "python tools/ci_tier.py pr-default" in agents
-    assert "python tools/ci_tier.py pr-default" in docs
+    assert "python tools/ci/ci_tier.py pr-default" in agents
+    assert "python tools/ci/ci_tier.py pr-default" in docs
     assert (
         "Never use CPU distributed tests alone as scalability release evidence"
         in agents

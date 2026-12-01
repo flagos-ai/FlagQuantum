@@ -1,10 +1,15 @@
 """Unmodified flatten source boundaries and explicit native disposition."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from functools import wraps
 from typing import Any
 
 import numpy as np
-import pytest
 import torch
 
 from flagquantum.compiler.registers.component_tensor_expansion import (

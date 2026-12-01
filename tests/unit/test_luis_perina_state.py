@@ -1,5 +1,11 @@
 """Complete source-file parity for Luis–Perina interim and amplified windows."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from collections import Counter
 from hashlib import sha1
 from itertools import product
@@ -7,7 +13,6 @@ from math import sqrt
 from pathlib import Path
 
 import numpy as np
-import pytest
 import sympy
 import torch
 

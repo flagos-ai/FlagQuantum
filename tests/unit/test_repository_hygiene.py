@@ -10,10 +10,8 @@ try:
 except ModuleNotFoundError:  # pragma: no cover - Python 3.10 compatibility
     import tomli as tomllib
 
-from tools.check_dependency_policy import policy_errors
-from tools.check_docs_links import link_targets
-from tools.check_import_time import sample_imports
-from tools.check_repository_hygiene import (
+from tools.architecture.check_dependency_policy import policy_errors
+from tools.architecture.check_repository_hygiene import (
     DEFAULT_MAX_FILE_BYTES,
     DEFAULT_MAX_RESULT_BYTES,
     DEFAULT_MAX_RESULT_FILES,
@@ -24,8 +22,10 @@ from tools.check_repository_hygiene import (
     repository_metrics,
     violations,
 )
-from tools.fetch_example_assets import verify_asset
-from tools.verify_distribution_artifacts import _forbidden
+from tools.docs.check_docs_links import link_targets
+from tools.docs.fetch_example_assets import verify_asset
+from tools.release.verify_distribution_artifacts import _forbidden
+from tools.validation.check_import_time import sample_imports
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
@@ -52,7 +52,7 @@ def test_generated_evidence_budgets_remain_strict() -> None:
 def test_general_growth_is_advisory_while_artifacts_remain_rejected(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    import tools.check_repository_hygiene as hygiene
+    import tools.architecture.check_repository_hygiene as hygiene
 
     source = tmp_path / "code.py"
     source.write_text("print('hello')\n")
@@ -90,7 +90,7 @@ def test_general_growth_is_advisory_while_artifacts_remain_rejected(
 def test_artifact_and_large_file_rejections_survive_policy_change(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
-    import tools.check_repository_hygiene as hygiene
+    import tools.architecture.check_repository_hygiene as hygiene
 
     artifact = tmp_path / name
     artifact.parent.mkdir(parents=True, exist_ok=True)
@@ -120,7 +120,9 @@ def test_repository_budgets_fail_closed_when_a_ceiling_is_exceeded() -> None:
 
 
 def test_evidence_archive_index_uses_immutable_verified_releases() -> None:
-    payload = json.loads((ROOT / "docs/development/evidence-archives.json").read_text())
+    payload = json.loads(
+        (ROOT / "artifacts/releases/evidence-archives.json").read_text()
+    )
     assert payload["schema"] == "flagquantum_evidence_archives_v2"
     assert payload["archives"]
 
@@ -145,7 +147,8 @@ def test_repository_root_has_no_generated_benchmark_or_retired_logo() -> None:
     assert not (ROOT / "mps_benchmark").exists()
     assert not (ROOT / "sv_benckend_benchmark_local").exists()
     assert not (ROOT / "assets" / "logo.png").exists()
-    assert (ROOT / "assets" / "logo_flagquantum.png").is_file()
+    assert not (ROOT / "assets").exists()
+    assert (ROOT / "docs" / "assets" / "logo_flagquantum.png").is_file()
 
 
 def test_local_markdown_links_resolve() -> None:
@@ -176,7 +179,7 @@ def test_dependency_groups_keep_core_minimal_and_ranges_executable():
 
 
 def test_dependency_policy_matches_ci_python_matrix():
-    policy = tomllib.loads((ROOT / "dependency-policy.toml").read_text())
+    policy = tomllib.loads((ROOT / "config" / "dependency-policy.toml").read_text())
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text())
     workflow = (ROOT / ".github/workflows/ci.yml").read_text()
     assert policy["python"] == ["3.10", "3.11", "3.12"]
@@ -221,3 +224,70 @@ def test_distribution_quarantine_covers_models_datasets_and_generated_files():
 def test_lazy_import_budget_and_optional_jax_absence():
     samples = sample_imports(3)
     assert max(samples) < 0.5
+
+
+def test_pinned_upload_bundle_size_ceiling_is_path_specific_and_bounded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import tools.architecture.check_repository_hygiene as hygiene
+
+    relative = Path(".github/actions/upload-artifact/vendor/dist/upload/index.js")
+    bundle = tmp_path / relative
+    bundle.parent.mkdir(parents=True)
+    ceiling = hygiene.ALLOWED_LARGE_FILES[relative]
+    bundle.write_bytes(b"x" * ceiling)
+    monkeypatch.setattr(hygiene, "tracked_files", lambda root: (bundle,))
+    assert not violations(tmp_path, max_file_bytes=DEFAULT_MAX_FILE_BYTES)
+    with bundle.open("ab") as stream:
+        stream.write(b"x")
+    assert any(
+        "tracked file exceeds" in error
+        for error in violations(tmp_path, max_file_bytes=DEFAULT_MAX_FILE_BYTES)
+    )
+    other = bundle.with_name("other.js")
+    bundle.rename(other)
+    monkeypatch.setattr(hygiene, "tracked_files", lambda root: (other,))
+    assert any(
+        "tracked file exceeds" in error
+        for error in violations(tmp_path, max_file_bytes=DEFAULT_MAX_FILE_BYTES)
+    )
+
+
+def test_result_budget_counts_existing_qualtran_and_other_canonical_families(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import tools.architecture.check_repository_hygiene as hygiene
+
+    files = [
+        tmp_path / "artifacts/benchmarks/qualtran/record.jsonl",
+        tmp_path / "artifacts/benchmarks/local/record.json",
+    ]
+    for index, path in enumerate(files):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"x" * (index + 2))
+    monkeypatch.setattr(hygiene, "tracked_files", lambda root: tuple(files))
+    metrics = hygiene.repository_metrics(tmp_path)
+    assert metrics["benchmark_result_files"] == 2
+    assert metrics["benchmark_result_bytes"] == 5
+    errors = hygiene.violations(
+        tmp_path, max_file_bytes=10, max_result_files=1, max_result_bytes=4
+    )
+    assert len(errors) == 2
+    assert all("benchmark results" in error for error in errors)
+
+
+def test_artifact_records_require_a_canonical_owner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import tools.architecture.check_repository_hygiene as hygiene
+
+    for name in ("benchmarks", "validation", "releases"):
+        (tmp_path / "artifacts" / name).mkdir(parents=True)
+    monkeypatch.setattr(hygiene, "tracked_files", lambda root: ())
+    record = tmp_path / "artifacts/validation/record.json"
+    record.write_text("{}\n", encoding="utf-8")
+    assert hygiene.layout_violations(tmp_path) == ()
+    record.rename(tmp_path / "artifacts/record.json")
+    assert hygiene.layout_violations(tmp_path) == (
+        "artifact JSON must live under a canonical owner: artifacts/record.json",
+    )

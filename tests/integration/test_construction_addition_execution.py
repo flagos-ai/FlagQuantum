@@ -4,9 +4,9 @@ import pytest
 import torch
 
 import flagquantum as fq
-from flagquantum.compiler._construction.lowering import lower_arithmetic
-from flagquantum.compiler._construction.profile import uint_type
-from flagquantum.compiler._hybrid.model import (
+from flagquantum.compiler._construction.codegen.arithmetic import lower_arithmetic
+from flagquantum.compiler._construction.verification.profile import uint_type
+from flagquantum.compiler.frontends._structured.model import (
     INDEX,
     Block,
     HybridProgram,

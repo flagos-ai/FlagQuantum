@@ -8,6 +8,10 @@ from typing import TYPE_CHECKING, Any
 
 import torch
 
+from flagquantum.core.operators.boson import DEFAULT_DENSE_MATRIX_BYTES
+from flagquantum.runtime.results import ExecutionResult, MeasurementResult
+from flagquantum.simulation.dynamics.problem import _error
+
 from ..core.geometry import same_time
 from ..core.ir.program.model import ProgramRecord
 from ..core.ir.program.physical import RydbergContext, RydbergPresence
@@ -16,21 +20,18 @@ from ..core.ir.program.physical_codec import (
     native_program_to_dict,
 )
 from ..errors import CapabilityError, ExecutionError, SerializationError
-from ..observables.boson import DEFAULT_DENSE_MATRIX_BYTES
-from ..simulation.lindblad_request import _error
 from .execution_plan_contract import (
     ExecutionPlanContractError,
     _environment_requirements,
 )
 from .options import ExecutionOptions
-from .result import ExecutionResult, MeasurementResult
 
 if TYPE_CHECKING:
-    from ..lindblad import LindbladPlan
+    from flagquantum.runtime.evolution import LindbladPlan
 
 
 def _sampling_options(options: ExecutionOptions | None) -> ExecutionOptions:
-    from ..lindblad import _execution_settings
+    from flagquantum.runtime.evolution import _execution_settings
 
     if options is not None and not isinstance(options, ExecutionOptions):
         raise TypeError("options must be an fq.ExecutionOptions instance")
@@ -174,9 +175,10 @@ def build_presence_plan(
     outputs: Any,
     **settings: Any,
 ) -> LindbladPlan:
-    from ..lindblad import LindbladPlan, _observables
-    from ..lindblad._native_plan import native_request
-    from ..lindblad._plan import _identity, build_lindblad_plan
+    from flagquantum.runtime.evolution import LindbladPlan, _observables
+    from flagquantum.runtime.evolution._native_plan import native_request
+    from flagquantum.runtime.evolution._plan import _identity, build_lindblad_plan
+
     from .distributed.backend_policy import resolve_distributed_backend_policy
 
     numeric_options = _sampling_options(options)
@@ -236,15 +238,15 @@ def build_presence_plan(
 
 
 def execute_presence_plan(plan: LindbladPlan) -> ExecutionResult:
-    from ..lindblad import LindbladPlan
-    from ..simulation.rydberg_presence import (
+    from flagquantum.runtime.evolution import LindbladPlan
+    from flagquantum.simulation import density_matrix as _density_simulation
+    from flagquantum.simulation.dynamics.rydberg_presence import (
         _continue_rydberg_presence,
         _presence_operators,
         _rydberg_presence_prefix,
     )
-    from ._terminal_instruments import _instrument_probabilities
+
     from .distributed.backend_policy import resolve_distributed_backend_policy
-    from .measurements import _draw_probability_indices
 
     payload = plan.to_dict()
     if payload.get("version") != "1.8":
@@ -289,11 +291,11 @@ def execute_presence_plan(plan: LindbladPlan) -> ExecutionResult:
             ("no_flag", "flag"), _presence_operators(record, prefix.device), strict=True
         )
     ]
-    weights, probabilities = _instrument_probabilities(
+    weights, probabilities = _density_simulation._instrument_probabilities(
         prefix[-1].unsqueeze(0), branches, 1e-10
     )
     seed = payload["options"]["seed"]
-    selected = _draw_probability_indices(
+    selected = _density_simulation._draw_probability_indices(
         probabilities,
         1,
         generator=torch.Generator(device=prefix.device).manual_seed(seed),
@@ -309,11 +311,13 @@ def execute_presence_plan(plan: LindbladPlan) -> ExecutionResult:
     if index not in (0, 1) or weights[0, index] <= 0:
         raise ExecutionError("presence selected a zero-probability or invalid branch")
     trajectory = _continue_rydberg_presence(record, numeric, prefix, index, **settings)
+    from flagquantum.simulation.dynamics.rydberg_presence import (
+        _presence_output_expectation,
+    )
+
     records = []
     for i, (name, operator) in enumerate(request["observables"].items()):
-        value = torch.einsum(
-            "tij,ji->t", trajectory, operator.to(trajectory.device)
-        ).real
+        value = _presence_output_expectation(trajectory, operator.to(trajectory.device))
         records.append(
             MeasurementResult(
                 "expectation",

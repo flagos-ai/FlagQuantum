@@ -12,8 +12,9 @@ from typing import Any
 import pytest
 import torch
 
+from flagquantum.core.noise import NoiseModel
+from flagquantum.core.operators.channels import bit_flip_channel
 from flagquantum.errors import CapabilityError, ValidationError
-from flagquantum.noise import NoiseModel, bit_flip_channel
 from flagquantum.qec import (
     DetectorErrorModel,
     Pauli,
@@ -352,7 +353,12 @@ def test_opt_in_surface_only() -> None:
     import flagquantum.qec as qec
     import flagquantum.qec.execution as execution
 
-    assert ex.__all__ == ("MemoryExperimentResult", "run_memory_experiment")
+    assert ex.__all__ == (
+        "MemoryExperimentResult",
+        "run_memory_experiment",
+        "StimExperimentResult",
+        "run_stim_experiment",
+    )
     assert not hasattr(qec, "run_memory_experiment")
     assert not hasattr(execution, "run_memory_experiment")
     assert list(inspect.signature(ex.run_memory_experiment).parameters) == [
@@ -593,7 +599,7 @@ def test_unsupported_channel_keeps_strict_refusal(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     pytest.importorskip("stim")
-    from flagquantum.noise import amplitude_damping_channel
+    from flagquantum.core.operators.channels import amplitude_damping_channel
 
     monkeypatch.setattr(
         ex, "compile_stim_sampler", lambda *a, **k: pytest.fail("compile after refusal")

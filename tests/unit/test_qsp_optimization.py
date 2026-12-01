@@ -1,5 +1,12 @@
 """Complete flip-convolution optimization and its ordinary GQSP append consumer."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("cirq")
+pytest.importorskip("numpy")
+
+
 from collections import Counter
 from collections.abc import Callable, Sequence
 from hashlib import sha1
@@ -8,7 +15,6 @@ from types import SimpleNamespace
 
 import cirq
 import numpy as np
-import pytest
 from numpy.typing import NDArray
 
 from flagquantum.algorithms.primitives.generalized_qsp import GeneralizedQSP

@@ -243,6 +243,7 @@ _COEFFICIENT_CASES = (
 
 @pytest.fixture(scope="module")
 def coefficient_gates():
+    pytest.importorskip("numpy")
     from random import Random
 
     import numpy as np

@@ -1,9 +1,14 @@
 """Verify the frozen Product tutorial, nested block and seeded dense fixtures."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from collections.abc import Mapping
 
 import numpy as np
-import pytest
 import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
@@ -105,6 +110,7 @@ def test_original_product_symbolic_signature_and_metadata() -> None:
 
 
 def test_original_nested_three_x_product_wires_and_full_matrix() -> None:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran.bloqs.basic_gates import XGate
     from qualtran.bloqs.block_encoding import Product, Unitary

@@ -1,5 +1,11 @@
 """Complete ideal-tensor comparison and separate physical Kaiser child."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 import builtins
 import json
 from collections.abc import Mapping, Sequence
@@ -9,7 +15,6 @@ from pathlib import Path
 from types import ModuleType
 
 import numpy as np
-import pytest
 
 from tests.unit.test_addition_file_audit import execute
 
@@ -19,6 +24,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 def test_complete_original_and_native_cells_tensors_samples_and_physical_child(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    pytest.importorskip("matplotlib")
     import IPython.display
     import matplotlib.pyplot as plt
 

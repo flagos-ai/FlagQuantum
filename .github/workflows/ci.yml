@@ -2,10 +2,17 @@ name: CI
 
 on:
   pull_request:
-    branches: [main, "refactor/qec-restructure-*"]
+    # Keep stacked architecture PRs under the same checks before main merge.
+    branches:
+      - main
+      - "refactor/qec-restructure-*"
+      - "refactor/compute-local-memory-owner"
+      - "refactor/structure-*"
+      - "refactor/root-tool-ownership"
   workflow_dispatch:
 
 # Hosted jobs share eight repository-wide concurrency groups across workflows.
+# Development image builds use slots 6 and 7; trusted PR CI avoids those slots.
 # Trusted coverage uses prewarmed locked images on the CPU pool.
 # Core suites use qualified A800 caches; SDK downloads stay hosted.
 # Source preparation uses the generic CPU pool with independent concurrency.
@@ -46,8 +53,9 @@ jobs:
   prepare-source:
     outputs:
       artifact-key: ${{ steps.pack-source.outputs.artifact-key }}
-    runs-on: ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","linux","x64","flagquantum-cpu"]' || '["ubuntu-latest"]') }}
-    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    # Source publication needs GitHub networking, not scientific CPU resources.
+    timeout-minutes: 30
     env:
       # Self-hosted GitHub connections can reset HTTP/2 streams.
       GIT_CONFIG_COUNT: "1"
@@ -56,19 +64,18 @@ jobs:
     permissions:
       contents: read
     concurrency:
-      group: flagquantum-${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('self-hosted-{0}-prepare-source-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-5
+      group: flagquantum-gh-5
       queue: max
     steps:
       - name: Restore verified source through the GitHub API
         id: archive-source
-        if: runner.environment == 'self-hosted' && github.event_name == 'pull_request'
+        if: runner.environment == 'self-hosted'
         continue-on-error: true
-        timeout-minutes: 10
+        timeout-minutes: 20
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           python3 - <<'PYTHON'
-          import base64
           import hashlib
           import json
           import os
@@ -76,18 +83,35 @@ jobs:
           from pathlib import Path
           from urllib.request import Request, urlopen
 
-          api = os.environ["GITHUB_API_URL"].rstrip("/")
           repo = os.environ["GITHUB_REPOSITORY"]
           sha = os.environ["GITHUB_SHA"]
+          owner, name = repo.split("/", 1)
+          query = """query($owner:String!,$name:String!,$expression:String!){
+            repository(owner:$owner,name:$name){object(expression:$expression){
+              ... on Blob{oid byteSize isBinary isTruncated text}
+            }}
+          }"""
           request = Request(
-              f"{api}/repos/{repo}/contents/tools/ci_source_archive.py?ref={sha}",
-              headers={"Authorization": f"Bearer {os.environ['GH_TOKEN']}"},
+              os.environ["GITHUB_GRAPHQL_URL"],
+              data=json.dumps({"query": query, "variables": {
+                  "owner": owner, "name": name,
+                  "expression": f"{sha}:tools/ci/ci_source_archive.py",
+              }}).encode(),
+              headers={
+                  "Authorization": f"Bearer {os.environ['GH_TOKEN']}",
+                  "Content-Type": "application/json",
+              },
           )
           with urlopen(request, timeout=30) as response:
-              metadata = json.load(response)
-          code = base64.b64decode(metadata["content"])
+              result = json.load(response)
+          if result.get("errors"):
+              raise ValueError("GitHub rejected the source helper query")
+          metadata = result["data"]["repository"]["object"]
+          if metadata["isBinary"] or metadata["isTruncated"]:
+              raise ValueError("The source helper text is incomplete")
+          code = metadata["text"].encode()
           digest = hashlib.sha1(b"blob " + str(len(code)).encode() + b"\0" + code)
-          if digest.hexdigest() != metadata["sha"]:
+          if len(code) != metadata["byteSize"] or digest.hexdigest() != metadata["oid"]:
               raise ValueError("The source helper does not match its Git blob SHA")
           helper = Path(os.environ["RUNNER_TEMP"]) / "ci_source_archive.py"
           helper.write_bytes(code)
@@ -112,37 +136,58 @@ jobs:
         run: |
           set -o pipefail
           echo "artifact-key=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
-          mkdir "$RUNNER_TEMP/ci-source"
+          staging="$(mktemp -d "$RUNNER_TEMP/ci-source-producer.XXXXXXXX")"
+          echo "staging-root=$staging" >> "$GITHUB_OUTPUT"
+          echo "full-path=$staging/full" >> "$GITHUB_OUTPUT"
+          echo "incremental-path=$staging/incremental" >> "$GITHUB_OUTPUT"
+          mkdir "$staging/full" "$staging/incremental"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          git rev-parse HEAD > "$RUNNER_TEMP/ci-source/source.sha"
-          git rev-list --objects --no-walk HEAD | git pack-objects --stdout > "$RUNNER_TEMP/ci-source/source.pack"
-          mkdir "$RUNNER_TEMP/ci-source-incremental"
-          cp "$RUNNER_TEMP/ci-source/source.sha" "$RUNNER_TEMP/ci-source-incremental/source.sha"
-          base="${FQ_CI_SOURCE_BASE:-$(git rev-list --first-parent --max-count=9 HEAD | tail -n 1)}"
+          git rev-parse HEAD > "$staging/full/source.sha"
+          git rev-list --objects --no-walk HEAD | git pack-objects --stdout > "$staging/full/source.pack"
+          cp "$staging/full/source.sha" "$staging/incremental/source.sha"
+          base="${FQ_CI_SOURCE_BASE:-}"
+          # PR consumers already cache earlier PR trees, rather than just main.
+          if [ -z "$base" ] && [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then
+            base="$(git rev-parse --verify 'HEAD^2^' 2>/dev/null || true)"
+          fi
+          if [ -z "$base" ]; then
+            base="$(git rev-list --first-parent --max-count=9 HEAD | tail -n 1)"
+          fi
           {
             git rev-parse HEAD
             git rev-list --objects 'HEAD^{tree}' "^${base}^{tree}"
+            # Earlier unpublished PR commits may be absent from consumer caches.
+            if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && git rev-parse --verify 'HEAD^2' >/dev/null 2>&1; then
+              git rev-list --objects 'HEAD^{tree}' '^HEAD^1^{tree}'
+            fi
             # Carry the Git path proof for bounded API repair of cache misses.
-            git rev-parse 'HEAD^{tree}' 'HEAD:tools' 'HEAD:tools/ci_source_archive.py'
-          } | git pack-objects --stdout > "$RUNNER_TEMP/ci-source-incremental/source.pack"
+            git rev-parse 'HEAD^{tree}' 'HEAD:tools' 'HEAD:tools/ci' 'HEAD:tools/ci/ci_source_archive.py'
+          } | git pack-objects --stdout > "$staging/incremental/source.pack"
       - uses: ./.github/actions/upload-artifact
         timeout-minutes: 6
         with:
           name: ci-source-incremental-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/ci-source-incremental/
+          path: ${{ steps.pack-source.outputs.incremental-path }}
           retention-days: 1
           compression-level: 0
       - uses: ./.github/actions/upload-artifact
         timeout-minutes: 6
         with:
           name: ci-source-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/ci-source/
+          path: ${{ steps.pack-source.outputs.full-path }}
           retention-days: 1
           compression-level: 0
+
+      - name: Remove this producer's temporary source packs
+        if: ${{ always() && steps.pack-source.outputs.staging-root != '' }}
+        env:
+          FQ_SOURCE_STAGING: ${{ steps.pack-source.outputs.staging-root }}
+        run: rm -rf -- "$FQ_SOURCE_STAGING"
 
   quality:
     needs: prepare-source
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     concurrency:
       group: flagquantum-gh-0
       queue: max
@@ -152,7 +197,7 @@ jobs:
       # the commit. A depth-1 clone cannot answer either question about a
       # revision it did not fetch: it cannot tell one it never fetched from one
       # the repository never contained, nor list the refs reaching a commit, and
-      # tools/evidence_provenance.py fails closed on that ambiguity rather than
+      # tools/release/evidence_provenance.py fails closed on that ambiguity rather than
       # reading it as a pass.
       - name: Clear sparse checkout state from a previous job
         run: |
@@ -171,17 +216,6 @@ jobs:
       - run: python -m pip install --upgrade pip 'setuptools>=77.0.3' wheel
       - uses: ./.github/actions/install-cpu-torch
       - run: python -m pip install --no-build-isolation -e '.[dev]'
-      - name: Register quality diagnostic matchers
-        run: |
-          echo "::add-matcher::.github/problem-matchers/black.json"
-          echo "::add-matcher::.github/problem-matchers/mypy.json"
-          echo "::add-matcher::.github/problem-matchers/pylint.json"
-      - name: English repository content
-        run: python tools/check_repository_language.py
-      - name: Ruff production and test surface
-        run: ruff check --output-format github flagquantum tests tools
-      - name: Black production and test surface
-        run: black --check flagquantum tests tools
       - name: Strict type check of the whole package
         # Target 3.12 because numpy's bundled stubs use PEP 695 ``type``
         # statements, which mypy only parses at 3.12. The 3.10 and 3.11
@@ -193,13 +227,13 @@ jobs:
         run: >-
           mypy --strict --python-version 3.12 --ignore-missing-imports
           --follow-imports skip
-          tools/ci_tier.py
-          tools/check_evidence_revisions.py
-          tools/check_evidence_retention.py
+          tools/ci/ci_tier.py
+          tools/release/check_evidence_revisions.py
+          tools/release/check_evidence_retention.py
       - name: Enforce package boundaries and module budgets
-        run: python tools/check_architecture.py
+        run: python tools/architecture/check_architecture.py
       - name: Validate multi-team ownership policy
-        run: python tools/check_team_scope.py --validate
+        run: python tools/architecture/check_team_scope.py --validate
       # `--validate` reads the policy; it never resolves a path. A pull request
       # that adds a file no rule covers therefore passes that step and only
       # fails later in `cpu-core`, as an assertion diff from
@@ -222,7 +256,7 @@ jobs:
             echo "no base revision is available for this event; skipping"
             exit 0
           fi
-          python tools/check_team_scope.py --require-classified --base "$BASE_SHA"
+          python tools/architecture/check_team_scope.py --require-classified --base "$BASE_SHA"
       - name: Require retention metadata for new benchmark evidence
         env:
           BASE_SHA: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha || github.event.before }}
@@ -236,125 +270,109 @@ jobs:
             echo "no base revision is available for this event; skipping"
             exit 0
           fi
-          python tools/check_evidence_retention.py --base "$BASE_SHA"
+          python tools/release/check_evidence_retention.py --base "$BASE_SHA"
       - name: Enforce core, extras, interop, and external-platform dependencies
-        run: python tools/check_dependency_policy.py
+        run: python tools/architecture/check_dependency_policy.py
       - name: Verify Amazon Braket circuit interoperability contract
-        run: python tools/check_braket_interop_contract.py
+        run: python tools/validation/check_braket_interop_contract.py
       - name: Verify Cirq interoperability contract
-        run: python tools/check_cirq_interop_contract.py
+        run: python tools/validation/check_cirq_interop_contract.py
       - name: Verify CUDA-Q export contract
-        run: python tools/check_cudaq_export_contract.py
+        run: python tools/validation/check_cudaq_export_contract.py
       - name: Verify Qiskit interoperability contract
-        run: python tools/check_qiskit_interop_contract.py
+        run: python tools/validation/check_qiskit_interop_contract.py
       - name: Verify PennyLane interoperability contract
-        run: python tools/check_pennylane_interop_contract.py
+        run: python tools/validation/check_pennylane_interop_contract.py
       - name: Verify construction-time composition contract
-        run: python tools/check_circuit_composition_contract.py
+        run: python tools/validation/check_circuit_composition_contract.py
       - name: Verify the density-matrix output contract
-        run: python tools/check_density_matrix_output_contract.py
+        run: python tools/validation/check_density_matrix_output_contract.py
       - name: Verify the von Neumann entropy output contract
-        run: python tools/check_vn_entropy_output_contract.py
+        run: python tools/validation/check_vn_entropy_output_contract.py
       - name: Verify primitives admission contract
-        run: python tools/check_primitives_admission_contract.py
+        run: python tools/validation/check_primitives_admission_contract.py
       - name: Verify construction-layer acceptance contract
-        run: python tools/check_construction_acceptance_contract.py
+        run: python tools/validation/check_construction_acceptance_contract.py
       - name: Verify interoperability capability-gap matrix
-        run: python tools/check_interop_capability_gap_matrix.py
+        run: python tools/validation/check_interop_capability_gap_matrix.py
       - name: Verify OpenQASM import contract
-        run: python tools/check_openqasm_import_contract.py
+        run: python tools/validation/check_openqasm_import_contract.py
       - name: Verify internal multi-level IR contract
-        run: python tools/check_multi_level_ir_contract.py
+        run: python tools/validation/check_multi_level_ir_contract.py
       - name: Verify realtime messaging contract
-        run: python tools/check_realtime_messaging_contract.py
+        run: python tools/validation/check_realtime_messaging_contract.py
       - name: Verify the qubit-vocabulary ledgers
-        run: python tools/check_qubit_vocabulary.py
+        run: python tools/architecture/check_qubit_vocabulary.py
       - name: Verify CUDA-Q parity matrix and its generated scoreboard
-        run: python tools/parity_matrix.py --check
+        run: python tools/architecture/parity_matrix.py --check
       - name: Verify the CUDA-Q QEC alignment checklist against this checkout
-        run: python tools/check_qec_cudaq_alignment.py
+        run: python tools/validation/check_qec_cudaq_alignment.py
       - name: Verify Double-Single FP32 numerical contract
-        run: python tools/check_double_single_contract.py
+        run: python tools/validation/check_double_single_contract.py
       - name: Verify split real/imag statevector P0 contract
-        run: python tools/check_split_real_imag_contract.py
+        run: python tools/validation/check_split_real_imag_contract.py
       - name: Verify split real/imag statevector P1 contract
-        run: python tools/check_split_real_imag_p1_contract.py
+        run: python tools/validation/check_split_real_imag_p1_contract.py
       - name: Verify split real/imag P1 A800 reference evidence
-        run: python tools/validate_split_real_imag_training_evidence.py
+        run: python tools/validation/validate_split_real_imag_training_evidence.py
       - name: Verify split real/imag statevector P2 precision contract
-        run: python tools/check_split_real_imag_p2_precision_contract.py
+        run: python tools/validation/check_split_real_imag_p2_precision_contract.py
       - name: Verify split real/imag P2 A800 reference evidence
-        run: python tools/validate_split_real_imag_precision_evidence.py
+        run: python tools/validation/validate_split_real_imag_precision_evidence.py
       - name: Verify split real/imag statevector P3 Double-Single contract
-        run: python tools/check_split_real_imag_p3_double_single_contract.py
+        run: python tools/validation/check_split_real_imag_p3_double_single_contract.py
       - name: Verify split real/imag P3 A800 reference evidence
-        run: python tools/validate_split_real_imag_double_single_evidence.py
+        run: python tools/validation/validate_split_real_imag_double_single_evidence.py
       - name: Verify split real/imag statevector P4 device Double-Single contract
-        run: python tools/check_split_real_imag_p4_device_double_single_contract.py
+        run: python tools/validation/check_split_real_imag_p4_device_double_single_contract.py
       - name: Verify split real/imag P4 A800 reference evidence
-        run: python tools/validate_split_real_imag_device_double_single_evidence.py
+        run: python tools/validation/validate_split_real_imag_device_double_single_evidence.py
       - name: Verify split real/imag statevector P5 autograd/optimizer contract
-        run: python tools/check_split_real_imag_p5_autograd_optimizer_contract.py
+        run: python tools/validation/check_split_real_imag_p5_autograd_optimizer_contract.py
       - name: Verify split real/imag P5 optimizer A800 reference evidence
-        run: python tools/validate_split_real_imag_optimizer_evidence.py
+        run: python tools/validation/validate_split_real_imag_optimizer_evidence.py
       - name: Verify domestic single-card certification contract
-        run: python tools/check_domestic_single_card_contract.py
+        run: python tools/validation/check_domestic_single_card_contract.py
       - name: Verify operator capability manifest
-        run: python tools/operator_manifest.py --check
+        run: python tools/docs/operator_manifest.py --check
       - name: Verify batch parameter-shift coverage against the opcode declaration
-        run: python tools/check_parameter_shift_coverage_contract.py
+        run: python tools/validation/check_parameter_shift_coverage_contract.py
       - name: Verify parameter-shift Hessian against central differences
-        run: python tools/check_parameter_shift_hessian_contract.py
+        run: python tools/validation/check_parameter_shift_hessian_contract.py
       - name: Verify every differentiable opcode against an independent difference scheme
-        run: python tools/check_opcode_gradient_exactness.py
+        run: python tools/validation/check_opcode_gradient_exactness.py
       - name: Verify the gradient method and execution mode matrix by re-measuring it
-        run: python tools/check_gradient_methods_contract.py
+        run: python tools/validation/check_gradient_methods_contract.py
       - name: Verify the native gradient capability registration
-        run: python tools/check_native_gradients_contract.py
+        run: python tools/validation/check_native_gradients_contract.py
       - name: Verify the metric tensor against its independent routes
-        run: python tools/check_metric_tensor_contract.py
+        run: python tools/validation/check_metric_tensor_contract.py
       - name: Verify runtime contract schema
-        run: python tools/runtime_contract_schema.py --check
+        run: python tools/release/runtime_contract_schema.py --check
       - name: Verify documentation sources of truth
-        run: python tools/docs_source_of_truth.py --check
+        run: python tools/docs/docs_source_of_truth.py --check
       # `docs_source_of_truth.py --check` also resolves relative links, but only
       # for the ten documents listed under `stable_documents` in
       # `docs/source_of_truth.json`, and it never resolves anchors. A rename
       # elsewhere in the tree therefore breaks a reader's link without failing
       # any check. This step covers every tracked markdown file instead.
       - name: Verify documentation links and anchors
-        run: python tools/check_docs_links.py
+        run: python tools/docs/check_docs_links.py
       - name: Verify retained Stable Core against migration baseline
-        run: python tools/public_api_snapshot.py
+        run: python tools/architecture/public_api_snapshot.py
       - name: Verify proposed Stable Core classification
         run: python -m pytest tests/unit/test_public_api_candidate.py -q
-      - name: Reject legacy root API in user-facing files
-        run: python tools/check_legacy_root_api_usage.py
       - name: Verify correctness certification matrix
-        run: python tools/correctness_certification.py --check
+        run: python tools/validation/correctness_certification.py --check
       - name: Verify capability maturity claims
-        run: python tools/check_capability_maturity.py
-      # The two modules below resolve each performance claim's recorded
-      # `code_version` against this repository's history. A depth-1 clone cannot
-      # separate a revision it never fetched from one the repository never
-      # contained, so those tests skip in every other lane rather than read that
-      # silence as a pass -- which leaves this job, the only one that fetches
-      # full history, as the only place they can reach a verdict. Running them
-      # here is what keeps the pin check live instead of nominally present.
-      - name: Verify performance claim provenance where history resolves
-        run: >-
-          python -m pytest
-          tests/unit/test_capability_maturity.py
-          tests/unit/test_docs_source_of_truth.py
-          tests/unit/test_evidence_revisions.py
-          -q
+        run: python tools/validation/check_capability_maturity.py
       # Three two-node probe contract tests recompute the digest of the contract
       # each checked-in artifact recorded, from the revision the artifact names.
       # That needs the commit, so those three assertions skip in a depth-1 lane
       # rather than read a clone that never fetched the revision as a mismatch.
       # They ran in the unit tier and errored there for exactly that reason,
       # which is why the skip has to be paired with somewhere it reaches a
-      # verdict: this job, the only one that fetches full history. The rest of
+      # verdict: a gate that fetches full history. The rest of
       # each module is about the artifact's own content and runs everywhere.
       - name: Verify checked-in probe artifacts against their recorded contracts
         run: >-
@@ -363,32 +381,16 @@ jobs:
           tests/team/runtime/test_cuda_multinode_mps_probe.py
           tests/team/runtime/test_cuda_multinode_statevector_probe.py
           -q
-      # The six artifact validators in this job resolve the revision of the one
-      # artifact each of them names, so an artifact no validator names was never
-      # asked -- which is how nineteen artifacts under `artifacts/` came to record
-      # revisions this repository does not contain. This step asks a directory
-      # instead of a list, and asks two questions: every full-length revision at
-      # any depth in an artifact under `artifacts/` or `benchmarks/results/` must
-      # be obtainable here -- this repository holds the commit and a ref reaches
-      # it -- or be accounted for by an origin, either declared in
-      # `evidence-revision-origins.toml` or stated inside the artifact as
-      # `<field>_origin` beside the field that records the revision. An artifact
-      # whose two records disagree fails rather than passing twice. Presence alone
-      # is not enough, because a commit only a deleted branch pointed at stays in
-      # the object database of the checkout that made it and no clone obtains it.
-      # It needs the full history this job already fetches.
-      - name: Verify evidence revision origins
-        run: python tools/check_evidence_revisions.py
       - name: Verify checked-in FlagOS reference evidence
         run: >-
-          python tools/validate_flagos_reference_evidence.py
-          artifacts/flagos_cuda_reference_a800_20260824.json
+          python tools/validation/validate_flagos_reference_evidence.py
+          artifacts/validation/flagos_cuda_reference_a800_20260824.json
       - name: Verify branch-protection required-check contract
-        run: python tools/validate_required_checks.py
+        run: python tools/ci/validate_required_checks.py
       - name: Repository size and forbidden artifacts
-        run: python tools/check_repository_hygiene.py
+        run: python tools/architecture/check_repository_hygiene.py
       - name: Lazy import budget
-        run: python tools/check_import_time.py
+        run: python tools/validation/check_import_time.py
       - name: Retain resource limits and pytest timing reports
         if: ${{ always() && env.FQ_CI_REPORT_DIR != '' }}
         uses: ./.github/actions/upload-artifact
@@ -398,43 +400,290 @@ jobs:
           path: ${{ env.FQ_CI_REPORT_DIR }}
           retention-days: 7
 
-  cpu-core:
+
+  quality-style:
     needs: prepare-source
-    runs-on: ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]' || '["ubuntu-latest"]') }}
-    permissions:
-      contents: read
-      packages: read
+    runs-on: ubuntu-latest
     timeout-minutes: 30
+    concurrency:
+      group: flagquantum-gh-1
+      queue: max
+    steps:
+      # The evidence provenance gates below ask whether each recorded source
+      # revision is present in this repository and whether a ref of it reaches
+      # the commit. A depth-1 clone cannot answer either question about a
+      # revision it did not fetch: it cannot tell one it never fetched from one
+      # the repository never contained, nor list the refs reaching a commit, and
+      # tools/release/evidence_provenance.py fails closed on that ambiguity rather than
+      # reading it as a pass.
+      - name: Clear sparse checkout state from a previous job
+        run: |
+          if [ -d .git ]; then
+            git sparse-checkout disable
+            rm -f .git/info/sparse-checkout
+            git config --local --unset core.sparseCheckout || true
+          fi
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: ./.github/actions/isolated-python
+      - run: python -m pip install --upgrade pip 'setuptools>=77.0.3' wheel
+      - uses: ./.github/actions/install-cpu-torch
+      - run: python -m pip install --no-build-isolation -e '.[dev]'
+      - name: English repository content
+        run: python tools/architecture/check_repository_language.py
+      - name: Ruff production and test surface
+        run: ruff check flagquantum tests tools
+      - name: Black production and test surface
+        run: black --check flagquantum tests tools
+      - name: Reject legacy root API in user-facing files
+        run: python tools/architecture/check_legacy_root_api_usage.py
+      - name: Retain resource limits and pytest timing reports
+        if: ${{ always() && env.FQ_CI_REPORT_DIR != '' }}
+        uses: ./.github/actions/upload-artifact
+        timeout-minutes: 6
+        with:
+          name: cpu-report-${{ github.job }}-${{ strategy.job-index || '0' }}
+          path: ${{ env.FQ_CI_REPORT_DIR }}
+          retention-days: 7
+
+
+  quality-provenance:
+    needs: prepare-source
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: flagquantum-gh-2
+      queue: max
+    steps:
+      # The evidence provenance gates below ask whether each recorded source
+      # revision is present in this repository and whether a ref of it reaches
+      # the commit. A depth-1 clone cannot answer either question about a
+      # revision it did not fetch: it cannot tell one it never fetched from one
+      # the repository never contained, nor list the refs reaching a commit, and
+      # tools/release/evidence_provenance.py fails closed on that ambiguity rather than
+      # reading it as a pass.
+      - name: Clear sparse checkout state from a previous job
+        run: |
+          if [ -d .git ]; then
+            git sparse-checkout disable
+            rm -f .git/info/sparse-checkout
+            git config --local --unset core.sparseCheckout || true
+          fi
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: ./.github/actions/isolated-python
+      - run: python -m pip install --upgrade pip 'setuptools>=77.0.3' wheel
+      - uses: ./.github/actions/install-cpu-torch
+      - run: python -m pip install --no-build-isolation -e '.[dev]'
+      # The two modules below resolve each performance claim's recorded
+      # `code_version` against this repository's history. A depth-1 clone cannot
+      # separate a revision it never fetched from one the repository never
+      # contained, so those tests skip in every other lane rather than read that
+      # silence as a pass -- which leaves a gate that fetches
+      # full history, as the only place they can reach a verdict. Running them
+      # here is what keeps the pin check live instead of nominally present.
+      - name: Verify performance claim provenance where history resolves
+        run: >-
+          python -m pytest
+          tests/unit/test_capability_maturity.py
+          tests/unit/test_docs_source_of_truth.py
+          tests/unit/test_evidence_revisions.py
+          -q
+      - name: Retain resource limits and pytest timing reports
+        if: ${{ always() && env.FQ_CI_REPORT_DIR != '' }}
+        uses: ./.github/actions/upload-artifact
+        timeout-minutes: 6
+        with:
+          name: cpu-report-${{ github.job }}-${{ strategy.job-index || '0' }}
+          path: ${{ env.FQ_CI_REPORT_DIR }}
+          retention-days: 7
+
+
+  quality-evidence-origins:
+    needs: prepare-source
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: flagquantum-gh-3
+      queue: max
+    steps:
+      # The evidence provenance gates below ask whether each recorded source
+      # revision is present in this repository and whether a ref of it reaches
+      # the commit. A depth-1 clone cannot answer either question about a
+      # revision it did not fetch: it cannot tell one it never fetched from one
+      # the repository never contained, nor list the refs reaching a commit, and
+      # tools/release/evidence_provenance.py fails closed on that ambiguity rather than
+      # reading it as a pass.
+      - name: Clear sparse checkout state from a previous job
+        run: |
+          if [ -d .git ]; then
+            git sparse-checkout disable
+            rm -f .git/info/sparse-checkout
+            git config --local --unset core.sparseCheckout || true
+          fi
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: ./.github/actions/isolated-python
+      - run: python -m pip install --upgrade pip 'setuptools>=77.0.3' wheel
+      - uses: ./.github/actions/install-cpu-torch
+      - run: python -m pip install --no-build-isolation -e '.[dev]'
+      # The six artifact validators in this job resolve the revision of the one
+      # artifact each of them names, so an artifact no validator names was never
+      # asked -- which is how nineteen artifacts under `artifacts/` came to record
+      # revisions this repository does not contain. This step asks a directory
+      # instead of a list, and asks two questions: every full-length revision at
+      # any depth in an artifact under `artifacts/` or `artifacts/benchmarks/` must
+      # be obtainable here -- this repository holds the commit and a ref reaches
+      # it -- or be accounted for by an origin, either declared in
+      # `evidence-revision-origins.toml` or stated inside the artifact as
+      # `<field>_origin` beside the field that records the revision. An artifact
+      # whose two records disagree fails rather than passing twice. Presence alone
+      # is not enough, because a commit only a deleted branch pointed at stays in
+      # the object database of the checkout that made it and no clone obtains it.
+      # It needs the full history these gates already fetch.
+      - name: Verify evidence revision origins
+        run: python tools/release/check_evidence_revisions.py
+      - name: Retain resource limits and pytest timing reports
+        if: ${{ always() && env.FQ_CI_REPORT_DIR != '' }}
+        uses: ./.github/actions/upload-artifact
+        timeout-minutes: 6
+        with:
+          name: cpu-report-${{ github.job }}-${{ strategy.job-index || '0' }}
+          path: ${{ env.FQ_CI_REPORT_DIR }}
+          retention-days: 7
+
+  native-fermion:
+    needs: prepare-source
+    runs-on: ubuntu-latest
+    # Fresh science wheels use hosted networking, not an offline CPU cache.
+    timeout-minutes: 45
+    permissions:
+      actions: read
+      contents: read
+    concurrency:
+      group: flagquantum-gh-${{ matrix.hosted-bucket }}
+      queue: max
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {python: "3.10", torch: "2.10.0", pyscf: "2.8.0", h5py: "3.11.0", hosted-bucket: 3}
+          - {python: "3.12", torch: "2.14.1", pyscf: "2.15.0", h5py: "3.16.0", hosted-bucket: 4}
     env:
       OMP_NUM_THREADS: "1"
       MKL_NUM_THREADS: "1"
       OPENBLAS_NUM_THREADS: "1"
       CUDA_VISIBLE_DEVICES: ""
-    concurrency:
-      group: flagquantum-${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('self-hosted-{0}-cpu-core-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-6
-      queue: max
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ["3.10", "3.11"]
+      MAX_JOBS: "2"
     steps:
-      - uses: actions/download-artifact@v8.0.2
+      - &source_job_stage
+        name: Allocate an isolated source area for this job
+        id: source-stage
+        run: |
+          root="$(mktemp -d "$RUNNER_TEMP/fq-source.XXXXXXXX")"
+          echo "path=$root/input" >> "$GITHUB_OUTPUT"
+          echo "FQ_CI_SOURCE_DIR=$root/input" >> "$GITHUB_ENV"
+      - &source_transport_1
+        uses: actions/download-artifact@v8.0.2
+        id: source-incremental-download
+        timeout-minutes: 1
+        continue-on-error: true
         with:
           digest-mismatch: error
           name: ci-source-incremental-${{ needs.prepare-source.outputs.artifact-key }}
-          path: ${{ runner.temp }}/ci-source
+          path: ${{ steps.source-stage.outputs.path }}
+      - &source_transport_2
+        name: Recover source artifact using verified HTTP/1 transport
+        id: source-incremental-retry
+        if: ${{ !cancelled() && steps.source-incremental-download.outcome == 'failure' }}
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FQ_CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          FQ_CI_SOURCE_ARTIFACT: ci-source-incremental-${{ needs.prepare-source.outputs.artifact-key }}
+          FQ_CI_SOURCE_OUTPUT: "${{ steps.source-stage.outputs.path }}-incremental-retry"
+        run: &source_artifact_retry_loader |
+          timeout --kill-after=5s 110s python3 - <<'PYTHON'
+          import hashlib
+          import json
+          import os
+          import runpy
+          import sys
+          import tempfile
+          from pathlib import Path
+          from urllib.request import Request, urlopen
+
+          owner, repository = os.environ["GITHUB_REPOSITORY"].split("/", 1)
+          query = """query($owner:String!,$name:String!,$expression:String!){
+            repository(owner:$owner,name:$name){object(expression:$expression){
+              ... on Blob{oid byteSize isBinary isTruncated text}
+            }}
+          }"""
+          request = Request(
+              os.environ["GITHUB_GRAPHQL_URL"],
+              data=json.dumps({"query": query, "variables": {
+                  "owner": owner, "name": repository,
+                  "expression": os.environ["GITHUB_SHA"] + ":tools/ci/ci_source_archive.py",
+              }}).encode(),
+              headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                       "Content-Type": "application/json"},
+          )
+          with urlopen(request, timeout=15) as response:
+              result = json.load(response)
+          if result.get("errors"):
+              raise ValueError("GitHub rejected the source retry helper query")
+          metadata = result["data"]["repository"]["object"]
+          if metadata["isBinary"] or metadata["isTruncated"]:
+              raise ValueError("The source retry helper text is incomplete")
+          code = metadata["text"].encode()
+          digest = hashlib.sha1(b"blob " + str(len(code)).encode() + b"\0" + code)
+          if len(code) != metadata["byteSize"] or digest.hexdigest() != metadata["oid"]:
+              raise ValueError("The source retry helper does not match its Git blob SHA")
+          with tempfile.TemporaryDirectory(prefix="ci-source-retry-helper-", dir=os.environ["RUNNER_TEMP"]) as temporary:
+              helper = Path(temporary) / "ci_source_archive.py"
+              helper.write_bytes(code)
+              sys.argv = [str(helper), "--download-artifact", os.environ["FQ_CI_SOURCE_ARTIFACT"],
+                          "--artifact-output", os.environ["FQ_CI_SOURCE_OUTPUT"]]
+              runpy.run_path(str(helper), run_name="__main__")
+          PYTHON
+      - &source_transport_3
+        name: Use the successful incremental source retry
+        id: source-incremental-promote
+        if: ${{ steps.source-incremental-retry.outcome == 'success' }}
+        env:
+          FQ_CI_SOURCE_DIR: "${{ steps.source-stage.outputs.path }}"
+        run: |
+          previous="$FQ_CI_SOURCE_DIR-incremental-abandoned"
+          retry="$FQ_CI_SOURCE_DIR-incremental-retry"
+          test ! -e "$previous"
+          if [ -e "$FQ_CI_SOURCE_DIR" ]; then
+            mv "$FQ_CI_SOURCE_DIR" "$previous"
+          fi
+          mv "$retry" "$FQ_CI_SOURCE_DIR"
       - name: Check whether cached Git objects complete the source tree
         id: source-cache
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
           if [ ! -d .git ]; then
             git init .
           fi
-          git index-pack --stdin < "$RUNNER_TEMP/ci-source/source.pack"
+          git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
           if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
-            git show "$sha:tools/ci_source_archive.py" > "$RUNNER_TEMP/ci-source/cleanup-source.py"
-            python3 "$RUNNER_TEMP/ci-source/cleanup-source.py" --cleanup-containers
+            git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/cleanup-source.py"
+            python3 "$FQ_CI_SOURCE_DIR/cleanup-source.py" --cleanup-containers
           fi
           complete=false
           if objects="$(git rev-list --objects --missing=print --no-walk "$sha")"; then
@@ -449,28 +698,180 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
-          git show "$sha:tools/ci_source_archive.py" > "$RUNNER_TEMP/ci-source/repair-source.py"
-          if timeout --kill-after=15s 120s python3 "$RUNNER_TEMP/ci-source/repair-source.py"; then
+          git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/repair-source.py"
+          if timeout --kill-after=15s 120s python3 "$FQ_CI_SOURCE_DIR/repair-source.py"; then
             echo "complete=true" >> "$GITHUB_OUTPUT"
           else
             echo "complete=false" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/download-artifact@v8.0.2
+      - &source_transport_4
+        uses: actions/download-artifact@v8.0.2
+        id: source-full-download
+        timeout-minutes: 2
+        continue-on-error: true
         if: steps.source-cache.outputs.complete != 'true' && steps.source-repair.outputs.complete != 'true'
         with:
           digest-mismatch: error
           name: ci-source-${{ needs.prepare-source.outputs.artifact-key }}
-          path: ${{ runner.temp }}/ci-source
+          path: ${{ steps.source-stage.outputs.path }}
+      - &source_transport_5
+        name: Recover source artifact using verified HTTP/1 transport
+        id: source-full-retry
+        if: ${{ !cancelled() && steps.source-full-download.outcome == 'failure' }}
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FQ_CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          FQ_CI_SOURCE_ARTIFACT: ci-source-${{ needs.prepare-source.outputs.artifact-key }}
+          FQ_CI_SOURCE_OUTPUT: "${{ steps.source-stage.outputs.path }}-full-retry"
+        run: *source_artifact_retry_loader
+      - &source_transport_6
+        name: Use the successful full source retry
+        id: source-full-promote
+        if: ${{ steps.source-full-retry.outcome == 'success' }}
+        env:
+          FQ_CI_SOURCE_DIR: "${{ steps.source-stage.outputs.path }}"
+        run: |
+          previous="$FQ_CI_SOURCE_DIR-full-abandoned"
+          retry="$FQ_CI_SOURCE_DIR-full-retry"
+          test ! -e "$previous"
+          if [ -e "$FQ_CI_SOURCE_DIR" ]; then
+            mv "$FQ_CI_SOURCE_DIR" "$previous"
+          fi
+          mv "$retry" "$FQ_CI_SOURCE_DIR"
       - name: Restore and verify this run's exact source commit
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
           if [ ! -d .git ]; then
             git init .
           fi
-          git index-pack --stdin < "$RUNNER_TEMP/ci-source/source.pack"
+          git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
+          printf '%s\n' "$sha" >> .git/shallow
+          sort -u .git/shallow -o .git/shallow
+          git config --worktree core.sparseCheckout false
+          git config --worktree core.sparseCheckoutCone false
+          rm -f .git/info/sparse-checkout
+          git read-tree --empty
+          git checkout --force --detach "$sha"
+          git clean -ffdx
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: ./.github/actions/isolated-python
+        with:
+          inherit-installed-dependencies: "false"
+          torch-spec: torch==${{ matrix.torch }}
+          self-hosted-pypi-index: https://mirrors.aliyun.com/pypi/simple
+      - run: python -m pip install --upgrade pip 'setuptools>=77.0.3' wheel
+      - uses: ./.github/actions/install-cpu-torch
+        with:
+          torch-spec: torch==${{ matrix.torch }}
+      - name: Install the native package without optional science dependencies
+        run: python -m pip install --no-build-isolation -e . 'pytest>=7,<10'
+      - name: Verify the independent core workflow on Linux
+        run: |
+          python - <<'PY'
+          import importlib.util
+          names = ("numpy", "scipy", "pyscf", "h5py", "openfermion", "cirq")
+          leaked = {
+              name: spec.origin
+              for name in names
+              if (spec := importlib.util.find_spec(name)) is not None
+          }
+          assert not leaked, leaked
+          PY
+          python -m pytest tests/unit/fermion tests/unit/test_observables_fermion.py tests/integration/test_native_fermion_isolation.py tests/integration/test_molecular_hdf5_isolation.py tests/integration/test_fcidump_isolation.py -q
+          python -m examples.algorithms.fermion_chemistry
+      - name: Install and validate the independent optional file reader
+        run: |
+          python -m pip install --no-build-isolation -e '.[chemistry-hdf5]' 'h5py==${{ matrix.h5py }}'
+          python -c "import importlib.util; assert all(importlib.util.find_spec(name) is None for name in ('pyscf', 'scipy', 'openfermion', 'cirq'))"
+          python -m pip check
+          python -m pytest tests/unit/fermion/test_molecular_hdf5.py tests/integration/test_molecular_hdf5_isolation.py tests/test_algorithm_examples.py -k "hdf5 or covered_and_indexed" -q
+          python -m examples.algorithms.fermion_hdf5
+      - name: Install the direct chemistry driver
+        timeout-minutes: 20
+        run: python -m pip install --no-build-isolation -e '.[chemistry-pyscf]' 'pyscf==${{ matrix.pyscf }}'
+      - name: Require a working driver and run real RHF cases
+        run: |
+          python -c "from pyscf import ao2mo, gto, scf"
+          python -m pip check
+          python -m pytest tests/integration/test_native_chemistry_driver.py tests/integration/test_molecular_hdf5_pyscf.py tests/integration/test_fcidump_pyscf.py -q
+
+  cpu-core:
+    needs: prepare-source
+    runs-on: ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]' || '["ubuntu-latest"]') }}
+    permissions:
+      actions: read
+      contents: read
+      packages: read
+    timeout-minutes: 30
+    env:
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      CUDA_VISIBLE_DEVICES: ""
+    concurrency:
+      group: flagquantum-${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('self-hosted-{0}-cpu-core-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-4
+      queue: max
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11"]
+    steps:
+      - *source_job_stage
+      - *source_transport_1
+      - *source_transport_2
+      - *source_transport_3
+      - name: Check whether cached Git objects complete the source tree
+        id: source-cache
+        run: |
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
+          test "$sha" = "$GITHUB_SHA"
+          if [ ! -d .git ]; then
+            git init .
+          fi
+          git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
+          if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
+            git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/cleanup-source.py"
+            python3 "$FQ_CI_SOURCE_DIR/cleanup-source.py" --cleanup-containers
+          fi
+          complete=false
+          if objects="$(git rev-list --objects --missing=print --no-walk "$sha")"; then
+            if ! printf '%s\n' "$objects" | grep -q '^?'; then
+              complete=true
+            fi
+          fi
+          echo "complete=$complete" >> "$GITHUB_OUTPUT"
+      - name: Repair missing cached source objects through the GitHub API
+        id: source-repair
+        if: runner.environment == 'self-hosted' && steps.source-cache.outputs.complete != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
+          test "$sha" = "$GITHUB_SHA"
+          git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/repair-source.py"
+          if timeout --kill-after=15s 120s python3 "$FQ_CI_SOURCE_DIR/repair-source.py"; then
+            echo "complete=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "complete=false" >> "$GITHUB_OUTPUT"
+          fi
+      - *source_transport_4
+      - *source_transport_5
+      - *source_transport_6
+      - name: Restore and verify this run's exact source commit
+        run: |
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
+          test "$sha" = "$GITHUB_SHA"
+          if [ ! -d .git ]; then
+            git init .
+          fi
+          git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
           printf '%s\n' "$sha" >> .git/shallow
           sort -u .git/shallow -o .git/shallow
           git config --worktree core.sparseCheckout false
@@ -486,7 +887,7 @@ jobs:
           registry-token: ${{ github.token }}
           require-cached: ${{ runner.environment == 'self-hosted' }}
       - name: Measure CPU and memory limits
-        run: python -I tools/ci_cpu_budget.py
+        run: python -I tools/ci/ci_cpu_budget.py
       - name: Verify dependency consistency and the CPU-only PyTorch build
         run: |
           python -m pip check
@@ -502,7 +903,7 @@ jobs:
         if: github.event_name != 'pull_request'
         env:
           PYTEST_ADDOPTS: -n ${{ env.FQ_PYTEST_WORKERS }} --dist=worksteal --durations=50 --junitxml=${{ env.FQ_CI_REPORT_DIR }}/pytest.xml
-        run: python tools/ci_tier.py pr-default
+        run: python tools/ci/ci_tier.py pr-default
       - name: Prove JAX is absent from the PyTorch-only environment
         run: python -c "import importlib.util; assert importlib.util.find_spec('jax') is None"
       - name: Prove NumPy and the 3.11 standard library are absent
@@ -519,7 +920,7 @@ jobs:
         # `sys.version_info` passes on 3.11 and 3.12 and fails to collect on
         # 3.10; the `try`/`except ModuleNotFoundError` form is the one that
         # survives both this lane and a stripped standard library, and
-        # `tools/check_dependency_policy.py` holds every site to it. This step
+        # `tools/architecture/check_dependency_policy.py` holds every site to it. This step
         # proves the lane is what that fallback assumes: the standard library
         # module is there exactly where the version says, and where it is not,
         # the substitute the fallback imports is installed.
@@ -551,9 +952,14 @@ jobs:
     needs: prepare-source
     runs-on: ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]' || '["ubuntu-latest"]') }}
     permissions:
+      actions: read
       contents: read
       packages: read
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
     env:
       OMP_NUM_THREADS: "1"
       MKL_NUM_THREADS: "1"
@@ -563,23 +969,22 @@ jobs:
       group: flagquantum-${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('self-hosted-{0}-cpu-core-3-12-tests-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-5
       queue: max
     steps:
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          digest-mismatch: error
-          name: ci-source-incremental-${{ needs.prepare-source.outputs.artifact-key }}
-          path: ${{ runner.temp }}/ci-source
+      - *source_job_stage
+      - *source_transport_1
+      - *source_transport_2
+      - *source_transport_3
       - name: Check whether cached Git objects complete the source tree
         id: source-cache
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
           if [ ! -d .git ]; then
             git init .
           fi
-          git index-pack --stdin < "$RUNNER_TEMP/ci-source/source.pack"
+          git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
           if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
-            git show "$sha:tools/ci_source_archive.py" > "$RUNNER_TEMP/ci-source/cleanup-source.py"
-            python3 "$RUNNER_TEMP/ci-source/cleanup-source.py" --cleanup-containers
+            git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/cleanup-source.py"
+            python3 "$FQ_CI_SOURCE_DIR/cleanup-source.py" --cleanup-containers
           fi
           complete=false
           if objects="$(git rev-list --objects --missing=print --no-walk "$sha")"; then
@@ -594,28 +999,25 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
-          git show "$sha:tools/ci_source_archive.py" > "$RUNNER_TEMP/ci-source/repair-source.py"
-          if timeout --kill-after=15s 120s python3 "$RUNNER_TEMP/ci-source/repair-source.py"; then
+          git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/repair-source.py"
+          if timeout --kill-after=15s 120s python3 "$FQ_CI_SOURCE_DIR/repair-source.py"; then
             echo "complete=true" >> "$GITHUB_OUTPUT"
           else
             echo "complete=false" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/download-artifact@v8.0.2
-        if: steps.source-cache.outputs.complete != 'true' && steps.source-repair.outputs.complete != 'true'
-        with:
-          digest-mismatch: error
-          name: ci-source-${{ needs.prepare-source.outputs.artifact-key }}
-          path: ${{ runner.temp }}/ci-source
+      - *source_transport_4
+      - *source_transport_5
+      - *source_transport_6
       - name: Restore and verify this run's exact source commit
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
           if [ ! -d .git ]; then
             git init .
           fi
-          git index-pack --stdin < "$RUNNER_TEMP/ci-source/source.pack"
+          git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
           printf '%s\n' "$sha" >> .git/shallow
           sort -u .git/shallow -o .git/shallow
           git config --worktree core.sparseCheckout false
@@ -631,7 +1033,7 @@ jobs:
           registry-token: ${{ github.token }}
           require-cached: ${{ runner.environment == 'self-hosted' }}
       - name: Measure CPU and memory limits
-        run: python -I tools/ci_cpu_budget.py
+        run: python -I tools/ci/ci_cpu_budget.py
       - name: Verify dependency consistency and the CPU-only PyTorch build
         run: |
           python -m pip check
@@ -639,7 +1041,7 @@ jobs:
       - name: Run smoke and unit tests with bounded workers
         env:
           PYTEST_ADDOPTS: -n ${{ env.FQ_PYTEST_WORKERS }} --dist=worksteal --durations=50 --junitxml=${{ env.FQ_CI_REPORT_DIR }}/pytest.xml
-        run: python tools/ci_tier.py pr-default
+        run: python tools/ci/ci_tier.py pr-default --shard-count 4 --shard-index ${{ matrix.shard }}
       - name: Prove JAX is absent from the PyTorch-only environment
         run: python -c "import importlib.util; assert importlib.util.find_spec('jax') is None"
       - name: Prove NumPy is absent from the PyTorch-only environment
@@ -662,37 +1064,171 @@ jobs:
 
   cpu-runtime:
     needs: prepare-source
-    runs-on: ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]' || '["ubuntu-latest"]') }}
+    runs-on: ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('["self-hosted","linux","x64","flagquantum-cpu","{0}"]', matrix.runner) || '["ubuntu-latest"]') }}
     permissions:
+      actions: read
       contents: read
       packages: read
-    timeout-minutes: 30
+    # Preserve the complete integration selection with measured weights and
+    # more slots; mixed cases retain bounded workers and one thread per worker.
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {shard: 0, hosted-bucket: 0, runner: flagquantum-a800-cpu}
+          - {shard: 1, hosted-bucket: 1, runner: flagquantum-a800-cpu}
+          - {shard: 2, hosted-bucket: 2, runner: flagquantum-a800-cpu}
+          - {shard: 3, hosted-bucket: 3, runner: flagquantum-a800-cpu}
+          - {shard: 4, hosted-bucket: 4, runner: flagquantum-a800-cpu}
+          - {shard: 5, hosted-bucket: 5, runner: flagquantum-a800-cpu}
+          - {shard: 6, hosted-bucket: 6, runner: flagquantum-a800-cpu}
+          - {shard: 7, hosted-bucket: 7, runner: flagquantum-a800-cpu}
+          - {shard: 8, hosted-bucket: 0, runner: flagquantum-a800-cpu}
+          - {shard: 9, hosted-bucket: 1, runner: flagquantum-a800-cpu}
+          - {shard: 10, hosted-bucket: 2, runner: flagquantum-a800-cpu}
+          - {shard: 11, hosted-bucket: 3, runner: flagquantum-a800-cpu}
+          - {shard: 12, hosted-bucket: 4, runner: flagquantum-a800-cpu}
+          - {shard: 13, hosted-bucket: 5, runner: flagquantum-a800-cpu}
+          - {shard: 14, hosted-bucket: 6, runner: flagquantum-a800-cpu}
+          - {shard: 15, hosted-bucket: 7, runner: flagquantum-a800-cpu}
+          - {shard: 16, hosted-bucket: 0, runner: flagquantum-a800-cpu}
+          - {shard: 17, hosted-bucket: 1, runner: flagquantum-a800-cpu}
+          - {shard: 18, hosted-bucket: 2, runner: flagquantum-a800-cpu}
+          - {shard: 19, hosted-bucket: 3, runner: flagquantum-a800-cpu}
+          - {shard: 20, hosted-bucket: 4, runner: flagquantum-a800-cpu}
+          - {shard: 21, hosted-bucket: 5, runner: flagquantum-a800-cpu}
+          - {shard: 22, hosted-bucket: 6, runner: flagquantum-a800-cpu}
+          - {shard: 23, hosted-bucket: 7, runner: flagquantum-a800-cpu}
+          - {shard: 24, hosted-bucket: 0, runner: flagquantum-a800-cpu}
+          - {shard: 25, hosted-bucket: 1, runner: flagquantum-a800-cpu}
+          - {shard: 26, hosted-bucket: 2, runner: flagquantum-a800-cpu}
+          - {shard: 27, hosted-bucket: 3, runner: flagquantum-a800-cpu}
+          - {shard: 28, hosted-bucket: 4, runner: flagquantum-a800-cpu}
+          - {shard: 29, hosted-bucket: 5, runner: flagquantum-a800-cpu}
+          - {shard: 30, hosted-bucket: 6, runner: flagquantum-a800-cpu}
+          - {shard: 31, hosted-bucket: 7, runner: flagquantum-a800-cpu}
+          - {shard: 32, hosted-bucket: 0, runner: fq-bw1100-10-cpu01-validation}
+          - {shard: 33, hosted-bucket: 1, runner: fq-bw1100-11-cpu01-validation}
+          - {shard: 34, hosted-bucket: 2, runner: fq-bw1100-12-cpu01-validation}
+          - {shard: 35, hosted-bucket: 3, runner: fq-bw1100-2-cpu15-validation}
+          - {shard: 36, hosted-bucket: 4, runner: fq-bw1100-15-cpu01-validation}
+          - {shard: 37, hosted-bucket: 5, runner: fq-bw1100-16-cpu01-validation}
+          - {shard: 38, hosted-bucket: 6, runner: fq-bw1100-17-cpu01-validation}
+          - {shard: 39, hosted-bucket: 7, runner: fq-bw1100-2-cpu01-validation}
+          - {shard: 40, hosted-bucket: 0, runner: fq-bw1100-10-cpu02-validation}
+          - {shard: 41, hosted-bucket: 1, runner: fq-bw1100-11-cpu13-validation}
+          - {shard: 42, hosted-bucket: 2, runner: fq-bw1100-12-cpu02-validation}
+          - {shard: 43, hosted-bucket: 3, runner: fq-bw1100-14-cpu02-validation}
+          - {shard: 44, hosted-bucket: 4, runner: fq-bw1100-15-cpu02-validation}
+          - {shard: 45, hosted-bucket: 5, runner: fq-bw1100-16-cpu02-validation}
+          - {shard: 46, hosted-bucket: 6, runner: fq-bw1100-17-cpu02-validation}
+          - {shard: 47, hosted-bucket: 7, runner: fq-bw1100-2-cpu02-validation}
+          - {shard: 48, hosted-bucket: 0, runner: fq-bw1100-10-cpu03-validation}
+          - {shard: 49, hosted-bucket: 1, runner: fq-bw1100-11-cpu03-validation}
+          - {shard: 50, hosted-bucket: 2, runner: fq-bw1100-12-cpu03-validation}
+          - {shard: 51, hosted-bucket: 3, runner: fq-bw1100-14-cpu03-validation}
+          - {shard: 52, hosted-bucket: 4, runner: fq-bw1100-15-cpu03-validation}
+          - {shard: 53, hosted-bucket: 5, runner: fq-bw1100-16-cpu03-validation}
+          - {shard: 54, hosted-bucket: 6, runner: fq-bw1100-17-cpu03-validation}
+          - {shard: 55, hosted-bucket: 7, runner: fq-bw1100-2-cpu03-validation}
+          - {shard: 56, hosted-bucket: 0, runner: fq-bw1100-10-cpu13-validation}
+          - {shard: 57, hosted-bucket: 1, runner: fq-bw1100-11-cpu04-validation}
+          - {shard: 58, hosted-bucket: 2, runner: fq-bw1100-12-cpu04-validation}
+          - {shard: 59, hosted-bucket: 3, runner: fq-bw1100-14-cpu04-validation}
+          - {shard: 60, hosted-bucket: 4, runner: fq-bw1100-15-cpu04-validation}
+          - {shard: 61, hosted-bucket: 5, runner: fq-bw1100-16-cpu04-validation}
+          - {shard: 62, hosted-bucket: 6, runner: fq-bw1100-17-cpu04-validation}
+          - {shard: 63, hosted-bucket: 7, runner: fq-bw1100-2-cpu04-validation}
+          - {shard: 64, hosted-bucket: 0, runner: fq-bw1100-10-cpu15-validation}
+          - {shard: 65, hosted-bucket: 1, runner: fq-bw1100-11-cpu05-validation}
+          - {shard: 66, hosted-bucket: 2, runner: fq-bw1100-12-cpu05-validation}
+          - {shard: 67, hosted-bucket: 3, runner: fq-bw1100-14-cpu05-validation}
+          - {shard: 68, hosted-bucket: 4, runner: fq-bw1100-15-cpu05-validation}
+          - {shard: 69, hosted-bucket: 5, runner: fq-bw1100-16-cpu05-validation}
+          - {shard: 70, hosted-bucket: 6, runner: fq-bw1100-17-cpu05-validation}
+          - {shard: 71, hosted-bucket: 7, runner: fq-bw1100-2-cpu05-validation}
+          - {shard: 72, hosted-bucket: 0, runner: fq-bw1100-10-cpu06-validation}
+          - {shard: 73, hosted-bucket: 1, runner: fq-bw1100-11-cpu06-validation}
+          - {shard: 74, hosted-bucket: 2, runner: fq-bw1100-12-cpu06-validation}
+          - {shard: 75, hosted-bucket: 3, runner: fq-bw1100-14-cpu06-validation}
+          - {shard: 76, hosted-bucket: 4, runner: fq-bw1100-15-cpu06-validation}
+          - {shard: 77, hosted-bucket: 5, runner: fq-bw1100-16-cpu06-validation}
+          - {shard: 78, hosted-bucket: 6, runner: fq-bw1100-17-cpu07-validation}
+          - {shard: 79, hosted-bucket: 7, runner: fq-bw1100-2-cpu06-validation}
+          - {shard: 80, hosted-bucket: 0, runner: fq-bw1100-10-cpu07-validation}
+          - {shard: 81, hosted-bucket: 1, runner: fq-bw1100-11-cpu07-validation}
+          - {shard: 82, hosted-bucket: 2, runner: fq-bw1100-12-cpu07-validation}
+          - {shard: 83, hosted-bucket: 3, runner: fq-bw1100-14-cpu07-validation}
+          - {shard: 84, hosted-bucket: 4, runner: fq-bw1100-15-cpu07-validation}
+          - {shard: 85, hosted-bucket: 5, runner: fq-bw1100-16-cpu07-validation}
+          - {shard: 86, hosted-bucket: 6, runner: fq-bw1100-17-cpu08-validation}
+          - {shard: 87, hosted-bucket: 7, runner: fq-bw1100-2-cpu07-validation}
+          - {shard: 88, hosted-bucket: 0, runner: fq-bw1100-10-cpu08-validation}
+          - {shard: 89, hosted-bucket: 1, runner: fq-bw1100-11-cpu08-validation}
+          - {shard: 90, hosted-bucket: 2, runner: fq-bw1100-12-cpu08-validation}
+          - {shard: 91, hosted-bucket: 3, runner: fq-bw1100-14-cpu08-validation}
+          - {shard: 92, hosted-bucket: 4, runner: fq-bw1100-15-cpu08-validation}
+          - {shard: 93, hosted-bucket: 5, runner: fq-bw1100-16-cpu08-validation}
+          - {shard: 94, hosted-bucket: 6, runner: fq-bw1100-17-cpu09-validation}
+          - {shard: 95, hosted-bucket: 7, runner: fq-bw1100-2-cpu08-validation}
+          - {shard: 96, hosted-bucket: 0, runner: fq-bw1100-10-cpu09-validation}
+          - {shard: 97, hosted-bucket: 1, runner: fq-bw1100-11-cpu09-validation}
+          - {shard: 98, hosted-bucket: 2, runner: fq-bw1100-12-cpu09-validation}
+          - {shard: 99, hosted-bucket: 3, runner: fq-bw1100-14-cpu09-validation}
+          - {shard: 100, hosted-bucket: 4, runner: fq-bw1100-15-cpu09-validation}
+          - {shard: 101, hosted-bucket: 5, runner: fq-bw1100-16-cpu09-validation}
+          - {shard: 102, hosted-bucket: 6, runner: fq-bw1100-17-cpu10-validation}
+          - {shard: 103, hosted-bucket: 7, runner: fq-bw1100-2-cpu09-validation}
+          - {shard: 104, hosted-bucket: 0, runner: fq-bw1100-10-cpu10-validation}
+          - {shard: 105, hosted-bucket: 1, runner: fq-bw1100-11-cpu10-validation}
+          - {shard: 106, hosted-bucket: 2, runner: fq-bw1100-12-cpu10-validation}
+          - {shard: 107, hosted-bucket: 3, runner: fq-bw1100-14-cpu10-validation}
+          - {shard: 108, hosted-bucket: 4, runner: fq-bw1100-15-cpu10-validation}
+          - {shard: 109, hosted-bucket: 5, runner: fq-bw1100-16-cpu10-validation}
+          - {shard: 110, hosted-bucket: 6, runner: fq-bw1100-17-cpu11-validation}
+          - {shard: 111, hosted-bucket: 7, runner: fq-bw1100-2-cpu10-validation}
+          - {shard: 112, hosted-bucket: 0, runner: fq-bw1100-10-cpu11-validation}
+          - {shard: 113, hosted-bucket: 1, runner: fq-bw1100-11-cpu11-validation}
+          - {shard: 114, hosted-bucket: 2, runner: fq-bw1100-12-cpu11-validation}
+          - {shard: 115, hosted-bucket: 3, runner: fq-bw1100-14-cpu11-validation}
+          - {shard: 116, hosted-bucket: 4, runner: fq-bw1100-15-cpu12-validation}
+          - {shard: 117, hosted-bucket: 5, runner: fq-bw1100-16-cpu11-validation}
+          - {shard: 118, hosted-bucket: 6, runner: fq-bw1100-17-cpu12-validation}
+          - {shard: 119, hosted-bucket: 7, runner: fq-bw1100-2-cpu11-validation}
+          - {shard: 120, hosted-bucket: 0, runner: fq-bw1100-10-cpu12-validation}
+          - {shard: 121, hosted-bucket: 1, runner: fq-bw1100-11-cpu12-validation}
+          - {shard: 122, hosted-bucket: 2, runner: fq-bw1100-12-cpu12-validation}
+          - {shard: 123, hosted-bucket: 3, runner: fq-bw1100-14-cpu12-validation}
+          - {shard: 124, hosted-bucket: 4, runner: fq-bw1100-15-cpu13-validation}
+          - {shard: 125, hosted-bucket: 5, runner: fq-bw1100-16-cpu12-validation}
+          - {shard: 126, hosted-bucket: 6, runner: fq-bw1100-17-cpu13-validation}
+          - {shard: 127, hosted-bucket: 7, runner: fq-bw1100-2-cpu12-validation}
     env:
       OMP_NUM_THREADS: "1"
       MKL_NUM_THREADS: "1"
       OPENBLAS_NUM_THREADS: "1"
       CUDA_VISIBLE_DEVICES: ""
     concurrency:
-      group: flagquantum-${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('self-hosted-{0}-cpu-runtime-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-3
+      group: flagquantum-${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('self-hosted-{0}-cpu-runtime-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-${{ matrix.hosted-bucket }}
       queue: max
     steps:
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          digest-mismatch: error
-          name: ci-source-incremental-${{ needs.prepare-source.outputs.artifact-key }}
-          path: ${{ runner.temp }}/ci-source
+      - *source_job_stage
+      - *source_transport_1
+      - *source_transport_2
+      - *source_transport_3
       - name: Check whether cached Git objects complete the source tree
         id: source-cache
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
           if [ ! -d .git ]; then
             git init .
           fi
-          git index-pack --stdin < "$RUNNER_TEMP/ci-source/source.pack"
+          git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
           if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
-            git show "$sha:tools/ci_source_archive.py" > "$RUNNER_TEMP/ci-source/cleanup-source.py"
-            python3 "$RUNNER_TEMP/ci-source/cleanup-source.py" --cleanup-containers
+            git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/cleanup-source.py"
+            python3 "$FQ_CI_SOURCE_DIR/cleanup-source.py" --cleanup-containers
           fi
           complete=false
           if objects="$(git rev-list --objects --missing=print --no-walk "$sha")"; then
@@ -707,28 +1243,25 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
-          git show "$sha:tools/ci_source_archive.py" > "$RUNNER_TEMP/ci-source/repair-source.py"
-          if timeout --kill-after=15s 120s python3 "$RUNNER_TEMP/ci-source/repair-source.py"; then
+          git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/repair-source.py"
+          if timeout --kill-after=15s 120s python3 "$FQ_CI_SOURCE_DIR/repair-source.py"; then
             echo "complete=true" >> "$GITHUB_OUTPUT"
           else
             echo "complete=false" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/download-artifact@v8.0.2
-        if: steps.source-cache.outputs.complete != 'true' && steps.source-repair.outputs.complete != 'true'
-        with:
-          digest-mismatch: error
-          name: ci-source-${{ needs.prepare-source.outputs.artifact-key }}
-          path: ${{ runner.temp }}/ci-source
+      - *source_transport_4
+      - *source_transport_5
+      - *source_transport_6
       - name: Restore and verify this run's exact source commit
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
           if [ ! -d .git ]; then
             git init .
           fi
-          git index-pack --stdin < "$RUNNER_TEMP/ci-source/source.pack"
+          git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
           printf '%s\n' "$sha" >> .git/shallow
           sort -u .git/shallow -o .git/shallow
           git config --worktree core.sparseCheckout false
@@ -744,7 +1277,7 @@ jobs:
           registry-token: ${{ github.token }}
           require-cached: ${{ runner.environment == 'self-hosted' }}
       - name: Measure CPU and memory limits
-        run: python -I tools/ci_cpu_budget.py
+        run: python -I tools/ci/ci_cpu_budget.py
       - name: Verify dependency consistency and the CPU-only PyTorch build
         run: |
           python -m pip check
@@ -752,10 +1285,20 @@ jobs:
       - name: Run integration tests with bounded workers
         env:
           PYTEST_ADDOPTS: -n ${{ env.FQ_PYTEST_WORKERS }} --dist=worksteal --durations=50 --junitxml=${{ env.FQ_CI_REPORT_DIR }}/pytest.xml
-        run: python tools/ci_tier.py pr-runtime
+        run: python tools/ci/ci_tier.py pr-runtime --shard-count 128 --shard-index ${{ matrix.shard }} --plan-shard
       - name: Prove native distributed runtime does not require JAX
+        if: matrix.shard == 8
+        env:
+          OMP_NUM_THREADS: "1"
+          MKL_NUM_THREADS: "1"
+          OPENBLAS_NUM_THREADS: "1"
         run: torchrun --standalone --nproc-per-node=2 tests/distributed/runtime_modes.py
       - name: Run the launched distributed tests under a real launcher
+        if: matrix.shard == 8
+        env:
+          OMP_NUM_THREADS: "1"
+          MKL_NUM_THREADS: "1"
+          OPENBLAS_NUM_THREADS: "1"
         run: torchrun --standalone --nproc-per-node=2 -m pytest -m distributed_launch -q
       - name: Retain resource limits and pytest timing reports
         if: ${{ always() && env.FQ_CI_REPORT_DIR != '' }}
@@ -765,7 +1308,6 @@ jobs:
           name: cpu-report-${{ github.job }}-${{ strategy.job-index || '0' }}
           path: ${{ env.FQ_CI_REPORT_DIR }}
           retention-days: 7
-
   cpu-core-3-12:
     name: cpu-core (3.12)
     needs: [cpu-core-3-12-tests, cpu-runtime]
@@ -781,6 +1323,10 @@ jobs:
           && test '${{ needs.cpu-runtime.result }}' = success
 
   jax-optional:
+    permissions:
+      contents: read
+      packages: read
+      actions: read
     needs: prepare-source
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -788,23 +1334,22 @@ jobs:
       group: flagquantum-gh-4
       queue: max
     steps:
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          digest-mismatch: error
-          name: ci-source-incremental-${{ needs.prepare-source.outputs.artifact-key }}
-          path: ${{ runner.temp }}/ci-source
+      - *source_job_stage
+      - *source_transport_1
+      - *source_transport_2
+      - *source_transport_3
       - name: Check whether cached Git objects complete the source tree
         id: source-cache
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
           if [ ! -d .git ]; then
             git init .
           fi
-          git index-pack --stdin < "$RUNNER_TEMP/ci-source/source.pack"
+          git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
           if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
-            git show "$sha:tools/ci_source_archive.py" > "$RUNNER_TEMP/ci-source/cleanup-source.py"
-            python3 "$RUNNER_TEMP/ci-source/cleanup-source.py" --cleanup-containers
+            git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/cleanup-source.py"
+            python3 "$FQ_CI_SOURCE_DIR/cleanup-source.py" --cleanup-containers
           fi
           complete=false
           if objects="$(git rev-list --objects --missing=print --no-walk "$sha")"; then
@@ -819,28 +1364,25 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
-          git show "$sha:tools/ci_source_archive.py" > "$RUNNER_TEMP/ci-source/repair-source.py"
-          if timeout --kill-after=15s 120s python3 "$RUNNER_TEMP/ci-source/repair-source.py"; then
+          git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/repair-source.py"
+          if timeout --kill-after=15s 120s python3 "$FQ_CI_SOURCE_DIR/repair-source.py"; then
             echo "complete=true" >> "$GITHUB_OUTPUT"
           else
             echo "complete=false" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/download-artifact@v8.0.2
-        if: steps.source-cache.outputs.complete != 'true' && steps.source-repair.outputs.complete != 'true'
-        with:
-          digest-mismatch: error
-          name: ci-source-${{ needs.prepare-source.outputs.artifact-key }}
-          path: ${{ runner.temp }}/ci-source
+      - *source_transport_4
+      - *source_transport_5
+      - *source_transport_6
       - name: Restore and verify this run's exact source commit
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
           if [ ! -d .git ]; then
             git init .
           fi
-          git index-pack --stdin < "$RUNNER_TEMP/ci-source/source.pack"
+          git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
           printf '%s\n' "$sha" >> .git/shallow
           sort -u .git/shallow -o .git/shallow
           git config --worktree core.sparseCheckout false
@@ -890,6 +1432,10 @@ jobs:
           retention-days: 7
 
   azure-optional:
+    permissions:
+      contents: read
+      packages: read
+      actions: read
     needs: prepare-source
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -899,23 +1445,22 @@ jobs:
     env:
       OPTIONAL_VERSIONS: "1.32.3 1.32.*"
     steps:
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          digest-mismatch: error
-          name: ci-source-incremental-${{ needs.prepare-source.outputs.artifact-key }}
-          path: ${{ runner.temp }}/ci-source
+      - *source_job_stage
+      - *source_transport_1
+      - *source_transport_2
+      - *source_transport_3
       - name: Check whether cached Git objects complete the source tree
         id: source-cache
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
           if [ ! -d .git ]; then
             git init .
           fi
-          git index-pack --stdin < "$RUNNER_TEMP/ci-source/source.pack"
+          git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
           if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
-            git show "$sha:tools/ci_source_archive.py" > "$RUNNER_TEMP/ci-source/cleanup-source.py"
-            python3 "$RUNNER_TEMP/ci-source/cleanup-source.py" --cleanup-containers
+            git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/cleanup-source.py"
+            python3 "$FQ_CI_SOURCE_DIR/cleanup-source.py" --cleanup-containers
           fi
           complete=false
           if objects="$(git rev-list --objects --missing=print --no-walk "$sha")"; then
@@ -930,28 +1475,25 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
-          git show "$sha:tools/ci_source_archive.py" > "$RUNNER_TEMP/ci-source/repair-source.py"
-          if timeout --kill-after=15s 120s python3 "$RUNNER_TEMP/ci-source/repair-source.py"; then
+          git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/repair-source.py"
+          if timeout --kill-after=15s 120s python3 "$FQ_CI_SOURCE_DIR/repair-source.py"; then
             echo "complete=true" >> "$GITHUB_OUTPUT"
           else
             echo "complete=false" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/download-artifact@v8.0.2
-        if: steps.source-cache.outputs.complete != 'true' && steps.source-repair.outputs.complete != 'true'
-        with:
-          digest-mismatch: error
-          name: ci-source-${{ needs.prepare-source.outputs.artifact-key }}
-          path: ${{ runner.temp }}/ci-source
+      - *source_transport_4
+      - *source_transport_5
+      - *source_transport_6
       - name: Restore and verify this run's exact source commit
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
           if [ ! -d .git ]; then
             git init .
           fi
-          git index-pack --stdin < "$RUNNER_TEMP/ci-source/source.pack"
+          git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
           printf '%s\n' "$sha" >> .git/shallow
           sort -u .git/shallow -o .git/shallow
           git config --worktree core.sparseCheckout false
@@ -992,6 +1534,10 @@ jobs:
           retention-days: 7
 
   triton-optional:
+    permissions:
+      contents: read
+      packages: read
+      actions: read
     needs: prepare-source
     runs-on: >-
       ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-mc550-cpu"]' || '["ubuntu-latest"]') }}
@@ -1000,23 +1546,22 @@ jobs:
       group: flagquantum-${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('self-hosted-{0}-triton-optional-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-1
       queue: max
     steps:
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          digest-mismatch: error
-          name: ci-source-incremental-${{ needs.prepare-source.outputs.artifact-key }}
-          path: ${{ runner.temp }}/ci-source
+      - *source_job_stage
+      - *source_transport_1
+      - *source_transport_2
+      - *source_transport_3
       - name: Check whether cached Git objects complete the source tree
         id: source-cache
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
           if [ ! -d .git ]; then
             git init .
           fi
-          git index-pack --stdin < "$RUNNER_TEMP/ci-source/source.pack"
+          git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
           if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
-            git show "$sha:tools/ci_source_archive.py" > "$RUNNER_TEMP/ci-source/cleanup-source.py"
-            python3 "$RUNNER_TEMP/ci-source/cleanup-source.py" --cleanup-containers
+            git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/cleanup-source.py"
+            python3 "$FQ_CI_SOURCE_DIR/cleanup-source.py" --cleanup-containers
           fi
           complete=false
           if objects="$(git rev-list --objects --missing=print --no-walk "$sha")"; then
@@ -1031,28 +1576,25 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
-          git show "$sha:tools/ci_source_archive.py" > "$RUNNER_TEMP/ci-source/repair-source.py"
-          if timeout --kill-after=15s 120s python3 "$RUNNER_TEMP/ci-source/repair-source.py"; then
+          git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/repair-source.py"
+          if timeout --kill-after=15s 120s python3 "$FQ_CI_SOURCE_DIR/repair-source.py"; then
             echo "complete=true" >> "$GITHUB_OUTPUT"
           else
             echo "complete=false" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/download-artifact@v8.0.2
-        if: steps.source-cache.outputs.complete != 'true' && steps.source-repair.outputs.complete != 'true'
-        with:
-          digest-mismatch: error
-          name: ci-source-${{ needs.prepare-source.outputs.artifact-key }}
-          path: ${{ runner.temp }}/ci-source
+      - *source_transport_4
+      - *source_transport_5
+      - *source_transport_6
       - name: Restore and verify this run's exact source commit
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
           if [ ! -d .git ]; then
             git init .
           fi
-          git index-pack --stdin < "$RUNNER_TEMP/ci-source/source.pack"
+          git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
           printf '%s\n' "$sha" >> .git/shallow
           sort -u .git/shallow -o .git/shallow
           git config --worktree core.sparseCheckout false
@@ -1085,7 +1627,8 @@ jobs:
           key: triton-wheels-${{ runner.os }}-${{ runner.arch }}-py312-${{ hashFiles('pyproject.toml', '.github/actions/prepare-triton-wheels/action.yml') }}
       - uses: ./.github/actions/prepare-triton-wheels
         timeout-minutes: 9
-      - run: python -m pip install --no-build-isolation -e '.[dev,cuda]'
+      - name: Install the Triton test environment
+        run: python -m pip install --no-build-isolation -e '.[cuda]' 'pytest>=7.0.0,<10'
         timeout-minutes: 4
       - run: python -m pip check
       - name: Run the Triton kernels that do not need a device
@@ -1104,10 +1647,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
+      actions: read
       contents: read
       packages: read
     concurrency:
-      group: flagquantum-gh-7
+      group: flagquantum-gh-1
       queue: max
     strategy:
       fail-fast: false
@@ -1117,23 +1661,22 @@ jobs:
       MAX_JOBS: "2"
       QISKIT_VERSION: ${{ matrix.qiskit }}.*
     steps:
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          digest-mismatch: error
-          name: ci-source-incremental-${{ needs.prepare-source.outputs.artifact-key }}
-          path: ${{ runner.temp }}/ci-source
+      - *source_job_stage
+      - *source_transport_1
+      - *source_transport_2
+      - *source_transport_3
       - name: Check whether cached Git objects complete the source tree
         id: source-cache
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
           if [ ! -d .git ]; then
             git init .
           fi
-          git index-pack --stdin < "$RUNNER_TEMP/ci-source/source.pack"
+          git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
           if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
-            git show "$sha:tools/ci_source_archive.py" > "$RUNNER_TEMP/ci-source/cleanup-source.py"
-            python3 "$RUNNER_TEMP/ci-source/cleanup-source.py" --cleanup-containers
+            git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/cleanup-source.py"
+            python3 "$FQ_CI_SOURCE_DIR/cleanup-source.py" --cleanup-containers
           fi
           complete=false
           if objects="$(git rev-list --objects --missing=print --no-walk "$sha")"; then
@@ -1148,28 +1691,25 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
-          git show "$sha:tools/ci_source_archive.py" > "$RUNNER_TEMP/ci-source/repair-source.py"
-          if timeout --kill-after=15s 120s python3 "$RUNNER_TEMP/ci-source/repair-source.py"; then
+          git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/repair-source.py"
+          if timeout --kill-after=15s 120s python3 "$FQ_CI_SOURCE_DIR/repair-source.py"; then
             echo "complete=true" >> "$GITHUB_OUTPUT"
           else
             echo "complete=false" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/download-artifact@v8.0.2
-        if: steps.source-cache.outputs.complete != 'true' && steps.source-repair.outputs.complete != 'true'
-        with:
-          digest-mismatch: error
-          name: ci-source-${{ needs.prepare-source.outputs.artifact-key }}
-          path: ${{ runner.temp }}/ci-source
+      - *source_transport_4
+      - *source_transport_5
+      - *source_transport_6
       - name: Restore and verify this run's exact source commit
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
           if [ ! -d .git ]; then
             git init .
           fi
-          git index-pack --stdin < "$RUNNER_TEMP/ci-source/source.pack"
+          git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
           printf '%s\n' "$sha" >> .git/shallow
           sort -u .git/shallow -o .git/shallow
           git config --worktree core.sparseCheckout false
@@ -1205,7 +1745,7 @@ jobs:
         if: runner.environment == 'github-hosted'
         with:
           path: ${{ env.FQ_QISKIT_WHEEL_DIRECTORY }}
-          key: qiskit-wheels-${{ runner.os }}-${{ runner.arch }}-py312-${{ matrix.qiskit }}-${{ hashFiles('dependency-policy.toml', '.github/actions/prepare-qiskit-wheels/action.yml') }}
+          key: qiskit-wheels-${{ runner.os }}-${{ runner.arch }}-py312-${{ matrix.qiskit }}-${{ hashFiles('config/dependency-policy.toml', '.github/actions/prepare-qiskit-wheels/action.yml') }}
       - name: Preserve the online wheel resolver interpreter
         run: echo "FQ_QISKIT_RESOLVER_PYTHON=$(command -v python)" >> "$GITHUB_ENV"
       - uses: ./.github/actions/offline-cpu
@@ -1222,7 +1762,7 @@ jobs:
       - uses: ./.github/actions/prepare-qiskit-wheels
       - name: Validate the CPU runtime before SDK certification
         run: |
-          python -c "import torch; from flagquantum.simulation.native_cpu import adjoint; assert torch.version.cuda is None; assert adjoint.native_cpu_adjoint_available(), repr(adjoint._EXTENSION_ERROR)"
+          python -c "import torch; from flagquantum.simulation.kernels.native_cpu import adjoint; assert torch.version.cuda is None; assert adjoint.native_cpu_adjoint_available(), repr(adjoint._EXTENSION_ERROR)"
           python -m pytest tests/test_native_circuit.py tests/test_backends.py tests/smoke/test_smoke_baseline.py -q
       - name: Verify this certified Qiskit and Aer pair
         # Keep module-scoped benchmark fixtures on one worker per file.
@@ -1240,7 +1780,7 @@ jobs:
             'qiskit-aer==0.17.*' \
             'sympy>=1.13,<2'
           python -m pip check
-          python tools/check_qiskit_interop_contract.py
+          python tools/validation/check_qiskit_interop_contract.py
           python -m pytest tests/api_contract/test_open_source_golden_paths.py tests/team/ecosystem/test_qiskit_boundary_semantics.py tests/test_dynamic_conformance.py tests/test_qiskit_interop.py tests/test_qiskit_interop_conformance.py tests/optional/test_qiskit_aer_backend.py -m qiskit -q
           # Read every compiler Qiskit anchor on both certified versions.
           # The distributed tier has no Qiskit and cannot validate these comparisons.
@@ -1268,6 +1808,10 @@ jobs:
         run: test '${{ needs.qiskit-compat.result }}' = success
 
   cirq-optional:
+    permissions:
+      contents: read
+      packages: read
+      actions: read
     needs: prepare-source
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -1278,23 +1822,22 @@ jobs:
       MAX_JOBS: "2"
       OPTIONAL_VERSIONS: "1.6.1 1.7.0"
     steps:
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          digest-mismatch: error
-          name: ci-source-incremental-${{ needs.prepare-source.outputs.artifact-key }}
-          path: ${{ runner.temp }}/ci-source
+      - *source_job_stage
+      - *source_transport_1
+      - *source_transport_2
+      - *source_transport_3
       - name: Check whether cached Git objects complete the source tree
         id: source-cache
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
           if [ ! -d .git ]; then
             git init .
           fi
-          git index-pack --stdin < "$RUNNER_TEMP/ci-source/source.pack"
+          git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
           if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
-            git show "$sha:tools/ci_source_archive.py" > "$RUNNER_TEMP/ci-source/cleanup-source.py"
-            python3 "$RUNNER_TEMP/ci-source/cleanup-source.py" --cleanup-containers
+            git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/cleanup-source.py"
+            python3 "$FQ_CI_SOURCE_DIR/cleanup-source.py" --cleanup-containers
           fi
           complete=false
           if objects="$(git rev-list --objects --missing=print --no-walk "$sha")"; then
@@ -1309,28 +1852,25 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
-          git show "$sha:tools/ci_source_archive.py" > "$RUNNER_TEMP/ci-source/repair-source.py"
-          if timeout --kill-after=15s 120s python3 "$RUNNER_TEMP/ci-source/repair-source.py"; then
+          git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/repair-source.py"
+          if timeout --kill-after=15s 120s python3 "$FQ_CI_SOURCE_DIR/repair-source.py"; then
             echo "complete=true" >> "$GITHUB_OUTPUT"
           else
             echo "complete=false" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/download-artifact@v8.0.2
-        if: steps.source-cache.outputs.complete != 'true' && steps.source-repair.outputs.complete != 'true'
-        with:
-          digest-mismatch: error
-          name: ci-source-${{ needs.prepare-source.outputs.artifact-key }}
-          path: ${{ runner.temp }}/ci-source
+      - *source_transport_4
+      - *source_transport_5
+      - *source_transport_6
       - name: Restore and verify this run's exact source commit
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
           if [ ! -d .git ]; then
             git init .
           fi
-          git index-pack --stdin < "$RUNNER_TEMP/ci-source/source.pack"
+          git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
           printf '%s\n' "$sha" >> .git/shallow
           sort -u .git/shallow -o .git/shallow
           git config --worktree core.sparseCheckout false
@@ -1361,7 +1901,7 @@ jobs:
             source .github/scripts/attach-preinstalled-sdk.sh
             fq_attach_preinstalled_sdk cirq-1.6.1
           fi
-          python -c "import torch; from flagquantum.simulation.native_cpu import adjoint; assert torch.version.cuda is None; assert adjoint.native_cpu_adjoint_available(), repr(adjoint._EXTENSION_ERROR)"
+          python -c "import torch; from flagquantum.simulation.kernels.native_cpu import adjoint; assert torch.version.cuda is None; assert adjoint.native_cpu_adjoint_available(), repr(adjoint._EXTENSION_ERROR)"
           python -m pytest tests/test_native_circuit.py tests/test_backends.py tests/smoke/test_smoke_baseline.py -q
       - name: Verify both certified Cirq Core versions
         run: |
@@ -1374,7 +1914,7 @@ jobs:
               python -m pip install --upgrade "cirq-core==${version}"
             fi
             python -c 'from importlib.metadata import version; import sys; assert version("cirq-core") == sys.argv[1]' "$version"
-            python tools/check_cirq_interop_contract.py --verify-sdk
+            python tools/validation/check_cirq_interop_contract.py --verify-sdk
             python -m pytest tests/test_cirq_interop.py tests/test_cirq_interop_conformance.py -m cirq -q
             python -c "import sys, flagquantum; assert not any(name == 'cirq' or name.startswith('cirq.') for name in sys.modules)"
           ); done
@@ -1388,6 +1928,10 @@ jobs:
           retention-days: 7
 
   braket-optional:
+    permissions:
+      contents: read
+      packages: read
+      actions: read
     needs: prepare-source
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -1398,23 +1942,22 @@ jobs:
       MAX_JOBS: "2"
       OPTIONAL_VERSIONS: "1.117.0 1.127.1"
     steps:
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          digest-mismatch: error
-          name: ci-source-incremental-${{ needs.prepare-source.outputs.artifact-key }}
-          path: ${{ runner.temp }}/ci-source
+      - *source_job_stage
+      - *source_transport_1
+      - *source_transport_2
+      - *source_transport_3
       - name: Check whether cached Git objects complete the source tree
         id: source-cache
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
           if [ ! -d .git ]; then
             git init .
           fi
-          git index-pack --stdin < "$RUNNER_TEMP/ci-source/source.pack"
+          git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
           if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
-            git show "$sha:tools/ci_source_archive.py" > "$RUNNER_TEMP/ci-source/cleanup-source.py"
-            python3 "$RUNNER_TEMP/ci-source/cleanup-source.py" --cleanup-containers
+            git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/cleanup-source.py"
+            python3 "$FQ_CI_SOURCE_DIR/cleanup-source.py" --cleanup-containers
           fi
           complete=false
           if objects="$(git rev-list --objects --missing=print --no-walk "$sha")"; then
@@ -1429,28 +1972,25 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
-          git show "$sha:tools/ci_source_archive.py" > "$RUNNER_TEMP/ci-source/repair-source.py"
-          if timeout --kill-after=15s 120s python3 "$RUNNER_TEMP/ci-source/repair-source.py"; then
+          git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/repair-source.py"
+          if timeout --kill-after=15s 120s python3 "$FQ_CI_SOURCE_DIR/repair-source.py"; then
             echo "complete=true" >> "$GITHUB_OUTPUT"
           else
             echo "complete=false" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/download-artifact@v8.0.2
-        if: steps.source-cache.outputs.complete != 'true' && steps.source-repair.outputs.complete != 'true'
-        with:
-          digest-mismatch: error
-          name: ci-source-${{ needs.prepare-source.outputs.artifact-key }}
-          path: ${{ runner.temp }}/ci-source
+      - *source_transport_4
+      - *source_transport_5
+      - *source_transport_6
       - name: Restore and verify this run's exact source commit
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
           if [ ! -d .git ]; then
             git init .
           fi
-          git index-pack --stdin < "$RUNNER_TEMP/ci-source/source.pack"
+          git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
           printf '%s\n' "$sha" >> .git/shallow
           sort -u .git/shallow -o .git/shallow
           git config --worktree core.sparseCheckout false
@@ -1472,14 +2012,14 @@ jobs:
       - run: python -m pip install --no-build-isolation -e '.[dev]'
       - name: Validate the CPU runtime before SDK certification
         run: |
-          python -c "import torch; from flagquantum.simulation.native_cpu import adjoint; assert torch.version.cuda is None; assert adjoint.native_cpu_adjoint_available(), repr(adjoint._EXTENSION_ERROR)"
+          python -c "import torch; from flagquantum.simulation.kernels.native_cpu import adjoint; assert torch.version.cuda is None; assert adjoint.native_cpu_adjoint_available(), repr(adjoint._EXTENSION_ERROR)"
           python -m pytest tests/test_native_circuit.py tests/test_backends.py tests/smoke/test_smoke_baseline.py -q
       - name: Verify both certified Amazon Braket SDK versions
         run: |
           set -euxo pipefail
           for version in ${OPTIONAL_VERSIONS}; do
             python -m pip install --upgrade "amazon-braket-sdk==${version}"
-            python tools/check_braket_interop_contract.py --verify-sdk
+            python tools/validation/check_braket_interop_contract.py --verify-sdk
             python -m pytest tests/test_amazon_braket_provider.py tests/test_braket_iqm_dynamic.py tests/test_braket_interop.py tests/test_braket_interop_conformance.py -m braket -q
             python -c "import sys, flagquantum; assert not any(name == 'braket' or name.startswith('braket.') for name in sys.modules)"
           done
@@ -1493,6 +2033,10 @@ jobs:
           retention-days: 7
 
   cudaq-optional:
+    permissions:
+      contents: read
+      packages: read
+      actions: read
     needs: prepare-source
     # Cold SDK downloads are network-bound on the self-hosted CPU pool.
     runs-on: ubuntu-latest
@@ -1503,19 +2047,26 @@ jobs:
     env:
       OPTIONAL_VERSIONS: "0.15.1 0.16.0.post1"
     steps:
-      - uses: actions/download-artifact@v8.0.2
+      - *source_job_stage
+      - &source_transport_7
+        uses: actions/download-artifact@v8.0.2
+        id: source-full-download
+        timeout-minutes: 2
+        continue-on-error: true
         with:
           digest-mismatch: error
           name: ci-source-${{ needs.prepare-source.outputs.artifact-key }}
-          path: ${{ runner.temp }}/ci-source
+          path: ${{ steps.source-stage.outputs.path }}
+      - *source_transport_5
+      - *source_transport_6
       - name: Restore and verify this run's exact source commit
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
           if [ ! -d .git ]; then
             git init .
           fi
-          git index-pack --stdin < "$RUNNER_TEMP/ci-source/source.pack"
+          git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
           printf '%s\n' "$sha" >> .git/shallow
           sort -u .git/shallow -o .git/shallow
           git config --worktree core.sparseCheckout false
@@ -1566,9 +2117,9 @@ jobs:
           print(f"CUDA-Q {expected}: explicit cu13 distribution")
           PYTHON
             python -m pip check
-            python tools/check_cudaq_export_contract.py --verify-sdk
+            python tools/validation/check_cudaq_export_contract.py --verify-sdk
             python -m pytest tests/test_cudaq_export.py tests/test_cudaq_export_conformance.py -m cudaq -q
-            python -m examples.cudaq_bell_export
+            python -m examples.ecosystem.cudaq_bell_export
             python -c "import sys, flagquantum; assert not any(name == 'cudaq' or name.startswith('cudaq.') for name in sys.modules)"
           done
       - name: Retain resource limits and pytest timing reports
@@ -1581,32 +2132,35 @@ jobs:
           retention-days: 7
 
   pennylane-optional:
+    permissions:
+      contents: read
+      packages: read
+      actions: read
     needs: prepare-source
     runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency:
-      group: flagquantum-gh-7
+      group: flagquantum-gh-2
       queue: max
     env:
       OPTIONAL_VERSIONS: "0.44.1 0.45.1"
     steps:
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          digest-mismatch: error
-          name: ci-source-incremental-${{ needs.prepare-source.outputs.artifact-key }}
-          path: ${{ runner.temp }}/ci-source
+      - *source_job_stage
+      - *source_transport_1
+      - *source_transport_2
+      - *source_transport_3
       - name: Check whether cached Git objects complete the source tree
         id: source-cache
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
           if [ ! -d .git ]; then
             git init .
           fi
-          git index-pack --stdin < "$RUNNER_TEMP/ci-source/source.pack"
+          git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
           if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
-            git show "$sha:tools/ci_source_archive.py" > "$RUNNER_TEMP/ci-source/cleanup-source.py"
-            python3 "$RUNNER_TEMP/ci-source/cleanup-source.py" --cleanup-containers
+            git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/cleanup-source.py"
+            python3 "$FQ_CI_SOURCE_DIR/cleanup-source.py" --cleanup-containers
           fi
           complete=false
           if objects="$(git rev-list --objects --missing=print --no-walk "$sha")"; then
@@ -1621,28 +2175,25 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
-          git show "$sha:tools/ci_source_archive.py" > "$RUNNER_TEMP/ci-source/repair-source.py"
-          if timeout --kill-after=15s 120s python3 "$RUNNER_TEMP/ci-source/repair-source.py"; then
+          git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/repair-source.py"
+          if timeout --kill-after=15s 120s python3 "$FQ_CI_SOURCE_DIR/repair-source.py"; then
             echo "complete=true" >> "$GITHUB_OUTPUT"
           else
             echo "complete=false" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/download-artifact@v8.0.2
-        if: steps.source-cache.outputs.complete != 'true' && steps.source-repair.outputs.complete != 'true'
-        with:
-          digest-mismatch: error
-          name: ci-source-${{ needs.prepare-source.outputs.artifact-key }}
-          path: ${{ runner.temp }}/ci-source
+      - *source_transport_4
+      - *source_transport_5
+      - *source_transport_6
       - name: Restore and verify this run's exact source commit
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
           if [ ! -d .git ]; then
             git init .
           fi
-          git index-pack --stdin < "$RUNNER_TEMP/ci-source/source.pack"
+          git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
           printf '%s\n' "$sha" >> .git/shallow
           sort -u .git/shallow -o .git/shallow
           git config --worktree core.sparseCheckout false
@@ -1665,7 +2216,7 @@ jobs:
           set -euxo pipefail
           for version in ${OPTIONAL_VERSIONS}; do
             python -m pip install --upgrade "pennylane==${version}"
-            python tools/check_pennylane_interop_contract.py
+            python tools/validation/check_pennylane_interop_contract.py
             python -m pytest tests/team/ecosystem/test_pennylane_boundary_semantics.py tests/test_pennylane_interop.py tests/test_pennylane_interop_conformance.py tests/benchmark_contract/test_batched_statevector_corpus.py -m pennylane -q
             python -c "import sys, flagquantum; assert not any(name == 'pennylane' or name.startswith('pennylane.') for name in sys.modules)"
           done
@@ -1679,8 +2230,12 @@ jobs:
           retention-days: 7
 
   dependency-bounds:
+    permissions:
+      contents: read
+      packages: read
+      actions: read
     needs: prepare-source
-    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'flagquantum-cpu-general' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'flagquantum-bw1100-cpu' || 'ubuntu-latest' }}
     timeout-minutes: 30
     env:
       OMP_NUM_THREADS: "1"
@@ -1689,7 +2244,7 @@ jobs:
       CUDA_VISIBLE_DEVICES: ""
       JAX_PLATFORMS: cpu
     concurrency:
-      group: flagquantum-${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('a100-cpu-{0}-dependency-bounds-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-2
+      group: flagquantum-${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('self-hosted-{0}-dependency-bounds-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-2
       queue: max
     strategy:
       fail-fast: false
@@ -1710,23 +2265,22 @@ jobs:
           - python: "3.12"
             torch: "torch>=2.14,<2.15"
     steps:
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          digest-mismatch: error
-          name: ci-source-incremental-${{ needs.prepare-source.outputs.artifact-key }}
-          path: ${{ runner.temp }}/ci-source
+      - *source_job_stage
+      - *source_transport_1
+      - *source_transport_2
+      - *source_transport_3
       - name: Check whether cached Git objects complete the source tree
         id: source-cache
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
           if [ ! -d .git ]; then
             git init .
           fi
-          git index-pack --stdin < "$RUNNER_TEMP/ci-source/source.pack"
+          git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
           if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
-            git show "$sha:tools/ci_source_archive.py" > "$RUNNER_TEMP/ci-source/cleanup-source.py"
-            python3 "$RUNNER_TEMP/ci-source/cleanup-source.py" --cleanup-containers
+            git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/cleanup-source.py"
+            python3 "$FQ_CI_SOURCE_DIR/cleanup-source.py" --cleanup-containers
           fi
           complete=false
           if objects="$(git rev-list --objects --missing=print --no-walk "$sha")"; then
@@ -1741,28 +2295,35 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
-          git show "$sha:tools/ci_source_archive.py" > "$RUNNER_TEMP/ci-source/repair-source.py"
-          if timeout --kill-after=15s 120s python3 "$RUNNER_TEMP/ci-source/repair-source.py"; then
+          git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/repair-source.py"
+          # Repair small cached-tree gaps without first waiting for Git's
+          # network negotiation. Both transports must prove a complete tree.
+          if timeout --kill-after=15s 120s python3 "$FQ_CI_SOURCE_DIR/repair-source.py" &&
+            objects="$(git rev-list --objects --missing=print --no-walk "$sha")" &&
+            ! printf '%s\n' "$objects" | grep -q '^?'; then
+            echo "complete=true" >> "$GITHUB_OUTPUT"
+          elif timeout --kill-after=15s 180s git -c http.version=HTTP/1.1 fetch \
+            --no-tags --depth=1 "https://github.com/${GITHUB_REPOSITORY}.git" "$sha" &&
+            test "$(git rev-parse FETCH_HEAD)" = "$sha" &&
+            objects="$(git rev-list --objects --missing=print --no-walk "$sha")" &&
+            ! printf '%s\n' "$objects" | grep -q '^?'; then
             echo "complete=true" >> "$GITHUB_OUTPUT"
           else
             echo "complete=false" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/download-artifact@v8.0.2
-        if: steps.source-cache.outputs.complete != 'true' && steps.source-repair.outputs.complete != 'true'
-        with:
-          digest-mismatch: error
-          name: ci-source-${{ needs.prepare-source.outputs.artifact-key }}
-          path: ${{ runner.temp }}/ci-source
+      - *source_transport_4
+      - *source_transport_5
+      - *source_transport_6
       - name: Restore and verify this run's exact source commit
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
           if [ ! -d .git ]; then
             git init .
           fi
-          git index-pack --stdin < "$RUNNER_TEMP/ci-source/source.pack"
+          git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
           printf '%s\n' "$sha" >> .git/shallow
           sort -u .git/shallow -o .git/shallow
           git config --worktree core.sparseCheckout false
@@ -1778,12 +2339,21 @@ jobs:
       - uses: ./.github/actions/isolated-python
         with:
           torch-spec: ${{ matrix.torch }}
+          inherit-installed-dependencies: "false"
+          self-hosted-pypi-index: https://mirrors.aliyun.com/pypi/simple
+          seed-wheel-responses: "true"
       - run: python -m pip install --upgrade pip 'setuptools>=77.0.3' wheel
       - uses: ./.github/actions/install-cpu-torch
         with:
           torch-spec: ${{ matrix.torch }}
-      - run: python -m pip install pytest
-      - run: python -m pip install --no-build-isolation -e . --no-deps
+      - run: python -m pip install 'pytest>=7.0.0,<10'
+      - name: Install project within the selected Torch bound
+        env:
+          FQ_TORCH_SPEC: ${{ matrix.torch }}
+        run: |
+          printf '%s\n' "$FQ_TORCH_SPEC" > "$RUNNER_TEMP/fq-torch-bound.txt"
+          python -m pip install --no-build-isolation \
+            --constraint "$RUNNER_TEMP/fq-torch-bound.txt" -e .
       - name: Verify dependency consistency and CPU frameworks
         run: |
           python -m pip check
@@ -1796,7 +2366,7 @@ jobs:
         if: matrix.python == '3.12'
         run: >-
           python -m pip install
-          $(python tools/check_dependency_policy.py --print-floor)
+          $(python tools/architecture/check_dependency_policy.py --print-floor)
       - name: Run the Python gates on the declared development floor
         if: matrix.python == '3.12'
         run: |
@@ -1818,9 +2388,9 @@ jobs:
     # which is still the default compiler on a maintained Linux LTS release.
     runs-on: ubuntu-22.04
     timeout-minutes: 30
-    # Packaging uses a slot freed by the preinstalled CPU suites.
+    # Packaging stays independent of the long development image builds.
     concurrency:
-      group: flagquantum-gh-6
+      group: flagquantum-gh-4
       queue: max
     steps:
       - uses: actions/checkout@v4
@@ -1836,11 +2406,69 @@ jobs:
         run: |
           SOURCE_DATE_EPOCH=1767225600 python -m build --no-isolation --outdir dist-a
           SOURCE_DATE_EPOCH=1767225600 python -m build --no-isolation --outdir dist-b
-          python tools/verify_reproducible_builds.py dist-a dist-b
+          python tools/validation/verify_reproducible_builds.py dist-a dist-b
           mkdir -p dist
           cp dist-a/* dist/
       - name: Verify artifact contents
-        run: python tools/verify_distribution_artifacts.py dist
+        run: python tools/release/verify_distribution_artifacts.py dist
+      - name: Write checksummed artifact manifest
+        run: python tools/release/artifact_manifest.py --output dist/manifest.json dist/*.whl dist/*.tar.gz
+      - uses: ./.github/actions/upload-artifact
+        timeout-minutes: 6
+        with:
+          name: flagquantum-distributions-${{ github.sha }}
+          path: dist/
+
+
+  package-manylinux:
+    needs: prepare-source
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    concurrency:
+      group: flagquantum-gh-5
+      queue: max
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install build setuptools wheel
+      # Reproducible artifacts are compiled against PyTorch's 2.10 Stable ABI.
+      # The cold-install steps below validate the resulting artifacts against
+      # the declared runtime range, including preinstalled vendor baselines.
+      - run: python -m pip install "torch>=2.10,<2.11" --index-url https://download.pytorch.org/whl/cpu
+      - name: Build and test the publishable manylinux wheel
+        uses: pypa/cibuildwheel@v4.3.0
+        with:
+          # cp310-abi3 is the single wheel for every supported CPython.
+          # cibuildwheel builds it against torch 2.10 and tests it on 2.14.
+          only: cp310-manylinux_x86_64
+          output-dir: wheelhouse
+      - name: Verify publishable manylinux wheel contents
+        run: python tools/release/verify_distribution_artifacts.py wheelhouse
+
+  package-installed:
+    needs: [prepare-source, package]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    concurrency:
+      group: flagquantum-gh-4
+      queue: max
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install build setuptools wheel
+      # Reproducible artifacts are compiled against PyTorch's 2.10 Stable ABI.
+      # The cold-install steps below validate the resulting artifacts against
+      # the declared runtime range, including preinstalled vendor baselines.
+      - run: python -m pip install "torch>=2.10,<2.11" --index-url https://download.pytorch.org/whl/cpu
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          digest-mismatch: error
+          name: flagquantum-distributions-${{ github.sha }}
+          path: dist
       - name: Verify one wheel on older PyTorch runtimes
         timeout-minutes: 15
         run: |
@@ -1851,18 +2479,9 @@ jobs:
             /tmp/fq-torch-compat/bin/python -m pip install dist/*.whl
             (
               cd /tmp
-              /tmp/fq-torch-compat/bin/python -c "import torch; from importlib.metadata import requires; from packaging.requirements import Requirement; r=next(Requirement(x) for x in requires('flagquantum') if Requirement(x).name == 'torch'); assert r.specifier.contains(torch.__version__), (r, torch.__version__); from flagquantum.simulation.native_cpu import adjoint; assert adjoint.native_cpu_adjoint_available(), repr(adjoint._EXTENSION_ERROR); import flagquantum as fq; assert fq.Circuit(2).h(0).cx(0,1).state().shape[-1] == 4"
+              /tmp/fq-torch-compat/bin/python -c "import torch; from importlib.metadata import requires; from packaging.requirements import Requirement; r=next(Requirement(x) for x in requires('flagquantum') if Requirement(x).name == 'torch'); assert r.specifier.contains(torch.__version__), (r, torch.__version__); from flagquantum.simulation.kernels.native_cpu import adjoint; assert adjoint.native_cpu_adjoint_available(), repr(adjoint._EXTENSION_ERROR); import flagquantum as fq; assert fq.Circuit(2).h(0).cx(0,1).state().shape[-1] == 4"
             )
           done
-      - name: Build and test the publishable manylinux wheel
-        uses: pypa/cibuildwheel@v4.3.0
-        with:
-          # cp310-abi3 is the single wheel for every supported CPython.
-          # cibuildwheel builds it against torch 2.10 and tests it on 2.14.
-          only: cp310-manylinux_x86_64
-          output-dir: wheelhouse
-      - name: Verify publishable manylinux wheel contents
-        run: python tools/verify_distribution_artifacts.py wheelhouse
       - name: Cold-install CPU wheel and run quick start
         timeout-minutes: 5
         env:
@@ -1876,7 +2495,7 @@ jobs:
           echo "Cold Linux CPU wheel install: ${install_elapsed}s" >> "$GITHUB_STEP_SUMMARY"
           pushd /tmp
           /tmp/fq-wheel/bin/python -c "import flagquantum as fq; c=fq.Circuit(2).h(0).cx(0,1); assert c.state().shape[-1] == 4"
-          /tmp/fq-wheel/bin/python -c "from flagquantum.simulation.native_cpu import adjoint; assert adjoint.native_cpu_adjoint_available(), repr(adjoint._EXTENSION_ERROR)"
+          /tmp/fq-wheel/bin/python -c "from flagquantum.simulation.kernels.native_cpu import adjoint; assert adjoint.native_cpu_adjoint_available(), repr(adjoint._EXTENSION_ERROR)"
           /tmp/fq-wheel/bin/python -c "from flagquantum.runtime.capabilities import load_operator_profile; assert load_operator_profile('statevector_local_p0').name == 'statevector_local_p0'"
           /tmp/fq-wheel/bin/python -c "from flagquantum import services; assert callable(services.search_research_capabilities); assert callable(services.execute_research_capability); assert any(item.capability_id == 'ground_state.solve.vqe' for item in services.search_research_capabilities({}))"
           /tmp/fq-wheel/bin/python -c "from flagquantum.simulation.numerics.conformance import run_double_single_conformance; assert run_double_single_conformance().passed"
@@ -1893,13 +2512,34 @@ jobs:
           /tmp/fq-sdist/bin/python -c "import flagquantum as fq; c=fq.Circuit(2).h(0).cx(0,1); assert c.state().shape[-1] == 4"
           /tmp/fq-sdist/bin/python -c "from flagquantum.simulation.numerics.conformance import run_double_single_conformance; assert run_double_single_conformance().passed"
           popd
-      - name: Write checksummed artifact manifest
-        run: python tools/artifact_manifest.py --output dist/manifest.json dist/*.whl dist/*.tar.gz
+
+  package-qec-installed:
+    needs: [prepare-source, package]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    concurrency:
+      group: flagquantum-gh-5
+      queue: max
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install build setuptools wheel
+      # Reproducible artifacts are compiled against PyTorch's 2.10 Stable ABI.
+      # The cold-install steps below validate the resulting artifacts against
+      # the declared runtime range, including preinstalled vendor baselines.
+      - run: python -m pip install "torch>=2.10,<2.11" --index-url https://download.pytorch.org/whl/cpu
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          digest-mismatch: error
+          name: flagquantum-distributions-${{ github.sha }}
+          path: dist
       - name: Verify real QEC optional installations outside the checkout
         id: qec-installed
         timeout-minutes: 15
         run: >-
-          python tools/check_qec_installed_profiles.py
+          python tools/release/check_qec_installed_profiles.py
           --dist-dir dist
           --report-dir "${{ runner.temp }}/qec-installed-reports"
       - name: Retain installed QEC evidence
@@ -1910,12 +2550,6 @@ jobs:
           name: qec-installed-${{ github.sha }}
           path: ${{ runner.temp }}/qec-installed-reports/
           retention-days: 7
-      - uses: ./.github/actions/upload-artifact
-        timeout-minutes: 6
-        with:
-          name: flagquantum-distributions-${{ github.sha }}
-          path: dist/
-
   release-wheel-platform:
     needs: prepare-source
     # Linux is exercised by `package`; these are the two native toolchains that
@@ -1952,7 +2586,7 @@ jobs:
           only: ${{ matrix.identifier }}
           output-dir: wheelhouse
       - name: Verify release wheel contents
-        run: python tools/verify_distribution_artifacts.py wheelhouse
+        run: python tools/release/verify_distribution_artifacts.py wheelhouse
       - uses: ./.github/actions/upload-artifact
         timeout-minutes: 6
         with:
@@ -1965,6 +2599,7 @@ jobs:
       ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","linux","x64","flagquantum-cpu"]' || '["ubuntu-latest"]') }}
     timeout-minutes: 60
     permissions:
+      actions: read
       contents: read
       packages: read
     strategy:
@@ -1987,23 +2622,22 @@ jobs:
       group: flagquantum-${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('self-hosted-{0}-distributed-cpu-shard-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-4
       queue: max
     steps:
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          digest-mismatch: error
-          name: ci-source-incremental-${{ needs.prepare-source.outputs.artifact-key }}
-          path: ${{ runner.temp }}/ci-source
+      - *source_job_stage
+      - *source_transport_1
+      - *source_transport_2
+      - *source_transport_3
       - name: Check whether cached Git objects complete the source tree
         id: source-cache
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
           if [ ! -d .git ]; then
             git init .
           fi
-          git index-pack --stdin < "$RUNNER_TEMP/ci-source/source.pack"
+          git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
           if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
-            git show "$sha:tools/ci_source_archive.py" > "$RUNNER_TEMP/ci-source/cleanup-source.py"
-            python3 "$RUNNER_TEMP/ci-source/cleanup-source.py" --cleanup-containers
+            git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/cleanup-source.py"
+            python3 "$FQ_CI_SOURCE_DIR/cleanup-source.py" --cleanup-containers
           fi
           complete=false
           if objects="$(git rev-list --objects --missing=print --no-walk "$sha")"; then
@@ -2018,28 +2652,25 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
-          git show "$sha:tools/ci_source_archive.py" > "$RUNNER_TEMP/ci-source/repair-source.py"
-          if timeout --kill-after=15s 120s python3 "$RUNNER_TEMP/ci-source/repair-source.py"; then
+          git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/repair-source.py"
+          if timeout --kill-after=15s 120s python3 "$FQ_CI_SOURCE_DIR/repair-source.py"; then
             echo "complete=true" >> "$GITHUB_OUTPUT"
           else
             echo "complete=false" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/download-artifact@v8.0.2
-        if: steps.source-cache.outputs.complete != 'true' && steps.source-repair.outputs.complete != 'true'
-        with:
-          digest-mismatch: error
-          name: ci-source-${{ needs.prepare-source.outputs.artifact-key }}
-          path: ${{ runner.temp }}/ci-source
+      - *source_transport_4
+      - *source_transport_5
+      - *source_transport_6
       - name: Restore and verify this run's exact source commit
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
           if [ ! -d .git ]; then
             git init .
           fi
-          git index-pack --stdin < "$RUNNER_TEMP/ci-source/source.pack"
+          git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
           printf '%s\n' "$sha" >> .git/shallow
           sort -u .git/shallow -o .git/shallow
           git config --worktree core.sparseCheckout false
@@ -2054,7 +2685,7 @@ jobs:
           profile: coverage-py3.12
           registry-token: ${{ github.token }}
       - name: Budget launchers for this isolated CPU service
-        run: python -I tools/ci_cpu_budget.py --dedicated
+        run: python -I tools/ci/ci_cpu_budget.py --dedicated
       - name: Verify dependency consistency and CPU frameworks
         run: |
           python -m pip check
@@ -2067,7 +2698,7 @@ jobs:
           # The shared platform may set RANK=0 for its own one-process job.
           # Only an explicit torchrun child may define the tested rank topology.
           unset RANK WORLD_SIZE LOCAL_RANK LOCAL_WORLD_SIZE MASTER_ADDR MASTER_PORT GROUP_RANK NODE_RANK
-          python tools/ci_tier.py pr-distributed --command-index ${{ matrix.command }} --shard-count ${{ matrix.shards }} --shard-index ${{ matrix.shard }}
+          python tools/ci/ci_tier.py pr-distributed --command-index ${{ matrix.command }} --shard-count ${{ matrix.shards }} --shard-index ${{ matrix.shard }}
       - name: Verify the JAX rank-local gradient contract under two actual ranks
         if: matrix.command == 0 && matrix.shard == 0
         timeout-minutes: 10
@@ -2101,10 +2732,11 @@ jobs:
       count: ${{ steps.plan.outputs.count }}
     runs-on: >-
       ${{ fromJSON(
-        (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+        (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         && '["self-hosted","linux","x64","flagquantum-cpu"]' || '["ubuntu-latest"]'
       ) }}
     permissions:
+      actions: read
       contents: read
       packages: read
     timeout-minutes: 30
@@ -2114,29 +2746,36 @@ jobs:
       OPENBLAS_NUM_THREADS: "1"
       CUDA_VISIBLE_DEVICES: ""
       JAX_PLATFORMS: cpu
-      FQ_COVERAGE_SHARDS: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) && '192' || '16' }}
+      FQ_COVERAGE_SHARDS: "256"
     concurrency:
-      group: flagquantum-${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) && format('self-hosted-{0}-coverage-plan-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-0
+      group: flagquantum-${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('self-hosted-{0}-coverage-plan-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-0
       queue: max
     steps:
+      - *source_job_stage
       # Reuse the runner's verified Git objects before transferring a full tree.
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          digest-mismatch: error
-          name: ci-source-incremental-${{ needs.prepare-source.outputs.artifact-key }}
-          path: ${{ runner.temp }}/ci-source
+      - *source_transport_1
+      - *source_transport_2
+      - *source_transport_3
+      - name: Preserve the verified incremental coverage bootstrap
+        id: coverage-bootstrap
+        run: |
+          test "$(cat "$FQ_CI_SOURCE_DIR/source.sha")" = "$GITHUB_SHA"
+          test -s "$FQ_CI_SOURCE_DIR/source.pack"
+          bootstrap="$(mktemp -d "$RUNNER_TEMP/fq-coverage-bootstrap.XXXXXXXX")"
+          cp "$FQ_CI_SOURCE_DIR/source.sha" "$FQ_CI_SOURCE_DIR/source.pack" "$bootstrap/"
+          echo "path=$bootstrap" >> "$GITHUB_OUTPUT"
       - name: Check whether cached Git objects complete the source tree
         id: source-cache
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
           if [ ! -d .git ]; then
             git init .
           fi
-          git index-pack --stdin < "$RUNNER_TEMP/ci-source/source.pack"
+          git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
           if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
-            git show "$sha:tools/ci_source_archive.py" > "$RUNNER_TEMP/ci-source/cleanup-source.py"
-            python3 "$RUNNER_TEMP/ci-source/cleanup-source.py" --cleanup-containers
+            git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/cleanup-source.py"
+            python3 "$FQ_CI_SOURCE_DIR/cleanup-source.py" --cleanup-containers
           fi
           complete=false
           if objects="$(git rev-list --objects --missing=print --no-walk "$sha")"; then
@@ -2151,28 +2790,25 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
-          git show "$sha:tools/ci_source_archive.py" > "$RUNNER_TEMP/ci-source/repair-source.py"
-          if timeout --kill-after=15s 120s python3 "$RUNNER_TEMP/ci-source/repair-source.py"; then
+          git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/repair-source.py"
+          if timeout --kill-after=15s 120s python3 "$FQ_CI_SOURCE_DIR/repair-source.py"; then
             echo "complete=true" >> "$GITHUB_OUTPUT"
           else
             echo "complete=false" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/download-artifact@v8.0.2
-        if: steps.source-cache.outputs.complete != 'true' && steps.source-repair.outputs.complete != 'true'
-        with:
-          digest-mismatch: error
-          name: ci-source-${{ needs.prepare-source.outputs.artifact-key }}
-          path: ${{ runner.temp }}/ci-source
+      - *source_transport_4
+      - *source_transport_5
+      - *source_transport_6
       - name: Restore and verify this run's exact source commit
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
           if [ ! -d .git ]; then
             git init .
           fi
-          git index-pack --stdin < "$RUNNER_TEMP/ci-source/source.pack"
+          git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
           printf '%s\n' "$sha" >> .git/shallow
           sort -u .git/shallow -o .git/shallow
           git config --worktree core.sparseCheckout false
@@ -2188,12 +2824,13 @@ jobs:
           registry-token: ${{ github.token }}
           require-cached: ${{ runner.environment == 'self-hosted' }}
       - name: Measure CPU and memory limits
-        run: python -I tools/ci_cpu_budget.py
+        run: python -I tools/ci/ci_cpu_budget.py
       - name: Verify dependency consistency and CPU frameworks
         run: |
           python -m pip check
           python -c "import torch; assert torch.version.cuda is None"
           python -c "import jax; assert jax.default_backend() == 'cpu'"
+          python -c "from pyscf import ao2mo, gto, scf"
       - name: Collect the complete coverage selection and publish a balanced plan
         id: plan
         run: |
@@ -2201,58 +2838,97 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             marker="$marker and not slow"
           fi
-          python -m pytest --collect-only -q -m "$marker" -p tools.pytest_shard \
-            --fq-write-coverage-plan "$RUNNER_TEMP/coverage-plan" \
+          plan_root="$(mktemp -d "$RUNNER_TEMP/fq-coverage-plan.XXXXXXXX")"
+          python -m pytest --collect-only -q -m "$marker" -p tools.ci.pytest_shard \
+            --fq-write-coverage-plan "$plan_root/plan" \
             --fq-coverage-plan-count "$FQ_COVERAGE_SHARDS"
+          echo "path=$plan_root/plan" >> "$GITHUB_OUTPUT"
+      - name: Bundle the verified incremental source with the coverage plan
+        env:
+          FQ_COVERAGE_BOOTSTRAP: ${{ steps.coverage-bootstrap.outputs.path }}
+          FQ_COVERAGE_PLAN: ${{ steps.plan.outputs.path }}
+        run: |
+          test "$(cat "$FQ_COVERAGE_BOOTSTRAP/source.sha")" = "$GITHUB_SHA"
+          cp "$FQ_COVERAGE_BOOTSTRAP/source.sha" "$FQ_COVERAGE_BOOTSTRAP/source.pack" "$FQ_COVERAGE_PLAN/"
       - uses: ./.github/actions/upload-artifact
         timeout-minutes: 6
         with:
           name: coverage-plan-${{ github.sha }}
-          path: ${{ runner.temp }}/coverage-plan/
+          path: ${{ steps.plan.outputs.path }}/
           if-no-files-found: error
 
   coverage-shard:
     needs: [prepare-source, coverage-plan]
     runs-on: >-
       ${{ fromJSON(
-        (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
-        && '["self-hosted","linux","x64","flagquantum-cpu"]' || '["ubuntu-latest"]'
+        (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        && (matrix.runner && format('["self-hosted","linux","x64","flagquantum-cpu","{0}"]', matrix.runner)
+          || matrix.a800 && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]'
+          || '["self-hosted","linux","x64","flagquantum-cpu"]') || '["ubuntu-latest"]'
       ) }}
     permissions:
+      actions: read
       contents: read
       packages: read
-    timeout-minutes: 30
+    # PRs always retain the 60-minute limit and exclude slow acceptance tests.
+    # Manual full acceptance gives only its long-test shards more time.
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 60 || matrix.timeout-minutes }}
     env:
+      # Python 3.12 line coverage: retain the same measured lines without
+      # tracing every repeated optimizer instruction through CTracer.
+      COVERAGE_CORE: sysmon
       OMP_NUM_THREADS: "1"
       MKL_NUM_THREADS: "1"
       OPENBLAS_NUM_THREADS: "1"
       CUDA_VISIBLE_DEVICES: ""
       JAX_PLATFORMS: cpu
     concurrency:
-      group: flagquantum-${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) && format('self-hosted-{0}-coverage-shard-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-${{ matrix.hosted-bucket }}
+      group: flagquantum-${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('self-hosted-{0}-coverage-shard-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-${{ matrix.hosted-bucket }}
       queue: max
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.coverage-plan.outputs.matrix) }}
     steps:
+      - *source_job_stage
       # Reuse the runner's verified Git objects before transferring a full tree.
       - uses: actions/download-artifact@v8.0.2
+        id: source-incremental-download
+        timeout-minutes: 1
+        continue-on-error: true
         with:
           digest-mismatch: error
-          name: ci-source-incremental-${{ needs.prepare-source.outputs.artifact-key }}
-          path: ${{ runner.temp }}/ci-source
+          name: coverage-plan-${{ github.sha }}
+          path: ${{ steps.source-stage.outputs.path }}
+      - name: Recover source artifact using verified HTTP/1 transport
+        id: source-incremental-retry
+        if: ${{ !cancelled() && steps.source-incremental-download.outcome == 'failure' }}
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FQ_CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          FQ_CI_SOURCE_ARTIFACT: coverage-plan-${{ github.sha }}
+          FQ_CI_SOURCE_OUTPUT: ${{ steps.source-stage.outputs.path }}-incremental-retry
+        run: *source_artifact_retry_loader
+      - *source_transport_3
+      - name: Preserve the verified coverage plan before source fallback
+        id: coverage-plan-stage
+        run: |
+          test "$(cat "$FQ_CI_SOURCE_DIR/source.sha")" = "$GITHUB_SHA"
+          plan="$(mktemp -d "$RUNNER_TEMP/fq-coverage-plan.XXXXXXXX")"
+          cp "$FQ_CI_SOURCE_DIR/plan.json" "$FQ_CI_SOURCE_DIR/"shard-*.txt "$plan/"
+          echo "path=$plan" >> "$GITHUB_OUTPUT"
       - name: Check whether cached Git objects complete the source tree
         id: source-cache
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
           if [ ! -d .git ]; then
             git init .
           fi
-          git index-pack --stdin < "$RUNNER_TEMP/ci-source/source.pack"
+          git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
           if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
-            git show "$sha:tools/ci_source_archive.py" > "$RUNNER_TEMP/ci-source/cleanup-source.py"
-            python3 "$RUNNER_TEMP/ci-source/cleanup-source.py" --cleanup-containers
+            git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/cleanup-source.py"
+            python3 "$FQ_CI_SOURCE_DIR/cleanup-source.py" --cleanup-containers
           fi
           complete=false
           if objects="$(git rev-list --objects --missing=print --no-walk "$sha")"; then
@@ -2267,28 +2943,25 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
-          git show "$sha:tools/ci_source_archive.py" > "$RUNNER_TEMP/ci-source/repair-source.py"
-          if timeout --kill-after=15s 120s python3 "$RUNNER_TEMP/ci-source/repair-source.py"; then
+          git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/repair-source.py"
+          if timeout --kill-after=15s 120s python3 "$FQ_CI_SOURCE_DIR/repair-source.py"; then
             echo "complete=true" >> "$GITHUB_OUTPUT"
           else
             echo "complete=false" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/download-artifact@v8.0.2
-        if: steps.source-cache.outputs.complete != 'true' && steps.source-repair.outputs.complete != 'true'
-        with:
-          digest-mismatch: error
-          name: ci-source-${{ needs.prepare-source.outputs.artifact-key }}
-          path: ${{ runner.temp }}/ci-source
+      - *source_transport_4
+      - *source_transport_5
+      - *source_transport_6
       - name: Restore and verify this run's exact source commit
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
           if [ ! -d .git ]; then
             git init .
           fi
-          git index-pack --stdin < "$RUNNER_TEMP/ci-source/source.pack"
+          git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
           printf '%s\n' "$sha" >> .git/shallow
           sort -u .git/shallow -o .git/shallow
           git config --worktree core.sparseCheckout false
@@ -2304,39 +2977,37 @@ jobs:
           registry-token: ${{ github.token }}
           require-cached: ${{ runner.environment == 'self-hosted' }}
       - name: Measure CPU and memory limits
-        run: python -I tools/ci_cpu_budget.py
+        run: python -I tools/ci/ci_cpu_budget.py ${{ matrix.exclusive && '--exclusive-test' || '' }}
       - name: Verify dependency consistency and CPU frameworks
         run: |
           python -m pip check
           python -c "import torch; assert torch.version.cuda is None"
           python -c "import jax; assert jax.default_backend() == 'cpu'"
-      - uses: ./.github/actions/download-artifact
-        id: coverage-plan-download
-        timeout-minutes: 6
-        with:
-          name: coverage-plan-${{ github.sha }}
+          python -c "from pyscf import ao2mo, gto, scf"
       - name: Run this exact coverage partition (pull requests)
         if: github.event_name == 'pull_request'
         env:
-          FQ_COVERAGE_PLAN: ${{ steps.coverage-plan-download.outputs.path }}
+          FQ_COVERAGE_PLAN: ${{ steps.coverage-plan-stage.outputs.path }}
         run: |
           mkdir -p "$RUNNER_TEMP/fq-coverage"
           export COVERAGE_FILE="$RUNNER_TEMP/fq-coverage/.coverage.${{ matrix.shard }}"
-          plan="$(python -m tools.ci_coverage_plan "$FQ_COVERAGE_PLAN" ${{ matrix.shard }})"
+          plan="$(python -m tools.ci.ci_coverage_plan "$FQ_COVERAGE_PLAN" ${{ matrix.shard }})"
           python -m pytest "@$plan" -m "(smoke or unit or integration or jax) and not slow and not qiskit and not cudaq and not triton and not ftqc_reference" \
             -n ${{ env.FQ_PYTEST_WORKERS }} --dist=worksteal --durations=50 \
-            -p tools.pytest_shard --cov=flagquantum --cov-report=
+            -p tools.ci.pytest_shard --cov=flagquantum --cov-report= \
+            -p tools.ci.pytest_stack_watchdog --fq-stack-dump-after=300 -o faulthandler_timeout=0
       - name: Run this exact coverage partition (integration revisions)
         if: github.event_name != 'pull_request'
         env:
-          FQ_COVERAGE_PLAN: ${{ steps.coverage-plan-download.outputs.path }}
+          FQ_COVERAGE_PLAN: ${{ steps.coverage-plan-stage.outputs.path }}
         run: |
           mkdir -p "$RUNNER_TEMP/fq-coverage"
           export COVERAGE_FILE="$RUNNER_TEMP/fq-coverage/.coverage.${{ matrix.shard }}"
-          plan="$(python -m tools.ci_coverage_plan "$FQ_COVERAGE_PLAN" ${{ matrix.shard }})"
+          plan="$(python -m tools.ci.ci_coverage_plan "$FQ_COVERAGE_PLAN" ${{ matrix.shard }})"
           python -m pytest "@$plan" -m "(smoke or unit or integration or jax) and not qiskit and not cudaq and not triton and not ftqc_reference" \
             -n ${{ env.FQ_PYTEST_WORKERS }} --dist=worksteal --durations=50 \
-            -p tools.pytest_shard --cov=flagquantum --cov-report=
+            -p tools.ci.pytest_shard --cov=flagquantum --cov-report= \
+            -p tools.ci.pytest_stack_watchdog --fq-stack-dump-after=300 -o faulthandler_timeout=0
       - uses: ./.github/actions/upload-artifact
         timeout-minutes: 6
         with:
@@ -2354,6 +3025,10 @@ jobs:
 
   coverage:
     needs: [prepare-source, coverage-plan, coverage-shard]
+    permissions:
+      contents: read
+      packages: read
+      actions: read
     env:
       FQ_COVERAGE_SHARDS: ${{ needs.coverage-plan.outputs.count }}
     if: ${{ !cancelled() }}
@@ -2365,23 +3040,22 @@ jobs:
     steps:
       - name: Require every coverage shard to pass
         run: test '${{ needs.coverage-shard.result }}' = success
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          digest-mismatch: error
-          name: ci-source-incremental-${{ needs.prepare-source.outputs.artifact-key }}
-          path: ${{ runner.temp }}/ci-source
+      - *source_job_stage
+      - *source_transport_1
+      - *source_transport_2
+      - *source_transport_3
       - name: Check whether cached Git objects complete the source tree
         id: source-cache
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
           if [ ! -d .git ]; then
             git init .
           fi
-          git index-pack --stdin < "$RUNNER_TEMP/ci-source/source.pack"
+          git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
           if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
-            git show "$sha:tools/ci_source_archive.py" > "$RUNNER_TEMP/ci-source/cleanup-source.py"
-            python3 "$RUNNER_TEMP/ci-source/cleanup-source.py" --cleanup-containers
+            git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/cleanup-source.py"
+            python3 "$FQ_CI_SOURCE_DIR/cleanup-source.py" --cleanup-containers
           fi
           complete=false
           if objects="$(git rev-list --objects --missing=print --no-walk "$sha")"; then
@@ -2396,28 +3070,25 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
-          git show "$sha:tools/ci_source_archive.py" > "$RUNNER_TEMP/ci-source/repair-source.py"
-          if timeout --kill-after=15s 120s python3 "$RUNNER_TEMP/ci-source/repair-source.py"; then
+          git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/repair-source.py"
+          if timeout --kill-after=15s 120s python3 "$FQ_CI_SOURCE_DIR/repair-source.py"; then
             echo "complete=true" >> "$GITHUB_OUTPUT"
           else
             echo "complete=false" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/download-artifact@v8.0.2
-        if: steps.source-cache.outputs.complete != 'true' && steps.source-repair.outputs.complete != 'true'
-        with:
-          digest-mismatch: error
-          name: ci-source-${{ needs.prepare-source.outputs.artifact-key }}
-          path: ${{ runner.temp }}/ci-source
+      - *source_transport_4
+      - *source_transport_5
+      - *source_transport_6
       - name: Restore and verify this run's exact source commit
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
           if [ ! -d .git ]; then
             git init .
           fi
-          git index-pack --stdin < "$RUNNER_TEMP/ci-source/source.pack"
+          git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
           printf '%s\n' "$sha" >> .git/shallow
           sort -u .git/shallow -o .git/shallow
           git config --worktree core.sparseCheckout false
@@ -2427,17 +3098,25 @@ jobs:
           git checkout --force --detach "$sha"
           git clean -ffdx
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-      - uses: actions/setup-python@v5
+      - uses: ./.github/actions/offline-cpu
         with:
-          python-version: "3.12"
-      - uses: ./.github/actions/isolated-python
-      - run: python -m pip install 'pytest-cov>=4.0.0,<8'
-      - uses: ./.github/actions/download-artifact
+          profile: coverage-py3.12
+          registry-token: ${{ github.token }}
+          require-cached: ${{ runner.environment == 'self-hosted' }}
+      - name: Verify the locked coverage tool
+        run: python -c "from coverage import Coverage; print(Coverage.__module__)"
+      - name: Download complete coverage inputs with bounded concurrency
         id: coverage-data
-        timeout-minutes: 6
-        with:
-          pattern: coverage-shard-*-${{ github.sha }}
-          merge-multiple: true
+        timeout-minutes: 4
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FQ_COVERAGE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          timeout --kill-after=10s 240s python3 -I tools/ci/ci_coverage_artifacts.py \
+            --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" \
+            --head-sha "$FQ_COVERAGE_HEAD" --source-sha "$GITHUB_SHA" \
+            --count "$FQ_COVERAGE_SHARDS" --output "$RUNNER_TEMP/fq-coverage-inputs"
+          echo "path=$RUNNER_TEMP/fq-coverage-inputs" >> "$GITHUB_OUTPUT"
       - name: Validate complete coverage inputs
         env:
           FQ_COVERAGE_INPUTS: ${{ steps.coverage-data.outputs.path }}
@@ -2448,7 +3127,7 @@ jobs:
           import sqlite3
 
           count = int(os.environ["FQ_COVERAGE_SHARDS"])
-          if not 1 <= count <= 192:
+          if not 1 <= count <= 256:
               raise SystemExit("Invalid coverage shard count")
           directory = Path(os.environ["FQ_COVERAGE_INPUTS"])
           expected = {f".coverage.{i}" for i in range(count)}
@@ -2473,8 +3152,9 @@ jobs:
           python -m coverage combine "$FQ_COVERAGE_INPUTS"
           python -m coverage xml
       - name: Enforce coverage policy
-        run: python tools/check_coverage.py
+        run: python tools/ci/check_coverage.py
       - uses: ./.github/actions/upload-artifact
+        if: ${{ always() && hashFiles('coverage.xml') != '' }}
         timeout-minutes: 6
         with:
           name: coverage-${{ github.sha }}
@@ -2491,30 +3171,30 @@ jobs:
   supply-chain:
     needs: prepare-source
     timeout-minutes: 20
-    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'flagquantum-cpu-general' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     concurrency:
-      group: flagquantum-${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('a100-cpu-{0}-supply-chain-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-2
+      group: flagquantum-gh-2
       queue: max
     permissions:
+      actions: read
       contents: read
     steps:
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          digest-mismatch: error
-          name: ci-source-incremental-${{ needs.prepare-source.outputs.artifact-key }}
-          path: ${{ runner.temp }}/ci-source
+      - *source_job_stage
+      - *source_transport_1
+      - *source_transport_2
+      - *source_transport_3
       - name: Check whether cached Git objects complete the source tree
         id: source-cache
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
           if [ ! -d .git ]; then
             git init .
           fi
-          git index-pack --stdin < "$RUNNER_TEMP/ci-source/source.pack"
+          git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
           if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
-            git show "$sha:tools/ci_source_archive.py" > "$RUNNER_TEMP/ci-source/cleanup-source.py"
-            python3 "$RUNNER_TEMP/ci-source/cleanup-source.py" --cleanup-containers
+            git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/cleanup-source.py"
+            python3 "$FQ_CI_SOURCE_DIR/cleanup-source.py" --cleanup-containers
           fi
           complete=false
           if objects="$(git rev-list --objects --missing=print --no-walk "$sha")"; then
@@ -2529,28 +3209,25 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
-          git show "$sha:tools/ci_source_archive.py" > "$RUNNER_TEMP/ci-source/repair-source.py"
-          if timeout --kill-after=15s 120s python3 "$RUNNER_TEMP/ci-source/repair-source.py"; then
+          git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/repair-source.py"
+          if timeout --kill-after=15s 120s python3 "$FQ_CI_SOURCE_DIR/repair-source.py"; then
             echo "complete=true" >> "$GITHUB_OUTPUT"
           else
             echo "complete=false" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/download-artifact@v8.0.2
-        if: steps.source-cache.outputs.complete != 'true' && steps.source-repair.outputs.complete != 'true'
-        with:
-          digest-mismatch: error
-          name: ci-source-${{ needs.prepare-source.outputs.artifact-key }}
-          path: ${{ runner.temp }}/ci-source
+      - *source_transport_4
+      - *source_transport_5
+      - *source_transport_6
       - name: Restore and verify this run's exact source commit
         run: |
-          sha="$(cat "$RUNNER_TEMP/ci-source/source.sha")"
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
           if [ ! -d .git ]; then
             git init .
           fi
-          git index-pack --stdin < "$RUNNER_TEMP/ci-source/source.pack"
+          git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
           printf '%s\n' "$sha" >> .git/shallow
           sort -u .git/shallow -o .git/shallow
           git config --worktree core.sparseCheckout false
@@ -2564,6 +3241,10 @@ jobs:
         with:
           python-version: "3.12"
       - uses: ./.github/actions/isolated-python
+        with:
+          # Audit only this job's environment, without shadowed cache versions.
+          inherit-installed-dependencies: "false"
+          self-hosted-pypi-index: https://mirrors.aliyun.com/pypi/simple
       - run: python -m pip install --upgrade pip 'setuptools>=77.0.3' wheel
       - uses: ./.github/actions/install-cpu-torch
       - name: Install project and security tooling
@@ -2576,7 +3257,7 @@ jobs:
         # suffixes such as PyTorch's `+cpu`. `--disable-pip --no-deps` prevents
         # the audit from resolving or downloading a different environment.
         run: |
-          python tools/write_audit_requirements.py audit-requirements.txt
+          python tools/validation/write_audit_requirements.py audit-requirements.txt
           # Vulnerability queries contact PyPI directly, even on mirror-backed
           # runners. Allow slow responses while bounding the complete audit step.
           pip-audit --strict --disable-pip --no-deps --requirement audit-requirements.txt --timeout 60
@@ -2585,7 +3266,7 @@ jobs:
       - name: Generate CycloneDX SBOM
         run: cyclonedx-py environment --output-format JSON --output-file sbom.cdx.json
       - name: Validate SBOM
-        run: python tools/validate_sbom.py sbom.cdx.json
+        run: python tools/release/validate_sbom.py sbom.cdx.json
       - uses: ./.github/actions/upload-artifact
         timeout-minutes: 6
         with:
@@ -2626,7 +3307,7 @@ jobs:
       - name: Install independent FTQC references
         run: |
           python -m pip install --no-build-isolation -e '.[dev]'
-          python -m pip install -r <(python tools/check_dependency_policy.py --print-test-environment ftqc-reference)
+          python -m pip install -r <(python tools/architecture/check_dependency_policy.py --print-test-environment ftqc-reference)
           python -m pip check
           python -c "import galois, kickmix, qualtran"
       - uses: ./.github/actions/prepare-ftqc-reference-inputs
@@ -2640,6 +3321,10 @@ jobs:
       - pre-commit
       - prepare-source
       - quality
+      - quality-style
+      - quality-provenance
+      - quality-evidence-origins
+      - native-fermion
       - cpu-core
       - cpu-core-3-12-tests
       - cpu-runtime
@@ -2655,6 +3340,9 @@ jobs:
       - pennylane-optional
       - dependency-bounds
       - package
+      - package-manylinux
+      - package-installed
+      - package-qec-installed
       - release-wheel-platform
       - distributed-cpu
       - distributed-cpu-shard

@@ -1,11 +1,16 @@
 """Signed THC alias signal, branch cleanup, and original resource accounting."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from dataclasses import asdict
 from itertools import product
 from math import sqrt
 
 import numpy as np
-import pytest
 
 from flagquantum.algorithms.primitives.thc_chemistry_data import thc_chemistry_data
 from flagquantum.algorithms.primitives.thc_chemistry_prepare import PrepareTHCChemistry

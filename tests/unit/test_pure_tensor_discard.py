@@ -1,12 +1,17 @@
 """Pure trace refusal follows source sentinels without changing mixed numerics."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from collections import Counter
 from collections.abc import Callable, Iterable
 from itertools import product
 from typing import Any
 
 import numpy as np
-import pytest
 import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation

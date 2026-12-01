@@ -381,6 +381,7 @@ def test_direction_and_undersized_cost_rejected():
 def test_generic_control_phase_tensor_branches_and_model(
     pattern: tuple[int, ...], phi: float, adjoint: bool
 ) -> None:
+    pytest.importorskip("numpy")
     from math import pi
 
     import numpy as np

@@ -170,6 +170,7 @@ def test_two_original_factory_objects_bind_as_owned_whole_blocks(
 
 
 def test_all_original_dense_families_import_as_complete_owned_products() -> None:
+    pytest.importorskip("numpy")
     import numpy as np
     from qualtran.bloqs.block_encoding import Product, Unitary
     from qualtran.bloqs.for_testing.matrix_gate import MatrixGate

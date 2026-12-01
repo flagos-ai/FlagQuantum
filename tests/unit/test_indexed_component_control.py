@@ -68,6 +68,7 @@ def _native(
 @pytest.mark.parametrize("adjoint", [False, True])
 @pytest.mark.parametrize("grouped", [False, True])
 def test_original_control_graphs_and_resources(values, existing, adjoint, grouped):
+    pytest.importorskip("numpy")
     import numpy as np
     from qualtran import CtrlSpec, QUInt
     from qualtran.bloqs.basic_gates import XGate, ZGate

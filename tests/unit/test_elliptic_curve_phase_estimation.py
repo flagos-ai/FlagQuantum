@@ -167,6 +167,7 @@ def test_native_dispatch_follows_locked_source_operands_and_physical_order() -> 
 def test_every_terminal_result_full_complex_amplitudes_and_clean_work(
     n: int, k: int
 ) -> None:
+    pytest.importorskip("numpy")
     pytest.importorskip("qualtran")
     import numpy as np
     from qualtran.bloqs.cryptography.ecc.ec_add_r import ECWindowAddR

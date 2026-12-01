@@ -1,9 +1,14 @@
 """Source-exact typed lookup calls and dirty-target measured execution."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from typing import Any
 
 import numpy as np
-import pytest
 import torch
 
 from flagquantum.compiler.registers.lookup.qrom_component import qrom_program

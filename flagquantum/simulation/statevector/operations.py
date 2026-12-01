@@ -7,8 +7,9 @@ from collections.abc import Sequence
 
 import torch
 
+from flagquantum.core.operators.schema import canonical_opcode
+
 from ...core.ir import Instruction
-from ...core.operator_schema import canonical_opcode
 from ..gate_matrix import (
     gate_matrix as _gate_matrix,
 )
@@ -23,29 +24,8 @@ from .clifford_matching import (
     fuse_native_disjoint_clifford_matchings,
 )
 from .dense_fusion_cpu import (
-    _apply_swap_sequence as _apply_swap_sequence,
-)
-from .dense_fusion_cpu import (
-    _cpu_cx_rzz_swap_fusion_enabled as _cpu_cx_rzz_swap_fusion_enabled,
-)
-from .dense_fusion_cpu import (
-    _cpu_swap_sequence_fusion_enabled as _cpu_swap_sequence_fusion_enabled,
-)
-from .dense_fusion_cpu import (
     _fuse_cx_rzz_swap_sequences,
     _fuse_swap_sequences,
-)
-from .diagonal_cpu import (
-    _apply_cross_wire_diagonal_cpu as _apply_cross_wire_diagonal_cpu,
-)
-from .diagonal_cpu import (
-    _apply_disjoint_diagonal_regions_cpu as _apply_disjoint_diagonal_regions_cpu,
-)
-from .diagonal_matrix_dispatch import (
-    _apply_diagonal_matrix as _apply_diagonal_matrix,
-)
-from .diagonal_matrix_dispatch import (
-    _apply_diagonal_matrix_reference as _apply_diagonal_matrix_reference,
 )
 from .fixed_layer_cpu import (
     fuse_native_fixed_one_qubit_layers,
@@ -57,12 +37,10 @@ from .index_basis import (
     _basis_offsets_tensor,
     _zero_basis_local_indices,
 )
+from .matrix_autograd import apply_gate_matrix_bmm, apply_single_qubit_matrix
 from .program import _StatevectorControlledPhaseDecompositionStep
 from .program import (
     _StatevectorCrossWireDiagonalStep as _StatevectorCrossWireDiagonalStep,
-)
-from .program import (
-    _StatevectorCXSequenceRZZSwapStep as _StatevectorCXSequenceRZZSwapStep,
 )
 from .program import _StatevectorCXSequenceStep as _StatevectorCXSequenceStep
 from .program import _StatevectorDenseRegion as _StatevectorDenseRegion
@@ -74,7 +52,7 @@ from .program import _StatevectorGateStep as _StatevectorGateStep
 from .program import _StatevectorPreCXStep as _StatevectorPreCXStep
 from .program import _StatevectorProgramStep as _StatevectorProgramStep
 from .program import _StatevectorRXRZLoopStep as _StatevectorRXRZLoopStep
-from .program import _StatevectorSwapSequenceStep as _StatevectorSwapSequenceStep
+from .reversible_cpu import _apply_toffoli_cpu
 from .single_qubit_cpu import apply_single_qubit_matrix_cpu
 from .two_qubit_matrix_dispatch import _try_apply_preferred_two_qubit_matrix
 from .wire_permutation import _clear_wire_permutation_cache
@@ -721,6 +699,13 @@ def _apply_matrix(
 ) -> torch.Tensor:
     wires = tuple(wires)
     if (
+        len(wires) == 1
+        and state.device.type == "flagos"
+        and state.dtype == torch.complex128
+        and state.shape[-1] >= 1 << 22
+    ):
+        return apply_single_qubit_matrix(state, matrix, wires[0], n_wires)
+    if (
         len(wires) == 2
         and (
             preferred := _try_apply_preferred_two_qubit_matrix(
@@ -761,7 +746,7 @@ def _apply_matrix_layout(
         matrix = matrix.to(device=state.device, dtype=state.dtype)
     if matrix.ndim == 2:
         matrix = matrix.expand(bsz, -1, -1)
-    out = torch.bmm(matrix, flat)
+    out = apply_gate_matrix_bmm(matrix, flat)
     if (
         _cpu_release_matrix_layout_input_enabled()
         and not state.requires_grad
@@ -810,7 +795,20 @@ def _apply_single_wire_matrix(
         b = entries[:, 0, 1].reshape(bsz, 1, 1)
         c = entries[:, 1, 0].reshape(bsz, 1, 1)
         d = entries[:, 1, 1].reshape(bsz, 1, 1)
-    combined = torch.stack((a * low + b * high, c * low + d * high), dim=2)
+    if (
+        state.device.type == "flagos"
+        and state.dtype == torch.complex128
+        and not torch.is_grad_enabled()
+    ):
+        # Custom autograd owns this output; no caller input is modified.
+        combined = torch.empty_like(tensor)
+        output_low, output_high = combined[:, :, 0, :], combined[:, :, 1, :]
+        torch.mul(a, low, out=output_low)
+        output_low.add_(b * high)
+        torch.mul(c, low, out=output_high)
+        output_high.add_(d * high)
+    else:
+        combined = torch.stack((a * low + b * high, c * low + d * high), dim=2)
     return combined.reshape(bsz, -1)
 
 
@@ -820,6 +818,14 @@ def _apply_cx_permutation(
     n_wires: int,
 ) -> torch.Tensor:
     """Apply CNOT by flipping the target axis only in the control-one slice."""
+    if (
+        state.device.type == "flagos"
+        and state.dtype == torch.complex128
+        and state.shape[-1] >= 1 << 22
+    ):
+        from .cx_fp64_autograd import apply_cx_sequence
+
+        return apply_cx_sequence(state, (wires[0],), (wires[1],), n_wires)
 
     control, target = (int(wire) for wire in wires)
     tensor = state.reshape((state.shape[0],) + (2,) * n_wires)
@@ -916,6 +922,8 @@ def _apply_fixed_permutation(
     name: str,
     wires: Sequence[int],
     n_wires: int,
+    *,
+    inplace: bool = False,
 ) -> torch.Tensor:
     """Apply fixed basis permutations without constructing gate matrices."""
 
@@ -927,6 +935,8 @@ def _apply_fixed_permutation(
         return tensor.transpose(first, second).reshape(state.shape)
     if name == "cx":
         return _apply_cx_permutation(state, wires, n_wires)
+    if name == "ccx" and state.device.type == "cpu":
+        return _apply_toffoli_cpu(state, wires, n_wires, inplace=inplace)
     raise ValueError(f"unsupported fixed permutation gate {name!r}")
 
 

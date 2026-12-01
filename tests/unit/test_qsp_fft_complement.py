@@ -1,11 +1,16 @@
 """Complete FFT complement source, intermediate transforms and GQSP consumer."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from hashlib import sha1
 from pathlib import Path
 from typing import Literal
 
 import numpy as np
-import pytest
 from numpy.typing import NDArray
 
 from flagquantum.simulation.numerics.qsp_fft_complement import (

@@ -364,8 +364,8 @@ test that demonstrates convergence or the expected failure, and run:
 python -m pytest tests/unit/test_algorithms_package.py \
   tests/test_hybrid_optimization.py \
   tests/integration/test_cpu_vertical_slice.py -q
-python tools/check_architecture.py
-python tools/check_dependency_policy.py
+python tools/architecture/check_architecture.py
+python tools/architecture/check_dependency_policy.py
 ```
 
 Keep defaults deterministic, preserve requested precision and autograd, and
@@ -391,3 +391,12 @@ private declarations retain logical source metadata. Use
 `tests/unit/test_first_quantization_source_closure.py` for complete top-level
 constructor and model changes. Symbolic SELECT models that fail in the original
 Split chain remain unavailable; model queries do not imply executable bodies.
+
+The existing Trotter builder delegates ordered first/second-order product-formula
+scheduling to Compiler's private `_pauli_schedule.py`. Algorithms still owns
+Hamiltonian reading, coefficient tensors, validation and Circuit composition;
+coefficients never pass through the static schedule, preserving autograd.
+The public `trotter_circuit` entry, term order, step arithmetic and identity-term
+refusal remain unchanged. Replacement tests exercise the unchanged consumer
+against independent dense evolution and live coefficient gradients in
+`tests/integration/test_synthesis_shared_pauli_schedule.py`.

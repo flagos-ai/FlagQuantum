@@ -194,6 +194,7 @@ def test_negative_outer_predicate_wrapper(nested: bool) -> None:
 def test_one_bit_complete_operator_every_complex_branch_and_append(
     signed: bool, adjoint: bool
 ) -> None:
+    pytest.importorskip("numpy")
     from collections import Counter
     from itertools import product
 

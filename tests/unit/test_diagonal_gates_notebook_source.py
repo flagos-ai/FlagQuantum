@@ -42,6 +42,7 @@ def test_immutable_notebook_and_direct_source_leaves() -> None:
 
 @pytest.mark.parametrize("index", range(3))
 def test_complete_example_signatures_primitives_and_phase(index: int) -> None:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran import QBit
     from qualtran.bloqs.basic_gates.s_gate import _s_gate
@@ -95,6 +96,7 @@ def test_complete_example_signatures_primitives_and_phase(index: int) -> None:
 
 
 def test_s_adjoint_square_and_controlled_phase_model() -> None:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran.bloqs.basic_gates import SGate
     from qualtran.resource_counting import QECGatesCost, get_cost_value

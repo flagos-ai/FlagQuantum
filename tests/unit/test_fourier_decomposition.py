@@ -106,6 +106,7 @@ def _case(kind: str, width: int, reverse: bool) -> tuple[Any, ProgramRecord, int
 def test_complete_joint_source_operator_all_histories_and_exact_recovery(
     kind: str, width: int, reverse: bool
 ) -> None:
+    pytest.importorskip("cirq")
     import cirq
 
     source, record, inverse_work = _case(kind, width, reverse)
@@ -265,6 +266,7 @@ def _alter_gate(operation: Operation) -> Operation:
 def test_small_precision_source_calls_complete_operator_and_empty_work(
     width: int, precision: int, reverse: bool
 ) -> None:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran.bloqs.qft.approximate_qft import ApproximateQFT
 

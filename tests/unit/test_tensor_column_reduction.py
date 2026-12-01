@@ -1,12 +1,17 @@
 """Source slice-order parity, explicit tolerance and sparse-gradient boundaries."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import replace
 from typing import Any
 
 import numpy as np
-import pytest
 import torch
 
 from flagquantum.simulation.tensor_network.column_reduction import reduce_tensor_columns

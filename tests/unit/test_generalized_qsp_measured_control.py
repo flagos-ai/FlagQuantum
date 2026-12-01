@@ -1,5 +1,12 @@
 """Actual ZPow control leaves and every GQSP measurement history match source."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("cirq")
+pytest.importorskip("numpy")
+
+
 from collections import Counter
 from collections.abc import Mapping
 from itertools import product
@@ -8,7 +15,6 @@ from typing import Any
 
 import cirq
 import numpy as np
-import pytest
 import torch
 
 from flagquantum.algorithms.primitives.generalized_qsp import GeneralizedQSP

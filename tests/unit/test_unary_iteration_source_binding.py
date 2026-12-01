@@ -28,6 +28,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
 @pytest.fixture(scope="module")
 def folded_source(source: Any) -> Any:
+    pytest.importorskip("cirq")
     import cirq
     from attrs import frozen
     from qualtran import BQUInt, QAny, QBit, Register
@@ -75,6 +76,7 @@ def folded_source(source: Any) -> Any:
 def test_prefix_fold_native_source_stream_and_all_operator_columns(
     folded_source: Any, controlled: bool
 ) -> None:
+    pytest.importorskip("cirq")
     import cirq
 
     original = folded_source(controlled)
@@ -169,6 +171,7 @@ def test_prefix_fold_native_source_stream_and_all_operator_columns(
 
 
 def test_root_fold_keeps_zero_selection_recipe_boundary(folded_source: Any) -> None:
+    pytest.importorskip("cirq")
     import cirq
     from attrs import frozen
     from qualtran._infra.gate_with_registers import get_named_qubits
@@ -249,6 +252,7 @@ def test_inactive_fold_model_reuses_the_existing_full_call_inventory(
 def test_custom_zero_selection_recipe_replaces_root_execution_and_model(
     source: Any, controls: int, width: int | None, extent: int, adjoint: bool
 ) -> None:
+    pytest.importorskip("cirq")
     import cirq
     from attrs import frozen
     from qualtran import BQUInt, QAny, Register

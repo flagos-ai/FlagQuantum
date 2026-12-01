@@ -1,12 +1,17 @@
 """Forward/conjugate tensor copies preserve source axes, density maps and gradients."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from collections import Counter
 from dataclasses import replace
 from itertools import product
 from typing import Any
 
 import numpy as np
-import pytest
 import torch
 
 from flagquantum.core.ir.program.signatures import Signature

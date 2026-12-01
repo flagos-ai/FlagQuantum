@@ -1,12 +1,17 @@
 """Replace both sparse oracles without changing the Hermitian consumer."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from hashlib import sha1
 from itertools import product
 from pathlib import Path
 from typing import Any
 
 import numpy as np
-import pytest
 import torch
 
 from examples.algorithms.custom_sparse_oracles import (
@@ -153,15 +158,21 @@ def locked_stream(
         inverse = isinstance(bloq, Adjoint)
         base = bloq.subbloq if inverse else bloq
         if isinstance(base, PrepareUniformSuperposition):
-            return reference_uniform_preparation_gates(
-                base.n, (), inputs["target"], (), (), (), adjoint=inverse
-            ), inputs
+            return (
+                reference_uniform_preparation_gates(
+                    base.n, (), inputs["target"], (), (), (), adjoint=inverse
+                ),
+                inputs,
+            )
         if isinstance(bloq, And):
             complete = inputs | {"target": (scratch,)}
             outputs = {"ctrl": inputs["ctrl"]} if bloq.uncompute else complete
-            return reference_arithmetic_gates(
-                bloq, complete, (), {scratch: slot}, cirq_style=True
-            ), outputs
+            return (
+                reference_arithmetic_gates(
+                    bloq, complete, (), {scratch: slot}, cirq_style=True
+                ),
+                outputs,
+            )
         if isinstance(bloq, Ry):
             return (
                 Instruction("ry", inputs["q"], {"theta": float(bloq.angle)}),
@@ -171,14 +182,20 @@ def locked_stream(
         if isinstance(bloq, CNOT):
             return (Instruction("cx", (*inputs["ctrl"], *inputs["target"])),), inputs
         if isinstance(bloq, CSwap):
-            return reference_arithmetic_gates(
-                bloq, inputs, (), {}, preserve_components=True
-            ), inputs
+            return (
+                reference_arithmetic_gates(
+                    bloq, inputs, (), {}, preserve_components=True
+                ),
+                inputs,
+            )
         if isinstance(bloq, Swap):
-            return tuple(
-                Instruction("swap", (a, b))
-                for a, b in zip(inputs["x"], inputs["y"], strict=True)
-            ), inputs
+            return (
+                tuple(
+                    Instruction("swap", (a, b))
+                    for a, b in zip(inputs["x"], inputs["y"], strict=True)
+                ),
+                inputs,
+            )
         return None
 
     gates, outputs = walk_source_graph(source, ports, ports, leaf)

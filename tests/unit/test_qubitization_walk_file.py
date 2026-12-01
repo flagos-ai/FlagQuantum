@@ -62,6 +62,7 @@ def complete_frozen_sources() -> None:
 def test_original_preparation_reflection_signature_and_complete_operators(
     lcu: bool,
 ) -> None:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran import QAny
     from qualtran import Register as SourceRegister

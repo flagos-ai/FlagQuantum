@@ -1,12 +1,18 @@
 """Compare the complete classical k-XOR source and its unmodified test file."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+pytest.importorskip("qualtran")
+
+
 import itertools
 import runpy
 from hashlib import sha1
 from pathlib import Path
 
 import numpy as np
-import pytest
 import sympy
 from qualtran.bloqs.optimization.k_xor_sat import kxor_instance as source
 from qualtran.symbolics import HasLength

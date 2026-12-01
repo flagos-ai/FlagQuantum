@@ -1,10 +1,15 @@
 """Shared arithmetic follows the pinned source, including protocol edge cases."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 import builtins
 import math
 
 import numpy as np
-import pytest
 import sympy
 
 from flagquantum.compiler._component_trace import symbolic_math as compiler_math

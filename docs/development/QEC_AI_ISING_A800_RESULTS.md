@@ -44,7 +44,7 @@ disabled, deterministic algorithms, one PyTorch CPU thread, and image
 `sha256:9465e1fca0a8c22af1b2ee657c8a6ee7e9f9f8e74d873b0add84b274da58b9e2`.
 Python was 3.12.13, PyTorch 2.13.0+cu130, CUDA 13.0, driver 580.126.20,
 Stim 1.15.0 and PyMatching 2.4.0. The complete optional
-[dependency lock](evidence/qec_ai_ising_a800_20261025/requirements.lock) is retained.
+[dependency lock](../../artifacts/validation/qec_ai_ising_a800_20261025/requirements.lock) is retained.
 
 Pinned NVIDIA/Ising-Decoding source is
 `ea7c1bb3b823fc6a38472d0d95974b6d01932288`, with code/config digest
@@ -54,8 +54,8 @@ Authorized Fast weights have SHA-256
 stored FP16 weights were promoted to FP32. No weights are committed.
 
 Raw JSON records are archived byte-for-byte under
-[A800-172](evidence/qec_ai_ising_a800_20261025/a800_172/manifest.json) and
-[A800-171](evidence/qec_ai_ising_a800_20261025/a800_171/manifest.json).
+[A800-172](../../artifacts/validation/qec_ai_ising_a800_20261025/a800_172/manifest.json) and
+[A800-171](../../artifacts/validation/qec_ai_ising_a800_20261025/a800_171/manifest.json).
 Each directory includes choices, parity checks, results, four timing reports and
 a post-run audit. The audit rechecked hashes, saved tensor shapes, 200-step
 checkpoints and source inputs without new training, inference or samples. Circuit,

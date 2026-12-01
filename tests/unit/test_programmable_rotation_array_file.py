@@ -1,5 +1,11 @@
 """Audit the exact source rotation array and its original parameter grid."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from cmath import exp
 from collections import Counter
 from dataclasses import fields
@@ -11,7 +17,6 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-import pytest
 import torch
 
 from examples.algorithms.programmable_rotation_array_catalog import (
@@ -65,6 +70,7 @@ def source_module() -> Any:
 
 
 def source_bound_ops(source: Any, **wires: tuple[int, ...]) -> tuple[Any, ...]:
+    pytest.importorskip("cirq")
     import cirq
 
     return tuple(
@@ -93,6 +99,7 @@ def qrom_gates(
 
 @pytest.mark.parametrize("measured", [False, True])
 def test_four_entry_tutorial(measured: bool, source_module: Any) -> None:
+    pytest.importorskip("cirq")
     from cirq import CZPowGate as CirqCZPowGate
     from qualtran.bloqs.basic_gates.rotation import CZPowGate
     from qualtran.bloqs.bookkeeping import Join, Split
@@ -192,6 +199,7 @@ def test_original_constructor_grid(
     kind: str,
     source_module: Any,
 ) -> None:
+    pytest.importorskip("cirq")
     import cirq
     from qualtran.bloqs.data_loading.qrom import QROM
     from qualtran.bloqs.rotations import programmable_rotation_gate_array_test as cases

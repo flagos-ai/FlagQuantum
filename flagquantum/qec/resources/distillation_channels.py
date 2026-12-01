@@ -9,13 +9,14 @@ from math import cos, pi, sin, sqrt
 
 import torch
 
-from ...core.ir import Instruction
-from ...noise.channels import (
+from flagquantum.core.operators.channels import (
     KrausChannel,
     _pauli_basis,
     bit_flip_channel,
     phase_flip_channel,
 )
+
+from ...core.ir import Instruction
 
 _DTYPE = torch.complex128
 

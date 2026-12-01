@@ -60,6 +60,7 @@ def _native(values, phase, adjoint):
 
 
 def _source(values, phase):
+    pytest.importorskip("numpy")
     import numpy as np
     from qualtran import CtrlSpec
     from qualtran.bloqs.basic_gates import SGate, TGate, XGate, ZGate

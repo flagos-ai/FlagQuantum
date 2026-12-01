@@ -1,7 +1,8 @@
 """Executable four-mode hopping from Appendix E of arXiv:2012.09238."""
 
+from flagquantum.compiler.construction.composition import inverted_instruction
+
 from ...compiler.registers.layout.partition import unpartition_register
-from ...core._composition import inverted_instruction
 from ...core.ir import Instruction
 from .fermionic_fourier import two_bit_fermionic_fourier_ir
 from .hubbard_resource_model import source_hubbard_hopping_plaquette_cost

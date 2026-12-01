@@ -7,10 +7,12 @@ import torch
 
 import flagquantum as fq
 from flagquantum.simulation.tensor_network.entrypoints import (
-    build_tensor_network,
     tensor_network_amplitude,
     tensor_network_basis_effect,
     tensor_network_basis_measurement,
+)
+from flagquantum.simulation.tensor_network.local import (
+    build_local_tensor_network as build_tensor_network,
 )
 
 pytestmark = pytest.mark.unit

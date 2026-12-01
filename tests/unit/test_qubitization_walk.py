@@ -41,6 +41,8 @@ pytestmark = pytest.mark.unit
 def test_locked_walk_stages_scalar_and_all_branches(
     shared: bool, lcu: bool, adjoint: bool, pattern: tuple[int, ...]
 ) -> None:
+    pytest.importorskip("cirq")
+    pytest.importorskip("numpy")
     pytest.importorskip("qualtran")
     import cirq
     import numpy as np

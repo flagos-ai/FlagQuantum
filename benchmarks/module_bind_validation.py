@@ -12,7 +12,7 @@ Examples
 Write a development artifact payload::
 
     OMP_NUM_THREADS=1 python benchmarks/module_bind_validation.py \
-        --output artifacts/development/module_bind_validation_cpu_20261027/summary.json
+        --output artifacts/validation/module_bind_validation_cpu_20261027/summary.json
 
 This is a single-process CPU cost measurement of one validation step. It
 establishes no accelerator, distributed, or universal performance claim.
@@ -34,7 +34,7 @@ from typing import Any
 import torch
 
 import flagquantum as fq
-from flagquantum.runtime.module import Module
+from flagquantum.runtime.training.module import Module
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 

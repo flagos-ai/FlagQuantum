@@ -21,9 +21,10 @@ except ModuleNotFoundError:  # pragma: no cover - Python 3.10 and older
 import pytest
 import torch
 
+from flagquantum.core.operators.embedding import expand_operator
 from flagquantum.operators import DEFAULT_DENSE_MATRIX_BYTES, SuperOperator
-from flagquantum.simulation.density_matrix import apply_kraus_density, expand_operator
-from flagquantum.simulation.lindblad_generator import Liouvillian
+from flagquantum.simulation.density_matrix import apply_kraus_density
+from flagquantum.simulation.dynamics.generator import Liouvillian
 
 pytestmark = pytest.mark.unit
 
@@ -2297,7 +2298,9 @@ def test_the_parity_row_no_longer_denies_the_subsystem_route() -> None:
 
     # The entry the row names is the algebra's own, it exists, and it names the
     # algebra rather than the route that consumes it.
-    registered = tomllib.loads((root / "capability-maturity.toml").read_text())
+    registered = tomllib.loads(
+        (root / "config" / "capability-maturity.toml").read_text()
+    )
     capabilities = registered["capabilities"]
     assert row["maturity_ref"] == "superoperator_algebra"
     capability = capabilities["superoperator_algebra"]

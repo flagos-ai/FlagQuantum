@@ -1,9 +1,14 @@
 """Sparse chemistry walk signal semantics and locked resource accounting."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from itertools import product
 
 import numpy as np
-import pytest
 
 from flagquantum.algorithms.primitives.sparse_chemistry_data import (
     sparse_chemistry_data,
@@ -201,9 +206,9 @@ def test_complete_sparse_walk_complex_branches_and_inverse(
         for index, amplitude in _branch(prep, n, (0,) * prep_events).items()
     }
     state = {
-        index | (system << (work + 1)) | spectator: amplitude
-        * (1 + 1j * (2 * spectator - 1))
-        / (2 * np.sqrt(2))
+        index
+        | (system << (work + 1))
+        | spectator: amplitude * (1 + 1j * (2 * spectator - 1)) / (2 * np.sqrt(2))
         for index, amplitude in signal.items()
         for system in (3, 12)
         for spectator in (0, 1)
@@ -292,8 +297,9 @@ def test_complete_single_spatial_orbital_walk_and_adjoint(log):
     coefficients = np.arange(1, 9) + 1j * np.arange(8, 0, -1)
     coefficients /= np.linalg.norm(coefficients)
     state = {
-        index | (system << (work + 1)) | spectator: amp
-        * coefficients[2 * system + spectator]
+        index
+        | (system << (work + 1))
+        | spectator: amp * coefficients[2 * system + spectator]
         for index, amp in signal.items()
         for system, spectator in product(range(4), (0, 1))
     }

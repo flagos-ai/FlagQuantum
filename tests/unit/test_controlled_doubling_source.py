@@ -67,6 +67,7 @@ def test_controlled_doubling_root_and_operand_order(
 
 
 def test_original_inactive_control_layout_counterexample() -> None:
+    pytest.importorskip("numpy")
     import numpy as np
 
     source = ModDbl(QUInt(2), 3).controlled()

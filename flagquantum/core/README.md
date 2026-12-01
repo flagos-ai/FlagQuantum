@@ -1,5 +1,7 @@
 # Core
 
+Operator algebra, observables, channels and embedding share `operators/`. Measurement requests live in `measurement.py`; noise composition and device profiles in `noise.py` and `noise_profile.py`. Core does not import Simulation to validate measurement semantics.
+
 Core defines FlagQuantum's backend-neutral language: circuit IR, operator and
 parameter semantics, target capabilities, numerical requirements, and the
 versioned contracts exchanged across domain boundaries. These definitions are
@@ -16,7 +18,8 @@ Compute, Remote, ecosystem frameworks, gateways, and infrastructure libraries.
 - `ir/`: canonical circuit representation, validation, and serialization. The
   public IR is `ir/__init__.py`; the internal level boundary behind it, and the
   shortest path for changing a level, are in `ir/README.md`.
-- `operator_schema.py`: canonical operation names and schemas.
+- `operators/schema.py`: canonical operation names and schemas.
+  `operator_schema.py` retains the existing published Core import boundary.
 - `ir/state_space.py`: internal finite product dimensions and ordered explicit
   basis labels shared by dynamics. Explicit labels do not infer tensor factors
   or certify physical sectors; no circuit or root export is added.
@@ -60,13 +63,25 @@ Compute, Remote, ecosystem frameworks, gateways, and infrastructure libraries.
 - `target_capabilities.py`: vendor-neutral target capability vocabulary.
 - `numerics.py`: precision and accuracy requirements, not numerical kernels.
 - `contracts.py`: versioned cross-domain execution and evidence records.
-- `controlled.py` and `_composition.py`: the per-instruction adapters behind
-  `Circuit.adjoint`, `Circuit.power`, and `Circuit.control`. `operator_schema.py`
-  declares each opcode's adjoint, power, and control rule; `controlled.py` emits a
-  controlled expansion; `_composition.py` reads one recorded instruction, picks the
-  route its own record selects, and refuses by name when no route applies. The three
-  public methods are the only caller-facing statement of this behaviour.
+- `controlled.py`: the published backend-neutral controlled-form rule. It reads
+  the canonical operator schema and produces the IR instruction form shared by
+  its consumers, with no Compiler import. The approved control proposal requires
+  this single semantic authority. Program-specific inverse/power/control adapters
+  and mutable Circuit spelling installation belong to
+  [Compiler construction](../compiler/construction/README.md).
 - `_artifacts.py`: internal artifact construction shared by stable public types.
+  The approved v2 circuit payload budget is 65,536 mapping/list entries, separate
+  from the 4,096-entry structured envelope budget. Upgrade receiving readers
+  before sending expanded artifacts. Executable v2 and structured v3 admission
+  limits are unchanged; downstream compilation evidence has separate limits.
+- `_compilation_evidence.py`: the explicit version dispatcher for stored Compiler
+  evidence. `_compilation_evidence_v4.py` implements the approved unallocated,
+  undirected many-to-many block profile. It checks structure, exclusive input
+  and output membership, schedule dependencies, topology-space mapping replay,
+  resource bounds, and canonical identities. It does not verify a claimed
+  quantum operator residual. Compiler must recompute that witness from actual
+  retained programs; Runtime and Deployment admission are separate changes.
+  The v1-v3 readers and frozen identity fixtures remain unchanged.
 
 `runtime_config.py` is configuration data owned by Core; configuration
 resolution and execution policy remain Runtime responsibilities.
@@ -84,8 +99,8 @@ contract test, and run:
 ```bash
 python -m pytest tests/team/core tests/api_contract \
   tests/integration/test_cpu_vertical_slice.py -q
-python tools/check_architecture.py
-python tools/check_dependency_policy.py
+python tools/architecture/check_architecture.py
+python tools/architecture/check_dependency_policy.py
 ```
 
 Before changing an exported type, serialized schema, IR version, or protected
@@ -98,7 +113,7 @@ domains without extending Core.
 For native-control construction, run:
 
 ```bash
-python -m examples.rydberg_program_geometry
+python -m examples.circuits.rydberg_program_geometry
 python -m pytest tests/unit/test_rydberg_program.py \
   tests/unit/test_rydberg_source_codec.py \
   tests/unit/test_rydberg_program_compatibility.py -q
@@ -111,7 +126,7 @@ globally or modify old plan fixtures to hide a failure.
 For discrete braid source construction and its admission/refusal boundaries:
 
 ```bash
-python -m examples.ising_braid_source
+python -m examples.circuits.ising_braid_source
 python -m pytest tests/unit/test_ising_braid_source.py \
   tests/unit/test_ising_braid_contract.py \
   tests/unit/test_ising_sampled_source.py \
@@ -140,3 +155,29 @@ Private declared-width integer semantics are split between
 Compiler report formatting consumes this shared grammar. Quantum-register MSB
 ordering remains at its existing boundary. See
 `docs/development/FIXED_WIDTH_INTEGER_AUDIT.md` for source limitations and aliases.
+
+## Compilation evidence reader change path
+
+Execution classification: `single_device_fast_path`. This codec establishes no
+simulation, hardware, distributed, performance, or SDK parity claim. The v4
+contract landed in Integration before this Core implementation; see
+`docs/api-changes/FQ-COMPILER-CZ-BLOCK-LINEAGE-20261118.md`.
+
+For the shortest example, run the cancellation and SWAP/reversed-CX round-trip
+scenarios in the codec tests. They keep collective input ancestry, including an
+empty output, and demonstrate rejecting a resealed stale source or target:
+
+```bash
+python -m pytest tests/unit/test_compilation_evidence_v4.py \
+  tests/unit/test_compilation_evidence_legacy_identity.py \
+  tests/team/core/test_compilation_evidence_bundle*.py -q
+```
+
+The shared `read_compilation_evidence_bundle_json` entry dispatches exactly by
+version. Never regenerate the v1-v3 fixtures, downgrade collective records into
+single-source records, add numerical imports to Core, or treat successful codec
+reading as permission to execute the artifact. The experimental read-only
+`load_compilation_evidence` view preserves the v4 identity and canonical JSON;
+it does not add execution admission. No production writer or automatic
+block stage is enabled by the reader alone. The current support boundary remains
+codec-only until those separately owned consumers pass their handoff tests.

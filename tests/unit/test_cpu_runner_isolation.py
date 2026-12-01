@@ -59,6 +59,8 @@ def test_isolation_rejects_host_packages_and_reuses_no_previous_environment(
         'printf "%s\\n" "filelock-1.0.whl setuptools-77.0.3.whl"\n'
     )
     curl.chmod(0o755)
+    wheel_cache = tmp_path / "public-wheels"
+    wheel_cache.mkdir()
     environments = []
     for attempt, (runner_environment, mirror_state) in enumerate(
         [
@@ -80,6 +82,8 @@ def test_isolation_rejects_host_packages_and_reuses_no_previous_environment(
             "FQ_SELF_HOSTED_PYPI_INDEX": "https://mirror.example/simple",
             "PIP_CACHE_DIR": str(tmp_path / "pip-cache"),
             "PIP_NO_CACHE_DIR": "1",
+            "PIP_FIND_LINKS": "",
+            "FQ_CPU_WHEEL_CACHE": str(wheel_cache),
         }
         subprocess.run(["bash", "-eu", "-c", script], env=env, check=True, timeout=45)
         exported = dict(
@@ -93,6 +97,9 @@ def test_isolation_rejects_host_packages_and_reuses_no_previous_environment(
         if runner_environment == "self-hosted":
             assert exported["PIP_CACHE_DIR"] == env["PIP_CACHE_DIR"]
             assert exported["PIP_NO_CACHE_DIR"] == ""
+            assert exported["PIP_FIND_LINKS"] == str(wheel_cache)
+            assert exported["PIP_DEFAULT_TIMEOUT"] == "60"
+            assert exported["PIP_RETRIES"] == "2"
         else:
             assert "PIP_CACHE_DIR" not in exported
         assert exported["LD_LIBRARY_PATH"] == runtime_library_path
@@ -129,6 +136,18 @@ def test_source_hygiene_checkout_does_not_require_unneeded_git_lfs() -> None:
     assert all(not step.get("with", {}).get("lfs", False) for step in checkouts)
 
 
+def test_cpu_wheel_cache_defaults_to_the_shared_readable_runner_directory() -> None:
+    action = yaml.safe_load(
+        (ROOT / ".github/actions/install-cpu-torch/action.yml").read_text()
+    )
+    script = action["runs"]["steps"][0]["run"]
+    assert (
+        "${FQ_CPU_WHEEL_CACHE:-/opt/flagquantum-runners/tools/public-wheels}" in script
+    )
+    assert "/root/" not in script
+
+
+@pytest.mark.parametrize("cache_location", ["configured", "provisioned"])
 @pytest.mark.parametrize("cache_state", ["absent", "hit", "miss"])
 @pytest.mark.parametrize("torch_spec", ["torch>=2.13,<2.14", "torch>=2.10,<2.11"])
 @pytest.mark.parametrize(
@@ -146,11 +165,17 @@ def test_cpu_wheel_mirror_fallback_preserves_the_official_hosted_route(
     mirror_failure: str,
     torch_spec: str,
     cache_state: str,
+    cache_location: str,
 ) -> None:
     action = yaml.safe_load(
         (ROOT / ".github/actions/install-cpu-torch/action.yml").read_text()
     )
     cache = tmp_path / "cpu-wheels"
+    script = action["runs"]["steps"][0]["run"]
+    if cache_location == "provisioned":
+        script = script.replace(
+            "/opt/flagquantum-runners/tools/public-wheels", str(cache)
+        )
     if cache_state != "absent":
         cache.mkdir()
     log = tmp_path / "pip-calls.jsonl"
@@ -162,7 +187,7 @@ def test_cpu_wheel_mirror_fallback_preserves_the_official_hosted_route(
         "    stream.write(json.dumps(sys.argv[1:]) + '\\n')\n"
         "if sys.argv[1] == '-c' and 'Requirement' in sys.argv[2]:\n"
         "    raise SystemExit(1)\n"
-        "if '--find-links' in sys.argv and os.environ['FQ_CPU_WHEEL_CACHE'] in sys.argv:\n"
+        "if '--find-links' in sys.argv and os.environ['EXPECTED_WHEEL_CACHE'] in sys.argv:\n"
         "    raise SystemExit(0 if os.environ['CACHE_STATE'] == 'hit' else 1)\n"
         "if 'download' in sys.argv:\n"
         "    if os.environ['MIRROR_FAILURE'] == 'error':\n"
@@ -185,14 +210,15 @@ def test_cpu_wheel_mirror_fallback_preserves_the_official_hosted_route(
     )
     fake_timeout.chmod(0o755)
     subprocess.run(
-        ["bash", "-eu", "-c", action["runs"]["steps"][0]["run"]],
+        ["bash", "-eu", "-c", script],
         env={
             **os.environ,
             "PATH": str(tmp_path) + os.pathsep + os.environ["PATH"],
             "PIP_CALL_LOG": str(log),
             "MIRROR_FAILURE": mirror_failure,
             "CACHE_STATE": cache_state,
-            "FQ_CPU_WHEEL_CACHE": str(cache),
+            "FQ_CPU_WHEEL_CACHE": str(cache) if cache_location == "configured" else "",
+            "EXPECTED_WHEEL_CACHE": str(cache),
             "FQ_TORCH_SPEC": torch_spec,
             "RUNNER_ENVIRONMENT": runner_environment,
             "RUNNER_TEMP": str(tmp_path),
@@ -256,7 +282,7 @@ def test_shared_tier_clears_platform_ranks_without_changing_test_selection(
     command = next(
         step["run"]
         for step in workflow["jobs"]["distributed-cpu-shard"]["steps"]
-        if "python tools/ci_tier.py pr-distributed" in str(step.get("run", ""))
+        if "python tools/ci/ci_tier.py pr-distributed" in str(step.get("run", ""))
     )
     for field, value in {"command": 0, "shards": 4, "shard": 0}.items():
         command = command.replace("${{ matrix." + field + " }}", str(value))
@@ -290,7 +316,7 @@ def test_shared_tier_clears_platform_ranks_without_changing_test_selection(
     subprocess.run(["bash", "-ec", command], env=environment, check=True, timeout=20)
     result = json.loads(output.read_text())
     assert result["args"] == [
-        "tools/ci_tier.py",
+        "tools/ci/ci_tier.py",
         "pr-distributed",
         "--command-index",
         "0",
@@ -364,3 +390,87 @@ def test_cached_torch_probe_rejects_wrong_version_or_accelerator_build(
         check=False,
     )
     assert (result.returncode == 0) == ready, result.stderr.decode()
+
+
+@pytest.mark.parametrize("inherit_cache", [False, True])
+def test_minimal_dependency_environment_can_exclude_installed_cache(
+    tmp_path: Path, inherit_cache: bool
+) -> None:
+    action = yaml.safe_load(
+        (ROOT / ".github/actions/isolated-python/action.yml").read_text()
+    )
+    cached = tmp_path / "dependency-cache"
+    cached.mkdir()
+    (cached / "fq_cached_optional_probe.py").write_text("CACHED_PACKAGE = True\n")
+    marker = tmp_path / "cache-hook-used"
+    hook = tmp_path / "cached-environment.sh"
+    hook_script = r"""#!/bin/bash
+set -eu
+"$FQ_JOB_PYTHON" -m venv --without-pip "$FQ_JOB_VENV"
+site_directory="$("$FQ_JOB_VENV/bin/python" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
+printf '%s\n' "$FQ_BASE_ENV" > "$site_directory/dependency-cache.pth"
+: > "$FQ_CACHE_TEST_MARKER"
+printf '%s\n' "$FQ_JOB_VENV/bin" >> "$GITHUB_PATH"
+printf 'VIRTUAL_ENV=%s\n' "$FQ_JOB_VENV" >> "$GITHUB_ENV"
+"""
+    hook.write_text(hook_script)
+    hook.chmod(0o755)
+    path_file = tmp_path / "github-path"
+    env_file = tmp_path / "github-environment"
+    environment = {
+        **os.environ,
+        "PATH": str(Path(sys.executable).parent) + os.pathsep + os.environ["PATH"],
+        "RUNNER_TEMP": str(tmp_path),
+        "RUNNER_ENVIRONMENT": "github-hosted",
+        "RUNNER_OS": "Linux",
+        "FQ_RUNNER_KIND": "cpu",
+        "FQ_BASE_ENV": str(cached),
+        "ACTIONS_RUNNER_HOOK_JOB_STARTED": str(hook),
+        "FQ_CACHE_TEST_MARKER": str(marker),
+        "FQ_INHERIT_INSTALLED_DEPENDENCIES": str(inherit_cache).lower(),
+        "FQ_SELF_HOSTED_PYPI_INDEX": "",
+        "LD_LIBRARY_PATH": str(tmp_path),
+        "FQ_TORCH_SPEC": "fq-absent-isolation-test-wheel==0",
+        "GITHUB_PATH": str(path_file),
+        "GITHUB_ENV": str(env_file),
+        "PYTHONPATH": str(cached),
+    }
+    subprocess.run(
+        ["bash", "-eu", "-c", action["runs"]["steps"][0]["run"]],
+        env=environment,
+        check=True,
+        timeout=60,
+    )
+    assert marker.exists() == inherit_cache
+    exported = dict(line.split("=", 1) for line in env_file.read_text().splitlines())
+    executable = Path(path_file.read_text().splitlines()[-1]) / "python"
+    result = subprocess.run(
+        [
+            str(executable),
+            "-I",
+            "-c",
+            "import importlib.util, json; "
+            "print(json.dumps(importlib.util.find_spec('fq_cached_optional_probe') is not None))",
+        ],
+        env={**environment, **exported},
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=10,
+    )
+    assert json.loads(result.stdout) == inherit_cache
+
+
+def test_native_fermion_requires_a_fresh_dependency_environment() -> None:
+    action = yaml.safe_load(
+        (ROOT / ".github/actions/isolated-python/action.yml").read_text()
+    )
+    assert action["inputs"]["inherit-installed-dependencies"]["default"] == "true"
+    job = yaml.safe_load((WORKFLOWS / "ci.yml").read_text())["jobs"]["native-fermion"]
+    isolation = [
+        step
+        for step in job["steps"]
+        if step.get("uses") == "./.github/actions/isolated-python"
+    ]
+    assert len(isolation) == 1
+    assert isolation[0]["with"]["inherit-installed-dependencies"] == "false"

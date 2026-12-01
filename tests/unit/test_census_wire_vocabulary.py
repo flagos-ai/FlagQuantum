@@ -28,7 +28,7 @@ except ModuleNotFoundError:  # pragma: no cover - Python 3.10 and older
 pytestmark = pytest.mark.unit
 
 _ROOT = Path(__file__).resolve().parents[2]
-_CENSUS_PATH = _ROOT / "tools" / "census_wire_vocabulary.py"
+_CENSUS_PATH = _ROOT / "tools" / "architecture" / "census_wire_vocabulary.py"
 _CONTRACT_PATH = _ROOT / "contracts" / "qubit-vocabulary-contract.toml"
 
 _SPEC = importlib.util.spec_from_file_location("census_wire_vocabulary", _CENSUS_PATH)
@@ -221,7 +221,7 @@ def test_the_repository_scan_separates_the_three_populations() -> None:
     # The unchanged _pauli_letters helper now lives in the private
     # stabilizer/_validation.py module, which this public-module census excludes.
     # Canonical names and compatibility aliases above retain their exact counts.
-    assert len(scanned.internal) == 251
+    assert len(scanned.internal) == 250
     assert scanned.aliases and scanned.internal
     aliases = {site.identifier: site.replacement for site in scanned.aliases}
     assert aliases["flagquantum/observables/__init__.py::Z::wire"] == "qubit"
@@ -463,7 +463,7 @@ def test_every_declaration_kind_is_on_the_attribute_ledger() -> None:
     assert owned["instance"] == set()
     assert "flagquantum/circuit.py::Circuit::n_wires" in owned["member"]
     assert (
-        "flagquantum/compiler/openqasm_import.py::OpenQASMImport::n_wires"
+        "flagquantum/compiler/formats/openqasm_import.py::OpenQASMImport::n_wires"
         in owned["member"]
     )
     # The retirement table is where the exhausted kinds still live: `WQ-8`'s own
@@ -475,14 +475,17 @@ def test_every_declaration_kind_is_on_the_attribute_ledger() -> None:
         for row in contract["attribute_retirement"]["sites"]
     }
     assert (
-        "flagquantum/compiler/routing.py::CouplingMap::n_wires",
+        "flagquantum/compiler/topology/routing.py::CouplingMap::n_wires",
         "field",
     ) in retired
     assert (
         "flagquantum/remote/qpu/http.py::HttpQuantumProvider::default_n_wires",
         "instance",
     ) in retired
-    assert "flagquantum/compiler/routing.py::CouplingMap::n_wires" not in owned["field"]
+    assert (
+        "flagquantum/compiler/topology/routing.py::CouplingMap::n_wires"
+        not in owned["field"]
+    )
     # The exclusion list is split across two of the three kinds, and an instance
     # attribute is the one kind that has never reached a payload.
     assert {site.declaration for site in scanned.excluded} == {"field", "member"}

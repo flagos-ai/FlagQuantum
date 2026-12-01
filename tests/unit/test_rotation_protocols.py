@@ -1,3 +1,8 @@
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
 #  Copyright 2025 Google LLC
 #
 #  Licensed under the Apache License, Version 2.0 (the "License");
@@ -19,7 +24,6 @@ from collections.abc import Iterator
 
 import mpmath
 import numpy as np
-import pytest
 from numpy.typing import NDArray
 from scipy import stats
 
@@ -312,6 +316,7 @@ def test_synthesized_projective_append_and_full_branch_parity(
 def test_target_region_plot_matches_locked_patch_geometry(
     name: str, parameters: tuple[float, ...]
 ) -> None:
+    pytest.importorskip("matplotlib")
     from matplotlib.figure import Figure
     from qualtran.rotation_synthesis import protocols as source
 

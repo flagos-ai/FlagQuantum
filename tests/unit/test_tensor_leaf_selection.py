@@ -1,10 +1,15 @@
 """Selected custom action leaves and expanded gate leaves share one consumer."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
+
 from collections import Counter
 from collections.abc import Mapping
 
 import numpy as np
-import pytest
 import torch
 
 import flagquantum as fq

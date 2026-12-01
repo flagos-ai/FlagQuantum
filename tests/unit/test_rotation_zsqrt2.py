@@ -1,3 +1,8 @@
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("numpy")
+
 # Copyright 2025 Google LLC
 # SPDX-License-Identifier: Apache-2.0
 # Adapted from the locked Qualtran zsqrt2_test.py cases.
@@ -7,7 +12,6 @@ import math
 from typing import Any
 
 import numpy as np
-import pytest
 
 from flagquantum.synth import _zsqrt2 as rings
 from tests.unit import rotation_ring_fixtures as tu

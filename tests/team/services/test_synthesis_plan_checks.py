@@ -9,7 +9,7 @@ import torch
 
 import flagquantum as fq
 from flagquantum.compiler import compile as compile_program
-from flagquantum.compiler._construction.constraints import CircuitLimits
+from flagquantum.compiler._construction.verification.constraints import CircuitLimits
 from flagquantum.compiler.layout import remove_layout_restore
 from flagquantum.compiler.topology.coupling import CouplingMap
 from flagquantum.core.ir import CircuitIR, MeasurementNode
@@ -18,7 +18,7 @@ from flagquantum.runtime.execution_plan_contract import (
     ExecutionPlanContractError,
     plan_execution_program,
 )
-from flagquantum.services._synthesis_execution import (
+from flagquantum.runtime.planner.synthesis import (
     ExecutionContractError,
     inspect_execution,
 )

@@ -1,5 +1,12 @@
 """Native mean estimation against the locked Bernoulli and Grover fixtures."""
 
+# Optional comparison dependencies must be checked before dependent imports.
+import pytest
+
+pytest.importorskip("cirq")
+pytest.importorskip("numpy")
+
+
 from collections import Counter
 from hashlib import sha1
 from importlib.metadata import version
@@ -10,7 +17,6 @@ from typing import Any
 
 import cirq
 import numpy as np
-import pytest
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.algorithms.primitives.mean_estimation_operator import (
