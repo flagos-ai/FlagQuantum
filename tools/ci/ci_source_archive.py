@@ -460,7 +460,7 @@ def _source_artifact_range(
     chunks: list[bytes] = []
     received = 0
     location = url
-    for attempt in range(3):
+    for attempt in range(6):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise TimeoutError("Source artifact transport deadline exceeded")
@@ -519,7 +519,7 @@ def _source_artifact_range(
                 return b"".join(chunks), location
         except HTTPError as error:
             error.close()
-            if error.code not in (408, 429, 500, 502, 503, 504) or attempt == 2:
+            if error.code not in (408, 429, 500, 502, 503, 504) or attempt == 5:
                 raise
         except IncompleteRead as error:
             if body_started:
@@ -529,13 +529,13 @@ def _source_artifact_range(
                     ) from error
                 chunks.append(error.partial)
                 received += len(error.partial)
-            if attempt == 2:
+            if attempt == 5:
                 raise
         except (URLError, RemoteDisconnected, TimeoutError):
-            if attempt == 2:
+            if attempt == 5:
                 raise
         print(
-            f"Resuming source artifact range at byte {start + received} ({attempt + 1}/2)",
+            f"Resuming source artifact range at byte {start + received} ({attempt + 1}/5)",
             flush=True,
         )
         time.sleep(min(attempt + 1, max(0.0, deadline - time.monotonic())))
@@ -604,7 +604,7 @@ def download_source_artifact(
         or not token
     ):
         raise ValueError("Invalid source artifact identity or existing retry output")
-    deadline = time.monotonic() + 95
+    deadline = time.monotonic() + 220
     base = f"{api.rstrip('/')}/repos/{repository}/actions"
     print("Verifying source artifact workflow identity", flush=True)
     run = json.loads(

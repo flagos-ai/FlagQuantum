@@ -612,14 +612,14 @@ jobs:
         name: Recover source artifact using verified HTTP/1 transport
         id: source-incremental-retry
         if: ${{ !cancelled() && steps.source-incremental-download.outcome == 'failure' }}
-        timeout-minutes: 2
+        timeout-minutes: 4
         env:
           GH_TOKEN: ${{ github.token }}
           FQ_CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           FQ_CI_SOURCE_ARTIFACT: ci-source-incremental-${{ needs.prepare-source.outputs.artifact-key }}
           FQ_CI_SOURCE_OUTPUT: "${{ steps.source-stage.outputs.path }}-incremental-retry"
         run: &source_artifact_retry_loader |
-          timeout --kill-after=5s 110s python3 - <<'PYTHON'
+          timeout --kill-after=5s 235s python3 - <<'PYTHON'
           import hashlib
           import json
           import os
@@ -724,7 +724,7 @@ jobs:
         name: Recover source artifact using verified HTTP/1 transport
         id: source-full-retry
         if: ${{ !cancelled() && steps.source-full-download.outcome == 'failure' }}
-        timeout-minutes: 2
+        timeout-minutes: 4
         env:
           GH_TOKEN: ${{ github.token }}
           FQ_CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -2907,7 +2907,7 @@ jobs:
       - name: Recover source artifact using verified HTTP/1 transport
         id: source-incremental-retry
         if: ${{ !cancelled() && steps.source-incremental-download.outcome == 'failure' }}
-        timeout-minutes: 2
+        timeout-minutes: 4
         env:
           GH_TOKEN: ${{ github.token }}
           FQ_CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}

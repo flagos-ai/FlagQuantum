@@ -373,7 +373,7 @@ def test_actual_precheckout_loader_verifies_blob_before_running_real_source_reco
     )
     lines = step["run"].splitlines()
     assert (
-        lines[0] == "timeout --kill-after=5s 110s python3 - <<'PYTHON'"
+        lines[0] == "timeout --kill-after=5s 235s python3 - <<'PYTHON'"
         and lines[-1] == "PYTHON"
     )
     script = "\n".join(lines[1:-1])
@@ -685,7 +685,7 @@ def test_range_authorization_and_missing_artifact_refusals_are_not_retried(
     assert calls == 1
 
 
-def test_a_persistently_broken_range_has_only_two_retries(
+def test_a_persistently_broken_range_has_only_five_retries(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls = 0
@@ -702,7 +702,7 @@ def test_a_persistently_broken_range_has_only_two_retries(
         source._source_artifact_range(
             "https://api.example/archive", "fixture", time.monotonic() + 60, 0, 7, 8
         )
-    assert calls == 3
+    assert calls == 6
 
 
 def test_a_truncated_range_is_never_accepted_as_complete(
@@ -732,7 +732,7 @@ def test_a_truncated_range_is_never_accepted_as_complete(
         source._source_artifact_range(
             "https://api.example/archive", "fixture", time.monotonic() + 60, 0, 7, 8
         )
-    assert calls == 3
+    assert calls == 6
 
 
 @pytest.mark.parametrize("corrupt", [False, True])
