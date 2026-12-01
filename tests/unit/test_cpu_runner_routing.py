@@ -433,7 +433,11 @@ def test_mixed_runtime_partitions_use_distinct_qualified_bw_recipients() -> None
     jobs = yaml.safe_load((WORKFLOWS / "ci.yml").read_text())["jobs"]
     rows = jobs["cpu-runtime"]["strategy"]["matrix"]["include"]
     assert [row["shard"] for row in rows] == list(range(128))
-    assert all(row["hosted-bucket"] == row["shard"] % 8 for row in rows)
+    assert all(
+        row["hosted-bucket"] == (4 if row["shard"] % 8 == 5 else row["shard"] % 8)
+        for row in rows
+    )
+    assert all(row["hosted-bucket"] != 5 for row in rows)
     expected = {
         30: "fq-bw1100-16-cpu15-validation",
         31: "fq-bw1100-2-cpu14-validation",
@@ -525,7 +529,7 @@ def test_linux_prerequisites_keep_forks_off_private_cpu_runners(
     else:
         assert job["runs-on"] == "ubuntu-latest"
         if name == "pre-commit":
-            assert job["concurrency"]["group"] == "flagquantum-gh-2"
+            assert job["concurrency"]["group"] == "flagquantum-gh-5"
     assert "pull_request_target" not in document.get("on", document.get(True, {}))
     assert job["concurrency"]["queue"] == "max"
     assert not job.get("continue-on-error", False)
@@ -641,6 +645,7 @@ def test_quality_capacity_is_independent_of_platform_and_package_builds() -> Non
         )
     }
     build_groups = platform_groups | package_groups
-    assert len(build_groups) == 3
+    assert len(build_groups) == 2
+    assert "flagquantum-gh-5" not in build_groups
     assert quality_group not in build_groups
     assert build_groups <= {f"flagquantum-gh-{slot}" for slot in range(8)}

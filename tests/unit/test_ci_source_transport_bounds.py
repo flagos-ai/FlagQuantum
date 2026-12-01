@@ -2,16 +2,97 @@
 
 from __future__ import annotations
 
+import hashlib
+import io
+import json
 import os
 import subprocess
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
+from urllib.error import HTTPError, URLError
 
 import pytest
 import yaml
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
+
+
+@pytest.mark.parametrize("workflow", ["ci.yml", "local-gpu.yml"])
+@pytest.mark.parametrize(
+    "fault,attempts,error",
+    [
+        ("transient", 2, None),
+        ("unavailable", 3, URLError),
+        ("server", 2, None),
+        ("forbidden", 1, HTTPError),
+        ("corrupt", 1, ValueError),
+    ],
+)
+def test_actual_helper_bootstrap_retries_transport_and_verifies_bytes(
+    workflow: str, fault: str, attempts: int, error: type[Exception] | None
+) -> None:
+    script = next(
+        step["run"]
+        for steps in _steps(workflow)
+        for step in steps
+        if step.get("id") == "source-incremental-retry"
+    )
+    bootstrap = script.split("\n", 1)[1].split("with tempfile.TemporaryDirectory", 1)[0]
+    code = b"verified helper bytes\n"
+    oid = hashlib.sha1(b"blob " + str(len(code)).encode() + b"\0" + code).hexdigest()
+    payload = json.dumps(
+        {
+            "data": {
+                "repository": {
+                    "object": {
+                        "text": code.decode(),
+                        "oid": "0" * 40 if fault == "corrupt" else oid,
+                        "byteSize": len(code),
+                        "isBinary": False,
+                        "isTruncated": False,
+                    }
+                }
+            }
+        }
+    ).encode()
+    calls = 0
+
+    def request(*args: Any, **kwargs: Any) -> io.BytesIO:
+        nonlocal calls
+        calls += 1
+        assert kwargs["timeout"] == 10
+        if fault == "unavailable" or (fault == "transient" and calls == 1):
+            raise URLError(TimeoutError("TLS handshake timeout"))
+        if fault == "forbidden" or (fault == "server" and calls == 1):
+            raise HTTPError(
+                "https://example.test",
+                403 if fault == "forbidden" else 503,
+                "failure",
+                {},
+                None,
+            )
+        return io.BytesIO(payload)
+
+    with (
+        patch.dict(
+            os.environ,
+            {
+                "GITHUB_REPOSITORY": "owner/repository",
+                "GITHUB_GRAPHQL_URL": "https://example.test/graphql",
+                "GITHUB_SHA": "a" * 40,
+                "GH_TOKEN": "test-only",
+            },
+        ),
+        patch("urllib.request.urlopen", request),
+    ):
+        if error is None:
+            exec(compile(bootstrap, "<workflow-bootstrap>", "exec"), {})
+        else:
+            with pytest.raises(error):
+                exec(compile(bootstrap, "<workflow-bootstrap>", "exec"), {})
+    assert calls == attempts
 
 
 def _steps(workflow: str) -> list[list[dict[str, Any]]]:

@@ -65,6 +65,37 @@ def _options(**changes: Any) -> fq.ExecutionOptions:
     )
 
 
+def test_result_association_revalidates_same_and_distinct_mutable_plans() -> None:
+    plan = fq.plan(fq.Circuit(1).h(0), options=_options())
+    checked = inspect_execution(plan)
+    result = fq.run(plan)
+    assert checked.verify_result(result).n_operations == 1
+    restored = ExecutionPlan.from_json(plan.to_json())
+    assert restored is not plan
+    assert checked.verify_result(replace(result, plan=restored)).n_operations == 1
+    original_bytes = plan.state_bytes
+    object.__setattr__(plan, "state_bytes", original_bytes + 16)
+    try:
+        with pytest.raises((ExecutionContractError, ExecutionPlanContractError)):
+            checked.verify_result(result)
+    finally:
+        object.__setattr__(plan, "state_bytes", original_bytes)
+    changed = replace(restored, state_bytes=original_bytes + 16)
+    with pytest.raises((ExecutionContractError, ExecutionPlanContractError)):
+        checked.verify_result(replace(result, plan=changed))
+    assert checked.verify_result(result).n_operations == 1
+
+
+def test_result_association_rejects_another_valid_program() -> None:
+    plan = fq.plan(fq.Circuit(1).h(0), options=_options())
+    checked = inspect_execution(plan)
+    other = fq.plan(fq.Circuit(1).x(0), options=_options())
+    other_result = fq.run(other)
+    with pytest.raises(ExecutionContractError, match="execution.identity"):
+        checked.verify_result(other_result)
+    assert checked.verify_result(fq.run(plan)).n_operations == 1
+
+
 def _routed() -> CircuitIR:
     source = fq.Circuit(3, dtype=torch.complex128).h(0).cx(0, 2)
     return remove_layout_restore(
