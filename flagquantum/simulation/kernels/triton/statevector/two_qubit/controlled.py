@@ -4,32 +4,36 @@ from __future__ import annotations
 
 import torch
 
-from .._target_pairs import apply_target_pairs
+from ..one_qubit import single_target
 
 
 def apply_ch_inplace(
     state: torch.Tensor, control_bit: int, target_bit: int
 ) -> torch.Tensor:
-    return apply_target_pairs(state, (control_bit, target_bit), "h")
+    return single_target._apply_gate(state, (control_bit, target_bit), single_target._h)
 
 
 def apply_cy_inplace(
     state: torch.Tensor, control_bit: int, target_bit: int
 ) -> torch.Tensor:
     """Apply diag(I, Y), preserving control-zero amplitudes exactly."""
-    return apply_target_pairs(state, (control_bit, target_bit), "y")
+    return single_target._apply_gate(state, (control_bit, target_bit), single_target._y)
 
 
 def apply_csx_inplace(
     state: torch.Tensor, control_bit: int, target_bit: int
 ) -> torch.Tensor:
-    return apply_target_pairs(state, (control_bit, target_bit), "sx")
+    return single_target._apply_gate(
+        state, (control_bit, target_bit), single_target._sx
+    )
 
 
 def apply_csxdg_inplace(
     state: torch.Tensor, control_bit: int, target_bit: int
 ) -> torch.Tensor:
-    return apply_target_pairs(state, (control_bit, target_bit), "sxdg")
+    return single_target._apply_gate(
+        state, (control_bit, target_bit), single_target._sxdg
+    )
 
 
 def apply_crx_inplace(
@@ -40,14 +44,18 @@ def apply_crx_inplace(
     Bits use LSB numbering and must be distinct. State and angle contracts match
     apply_rx_inplace. This implements diag(I, RX), including its relative phase.
     """
-    return apply_target_pairs(state, (control_bit, target_bit), "rx", theta)
+    return single_target._apply_gate(
+        state, (control_bit, target_bit), single_target._rx, theta
+    )
 
 
 def apply_cry_inplace(
     state: torch.Tensor, control_bit: int, target_bit: int, theta: float | torch.Tensor
 ) -> torch.Tensor:
     """Apply diag(I, RY), with the same contract as apply_crx_inplace."""
-    return apply_target_pairs(state, (control_bit, target_bit), "ry", theta)
+    return single_target._apply_gate(
+        state, (control_bit, target_bit), single_target._ry, theta
+    )
 
 
 __all__ = [
