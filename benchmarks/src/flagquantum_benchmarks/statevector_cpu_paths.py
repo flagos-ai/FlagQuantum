@@ -59,12 +59,12 @@ from typing import Any
 import torch
 
 import flagquantum as fq
-from flagquantum.benchmarking.contract import runtime_metadata, write_json_atomic
-from flagquantum.benchmarking.statevector_local import sequential_reference
 from flagquantum.core.operators.schema import canonical_opcode
 from flagquantum.simulation.statevector.operations import (
     _DIAGONAL_STATEVECTOR_GATES,
 )
+from flagquantum_benchmarks.contract import runtime_metadata, write_json_atomic
+from flagquantum_benchmarks.statevector_local import sequential_reference
 
 SCHEMA = "flagquantum.statevector.cpu_paths.v1"
 DEFAULT_SEED = 4417

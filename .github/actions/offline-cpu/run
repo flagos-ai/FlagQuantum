@@ -13,7 +13,7 @@ if [[ "${1:-}" == --prepare && "${0##*/}" == python ]]; then
     seed="$(/opt/ci/bin/python -c "import sysconfig; print(sysconfig.get_path(\"purelib\"))")"
     private="$("$FQ_CI_PRIVATE/venv/bin/python" -c "import sysconfig; print(sysconfig.get_path(\"purelib\"))")"
     printf "%s\n" "$seed" > "$private/locked-dependencies.pth"
-    "$FQ_CI_PRIVATE/venv/bin/python" -m pip --isolated install --no-index --no-deps --no-build-isolation -e .
+    "$FQ_CI_PRIVATE/venv/bin/python" -m pip --isolated install --no-index --no-deps --no-build-isolation -e . -e tools/validation -e benchmarks
     echo "Verified loopback-only network and installed the checkout offline"
   ' prepare "${FQ_CI_PROFILE##*-py}")
 elif [[ "${0##*/}" == torchrun ]]; then

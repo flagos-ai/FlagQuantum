@@ -134,6 +134,7 @@ if not __package__:
 
 from tools.architecture.source_relocations import (  # noqa: E402
     source_identity,
+    source_path,
 )
 from tools.architecture.source_relocations import (  # noqa: E402
     source_location as source_location,
@@ -941,7 +942,13 @@ def documentation_files(repository_root: Path | None = None) -> tuple[str, ...]:
     ).stdout
     return tuple(
         name
-        for name in sorted(set(listed.decode("utf-8").split("\0")))
+        for name in sorted(
+            {
+                source_path(root, entry).relative_to(root).as_posix()
+                for entry in listed.decode("utf-8").split(chr(0))
+                if entry
+            }
+        )
         if name.endswith(".md")
         and name not in DOCUMENTATION_EXCLUDED_FILES
         and not name.startswith(DOCUMENTATION_EXCLUDED_PREFIXES)
@@ -1016,7 +1023,13 @@ def prose_noun_census(
     ).stdout
     totals: Counter[str] = Counter()
     files: Counter[str] = Counter()
-    for name in sorted(set(listed.decode("utf-8").split("\0"))):
+    for name in sorted(
+        {
+            source_path(root, entry).relative_to(root).as_posix()
+            for entry in listed.decode("utf-8").split(chr(0))
+            if entry
+        }
+    ):
         if not name.endswith(".md"):
             continue
         text = (root / name).read_text(encoding="utf-8", errors="replace")

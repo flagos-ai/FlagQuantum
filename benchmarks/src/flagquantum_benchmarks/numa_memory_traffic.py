@@ -249,7 +249,8 @@ def parse_cpu_list(value: str) -> tuple[int, ...]:
 def _worker(payload_text: str) -> int:
     import torch
 
-    from ..simulation.kernels.native_cpu import native_cpu_adjoint_available
+    from flagquantum.simulation.kernels.native_cpu import native_cpu_adjoint_available
+
     from .differentiable_simulator_corpus import _engine_callable
 
     payload = json.loads(payload_text)
@@ -365,7 +366,7 @@ def _run_case(
         (
             sys.executable,
             "-m",
-            "flagquantum.benchmarking.numa_memory_traffic",
+            "flagquantum_benchmarks.numa_memory_traffic",
             "--worker-payload",
             json.dumps(payload, separators=(",", ":")),
         ),

@@ -7,6 +7,13 @@ import sys
 
 import pytest
 import torch
+from flagquantum_validation import (
+    FailureArtifact,
+    TolerancePolicy,
+    certification_matrix,
+    execute_certification_case,
+    generate_circuit_ir,
+)
 
 import flagquantum as fq
 import flagquantum.simulation.mps as fqmps
@@ -18,13 +25,6 @@ from flagquantum.runtime.observability.watchdog import (
     ProgressSnapshot,
 )
 from flagquantum.simulation import matrices
-from flagquantum.testing import (
-    FailureArtifact,
-    TolerancePolicy,
-    certification_matrix,
-    execute_certification_case,
-    generate_circuit_ir,
-)
 
 pytestmark = pytest.mark.unit
 

@@ -170,7 +170,6 @@ Repository = "https://github.com/flagos-ai/FlagQuantum"
 Issues = "https://github.com/flagos-ai/FlagQuantum/issues"
 
 [project.scripts]
-flagquantum-benchmark = "flagquantum.benchmarking.__main__:main"
 
 [project.entry-points."flagquantum.extensions"]
 "backend.qiskit_aer" = "flagquantum.ecosystem.qiskit.aer:create_extension"
@@ -341,6 +340,7 @@ python_version = "3.10"
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
+pythonpath = ["tools/validation/src", "benchmarks/src"]
 testpaths = ["tests"]
 python_files = ["test_*.py"]
 python_classes = ["Test*"]

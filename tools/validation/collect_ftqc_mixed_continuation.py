@@ -240,7 +240,7 @@ def command(
         else [
             str(python),
             "-m",
-            "flagquantum.benchmarking",
+            "flagquantum_benchmarks",
             "run",
             "ftqc_mixed_reference",
             "--n",

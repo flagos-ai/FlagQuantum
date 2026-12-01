@@ -1,0 +1,76 @@
+# Developer distribution extraction
+
+Extract the complete main-owned validation and benchmark implementations into
+separately installable repository distributions. No incoming-only implementation
+is copied from the unpublished PR 1084 rehearsal. Preserve algorithms, scientific
+assertions, schemas and all frozen artifacts. Update maintained imports, module
+CLI invocations and source-layout configuration atomically; remove old internal
+files without forwarders.
+
+Validation owns correctness helpers and evidence validators. Benchmarks owns
+workload runners and measurement/report generation. Neither belongs in the
+production wheel. Install both with pip install -e tools/validation -e benchmarks.
+Repository pytest uses their src directories directly; command-line tools and CI
+must install the developer distributions before invoking their module CLIs.
+
+## Finite public compatibility
+
+Runtime owns PhaseAwareWatchdog, ProgressSnapshot and StallDiagnosis. Retain their
+historical flagquantum.testing.watchdog serialization locator and parent exports:
+tests/fixtures/runtime_watchdog/original-public-types-v0.4.json and the existing
+public-payload tests prove released pickle paths, including method locators.
+Removal requires an approved versioned payload migration and release window.
+
+Keep only a lazy require_general_mps_capacity binding for the exact-byte workload
+benchmarks/internal/evidence/general_mps_capacity_16.py. Its release manifest
+binds the original file digest. The implementation belongs to the separate
+validation distribution and is loaded only on explicit access. Removal requires
+an approved successor workload and manifest. Frozen workload bytes and manifests
+remain unchanged. Internal consumers must use the authoritative new owners.
+
+## Acceptance
+
+Pending source, installed-wheel and published CI qualification. Verify original
+correctness and certification tests, benchmark registry/CLI tests, API and
+architecture checks, all maintained consumer imports, product wheel exclusion,
+standalone developer wheel installation and retained serialized payload locators.
+No broad passing claim is made by this preregistration.
+
+## Local qualification checkpoint
+
+All 45 main implementation files move from the production package. After
+normalizing namespace strings and removing import declarations, 43 of the 44
+Python modules have identical ASTs. The one executable adjustment is the QEC
+runner repository-root depth (parents[2] to parents[3]) required by the new src
+layout; its complete benchmark contract file passes. README is the other move.
+
+Original certification, correctness and serialization compatibility: 268 passed.
+All 21 affected benchmark-contract files: 335 passed, three optional skips.
+CLI/registry/report selection: 102 passed. Additional runners and training
+example: 16 passed. Offline CI, supply-chain and native-gradient contracts:
+94 passed. These selections overlap and must not be summed as unique tests.
+Ruff, Black, protected API and architecture gates pass. Vocabulary and layout
+qualification remains running; full published CI and product wheel are pending.
+
+Both separate developer wheels build offline, install into a fresh target and
+import from that target. The benchmark registry exposes 23 runners. Neither
+wheel contains production flagquantum package members. Frozen MPS workload,
+manifest and original watchdog fixture bytes equal the current main baseline.
+The product retains only __init__.py and watchdog.py in testing; benchmarking
+has no directory or forwarding module. Seven finite public bindings are listed
+in developer-distribution-public-compatibility.csv.
+
+CLI installation now belongs to the benchmark distribution. CI offline
+editable installation and hosted development installations include both developer
+distributions. The dedicated Linux performance workflow installs their local
+packages before invoking the benchmark module. Scientific schemas and command
+arguments remain unchanged.
+
+The complete vocabulary/layout selection finished with 112 passing and three
+failing cases in 472.47 seconds. Failures were historical renamed-definition
+locators after whole-file relocation. Resolve their paths through the existing
+whole-file source mapping when the former symbol has already been renamed;
+contracts and test assertions remain unchanged. All three failing cases pass
+on complete retry in 133.24 seconds. Existing source-relocation tests pass 9/9.
+Repository hygiene passes, with existing repository-growth notices retained.
+No full-suite repeat is claimed after the one-line locator correction.

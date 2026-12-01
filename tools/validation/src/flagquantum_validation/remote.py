@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from flagquantum.circuit import Circuit
 from flagquantum.compute.remote.packages import (
     CloudBackendProfile,
     DeploymentPackage,
@@ -14,8 +15,6 @@ from flagquantum.compute.remote.qpu.contracts import (
     build_result_metadata,
     build_submission_receipt,
 )
-
-from ..circuit import Circuit
 
 
 class InMemoryRemoteTarget(QuantumProvider):

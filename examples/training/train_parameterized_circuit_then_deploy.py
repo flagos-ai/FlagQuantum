@@ -15,12 +15,12 @@ import sys
 from pathlib import Path
 
 import torch
+from flagquantum_validation import InMemoryRemoteTarget
 
-from flagquantum.algorithms.primitives.hamiltonian import Hamiltonian, pauli_term
 from flagquantum.algorithms.optimization.vqe import run_vqe
+from flagquantum.algorithms.primitives.hamiltonian import Hamiltonian, pauli_term
 from flagquantum.compiler import CouplingMap
 from flagquantum.deployment import hamiltonian_expectation_from_counts
-from flagquantum.testing import InMemoryRemoteTarget
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 

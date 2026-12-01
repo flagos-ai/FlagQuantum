@@ -53,7 +53,7 @@ def main() -> int:
         runner_name = args.name
     else:
         # Backward-compatible shorthand:
-        # ``python -m flagquantum.benchmarking environment_probe ...``.
+        # ``python -m flagquantum_benchmarks environment_probe ...``.
         runner_name = args.command
         remainder = raw_arguments[1:]
     if runner_name not in names():

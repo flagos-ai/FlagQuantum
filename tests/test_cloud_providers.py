@@ -3,6 +3,7 @@
 from types import SimpleNamespace
 
 import pytest
+from flagquantum_validation import InMemoryRemoteTarget
 
 import flagquantum as fq
 import flagquantum.deployment as fqd
@@ -12,7 +13,6 @@ from flagquantum.compute.remote import (
     QuafuProvider,
 )
 from flagquantum.compute.remote.qpu import _quafu_sdk
-from flagquantum.testing import InMemoryRemoteTarget
 
 pytestmark = pytest.mark.integration
 

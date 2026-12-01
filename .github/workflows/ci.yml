@@ -209,7 +209,7 @@ jobs:
       - uses: ./.github/actions/isolated-python
       - run: python -m pip install --upgrade pip 'setuptools>=77.0.3' wheel
       - uses: ./.github/actions/install-cpu-torch
-      - run: python -m pip install --no-build-isolation -e '.[dev]'
+      - run: python -m pip install --no-build-isolation -e '.[dev]' -e tools/validation -e benchmarks
       - name: Strict type check of the whole package
         # Target 3.12 because numpy's bundled stubs use PEP 695 ``type``
         # statements, which mypy only parses at 3.12. The 3.10 and 3.11
@@ -426,7 +426,7 @@ jobs:
       - uses: ./.github/actions/isolated-python
       - run: python -m pip install --upgrade pip 'setuptools>=77.0.3' wheel
       - uses: ./.github/actions/install-cpu-torch
-      - run: python -m pip install --no-build-isolation -e '.[dev]'
+      - run: python -m pip install --no-build-isolation -e '.[dev]' -e tools/validation -e benchmarks
       - name: English repository content
         run: python tools/architecture/check_repository_language.py
       - name: Ruff production and test surface
@@ -476,7 +476,7 @@ jobs:
       - uses: ./.github/actions/isolated-python
       - run: python -m pip install --upgrade pip 'setuptools>=77.0.3' wheel
       - uses: ./.github/actions/install-cpu-torch
-      - run: python -m pip install --no-build-isolation -e '.[dev]'
+      - run: python -m pip install --no-build-isolation -e '.[dev]' -e tools/validation -e benchmarks
       # The two modules below resolve each performance claim's recorded
       # `code_version` against this repository's history. A depth-1 clone cannot
       # separate a revision it never fetched from one the repository never
@@ -532,7 +532,7 @@ jobs:
       - uses: ./.github/actions/isolated-python
       - run: python -m pip install --upgrade pip 'setuptools>=77.0.3' wheel
       - uses: ./.github/actions/install-cpu-torch
-      - run: python -m pip install --no-build-isolation -e '.[dev]'
+      - run: python -m pip install --no-build-isolation -e '.[dev]' -e tools/validation -e benchmarks
       # The six artifact validators in this job resolve the revision of the one
       # artifact each of them names, so an artifact no validator names was never
       # asked -- which is how nineteen artifacts under `artifacts/` came to record
@@ -1551,7 +1551,7 @@ jobs:
           self-hosted-pypi-index: ${{ vars.FQ_CI_PYPI_MIRROR || 'https://pypi.tuna.tsinghua.edu.cn/simple' }}
       - uses: ./.github/actions/install-cpu-torch
         if: runner.environment != 'self-hosted'
-      - run: python -m pip install --no-build-isolation -e '.[dev,jax]'
+      - run: python -m pip install --no-build-isolation -e '.[dev,jax]' -e tools/validation -e benchmarks
         if: runner.environment != 'self-hosted'
       - name: Verify the installed JAX runtime
         run: |
@@ -1660,7 +1660,7 @@ jobs:
           self-hosted-pypi-index: ${{ vars.FQ_CI_PYPI_MIRROR || 'https://pypi.tuna.tsinghua.edu.cn/simple' }}
       - uses: ./.github/actions/install-cpu-torch
       - name: Install the declared Azure extra
-        run: python -m pip install --no-build-isolation -e '.[dev,azure]'
+        run: python -m pip install --no-build-isolation -e '.[dev,azure]' -e tools/validation -e benchmarks
       - name: Verify the certified QDK Azure versions and the offline provider suite
         # No Azure credential, workspace resource id, or network submission is
         # used here. The suite exercises the fake workspace and target path plus
@@ -1880,7 +1880,7 @@ jobs:
         if: runner.environment == 'github-hosted'
         timeout-minutes: 8
       - if: runner.environment == 'github-hosted'
-        run: python -m pip install --no-build-isolation -e '.[dev]'
+        run: python -m pip install --no-build-isolation -e '.[dev]' -e tools/validation -e benchmarks
       - name: Select a private Qiskit wheel cache
         run: |
           if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
@@ -2042,7 +2042,7 @@ jobs:
       - uses: ./.github/actions/install-cpu-torch
         if: runner.environment != 'self-hosted'
         timeout-minutes: 8
-      - run: python -m pip install --no-build-isolation -e '.[dev]'
+      - run: python -m pip install --no-build-isolation -e '.[dev]' -e tools/validation -e benchmarks
         if: runner.environment != 'self-hosted'
       - name: Validate the CPU runtime before SDK certification
         run: |
@@ -2158,7 +2158,7 @@ jobs:
       - run: python -m pip install --upgrade pip 'setuptools>=77.0.3' wheel
       - uses: ./.github/actions/install-cpu-torch
         timeout-minutes: 8
-      - run: python -m pip install --no-build-isolation -e '.[dev]'
+      - run: python -m pip install --no-build-isolation -e '.[dev]' -e tools/validation -e benchmarks
       - name: Validate the CPU runtime before SDK certification
         run: |
           python -c "import torch; from flagquantum.simulation.kernels.native_cpu import adjoint; assert torch.version.cuda is None; assert adjoint.native_cpu_adjoint_available(), repr(adjoint._EXTENSION_ERROR)"
@@ -2230,7 +2230,7 @@ jobs:
           python-version: "3.12"
       - uses: ./.github/actions/isolated-python
       - uses: ./.github/actions/install-cpu-torch
-      - run: python -m pip install --no-build-isolation -e '.[dev]'
+      - run: python -m pip install --no-build-isolation -e '.[dev]' -e tools/validation -e benchmarks
       - name: Select the private CUDA-Q wheel directory
         run: echo "FQ_CUDAQ_WHEEL_DIRECTORY=$RUNNER_TEMP/cudaq-cu13-wheels" >> "$GITHUB_ENV"
       - name: Restore complete certified CUDA-Q wheel cache
@@ -2359,7 +2359,7 @@ jobs:
         with:
           self-hosted-pypi-index: ${{ vars.FQ_CI_PYPI_MIRROR || 'https://mirrors.aliyun.com/pypi/simple' }}
       - uses: ./.github/actions/install-cpu-torch
-      - run: python -m pip install --no-build-isolation -e '.[dev]'
+      - run: python -m pip install --no-build-isolation -e '.[dev]' -e tools/validation -e benchmarks
       - name: Verify both certified PennyLane versions
         run: |
           set -euxo pipefail
@@ -3413,7 +3413,7 @@ jobs:
       - uses: ./.github/actions/install-cpu-torch
       - name: Install project and security tooling
         run: >-
-          python -m pip install --no-build-isolation -e '.[dev]'
+          python -m pip install --no-build-isolation -e '.[dev]' -e tools/validation -e benchmarks
           pip-audit bandit cyclonedx-bom
       - name: Audit installed dependencies
         timeout-minutes: 8

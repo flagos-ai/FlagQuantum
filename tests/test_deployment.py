@@ -6,6 +6,7 @@ from dataclasses import replace
 
 import pytest
 import torch
+from flagquantum_validation import InMemoryRemoteTarget
 
 import flagquantum as fq
 import flagquantum.deployment as deployment
@@ -27,7 +28,6 @@ from flagquantum.runtime.results.counts import (
     expectation_z_from_counts,
     hamiltonian_expectation_from_counts,
 )
-from flagquantum.testing import InMemoryRemoteTarget
 
 pytestmark = pytest.mark.integration
 

@@ -89,13 +89,13 @@ def test_the_roster_is_the_set_the_row_names() -> None:
 
     # ``QuantumProvider`` does have a ninth direct subclass, and it is deliberately
     # not an adapter: the in-memory target is a testing double that lives in
-    # ``flagquantum.testing`` and is exported from neither ``remote.qpu`` nor
+    # ``flagquantum_validation`` and is exported from neither ``remote.qpu`` nor
     # ``remote``. A census that walked ``__subclasses__()`` would count it as a
     # provider and over-report the roster by one.
-    from flagquantum.testing import InMemoryRemoteTarget
+    from flagquantum_validation import InMemoryRemoteTarget
 
     assert issubclass(InMemoryRemoteTarget, qpu.QuantumProvider)
-    assert InMemoryRemoteTarget.__module__ == "flagquantum.testing.remote"
+    assert InMemoryRemoteTarget.__module__ == "flagquantum_validation.remote"
     exported_provider_classes = {
         getattr(qpu, name) for name in qpu.__all__ if name.endswith("Provider")
     }
