@@ -1,8 +1,8 @@
 # Observables
 
-This package owns the public mathematical observable model and the output
-requests shared by circuit and CPU dynamics workflows. Pauli requests lower to
-existing Core IR measurement nodes for `fq.run` and `fq.plan`; full-space matrix
+This package preserves public observable and output-request entry points.
+Core owns implementations in core/operators and core/measurement. Pauli requests
+lower to existing Core IR measurement nodes for `fq.run` and `fq.plan`; full-space matrix
 expectations use `flagquantum.lindblad`. This package does not execute numerical
 kernels, choose resources, or adapt providers.
 

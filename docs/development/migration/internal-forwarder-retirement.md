@@ -216,3 +216,10 @@ numerical/output-contract files280passed58device-skipped24.89s; tensor-network
 optimizer/placement35passed1.04s. Skips do not qualify devices. Frozen API,
 complete architecture, Ruff, Black and diff checks passed. Single-owner dispatch
 remains lazy; historical public object identities and _PauliTerm are retained.
+
+
+## Observable eager binding cleanup
+
+Before implementation: remove redundant _OWNERS and its lazy branch; every listed name already binds eagerly to Core. Preserve imports, __all__, _PauliTerm serialization and fermion/boson discovery. Correct README ownership. Run observable contracts, algebra and compatibility files, frozen API and architecture gates.
+
+Observable cleanup acceptance on the publication tree: five complete contract, algebra and compatibility files322passed20.95seconds; frozen public API, full architecture, Ruff, Black and diff checks pass. No new public locator or compatibility guarantee.

@@ -35,22 +35,6 @@ from ..core._qubit_aliases import warn_qubit_alias as warn_qubit_alias
 from ..core.ir import MeasurementNode as MeasurementNode
 from ..errors import CapabilityError as CapabilityError
 
-_OWNERS = {
-    "I": "flagquantum.core.operators.observable",
-    "Observable": "flagquantum.core.operators.observable",
-    "X": "flagquantum.core.operators.observable",
-    "Y": "flagquantum.core.operators.observable",
-    "Z": "flagquantum.core.operators.observable",
-    "OutputRequest": "flagquantum.core.measurement",
-    "counts": "flagquantum.core.measurement",
-    "density_matrix": "flagquantum.core.measurement",
-    "expectation": "flagquantum.core.measurement",
-    "lower_outputs": "flagquantum.core.measurement",
-    "probabilities": "flagquantum.core.measurement",
-    "samples": "flagquantum.core.measurement",
-    "vn_entropy": "flagquantum.core.measurement",
-}
-
 __all__ = (
     "I",
     "Observable",
@@ -72,10 +56,6 @@ __all__ = (
 def __getattr__(name: str) -> Any:
     if name.startswith("_"):
         raise AttributeError(name)
-    if name in _OWNERS:
-        value = getattr(_import_module(_OWNERS[name]), name)
-        globals()[name] = value
-        return value
     if name in _FERMION_EXPORTS:
         value = getattr(_import_module("flagquantum.core.operators.fermion"), name)
         globals()[name] = value
