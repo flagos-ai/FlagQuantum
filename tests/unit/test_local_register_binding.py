@@ -185,3 +185,52 @@ def test_registerless_scalar_export_replays_its_clean_lease() -> None:
     np.testing.assert_allclose(matrix, np.exp(0.37j) * np.eye(2), atol=1e-12, rtol=0)
     state = torch.tensor([1, 0], dtype=torch.complex128)
     assert torch.count_nonzero(torch.as_tensor(matrix) @ state) == 1
+
+
+@pytest.mark.parametrize("dirty", [False, True])
+def test_shared_allocation_capacity_retains_every_call_occurrence(dirty: bool) -> None:
+    from flagquantum.compiler.registers._local_register_binding import (
+        _allocation_capacity,
+    )
+    from flagquantum.compiler.registers.component_power import binary_power_program
+
+    bit = quantum_bit_type()
+    builder = ComponentProgramBuilder(Signature((Register("data", bit),)))
+    work = builder.allocate(3, dirty=dirty)
+    assert isinstance(work, RegisterBinding)
+    builder.free(work, dirty=dirty)
+    child = builder.finalize(builder.inputs)
+    record = binary_power_program(child, 20)
+    functions = {function.name: function for function in record.functions}
+    capacity = _allocation_capacity(functions, record.functions[0].name)
+    assert capacity == {dirty: 3 * 2**20, not dirty: 0}
+
+
+@pytest.mark.parametrize("dirty", [False, True])
+def test_shared_capacity_matches_literal_expanded_allocation_sum(dirty: bool) -> None:
+    from flagquantum.compiler.registers._local_register_binding import (
+        _allocation_capacity,
+    )
+    from flagquantum.compiler.registers.component_power import binary_power_program
+    from flagquantum.core.ir.program.register_verifier import executable_register_width
+
+    bit = quantum_bit_type()
+    builder = ComponentProgramBuilder(Signature((Register("data", bit),)))
+    work = builder.allocate(2, dirty=dirty)
+    assert isinstance(work, RegisterBinding)
+    builder.free(work, dirty=dirty)
+    record = binary_power_program(builder.finalize(builder.inputs), 5)
+    functions = {function.name: function for function in record.functions}
+    expected = {False: 0, True: 0}
+    pending = list(record.functions[0].blocks[0].operations)
+    while pending:
+        operation = pending.pop()
+        if operation.opcode == "call":
+            pending.extend(functions[operation.callee or ""].blocks[0].operations)
+        elif operation.opcode == "allocate_register":
+            assert operation.register_type is not None
+            assert operation.workspace_dirty is not None
+            expected[operation.workspace_dirty] += executable_register_width(
+                operation.register_type
+            )
+    assert _allocation_capacity(functions, record.functions[0].name) == expected

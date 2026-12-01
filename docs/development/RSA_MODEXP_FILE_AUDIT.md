@@ -337,3 +337,36 @@ invalid dimensions, noncoprime and full-ring cases. The dependency-policy scan
 still records457findings. Disk inspection found178MiB free; deleting only the
 ignored, regenerable local mypy cache recovered about63MiB. Other worktrees and
 environments were retained.
+
+## Complete local-binding allocation prepass, 2026-12-01
+
+Local register binding previously walked every expanded call occurrence just to
+sum clean and borrowed allocation capacity before the physical binder ran.
+It now computes the same sums in a nonrecursive dependency postorder, once per
+reachable definition, adding a child's capacity for every original call.
+Validation still precedes this private prepass. It retains the same conservative
+cumulative allocation bound, physical pool construction, call scheduling and
+compaction. This does not yet replace cumulative capacity with peak liveness or
+stream materialized instructions. Those remain separate scalability concerns.
+
+The complete local-binding and affected graph/register/ModExp consumer group
+passes63cases. Six width2/4 complete multiplication/ModExp bindings equal the
+unchanged published local binder, including events, feedback and output ownership.
+The full complex scalar carrier and ordinary append trajectory/batched tests
+remain active. Strict typing passes both changed files, and Black/Ruff, Compiler
+scope, architecture, IR/API and whitespace checks pass. Source primitive order
+and model costs do not change. Clean/borrowed power20 and literal power5 tests
+verify exact call multiplicity and capacity equality.
+
+An isolated power20 observation stores23definitions and44operations. Its old
+prepass visits6,291,454expanded operations in0.526363seconds. The new prepass
+takes0.000025667seconds and both report3,145,728clean allocation bits. This is a
+capacity-analysis observation, not quantum execution throughput. The initial
+measurement script used a nonexistent RegisterType.width field; the corrected
+probe uses num_qubits. The full2048 physical stream remains open.
+
+Receipts use g2-allocation-capacity-{focused,regression,equality,quality,profile,
+cirq16}-20261201.log in the reference environment. The previous complete2048
+stored graph evidence is reused because this change does not alter its builder.
+
+Cirq1.6 complete local/register/runtime replay passes27cases with2existing warnings.

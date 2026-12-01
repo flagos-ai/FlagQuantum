@@ -1,8 +1,9 @@
 """Prepare local physical bindings for finite register component adapters."""
 
+from collections.abc import Mapping
 from dataclasses import replace
 
-from ...core.ir.program import ProgramRecord, verify_program_record
+from ...core.ir.program import FunctionRecord, ProgramRecord, verify_program_record
 from ...core.ir.program.register_verifier import executable_register_width
 from .entry_bindings import entry_input_layout
 from .register_binding import (
@@ -43,18 +44,7 @@ def _bind_local_register_program(
     for width in widths:
         inputs.append(tuple(range(offset, offset + width)))
         offset += width
-    capacity = {False: 0, True: 0}
-    pending = list(function.blocks[0].operations)
-    while pending:
-        operation = pending.pop()
-        if operation.opcode == "call":
-            pending.extend(functions[operation.callee or ""].blocks[0].operations)
-        elif operation.opcode == "allocate_register":
-            assert operation.register_type is not None
-            assert operation.workspace_dirty is not None
-            capacity[operation.workspace_dirty] += executable_register_width(
-                operation.register_type
-            )
+    capacity = _allocation_capacity(functions, entry)
     bound = bind_register_program(
         record,
         tuple(inputs),
@@ -107,3 +97,38 @@ def _bind_local_register_program(
             for event in bound.events
         ),
     )
+
+
+def _allocation_capacity(
+    functions: Mapping[str, FunctionRecord], entry: str
+) -> dict[bool, int]:
+    """Count expanded allocations once per definition, retaining call multiplicity."""
+    capacities: dict[str, dict[bool, int]] = {}
+    pending = [(entry, False)]
+    while pending:
+        name, expanded = pending.pop()
+        if name in capacities:
+            continue
+        operations = functions[name].blocks[0].operations
+        if not expanded:
+            pending.append((name, True))
+            pending.extend(
+                (operation.callee or "", False)
+                for operation in operations
+                if operation.opcode == "call"
+            )
+            continue
+        capacity = {False: 0, True: 0}
+        for operation in reversed(operations):
+            if operation.opcode == "call":
+                child = capacities[operation.callee or ""]
+                capacity[False] += child[False]
+                capacity[True] += child[True]
+            elif operation.opcode == "allocate_register":
+                assert operation.register_type is not None
+                assert operation.workspace_dirty is not None
+                capacity[operation.workspace_dirty] += executable_register_width(
+                    operation.register_type
+                )
+        capacities[name] = capacity
+    return capacities[entry]
