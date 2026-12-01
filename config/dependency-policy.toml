@@ -42,7 +42,7 @@ ftqc-typing = ["numpy>=2.1,<3", "scipy>=1.15,<2", "attrs>=25,<27", "cirq-core>=1
 ftqc-reference = [
     "qualtran==0.7.0", "kickmix==0.1.dev0", "galois==0.4.11",
     # Qualtran's original serializer accepts bool through its integer field.
-    "protobuf==6.33.2", "opt-einsum==3.4.0",
+    "protobuf==6.33.2", "opt-einsum==3.4.0", "pyzx==0.9.0",
     "griffe==1.15.0", "tensorflow-docs==2023.5.24.56664", "astor==0.8.1", "pylint==3.3.9", "jinja2==3.1.6",
     "numpy>=2.1,<3", "cirq-core>=1.6.1,<1.8", "sympy>=1.13,<2",
     "pennylane>=0.44.1,<0.46", "qiskit[qasm3-import]>=2,<3",

@@ -9,7 +9,7 @@ runs:
         python tools/ftqc_source_inputs.py \
           --archive-cache "${RUNNER_TEMP}/ftqc-source-archives" \
           --destination ../ftqc-reference-env
-    - name: Supply verified notebook assets omitted from the reference wheel
+    - name: Supply verified assets omitted from the reference wheel
       shell: bash
       run: |
         python - <<'PYTHON'
@@ -25,6 +25,11 @@ runs:
             target = package / notebook.relative_to(source / 'qualtran')
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(notebook, target)
+        flamegraph = Path('qualtran/third_party/flamegraph/flamegraph.pl')
+        target = package / flamegraph.relative_to('qualtran')
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source / flamegraph, target)
+        target.chmod(target.stat().st_mode | 0o111)
         with urlopen('https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js', timeout=30) as response:
             data = response.read(1024 * 1024 + 1)
         assert hashlib.sha256(data).hexdigest() == 'f2094bbf6141b359722c4fe454eb6c4b0f0e42cc10cc7af921fc158fceb86539'
