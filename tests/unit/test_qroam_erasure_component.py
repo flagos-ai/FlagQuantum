@@ -71,7 +71,6 @@ def test_wrapper_matches_existing_source_call_without_filling_its_model_leaf() -
         ((4,), (1,), ((1, 0, 1, 1),), (1,), 0),
         ((3,), (0,), ((0, 1, 1),), (1,), 1),
         ((2, 2), (1, 1), ((0, 1, 1, 0),), (1,), 0),
-        ((2,), (1,), ((0, 0), (1, 0)), (0, 1), 0),
         ((2,), (1,), ((1, 0), (2, 3)), (1, 2), 0),
     ),
 )
@@ -113,3 +112,20 @@ def test_forward_erasure_joint_complex_state_every_small_history(
             2**count
         )
         torch.testing.assert_close(recovered, initial, atol=2e-11, rtol=0)
+
+
+def test_zero_width_dataset_retains_original_forward_boundary() -> None:
+    np = pytest.importorskip("numpy")
+    from qualtran.bloqs.data_loading.qroam_clean import QROAMClean
+
+    source = QROAMClean.build_from_data(
+        np.array([0, 0]),
+        np.array([1, 0]),
+        target_bitsizes=(0, 1),
+        log_block_sizes=(1,),
+    )
+    with pytest.raises(AssertionError):
+        source.decompose_bloq()
+    table = QroamCleanTable((2,), (1,), ((0, 0), (1, 0)))
+    with pytest.raises(ValueError, match="zero-width scalar load"):
+        qroam_clean_program(table, (0, 1))
