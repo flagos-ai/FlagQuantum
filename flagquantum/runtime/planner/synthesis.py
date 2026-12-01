@@ -25,9 +25,8 @@ from flagquantum.core.operators.schema import get_operator_schema
 from flagquantum.core.runtime_config import RuntimeConfig
 from flagquantum.runtime.execution_plan import ExecutionPlan
 from flagquantum.runtime.execution_plan_contract import (
+    _canonical_program,
     canonical_json,
-    plan_execution_program,
-    plan_program,
     plan_to_dict,
 )
 from flagquantum.runtime.results import ExecutionResult
@@ -86,6 +85,11 @@ def _program(plan: ExecutionPlan) -> CircuitIR:
             "require one exact local CPU torch statevector without noise or fallback",
         )
     program_fingerprint = fingerprints["program"]
+    # Decode this freshly validated snapshot once. Independent public calls
+    # still validate their own payload and all live controls below.
+    program_payload = payload["program"]
+    assert isinstance(program_payload, Mapping)
+    sealed_program = CircuitIR.from_dict(program_payload)
     del payload, fingerprints
     if plan.state_bytes != decision["state_bytes"]:
         raise ExecutionContractError(
@@ -125,14 +129,14 @@ def _program(plan: ExecutionPlan) -> CircuitIR:
             raise ExecutionContractError(
                 "execution.profile", "reset requires exact channel evolution"
             )
-        actual = plan_program(plan)
+        actual = sealed_program
         scheduled = replace(
             actual,
             instructions=tuple(
                 gate for layer in schedule_layers(actual) for gate in layer
             ),
         )
-        applied = plan_execution_program(plan)
+        applied = _canonical_program(sealed_program, plan)
         if (
             scheduled.instructions
             and scheduled.content_hash
@@ -142,7 +146,7 @@ def _program(plan: ExecutionPlan) -> CircuitIR:
                 "execution.layers", "reset schedule differs from the sealed sequence"
             )
     else:
-        actual = plan_execution_program(plan)
+        actual = _canonical_program(sealed_program, plan)
     if decision["mode"] == "mps":
         from flagquantum.runtime.planner.estimates import (
             estimate_mps_bytes,
