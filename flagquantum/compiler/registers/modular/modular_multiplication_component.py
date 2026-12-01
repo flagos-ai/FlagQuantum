@@ -46,16 +46,20 @@ def modular_multiplication_program(
         Signature.build_from_dtypes(ctrl=quantum_bit_type(), x=dtype)
     )
     result = builder.allocate(width)
+    scale = scaled_modular_addition_program(width, modulus, multiplier)
     added = builder.call_program(
-        scaled_modular_addition_program(width, modulus, multiplier),
+        scale,
         {"ctrl": builder.inputs["ctrl"], "x": builder.inputs["x"], "y": result},
     )
+    inverse_scale = -pow(multiplier, -1, modulus)
+    clear = scaled_modular_addition_program(width, modulus, inverse_scale)
     cleared = builder.call_program(
-        scaled_modular_addition_program(width, modulus, -pow(multiplier, -1, modulus)),
+        clear,
         {"ctrl": added["ctrl"], "x": added["y"], "y": added["x"]},
     )
+    swap = controlled_swap_program(width)
     swapped = builder.call_program(
-        controlled_swap_program(width),
+        swap,
         {"ctrl": cleared["ctrl"], "x": cleared["y"], "y": cleared["x"]},
     )
     cleared_result = swapped["y"]
@@ -64,10 +68,6 @@ def modular_multiplication_program(
     record = builder.finalize({"ctrl": swapped["ctrl"], "x": swapped["x"]})
     if not adjoint:
         return record
-    scale = scaled_modular_addition_program(width, modulus, multiplier)
-    inverse_scale = -pow(multiplier, -1, modulus)
-    clear = scaled_modular_addition_program(width, modulus, inverse_scale)
-    swap = controlled_swap_program(width)
     return adjoint_component_calls(
         record,
         (
