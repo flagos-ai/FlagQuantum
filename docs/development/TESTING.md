@@ -1341,7 +1341,7 @@ License metadata and package resource declarations come from the checkout's
 editable installation and do not require a new dependency image.
 
 The `ftqc-reference` matrix runs all tests carrying `ftqc_reference`, including
-integration examples, across 32 deterministic partitions with at most eight
+integration examples, across 32 deterministic partitions with at most five
 concurrent jobs. Each partition has a 60-minute limit and records line coverage.
 The coverage gate requires every native and reference partition to succeed and
 verifies their complete artifact inventory before combining measurements.

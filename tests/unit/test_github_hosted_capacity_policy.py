@@ -490,7 +490,12 @@ def test_coverage_shards_are_combined_before_the_policy_is_enforced() -> None:
     )
 
     final = _github_hosted_jobs("ci.yml")["coverage"]
-    assert final.get("needs") == ["prepare-source", "coverage-plan", "coverage-shard"]
+    assert final.get("needs") == [
+        "prepare-source",
+        "coverage-plan",
+        "coverage-shard",
+        "ftqc-reference",
+    ]
     assert final["runs-on"] == A800_CPU_ROUTE
     assert final["timeout-minutes"] == 20
     source_steps = final["steps"]
@@ -507,11 +512,13 @@ def test_coverage_shards_are_combined_before_the_policy_is_enforced() -> None:
         str(step.get("run", "")) for step in _steps("ci.yml", "coverage")
     )
     assert "needs.coverage-shard.result" in commands
+    assert "needs.ftqc-reference.result" in commands
     download = next(step for step in source_steps if step.get("id") == "coverage-data")
     assert "python3 -I tools/ci/ci_coverage_artifacts.py" in download["run"]
     assert '--run-id "$GITHUB_RUN_ID"' in download["run"]
     assert '--source-sha "$GITHUB_SHA"' in download["run"]
     assert '--count "$FQ_COVERAGE_SHARDS"' in download["run"]
+    assert '--reference-count "$FQ_REFERENCE_SHARDS"' in download["run"]
     assert download["timeout-minutes"] == 4
     assert not download.get("continue-on-error", False)
     assert not any(step.get("id") == "coverage-data-retry" for step in source_steps)
@@ -532,7 +539,9 @@ def test_coverage_download_validation_refuses_partial_or_corrupt_inputs(
 ):
     directory = tmp_path / "coverage-data"
     directory.mkdir()
-    for i in range(count):
+    reference_count = 32
+    total = count + reference_count
+    for i in range(total):
         with sqlite3.connect(directory / f".coverage.{i}") as connection:
             connection.execute("CREATE TABLE sample (value INTEGER)")
             connection.execute("INSERT INTO sample VALUES (1)")
@@ -541,7 +550,7 @@ def test_coverage_download_validation_refuses_partial_or_corrupt_inputs(
     elif case == "corrupt":
         (directory / ".coverage.2").write_bytes(b"truncated sqlite database")
     elif case == "unexpected":
-        (directory / f".coverage.{count}").write_bytes(b"stale prior shard")
+        (directory / f".coverage.{total}").write_bytes(b"stale prior shard")
     before = {p.name: p.read_bytes() for p in directory.iterdir()}
     step = next(
         step
@@ -554,6 +563,7 @@ def test_coverage_download_validation_refuses_partial_or_corrupt_inputs(
         env={
             **os.environ,
             "FQ_COVERAGE_SHARDS": str(count),
+            "FQ_REFERENCE_SHARDS": str(reference_count),
             "FQ_COVERAGE_INPUTS": str(directory),
         },
         cwd=tmp_path,
@@ -563,7 +573,7 @@ def test_coverage_download_validation_refuses_partial_or_corrupt_inputs(
     )
     if case == "complete":
         assert result.returncode == 0, result.stderr
-        assert f"Validated all {count}" in result.stdout
+        assert f"Validated all {total}" in result.stdout
     else:
         assert result.returncode != 0
         assert (
@@ -828,14 +838,24 @@ def test_pr_gate_template_preserves_strict_checks_without_a_merge_queue() -> Non
 
 @pytest.mark.parametrize("result", ["success", "failure", "cancelled", "skipped"])
 @pytest.mark.parametrize(
-    "upstream", ["cpu-core-3-12-tests", "cpu-runtime", "coverage-shard"]
+    "upstream",
+    ["cpu-core-3-12-tests", "cpu-runtime", "coverage-shard", "ftqc-reference"],
 )
 def test_integration_aggregation_never_accepts_an_unsuccessful_suite(
     result: str, upstream: str
 ) -> None:
-    job = "coverage" if upstream == "coverage-shard" else "cpu-core-3-12"
+    job = (
+        "coverage"
+        if upstream in ("coverage-shard", "ftqc-reference")
+        else "cpu-core-3-12"
+    )
     command = _steps("ci.yml", job)[0]["run"]
-    for name in ("cpu-core-3-12-tests", "cpu-runtime", "coverage-shard"):
+    for name in (
+        "cpu-core-3-12-tests",
+        "cpu-runtime",
+        "coverage-shard",
+        "ftqc-reference",
+    ):
         command = command.replace(
             "${{ needs." + name + ".result }}",
             result if name == upstream else "success",

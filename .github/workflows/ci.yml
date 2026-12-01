@@ -3461,13 +3461,77 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      max-parallel: 8
+      max-parallel: 5
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
+        include:
+          - shard: 0
+            hosted-bucket: 0
+          - shard: 1
+            hosted-bucket: 1
+          - shard: 2
+            hosted-bucket: 2
+          - shard: 3
+            hosted-bucket: 3
+          - shard: 4
+            hosted-bucket: 4
+          - shard: 5
+            hosted-bucket: 0
+          - shard: 6
+            hosted-bucket: 0
+          - shard: 7
+            hosted-bucket: 1
+          - shard: 8
+            hosted-bucket: 2
+          - shard: 9
+            hosted-bucket: 3
+          - shard: 10
+            hosted-bucket: 4
+          - shard: 11
+            hosted-bucket: 0
+          - shard: 12
+            hosted-bucket: 0
+          - shard: 13
+            hosted-bucket: 1
+          - shard: 14
+            hosted-bucket: 2
+          - shard: 15
+            hosted-bucket: 3
+          - shard: 16
+            hosted-bucket: 4
+          - shard: 17
+            hosted-bucket: 0
+          - shard: 18
+            hosted-bucket: 0
+          - shard: 19
+            hosted-bucket: 1
+          - shard: 20
+            hosted-bucket: 2
+          - shard: 21
+            hosted-bucket: 3
+          - shard: 22
+            hosted-bucket: 4
+          - shard: 23
+            hosted-bucket: 0
+          - shard: 24
+            hosted-bucket: 0
+          - shard: 25
+            hosted-bucket: 1
+          - shard: 26
+            hosted-bucket: 2
+          - shard: 27
+            hosted-bucket: 3
+          - shard: 28
+            hosted-bucket: 4
+          - shard: 29
+            hosted-bucket: 0
+          - shard: 30
+            hosted-bucket: 0
+          - shard: 31
+            hosted-bucket: 1
     permissions:
       contents: read
     concurrency:
-      group: flagquantum-reference-${{ github.run_id }}-${{ matrix.shard }}
+      group: flagquantum-gh-${{ matrix.hosted-bucket }}
       queue: max
     env:
       FQ_COVERAGE_SHARDS: ${{ needs.coverage-plan.outputs.count }}
