@@ -19,15 +19,20 @@ from flagquantum.simulation.tensor_network.entrypoints import (
     tensor_network_basis_effect,
 )
 from flagquantum.simulation.unitary import get_unitary
+from tests._reference_dependencies import unavailable_reference
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
 
 @pytest.mark.parametrize("bit", [0, 1])
 def test_original_eigenstate_preparation_followed_by_y(bit: int) -> None:
-    import cirq
-    from qualtran import BloqBuilder
-    from qualtran.bloqs.basic_gates import MinusState, PlusState, YGate
+    try:
+        import cirq
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
+    from qualtran._infra.composite_bloq import BloqBuilder
+    from qualtran.bloqs.basic_gates.x_basis import MinusState, PlusState
+    from qualtran.bloqs.basic_gates.y_gate import YGate
 
     source = BloqBuilder()
     q = source.add((MinusState if bit else PlusState)())
@@ -55,9 +60,10 @@ def test_original_eigenstate_preparation_followed_by_y(bit: int) -> None:
 def test_original_atomic_matrix_and_pennylane_roundtrip(
     opcode: Literal["y", "cy"],
 ) -> None:
-    from qualtran.bloqs.basic_gates import CYGate, YGate
+    from qualtran.bloqs.basic_gates.y_gate import CYGate, YGate
     from qualtran.cirq_interop.t_complexity_protocol import t_complexity
-    from qualtran.resource_counting import QECGatesCost, get_cost_value
+    from qualtran.resource_counting._bloq_counts import QECGatesCost
+    from qualtran.resource_counting._costing import get_cost_value
 
     width = 1 if opcode == "y" else 2
     gates = (
@@ -105,8 +111,9 @@ def test_original_atomic_matrix_and_pennylane_roundtrip(
 
 
 def test_original_active_cy_contracts_to_y() -> None:
-    from qualtran import BloqBuilder
-    from qualtran.bloqs.basic_gates import CYGate, OneEffect, OneState
+    from qualtran._infra.composite_bloq import BloqBuilder
+    from qualtran.bloqs.basic_gates.y_gate import CYGate
+    from qualtran.bloqs.basic_gates.z_basis import OneEffect, OneState
 
     source = BloqBuilder()
     target = source.add_register("q", 1)
@@ -131,8 +138,11 @@ def test_original_active_cy_contracts_to_y() -> None:
 
 
 def test_original_cy_cirq_shape_operand_order_and_resource_key() -> None:
-    import cirq
-    from qualtran.bloqs.basic_gates import CYGate
+    try:
+        import cirq
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
+    from qualtran.bloqs.basic_gates.y_gate import CYGate
 
     from flagquantum.ecosystem.cirq.resource_keys import cirq_gate_resource_key
 

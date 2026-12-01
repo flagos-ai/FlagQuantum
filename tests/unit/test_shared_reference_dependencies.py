@@ -110,6 +110,16 @@ print(json.dumps(result))
         ("test_classical_swap", "numpy", None),
         ("test_classical_swap", "sympy", None),
         ("test_block_encoding_ui_export", "numpy", None),
+        (
+            "test_y_gate_file",
+            "cirq",
+            ("test_original_eigenstate_preparation_followed_by_y", (0,)),
+        ),
+        (
+            "test_y_atom_source_binding",
+            "cirq",
+            ("test_original_cy_inverse_mapping_failure_is_retained", ()),
+        ),
         ("test_chebyshev_block_encoding", "numpy", None),
         (
             "test_chebyshev_external_file",

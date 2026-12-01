@@ -15,6 +15,7 @@ from flagquantum.compiler._component_trace.resource_generalization import Cliffo
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.ecosystem.cirq._register_emitter import import_register_emitter
 from flagquantum.simulation.unitary import get_unitary
+from tests._reference_dependencies import unavailable_reference
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
@@ -150,7 +151,10 @@ def test_complete_native_score_matches_source(gate: Literal["y", "cy"]) -> None:
 
 
 def test_original_cy_inverse_mapping_failure_is_retained() -> None:
-    import cirq
+    try:
+        import cirq
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
     from qualtran.bloqs.basic_gates.y_gate import CYGate
     from qualtran.cirq_interop._cirq_to_bloq import CirqGateAsBloq, cirq_gate_to_bloq
 

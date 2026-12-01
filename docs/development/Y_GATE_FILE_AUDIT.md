@@ -135,3 +135,8 @@ Black/Ruff, scope, language/links, architecture, IR/public API and both SDK
 contract checks. Frozen Y implementation/test blobs are checked by the actual
 capture fixture. Receipts are `ftqc-reference-env/g2-static-cy-*` outside the
 repository. Source runtime, gate counts and old source failure logs are retained.
+
+
+## Complete dependency consumer recertification on 2026-12-01
+
+Both complete Y/CY consumer files retain their frozen source hashes, literal operations, full complex operators, resource estimates and SDK source diagnostics. Three local Cirq imports now use the shared optional/mandatory dependency boundary. Four actual missing-Cirq profiles pass alongside the eleven existing complete consumer cases in each SDK lane. Cirq1.6 has one existing source warning. Strict three-file typing uses source defining modules without changing source objects. Black/Ruff, scope, architecture, IR/API and whitespace pass. Prior full420shared absence and100register/integration receipts are reused. The global dependency gate remains failed with464findings, reduced from467. No parent G2 acceptance or quantum implementation changes. Receipts use g2-y-consumer-recertification-20261201 in ftqc-reference-env.
