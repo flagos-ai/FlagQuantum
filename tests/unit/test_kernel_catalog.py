@@ -48,9 +48,9 @@ def _literal_all(tree: ast.Module) -> set[str]:
 def test_current_catalog_is_valid_and_has_expected_inventory() -> None:
     validate_catalog()
 
-    assert len(SEMANTICS) == 34
-    assert len(IMPLEMENTATIONS) == 42
-    assert len(EVIDENCE) == 42
+    assert len(SEMANTICS) == 63
+    assert len(IMPLEMENTATIONS) == 76
+    assert len(EVIDENCE) == 76
     assert {semantic.domain for semantic in SEMANTICS} == {
         "gradient",
         "mps",
@@ -114,10 +114,16 @@ def test_catalog_covers_every_triton_wrapper() -> None:
         if implementation.provider == "triton"
     }
     exported: set[tuple[str, str]] = set()
-    for source in sorted(triton_directory.glob("*.py")):
-        if source.name in {"__init__.py", "_jit.py"}:
+    for source in sorted(triton_directory.rglob("*.py")):
+        relative = source.relative_to(triton_directory)
+        if (
+            source.name in {"__init__.py", "_jit.py"}
+            or relative.parts[0] == "extensions"
+        ):
             continue
-        module = f"flagquantum.simulation.kernels.triton.{source.stem}"
+        module = ".".join(
+            ("flagquantum.simulation.kernels.triton", *relative.with_suffix("").parts)
+        )
         exported.update(
             (module, symbol) for symbol in _literal_all(_module_tree(module))
         )

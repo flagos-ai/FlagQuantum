@@ -42,7 +42,7 @@ DISTRIBUTION_SEMANTICS = frozenset(
     | INCOMPLETE_DISTRIBUTION_SEMANTICS
 )
 
-BUILTIN_BACKEND_NAMES = frozenset({"pytorch", "torch"})
+BUILTIN_BACKEND_NAMES = frozenset({"pytorch", "torch", "flagtree"})
 
 
 @runtime_checkable
@@ -229,6 +229,21 @@ def refresh_backend_registry() -> dict[str, BackendCapabilities]:
 
     pytorch = _build_pytorch_capabilities()
     registry: dict[str, BackendCapabilities] = {"pytorch": pytorch, "torch": pytorch}
+    registry["flagtree"] = BackendCapabilities(
+        name="flagtree",
+        tensor_backend="torch",
+        devices=("cuda",),
+        preferred_device="cuda",
+        dtypes=("complex64",),
+        supports_autograd=False,
+        supports_distributed=False,
+        supports_statevector=True,
+        supports_density_matrix=False,
+        supports_mps=False,
+        accelerators=tuple(
+            item for item in pytorch.accelerators if item.device_type == "cuda"
+        ),
+    )
     for name, capabilities in _BACKENDS.get().items():
         if capabilities.executor is not None:
             registry[name] = capabilities

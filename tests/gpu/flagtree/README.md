@@ -1,9 +1,9 @@
 # FlagTree kernel compatibility lane
 
-This lane proves that the shared sources under `flagquantum/kernels/triton/`
-compile and execute when the `triton` Python namespace is owned by the
-`flagtree` distribution. It is a compiler-substitution gate, not a second
-implementation catalog.
+This lane tests the shared kernels under `flagquantum/simulation/kernels/triton/`
+with the `flagtree` distribution providing the `triton` module. It also runs
+the [FlagTree statevector backend](../../../flagquantum/simulation/kernels/README.md#flagtree-statevector-backend)
+through `fq.run()` and compares each supported gate with PyTorch.
 
 The pinned image supplies Python 3.12, PyTorch 2.13.0 with CUDA 12.9, and GLIBC
 2.39. The build removes stock Triton before installing the NVIDIA FlagTree

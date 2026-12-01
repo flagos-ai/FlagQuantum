@@ -61,25 +61,27 @@ version and are never reused for a different semantic.
 
 ## Current inventory
 
-The catalog describes the code that already exists. It contains 32 semantics,
-34 Triton implementation entry points, and five FlagTree TLE implementation
-entry points; no planned kernel appears as an empty machine record.
+The catalog describes the code that already exists. It contains 63 semantics,
+71 Triton implementation entry points, and five FlagTree TLE implementation
+entry points. The gate-by-gate implementations are listed in the [statevector gate table](catalog/statevector_gates.py).
 
 | Catalog ID | Semantic ID | Implementation symbols |
 | --- | --- | --- |
-| FQK-SV-001 | `statevector.apply.matrix_1q.local` | `apply_complex64_local_1q`, `single_qubit_matrix`, `apply_complex64_local_1q_tle` (FlagTree TLE) |
-| FQK-SV-002 | `statevector.apply.cnot.local` | `apply_complex64_local_cx_inplace` |
+| FQK-SV-001 | `statevector.apply.matrix_1q.local` | `apply_complex64_local_1q`, `apply_matrix_1q`, `single_qubit_matrix`, `apply_complex64_local_1q_tle` (FlagTree TLE) |
+| FQK-SV-002 | `statevector.apply.cnot.local` | `apply_complex64_local_cx_inplace`, `apply_cx_inplace` |
 | FQK-SV-003 | `statevector.apply.cnot_sequence.local` | `apply_complex64_local_cx_segment`, `cx_sequence` |
 | FQK-SV-004 | `statevector.apply.ry_rz_pair.local` | `ry_rz_pair` |
 | FQK-SV-005 | `statevector.apply.rx_rz_sequence.local` | `repeated_rx_rz` |
 | FQK-SV-006 | `statevector.distributed.transpose_apply_1q` | `apply_complex64_transpose_1q_inplace`, `apply_complex64_transpose_1q_tle_inplace` (FlagTree TLE) |
 | FQK-SV-007 | `statevector.transport.control_subspace_pack` | `pack_complex64_control_one`, `pack_complex64_control_one_tle` (FlagTree TLE) |
 | FQK-SV-008 | `statevector.transport.control_subspace_unpack` | `unpack_complex64_control_one`, `unpack_complex64_control_one_tle` (FlagTree TLE) |
-| FQK-SV-009 | `statevector.apply.matrix_2q.local` | `apply_complex64_local_2q` |
+| FQK-SV-009 | `statevector.apply.matrix_2q.local` | `apply_complex64_local_2q`, `apply_matrix_2q` |
 | FQK-SV-010 | `statevector.apply.diagonal.local` | `apply_complex64_local_diagonal` |
 | FQK-SV-011 | `statevector.apply.pauli_rotation_2q.local` | `apply_complex64_local_pauli_rotation_2q` |
 | FQK-SV-013 | `statevector.apply.reversible_permutation_3q.local` | `apply_complex64_local_reversible_3q` |
 | FQK-SV-014 | `statevector.apply.swap_sequence.local` | `apply_complex64_local_swap_sequence` |
+| FQK-SV-015 | `statevector.initialize.basis.local` | `initialize_basis_state` |
+| FQK-SV-016 | `statevector.apply.hadamard.local` | `apply_h_inplace` |
 | FQK-GR-001 | `gradient.vjp.adjoint_1q.local` | `fused_complex64_local_1q_vjp_adjoint` |
 | FQK-GR-002 | `gradient.vjp.reversible_1q.local` | `fused_complex64_local_1q_reversible_vjp` |
 | FQK-GR-003 | `gradient.vjp.adjoint_1q.sharded` | `fused_complex64_sharded_1q_vjp_adjoint`, `fused_complex64_sharded_1q_vjp_adjoint_tle` (FlagTree TLE) |
@@ -104,6 +106,30 @@ Some current wrappers contain an internal PyTorch path for unsupported devices,
 dtypes, or shapes. The implementation record marks this with
 `internal_fallback=True`. This describes existing behavior; it does not mean
 that a fallback is a second specialized implementation.
+
+## FlagTree statevector backend
+
+The backend requires the `flagtree` distribution to be the sole provider of
+the `triton` module. The `flagquantum[cuda]` extra installs upstream Triton.
+For a working NVIDIA setup, see the [FlagTree test environment](../../../tests/gpu/flagtree/README.md).
+
+Execution starts from the zero basis state on one GPU and returns the final
+`complex64` statevector. See the [Bell circuit example](../../../README.md#run-a-statevector-circuit-with-flagtree).
+The executor uses the following gate families under `triton/statevector/`.
+The [gate table](catalog/statevector_gates.py) maps each IR opcode to its implementation.
+
+| Source | Supported gate names |
+| --- | --- |
+| `permutation/` | I, X, CX, SWAP, CCX, CSWAP |
+| `diagonal/` | Z, S, SDG, T, TDG, CZ, RZ, CRZ, RZZ, Phase, U1, CPhase |
+| `single_target.py` | H, Y, CY, SX, SXDG, RX, RY, CRX, CRY, U2, U3 |
+| `pauli_rotation.py` | RXX, RYY |
+
+`initialization.py` also supports a chosen basis index for direct kernel calls.
+`matrix/` provides direct 2×2 and 4×4 matrix operations with optional output buffers.
+The named-gate executor accepts scalar and per-batch angles. Measurements,
+custom matrices in circuits, gradients and multi-device execution are outside
+its current scope. The gate kernels are adapted from FlagGems-Quantum (Apache-2.0).
 
 ## Provider roles
 
@@ -1359,16 +1385,16 @@ Implementation maturity is independent:
 - **stable**: compatibility, fallback, accuracy, and performance regression
   policies are maintained.
 
-The current 32 semantics and 39 implementations are implemented. The 30 direct
+The catalog contains 63 semantics and 76 implementations. The 30 direct
 Triton `-A` implementations from SV-001 through SV-011, SV-013, SV-014,
 GR-001 through GR-006, MPS-001 through MPS-008, and MEAS-001 through MEAS-003
 are provisional after evidenced support-window validation. Provisional maturity
 does not itself imply public default dispatch: MPS-001 remains opt-in for the
 end-to-end reason above, SV-011 has an evidenced bounded default route, and the
 other listed routes have evidenced default-dispatch promotions. The two
-generic-autograd Triton `-B` implementations, the two NUM implementations, and
-the five explicit FlagTree implementations remain experimental, for nine
-experimental implementations in total.
+generic-autograd Triton `-B` implementations, the two NUM implementations,
+the FP64 actions, the gate-by-gate statevector kernels, and the five explicit
+FlagTree implementations remain experimental.
 The rest of the 100/800 portfolio is planned or candidate work, not shipped
 capability.
 
