@@ -84,3 +84,23 @@ requirements remain compared. Remove the now-empty product scripts table.
 The actual checkout versus main baseline manifest comparison passes, and all
 41 offline-environment tests pass, including positive and negative script probes.
 No image dependency exception, contract update or scientific test relaxation.
+
+## Published documentation link correction
+
+The relocated benchmark README retains two relative links based on its former
+package depth. Correct their repository-relative depth before requalification.
+Preserve both target documents and their scientific baseline content. Run the
+complete documentation-link gate after editing; do not exclude the moved README.
+
+Qualification: all 1,990 Markdown files pass the full local-link and anchor
+gate. The native macOS arm64 product wheel builds offline in 12.29 seconds
+(4,266,631 bytes), and the sdist builds in 2.31 seconds (3,198,879 bytes).
+Both pass artifact policy and exact Python source membership/byte comparison.
+The wheel contains no retired benchmarking modules and only the two documented
+public testing compatibility files. A fresh target installation, with the
+existing PyTorch dependency placed beside it using a symlink, loads the native
+extension, executes a Bell-state circuit, round-trips the historical watchdog
+type through pickle, and confirms the retired benchmark module is absent.
+The initial split-directory target probe failed to locate PyTorch OpenMP; its
+receipt is retained, and no wheel or library-path code was modified.
+Published CI and execution-duration qualification remain pending.

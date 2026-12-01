@@ -25,7 +25,7 @@ not create evidence for hardware that was not observed.
   Install the Stim/PyMatching extras. Run one process per shot-count case; process
   RSS includes imports, warmups and repetitions and is not exclusive sampler
   memory. Visible batch tensor bytes exclude engine/SDK scratch and temporaries.
-  See [the baseline protocol](../../docs/development/FTQC_SAMPLING_PHASE_BASELINE.md).
+  See [the baseline protocol](../../../docs/development/FTQC_SAMPLING_PHASE_BASELINE.md).
 
 Research plots and one-off comparisons belong under `benchmarks/`, not in this
 importable package. A runner may contain an explicit reference implementation
@@ -132,4 +132,4 @@ Markdown table.
 
 - `ftqc_exact_reference.py`: observe W1-A H-T-H construction, planning and
   execution through existing public APIs. Core CPU only, no performance gate.
-  See [the exact reference baseline](../../docs/development/FTQC_EXACT_REFERENCE_BASELINE.md).
+  See [the exact reference baseline](../../../docs/development/FTQC_EXACT_REFERENCE_BASELINE.md).
