@@ -1,7 +1,6 @@
 """Complete frozen setup entry and existing native metadata build consumer."""
 
 import runpy
-import sys
 from collections.abc import Callable, Mapping
 from email.parser import Parser
 from hashlib import sha1
@@ -15,9 +14,9 @@ from setuptools.build_meta import prepare_metadata_for_build_wheel
 
 from flagquantum.version import __version__
 
-if sys.version_info >= (3, 11):
+try:
     import tomllib
-else:  # pragma: no cover - Python 3.10
+except ModuleNotFoundError:  # pragma: no cover - Python 3.10
     import tomli as tomllib
 
 pytestmark = pytest.mark.unit
