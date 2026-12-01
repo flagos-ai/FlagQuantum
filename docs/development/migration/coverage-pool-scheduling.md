@@ -62,3 +62,23 @@ retains four CPUs, 24 GiB and the exclusive-test profile. Embedding work occurs
 in the original module setup fixture; setup is retained and is not misreported
 as a scientific test-call duration. This qualifies the seven changed routes,
 not the still-running full workflow or its long optimizer workloads.
+
+## Subsequent wide-state worker termination
+
+At `e782c09fbb17ee9575e8d56c6f6b0a7dfb8e59ac`, run 46438564561 job
+141922451550 terminates the complete glued-trees 20-bit state oracle with
+worker exit status -9 (SIGKILL). The job used BW registration
+`fq-bw1100-11-cpu16`, four CPUs, 24 GiB and one worker with four threads.
+The failure occurs in the actual test after successful source recovery and
+dependency consistency checks. No Python assertion or native traceback
+establishes its cause; OOM is not proven by this report. The job takes 306
+seconds and the failed pytest phase 117.33 seconds.
+
+The earlier successful BW qualification remains historical evidence but is
+insufficient to establish reliable execution of this memory-intensive oracle.
+Route this unchanged singleton to the existing A800 CPU pool, whose admitted
+memory is larger, independently of its elapsed-time hint. The other six
+qualified serial routes remain on BW. Preserve all 20 bits, all 200 terms, ten
+repetitions, the original first time and the complete independent state
+comparison. No test reduction, runner reconfiguration or automatic retry is
+introduced. Remote acceptance of the larger-memory route is still required.
