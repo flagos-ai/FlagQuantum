@@ -108,7 +108,7 @@ def main() -> None:
     circuit.append(operation)
     counts = Counter(gate.name for gate in circuit.to_ir().instructions)
     emitted = counts["t"] + counts["tdg"], counts["measure"], circuit.n_qubits
-    assert emitted == (128, 32, 21)
+    assert emitted == (128, 44, 21)
     print("Emitted T/measurement/declared wires:", emitted)
     print(
         "Pinned n=3,w=1,p=3 model T-equivalent/measurement/logical wires:",

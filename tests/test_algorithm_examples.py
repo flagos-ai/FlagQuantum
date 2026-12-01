@@ -1,11 +1,10 @@
-"""Run every example under ``examples/algorithms/`` the way a user would.
+"""Run the core algorithm and register workflows as documented.
 
 A script nothing runs is the defect these examples exist to fix, so each one is
 executed here as a subprocess -- the documented ``python -m examples.algorithms.<name>``
 command, from the repository root -- and its printed values are asserted. The
-inventory test below compares the directory's contents against the list this
-module runs, so a script added to the directory without a test fails rather than
-being skipped.
+inventory test also includes the FTQC examples owned by their domain tests, so
+a script added without a declared test owner fails.
 
 Each script's premise line is checked for a phrase and not for its presence:
 ``PREMISE_PHRASES`` below pins the load-bearing half of every unit's advantage
@@ -21,6 +20,7 @@ phrase was chosen and for what it leaves uncovered.
 
 from __future__ import annotations
 
+import json
 import math
 import re
 import subprocess
@@ -2000,10 +2000,15 @@ def test_register_example_executes_its_workflow(name: str) -> None:
 def test_the_example_directory_is_covered_and_indexed() -> None:
     scripts = sorted(path.name for path in EXAMPLES.glob("*.py"))
     assert set(SCRIPTS).isdisjoint(REGISTER_EXAMPLES)
-    expected = sorted(f"{name}.py" for name in (*SCRIPTS, *REGISTER_EXAMPLES))
+    ftqc = json.loads(
+        (ROOT / "tests/fixtures/ftqc_algorithm_examples.json").read_text()
+    )
+    assert set(ftqc).isdisjoint((*SCRIPTS, *REGISTER_EXAMPLES))
+    assert all((ROOT / test).is_file() for tests in ftqc.values() for test in tests)
+    expected = sorted(f"{name}.py" for name in (*SCRIPTS, *REGISTER_EXAMPLES, *ftqc))
 
     assert scripts == expected, (
-        "every script in examples/algorithms/ must be run by this module: add it to "
+        "every script in examples/algorithms/ must have a test owner: add it to "
         f"the corresponding inventory, or remove it. Found {scripts}, expected {expected}"
     )
     assert sorted(PREMISE_PHRASES) == sorted(SCRIPTS), (
@@ -2012,7 +2017,10 @@ def test_the_example_directory_is_covered_and_indexed() -> None:
         f"{sorted(PREMISE_PHRASES)}, expected {sorted(SCRIPTS)}"
     )
     index = (EXAMPLES / "README.md").read_text(encoding="utf-8")
-    for name in scripts:
+    assert "ftqc_algorithm_examples.json" in index
+    for name in expected:
+        if name.removesuffix(".py") in ftqc:
+            continue
         assert name in index, f"examples/algorithms/README.md does not list {name}"
 
 

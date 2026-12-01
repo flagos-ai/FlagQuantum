@@ -59,8 +59,9 @@ python -m examples.algorithms.classical_montgomery_values
 
 It verifies representation conversion/product/inverse, generic array round trip,
 scalar/bit-array window histories and forward/adjoint `circuit.append(op)` IR.
-The fixed 21-wire sample still emits 128 T and 32 measurements; its pinned model
-sample is printed separately. This example does not execute the 21-wire circuit;
+The fixed 21-wire component-graph sample emits 128 T and 44 measurements; its
+pinned model sample remains 128 T and 32 measurements and is printed separately.
+This example does not execute the 21-wire circuit;
 full quantum execution evidence is in the acceptance tests.
 
 G2-VAL15 adds 355 cases: exact source method values/types/errors and domain range

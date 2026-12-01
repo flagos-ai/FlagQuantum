@@ -1,5 +1,10 @@
 # Algorithm examples
 
+The [FTQC example test inventory](../../tests/fixtures/ftqc_algorithm_examples.json)
+lists additional register, resource and source-backed demonstrations and their
+owning tests. Examples without an existing domain caller run through
+`tests/integration/test_ftqc_algorithm_examples.py`.
+
 Runnable demonstrations of the Phase 2 algorithm units in
 `flagquantum.algorithms`, one per unit of that phase, plus a private constrained
 arithmetic synthesis workflow trial and native fermion workflows.

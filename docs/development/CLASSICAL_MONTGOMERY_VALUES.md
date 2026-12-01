@@ -68,7 +68,7 @@ python -m examples.algorithms.classical_montgomery_values
 
 It evaluates and independently composes the integer windows, then binds forward
 and exact adjoint operations with `circuit.append(op)`. For its fixed n=3,w=1,p=3
-case, emitted T/measurement/declared wires are 128/32/21; the pinned source model
+case, emitted T/measurement/declared wires are 128/44/21; the pinned source model
 sample is printed separately as 128/32/21. The example constructs IR and does not
 execute the 21-wire circuit. Full complex sparse trajectories, coherent spectators,
 retained outputs, clean workspace, source primitives/feedback and resource-model
