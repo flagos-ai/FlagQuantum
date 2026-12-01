@@ -16,7 +16,10 @@ from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic.execution import run_dynamic
 from tests.unit.test_field_linear import _source_type
 from tests.unit.test_kickmix_field_inverse import _apply_phase_certified_block
-from tests.unit.test_kickmix_field_linear import _block
+from tests.unit.test_kickmix_field_linear import (
+    _assert_measurement_value_streams,
+    _block,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -68,7 +71,7 @@ def test_controlled_product_and_unproduct_match_locked_stream(width: int) -> Non
         )
         if is_first and first_toggle is not None:
             reference.insert(first_toggle, f"BIT_STORE0 b{width}")
-        assert actual == reference
+        _assert_measurement_value_streams(actual, reference)
     counts = Counter(op.opcode for op in lowered.operations)
     assert counts["hmr"] == width
     if width == 8:
