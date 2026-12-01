@@ -208,3 +208,10 @@ Do not cancel the currently live run solely to make an observation disappear.
 
 Qualification: complete workflow/partition/routing/hardware132passed13.69s;
 RuffBlack/diff checks pass. Wall-time qualification requires changed-head CI.
+
+
+## Older-interpreter sixteen-partition qualification
+
+Exact c86d job142853863387 succeeds in768s, of which701s are the complete smoke/unit step and36s environment attachment. Three other completed recipients take614–651s. Increase only older-Python complete selections8to16deterministic partitions; each of eight existing qualified slots receives four serial jobs. Preserve full markers, environment absence checks and required aggregate names. Update complete-set/recipient-count witnesses and run partition, tier and routing policies. No new physical capacity or timing success claimed before changed-head CI.
+
+Qualification:119partition/tier/routing/hardware policy tests pass12.60s; RuffBlack/diff pass. Complete32matrix pairs cover both older interpreters and all16partitions on the same8qualified recipients. Remote timing pending.
