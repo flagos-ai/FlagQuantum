@@ -111,6 +111,9 @@ print(json.dumps(result))
         ("test_classical_swap", "sympy", None),
         ("test_block_encoding_ui_export", "numpy", None),
         ("test_chemistry_ui_export", "numpy", None),
+        ("test_other_ui_export", "numpy", None),
+        ("test_register_gate_ui_export", "numpy", None),
+        ("test_rotations_ui_export", "numpy", None),
         ("test_s_gate_file", "numpy", None),
         (
             "test_s_gate_file",

@@ -7,8 +7,14 @@ import types
 from pathlib import Path
 from typing import Any
 
-import numpy as np
 import pytest
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 
 from examples.algorithms import basic_gate_ui_export as basic
 from examples.algorithms import register_gate_ui_export as native
@@ -185,7 +191,7 @@ def _canonical_score(score: dict[str, Any]) -> dict[str, Any]:
 def test_fresh_source_decomposition_geometry_glyphs_and_order(
     originals: tuple[Any, dict[str, Any]], identifier: str
 ) -> None:
-    from qualtran.drawing import get_musical_score_data
+    from qualtran.drawing.musical_score import get_musical_score_data
 
     from examples.algorithms.basic_gate_decomposition import decomposition_program
 
@@ -223,7 +229,7 @@ def test_control_archive_collision_uses_fresh_instance_decompositions(
 ) -> None:
     metadata = source_metadata()
     source = originals[1]["ctrl_on_int"].decompose_bloq()
-    from qualtran.drawing import get_musical_score_data
+    from qualtran.drawing.musical_score import get_musical_score_data
 
     encoded = json.dumps(get_musical_score_data(source), cls=metadata["BloqEncoder"])
     assert "NOT_SERIALIZABLE" in encoded
@@ -240,7 +246,7 @@ def test_control_archive_collision_uses_fresh_instance_decompositions(
 def test_source_large_swap_rendering_failure_and_native_graph(
     originals: tuple[Any, dict[str, Any]], identifier: str, columns: int
 ) -> None:
-    from qualtran.drawing import get_musical_score_data
+    from qualtran.drawing.musical_score import get_musical_score_data
 
     with pytest.raises(IndexError, match="index out of range"):
         get_musical_score_data(originals[1][identifier].decompose_bloq())

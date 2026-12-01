@@ -494,3 +494,8 @@ The initial combined intake also ran the complete Chebyshev external file and fo
 ## Complete chemistry UI dependency consumer on 2026-12-01
 
 The complete chemistry catalogue consumer now guards its optional NumPy import through the existing unavailable_reference boundary. All43complete consumer cases and two actual optional/mandatory absence profiles pass45cases. Strict2, formatting, Ecosystem scope, architecture, IR/API and whitespace pass. All40original factory metadata comparisons and existing programme/encoding assertions remain active. This dependency adaptation emits no quantum instructions and introduces no resource model. Global dependency findings decrease461to460, with the remaining gate failure retained. Receipts use g2-chemistry-ui-dependency-20261201 in ftqc-reference-env.
+
+
+## Complete remaining UI catalogue consumers on 2026-12-01
+
+Miscellaneous, Basic Gates and rotations complete consumers now use the shared optional NumPy boundary. All119existing consumer cases and six real optional/mandatory absence profiles pass125cases in143.64seconds. The complete rotations export finishes normally. Strict4, Black/Ruff, Ecosystem scope, architecture, IR/API and whitespace pass. Three source drawing imports use their defining module with identical object identity. Complete original factories, register metadata, parameters, deterministic encodings, recursive child files and score geometry assertions remain active. The global dependency gate remains failed with457findings, reduced from460. Existing physical complex-amplitude, clean-work and separate gate/model receipts are reused. No parent G2 acceptance is inferred. Receipts use g2-ui-catalogue-dependencies-20261201 in ftqc-reference-env.
