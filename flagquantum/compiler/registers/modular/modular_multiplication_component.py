@@ -29,6 +29,17 @@ def modular_multiplication_program(
     representative. The source full-ring loader failure stays observable.
     The exact inverse retains both scales and reverses their typed calls.
     """
+    return _modular_multiplication_program(dtype, modulus, multiplier, adjoint=adjoint)
+
+
+def _modular_multiplication_program(
+    dtype: RegisterType,
+    modulus: int,
+    multiplier: int,
+    *,
+    adjoint: bool = False,
+    addition_bodies: dict[bool, ProgramRecord] | None = None,
+) -> ProgramRecord:
     if type(adjoint) is not bool:
         raise ValueError("Modular multiplication direction requires a boolean")
     width = executable_register_width(dtype)
@@ -46,7 +57,8 @@ def modular_multiplication_program(
         Signature.build_from_dtypes(ctrl=quantum_bit_type(), x=dtype)
     )
     result = builder.allocate(width)
-    addition_bodies: dict[bool, ProgramRecord] = {}
+    if addition_bodies is None:
+        addition_bodies = {}
     scale = _scaled_modular_addition_program(
         width, modulus, multiplier, addition_bodies=addition_bodies
     )

@@ -285,3 +285,55 @@ The scaled-addition owner exposes a private composition helper accepting directi
 Six complete width-2/4/8 forward and inverse Programs equal a138ca5c2 using both published owners loaded unchanged. Four width-2/4 physical bindings equal, including instructions, feedback and allocation events. The affected complete group passes228cases, Cirq1.6 passes74cases, strict4 and format/scope/architecture/IR/API checks pass. Construction tests verify one modular-add body per direction across both scales and fresh construction in the next invocation. Existing original phase, branch, cleanup and separate primitive/model certificates are reused through complete Program equality.
 
 Single local width-8 inverse observations change from9.965906to9.006286seconds and256917504to272957440RSS bytes, retaining9871definitions. Width-256 forward observations change from16.133540to13.749355seconds and254902272to265961472RSS bytes, retaining1931definitions. This is a construction-time improvement with increased observed peak memory. It does not resolve the2048-bit memory boundary. Receipts are g2-shared-add-{baseline-equality,regression,cirq16,quality,timing,forward-profile}-20261201.log. The full physical graph and stream remain open.
+
+## Share modular-add construction across exponentiation multipliers, 2026-12-01
+
+The multiplication implementation now accepts invocation-owned direction-indexed
+addition bodies through a private helper. Its existing public entry retains the
+same signature and independent invocation lifetime. ModExp supplies one mapping
+to all distinct multiplier constructions and their exact inverses. Laziness
+preserves original validation and first-use order. Each stored definition,
+namespace, operand, return value and call remains in its original position.
+This reuses construction of immutable dependencies without deleting logical
+source calls or changing physical primitive/model accounting.
+
+A fresh width64 intake found 46,528 call occurrences and 46,528 distinct call
+objects, so identity caching of existing calls cannot remove their storage.
+No such cache was introduced. Separate width256 baseline/new processes retain
+3,866 definitions. Construction observations are 31.806878 versus 32.552235
+seconds and 273,760,256 versus 254,427,136 peak RSS bytes. Memory decreases in
+this sample while construction time increases. These observations do not prove
+performance equivalence or full2048-bit construction.
+
+The complete five-file affected regression passes60cases with12existing
+warnings. Strict typing passes five complete files. Black/Ruff,Compiler scope,
+architecture,IR/API and whitespace checks pass. Construction tests verify one
+addition body per direction across distinct multipliers and a fresh mapping on
+the next invocation. Complete baseline Program/binding comparisons and the
+Cirq1.6 replay are recorded in the accompanying receipts after completion.
+Initial binding probes omitted the ModExp entry and explicit right-output
+ownership. Corrected comparisons use the existing entry/output/input-ownership
+contracts. Frozen source code and existing complex-phase,branch,clean-work and
+separate actual/model certificates remain unchanged.
+
+All six width2/4/8 forward/inverse Programs equal the unchanged published
+baseline. All four width2/4 complete bindings also equal, including instructions,
+measurement feedback, allocation events and returned ownership. Width8 physical
+binding is not rerun by this comparison. Its accepted physical evidence is
+reused through complete Program equality. Cirq1.6 construction/runtime replay
+passes17cases. Receipts are g2-exp-add-reuse-{equality,regression,cirq16,quality,
+profile,wide}-20261201.log in the reference environment. The final bounded wide
+probe remains a separate construction certificate, with its outcome appended
+when the process terminates.
+
+The changed-code bounded2048-bit stored graph completes in236.603557seconds,
+with780,959,744peakRSSbytes,3,866definitions and3,022,810stored operation
+occurrences. It remains below the existing768MiB limit and completes before
+the240second limit. This closes the previously incomplete stored-graph probe.
+Complete physical-stream expansion and numerical execution remain separate
+unverified obligations, so Q-0471 stays open. Fourteen baseline/current valid
+and invalid construction outcomes also agree, including empty exponents,
+invalid dimensions, noncoprime and full-ring cases. The dependency-policy scan
+still records457findings. Disk inspection found178MiB free; deleting only the
+ignored, regenerable local mypy cache recovered about63MiB. Other worktrees and
+environments were retained.

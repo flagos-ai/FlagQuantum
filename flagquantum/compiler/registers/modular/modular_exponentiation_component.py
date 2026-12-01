@@ -16,7 +16,7 @@ from ..component_adjoint import adjoint_component_calls
 from ..component_basis_vectors import integer_basis_function
 from ..component_builder import ComponentProgramBuilder
 from ..component_graph import _namespace_helpers
-from .modular_multiplication_component import modular_multiplication_program
+from .modular_multiplication_component import _modular_multiplication_program
 
 
 def modular_exponentiation_program(
@@ -69,17 +69,24 @@ def modular_exponentiation_program(
         (integer_basis_function("IntEffect", output_type, 1, state=False),)
     )
     pairs: list[tuple[ProgramRecord, ProgramRecord]] = [(state, effect)]
+    addition_bodies: dict[bool, ProgramRecord] = {}
     for index in reversed(range(exponent_width)):
         name = f"CModMulK({multiplier})"
         if name not in defined:
             if executable:
-                child = modular_multiplication_program(output_type, modulus, multiplier)
+                child = _modular_multiplication_program(
+                    output_type, modulus, multiplier, addition_bodies=addition_bodies
+                )
                 if adjoint:
                     pairs.append(
                         (
                             child,
-                            modular_multiplication_program(
-                                output_type, modulus, multiplier, adjoint=True
+                            _modular_multiplication_program(
+                                output_type,
+                                modulus,
+                                multiplier,
+                                adjoint=True,
+                                addition_bodies=addition_bodies,
                             ),
                         )
                     )

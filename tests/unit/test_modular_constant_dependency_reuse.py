@@ -67,3 +67,31 @@ def test_multiplication_shares_modular_add_body_across_scales(
         == record
     )
     assert calls == expected * 2
+
+
+@pytest.mark.parametrize("adjoint", [False, True])
+def test_exponentiation_shares_modular_add_body_across_multipliers(
+    monkeypatch: pytest.MonkeyPatch, adjoint: bool
+) -> None:
+    from flagquantum.compiler.registers.modular.modular_exponentiation_component import (
+        modular_exponentiation_program,
+    )
+
+    calls: list[bool] = []
+
+    def construct(
+        dtype: RegisterType, modulus: int, *, adjoint: bool = False
+    ) -> ProgramRecord:
+        calls.append(adjoint)
+        return controlled_modular_addition_program(dtype, modulus, adjoint=adjoint)
+
+    monkeypatch.setattr(
+        scaled_modular_addition_component,
+        "controlled_modular_addition_program",
+        construct,
+    )
+    record = modular_exponentiation_program(2, 3, 3, 2, adjoint=adjoint)
+    expected = [False, True] if adjoint else [False]
+    assert calls == expected
+    assert modular_exponentiation_program(2, 3, 3, 2, adjoint=adjoint) == record
+    assert calls == expected * 2
