@@ -391,7 +391,7 @@ def test_actual_precheckout_loader_verifies_blob_before_running_real_source_reco
         metadata["text"] += "\nraise RuntimeError('must never execute')\n"
 
     def query(request: source.Request, timeout: float) -> io.BytesIO:
-        assert timeout == 15 and request.data is not None
+        assert timeout == 10 and request.data is not None
         assert (
             json.loads(request.data)["variables"]["expression"]
             == bundle["sha"] + ":tools/ci/ci_source_archive.py"

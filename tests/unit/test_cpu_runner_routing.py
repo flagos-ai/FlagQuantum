@@ -1,5 +1,6 @@
 """Trusted CPU CI uses the dedicated pool without exposing it to fork PRs."""
 
+import json
 from itertools import product
 from pathlib import Path
 
@@ -41,9 +42,14 @@ def test_cpu_pool_routes_require_a_same_repository_pull_request() -> None:
         "&& 'flagquantum-a100-cpu' || 'ubuntu-latest' }}"
     )
     for job in routed:
-        assert " ".join(job["runs-on"].split()).replace(
-            "fromJSON( ", "fromJSON("
-        ).replace(" " + ") }}", ") }}") in (
+        route = job["runs-on"]
+        if "fromJSON('{" in route:
+            prefix, _, rest = route.partition("fromJSON('{")
+            _, _, suffix = rest.partition("]")
+            route = prefix + "matrix.runner" + suffix
+        assert " ".join(route.split()).replace("fromJSON( ", "fromJSON(").replace(
+            " " + ") }}", ") }}"
+        ) in (
             expected,
             FULL_CPU_ROUTE,
             FULL_CPU_ROUTE.replace(
@@ -369,9 +375,7 @@ def test_r300_is_not_a_dependency_of_pr_source_preparation() -> None:
 def test_cpu_suites_attach_the_locked_image(job: str, profile: str) -> None:
     jobs = yaml.safe_load((WORKFLOWS / "ci.yml").read_text())["jobs"]
     suite = jobs[job]
-    if job in {"cpu-core", "cpu-core-3-12-tests"}:
-        assert '"flagquantum-a800-cpu"' in suite["runs-on"]
-    elif job == "cpu-runtime":
+    if job == "cpu-runtime":
         assert "matrix.runner" in suite["runs-on"]
         assert all("runner" in row for row in suite["strategy"]["matrix"]["include"])
 
@@ -388,6 +392,114 @@ def test_cpu_suites_attach_the_locked_image(job: str, profile: str) -> None:
     assert not any(
         "setup-python" in step.get("uses", "") or "pip install" in step.get("run", "")
         for step in steps
+    )
+
+
+def test_core_recipients_are_qualified_and_do_not_share_fixed_workloads() -> None:
+    jobs = yaml.safe_load((WORKFLOWS / "ci.yml").read_text())["jobs"]
+    record = json.loads(
+        (
+            ROOT / "docs/development/migration/ci-cpu-cache-qualification.json"
+        ).read_text()
+    )
+    qualified = {row["selector"] for row in record["qualified_slots"]}
+    runtime = {
+        row["runner"] for row in jobs["cpu-runtime"]["strategy"]["matrix"]["include"]
+    }
+    recipients: list[str] = []
+    for name, key, values in (
+        ("cpu-core", "python-version", ["3.10", "3.11"]),
+        ("cpu-core-3-12-tests", "shard", [0, 1, 2, 3]),
+    ):
+        job = jobs[name]
+        assert job["strategy"]["matrix"] == {key: values}
+        assert "name" not in job
+        _, marker, rest = job["runs-on"].partition("fromJSON('")
+        # The outer fromJSON receives an expression; only the inner call is literal.
+        assert marker
+        literal, _, _ = rest.partition("')")
+        mapping = json.loads(literal)
+        assert set(mapping) == {str(value) for value in values}
+        recipients.extend(mapping[str(value)] for value in values)
+    assert len(set(recipients)) == 6
+    assert set(recipients) <= qualified
+    assert not set(recipients) & runtime
+    assert len({recipient.split("-cpu")[0] for recipient in recipients}) == 6
+    coverage_source = (ROOT / "tools/ci/ci_coverage_plan.py").read_text()
+    assert all(recipient not in coverage_source for recipient in recipients)
+
+
+def test_mixed_runtime_partitions_use_distinct_qualified_bw_recipients() -> None:
+    jobs = yaml.safe_load((WORKFLOWS / "ci.yml").read_text())["jobs"]
+    rows = jobs["cpu-runtime"]["strategy"]["matrix"]["include"]
+    assert [row["shard"] for row in rows] == list(range(128))
+    assert all(
+        row["hosted-bucket"] == (4 if row["shard"] % 8 == 5 else row["shard"] % 8)
+        for row in rows
+    )
+    assert all(row["hosted-bucket"] != 5 for row in rows)
+    expected = {
+        30: "fq-bw1100-16-cpu15-validation",
+        31: "fq-bw1100-2-cpu14-validation",
+    }
+    assert {index: rows[index]["runner"] for index in expected} == expected
+    assert all(row["runner"] == "flagquantum-a800-cpu" for row in rows[:30])
+    recipients = [row["runner"] for row in rows[30:]]
+    assert len(set(recipients)) == 98
+    record = json.loads(
+        (
+            ROOT / "docs/development/migration/ci-cpu-cache-qualification.json"
+        ).read_text()
+    )
+    assert set(recipients) <= {row["selector"] for row in record["qualified_slots"]}
+    for name in ("cpu-core", "cpu-core-3-12-tests"):
+        assert all(value not in jobs[name]["runs-on"] for value in expected.values())
+    core_recipients = {
+        row["runner"]
+        for row in jobs["cpu-core-integration-tests"]["strategy"]["matrix"]["include"]
+    }
+    assert not set(expected.values()) & core_recipients
+    coverage = (ROOT / "tools/ci/ci_coverage_plan.py").read_text()
+    assert all(value not in coverage for value in expected.values())
+
+
+def test_full_older_python_selections_cover_all_four_shards_on_qualified_slots() -> (
+    None
+):
+    jobs = yaml.safe_load((WORKFLOWS / "ci.yml").read_text())["jobs"]
+    job = jobs["cpu-core-integration-tests"]
+    rows = job["strategy"]["matrix"]["include"]
+    assert {(row["python-version"], row["shard"]) for row in rows} == set(
+        product(("3.10", "3.11"), range(4))
+    )
+    recipients = {row["runner"] for row in rows}
+    assert len(rows) == len(recipients) == 8
+    record = json.loads(
+        (
+            ROOT / "docs/development/migration/ci-cpu-cache-qualification.json"
+        ).read_text()
+    )
+    assert recipients <= {row["selector"] for row in record["qualified_slots"]}
+    fixed_runtime = {
+        row["runner"] for row in jobs["cpu-runtime"]["strategy"]["matrix"]["include"]
+    }
+    assert not recipients & fixed_runtime
+    source = (ROOT / "tools/ci/ci_coverage_plan.py").read_text()
+    assert all(recipient not in source for recipient in recipients)
+    assert all(
+        recipient not in jobs["cpu-core-3-12-tests"]["runs-on"]
+        for recipient in recipients
+    )
+    assert "cpu-core-integration-tests" in jobs["ci-complete"]["needs"]
+    assert "if" not in job
+    attach = next(
+        step
+        for step in job["steps"]
+        if step.get("uses") == "./.github/actions/offline-cpu"
+    )
+    assert attach["with"]["profile"] == "core-py${{ matrix.python-version }}"
+    assert (
+        attach["with"]["require-cached"] == "${{ runner.environment == 'self-hosted' }}"
     )
 
 
@@ -417,7 +529,7 @@ def test_linux_prerequisites_keep_forks_off_private_cpu_runners(
     else:
         assert job["runs-on"] == "ubuntu-latest"
         if name == "pre-commit":
-            assert job["concurrency"]["group"] == "flagquantum-gh-2"
+            assert job["concurrency"]["group"] == "flagquantum-gh-5"
     assert "pull_request_target" not in document.get("on", document.get(True, {}))
     assert job["concurrency"]["queue"] == "max"
     assert not job.get("continue-on-error", False)
@@ -533,6 +645,7 @@ def test_quality_capacity_is_independent_of_platform_and_package_builds() -> Non
         )
     }
     build_groups = platform_groups | package_groups
-    assert len(build_groups) == 3
+    assert len(build_groups) == 2
+    assert "flagquantum-gh-5" not in build_groups
     assert quality_group not in build_groups
     assert build_groups <= {f"flagquantum-gh-{slot}" for slot in range(8)}

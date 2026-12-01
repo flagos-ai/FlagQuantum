@@ -76,7 +76,12 @@ def _groups(job: dict[str, object]) -> set[str]:
     strategy = job.get("strategy")
     matrix = strategy.get("matrix") if isinstance(strategy, dict) else None
     if matrix == "${{ fromJSON(needs.coverage-plan.outputs.matrix) }}":
-        matrix = {"include": [{"shard": i, "hosted-bucket": i % 8} for i in range(256)]}
+        matrix = {
+            "include": [
+                {"shard": i, "hosted-bucket": (0, 1, 2, 3, 4, 6, 7)[i % 7]}
+                for i in range(256)
+            ]
+        }
     assert isinstance(matrix, dict), f"{group}: job declares no matrix"
     values = matrix.get(reference.group(1))
     if values is None and isinstance(matrix.get("include"), list):
@@ -184,7 +189,12 @@ def test_cpu_pytest_tiers_use_sixteen_bounded_work_stealing_workers() -> None:
         if not definition.get("needs")
     ] == ["pre-commit", "prepare-source"]
     tier_steps = []
-    for job in ("cpu-core", "cpu-core-3-12-tests", "cpu-runtime"):
+    for job in (
+        "cpu-core",
+        "cpu-core-integration-tests",
+        "cpu-core-3-12-tests",
+        "cpu-runtime",
+    ):
         definition = _document("ci.yml")["jobs"][job]
         assert definition["timeout-minutes"] == (60 if job == "cpu-runtime" else 30)
         assert definition["needs"] == "prepare-source"
@@ -330,10 +340,7 @@ def test_pull_requests_use_compatibility_smoke_on_older_python() -> None:
         if "pytest -m smoke" in str(step.get("run", ""))
         or "ci_tier.py pr-default" in str(step.get("run", ""))
     }
-    assert commands == {
-        "github.event_name == 'pull_request'": "python -m pytest -m smoke -q",
-        "github.event_name != 'pull_request'": "python tools/ci/ci_tier.py pr-default",
-    }
+    assert commands == {"": "python -m pytest -m smoke -q"}
 
 
 def test_python_312_required_check_aggregates_parallel_suites() -> None:
@@ -356,10 +363,15 @@ def test_expensive_cpu_runtime_proofs_run_once_on_the_newest_python() -> None:
     assert job["strategy"]["fail-fast"] is False
     rows = job["strategy"]["matrix"]["include"]
     assert [row["shard"] for row in rows] == list(range(128))
-    assert all(row["hosted-bucket"] == row["shard"] % 8 for row in rows)
-    assert all(row["runner"] == "flagquantum-a800-cpu" for row in rows[:32])
-    recipients = [row["runner"] for row in rows[32:]]
-    assert len(recipients) == len(set(recipients)) == 96
+    assert all(
+        row["hosted-bucket"] == (4 if row["shard"] % 8 == 5 else row["shard"] % 8)
+        for row in rows
+    )
+    assert all(row["runner"] == "flagquantum-a800-cpu" for row in rows[:30])
+    assert rows[30]["runner"] == "fq-bw1100-16-cpu15-validation"
+    assert rows[31]["runner"] == "fq-bw1100-2-cpu14-validation"
+    recipients = [row["runner"] for row in rows[30:]]
+    assert len(recipients) == len(set(recipients)) == 98
     record = json.loads(
         (
             ROOT / "docs/development/migration/ci-cpu-cache-qualification.json"
@@ -680,15 +692,8 @@ def test_full_ci_runs_once_per_pr_and_remains_manually_available() -> None:
     ci = _document("ci.yml")
     events = ci.get("on", ci.get(True))
     assert set(events) == {"pull_request", "workflow_dispatch"}
-    assert events["pull_request"] == {
-        "branches": [
-            "main",
-            "refactor/qec-restructure-*",
-            "refactor/compute-local-memory-owner",
-            "refactor/structure-*",
-            "refactor/root-tool-ownership",
-        ]
-    }
+    # Stacked PRs can target fix/performance branches as well as main.
+    assert events["pull_request"] is None
     manual = _document("pre-commit.yaml")
     assert set(manual.get("on", manual.get(True))) == {"workflow_dispatch"}
     gpu = _document("local-gpu.yml")
@@ -769,11 +774,16 @@ def test_queue_uses_full_integration_suites_and_preserves_required_check_names()
     for name, job in jobs.items():
         expected = "${{ always() }}" if name == "ci-complete" else "${{ !cancelled() }}"
         assert job.get("if") in (None, expected)
-    core_steps = _steps("ci.yml", "cpu-core")
     full = next(
-        s for s in core_steps if s.get("run") == "python tools/ci/ci_tier.py pr-default"
+        step
+        for step in _steps("ci.yml", "cpu-core-integration-tests")
+        if str(step.get("run", "")).startswith("python tools/ci/ci_tier.py pr-default")
     )
-    assert full["if"] == "github.event_name != 'pull_request'"
+    assert (
+        full["run"]
+        == "python tools/ci/ci_tier.py pr-default --shard-count 4 --shard-index ${{ matrix.shard }}"
+    )
+    assert "if" not in full
     coverage = next(
         s
         for s in _steps("ci.yml", "coverage-shard")
@@ -949,3 +959,20 @@ def test_dependency_bounds_uses_checked_mirror_without_changing_torch_spec() -> 
         and step["with"]["torch-spec"] == "${{ matrix.torch }}"
         for step in job["steps"]
     )
+
+
+def test_source_and_fast_checks_have_capacity_outside_bulk_matrices() -> None:
+    entries = {
+        "ci.yml:pre-commit",
+        "ci.yml:prepare-source",
+        "local-gpu.yml:prepare-source",
+        "pre-commit.yaml:pre-commit",
+    }
+    found = _bucketed_jobs()
+    assert entries <= found.keys()
+    for key, job in found.items():
+        groups = _groups(job)
+        if key in entries:
+            assert groups == {"flagquantum-gh-5"}, key
+        else:
+            assert "flagquantum-gh-5" not in groups, key

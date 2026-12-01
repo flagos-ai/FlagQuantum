@@ -31,7 +31,7 @@ def test_plan_partitions_real_tests_once_without_empty_shards(
             assert owners.setdefault(filename, i) == i
     matrix = json.loads((tmp_path / "output").read_text().split("matrix=", 1)[1])
     assert [row["shard"] for row in matrix["include"]] == list(range(count))
-    assert {row["hosted-bucket"] for row in matrix["include"]} <= set(range(8))
+    assert {row["hosted-bucket"] for row in matrix["include"]} <= {0, 1, 2, 3, 4, 6, 7}
 
 
 def test_small_selection_reduces_count_and_refuses_tampered_or_stale_plan(
@@ -219,6 +219,8 @@ def test_original_optimization_workloads_receive_only_their_finite_budgets(
         ]
         assert len(owners) == 2
         assert all(rows[i]["timeout-minutes"] == 120 for i in owners)
+        assert all(rows[i]["a800"] is True for i in owners)
+        assert all(rows[i]["runner"] == "" for i in owners)
         assert all(
             rows[i]["timeout-minutes"] == 60 for i in range(count) if i not in owners
         )
@@ -381,7 +383,7 @@ def test_serial_embedding_cases_keep_complete_sole_workloads_on_qualified_slots(
     }
     assert len({runner.split("-cpu")[0] for runner in targets.values()}) == len(targets)
     for node, runner in targets.items():
-        assert selected[node]["runner"] == runner
+        assert selected[node]["runner"] == "flagquantum-bw1100-cpu"
         assert selected[node]["exclusive"] is True
         assert selected[node]["a800"] is False
         assert selected[node]["timeout-minutes"] == 60
@@ -439,7 +441,7 @@ def test_mixed_partition_retains_original_routing_without_unused_qualification(
     assert row["a800"] is False
 
 
-def test_wide_state_oracle_keeps_complete_selection_on_qualified_bw_slot(
+def test_wide_state_oracle_keeps_complete_selection_on_larger_memory_pool(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from tools.ci import ci_coverage_plan
@@ -467,11 +469,48 @@ def test_wide_state_oracle_keeps_complete_selection_on_qualified_bw_slot(
     }
     assert set(selected) == {(node,), (ordinary,)}
     row = selected[(node,)]
-    assert row["runner"] == "fq-bw1100-17-cpu16-validation"
+    assert row["runner"] == ""
     assert row["exclusive"] is True
-    assert row["a800"] is False
+    assert row["a800"] is True
     assert row["timeout-minutes"] == 60
     assert selected[(ordinary,)]["runner"] in {
         "flagquantum-bw1100-cpu",
         "flagquantum-mc550-cpu",
     }
+
+
+@pytest.mark.parametrize("qualified", [True, False])
+def test_bw_pool_execution_refuses_an_unqualified_actual_recipient(
+    tmp_path: Path, qualified: bool
+) -> None:
+    import os
+    import subprocess
+
+    import yaml
+
+    root = Path(__file__).resolve().parents[2]
+    workflow = yaml.safe_load((root / ".github/workflows/ci.yml").read_text())
+    step = next(
+        step
+        for step in workflow["jobs"]["coverage-shard"]["steps"]
+        if step.get("name") == "Verify the selected BW pool recipient qualification"
+    )
+    proof_path = Path("docs/development/migration/ci-cpu-cache-qualification.json")
+    proof = json.loads((root / proof_path).read_text())
+    target = tmp_path / proof_path
+    target.parent.mkdir(parents=True)
+    target.write_text(json.dumps(proof))
+    recipient = proof["qualified_slots"][0]["runner"] if qualified else "unqualified-bw"
+    result = subprocess.run(
+        ["bash", "-e", "-c", step["run"]],
+        cwd=tmp_path,
+        env={**os.environ, "RUNNER_NAME": recipient},
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert (result.returncode == 0) is qualified
+    if qualified:
+        assert recipient in result.stdout
+    else:
+        assert "no recorded locked-image qualification" in result.stderr
