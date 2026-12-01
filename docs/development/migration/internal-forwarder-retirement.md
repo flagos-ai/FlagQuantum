@@ -199,3 +199,20 @@ Qualification: complete structure compatibility, algorithm and package tests
 172 passed in 20.59 seconds. Frozen API, full architecture, Ruff, Black and
 diff checks passed. This removes 104 lines without changing eager bindings,
 ordered exports or serialized public object identities.
+
+
+## Remaining qualified namespace simplification
+
+Before implementation: publish the four reviewed incoming-independent entry
+simplifications together. Remove duplicate static imports from observables and
+preflight; retain serialized _PauliTerm and all annotation globals. Replace
+single-owner numerics and tensor-network export maps with their literal canonical
+owners, preserving lazy initialization, export order and missing-name errors.
+No implementation, optional dependency policy or public identity changes.
+
+
+Publication qualification: complete compatibility/preflight/experimental/
+numerical/output-contract files280passed58device-skipped24.89s; tensor-network
+optimizer/placement35passed1.04s. Skips do not qualify devices. Frozen API,
+complete architecture, Ruff, Black and diff checks passed. Single-owner dispatch
+remains lazy; historical public object identities and _PauliTerm are retained.
