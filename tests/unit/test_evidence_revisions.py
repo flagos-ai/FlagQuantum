@@ -1229,6 +1229,18 @@ def _citation_note(tmp_path: Path, text: str) -> Path:
     return note
 
 
+def test_hexadecimal_integer_does_not_create_a_revision_citation(
+    tmp_path: Path,
+) -> None:
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (tmp_path / "field.json").write_text(
+        json.dumps({"polynomial": "0x1" + "0" * 39}), encoding="utf-8"
+    )
+    (docs / "count.json").write_text(json.dumps({"samples": 1000000}), encoding="utf-8")
+    assert citation_errors(root=tmp_path, citation_roots=(docs,)) == ()
+
+
 def test_shortened_citation_of_a_recorded_revision_fails(tmp_path: Path) -> None:
     # Red before this change: no check compared a citation against the revisions
     # the repository records, so a document could point a reader at a commit it
