@@ -73,40 +73,6 @@ def apply_sxdg_inplace(state: torch.Tensor, target_bit: int) -> torch.Tensor:
 
 
 @jit
-def _rx(
-    ar: tl.tensor, ai: tl.tensor, br: tl.tensor, bi: tl.tensor, theta: tl.tensor
-) -> tl.tuple:
-    c, s = libdevice.cos(theta * 0.5), libdevice.sin(theta * 0.5)
-    return c * ar + s * bi, c * ai - s * br, c * br + s * ai, c * bi - s * ar
-
-
-def apply_rx_inplace(
-    state: torch.Tensor, target_bit: int, theta: float | torch.Tensor
-) -> torch.Tensor:
-    """Apply exp(-i theta X/2); theta is a finite scalar or device FP32 tensor.
-
-    Tensor angles have shape (), (1,), or (B,), for shared or per-sample angles.
-    The state has shape (N,) or (B, N). Return the same tensor; no autograd.
-    """
-    return _apply_gate(state, (target_bit,), _rx, theta)
-
-
-@jit
-def _ry(
-    ar: tl.tensor, ai: tl.tensor, br: tl.tensor, bi: tl.tensor, theta: tl.tensor
-) -> tl.tuple:
-    c, s = libdevice.cos(theta * 0.5), libdevice.sin(theta * 0.5)
-    return c * ar - s * br, c * ai - s * bi, s * ar + c * br, s * ai + c * bi
-
-
-def apply_ry_inplace(
-    state: torch.Tensor, target_bit: int, theta: float | torch.Tensor
-) -> torch.Tensor:
-    """Apply exp(-i theta Y/2), with the same contract as apply_rx_inplace."""
-    return _apply_gate(state, (target_bit,), _ry, theta)
-
-
-@jit
 def _u3(
     ar: tl.tensor,
     ai: tl.tensor,
@@ -233,8 +199,6 @@ __all__ = [
     "apply_y_inplace",
     "apply_sx_inplace",
     "apply_sxdg_inplace",
-    "apply_rx_inplace",
-    "apply_ry_inplace",
     "apply_u2_inplace",
     "apply_u3_inplace",
 ]

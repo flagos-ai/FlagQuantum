@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import torch
 
-from ..one_qubit import single_target
+from ..one_qubit import rotations, single_target
 
 
 def apply_ch_inplace(
@@ -45,7 +45,7 @@ def apply_crx_inplace(
     apply_rx_inplace. This implements diag(I, RX), including its relative phase.
     """
     return single_target._apply_gate(
-        state, (control_bit, target_bit), single_target._rx, theta
+        state, (control_bit, target_bit), rotations._rx, theta
     )
 
 
@@ -54,7 +54,7 @@ def apply_cry_inplace(
 ) -> torch.Tensor:
     """Apply diag(I, RY), with the same contract as apply_crx_inplace."""
     return single_target._apply_gate(
-        state, (control_bit, target_bit), single_target._ry, theta
+        state, (control_bit, target_bit), rotations._ry, theta
     )
 
 

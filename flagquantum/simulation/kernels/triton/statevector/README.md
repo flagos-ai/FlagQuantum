@@ -10,4 +10,5 @@ All 38 named unitary gates have direct routes. The directories follow circuit wi
 
 The [gate table](../../catalog/statevector_gates.py) gives the exact module for each gate.
 Each of the one- and two-qubit directories also provides a generic `matrix.py`.
+RX, RY and RZ are in [one_qubit/rotations.py](one_qubit/rotations.py).
 The kernel for ECR is in [two_qubit/ecr.py](two_qubit/ecr.py). CH, CSX and CSXDG share the [controlled-gate entry points](two_qubit/controlled.py).

@@ -1,4 +1,4 @@
-"""RZ on a contiguous complex64 state, with one owner per amplitude."""
+"""Single-qubit rotations about the X, Y and Z axes."""
 
 from __future__ import annotations
 
@@ -10,11 +10,46 @@ import triton.language as tl
 from triton.language.extra import libdevice
 
 from .._validation import validate_angle_for_state, validate_inplace_state
+from .single_target import _apply_gate
 
 if TYPE_CHECKING:
     from ..._jit import jit
 else:
     from triton import jit
+
+
+@jit
+def _rx(
+    ar: tl.tensor, ai: tl.tensor, br: tl.tensor, bi: tl.tensor, theta: tl.tensor
+) -> tl.tuple:
+    c, s = libdevice.cos(theta * 0.5), libdevice.sin(theta * 0.5)
+    return c * ar + s * bi, c * ai - s * br, c * br + s * ai, c * bi - s * ar
+
+
+def apply_rx_inplace(
+    state: torch.Tensor, target_bit: int, theta: float | torch.Tensor
+) -> torch.Tensor:
+    """Apply exp(-i theta X/2); theta is a finite scalar or device FP32 tensor.
+
+    Tensor angles have shape (), (1,), or (B,), for shared or per-sample angles.
+    The state has shape (N,) or (B, N). Return the same tensor; no autograd.
+    """
+    return _apply_gate(state, (target_bit,), _rx, theta)
+
+
+@jit
+def _ry(
+    ar: tl.tensor, ai: tl.tensor, br: tl.tensor, bi: tl.tensor, theta: tl.tensor
+) -> tl.tuple:
+    c, s = libdevice.cos(theta * 0.5), libdevice.sin(theta * 0.5)
+    return c * ar - s * br, c * ai - s * bi, s * ar + c * br, s * ai + c * bi
+
+
+def apply_ry_inplace(
+    state: torch.Tensor, target_bit: int, theta: float | torch.Tensor
+) -> torch.Tensor:
+    """Apply exp(-i theta Y/2), with the same contract as apply_rx_inplace."""
+    return _apply_gate(state, (target_bit,), _ry, theta)
 
 
 @jit
@@ -72,4 +107,4 @@ def apply_rz_inplace(
     return state
 
 
-__all__ = ["apply_rz_inplace"]
+__all__ = ["apply_rx_inplace", "apply_ry_inplace", "apply_rz_inplace"]
