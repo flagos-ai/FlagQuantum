@@ -2140,3 +2140,17 @@ fixed-point control exclusions remain outside this admission. No codec,
 arithmetic, public entry, opcode or serialized vocabulary is changed. Follow
 Proposal 116 for exact scope and acceptance; the old refusal evidence remains
 historical rather than the current approved storage contract.
+
+
+## Approved dependency-boundary correction, 2026-12-01
+
+The user explicitly approved using Python standard-library scalar arithmetic in
+Core and keeping exact NumPy scalar behavior in Simulation. This supersedes the
+NumPy ownership statement in prerequisite 0.7. NumPy is an optional dependency
+in the current package, and Core must execute without it. Core ceil/floor retain
+exact Python integers, including values above floating-point precision. Core
+acos raises standard-library domain errors, and scalar exponential overflow
+raises OverflowError. Simulation value_math retains the pinned NumPy return
+classes, floating-point rounding, warnings and exception diagnostics. Source
+comparison tests target that numerical owner. Symbolic dispatch remains shared.
+These deliberate differences must remain visible in regression evidence.

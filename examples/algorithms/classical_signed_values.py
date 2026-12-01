@@ -15,7 +15,7 @@ from flagquantum.compiler.registers.bits.signed_encoding import (
 )
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.dynamic import DynamicCircuit
-from flagquantum.runtime.dynamic.execution import run_dynamic
+from flagquantum.experimental.dynamic import run_dynamic
 from flagquantum.simulation.bit_encoding import (
     bit_array_from_bits,
     bit_array_to_bits,

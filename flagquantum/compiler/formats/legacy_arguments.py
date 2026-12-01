@@ -14,9 +14,9 @@ from numpy.typing import NDArray
 
 from ...core.value_math import SymbolicInt
 from ...errors import SerializationError
-from .._array_literals import freeze_array, thaw_array
 from ._legacy_expression import parse_legacy_expression
 from ._legacy_protobuf import message_factory, parse_message
+from .array_literals import freeze_array, thaw_array
 
 
 def _integer_message() -> Any:

@@ -198,6 +198,7 @@ def test_zero_pairs_and_validation() -> None:
 
 
 def test_user_append_example() -> None:
+    pytest.importorskip("numpy")
     from examples.algorithms.register_compare_exchange import main
 
     main()

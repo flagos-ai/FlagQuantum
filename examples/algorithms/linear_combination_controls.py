@@ -23,7 +23,7 @@ from flagquantum.compiler.registers.control.control_predicate import ControlRegi
 from flagquantum.core.ir import Instruction
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.qec.resources.estimation import estimate_ftqc_resources
-from flagquantum.runtime.dynamic.execution import run_dynamic
+from flagquantum.experimental.dynamic import run_dynamic
 
 
 def main(

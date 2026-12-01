@@ -24,7 +24,7 @@ from flagquantum.compiler.registers.lookup.recursive_lookup import (
     recursive_lookup_operations,
 )
 from flagquantum.dynamic import DynamicCircuit
-from flagquantum.runtime.dynamic.execution import run_dynamic
+from flagquantum.experimental.dynamic import run_dynamic
 
 
 def main() -> None:

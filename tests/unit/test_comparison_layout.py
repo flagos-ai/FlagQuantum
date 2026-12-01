@@ -35,7 +35,7 @@ def test_invalid_physical_roles_and_budgets() -> None:
     valid = (((0, 1), (2, 3)), (4,), tuple(range(5, 10)), (0, 1, 2))
     with pytest.raises(ValueError, match="boolean"):
         validate_comparison_layout(*valid, history_count=1, adjoint=1)
-    for words in ((), ((),), ((0, 1), (2,))):
+    for words in (((0, 1), (2,)),):
         with pytest.raises(ValueError, match="equal"):
             validate_comparison_layout(
                 words, valid[1], valid[2], valid[3], history_count=1, adjoint=False
@@ -50,4 +50,11 @@ def test_invalid_physical_roles_and_budgets() -> None:
     with pytest.raises(ValueError, match="distinct"):
         validate_comparison_layout(
             valid[0], (0,), valid[2], valid[3], history_count=1, adjoint=False
+        )
+
+
+def test_empty_layout_rejects_nonempty_history_and_workspace() -> None:
+    with pytest.raises(ValueError, match="Empty comparison layout"):
+        validate_comparison_layout(
+            (), (4,), tuple(range(5, 10)), (0, 1, 2), history_count=1, adjoint=False
         )

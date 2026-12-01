@@ -51,7 +51,7 @@ def source_contract(name, value):
 
 
 def native_math(name, value):
-    from flagquantum.core import value_math
+    from flagquantum.simulation import value_math
 
     return getattr(value_math, name)(value)
 

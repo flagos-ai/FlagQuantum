@@ -19,7 +19,7 @@ from flagquantum.compiler.registers.lookup.recursive_unary_iteration import (
     unary_iteration_operations,
 )
 from flagquantum.dynamic import DynamicCircuit
-from flagquantum.runtime.dynamic.execution import run_dynamic
+from flagquantum.experimental.dynamic import run_dynamic
 
 
 def make_circuit() -> DynamicCircuit:

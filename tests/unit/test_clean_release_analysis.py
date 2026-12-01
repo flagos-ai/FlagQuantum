@@ -96,7 +96,9 @@ def test_invalid_layouts_and_expansion_budget_fail_closed(
         require_zero_releases(ir, (0, 1), ((1, (2,)),))
 
 
+@pytest.mark.ftqc_reference
 def test_literal_product_padding_uses_the_same_analysis() -> None:
+    pytest.importorskip("qualtran")
     from flagquantum.compiler.registers.finite_field.karatsuba_component import (
         karatsuba_decomposition_program,
     )

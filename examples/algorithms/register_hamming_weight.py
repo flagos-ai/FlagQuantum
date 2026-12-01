@@ -17,7 +17,7 @@ from flagquantum.compiler.registers.bits.hamming_weight_component import (
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
 from flagquantum.dynamic import DynamicCircuit
-from flagquantum.runtime.dynamic.execution import run_dynamic
+from flagquantum.experimental.dynamic import run_dynamic
 
 
 class PopulationCount:

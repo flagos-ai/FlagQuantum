@@ -12,7 +12,7 @@ from examples.algorithms.register_sorted_duplicates import SortedDuplicates
 from flagquantum.compiler.registers.bits.sign_extension import sign_extend_ir
 from flagquantum.core.ir import CircuitIR
 from flagquantum.dynamic import DynamicCircuit
-from flagquantum.runtime.dynamic.execution import run_dynamic
+from flagquantum.experimental.dynamic import run_dynamic
 from flagquantum.simulation.classical_signed_truncation import (
     signed_truncate_classical_value,
 )

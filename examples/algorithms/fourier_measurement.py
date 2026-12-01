@@ -17,7 +17,7 @@ from flagquantum.compiler.registers.phase.qft_measurement import (
     qft_measurement_program,
 )
 from flagquantum.dynamic import DynamicCircuit
-from flagquantum.runtime.dynamic.execution import run_dynamic
+from flagquantum.experimental.dynamic import run_dynamic
 
 
 def make_circuit(*, inverse_qft: bool = False) -> DynamicCircuit:

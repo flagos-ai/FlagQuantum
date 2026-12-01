@@ -58,7 +58,9 @@ def test_touched_debug_qubits_are_counted_without_changing_depth() -> None:
     assert reaction_depth(program) == 0
 
 
+@pytest.mark.ftqc_reference
 def test_raw_metadata_and_debug_records_preserve_source_reaction_depth() -> None:
+    pytest.importorskip("kickmix")
     import kickmix as km
 
     source = (

@@ -16,7 +16,7 @@ from flagquantum.compiler.registers.phase.phase_gradient_lookup import (
     phase_gradient_lookup_requirements,
 )
 from flagquantum.dynamic import DynamicCircuit
-from flagquantum.runtime.dynamic.execution import run_dynamic
+from flagquantum.experimental.dynamic import run_dynamic
 
 
 def main() -> None:

@@ -12,7 +12,7 @@ from flagquantum.compiler.registers.arithmetic.addition import add_adjoint_ir, a
 from flagquantum.compiler.registers.layout.auto_partition import AutoPartition
 from flagquantum.core.ir import CircuitIR
 from flagquantum.dynamic import DynamicCircuit
-from flagquantum.runtime.dynamic.execution import run_dynamic
+from flagquantum.experimental.dynamic import run_dynamic
 from flagquantum.simulation.classical_addition import register_add_classical_values
 from flagquantum.simulation.classical_auto_partition import (
     PackedValueBinding,

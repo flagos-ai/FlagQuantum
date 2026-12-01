@@ -11,7 +11,7 @@ import flagquantum as fq
 from flagquantum.compiler.registers.arithmetic.integer_square import integer_square_ir
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.dynamic import DynamicCircuit
-from flagquantum.runtime.dynamic.execution import run_dynamic
+from flagquantum.experimental.dynamic import run_dynamic
 from flagquantum.simulation.classical_product_accumulation import (
     accumulate_product_classical_values,
 )

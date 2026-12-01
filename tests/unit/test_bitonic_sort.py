@@ -113,6 +113,7 @@ def test_source_bounds_and_native_layout_refusal() -> None:
 
 
 def test_native_append_example() -> None:
+    pytest.importorskip("numpy")
     from examples.algorithms.register_bitonic_sort import main
 
     main()

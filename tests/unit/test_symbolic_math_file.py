@@ -17,6 +17,7 @@ import sympy
 
 from flagquantum.core import value_math as native
 from flagquantum.core.value_parameters import is_symbolic_value
+from flagquantum.simulation import value_math as numerical
 from flagquantum.simulation.value_dimensions import (
     SymbolicArrayShape,
     value_length,
@@ -87,7 +88,9 @@ def test_remaining_scalar_functions_preserve_types_values_and_diagnostics(
     from qualtran import symbolics as source
 
     expected = outcome(getattr(source, name), value)
-    actual = outcome(getattr(native, name), value)
+    actual = outcome(
+        getattr(numerical if hasattr(numerical, name) else native, name), value
+    )
     assert actual[:2] == expected[:2] and actual[3] == expected[3]
     if actual[0] == "error" or isinstance(actual[2], sympy.Basic):
         assert actual[2] == expected[2]
@@ -153,7 +156,11 @@ def test_all_original_math_tests_use_native_functions(
         "bit_length",
         "is_zero",
     ):
-        monkeypatch.setattr(original, name, getattr(native, name))
+        monkeypatch.setattr(
+            original,
+            name,
+            getattr(numerical if hasattr(numerical, name) else native, name),
+        )
     for name in (
         "log2",
         "ln",

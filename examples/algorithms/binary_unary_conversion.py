@@ -17,7 +17,7 @@ from flagquantum.compiler.registers.bits.binary_unary_conversion import (
     unary_to_binary_operations,
 )
 from flagquantum.dynamic import DynamicCircuit
-from flagquantum.runtime.dynamic.execution import run_dynamic
+from flagquantum.experimental.dynamic import run_dynamic
 
 
 def main() -> None:

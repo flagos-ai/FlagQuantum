@@ -164,6 +164,7 @@ def test_permutation_validation() -> None:
 
 
 def test_user_append_permutation_example() -> None:
+    pytest.importorskip("numpy")
     from examples.algorithms.register_permutation import main
 
     main()

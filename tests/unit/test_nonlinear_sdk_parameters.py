@@ -11,7 +11,7 @@ from flagquantum.core.parameters import Parameter, ParameterExpression
 from flagquantum.ecosystem.cirq import from_cirq, to_cirq
 from flagquantum.ecosystem.qiskit import from_qiskit, to_qiskit
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 np = pytest.importorskip("numpy")
 OPERATIONS = ("sin", "cos", "exp", "log", "pow", "div", "acos")
 SDK_CASES = [

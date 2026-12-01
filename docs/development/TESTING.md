@@ -131,6 +131,8 @@ so the check is per test rather than per file.
 
 | Marker | Runtime Environment | Proves | Does Not Prove |
 | --- | --- | --- | --- |
+| `notebook` | Jupyter kernel and notebook dependencies. | Notebook execution and retained outputs. | Accelerator capacity or release scalability. |
+| `ftqc_reference` | Isolated pinned Qualtran, Kickmix and scientific reference environment. | Source graph, complex amplitude and resource comparisons. | Hardware performance or G3 acceptance. |
 | `smoke` | Fast local CPU; no subprocess, GPU, or benchmark run. | Importability, minimal `fq.Circuit`, expectation, and autograd health. | Planner completeness, distributed semantics, performance, or release readiness. |
 | `openfermion` | Isolated optional workflow with real OpenFermion 1.7.1 on Python 3.10/3.12. | Ordered operator conversion, matrix agreement and round trips at the explicit migration boundary. | Native dependency requirements, upstream execution support, or full OpenFermion compatibility. |
 | `unit` | Fast local CPU pure logic. | IR, planner, audit, metadata, helper, and schema logic in isolation. | Runtime integration, process-group behavior, accelerator execution, or benchmark truth. |
@@ -554,7 +556,7 @@ pushes run the installed-wheel acceptance job instead of another full matrix;
 manual full validation remains available. See [the PR and main policy](CI_MERGE_QUEUE.md).
 
 GPU and multi-node tiers must run on explicitly provisioned environments.
-The checked-in `ci.yml` defines thirty-three jobs:
+The checked-in `ci.yml` defines thirty-four jobs:
 
 - `pre-commit`: source-file hygiene hooks, using the same action as the manual
   diagnostics workflow;
@@ -1014,7 +1016,7 @@ To run the comparison job locally with Python 3.12:
 
 ```bash
 python -m pip install -e '.[dev]'
-python tools/check_dependency_policy.py --print-test-environment ftqc-reference > /tmp/fq-ftqc-reference.txt
+python tools/architecture/check_dependency_policy.py --print-test-environment ftqc-reference > /tmp/fq-ftqc-reference.txt
 python -m pip install -r /tmp/fq-ftqc-reference.txt
 python -m pytest -m ftqc_reference -q
 ```
@@ -1334,3 +1336,8 @@ continuing to reject repository-only content and bundled PyTorch libraries.
 Locked CPU image reuse compares installation requirements and build settings.
 License metadata and package resource declarations come from the checkout's
 editable installation and do not require a new dependency image.
+
+The `ftqc-reference` job runs all tests carrying `ftqc_reference`, including integration examples.
+The default native selection is `python -m pytest -m "(smoke or unit) and not ftqc_reference" -q`.
+
+Set `FLAGQUANTUM_CHROME` to a local Chrome executable to run the offline drawer browser integration tests.

@@ -17,7 +17,7 @@ from flagquantum.compiler.registers.arithmetic.controlled_addition import (
 )
 from flagquantum.core.ir import CircuitIR
 from flagquantum.dynamic import DynamicCircuit
-from flagquantum.runtime.dynamic.execution import run_dynamic
+from flagquantum.experimental.dynamic import run_dynamic
 from flagquantum.simulation.classical_addition import (
     add_constant_classical_value,
     out_of_place_sum_classical_values,

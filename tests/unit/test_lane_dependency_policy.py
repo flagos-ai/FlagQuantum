@@ -149,6 +149,8 @@ def extras_for(name: str) -> frozenset[str]:
     normalized = distribution_name(IMPORT_ALIASES.get(name, name))
     if normalized in CORE:
         return frozenset()
+    if normalized == "sympy":
+        return PROVIDERS.get(normalized, frozenset()) | frozenset({"cirq", "pennylane"})
     return PROVIDERS.get(normalized, frozenset())
 
 

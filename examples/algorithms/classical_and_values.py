@@ -11,7 +11,7 @@ import flagquantum as fq
 from flagquantum.compiler.registers.control.multi_control import multi_and_ir
 from flagquantum.core.ir import CircuitIR
 from flagquantum.dynamic import DynamicCircuit
-from flagquantum.runtime.dynamic.execution import run_dynamic
+from flagquantum.experimental.dynamic import run_dynamic
 from flagquantum.simulation.classical_and import multi_and_classical_values
 
 

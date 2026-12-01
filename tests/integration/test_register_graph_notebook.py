@@ -126,6 +126,7 @@ ROOT = Path(__file__).resolve().parents[2]
         ("register_y_gate", 10, 2, 2),
     ],
 )
+@pytest.mark.ftqc_reference
 def test_register_graph_notebook_kernel_without_reference_imports(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

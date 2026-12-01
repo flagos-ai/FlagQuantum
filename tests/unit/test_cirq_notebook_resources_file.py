@@ -214,6 +214,7 @@ def test_original_svg_order_cost_tag_and_widget_layout(
     assert all(len(item.children) == 2 for item in displays)
 
 
+@pytest.mark.ftqc_reference
 def test_notebook_executor_consumes_explicit_file_without_writing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

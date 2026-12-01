@@ -19,7 +19,7 @@ from flagquantum.compiler._component_trace.resource_generalization import (
 from flagquantum.compiler.registers.primitives.measurement import measure_x_clear_ir
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.dynamic import DynamicCircuit
-from flagquantum.runtime.dynamic.execution import run_dynamic
+from flagquantum.experimental.dynamic import run_dynamic
 from flagquantum.simulation.classical_distributions import draw_classical_value
 from flagquantum.simulation.classical_measurement import (
     measure_x_basis_phase,

@@ -3318,7 +3318,7 @@ jobs:
       - uses: ./.github/actions/prepare-ftqc-reference-inputs
         timeout-minutes: 7
       - name: Compare compiler behavior with the pinned references
-        run: python -m pytest tests/unit -m "ftqc_reference" -n 2 --dist=worksteal -ra
+        run: python -m pytest tests -m "ftqc_reference" -n 2 --dist=worksteal -ra
 
   ci-complete:
     name: CI complete

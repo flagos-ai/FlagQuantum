@@ -16,7 +16,7 @@ from flagquantum.qec.resources.estimation import (
     estimate_ftqc_resources,
     estimate_symbolic_ftqc_resources,
 )
-from flagquantum.runtime.dynamic.execution import run_dynamic
+from flagquantum.experimental.dynamic import run_dynamic
 from flagquantum.simulation.classical_lookup import lookup_classical_values
 
 

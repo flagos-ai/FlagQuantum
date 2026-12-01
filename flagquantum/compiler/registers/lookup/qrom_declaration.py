@@ -22,8 +22,8 @@ from ....core.ir.program.registers import Register
 from ....core.ir.program.signatures import Signature
 from ....core.value_math import ssum
 from ....core.value_parameters import is_symbolic_value
-from ..._array_literals import freeze_array, thaw_array
 from ..._component_trace.symbolic_math import SymbolicInt, bit_length
+from ...formats.array_literals import freeze_array, thaw_array
 
 if TYPE_CHECKING:
     from .qrom_table import QromTable

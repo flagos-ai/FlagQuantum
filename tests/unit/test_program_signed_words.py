@@ -19,7 +19,7 @@ from tests.unit.test_signed_word_contract import (
     test_signed_word_connections_and_single_consumption as signed_contract,
 )
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 pytest.importorskip("qualtran")
 
 

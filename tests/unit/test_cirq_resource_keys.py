@@ -498,6 +498,7 @@ def test_symbolic_phasor_control_model_uses_declared_children(
     }
 
 
+@pytest.mark.ftqc_reference
 def test_source_recognition_order_and_gate_costs() -> None:
     cirq = pytest.importorskip("cirq")
     pytest.importorskip("qualtran")

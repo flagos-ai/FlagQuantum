@@ -18,7 +18,7 @@ from examples.algorithms.classical_controlled_values import (
     z_phase,
 )
 from flagquantum.dynamic import DynamicCircuit
-from flagquantum.runtime.dynamic.execution import run_dynamic
+from flagquantum.experimental.dynamic import run_dynamic
 from flagquantum.simulation.classical_action import evaluate_classical_action
 from flagquantum.simulation.classical_control_patterns import normalize_control_patterns
 from flagquantum.simulation.classical_controlled_values import (

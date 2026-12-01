@@ -25,7 +25,7 @@ from flagquantum.compiler.registers.primitives.and_compute import (
 )
 from flagquantum.core.ir import Instruction
 from flagquantum.dynamic import DynamicCircuit
-from flagquantum.runtime.dynamic.execution import run_dynamic
+from flagquantum.experimental.dynamic import run_dynamic
 
 Gates = tuple[Instruction, ...]
 Flags = tuple[int, int, int]

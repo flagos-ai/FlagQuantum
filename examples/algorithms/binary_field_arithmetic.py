@@ -30,7 +30,7 @@ from flagquantum.compiler.registers.finite_field.polynomial import (
 )
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.dynamic import DynamicCircuit
-from flagquantum.runtime.dynamic.execution import run_dynamic
+from flagquantum.experimental.dynamic import run_dynamic
 
 
 @dataclass(frozen=True)

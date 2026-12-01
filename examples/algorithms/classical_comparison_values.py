@@ -9,7 +9,7 @@ import torch
 
 from examples.algorithms.register_equality import Equality
 from flagquantum.dynamic import DynamicCircuit
-from flagquantum.runtime.dynamic.execution import run_dynamic
+from flagquantum.experimental.dynamic import run_dynamic
 from flagquantum.simulation.classical_comparison import (
     equal_classical_values,
     less_equal_classical_values,

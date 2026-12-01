@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import cmath
 import math
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, TypeAlias, cast
@@ -73,22 +74,18 @@ def smin(*values: SymbolicReal | Iterable[SymbolicReal]) -> SymbolicReal:
 
 
 def ceil(value: SymbolicReal) -> SymbolicInt:
-    """Round with the source scalar conversion and symbolic classification."""
+    """Round native scalars exactly, retaining symbolic classification."""
     if type(value) in (int, float, bool) or not is_symbolic_value(value):
-        import numpy as np
-
-        return int(np.ceil(value))
+        return math.ceil(value)
     from sympy import ceiling
 
     return cast("Expr", ceiling(value))
 
 
 def floor(value: SymbolicReal) -> SymbolicInt:
-    """Retain the source numeric floor conversion and symbolic expression type."""
+    """Floor native scalars exactly, retaining symbolic expression types."""
     if type(value) in (int, float, bool) or not is_symbolic_value(value):
-        import numpy as np
-
-        return int(np.floor(value))
+        return math.floor(value)
     from sympy import floor as symbolic_floor
 
     return cast("Expr", symbolic_floor(value))
@@ -117,14 +114,12 @@ def pi(*values: object) -> SymbolicReal:
         from sympy import pi as symbolic_pi
 
         return cast("Expr", symbolic_pi)
-    import numpy as np
-
-    return np.pi
+    return math.pi
 
 
 def ln(value: SymbolicReal) -> SymbolicReal:
     """Evaluate the natural logarithm with the source scalar dispatch."""
-    if not is_symbolic_value(value):
+    if type(value) in (int, float, bool) or not is_symbolic_value(value):
         return math.log(value)
     from sympy.codegen.cfunctions import log
 
@@ -132,25 +127,21 @@ def ln(value: SymbolicReal) -> SymbolicReal:
 
 
 def sexp(value: SymbolicComplex) -> SymbolicComplex:
-    """Preserve NumPy exponential dispatch and symbolic exact expressions."""
-    if is_symbolic_value(value):
+    """Evaluate native scalar exponentials or symbolic exact expressions."""
+    if type(value) not in (int, float, complex, bool) and is_symbolic_value(value):
         from sympy import exp
 
         return cast("Expr", exp(value))
-    import numpy as np
-
-    return cast(SymbolicComplex, np.exp(value))
+    return cmath.exp(value) if isinstance(value, complex) else math.exp(value)
 
 
 def sarg(value: SymbolicComplex) -> SymbolicReal:
     """Return the principal argument with the source concrete float conversion."""
-    if is_symbolic_value(value):
+    if type(value) not in (int, float, complex, bool) and is_symbolic_value(value):
         from sympy import arg
 
         return cast("Expr", arg(value))
-    import numpy as np
-
-    return float(np.angle(value))
+    return cmath.phase(value)
 
 
 def sabs(value: SymbolicReal) -> SymbolicReal:
@@ -160,7 +151,7 @@ def sabs(value: SymbolicReal) -> SymbolicReal:
 
 def ssqrt(value: SymbolicReal) -> SymbolicReal:
     """Preserve exact symbolic square roots and concrete math domain errors."""
-    if is_symbolic_value(value):
+    if type(value) not in (int, float, complex, bool) and is_symbolic_value(value):
         from sympy import sqrt
 
         return cast("Expr", sqrt(value))
@@ -168,30 +159,26 @@ def ssqrt(value: SymbolicReal) -> SymbolicReal:
 
 
 def acos(value: SymbolicReal) -> SymbolicReal:
-    """Preserve NumPy arccos dtype, warning and symbolic dispatch."""
-    if not is_symbolic_value(value):
-        import numpy as np
-
-        return cast(SymbolicReal, np.arccos(value))
+    """Evaluate native scalar arccos with standard-library domain errors."""
+    if type(value) in (int, float, bool) or not is_symbolic_value(value):
+        return math.acos(value)
     from sympy import acos as symbolic_acos
 
     return cast("Expr", symbolic_acos(value))
 
 
 def sconj(value: SymbolicComplex) -> SymbolicComplex:
-    """Keep the source symbolic or NumPy conjugation protocol."""
-    if is_symbolic_value(value):
+    """Apply native scalar conjugation or symbolic exact conjugation."""
+    if type(value) not in (int, float, complex, bool) and is_symbolic_value(value):
         from sympy import conjugate
 
         return cast("Expr", conjugate(value))
-    import numpy as np
-
-    return cast(SymbolicComplex, np.conjugate(value))
+    return value.conjugate()
 
 
 def is_zero(value: SymbolicInt) -> bool | None:
     """Return the source zero verdict, retaining an undecidable None result."""
-    if is_symbolic_value(value):
+    if type(value) not in (int, float, complex, bool) and is_symbolic_value(value):
         try:
             return cast("bool | None", cast("Expr", value).equals(0))
         except ValueError:

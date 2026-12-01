@@ -12,7 +12,7 @@ from flagquantum.compiler.registers.lookup.select_swap_qrom import select_swap_q
 from flagquantum.compiler.registers.lookup.source_qroam_clean import QroamCleanTable
 from flagquantum.core.ir import CircuitIR
 from flagquantum.dynamic import DynamicCircuit
-from flagquantum.runtime.dynamic.execution import run_dynamic
+from flagquantum.experimental.dynamic import run_dynamic
 
 
 @dataclass(frozen=True)

@@ -19,7 +19,7 @@ from tests.unit.test_register_constant_addition import reference_arithmetic_gate
 from tests.unit.test_register_control_predicate import CASES, control_fixture
 from tests.unit.test_register_subtraction import assert_source
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 EXTRA = (
     (("QInt", 2, (), (-1,), "twos_complement"),),
     (("QIntOnesComp", 3, (), (-1,), "ones_complement"),),
@@ -78,6 +78,7 @@ def test_grouped_source_operands_feedback_and_resources(case, n, adjoint):
 @pytest.mark.parametrize("case", (CASES[0], *EXTRA))
 @pytest.mark.parametrize("adjoint", (False, True))
 def test_every_small_coherent_grouped_input_history_and_work_cleanup(case, adjoint):
+    pytest.importorskip("qualtran")
     _, registers, groups = control_fixture(case)
     m = sum(len(group) for group in groups)
     n = 1

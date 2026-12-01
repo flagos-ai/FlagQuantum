@@ -26,7 +26,7 @@ from flagquantum.core.ir import CircuitIR
 from flagquantum.core.ir.program.registers import RegisterType
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.qec.resources.estimation import estimate_ftqc_resources
-from flagquantum.runtime.dynamic.execution import run_dynamic
+from flagquantum.experimental.dynamic import run_dynamic
 
 
 @dataclass(frozen=True)

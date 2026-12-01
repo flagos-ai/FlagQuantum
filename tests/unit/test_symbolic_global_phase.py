@@ -49,10 +49,11 @@ def test_symbolic_phase_structure_is_validated_without_dummy_binding() -> None:
 
 @pytest.mark.parametrize("operation", ("sin", "cos", "exp", "log", "pow", "div"))
 @pytest.mark.parametrize("sdk", ("cirq", "qiskit"))
+@pytest.mark.ftqc_reference
 def test_sdk_global_phase_round_trip_keeps_full_complex_amplitudes(
     operation: str, sdk: str
 ) -> None:
-    import numpy as np
+    np = pytest.importorskip("numpy")
 
     from flagquantum.core.ir import CircuitIR
     from flagquantum.ecosystem.cirq import from_cirq, to_cirq
@@ -126,7 +127,7 @@ def test_sdk_global_phase_round_trip_keeps_full_complex_amplitudes(
 def test_symbolic_phase_measurement_feedback_all_branches(
     operation: str, polarity: int
 ) -> None:
-    import numpy as np
+    np = pytest.importorskip("numpy")
 
     from flagquantum.ecosystem.cirq._feedback_import import import_cirq_feedback
     from tests.unit.measurement_checks import forced_branch
@@ -162,10 +163,11 @@ def test_symbolic_phase_measurement_feedback_all_branches(
 
 
 @pytest.mark.parametrize("values", ((1,), (0,), (1, 1), (1, 0), (0, 1), (0, 0)))
+@pytest.mark.ftqc_reference
 def test_symbolic_controlled_global_phase_through_register_import(
     values: tuple[int, ...],
 ) -> None:
-    import numpy as np
+    np = pytest.importorskip("numpy")
 
     from flagquantum.compiler.registers.register_binding import bind_register_program
     from flagquantum.ecosystem.cirq._register_import import import_cirq_register_optree
@@ -245,7 +247,7 @@ def test_frozen_composite_nonlinear_leaf_and_symbolic_scalar_workflow(
     from hashlib import sha1
     from pathlib import Path
 
-    import numpy as np
+    np = pytest.importorskip("numpy")
 
     from flagquantum.compiler.registers.register_binding import bind_register_program
     from flagquantum.ecosystem.cirq._register_import import import_cirq_register_optree

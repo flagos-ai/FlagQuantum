@@ -62,6 +62,7 @@ def test_compiler_functions_share_core_authority() -> None:
 
 @pytest.mark.ftqc_reference
 @pytest.mark.parametrize("backend", ["source", "native"])
+@pytest.mark.ftqc_reference
 def test_actual_width_consumers_accept_replacement(
     backend: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:

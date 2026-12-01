@@ -155,6 +155,7 @@ def test_hamming_validation() -> None:
 
 
 def test_user_append_example() -> None:
+    pytest.importorskip("numpy")
     from examples.algorithms.register_hamming_weight import main
 
     main()
