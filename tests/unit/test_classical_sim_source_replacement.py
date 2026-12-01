@@ -10,9 +10,15 @@ from itertools import product
 from pathlib import Path
 from typing import Any
 
-import numpy as np
 import pytest
 import torch
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.register_binding import bind_register_program
@@ -198,13 +204,16 @@ def test_pure_array_phase_rejection_retains_native_diagnostic_and_outputs() -> N
 
 
 def test_original_two_call_array_graph_and_step_assignments() -> None:
-    from qualtran import BloqBuilder, LeftDangle, QBit
-    from qualtran import Register as SourceRegister
+    from qualtran._infra.composite_bloq import BloqBuilder
+    from qualtran._infra.data_types import QBit
+    from qualtran._infra.quantum_graph import LeftDangle
+    from qualtran._infra.registers import Register as SourceRegister
     from qualtran.simulation.classical_sim import ClassicalSimState, _get_in_vals
     from qualtran.simulation.classical_sim_test import ApplyClassicalTest
 
     bb = BloqBuilder()
     x = bb.add_register(SourceRegister("x", QBit(), shape=(5,)))
+    assert x is not None
     x, y = bb.add(ApplyClassicalTest(), x=x)
     y, z = bb.add(ApplyClassicalTest(), x=y)
     source = bb.finalize(x=x, y=y, z=z)
@@ -213,7 +222,8 @@ def test_original_two_call_array_graph_and_step_assignments() -> None:
     state = ComponentClassicalState(record, (0, 1), values, array_values)
     original = ClassicalSimState.from_cbloq(source, values)
     original.step()
-    assert original.last_binst is LeftDangle and state.last_position is None
+    assert getattr(original, "last_binst") is LeftDangle
+    assert state.last_position is None
     for position in range(2):
         original.step()
         state.step()
@@ -232,6 +242,7 @@ def test_original_two_call_array_graph_and_step_assignments() -> None:
         np.testing.assert_array_equal(actual, expected)
         assert (
             isinstance(actual, np.ndarray)
+            and isinstance(expected, np.ndarray)
             and actual.dtype == expected.dtype == np.uint8
         )
     with pytest.raises(StopIteration):
@@ -258,8 +269,8 @@ def test_full_array_isometry_complex_append_clean_spectator_and_resources() -> N
         values = {"x": np.asarray(bits, dtype=np.uint8)}
         state = ComponentClassicalState(record, (0,), values, array_values)
         actual = state.simulate()
-        expected = ApplyClassicalTest().call_classically(**values)
-        for name, value in zip(("x", "z"), expected, strict=True):
+        expected_values = ApplyClassicalTest().call_classically(**values)
+        for name, value in zip(("x", "z"), expected_values, strict=True):
             np.testing.assert_array_equal(actual[name], value)
         row = 0
         for name in ("x", "z"):
@@ -288,7 +299,8 @@ def test_full_array_isometry_complex_append_clean_spectator_and_resources() -> N
     assert torch.count_nonzero(actual[1::2]) == 0
     # The source fixture specifies only numerical action, with no decomposition
     # or call graph. Its resource model is unavailable, rather than zero gates.
-    from qualtran.resource_counting import QECGatesCost, get_cost_value
+    from qualtran.resource_counting._bloq_counts import QECGatesCost
+    from qualtran.resource_counting._costing import get_cost_value
 
     with pytest.raises(NotImplementedError):
         get_cost_value(ApplyClassicalTest(), QECGatesCost())
@@ -313,7 +325,6 @@ def test_full_array_isometry_complex_append_clean_spectator_and_resources() -> N
 def test_original_multidimensional_assertions_with_native_numerical_codecs(
     kind: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import qualtran as q
     import qualtran.simulation.classical_sim_test as source
 
     from flagquantum.core.ir.program import register_types as types
@@ -325,14 +336,22 @@ def test_original_multidimensional_assertions_with_native_numerical_codecs(
         "classical_field": (3, 1, True),
     }.get(kind, (2, 2, False))
     field, qfield = field_pair(p, degree, "default", classical)
+    import qualtran._infra.data_types as source_types
+
     native_type, source_type = {
-        "bit": (types.quantum_bit_type(), q.QBit()),
-        "signed": (types.signed_register_type(5), q.QInt(5)),
-        "uint": (types.unsigned_register_type(5), q.QUInt(5)),
-        "ones": (types.ones_complement_register_type(5), q.QIntOnesComp(5)),
-        "bounded": (types.bounded_unsigned_register_type(5, 20), q.BQUInt(5, 20)),
-        "sfxp": (types.fixed_point_register_type(5, 3, True), q.QFxp(5, 3, True)),
-        "large": (types.signed_register_type(100), q.QInt(100)),
+        "bit": (types.quantum_bit_type(), source_types.QBit()),
+        "signed": (types.signed_register_type(5), source_types.QInt(5)),
+        "uint": (types.unsigned_register_type(5), source_types.QUInt(5)),
+        "ones": (types.ones_complement_register_type(5), source_types.QIntOnesComp(5)),
+        "bounded": (
+            types.bounded_unsigned_register_type(5, 20),
+            source_types.BQUInt(5, 20),
+        ),
+        "sfxp": (
+            types.fixed_point_register_type(5, 3, True),
+            source_types.QFxp(5, 3, True),
+        ),
+        "large": (types.signed_register_type(100), source_types.QInt(100)),
         "field": (field.register_type(), qfield),
         "ternary": (field.register_type(), qfield),
         "extension_field": (field.register_type(), qfield),
@@ -371,12 +390,14 @@ def test_original_multidimensional_assertions_with_native_numerical_codecs(
             bloq.as_composite_bloq(), {"x": elements}
         ).simulate()["y"]
         actual = bloq.call_classically(x=elements)[0]
-        assert type(actual) is type(expected) and actual.dtype == expected.dtype
+        assert type(actual) is type(expected)
+        assert isinstance(actual, np.ndarray) and isinstance(expected, np.ndarray)
+        assert actual.dtype == expected.dtype
         np.testing.assert_equal(actual, expected)
     elif kind == "large":
-        source.test_multidimensional_classical_sim_for_large_int()
+        getattr(source, "test_multidimensional_classical_sim_for_large_int")()
     elif kind == "field":
-        source.test_multidimensional_classical_sim_for_gqf()
+        getattr(source, "test_multidimensional_classical_sim_for_gqf")()
     else:
         source.test_multidimensional_classical_sim_for_dtypes(source_type)
     assert visits == ["native-graph"]
@@ -455,7 +476,7 @@ def test_original_distribution_assertions_with_native_state(
     def fixed_call(
         signature: Any, values: dict[str, object], graph: Any, *, random_handler: Any
     ) -> tuple[dict[str, object], dict[object, object]]:
-        assert isinstance(random_handler, source._FixedClassicalValHandler)
+        assert isinstance(random_handler, getattr(source, "_FixedClassicalValHandler"))
         return execute(values, fixed=random_handler._binst_i_to_val)[0], {}
 
     def phased_call(
@@ -493,9 +514,9 @@ def test_banned_distribution_rejects_before_output_assignment() -> None:
 @pytest.mark.parametrize("case", ["valid", "bad_bit", "numpy_int", "wrong_shape"])
 def test_original_validation_input_cases_through_native_binding(case: str) -> None:
     import networkx as nx
-    from qualtran import QAny, QBit
-    from qualtran import Register as SourceRegister
-    from qualtran import Signature as SourceSignature
+    from qualtran._infra.data_types import QAny, QBit
+    from qualtran._infra.registers import Register as SourceRegister
+    from qualtran._infra.registers import Signature as SourceSignature
     from qualtran.simulation.classical_sim import ClassicalSimState
 
     from flagquantum.core.ir.program.register_types import opaque_register_type
@@ -538,11 +559,15 @@ def test_original_validation_input_cases_through_native_binding(case: str) -> No
 
     if case in {"bad_bit", "wrong_shape"}:
         with pytest.raises(ValueError):
-            original._update_assign_from_vals([p[0] for p in pairs], "MyBinst", values)
+            getattr(original, "_update_assign_from_vals")(
+                [p[0] for p in pairs], "MyBinst", values
+            )
         with pytest.raises(ValueError):
             native()
     else:
-        original._update_assign_from_vals([p[0] for p in pairs], "MyBinst", values)
+        getattr(original, "_update_assign_from_vals")(
+            [p[0] for p in pairs], "MyBinst", values
+        )
         native()
     expected = {
         (soquet.reg.name, soquet.idx): value
@@ -583,7 +608,7 @@ def test_original_composed_phasing_assertions_with_stored_native_bodies(
         )
 
     monkeypatch.setattr(source, "do_phased_classical_simulation", execute)
-    source.test_derive_phasing_from_composed_bloq()
+    getattr(source, "test_derive_phasing_from_composed_bloq")()
     assert visits == [0, 1, 2, 3]
 
 
@@ -591,7 +616,7 @@ def test_original_composed_phasing_assertions_with_stored_native_bodies(
 def test_cnot_assignment_storage_has_explicit_native_identity_mapping(
     control: int, target: int
 ) -> None:
-    from qualtran.bloqs.basic_gates import CNOT
+    from qualtran.bloqs.basic_gates.cnot import CNOT
     from qualtran.simulation.classical_sim import _get_in_vals, call_cbloq_classically
 
     from flagquantum.simulation.classical_controlled_bits import cnot_classical_values

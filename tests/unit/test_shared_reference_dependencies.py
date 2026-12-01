@@ -336,6 +336,7 @@ print(json.dumps(result))
             "cirq",
             ("_bound_check", (None, None, None)),
         ),
+        ("test_classical_sim_source_replacement", "numpy", None),
         ("test_classical_action_tensor", "numpy", None),
         ("test_component_add_calls", "numpy", None),
         ("test_component_call_boundaries", "numpy", None),
