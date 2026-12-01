@@ -175,3 +175,21 @@ Published full audit and CI remain pending.
 The incoming migration rehearsal observed95deleted modules reincorporated from stale build/lib Python output. The same setuptools build command packages this extraction. Preregister removal of generated product .py outputs absent from the build_py declared output set after current sources are copied. Retain native extensions and non-Python resources. Add a real temporary package build witness preserving current sources, resource bytes and native sentinel while removing a retired module. No incoming production code is copied. Rebuild current wheel/sdist and compare exact source membership before publication.
 
 Qualification: complete package-policy file28passed1.05s; RuffBlack/diff checks pass. An intentionally stale generated product module is automatically removed by the real wheel build. Wheel4,272,640bytes and sdist3,204,800bytes both pass artifact policy and contain exactly1216current product Python files, byte-identical with zero missing/stale/different members. Current native binaries/resources remain included. Published CI remains required after this correction.
+
+## Older-interpreter integration partition correction
+
+Current07c3d8d199 full job evidence shows eight Python3.10/3.11 integration jobs
+pass but take745–953seconds; smoke/unit steps take636–837seconds. Increase each
+older-interpreter suite from four to eight deterministic partitions, retaining
+complete selection and qualified recipients. Each existing runner receives two
+separate jobs through its queue; this does not add physical capacity. Preserve
+required checks, fork routing and environment checks. Verify complete partition
+coverage, recipient reuse and existing routing/policy tests before publication.
+
+Routing consumer initially55passed1failed because its older-Python witness still
+requires four partitions. Reconcile that witness to sixteen matrix entries and
+eight qualified recipients, preserving runtime/coverage separation assertions.
+
+Qualification: complete workflow/partition76passed11.46s; corrected complete
+routing/hardware56passed2.33s. Ruff, Black and diff whitespace pass. Remote job
+wall times remain unqualified until the changed head executes.

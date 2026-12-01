@@ -781,9 +781,18 @@ def test_queue_uses_full_integration_suites_and_preserves_required_check_names()
     )
     assert (
         full["run"]
-        == "python tools/ci/ci_tier.py pr-default --shard-count 4 --shard-index ${{ matrix.shard }}"
+        == "python tools/ci/ci_tier.py pr-default --shard-count 8 --shard-index ${{ matrix.shard }}"
     )
     assert "if" not in full
+    integration_rows = jobs["cpu-core-integration-tests"]["strategy"]["matrix"][
+        "include"
+    ]
+    for version in ("3.10", "3.11"):
+        rows = [row for row in integration_rows if row["python-version"] == version]
+        assert sorted(row["shard"] for row in rows) == list(range(8))
+        recipients = [row["runner"] for row in rows]
+        assert len(set(recipients)) == 4
+        assert all(recipients.count(runner) == 2 for runner in set(recipients))
     coverage = next(
         s
         for s in _steps("ci.yml", "coverage-shard")

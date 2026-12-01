@@ -463,17 +463,18 @@ def test_mixed_runtime_partitions_use_distinct_qualified_bw_recipients() -> None
     assert all(value not in coverage for value in expected.values())
 
 
-def test_full_older_python_selections_cover_all_four_shards_on_qualified_slots() -> (
+def test_full_older_python_selections_cover_all_eight_shards_on_qualified_slots() -> (
     None
 ):
     jobs = yaml.safe_load((WORKFLOWS / "ci.yml").read_text())["jobs"]
     job = jobs["cpu-core-integration-tests"]
     rows = job["strategy"]["matrix"]["include"]
     assert {(row["python-version"], row["shard"]) for row in rows} == set(
-        product(("3.10", "3.11"), range(4))
+        product(("3.10", "3.11"), range(8))
     )
     recipients = {row["runner"] for row in rows}
-    assert len(rows) == len(recipients) == 8
+    assert len(rows) == 16
+    assert len(recipients) == 8
     record = json.loads(
         (
             ROOT / "docs/development/migration/ci-cpu-cache-qualification.json"

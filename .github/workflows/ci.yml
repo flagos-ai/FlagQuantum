@@ -977,6 +977,14 @@ jobs:
           - {python-version: "3.11", shard: 1, runner: fq-bw1100-16-cpu14-validation}
           - {python-version: "3.11", shard: 2, runner: fq-bw1100-17-cpu15-validation}
           - {python-version: "3.11", shard: 3, runner: fq-bw1100-2-cpu13-validation}
+          - {python-version: "3.10", shard: 4, runner: fq-bw1100-11-cpu15-validation}
+          - {python-version: "3.10", shard: 5, runner: fq-bw1100-12-cpu15-validation}
+          - {python-version: "3.10", shard: 6, runner: fq-bw1100-14-cpu14-validation}
+          - {python-version: "3.10", shard: 7, runner: fq-bw1100-15-cpu15-validation}
+          - {python-version: "3.11", shard: 4, runner: fq-bw1100-14-cpu15-validation}
+          - {python-version: "3.11", shard: 5, runner: fq-bw1100-16-cpu14-validation}
+          - {python-version: "3.11", shard: 6, runner: fq-bw1100-17-cpu15-validation}
+          - {python-version: "3.11", shard: 7, runner: fq-bw1100-2-cpu13-validation}
     steps:
       - *source_job_stage
       - *source_transport_1
@@ -1052,7 +1060,7 @@ jobs:
       - name: Run complete smoke and unit tests on integration revisions
         env:
           PYTEST_ADDOPTS: -n ${{ env.FQ_PYTEST_WORKERS }} --dist=worksteal --durations=50 --junitxml=${{ env.FQ_CI_REPORT_DIR }}/pytest.xml
-        run: python tools/ci/ci_tier.py pr-default --shard-count 4 --shard-index ${{ matrix.shard }}
+        run: python tools/ci/ci_tier.py pr-default --shard-count 8 --shard-index ${{ matrix.shard }}
       - name: Prove JAX is absent from the PyTorch-only environment
         run: python -c "import importlib.util; assert importlib.util.find_spec('jax') is None"
       - name: Prove NumPy and the 3.11 standard library are absent
