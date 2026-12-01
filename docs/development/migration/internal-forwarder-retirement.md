@@ -184,3 +184,18 @@ absent; all operational consumers use their canonical owner. The published
 `core.controlled_instructions` rule remains Core-owned and unchanged, per its
 approved control contract. No retained public inventory entry or public facade
 is added. See [the scoped declaration](core-construction-ownership.md).
+
+
+## Algorithms core duplicate binding retirement
+
+Before implementation: remove duplicate TYPE_CHECKING bindings, the repeated
+owner map and public-name lazy dispatch in algorithms.core. All 22 published
+names already bind canonical owners eagerly. Preserve historical module paths,
+exports, annotation contexts and serialization identities. Keep this publication
+independent of incoming PR 1084 source changes. Verify full compatibility and
+algorithm/package workflows, frozen API, architecture and Python quality.
+
+Qualification: complete structure compatibility, algorithm and package tests
+172 passed in 20.59 seconds. Frozen API, full architecture, Ruff, Black and
+diff checks passed. This removes 104 lines without changing eager bindings,
+ordered exports or serialized public object identities.
