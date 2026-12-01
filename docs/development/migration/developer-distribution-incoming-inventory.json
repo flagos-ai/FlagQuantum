@@ -1,0 +1,499 @@
+{
+  "incoming_head": "e413fc1bd22f4ffd77cbb1f7eb66973a7c58733c",
+  "modules": 65,
+  "benchmark_modules": 38,
+  "testing_modules": 27,
+  "incoming_only": [
+    "flagquantum/benchmarking/_adaptive_timing.py",
+    "flagquantum/benchmarking/_physical_basis_workloads.py",
+    "flagquantum/benchmarking/_timing_report.py",
+    "flagquantum/benchmarking/_timing_suite.py",
+    "flagquantum/testing/_circuit_fuzzer.py",
+    "flagquantum/testing/_classical_action.py",
+    "flagquantum/testing/_component_connection_checks.py",
+    "flagquantum/testing/_component_count_checks.py",
+    "flagquantum/testing/_component_graph_checks.py",
+    "flagquantum/testing/_component_type_checks.py",
+    "flagquantum/testing/_example_make.py",
+    "flagquantum/testing/_example_protocol_checks.py",
+    "flagquantum/testing/_example_serialization.py",
+    "flagquantum/testing/_physical_operand_cases.py",
+    "flagquantum/testing/_physical_register_fuzz.py",
+    "flagquantum/testing/_wire_symbols.py",
+    "flagquantum/testing/component_examples.py",
+    "flagquantum/testing/example_checks.py",
+    "flagquantum/testing/notebook_execution.py"
+  ],
+  "note": "Exact source planning inventory, not a physical relocation ledger or execution result. Relative imports, dynamic consumers, packaging and scientific acceptance must be reconciled at integration. Watchdog already has its sole implementation in Runtime.",
+  "files": [
+    {
+      "source": "flagquantum/benchmarking/__init__.py",
+      "destination": "benchmarks/src/flagquantum_benchmarks/__init__.py",
+      "incoming_blob": "ccab804437253f3ee21d804b9ea1d0cf49f41034",
+      "present_in_main": true,
+      "main_blob": "ccab804437253f3ee21d804b9ea1d0cf49f41034"
+    },
+    {
+      "source": "flagquantum/benchmarking/__main__.py",
+      "destination": "benchmarks/src/flagquantum_benchmarks/__main__.py",
+      "incoming_blob": "53d5d8160349674013d033a0ec4ffdcbc2ba5163",
+      "present_in_main": true,
+      "main_blob": "53d5d8160349674013d033a0ec4ffdcbc2ba5163"
+    },
+    {
+      "source": "flagquantum/benchmarking/_adaptive_timing.py",
+      "destination": "benchmarks/src/flagquantum_benchmarks/_adaptive_timing.py",
+      "incoming_blob": "40151d5f0204c042b9826114450a1da97f185a2f",
+      "present_in_main": false,
+      "main_blob": null
+    },
+    {
+      "source": "flagquantum/benchmarking/_environment.py",
+      "destination": "benchmarks/src/flagquantum_benchmarks/_environment.py",
+      "incoming_blob": "9c3510506e874c550d9f42532112ba7b2eb02a5c",
+      "present_in_main": true,
+      "main_blob": "9c3510506e874c550d9f42532112ba7b2eb02a5c"
+    },
+    {
+      "source": "flagquantum/benchmarking/_physical_basis_workloads.py",
+      "destination": "benchmarks/src/flagquantum_benchmarks/_physical_basis_workloads.py",
+      "incoming_blob": "a50e9f885c667fdc920255904a6b509af8f27763",
+      "present_in_main": false,
+      "main_blob": null
+    },
+    {
+      "source": "flagquantum/benchmarking/_timing_report.py",
+      "destination": "benchmarks/src/flagquantum_benchmarks/_timing_report.py",
+      "incoming_blob": "a2d6bbea66bdf68082a6705332ca89783c692775",
+      "present_in_main": false,
+      "main_blob": null
+    },
+    {
+      "source": "flagquantum/benchmarking/_timing_suite.py",
+      "destination": "benchmarks/src/flagquantum_benchmarks/_timing_suite.py",
+      "incoming_blob": "234a245e8dd08c5d3ead2a3f051ae9181a02caa6",
+      "present_in_main": false,
+      "main_blob": null
+    },
+    {
+      "source": "flagquantum/benchmarking/batched_statevector_corpus.py",
+      "destination": "benchmarks/src/flagquantum_benchmarks/batched_statevector_corpus.py",
+      "incoming_blob": "624f6a4f323b7618d4acd51aa6655c05c82c35ac",
+      "present_in_main": true,
+      "main_blob": "624f6a4f323b7618d4acd51aa6655c05c82c35ac"
+    },
+    {
+      "source": "flagquantum/benchmarking/batched_statevector_memory.py",
+      "destination": "benchmarks/src/flagquantum_benchmarks/batched_statevector_memory.py",
+      "incoming_blob": "5133266663ef8bf7ed59a1fb772b5fc6f78b1b46",
+      "present_in_main": true,
+      "main_blob": "5133266663ef8bf7ed59a1fb772b5fc6f78b1b46"
+    },
+    {
+      "source": "flagquantum/benchmarking/contract.py",
+      "destination": "benchmarks/src/flagquantum_benchmarks/contract.py",
+      "incoming_blob": "fece2d62b62994d4f2b832ed59f1d9b6489f4468",
+      "present_in_main": true,
+      "main_blob": "fece2d62b62994d4f2b832ed59f1d9b6489f4468"
+    },
+    {
+      "source": "flagquantum/benchmarking/cpu_performance_gate.py",
+      "destination": "benchmarks/src/flagquantum_benchmarks/cpu_performance_gate.py",
+      "incoming_blob": "086fb6fd7f7c12c00a400f9ddc490a218b298b98",
+      "present_in_main": true,
+      "main_blob": "086fb6fd7f7c12c00a400f9ddc490a218b298b98"
+    },
+    {
+      "source": "flagquantum/benchmarking/differentiable_adjoint_report.py",
+      "destination": "benchmarks/src/flagquantum_benchmarks/differentiable_adjoint_report.py",
+      "incoming_blob": "fd626d5ca179eb3f5f4a011c0ad8d905ca90a3bf",
+      "present_in_main": true,
+      "main_blob": "fd626d5ca179eb3f5f4a011c0ad8d905ca90a3bf"
+    },
+    {
+      "source": "flagquantum/benchmarking/differentiable_engines.py",
+      "destination": "benchmarks/src/flagquantum_benchmarks/differentiable_engines.py",
+      "incoming_blob": "ba6f29e25dc6e7db236d8eef8f6a2623af27d39a",
+      "present_in_main": true,
+      "main_blob": "ba6f29e25dc6e7db236d8eef8f6a2623af27d39a"
+    },
+    {
+      "source": "flagquantum/benchmarking/differentiable_regression_report.py",
+      "destination": "benchmarks/src/flagquantum_benchmarks/differentiable_regression_report.py",
+      "incoming_blob": "05f95b654dca0e49c6914a96618354c45fb77fbf",
+      "present_in_main": true,
+      "main_blob": "05f95b654dca0e49c6914a96618354c45fb77fbf"
+    },
+    {
+      "source": "flagquantum/benchmarking/differentiable_simulator_corpus.py",
+      "destination": "benchmarks/src/flagquantum_benchmarks/differentiable_simulator_corpus.py",
+      "incoming_blob": "04d83d24dd23f84e32f4a701e574b559c43434eb",
+      "present_in_main": true,
+      "main_blob": "04d83d24dd23f84e32f4a701e574b559c43434eb"
+    },
+    {
+      "source": "flagquantum/benchmarking/differentiable_support.py",
+      "destination": "benchmarks/src/flagquantum_benchmarks/differentiable_support.py",
+      "incoming_blob": "507c03c6b4c91f7d30e65b7f82bda011bfbe0fa2",
+      "present_in_main": true,
+      "main_blob": "507c03c6b4c91f7d30e65b7f82bda011bfbe0fa2"
+    },
+    {
+      "source": "flagquantum/benchmarking/dynamic_remote_preflight.py",
+      "destination": "benchmarks/src/flagquantum_benchmarks/dynamic_remote_preflight.py",
+      "incoming_blob": "bc0357b48ebd9c04ffca2a77fb2a9a57e53bdf5f",
+      "present_in_main": true,
+      "main_blob": "bc0357b48ebd9c04ffca2a77fb2a9a57e53bdf5f"
+    },
+    {
+      "source": "flagquantum/benchmarking/dynamic_terminal_measurement.py",
+      "destination": "benchmarks/src/flagquantum_benchmarks/dynamic_terminal_measurement.py",
+      "incoming_blob": "ba69ba6e23034cfc9c75c10529dfc893fe882969",
+      "present_in_main": true,
+      "main_blob": "ba69ba6e23034cfc9c75c10529dfc893fe882969"
+    },
+    {
+      "source": "flagquantum/benchmarking/dynamic_unified_run.py",
+      "destination": "benchmarks/src/flagquantum_benchmarks/dynamic_unified_run.py",
+      "incoming_blob": "b22d69fc5efdb938c71e2cb8ee21e08cdaf4a5f8",
+      "present_in_main": true,
+      "main_blob": "b22d69fc5efdb938c71e2cb8ee21e08cdaf4a5f8"
+    },
+    {
+      "source": "flagquantum/benchmarking/environment_probe.py",
+      "destination": "benchmarks/src/flagquantum_benchmarks/environment_probe.py",
+      "incoming_blob": "90168a6a9301b6192e7bf72b6533c1dc65a93aae",
+      "present_in_main": true,
+      "main_blob": "90168a6a9301b6192e7bf72b6533c1dc65a93aae"
+    },
+    {
+      "source": "flagquantum/benchmarking/external_simulator_compare.py",
+      "destination": "benchmarks/src/flagquantum_benchmarks/external_simulator_compare.py",
+      "incoming_blob": "9a4a27356d77431be4e8abd542aedd11fe2783fa",
+      "present_in_main": true,
+      "main_blob": "9a4a27356d77431be4e8abd542aedd11fe2783fa"
+    },
+    {
+      "source": "flagquantum/benchmarking/ftqc_exact_reference.py",
+      "destination": "benchmarks/src/flagquantum_benchmarks/ftqc_exact_reference.py",
+      "incoming_blob": "cc779820086acb4b29db506959c6644edfc7dbd6",
+      "present_in_main": true,
+      "main_blob": "cc779820086acb4b29db506959c6644edfc7dbd6"
+    },
+    {
+      "source": "flagquantum/benchmarking/ftqc_mixed_reference.py",
+      "destination": "benchmarks/src/flagquantum_benchmarks/ftqc_mixed_reference.py",
+      "incoming_blob": "c8d52446fe4d344ca26ee9a3157292f9d83190b6",
+      "present_in_main": true,
+      "main_blob": "c8d52446fe4d344ca26ee9a3157292f9d83190b6"
+    },
+    {
+      "source": "flagquantum/benchmarking/numa_memory_traffic.py",
+      "destination": "benchmarks/src/flagquantum_benchmarks/numa_memory_traffic.py",
+      "incoming_blob": "57608cd079df3db0bc2d7b90a707ebcda3c24fe0",
+      "present_in_main": true,
+      "main_blob": "cf3343a0e55290510f9a421a73573da6f1e53614"
+    },
+    {
+      "source": "flagquantum/benchmarking/qec_memory_sampling.py",
+      "destination": "benchmarks/src/flagquantum_benchmarks/qec_memory_sampling.py",
+      "incoming_blob": "b0c1c827614a73a539697f0cfe6982caae74f18c",
+      "present_in_main": true,
+      "main_blob": "b0c1c827614a73a539697f0cfe6982caae74f18c"
+    },
+    {
+      "source": "flagquantum/benchmarking/registry.py",
+      "destination": "benchmarks/src/flagquantum_benchmarks/registry.py",
+      "incoming_blob": "2c35f71bc7d7e806738884fbe020641a7e9039fb",
+      "present_in_main": true,
+      "main_blob": "618e8a8cd7a5d0f80a8acd662c2f499d2e5d45a3"
+    },
+    {
+      "source": "flagquantum/benchmarking/simulator_compare.py",
+      "destination": "benchmarks/src/flagquantum_benchmarks/simulator_compare.py",
+      "incoming_blob": "d030e008a6112b7f8e7cb53a77cba387d0173bb4",
+      "present_in_main": true,
+      "main_blob": "d030e008a6112b7f8e7cb53a77cba387d0173bb4"
+    },
+    {
+      "source": "flagquantum/benchmarking/simulator_comparison_report.py",
+      "destination": "benchmarks/src/flagquantum_benchmarks/simulator_comparison_report.py",
+      "incoming_blob": "bf8a3b6d2e19836c7b57b99c5fc9ad70acb7694c",
+      "present_in_main": true,
+      "main_blob": "bf8a3b6d2e19836c7b57b99c5fc9ad70acb7694c"
+    },
+    {
+      "source": "flagquantum/benchmarking/simulator_workload_corpus.py",
+      "destination": "benchmarks/src/flagquantum_benchmarks/simulator_workload_corpus.py",
+      "incoming_blob": "03d3555d4213bd2fc21a1ccb2f0d6c07ea21b5a7",
+      "present_in_main": true,
+      "main_blob": "03d3555d4213bd2fc21a1ccb2f0d6c07ea21b5a7"
+    },
+    {
+      "source": "flagquantum/benchmarking/socket_local_throughput.py",
+      "destination": "benchmarks/src/flagquantum_benchmarks/socket_local_throughput.py",
+      "incoming_blob": "f02e2000feab26079d74eb69b79b081c20175834",
+      "present_in_main": true,
+      "main_blob": "f02e2000feab26079d74eb69b79b081c20175834"
+    },
+    {
+      "source": "flagquantum/benchmarking/statevector_cpu_paths.py",
+      "destination": "benchmarks/src/flagquantum_benchmarks/statevector_cpu_paths.py",
+      "incoming_blob": "a26f0951c329cc5c0e25bf4a0be712c9c8e1ce79",
+      "present_in_main": true,
+      "main_blob": "ca2cb96169c1df357f89652046ba79cb8602ebc5"
+    },
+    {
+      "source": "flagquantum/benchmarking/statevector_local.py",
+      "destination": "benchmarks/src/flagquantum_benchmarks/statevector_local.py",
+      "incoming_blob": "563b97ea1e43e6e5b2da6e7bd2c0d21e2cf542eb",
+      "present_in_main": true,
+      "main_blob": "20b4b91d656e046b20b45c10d8f768ab43679e83"
+    },
+    {
+      "source": "flagquantum/benchmarking/statevector_scaling_report.py",
+      "destination": "benchmarks/src/flagquantum_benchmarks/statevector_scaling_report.py",
+      "incoming_blob": "3152853e867e5c4ad53e06aab8bd2bb54c96f532",
+      "present_in_main": true,
+      "main_blob": "3152853e867e5c4ad53e06aab8bd2bb54c96f532"
+    },
+    {
+      "source": "flagquantum/benchmarking/statevector_strong_scaling.py",
+      "destination": "benchmarks/src/flagquantum_benchmarks/statevector_strong_scaling.py",
+      "incoming_blob": "e1e9d3755be42fe2c19f2474127717e34098c368",
+      "present_in_main": true,
+      "main_blob": "e1e9d3755be42fe2c19f2474127717e34098c368"
+    },
+    {
+      "source": "flagquantum/benchmarking/statevector_training_scaling.py",
+      "destination": "benchmarks/src/flagquantum_benchmarks/statevector_training_scaling.py",
+      "incoming_blob": "c574b2b94fe7c121ca4c535e169013f75f432599",
+      "present_in_main": true,
+      "main_blob": "c574b2b94fe7c121ca4c535e169013f75f432599"
+    },
+    {
+      "source": "flagquantum/benchmarking/statevector_training_scaling_report.py",
+      "destination": "benchmarks/src/flagquantum_benchmarks/statevector_training_scaling_report.py",
+      "incoming_blob": "67865bea811d94df8f68872a872ccbf9bf2fc91d",
+      "present_in_main": true,
+      "main_blob": "67865bea811d94df8f68872a872ccbf9bf2fc91d"
+    },
+    {
+      "source": "flagquantum/benchmarking/statevector_weak_scaling.py",
+      "destination": "benchmarks/src/flagquantum_benchmarks/statevector_weak_scaling.py",
+      "incoming_blob": "b036196cfc83159bdb41b252890f17e0a5673a70",
+      "present_in_main": true,
+      "main_blob": "b036196cfc83159bdb41b252890f17e0a5673a70"
+    },
+    {
+      "source": "flagquantum/benchmarking/statevector_weak_scaling_report.py",
+      "destination": "benchmarks/src/flagquantum_benchmarks/statevector_weak_scaling_report.py",
+      "incoming_blob": "518b3435d9df670f5be41016472da9219af4cb6c",
+      "present_in_main": true,
+      "main_blob": "518b3435d9df670f5be41016472da9219af4cb6c"
+    },
+    {
+      "source": "flagquantum/testing/__init__.py",
+      "destination": "tools/validation/src/flagquantum_validation/__init__.py",
+      "incoming_blob": "710271fb730d3c4ca0cf53bc0342ad70c5384a72",
+      "present_in_main": true,
+      "main_blob": "bbefd2b271af6acd33d65518e5f9370bea06bc86",
+      "compatibility": "Split validation exports into developer distribution; retain only justified public watchdog exports in product namespace."
+    },
+    {
+      "source": "flagquantum/testing/_circuit_fuzzer.py",
+      "destination": "tools/validation/src/flagquantum_validation/_circuit_fuzzer.py",
+      "incoming_blob": "451ddaec2bd941b507768bbe26d230ae54460d12",
+      "present_in_main": false,
+      "main_blob": null
+    },
+    {
+      "source": "flagquantum/testing/_classical_action.py",
+      "destination": "tools/validation/src/flagquantum_validation/_classical_action.py",
+      "incoming_blob": "33ca9011ff3351de25c8b31452cff67e78206738",
+      "present_in_main": false,
+      "main_blob": null
+    },
+    {
+      "source": "flagquantum/testing/_component_connection_checks.py",
+      "destination": "tools/validation/src/flagquantum_validation/_component_connection_checks.py",
+      "incoming_blob": "af608172cc37303beaa0a6481df8febb026424ca",
+      "present_in_main": false,
+      "main_blob": null
+    },
+    {
+      "source": "flagquantum/testing/_component_count_checks.py",
+      "destination": "tools/validation/src/flagquantum_validation/_component_count_checks.py",
+      "incoming_blob": "982d1a4daadd645c25e1626365a55d8cf6ac9dbd",
+      "present_in_main": false,
+      "main_blob": null
+    },
+    {
+      "source": "flagquantum/testing/_component_graph_checks.py",
+      "destination": "tools/validation/src/flagquantum_validation/_component_graph_checks.py",
+      "incoming_blob": "1c5086f960edf278b99678fd6598620afa9faa09",
+      "present_in_main": false,
+      "main_blob": null
+    },
+    {
+      "source": "flagquantum/testing/_component_type_checks.py",
+      "destination": "tools/validation/src/flagquantum_validation/_component_type_checks.py",
+      "incoming_blob": "439684a45ca917e147327f8249d16a13e156f6e1",
+      "present_in_main": false,
+      "main_blob": null
+    },
+    {
+      "source": "flagquantum/testing/_example_make.py",
+      "destination": "tools/validation/src/flagquantum_validation/_example_make.py",
+      "incoming_blob": "157963af1ecf8392f1dd287d755ea75ff34302d4",
+      "present_in_main": false,
+      "main_blob": null
+    },
+    {
+      "source": "flagquantum/testing/_example_protocol_checks.py",
+      "destination": "tools/validation/src/flagquantum_validation/_example_protocol_checks.py",
+      "incoming_blob": "6fd403e5f36772ebc6cea2c49f75ddb3235b6954",
+      "present_in_main": false,
+      "main_blob": null
+    },
+    {
+      "source": "flagquantum/testing/_example_serialization.py",
+      "destination": "tools/validation/src/flagquantum_validation/_example_serialization.py",
+      "incoming_blob": "e7760ed128f979e3a808d6aa49bbd4056ef8c07e",
+      "present_in_main": false,
+      "main_blob": null
+    },
+    {
+      "source": "flagquantum/testing/_finite.py",
+      "destination": "tools/validation/src/flagquantum_validation/_finite.py",
+      "incoming_blob": "f1c1596b9e3d131f89c4a8dd17e4756bfe769e90",
+      "present_in_main": true,
+      "main_blob": "f1c1596b9e3d131f89c4a8dd17e4756bfe769e90"
+    },
+    {
+      "source": "flagquantum/testing/_physical_operand_cases.py",
+      "destination": "tools/validation/src/flagquantum_validation/_physical_operand_cases.py",
+      "incoming_blob": "01741cbe77030e7208d34176002e392cc00d7518",
+      "present_in_main": false,
+      "main_blob": null
+    },
+    {
+      "source": "flagquantum/testing/_physical_register_fuzz.py",
+      "destination": "tools/validation/src/flagquantum_validation/_physical_register_fuzz.py",
+      "incoming_blob": "f2c1f20bccb0b82e0dd7937ce7e0ecee54d2f3ba",
+      "present_in_main": false,
+      "main_blob": null
+    },
+    {
+      "source": "flagquantum/testing/_wire_symbols.py",
+      "destination": "tools/validation/src/flagquantum_validation/_wire_symbols.py",
+      "incoming_blob": "1053cd9ce45020d00532fb3c0bb593e73065a6cf",
+      "present_in_main": false,
+      "main_blob": null
+    },
+    {
+      "source": "flagquantum/testing/component_examples.py",
+      "destination": "tools/validation/src/flagquantum_validation/component_examples.py",
+      "incoming_blob": "026681be163fe346a579c66eab1c80901ca2bcfe",
+      "present_in_main": false,
+      "main_blob": null
+    },
+    {
+      "source": "flagquantum/testing/correctness.py",
+      "destination": "tools/validation/src/flagquantum_validation/correctness.py",
+      "incoming_blob": "32561a13f409787fd974f3f1f3bb418d26b5faff",
+      "present_in_main": true,
+      "main_blob": "c8e7d789cea85cd2f21d09b065b15023e383dcdd"
+    },
+    {
+      "source": "flagquantum/testing/example_checks.py",
+      "destination": "tools/validation/src/flagquantum_validation/example_checks.py",
+      "incoming_blob": "eadeac93f3c83e383edf9c0477cc9218c2ed009d",
+      "present_in_main": false,
+      "main_blob": null
+    },
+    {
+      "source": "flagquantum/testing/mps_capacity_certification.py",
+      "destination": "tools/validation/src/flagquantum_validation/mps_capacity_certification.py",
+      "incoming_blob": "e3214c0c8b5015ebf851f1c4f0402eaff5186645",
+      "present_in_main": true,
+      "main_blob": "e3214c0c8b5015ebf851f1c4f0402eaff5186645"
+    },
+    {
+      "source": "flagquantum/testing/mps_certification.py",
+      "destination": "tools/validation/src/flagquantum_validation/mps_certification.py",
+      "incoming_blob": "57251a4646db5825cbf6cca83468277e37dab845",
+      "present_in_main": true,
+      "main_blob": "57251a4646db5825cbf6cca83468277e37dab845"
+    },
+    {
+      "source": "flagquantum/testing/mps_communication_certification.py",
+      "destination": "tools/validation/src/flagquantum_validation/mps_communication_certification.py",
+      "incoming_blob": "4adf8a6264d0e390c17b4e14c4847ecf48aca5fd",
+      "present_in_main": true,
+      "main_blob": "4adf8a6264d0e390c17b4e14c4847ecf48aca5fd"
+    },
+    {
+      "source": "flagquantum/testing/mps_portability_certification.py",
+      "destination": "tools/validation/src/flagquantum_validation/mps_portability_certification.py",
+      "incoming_blob": "7d94a51f628880d84961f856ddd8fb8e4b6b320e",
+      "present_in_main": true,
+      "main_blob": "7d94a51f628880d84961f856ddd8fb8e4b6b320e"
+    },
+    {
+      "source": "flagquantum/testing/mps_scaling_certification.py",
+      "destination": "tools/validation/src/flagquantum_validation/mps_scaling_certification.py",
+      "incoming_blob": "29350abe86ce8d7b57ca7b3f27e75530f47267bb",
+      "present_in_main": true,
+      "main_blob": "29350abe86ce8d7b57ca7b3f27e75530f47267bb"
+    },
+    {
+      "source": "flagquantum/testing/mps_stability_certification.py",
+      "destination": "tools/validation/src/flagquantum_validation/mps_stability_certification.py",
+      "incoming_blob": "243c65121841387bdb4e66454ac8f2d1268d95b3",
+      "present_in_main": true,
+      "main_blob": "243c65121841387bdb4e66454ac8f2d1268d95b3"
+    },
+    {
+      "source": "flagquantum/testing/notebook_execution.py",
+      "destination": "tools/validation/src/flagquantum_validation/notebook_execution.py",
+      "incoming_blob": "276301efe7cd7a212effcdd71a52d908bb50b0f8",
+      "present_in_main": false,
+      "main_blob": null
+    },
+    {
+      "source": "flagquantum/testing/remote.py",
+      "destination": "tools/validation/src/flagquantum_validation/remote.py",
+      "incoming_blob": "106981e6757a78ebc2d5ffddc58403f6d9f8f4fe",
+      "present_in_main": true,
+      "main_blob": "bf7f6f61e79b12b29986b35ea99fcea470005cbe"
+    },
+    {
+      "source": "flagquantum/testing/synthetic_remote.py",
+      "destination": "tools/validation/src/flagquantum_validation/synthetic_remote.py",
+      "incoming_blob": "58e88ea92e73f9a833d4904fb8b7fe027ed3a25f",
+      "present_in_main": true,
+      "main_blob": "58e88ea92e73f9a833d4904fb8b7fe027ed3a25f"
+    },
+    {
+      "source": "flagquantum/testing/watchdog.py",
+      "destination": "flagquantum/runtime/observability/watchdog.py",
+      "incoming_blob": "a23e3db50f01d24efdffc775d4654c4d76946583",
+      "present_in_main": true,
+      "main_blob": "48f29c2672557a17336997d8ddc70c203e38d88d",
+      "compatibility": "Retain published watchdog facade; reconcile incoming changes into existing Runtime implementation."
+    }
+  ],
+  "main_head": "431c2836c62c2188d9afea9fcb89b6ba58715d38",
+  "status": "planned_pending_1084_closeout",
+  "shared_changed": [
+    "flagquantum/benchmarking/numa_memory_traffic.py",
+    "flagquantum/benchmarking/registry.py",
+    "flagquantum/benchmarking/statevector_cpu_paths.py",
+    "flagquantum/benchmarking/statevector_local.py",
+    "flagquantum/testing/__init__.py",
+    "flagquantum/testing/correctness.py",
+    "flagquantum/testing/remote.py",
+    "flagquantum/testing/watchdog.py"
+  ]
+}

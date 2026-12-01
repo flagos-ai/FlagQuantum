@@ -247,7 +247,11 @@ def test_actual_timing_memory_and_diagnostic_workers_are_separate(
         "conservative",
         "arithmetic",
     }
-    assert any("plan_to_dict" in s["function"] for s in spans)
+    assert any(
+        s["stage"] == "C6"
+        and s["function"] == "flagquantum.runtime.execution_plan_contract._inspect_plan"
+        for s in spans
+    )
     assert any("Instruction.__init__" in s["function"] for s in spans)
     memory = next(s for s in raw if s["mode"] == "memory")
     assert "diagnostic" not in memory

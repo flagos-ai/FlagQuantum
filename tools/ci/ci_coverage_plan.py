@@ -25,8 +25,9 @@ MAX_FILE_BATCH_TESTS = 16
 MAX_FILE_BATCH_SECONDS = 60.0
 DEFAULT_TIMEOUT_MINUTES = 60
 # Original embedding reports used 1.09 CPU cores out of twelve admitted.
-# Map only independently verified complete workloads to existing BW services;
+# Map only independently verified complete workloads to the existing BW pool;
 # keep Maxwell on A800 because its original run actually used seven cores.
+# The named slots below retain qualification provenance, not scheduler affinity.
 _EMBEDDING_TEST = "tests/integration/test_synthesis_projection_embedding_notebook.py::"
 _SERIAL_BW_RUNNERS: dict[str, str] = {
     _EMBEDDING_TEST
@@ -37,14 +38,15 @@ _SERIAL_BW_RUNNERS: dict[str, str] = {
     + "test_actual_full_optimizer_budget_and_unrepaired_estimates": "fq-bw1100-12-cpu16-validation",
     _EMBEDDING_TEST
     + "test_invalid_singles_angles_fail_before_execution": "fq-bw1100-2-cpu16-validation",
-    # Keep the complete memory-intensive state oracle on a qualified BW slot.
-    "tests/integration/test_synthesis_glued_trees_notebook.py::"
-    "test_wide_full_state_at_original_first_time": "fq-bw1100-17-cpu16-validation",
     "tests/integration/test_synthesis_native_autocallable.py::"
     "test_complete_native_source_and_circuit[2-0.22]": "fq-bw1100-15-cpu16-validation",
     "tests/integration/test_synthesis_native_autocallable.py::"
     "test_complete_native_source_and_circuit[2-0.1274075]": "fq-bw1100-16-cpu16-validation",
 }
+_WIDE_STATE_ORACLE = (
+    "tests/integration/test_synthesis_glued_trees_notebook.py::"
+    "test_wide_full_state_at_original_first_time"
+)
 _CPU_QUALIFICATION = (
     Path(__file__).resolve().parents[2]
     / "docs/development/migration/ci-cpu-cache-qualification.json"
@@ -164,10 +166,18 @@ def write_plan(nodeids: tuple[str, ...], directory: Path, requested: int) -> int
             )
     entries = []
     for i, nodes in enumerate(shards):
-        runner = bw_runners.get(nodes[0], "") if len(nodes) == 1 else ""
+        runner = (
+            "flagquantum-bw1100-cpu"
+            if len(nodes) == 1 and nodes[0] in bw_runners
+            else ""
+        )
         a800 = (
             len(nodes) == 1
-            and hints.get(nodes[0], default) >= 300.0
+            and (
+                hints.get(nodes[0], default) >= 300.0
+                or nodes[0] in LONG_TEST_TIMEOUT_MINUTES
+                or nodes[0] == _WIDE_STATE_ORACLE
+            )
             and nodes[0] not in bw_runners
         )
         if not runner and not a800:
@@ -178,7 +188,7 @@ def write_plan(nodeids: tuple[str, ...], directory: Path, requested: int) -> int
         entries.append(
             {
                 "shard": i,
-                "hosted-bucket": i % 8,
+                "hosted-bucket": (0, 1, 2, 3, 4, 6, 7)[i % 7],
                 "exclusive": len(nodes) == 1
                 and max(
                     hints.get(nodes[0], default),

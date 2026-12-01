@@ -578,8 +578,10 @@ The checked-in `ci.yml` defines thirty-four jobs:
   3.12, testing the native fermion workflow without optional science packages
   before installing PySCF and requiring three real RHF cases to pass;
 - `cpu-core`: Python 3.10 and 3.11 compile, import, dependency-isolation, and
-  smoke compatibility on pull requests; manual full validation runs the complete
-  smoke/unit suite on both interpreters;
+  smoke compatibility on all events;
+- `cpu-core-integration-tests`: the complete smoke/unit selection on Python
+  3.10 and 3.11, partitioned into four jobs per interpreter on qualified BW
+  registrations. Every partition is required by CI complete;
 - `cpu-core-3-12-tests`: the complete smoke/unit suite on the newest supported
   interpreter;
 - `cpu-runtime`: the Python 3.12 integration tier and launched CPU-distributed
