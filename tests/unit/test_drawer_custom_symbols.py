@@ -7,12 +7,30 @@ from hashlib import sha1
 from pathlib import Path
 from typing import Any
 
-import numpy as np
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 import pytest
-from matplotlib import pyplot as plt
-from matplotlib.axes import Axes
-from matplotlib.backends.backend_agg import FigureCanvasAgg
-from matplotlib.figure import Figure
+
+try:
+    from matplotlib import pyplot as plt
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
+try:
+    from matplotlib.axes import Axes
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
+try:
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
+try:
+    from matplotlib.figure import Figure
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 
 from flagquantum.drawer.register_score_data import (
     MusicalScoreData,

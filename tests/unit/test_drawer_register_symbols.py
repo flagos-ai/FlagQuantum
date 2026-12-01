@@ -19,6 +19,7 @@ from flagquantum.drawer.register_score_data import (
     SymbolClass,
     register_score_data,
 )
+from tests._reference_dependencies import unavailable_reference
 from tests.unit.test_component_tensor_nodes import fixture
 from tests.unit.test_drawer_component_score import assert_source_geometry
 
@@ -212,7 +213,9 @@ def test_untyped_layout_synthesizes_scalar_metadata_without_parsing_display_name
     assert len(seen) == 2
 
 
-@pytest.mark.parametrize("kind", ["dual", "metadata", "connector", "callback", "empty"])
+@pytest.mark.parametrize(
+    "kind", ["dual", "metadata", "connector", "boxed", "callback", "empty"]
+)
 def test_typed_callback_errors_and_empty_steps(kind: str) -> None:
     register = Register("q", RegisterType("bit", 1))
     step = RegisterStep(
@@ -229,6 +232,8 @@ def test_typed_callback_errors_and_empty_steps(kind: str) -> None:
         calls.append("called")
         if kind == "callback":
             raise RuntimeError("symbol failed")
+        if kind == "connector" and args[1] is None:
+            return "Circle", {"filled": True}
         return "TextBox", {"text": "custom"}
 
     def plain(*args: Any) -> tuple[SymbolClass, dict[str, str | int | bool]]:
@@ -247,6 +252,10 @@ def test_typed_callback_errors_and_empty_steps(kind: str) -> None:
     elif kind == "connector":
         with pytest.raises(ValueError, match="connector"):
             register_score_data(score, register_wire_symbol=typed)
+        assert len(calls) == 3
+    elif kind == "boxed":
+        data = register_score_data(score, register_wire_symbol=typed)
+        assert data["vlines"][0]["label"] == {"text": "custom"}
         assert len(calls) == 3
     elif kind == "callback":
         with pytest.raises(RuntimeError, match="symbol failed"):
@@ -339,7 +348,10 @@ def test_input_through_output_shaped_callback_metadata_matches_source(
 def test_final_return_order_drives_stateful_callbacks_and_existing_consumers(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import matplotlib
+    try:
+        import matplotlib
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
     from qualtran import BloqBuilder
     from qualtran.bloqs.basic_gates import Hadamard
     from qualtran.drawing import get_musical_score_data
@@ -348,7 +360,10 @@ def test_final_return_order_drives_stateful_callbacks_and_existing_consumers(
     from flagquantum.drawer.register_score_mpl import draw_register_score
 
     matplotlib.use("Agg")
-    from matplotlib import pyplot as plt
+    try:
+        from matplotlib import pyplot as plt
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
 
     record, original = fixture(2, ())
     root = record.functions[0]

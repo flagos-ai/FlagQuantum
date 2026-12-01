@@ -160,3 +160,21 @@ architecture, IR/API and whitespace checks pass. Global dependency findings
 fall424to418; the complete workflow remains open. No numerical code changed.
 Receipts use g2-field-guards-{regression,injection,strict,black,ruff,architecture,
 ir,api,dependencies}-20261201.log. No quantum gate/model counts are introduced.
+
+## Complete drawing consumer boundaries, 2026-12-01
+
+Nine complete drawing consumers use unavailable_reference for NumPy and
+Matplotlib. They cover classical component graphs, custom labels/symbols,
+default/register symbols, lane lifetime/serialization, root order and tensor
+network output. Mandatory reference absence remains an error. Complete
+regression passes372cases with8existing pydot warnings; missing-SDK injection
+passes10cases. Strict typing of the injection owner, Black/Ruff, Compiler scope,
+architecture, IR/API and whitespace checks pass. Global dependency findings
+fall418to398, leaving complete workflow acceptance open.
+
+The first regression found a stale connector refusal assertion. Published
+74d695ec1 already admits TextBox captions. The revised scenario verifies this
+existing behavior and independently rejects a Circle connector caption. The
+production drawing contract is unchanged. Receipts use
+g2-drawer-guards-{regression,injection,strict,black,ruff,architecture,ir,api,
+dependencies}-20261201.log. No quantum execution or resource claims are added.

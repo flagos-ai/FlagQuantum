@@ -20,6 +20,7 @@ from flagquantum.drawer.register_score_data import (
     SymbolClass,
     export_register_score_json,
 )
+from tests._reference_dependencies import unavailable_reference
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
@@ -64,7 +65,11 @@ def test_manager_snapshots_serialize_before_and_after_release(
     shape: tuple[int, ...], kind: str
 ) -> None:
     import attrs
-    import numpy as np
+
+    try:
+        import numpy as np
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
     from qualtran import CBit, CUInt, LeftDangle, QAny, QBit, RightDangle
     from qualtran import Register as SourceRegister
     from qualtran.drawing.musical_score import LineManager, MusicalScoreEncoder

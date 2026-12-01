@@ -4,7 +4,12 @@ from collections import Counter
 from functools import partial
 from pathlib import Path
 
-import numpy as np
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 import pytest
 import torch
 
@@ -158,10 +163,16 @@ def test_names_require_existing_edges_before_matplotlib_allocates() -> None:
 def test_render_metadata_only_network_and_preserve_autograd(
     mode: str, tmp_path: Path
 ) -> None:
-    import matplotlib
+    try:
+        import matplotlib
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
 
     matplotlib.use("Agg")
-    from matplotlib import pyplot as plt
+    try:
+        from matplotlib import pyplot as plt
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
 
     nodes, names = inspection_example()
     if mode == "scalar":
@@ -196,10 +207,16 @@ def test_render_metadata_only_network_and_preserve_autograd(
 
 
 def test_view_does_not_break_complex_gradient() -> None:
-    import matplotlib
+    try:
+        import matplotlib
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
 
     matplotlib.use("Agg")
-    from matplotlib import pyplot as plt
+    try:
+        from matplotlib import pyplot as plt
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
 
     phase = torch.tensor(0.2, dtype=torch.float64, requires_grad=True)
     data = torch.exp(1j * phase) * torch.ones(2, dtype=torch.complex128)

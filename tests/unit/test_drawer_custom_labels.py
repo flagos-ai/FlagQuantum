@@ -7,8 +7,17 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from matplotlib import pyplot as plt
-from matplotlib.axes import Axes
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    from matplotlib import pyplot as plt
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
+try:
+    from matplotlib.axes import Axes
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 
 from flagquantum.drawer.register_score_data import (
     MusicalScoreData,

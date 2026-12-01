@@ -28,6 +28,7 @@ from flagquantum.drawer.register_score_data import (
     SymbolClass,
     register_score_data,
 )
+from tests._reference_dependencies import unavailable_reference
 from tests.unit.test_component_tensor_nodes import fixture
 from tests.unit.test_drawer_component_score import assert_source_geometry
 from tests.unit.test_drawer_lane_coordinates import (
@@ -199,7 +200,11 @@ def test_direct_quantum_classical_and_zero_width_lifecycles_match_source(
     kind: str, shape: tuple[int, ...]
 ) -> None:
     import attrs
-    import numpy as np
+
+    try:
+        import numpy as np
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
     from qualtran import CBit, CUInt, LeftDangle, QAny, QBit, RightDangle
     from qualtran import Register as SourceRegister
     from qualtran.drawing.musical_score import LineManager
@@ -305,7 +310,10 @@ def test_missing_or_ambiguous_finish_is_atomic_and_matches_source(
 
 @pytest.mark.parametrize("invalid", ["missing", "duplicate", "count"])
 def test_invalid_free_preserves_pool_and_open_intervals(invalid: str) -> None:
-    import numpy as np
+    try:
+        import numpy as np
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
     from qualtran import LeftDangle, QBit, RightDangle
     from qualtran import Register as SourceRegister
     from qualtran.drawing.musical_score import LineManager, RegPosition

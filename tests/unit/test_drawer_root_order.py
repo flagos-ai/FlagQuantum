@@ -17,6 +17,7 @@ from flagquantum.core.ir.program.registers import Register, RegisterSide, Regist
 from flagquantum.core.ir.program.signatures import Signature
 from flagquantum.drawer.component_score import component_register_score
 from flagquantum.drawer.register_score_data import register_score_data
+from tests._reference_dependencies import unavailable_reference
 from tests.unit.test_drawer_component_score import assert_source_geometry
 from tests.unit.test_program_classical_registers import identity
 from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
@@ -155,7 +156,11 @@ def test_root_pixels_retain_source_record_order_with_boundary_text_adaptation(
     consume_roots: bool, idle: bool
 ) -> None:
     import attrs
-    from matplotlib import pyplot as plt
+
+    try:
+        from matplotlib import pyplot as plt
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
     from qualtran.drawing.musical_score import (
         Text,
         draw_musical_score,
