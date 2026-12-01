@@ -104,18 +104,31 @@ def _fetch(url: str, token: str, deadline: float) -> bytes:
 
 
 def _select(
-    records: list[object], count: int, run_id: int, head_sha: str, source_sha: str
+    records: list[object],
+    count: int,
+    run_id: int,
+    head_sha: str,
+    source_sha: str,
+    reference_count: int = 0,
 ) -> list[_Artifact]:
     if type(count) is not int or not 1 <= count <= 256:
         raise ValueError("Invalid coverage shard count")
     expected = {f"coverage-shard-{i}-{source_sha}": i for i in range(count)}
+    if type(reference_count) is not int or not 0 <= reference_count <= 64:
+        raise ValueError("Invalid reference coverage shard count")
+    expected.update(
+        {
+            f"coverage-reference-shard-{i}-{source_sha}": count + i
+            for i in range(reference_count)
+        }
+    )
     found: dict[str, _Artifact] = {}
     identifiers: set[int] = set()
     for record in records:
         if not isinstance(record, dict) or not isinstance(record.get("name"), str):
             raise ValueError("Invalid artifact metadata")
         name = record["name"]
-        if not name.startswith("coverage-shard-"):
+        if not name.startswith(("coverage-shard-", "coverage-reference-shard-")):
             continue
         workflow = record.get("workflow_run")
         identifier, digest = record.get("id"), record.get("digest")
@@ -180,6 +193,7 @@ def download(
     count: int,
     output: Path,
     token: str,
+    reference_count: int = 0,
 ) -> dict[str, str]:
     """Publish the exact verified input set atomically, without partial success."""
     address = urlsplit(api)
@@ -199,6 +213,8 @@ def download(
         or not re.fullmatch(r"[0-9a-f]{40}", source_sha)
         or type(count) is not int
         or not 1 <= count <= 256
+        or type(reference_count) is not int
+        or not 0 <= reference_count <= 64
         or not token
         or output.exists()
         or output.is_symlink()
@@ -234,7 +250,7 @@ def download(
             break
     else:
         raise ValueError("Workflow artifact listing exceeds the page limit")
-    artifacts = _select(records, count, run_id, head_sha, source_sha)
+    artifacts = _select(records, count, run_id, head_sha, source_sha, reference_count)
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(
         prefix=".coverage-download-", dir=output.parent
@@ -254,9 +270,9 @@ def download(
                 for future in as_completed(futures):
                     name, digest = future.result()
                     hashes[name] = digest
-                    if len(hashes) % 16 == 0 or len(hashes) == count:
+                    if len(hashes) % 16 == 0 or len(hashes) == len(artifacts):
                         print(
-                            f"Verified coverage artifacts {len(hashes)}/{count}",
+                            f"Verified coverage artifacts {len(hashes)}/{len(artifacts)}",
                             flush=True,
                         )
             except BaseException:
@@ -278,6 +294,7 @@ def _main() -> None:
     for name in ("head-sha", "source-sha"):
         parser.add_argument(f"--{name}", required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--reference-count", type=int, default=0)
     args = parser.parse_args()
     try:
         hashes = download(
@@ -290,6 +307,7 @@ def _main() -> None:
             args.count,
             args.output,
             os.environ["GH_TOKEN"],
+            args.reference_count,
         )
     except (
         HTTPError,
