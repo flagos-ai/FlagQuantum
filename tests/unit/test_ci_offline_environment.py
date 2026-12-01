@@ -605,3 +605,30 @@ def test_docker_identity_consumes_complete_security_query_before_selection(
         assert result.returncode == 0, result.stderr
         expected = "1003:1004" if security == "rootful" else "0:0"
         assert result.stdout == expected
+
+
+@pytest.mark.parametrize("fault", [False, True])
+def test_offline_manifest_accepts_resource_metadata_but_checks_dependencies(
+    tmp_path: Path, fault: bool
+) -> None:
+    original = '[project]\nlicense = "Apache-2.0"\ndependencies = ["torch>=2.13"]\n'
+    image = tmp_path / "image.toml"
+    image.write_text(original)
+    checkout = tmp_path / "checkout.toml"
+    updated = original.replace('"Apache-2.0"', '"Apache-2.0 AND CDDL-1.0"')
+    updated += '[tool.setuptools.package-data]\nflagquantum = ["drawer/_assets/*.pl"]\n'
+    if fault:
+        updated = updated.replace("torch>=2.13", "torch>=2.14")
+    checkout.write_text(updated)
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / ".github/actions/offline-cpu/check_manifest.py"),
+            str(checkout),
+            str(image),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode == int(fault), result.stderr

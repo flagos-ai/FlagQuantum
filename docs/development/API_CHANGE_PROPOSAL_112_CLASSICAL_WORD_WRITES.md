@@ -3,7 +3,7 @@
 ## Review status
 
 Approved explicitly by the user on 2026-11-20 with the instruction
-“批准，按 Proposal 112 实施”. Proposals 108 through 111 admit classical
+“Approved, implement according to Proposal 112”. Proposals 108 through 111 admit classical
 reads and equality feedback and separately exclude writes.
 This proposal records the additional protected Program vocabulary and semantics
 before any implementation. Core owns the contract and Compiler owns lowering.

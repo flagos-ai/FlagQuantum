@@ -3,7 +3,7 @@
 ## Review status
 
 Approved explicitly by the user on 2026-11-20 with the instruction
-“批准，按 Proposal 111 实施”. Proposal 110 separately covers binary fields.
+“Approved, implement according to Proposal 111”. Proposal 110 separately covers binary fields.
 The approved extension follows the contract-first ownership sequence below.
 
 ## Verified requirement and source chain

@@ -1324,3 +1324,13 @@ checkout checks still gate every test. Standard YAML anchors reuse identical
 step definitions. The existing serial BW recipient for invalid embedding angles
 moves to the qualified BW2 cpu16 service after BW14 cpu16 became unavailable;
 the four-CPU/24-GiB admission and complete workload remain unchanged.
+
+The integrated FTQC release wheels measured on manylinux and macOS are about
+6.9 MB and 6.8 MB respectively. Distribution inspection enforces compressed-size
+budgets of 10,000,000 bytes
+for wheels and 8,000,000 bytes for source archives. It reports actual sizes,
+budgets and the five largest uncompressed members for growth review, while
+continuing to reject repository-only content and bundled PyTorch libraries.
+Locked CPU image reuse compares installation requirements and build settings.
+License metadata and package resource declarations come from the checkout's
+editable installation and do not require a new dependency image.

@@ -1,5 +1,6 @@
 import ast
 import importlib.util
+import io
 import re
 import tarfile
 import zipfile
@@ -8,6 +9,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tools.release import verify_distribution_artifacts as distribution_policy
 from tools.release.artifact_manifest import main as manifest_main
 from tools.release.verify_distribution_artifacts import (
     ALLOWED_WHEEL_PACKAGE_ROOTS,
@@ -19,6 +21,7 @@ from tools.release.verify_distribution_artifacts import (
     _missing_native_extension,
     _missing_required_members,
     artifact_errors,
+    artifact_size_report,
     release_matrix_errors,
 )
 
@@ -433,4 +436,28 @@ def test_release_builds_the_supported_platform_and_interpreter_matrix() -> None:
     assert any(
         str(step.get("uses", "")).startswith("pypa/cibuildwheel@")
         for step in job["steps"]
+    )
+
+
+@pytest.mark.parametrize("wheel", [True, False])
+def test_distribution_size_budget_boundary(tmp_path, monkeypatch, wheel) -> None:
+    if wheel:
+        artifact = _fake_wheel(tmp_path, native_extension=NATIVE_EXTENSION)
+        setting = "MAX_WHEEL_BYTES"
+    else:
+        artifact = tmp_path / "flagquantum-0.4.0.tar.gz"
+        with tarfile.open(artifact, "w:gz") as archive:
+            for name in (*REQUIRED_MEMBER_SUFFIXES, "LICENSE"):
+                payload = b"fixture"
+                entry = tarfile.TarInfo(name)
+                entry.size = len(payload)
+                archive.addfile(entry, io.BytesIO(payload))
+        setting = "MAX_SDIST_BYTES"
+    size = artifact.stat().st_size
+    monkeypatch.setattr(distribution_policy, setting, size)
+    assert artifact_errors(artifact) == ()
+    assert f"budget {size}" in artifact_size_report(artifact)
+    monkeypatch.setattr(distribution_policy, setting, size - 1)
+    assert artifact_errors(artifact) == (
+        f"artifact size {size} bytes exceeds budget {size - 1} bytes",
     )

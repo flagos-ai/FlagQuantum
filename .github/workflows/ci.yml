@@ -216,6 +216,10 @@ jobs:
       - run: python -m pip install --upgrade pip 'setuptools>=77.0.3' wheel
       - uses: ./.github/actions/install-cpu-torch
       - run: python -m pip install --no-build-isolation -e '.[dev]'
+      - name: Install optional type information for whole-package checking
+        run: >-
+          python -m pip install
+          $(python tools/architecture/check_dependency_policy.py --print-test-environment ftqc-typing)
       - name: Strict type check of the whole package
         # Target 3.12 because numpy's bundled stubs use PEP 695 ``type``
         # statements, which mypy only parses at 3.12. The 3.10 and 3.11
@@ -2370,6 +2374,7 @@ jobs:
       - name: Run the Python gates on the declared development floor
         if: matrix.python == '3.12'
         run: |
+          python -m pip install $(python tools/architecture/check_dependency_policy.py --print-test-environment ftqc-typing)
           ruff check flagquantum tests tools
           black --check flagquantum tests tools
           mypy --strict --python-version 3.12 --ignore-missing-imports flagquantum

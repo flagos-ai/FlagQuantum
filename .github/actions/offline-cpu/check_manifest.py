@@ -14,6 +14,7 @@ def offline_manifest(path: Path) -> dict[str, object]:
         config = tomllib.load(stream)
     # These fields only affect distribution contents and release-wheel testing.
     config["project"].pop("license-files", None)
+    config["project"].pop("license", None)
     tools = config.get("tool", {})
     tools.pop("cibuildwheel", None)
     # Lint configuration does not change the installed dependency environment.
@@ -22,6 +23,12 @@ def offline_manifest(path: Path) -> dict[str, object]:
     # into the image. Project/build requirements and unknown tools stay checked.
     tools.pop("pytest", None)
     tools.pop("coverage", None)
+    # Editable installation reads resource declarations from the checkout.
+    # They do not change the dependency environment cached in the image.
+    setuptools = tools.get("setuptools", {})
+    setuptools.pop("package-data", None)
+    if "setuptools" in tools and not setuptools:
+        tools.pop("setuptools")
     if not tools:
         config.pop("tool", None)
     return config

@@ -3,7 +3,7 @@
 ## Review status
 
 Approved explicitly by the user on 2026-11-20 with the instruction
-“批准，按 Proposal 108 实施”. The approved scope is the typed classical word
+“Approved, implement according to Proposal 108”. The approved scope is the typed classical word
 admission, read successor/snapshot arity and feedback behavior described below.
 This approval supersedes the previous CBit-only executable restriction for
 precisely these encodings and owned operations. Contract, Core, Compiler,

@@ -3,7 +3,7 @@
 ## Review status
 
 Approved explicitly by the user on 2026-11-20 with the instruction
-“批准，按 Proposal 109 实施”. The approved scope is the concrete quantum binary
+“Approved, implement according to Proposal 109”. The approved scope is the concrete quantum binary
 polynomial admission and typed binding described below. Proposal 108 separately
 approves classical integer words. Contract, Core and Compiler commits remain
 separated by ownership.

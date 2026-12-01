@@ -2,7 +2,7 @@
 
 ## Review status
 
-Approved by the user on 2026-11-19 with the instruction “批准，按提案实施”.
+Approved by the user on 2026-11-19 with the instruction “Approved, implement according to the proposal”.
 The approved scope is the six additional expression operators and symbolic
 real-angle global phase described below. Implementation proceeds in separate
 contract, Core and Ecosystem commits. This approval supersedes Proposal 103

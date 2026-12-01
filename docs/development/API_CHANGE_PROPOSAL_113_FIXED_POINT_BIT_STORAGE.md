@@ -3,7 +3,7 @@
 ## Review status
 
 Approved explicitly by the user on 2026-11-20 with the instruction
-“批准，按 Proposal 113 实施”. Proposal 103 logical
+“Approved, implement according to Proposal 113”. Proposal 103 logical
 register prerequisite 1.20 deliberately preserves fixed-point physical refusal.
 This proposal extends that admission only for the concrete source-supported
 single-bit storage dependency identified in the complete controlled-file review.
