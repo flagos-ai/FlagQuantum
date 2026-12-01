@@ -1,3 +1,5 @@
+import pytest
+
 from tests._reference_dependencies import unavailable_reference
 
 #  Copyright 2025 Google LLC
@@ -24,6 +26,8 @@ except ModuleNotFoundError as _reference_import_error:
 
 from flagquantum.synth import _lattice as lattice
 from tests.unit import rotation_lattice_fixtures as tu
+
+pytestmark = pytest.mark.unit
 
 
 def test_make_psd() -> None:

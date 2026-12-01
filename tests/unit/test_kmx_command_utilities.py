@@ -15,6 +15,8 @@ from flagquantum.compiler.formats.unsigned_word import (
 from flagquantum.ecosystem.kmx_sample import main
 from flagquantum.ecosystem.kmx_sampled_counts import main as count_main
 
+pytestmark = pytest.mark.unit
+
 
 class _InitCase(TypedDict):
     argv: list[str]

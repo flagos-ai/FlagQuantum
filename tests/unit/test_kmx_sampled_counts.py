@@ -25,6 +25,8 @@ from flagquantum.ecosystem.kmx_sampled_counts import (
 from flagquantum.runtime.dynamic.execution import run_dynamic
 from flagquantum.simulation.physical_basis_shots import sample_basis_batch
 
+pytestmark = pytest.mark.unit
+
 _FIXTURES = Path(__file__).parent / "fixtures"
 _CASES = json.loads((_FIXTURES / "kickmix_sampled_counts.json").read_text())
 

@@ -19,6 +19,8 @@ from flagquantum.simulation.physical_basis_shots import (
     apply_packed_basis_records,
 )
 
+pytestmark = pytest.mark.unit
+
 
 class _Case(TypedDict):
     name: str

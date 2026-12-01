@@ -42,13 +42,16 @@ def test_every_source_handoff_has_one_bounded_independent_retry(
             role = identifier.removesuffix("-download")
             retry, promotion = steps[index + 1 : index + 3]
             assert first["uses"] == "actions/download-artifact@v8.0.2"
-            assert "timeout --kill-after=5s 110s" in retry["run"]
+            assert (
+                "timeout --kill-after=5s "
+                + ("235s" if workflow == "ci.yml" else "110s")
+            ) in retry["run"]
             assert "--download-artifact" in retry["run"]
             assert first["timeout-minutes"] == (
                 1 if role == "source-incremental" else 2
             )
             assert first["continue-on-error"] is True
-            assert retry["timeout-minutes"] == 2
+            assert retry["timeout-minutes"] == (4 if workflow == "ci.yml" else 2)
             assert not retry.get("continue-on-error", False)
             assert retry["id"] == role + "-retry"
             assert (

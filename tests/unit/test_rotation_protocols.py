@@ -30,6 +30,8 @@ from scipy import stats
 from flagquantum.synth import _rotation_math as mc
 from flagquantum.synth._rotation_protocols import _clifford_t_synthesis
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture
 def config40() -> Iterator[mc.MathConfig]:

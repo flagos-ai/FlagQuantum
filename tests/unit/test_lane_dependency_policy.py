@@ -99,7 +99,7 @@ JOB_HEADER = re.compile(r"^  ([A-Za-z0-9_-]+):\s*$")
 NEW_KEY = re.compile(r"[A-Za-z_][\w-]*:")
 EXTRAS = re.compile(r"-e\s+['\"]\.\[([^\]]*)\]")
 TEST_ENVIRONMENT = re.compile(
-    r"pip install -r <\(python tools/check_dependency_policy.py "
+    r"pip install -r <\(python tools/(?:architecture/)?check_dependency_policy.py "
     r"--print-test-environment ([\w-]+)\)"
 )
 QUOTED_EXPRESSION = re.compile(r'-m\s+"([^"]+)"')

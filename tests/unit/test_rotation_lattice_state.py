@@ -31,6 +31,8 @@ from flagquantum.synth._lattice import _state as lattice_state
 from flagquantum.synth._rotation_types import Real
 from tests.unit import rotation_lattice_fixtures as tu
 
+pytestmark = pytest.mark.unit
+
 _L_VALUE = 1 + mc.NumpyConfig.sqrt2
 
 

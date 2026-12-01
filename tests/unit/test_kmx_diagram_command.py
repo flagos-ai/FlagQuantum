@@ -12,6 +12,8 @@ import pytest
 from flagquantum.compiler.formats.kmb import encode_kmb
 from flagquantum.drawer.kmx_diagram_command import main
 
+pytestmark = pytest.mark.unit
+
 _SOURCE = json.loads(
     (Path(__file__).parent / "fixtures" / "kickmix_diagram_command.json").read_text()
 )

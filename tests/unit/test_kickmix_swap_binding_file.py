@@ -20,6 +20,8 @@ from tests.unit.fixtures.kickmix_binary_gate_matrix import (
     verify_stream,
 )
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.mark.parametrize("left,right,expected", tuple(source_matrix("swap")))
 def test_source_swap_streams(

@@ -18,6 +18,8 @@ from flagquantum.compiler.lowering.reversible_phase_execution import (
 from flagquantum.compiler.registers.arithmetic.increment import physical_increment
 from tests.unit.measurement_checks import expand_reset_branches, forced_branch
 
+pytestmark = pytest.mark.unit
+
 
 class _Source(TypedDict):
     width: int

@@ -31,6 +31,8 @@ from flagquantum.core.classical_dataflow import ClassicalXor
 from flagquantum.drawer.kmx_generate_command import main
 from tests.unit.measurement_checks import expand_reset_branches, forced_branch
 
+pytestmark = pytest.mark.unit
+
 
 class _Case(TypedDict):
     argv: list[str]

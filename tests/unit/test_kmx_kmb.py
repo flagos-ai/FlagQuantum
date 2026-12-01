@@ -11,6 +11,8 @@ import pytest
 from flagquantum.compiler.formats.kmb import decode_kmb, encode_kmb
 from flagquantum.compiler.formats.kmb_operations import OPERATION_CODES
 
+pytestmark = pytest.mark.unit
+
 _FIXTURES = json.loads(
     (Path(__file__).parent / "fixtures" / "kickmix_kmb.json").read_text()
 )

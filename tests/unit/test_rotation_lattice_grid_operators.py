@@ -33,6 +33,8 @@ import flagquantum.synth._rotation_math as mc
 import tests.unit.rotation_lattice_fixtures as tu
 from flagquantum.synth import _rings as rings
 
+pytestmark = pytest.mark.unit
+
 _SQRT_2 = np.sqrt(2)
 _LAMBDA = 1 + _SQRT_2
 

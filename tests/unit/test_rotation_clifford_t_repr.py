@@ -36,6 +36,8 @@ from flagquantum.synth import _su2_ct
 from flagquantum.synth._clifford_t_operation import CliffordTOperation
 from flagquantum.synth._rotation_generation import generate_rotations_iter
 
+pytestmark = pytest.mark.unit
+
 
 def _make_random_su(
     n: int, m: int, random_cliffords: bool = False, seed: int | None = None

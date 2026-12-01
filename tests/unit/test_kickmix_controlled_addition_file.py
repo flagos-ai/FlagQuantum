@@ -27,6 +27,8 @@ from flagquantum.compiler.registers.finite_field.coefficients import (
 from flagquantum.core.classical_dataflow import ClassicalXor
 from tests.unit.measurement_checks import expand_reset_branches, forced_branch
 
+pytestmark = pytest.mark.unit
+
 
 class _Source(TypedDict):
     width: int

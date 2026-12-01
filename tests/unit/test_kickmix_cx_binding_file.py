@@ -19,6 +19,8 @@ from tests.unit.fixtures.kickmix_binary_gate_matrix import (
     verify_stream,
 )
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.mark.parametrize("left,right,expected", tuple(source_matrix("cx")))
 def test_cx_source_matrix(left: Port, right: Port, expected: tuple[int, str]) -> None:

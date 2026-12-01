@@ -26,6 +26,8 @@ from flagquantum.compiler.registers.finite_field.coefficients import (
 from flagquantum.core.classical_dataflow import ClassicalXor
 from tests.unit.measurement_checks import expand_reset_branches, forced_branch
 
+pytestmark = pytest.mark.unit
+
 _Relation = Literal["lt", "le", "gt", "ge", "eq"]
 _Binding = tuple[int, int, str, _Relation, int, str, str, int, str]
 

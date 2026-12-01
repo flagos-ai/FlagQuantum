@@ -30,6 +30,8 @@ import tests.unit.rotation_lattice_fixtures as tu
 from flagquantum.synth import _lattice as lattice
 from flagquantum.synth import _rings as rings
 
+pytestmark = pytest.mark.unit
+
 
 def test_enumerate1d_requiring_swapping() -> None:
     interval = lattice.Range(start=-5.535533905932738, end=4.121320343559642)

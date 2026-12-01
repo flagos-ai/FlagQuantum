@@ -32,6 +32,8 @@ from flagquantum.compiler.registers.phase.masked_prefix_phase import (
 from flagquantum.drawer.reversible_phase_diagram import render_circuit_text
 from tests.unit.measurement_checks import expand_reset_branches, forced_branch
 
+pytestmark = pytest.mark.unit
+
 _Case = tuple[str, int, int, int, int, int, int, int, str, str, int, str]
 
 

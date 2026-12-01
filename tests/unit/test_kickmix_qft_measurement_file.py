@@ -5,6 +5,8 @@ import json
 from collections import Counter
 from pathlib import Path
 
+import pytest
+
 from flagquantum.compiler.formats.kmx_block_marks import (
     decode_kmx_block_marks,
     encode_kmx_block_marks,
@@ -12,6 +14,8 @@ from flagquantum.compiler.formats.kmx_block_marks import (
 from flagquantum.compiler.registers.phase.qft_measurement import (
     physical_qft_measurement,
 )
+
+pytestmark = pytest.mark.unit
 
 
 def test_locked_marked_fourier_streams() -> None:

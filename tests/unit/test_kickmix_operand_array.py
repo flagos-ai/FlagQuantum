@@ -15,6 +15,8 @@ from flagquantum.compiler.registers.layout.operand_word import bind_operand_arra
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic.execution import run_dynamic
 
+pytestmark = pytest.mark.unit
+
 
 def test_typed_array_creation_and_projection() -> None:
     data = [0, Bit(0), False, True, "|+>", "|->"]

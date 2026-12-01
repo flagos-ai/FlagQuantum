@@ -16,6 +16,8 @@ from flagquantum.compiler.formats.kmx import decode_kmx
 from flagquantum.compiler.formats.kmx_circuit import read_kmx_circuit
 from flagquantum.compiler.formats.kmx_debug import decode_kmx_debug
 
+pytestmark = pytest.mark.unit
+
 _CASES = json.loads(
     (Path(__file__).parent / "fixtures" / "kickmix_reaction_depth.json").read_text()
 )

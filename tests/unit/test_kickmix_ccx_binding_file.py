@@ -27,6 +27,8 @@ from tests.unit.fixtures.kickmix_binary_gate_matrix import (
 )
 from tests.unit.measurement_checks import forced_branch
 
+pytestmark = pytest.mark.unit
+
 
 def _emit(
     opcode: str, columns: tuple[object, ...], result: int

@@ -34,6 +34,8 @@ from flagquantum.synth._rotation_generation import (
 )
 from flagquantum.synth._su2_ct import SU2CliffordT
 
+pytestmark = pytest.mark.unit
+
 
 def _are_close_up_to_global_phase(
     u: NDArray[np.complex128], v: NDArray[np.complex128]

@@ -11,6 +11,8 @@ import pytest
 
 from flagquantum.compiler.formats import kmb_convert
 
+pytestmark = pytest.mark.unit
+
 
 def _convert(
     direction: str, *paths: str, data: bytes = b""

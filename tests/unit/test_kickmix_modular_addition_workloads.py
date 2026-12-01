@@ -9,6 +9,8 @@ from benchmarks.benchmark_mixed_modular_addition import locked_modular_workloads
 from flagquantum.compiler.formats.kmx import decode_kmx, encode_kmx
 from tests.unit.fixtures.kickmix_modular_feedback import feedback_digest
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.mark.parametrize(
     ("kind", "native_records"), [("add", 13119), ("sub", 15641), ("approx", 11529)]

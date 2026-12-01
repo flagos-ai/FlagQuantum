@@ -28,6 +28,8 @@ from flagquantum.compiler.registers.primitives.measurement import measure_x_clea
 from flagquantum.core.classical_dataflow import ClassicalXor
 from tests.unit.measurement_checks import expand_reset_branches, forced_branch
 
+pytestmark = pytest.mark.unit
+
 
 class _Case(TypedDict):
     width: int

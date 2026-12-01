@@ -20,6 +20,8 @@ from flagquantum.compiler.registers.arithmetic.physical_inplace_addition import 
 from flagquantum.drawer.reversible_phase_diagram import render_circuit_text
 from tests.unit.measurement_checks import expand_reset_branches, forced_branch
 
+pytestmark = pytest.mark.unit
+
 
 class _SourceCase(TypedDict):
     clean: int

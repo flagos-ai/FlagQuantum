@@ -26,6 +26,8 @@ from flagquantum.compiler.formats.kmx_circuit import (
     read_kmx_circuit,
 )
 
+pytestmark = pytest.mark.unit
+
 _FIXTURES = Path(__file__).parent / "fixtures"
 _POSITIVE = json.loads(
     (_FIXTURES / "kickmix_circuit_original_positive.json").read_text()

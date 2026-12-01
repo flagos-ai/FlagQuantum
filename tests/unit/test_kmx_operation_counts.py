@@ -14,6 +14,8 @@ from flagquantum.compiler.formats.kmx_operation_counts import (
     main,
 )
 
+pytestmark = pytest.mark.unit
+
 _FIXTURES = Path(__file__).parent / "fixtures"
 _EXPECTED = json.loads((_FIXTURES / "kickmix_operation_counts.json").read_text())
 _ALL = json.loads((_FIXTURES / "kickmix_circuit_ownership.json").read_text())[

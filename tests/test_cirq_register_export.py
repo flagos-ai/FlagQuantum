@@ -27,6 +27,8 @@ from flagquantum.core.ir.program.signatures import Signature
 from flagquantum.ecosystem.cirq import CirqConversionError, export_cirq
 from flagquantum.ecosystem.cirq._register_export import export_register_cirq
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture(scope="module")
 def cirq() -> Any:

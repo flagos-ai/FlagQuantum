@@ -33,6 +33,8 @@ import flagquantum.synth._rotation_types as rst
 import tests.unit.rotation_lattice_fixtures as tu
 from flagquantum.synth import _lattice as lattice
 
+pytestmark = pytest.mark.unit
+
 _RNG = np.random.default_rng(0)
 
 

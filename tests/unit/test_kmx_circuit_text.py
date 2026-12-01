@@ -10,6 +10,8 @@ from flagquantum.compiler.formats.kmx_circuit import read_kmx_circuit
 from flagquantum.drawer.reversible_phase_diagram import render_reversible_phase_text
 from tests.unit.circuit_diagram_fixtures import expect_circuit_has_text_diagram
 
+pytestmark = pytest.mark.unit
+
 _CASES = json.loads(
     (Path(__file__).parent / "fixtures" / "kickmix_circuit_text.json").read_text()
 )

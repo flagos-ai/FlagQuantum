@@ -20,6 +20,8 @@ from flagquantum.core.classical_dataflow import ClassicalXor
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic.execution import run_dynamic
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.mark.parametrize(
     "operands,physical",

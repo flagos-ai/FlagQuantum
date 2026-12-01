@@ -13,6 +13,8 @@ from flagquantum.drawer.reversible_phase_analysis import (
     render_reversible_phase_analysis_svg,
 )
 
+pytestmark = pytest.mark.unit
+
 _CASES = json.loads(
     (Path(__file__).parent / "fixtures" / "kickmix_circuit_analysis.json").read_text()
 )

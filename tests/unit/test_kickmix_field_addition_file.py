@@ -27,6 +27,8 @@ from flagquantum.compiler.registers.finite_field.physical_field_addition import 
 from flagquantum.compiler.registers.primitives.measurement import measure_x_clear_ir
 from tests.unit.measurement_checks import forced_branch
 
+pytestmark = pytest.mark.unit
+
 
 class _SourceCase(TypedDict):
     width: int

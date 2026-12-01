@@ -13,6 +13,8 @@ from flagquantum.compiler.formats.kmx_block_marks import (
     encode_kmx_block_marks,
 )
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.mark.parametrize(("kind", "bits"), [("lookup", 7681), ("erase", 7937)])
 def test_locked_lookup_workload(kind: str, bits: int) -> None:

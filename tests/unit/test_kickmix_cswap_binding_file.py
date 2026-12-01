@@ -24,6 +24,8 @@ from tests.unit.fixtures.kickmix_binary_gate_matrix import (
     verify_gate_stream,
 )
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.mark.parametrize("columns,expected", tuple(ternary_matrix("cswap")))
 def test_source_cswap_streams(

@@ -38,7 +38,7 @@ def test_audit_preserves_the_existing_static_and_dynamic_boundaries():
 
 
 def test_saved_evidence_describes_the_current_scope():
-    evidence = ROOT / "docs/development/evidence/register_component_scope_audit.json"
+    evidence = ROOT / "artifacts/validation/register_component_scope_audit.json"
     assert audit_program_scope(ROOT) == json.loads(evidence.read_text())
 
 

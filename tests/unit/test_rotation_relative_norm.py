@@ -34,6 +34,8 @@ from flagquantum.synth._relative_norm import CliffordTRelativeNormSolver
 from flagquantum.synth._zsqrt2 import ZSqrt2
 from flagquantum.synth._zw import ZW, Omega
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.mark.parametrize("a", range(-10, 10))
 @pytest.mark.parametrize("b", range(-10, 10))

@@ -33,6 +33,8 @@ from flagquantum import Circuit
 from flagquantum.synth import _analytical_decomposition as ad
 from flagquantum.synth import _rotation_math as mc
 
+pytestmark = pytest.mark.unit
+
 
 def _random_angles(n: int, seed: int) -> Iterator[NDArray[np.float64]]:
     rng = np.random.default_rng(seed)

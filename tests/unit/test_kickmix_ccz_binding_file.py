@@ -17,6 +17,8 @@ from tests.unit.fixtures.kickmix_binary_gate_matrix import (
     verify_gate_stream,
 )
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.mark.parametrize("columns,expected", tuple(ternary_matrix("ccz")))
 def test_ccz_source_matrix(

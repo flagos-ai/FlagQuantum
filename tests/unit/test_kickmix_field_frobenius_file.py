@@ -22,6 +22,8 @@ from flagquantum.compiler.registers.finite_field.binary_linear_map import (
     physical_field_frobenius,
 )
 
+pytestmark = pytest.mark.unit
+
 
 class _Case(TypedDict):
     width: int

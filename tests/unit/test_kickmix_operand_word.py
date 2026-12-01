@@ -27,6 +27,8 @@ from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic.execution import run_dynamic
 from tests.unit.test_kickmix_bit_rotation import _certify
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.mark.parametrize("value", [0, 7, Bit(1), _XBasisTarget(Bit(1)), True, False])
 def test_typed_operand_singletons(value: object) -> None:

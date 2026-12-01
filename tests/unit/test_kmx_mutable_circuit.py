@@ -20,6 +20,8 @@ from flagquantum.compiler.lowering.reversible_phase_execution import (
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic.execution import run_dynamic
 
+pytestmark = pytest.mark.unit
+
 _CASE = json.loads(
     (Path(__file__).parent / "fixtures" / "kickmix_mutable_circuit.json").read_text()
 )
