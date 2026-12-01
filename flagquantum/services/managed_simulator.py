@@ -13,3 +13,4 @@ from flagquantum.runtime.managed_simulator import (
 from flagquantum.runtime.managed_simulator import (
     run_managed_quafu_simulator as run_managed_quafu_simulator,
 )
+from flagquantum.runtime.results import ExecutionResult as ExecutionResult
