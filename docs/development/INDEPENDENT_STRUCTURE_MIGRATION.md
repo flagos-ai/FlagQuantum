@@ -15,19 +15,33 @@ The latest published independent closures are:
   selections, real wheel/sdist builds, independent installation and native
   numerical tests were verified; preceding-head CI was not substituted.
 
-Both remain unmerged. These qualifications apply to those exact published
-sources, not subsequent local G0 changes. The local
+Both were merged on 2026-11-30. These qualifications apply to those exact published
+sources, not subsequent local G0 changes. The
 [expert Compiler consumer closeout](migration/expert-compiler-consumer-closeout.md)
 removes internal reliance on retained public facades without changing their
 exports or definitions. Documentation and acceptance fixes do not create new
 migration work packages or change the approved final scope.
 
 The remaining scope is the integrated #1084 Core/Compiler/Simulation/Drawer
-families, the complete 56-module main/incoming developer-distribution union,
-and final all-domain G0 acceptance. The current 46-module subset is not an
-acceptable replacement for that union; incoming product dependencies and its
-ten additional developer modules must be integrated before extraction. Rust
+families, the complete main/incoming developer-distribution union,
+and final all-domain G0 acceptance. At incoming head
+`e413fc1bd22f4ffd77cbb1f7eb66973a7c58733c`, the union contains 65 Python
+modules: 38 Benchmarking and 27 Testing modules, including 19 absent from main.
+The earlier 56-module inventory is historical. The current 46-module subset is
+not an acceptable replacement for this union. Incoming product dependencies
+must be integrated before extraction. The exact source/blob and destination
+inventory is [recorded separately](migration/developer-distribution-incoming-inventory.json);
+it is planning evidence, not a claim that those paths have moved. The existing
+Runtime watchdog implementation and justified public facades remain exceptions
+to ordinary developer-tool extraction. Rust
 continues to wait for #1084 closeout and architecture acceptance.
+
+Execution priority remains completion of the approved structure. CI correctness,
+packaging and required checks remain acceptance gates. The 600-second shard
+target remains an unresolved performance objective, but further performance-only
+work must not displace independent structural closure. Directly coupled changes
+wait for #1084 functional closeout; integration rehearsals do not authorize
+publishing or merging its draft feature state.
 
 For context, the earlier named-result stage
 [#1354](https://github.com/flagos-ai/FlagQuantum/pull/1354), head
