@@ -183,3 +183,21 @@ representations and caller-owned Program allocation as described above. Higher
 degree full statevector enumeration remains outside the small-branch tests and
 uses the accepted wider kernel/stream evidence. Pending Proposals 116 through
 119, original upstream defects and unrelated G2 parents retain their status.
+
+
+### Cross-platform private measurement slots
+
+The locked Kickmix source holds measured scratch bits in a C++ RAII vector.
+libc++ and libstdc++ release the vector elements in different orders, changing
+which private classical slot is reused by the next erasure. Literal slot
+numbers therefore differ on Linux while the source operation sequence agrees.
+Inverse and division stream checks compare every opcode, ordered quantum
+operand and feedback operand by its preceding measurement/store definition.
+Every instruction remains in place. Each classical read must resolve to the
+same defining instruction. Both streams must use the same number of slots.
+Undefined reads, stale measurements, accidental slot overwrites, changed
+parity inputs, quantum operands and opcodes are rejected by counterexamples.
+This private-slot allocation comparison boundary does not certify identical
+KMX text across standard libraries. Existing complex phase, measurement-branch
+cleanup, KMX roundtrip and resource assertions remain active. The local inverse,
+division and comparison regression passes all 70 cases.

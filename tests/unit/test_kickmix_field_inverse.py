@@ -20,7 +20,10 @@ from flagquantum.core.ir import CircuitIR
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic.execution import run_dynamic
 from tests.unit.test_field_linear import _source_type
-from tests.unit.test_kickmix_field_linear import _block
+from tests.unit.test_kickmix_field_linear import (
+    _assert_measurement_value_streams,
+    _block,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -98,7 +101,9 @@ def test_explicit_chain_matches_pinned_gate_stream(width: int) -> None:
         )
         if first_toggle is not None:
             reference.insert(first_toggle, f"BIT_STORE0 b{width}")
-        assert encode_kmx(program).splitlines()[1:] == reference
+        _assert_measurement_value_streams(
+            encode_kmx(program).splitlines()[1:], reference
+        )
         if name == "gf_uninverse_chain":
             assert not Counter(op.opcode for op in program.operations)["ccx"]
 
@@ -156,7 +161,9 @@ def test_self_cleaning_inverse_matches_pinned_stream(width: int) -> None:
         if first_toggle is not None and not parity_initialized:
             reference.insert(first_toggle, f"BIT_STORE0 b{width}")
             parity_initialized = True
-        assert encode_kmx(program).splitlines()[1:] == reference
+        _assert_measurement_value_streams(
+            encode_kmx(program).splitlines()[1:], reference
+        )
         if width == 8:
             counts = Counter(op.opcode for op in program.operations)
             assert len(workspace) == 32

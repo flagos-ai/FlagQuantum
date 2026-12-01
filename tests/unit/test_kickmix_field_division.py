@@ -20,7 +20,10 @@ from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic.execution import run_dynamic
 from tests.unit.test_field_linear import _source_type
 from tests.unit.test_kickmix_field_inverse import _apply_phase_certified_block
-from tests.unit.test_kickmix_field_linear import _block
+from tests.unit.test_kickmix_field_linear import (
+    _assert_measurement_value_streams,
+    _block,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -101,7 +104,9 @@ def test_division_matches_locked_stream(width: int, retain: bool) -> None:
             reference.insert(first_toggle, f"BIT_STORE0 b{width}")
             parity_seen = True
         lowered = lower_reversible_phase(CircuitIR(3 * width + len(workspace), block))
-        assert encode_kmx(lowered).splitlines()[1:] == reference
+        _assert_measurement_value_streams(
+            encode_kmx(lowered).splitlines()[1:], reference
+        )
         counts = Counter(op.opcode for op in lowered.operations)
         if width == 8:
             assert counts["ccx"] == (135 if forward_block else 0 if retain else 108)

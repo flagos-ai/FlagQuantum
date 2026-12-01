@@ -30,6 +30,41 @@ def _block(text: str, name: str) -> str:
     )[0]
 
 
+def _assert_measurement_value_streams(actual: list[str], expected: list[str]) -> None:
+    """Compare each instruction and versioned feedback value across slot reuse.
+
+    C++ vector destruction releases scratch bits in a standard-library-dependent
+    order. Each HMR/store defines a fresh value. Inversion and feedback must read
+    the same preceding definition on both sides, including after overwrites.
+    """
+    assert len(actual) == len(expected)
+    versions: list[dict[str, int]] = [{}, {}]
+    used_slots: list[set[str]] = [set(), set()]
+    for index, lines in enumerate(zip(actual, expected, strict=True)):
+        records = []
+        for side, line in enumerate(lines):
+            opcode, *operands = line.split()
+            record = [opcode]
+            for position, operand in enumerate(operands):
+                if not operand.startswith("b"):
+                    record.append(operand)
+                    continue
+                assert operand[1:].isdigit(), operand
+                used_slots[side].add(operand)
+                defines = opcode in {"HMR", "BIT_STORE0", "BIT_STORE1"} and (
+                    position == 0 or operands[position - 1] != "if"
+                )
+                if defines:
+                    versions[side][operand] = index
+                assert operand in versions[side], (index, side, line)
+                record.append(f"value{versions[side][operand]}")
+                if opcode == "BIT_INVERT" and position == 0:
+                    versions[side][operand] = index
+            records.append(record)
+        assert records[0] == records[1], (index, lines, records)
+    assert len(used_slots[0]) == len(used_slots[1])
+
+
 @pytest.mark.ftqc_reference
 @pytest.mark.parametrize(
     "width,modulus,constant", [(2, 7, 2), (4, 19, 7), (8, 283, 83)]
