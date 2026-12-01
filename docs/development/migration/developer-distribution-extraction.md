@@ -152,3 +152,20 @@ Qualification after slot correction: all 36 runner-routing and deterministic
 partition tests pass in 1.83 seconds. Ruff, Black and diff whitespace checks pass.
 This verifies routing membership and separation; published wall-time and full
 CI acceptance remain pending.
+
+## Strict audit and hardware policy consumers
+
+Published54a40core shard2 exposes the hardware policy witness retaining the old
+four-shard literal. Reconcile its exact trusted routing constant with the eight
+qualified unused recipients; preserve fork rejection checks. Supply-chain fails
+because new repository-owned developer distributions are not PyPI projects.
+Exclude only the exact three repository-owned distribution names from the
+third-party pin snapshot; continue auditing all installed transitive dependencies
+and similarly prefixed external names. No vulnerability ignore or strict-mode
+change. Add a synthetic mixed-owner snapshot witness and run audit/routing/security
+policy tests.
+
+Qualification: all62audit snapshot, hardware reachability, supply-chain and
+runner routing tests pass2.50s. RuffBlack/diff checks pass. Exact owner exclusions
+retain similarly prefixed external packages and transitive dependencies.
+Published full audit and CI remain pending.
