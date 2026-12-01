@@ -9,11 +9,11 @@ import triton
 import triton.language as tl
 from triton.language.extra import libdevice
 
-from ._indexing import _insert_zero_bit
-from ._validation import validate_angle_for_state, validate_inplace_state
+from .._indexing import _insert_zero_bit
+from .._validation import validate_angle_for_state, validate_inplace_state
 
 if TYPE_CHECKING:
-    from .._jit import jit
+    from ..._jit import jit
 else:
     from triton import jit
 

@@ -61,8 +61,8 @@ version and are never reused for a different semantic.
 
 ## Current inventory
 
-The catalog describes the code that already exists. It contains 63 semantics,
-71 Triton implementation entry points, and five FlagTree TLE implementation
+The catalog describes the code that already exists. It contains 70 semantics,
+78 Triton implementation entry points, and five FlagTree TLE implementation
 entry points. The gate-by-gate implementations are listed in the [statevector gate table](catalog/statevector_gates.py).
 
 | Catalog ID | Semantic ID | Implementation symbols |
@@ -115,18 +115,7 @@ For a working NVIDIA setup, see the [FlagTree test environment](../../../tests/g
 
 Execution starts from the zero basis state on one GPU and returns the final
 `complex64` statevector. See the [Bell circuit example](../../../README.md#run-a-statevector-circuit-with-flagtree).
-The executor uses the following gate families under `triton/statevector/`.
-The [gate table](catalog/statevector_gates.py) maps each IR opcode to its implementation.
-
-| Source | Supported gate names |
-| --- | --- |
-| `permutation/` | I, X, CX, SWAP, CCX, CSWAP |
-| `diagonal/` | Z, S, SDG, T, TDG, CZ, RZ, CRZ, RZZ, Phase, U1, CPhase |
-| `single_target.py` | H, Y, CY, SX, SXDG, RX, RY, CRX, CRY, U2, U3 |
-| `pauli_rotation.py` | RXX, RYY |
-
-`initialization.py` also supports a chosen basis index for direct kernel calls.
-`matrix/` provides direct 2×2 and 4×4 matrix operations with optional output buffers.
+See the [38 gates grouped by wire count](triton/statevector/README.md) for their source directories.
 The named-gate executor accepts scalar and per-batch angles. Measurements,
 custom matrices in circuits, gradients and multi-device execution are outside
 its current scope. The gate kernels are adapted from FlagGems-Quantum (Apache-2.0).
@@ -1385,7 +1374,7 @@ Implementation maturity is independent:
 - **stable**: compatibility, fallback, accuracy, and performance regression
   policies are maintained.
 
-The catalog contains 63 semantics and 76 implementations. The 30 direct
+The catalog contains 70 semantics and 83 implementations. The 30 direct
 Triton `-A` implementations from SV-001 through SV-011, SV-013, SV-014,
 GR-001 through GR-006, MPS-001 through MPS-008, and MEAS-001 through MEAS-003
 are provisional after evidenced support-window validation. Provisional maturity

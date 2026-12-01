@@ -461,14 +461,14 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
     _triton(
         "FQKI-TRITON-SV-001-C",
         "statevector.apply.matrix_1q.local",
-        "statevector.matrix.one_qubit",
+        "statevector.one_qubit.matrix",
         "apply_matrix_1q",
         layouts=("flat_statevector",),
     ),
     _triton(
         "FQKI-TRITON-SV-009-B",
         "statevector.apply.matrix_2q.local",
-        "statevector.matrix.two_qubit",
+        "statevector.two_qubit.matrix",
         "apply_matrix_2q",
         layouts=("flat_statevector",),
     ),

@@ -48,9 +48,9 @@ def _literal_all(tree: ast.Module) -> set[str]:
 def test_current_catalog_is_valid_and_has_expected_inventory() -> None:
     validate_catalog()
 
-    assert len(SEMANTICS) == 63
-    assert len(IMPLEMENTATIONS) == 76
-    assert len(EVIDENCE) == 76
+    assert len(SEMANTICS) == 70
+    assert len(IMPLEMENTATIONS) == 83
+    assert len(EVIDENCE) == 83
     assert {semantic.domain for semantic in SEMANTICS} == {
         "gradient",
         "mps",

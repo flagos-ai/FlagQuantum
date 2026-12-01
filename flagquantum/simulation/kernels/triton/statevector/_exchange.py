@@ -1,4 +1,4 @@
-"""I, X, CCX and CSWAP using one owner per exchanged amplitude pair."""
+"""Exchange disjoint amplitude pairs with optional control bits."""
 
 from __future__ import annotations
 
@@ -8,11 +8,11 @@ import torch
 import triton
 import triton.language as tl
 
-from .._indexing import _insert_zero_bit
-from .._validation import validate_inplace_state
+from ._indexing import _insert_zero_bit
+from ._validation import validate_inplace_state
 
 if TYPE_CHECKING:
-    from ..._jit import jit
+    from .._jit import jit
 else:
     from triton import jit
 
@@ -53,7 +53,7 @@ def apply_permutation_inplace_kernel(
     tl.store(packed + j, out_j, valid)
 
 
-def _apply(
+def exchange_pairs(
     state: torch.Tensor, bits: tuple[int, ...], controls: tuple[int, ...] = ()
 ) -> torch.Tensor:
     size, batch = validate_inplace_state(state, controls + bits)
@@ -72,39 +72,3 @@ def _apply(
             num_warps=4,
         )
     return state
-
-
-def apply_i_inplace(state: torch.Tensor, target_bit: int) -> torch.Tensor:
-    """Validate an identity operation and return the state without a launch."""
-    validate_inplace_state(state, (target_bit,))
-    return state
-
-
-def apply_x_inplace(state: torch.Tensor, target_bit: int) -> torch.Tensor:
-    """Apply X by swapping target-zero/one amplitudes; bit 0 is the LSB."""
-    return _apply(state, (target_bit,))
-
-
-def apply_ccx_inplace(
-    state: torch.Tensor,
-    first_control_bit: int,
-    second_control_bit: int,
-    target_bit: int,
-) -> torch.Tensor:
-    """Apply X only where both distinct control bits are one (Toffoli)."""
-    return _apply(state, (target_bit,), (first_control_bit, second_control_bit))
-
-
-def apply_cswap_inplace(
-    state: torch.Tensor, control_bit: int, first_bit: int, second_bit: int
-) -> torch.Tensor:
-    """Swap two target bits only where the distinct control bit is one (Fredkin)."""
-    return _apply(state, (first_bit, second_bit), (control_bit,))
-
-
-__all__ = [
-    "apply_i_inplace",
-    "apply_x_inplace",
-    "apply_ccx_inplace",
-    "apply_cswap_inplace",
-]

@@ -21,7 +21,7 @@ def test_flagtree_rejects_unsupported_requests_during_planning(monkeypatch):
         (circuit, replace(options, device="cpu"), "single CUDA"),
         (circuit, replace(options, shots=8), "final state"),
         (circuit, replace(options, mode="mps"), "statevector"),
-        (fq.Circuit(2).ch(0, 1), options, "'ch'"),
+        (fq.Circuit(1).any(0, matrix=torch.eye(2)), options, "'any'"),
         (fq.Circuit(2).rx(0, [0.1, 0.2]), options, "batch row"),
     ):
         with pytest.raises(CapabilityError, match=reason):

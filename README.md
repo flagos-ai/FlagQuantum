@@ -181,7 +181,7 @@ options = fq.ExecutionOptions(backend="flagtree", device="cuda:0")
 state = fq.run(circuit, options=options).state
 ```
 
-See the [31 supported gates and execution limits](flagquantum/simulation/kernels/README.md#flagtree-statevector-backend).
+See the [38 supported gates and execution limits](flagquantum/simulation/kernels/README.md#flagtree-statevector-backend).
 
 ## Same circuit. Different execution targets.
 

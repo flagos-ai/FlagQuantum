@@ -1,6 +1,7 @@
 """Verify a planned FlagTree circuit against PyTorch on the same GPU."""
 
 from contextlib import ExitStack
+from importlib import import_module
 from unittest.mock import patch
 
 import pytest
@@ -17,11 +18,11 @@ pytestmark = [pytest.mark.gpu, pytest.mark.triton]
 def test_flagtree_gate_execution(width, batch):
     if not torch.cuda.is_available() or triton_compiler_provenance()[0] != "flagtree":
         pytest.skip("requires a CUDA-interface GPU and the FlagTree compiler")
-    from flagquantum.simulation.kernels.triton.statevector import (
-        initialization,
+    from flagquantum.simulation.kernels.triton.statevector import initialization
+    from flagquantum.simulation.kernels.triton.statevector.one_qubit import (
         single_target,
     )
-    from flagquantum.simulation.kernels.triton.statevector.permutation import cx
+    from flagquantum.simulation.kernels.triton.statevector.two_qubit import cx
 
     device = str(torch.device("cuda", torch.cuda.current_device()))
     circuit = fq.Circuit(width, bsz=batch).h(0).cx(0, width - 1)
@@ -53,7 +54,7 @@ def test_flagtree_gate_execution(width, batch):
 def test_hadamard_on_complex_amplitudes():
     if not torch.cuda.is_available() or triton_compiler_provenance()[0] != "flagtree":
         pytest.skip("requires a CUDA-interface GPU and the FlagTree compiler")
-    from flagquantum.simulation.kernels.triton.statevector.single_target import (
+    from flagquantum.simulation.kernels.triton.statevector.one_qubit.single_target import (
         apply_h_inplace,
     )
 
@@ -69,13 +70,8 @@ def test_hadamard_on_complex_amplitudes():
         torch.testing.assert_close(state.cpu(), expected)
 
 
-# Independent coverage list: a missing dispatch entry must fail this test.
 @pytest.mark.parametrize(
-    "gate",
-    """
-    i x y z h s sdg t tdg sx sxdg rx ry rz phase u1 u2 u3
-    cx cy cz swap crx cry crz cphase rxx ryy rzz ccx cswap
-""".split(),
+    "gate", [name for name, schema in OPERATOR_SCHEMAS.items() if schema.unitary]
 )
 def test_flagtree_named_gate(gate):
     if not torch.cuda.is_available() or triton_compiler_provenance()[0] != "flagtree":
@@ -103,11 +99,32 @@ def test_flagtree_named_gate(gate):
     torch.testing.assert_close(result.state.cpu(), expected)
 
 
+@pytest.mark.parametrize(
+    "gate", ["ch", "csx", "csxdg", "iswap", "iswapdg", "dcx", "ecr"]
+)
+def test_fixed_two_qubit_basis_columns(gate):
+    if not torch.cuda.is_available() or triton_compiler_provenance()[0] != "flagtree":
+        pytest.skip("requires a CUDA-interface GPU and the FlagTree compiler")
+    from flagquantum.simulation.kernels.catalog.statevector_gates import GATE_KERNELS
+    from flagquantum.simulation.matrices import GATE_MAT_DICT
+
+    module = import_module(
+        f"flagquantum.simulation.kernels.triton.statevector.{GATE_KERNELS[gate].module}"
+    )
+    apply_gate = getattr(module, f"apply_{gate}_inplace")
+    matrix = GATE_MAT_DICT[gate].to(torch.complex64)
+    for first, second in ((1, 0), (0, 1)):
+        indices = [0, 1 << second, 1 << first, 3]
+        state = torch.eye(4, dtype=torch.complex64, device="cuda")[indices]
+        assert apply_gate(state, first, second) is state
+        torch.testing.assert_close(state.cpu()[:, indices], matrix.T)
+
+
 @pytest.mark.parametrize("wires", [(0, 1), (1, 9), (4, 8)])
 def test_swap_across_tiles(wires):
     if not torch.cuda.is_available() or triton_compiler_provenance()[0] != "flagtree":
         pytest.skip("requires a CUDA-interface GPU and the FlagTree compiler")
-    from flagquantum.simulation.kernels.triton.statevector.permutation.swap import (
+    from flagquantum.simulation.kernels.triton.statevector.two_qubit.swap import (
         apply_swap_inplace,
     )
 
@@ -132,10 +149,10 @@ def test_basis_and_dense_matrix(arity):
     from flagquantum.simulation.kernels.triton.statevector.initialization import (
         initialize_basis_state,
     )
-    from flagquantum.simulation.kernels.triton.statevector.matrix.one_qubit import (
+    from flagquantum.simulation.kernels.triton.statevector.one_qubit.matrix import (
         apply_matrix_1q,
     )
-    from flagquantum.simulation.kernels.triton.statevector.matrix.two_qubit import (
+    from flagquantum.simulation.kernels.triton.statevector.two_qubit.matrix import (
         apply_matrix_2q,
     )
 
