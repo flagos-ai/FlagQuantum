@@ -1,5 +1,19 @@
 # Internal forwarder retirement
 
+## Registry unreachable dispatch subtraction
+
+Before implementation: register_operator is bound eagerly to its canonical
+Compiler owner, making its lazy branch unreachable; private branch members
+are rejected before dispatch. Remove the duplicate TYPE_CHECKING binding and
+unreachable branch only. Preserve public exports, schema annotation globals
+and registry identity. Run complete registry/compatibility files and gates.
+
+Publication-tree receipt: complete registry and compatibility187passed19.40s;
+frozen API, full architecture, Ruff, Black and diff checks pass. Canonical state
+and ordered public exports are unchanged. The corresponding rehearsal259passed
+28.23s. This dead-code subtraction does not qualify the separate public-path
+retention review and adds no audit exemption.
+
 ## Braket preview historical annotation
 
 Before implementation: restore CloudBackendProfile in the historical Braket
