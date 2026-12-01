@@ -615,3 +615,8 @@ The follow-up Runtime direct-seam retirement is recorded in
 [its migration record](runtime-direct-seam-retirement.md). It must qualify its
 own source, installed artifact and exact-head CI independently. Incoming G0,
 the remaining ownership review and Rust retain their existing closeout gates.
+
+
+## Exact-head queued shard runner recovery
+
+Before implementation: db0c7f0d run46712882283 has three Python3.12 core shards queued on labels with no online recipient. Runner inventory confirms bw1100-14 pilot and cpu16 offline; bw1100-11 cpu02 has no online recipient. Route only shards4,5,7 to currently online idle bw1100-14 cpu12,cpu11 and bw1100-11 cpu03 respectively. Preserve all eight partitions, commands, scientific nodes, CPU thread limits, artifacts and aggregation. Validate existing capacity and partition tests; publish on the existing PR, no extra CI PR. This changes runner eligibility, not scientific workloads or capacity guarantees. Earlier CI does not qualify the new head.

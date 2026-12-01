@@ -1123,7 +1123,7 @@ jobs:
 
   cpu-core-3-12-tests:
     needs: prepare-source
-    runs-on: ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('["self-hosted","linux","x64","flagquantum-cpu","{0}"]', fromJSON('{"0":"fq-bw1100-14-cpu13-validation","1":"fq-bw1100-15-cpu14-validation","2":"fq-bw1100-16-cpu13-validation","3":"fq-bw1100-17-cpu14-validation","4":"fq-bw1100-14-cpu01-validation","5":"fq-bw1100-14-cpu16-validation","6":"fq-bw1100-17-cpu16-validation","7":"fq-bw1100-11-cpu02-validation"}')[format('{0}', matrix.shard)]) || '["ubuntu-latest"]') }}
+    runs-on: ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('["self-hosted","linux","x64","flagquantum-cpu","{0}"]', fromJSON('{"0":"fq-bw1100-14-cpu13-validation","1":"fq-bw1100-15-cpu14-validation","2":"fq-bw1100-16-cpu13-validation","3":"fq-bw1100-17-cpu14-validation","4":"fq-bw1100-14-cpu12-validation","5":"fq-bw1100-14-cpu11-validation","6":"fq-bw1100-17-cpu16-validation","7":"fq-bw1100-11-cpu03-validation"}')[format('{0}', matrix.shard)]) || '["ubuntu-latest"]') }}
     permissions:
       actions: read
       contents: read
