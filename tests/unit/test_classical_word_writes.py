@@ -316,6 +316,7 @@ def test_original_classical_flip_both_polarities_and_flat_operands() -> None:
         )
 
 
+@pytest.mark.ftqc_reference
 def test_internal_unused_bits_preserved_external_admission_and_codec_refusal() -> None:
     for dtype in (FIELD_TYPES[0], classical_bounded_unsigned_register_type(2, 3)):
         # Complementing 00 produces raw 11 in an owned internal word.

@@ -101,7 +101,7 @@ def benchmark_iadd_256() -> TimingSample:
         program, calls = physical_addition_binding(
             tuple(reversed(range(width, 2 * width))),
             target=tuple(reversed(range(width))),
-            workspace=lease.wires,
+            workspace=lease.qubits,
         )
         builder.append_kmx_text(
             "\n".join(encode_kmx_block_marks(program, calls).splitlines()[1:])

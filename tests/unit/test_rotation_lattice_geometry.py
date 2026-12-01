@@ -97,6 +97,7 @@ class TestEllipse:
         )
 
 
+@pytest.mark.ftqc_reference
 def test_locked_numeric_bound_types_and_plot() -> None:
     import mpmath
 

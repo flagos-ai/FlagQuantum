@@ -61,7 +61,9 @@ def test_opaque_program_bytes_hash_and_aliases(mode: str) -> None:
         if mode == "add":
             inputs += ((6, 7, 8, 9, 10, 11),)
     bound = bind_register_program(program, inputs)
-    assert repr(program) == fixture["program_repr"]
+    # Proposal 133 appends only an absent optional basis descriptor.
+    assert all(function.basis_vector is None for function in program.functions)
+    assert repr(program).replace(", basis_vector=None)", ")") == fixture["program_repr"]
     assert bound.circuit.to_json() == fixture["circuit_json"]
     assert bound.circuit.content_hash == fixture["content_hash"]
     assert [list(word) for word in bound.outputs] == fixture["outputs"]

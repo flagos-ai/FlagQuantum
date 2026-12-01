@@ -125,6 +125,7 @@ def test_all_six_unmodified_source_identity_graphs(
     assert dict(dtype.parameters)["order"] == field.order
 
 
+@pytest.mark.ftqc_reference
 def test_malformed_and_partly_concrete_invalid_metadata_still_fail() -> None:
     base = declaration(P, M, N)
     parameters = dict(base.parameters)
