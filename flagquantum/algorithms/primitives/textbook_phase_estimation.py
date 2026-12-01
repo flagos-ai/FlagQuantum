@@ -14,12 +14,13 @@ from ...compiler._component_trace.call_graph import (
     symbolic_call_graph,
 )
 from ...compiler._component_trace.resource_model import ComponentCost, CostCall
+from ...compiler.registers._fourier_kernels import qft_instructions
 from ...compiler.registers.layout.partition import partition_register
 from ...compiler.registers.phase.phase_estimation_component import (
     rectangular_z_phase_estimation_program,
 )
 from ...compiler.registers.primitives.circuit_binding import bind_primitive_circuit
-from ...core.ir import Instruction
+from ...core.ir import CircuitIR, Instruction
 from ...core.ir.program import ProgramRecord
 from ...core.ir.program.registers import Register, RegisterSide
 from ...core.ir.program.signatures import Signature
@@ -27,7 +28,6 @@ from ...core.value_math import SymbolicInt
 from ._block_binding import _BoundBlockOperation, _capture_block, _validate_block_work
 from .black_box_prepare import BlackBoxPrepare, PrepareEmitter, _concrete_layout
 from .phase_estimation_window import PhaseEstimationWindow, rectangular_window_program
-from .qft import qft
 from .qft_resource_model import source_textbook_qft_cost, source_textbook_qft_signature
 
 PoweredUnitaryEmitter = Callable[
@@ -226,7 +226,11 @@ class TextbookPhaseEstimation:
             )
         if self.qft_inverse is None:
             transform = bind_primitive_circuit(
-                qft(len(phase), inverse=not adjoint).to_ir(), phase
+                CircuitIR(
+                    len(phase),
+                    qft_instructions(tuple(range(len(phase))), adjoint=not adjoint),
+                ),
+                phase,
             )
         else:
             qft_ports = partition_register(
