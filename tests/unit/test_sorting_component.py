@@ -171,7 +171,7 @@ def test_comparator_source_gate_stream_feedback_and_cost(
         )
     ports = {"a": inputs[0], "b": inputs[1]} | ({"out": history} if adjoint else {})
     outputs = {"a": inputs[0], "b": inputs[1]} | ({} if adjoint else {"out": history})
-    plan = tuple(w for e in bound.events if e.kind == "allocate" for w in e.wires)
+    plan = tuple(w for e in bound.events if e.kind == "allocate" for w in e.qubits)
     if width == 8:
         # Native dependency layers visit four independent pair mixers before
         # their parents. Original SDK expansion allocates in subtree postorder.

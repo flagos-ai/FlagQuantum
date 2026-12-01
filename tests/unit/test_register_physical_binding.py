@@ -288,15 +288,15 @@ def test_actual_builder_schedule_matches_original_connection_order(
     assert tuple(returned["data"]) == (cirq.LineQubit(0),)
     assert [(event.kind, event.qubits) for event in bound.events] == source_events
     assert bound.outputs == ((0,),) and bound.circuit.instructions == ()
-    assert bound.events[0].wires == pool[:3]
+    assert bound.events[0].qubits == pool[:3]
     if case == "partial":
         assert {event.qubits for event in bound.events[1:]} == {
             (wire,) for wire in pool[:3]
         }
     else:
-        assert len(bound.events[2].wires) == 4
+        assert len(bound.events[2].qubits) == 4
         if case == "reuse":
-            assert bound.events[3].wires == bound.events[2].wires[:3]
+            assert bound.events[3].qubits == bound.events[2].qubits[:3]
 
 
 @pytest.mark.parametrize("width", [0, 1, 3])

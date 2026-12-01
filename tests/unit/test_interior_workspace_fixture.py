@@ -44,7 +44,7 @@ def test_interior_workspace_gate_order_calls_and_ownership(width: int) -> None:
     bound = bind_register_program(native, (x, y), clean=work)
     expected, events = source_workspace_gates(source, {"x": x, "y": y}, work, ())
     assert_source(bound.circuit.instructions, expected)
-    assert [(e.kind, e.wires, e.dirty) for e in bound.events] == list(events)
+    assert [(e.kind, e.qubits, e.dirty) for e in bound.events] == list(events)
     assert bound.outputs == (x, y)
     assert interior_call_kinds(native) == tuple(
         type(node.bloq).__name__

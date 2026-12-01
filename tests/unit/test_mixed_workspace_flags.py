@@ -73,7 +73,7 @@ def test_mixed_lifetime_flags_keep_pool_identity_and_restore_all_history_pairs(
     ):
         # Source qfree receives no dirty argument: pool provenance and the Free
         # operation's annotation are deliberately distinct evidence tracks.
-        native = tuple((e.kind, e.wires, e.dirty) for e in bound.events if e.wires)
+        native = tuple((e.kind, e.qubits, e.dirty) for e in bound.events if e.qubits)
         assert [(kind, wires) for kind, wires, _ in native] == [
             (kind, wires) for kind, wires, _ in events
         ]

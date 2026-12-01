@@ -129,7 +129,7 @@ def test_actual_direct_callback_keeps_wrapped_entry(value: int, expanded: bool) 
         caller, _ = expand_component_calls(caller, "caller")
     bound = bind_register_program(caller, ((0,), (1, 2)), clean=(3,), entry="caller")
     assert bound.outputs == ((0,), (1,), (2,))
-    assert not any(e.kind == "free" and set(e.wires) & {0, 1, 2} for e in bound.events)
+    assert not any(e.kind == "free" and set(e.qubits) & {0, 1, 2} for e in bound.events)
     bits = {
         g.wires[0]: g.metadata["classical_bit"]
         for g in bound.circuit.instructions

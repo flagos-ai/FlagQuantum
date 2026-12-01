@@ -75,8 +75,8 @@ def test_unblocked_template_replaces_finite_lookup_without_changing_execution() 
     )
     assert left.circuit == right.circuit and left.outputs == right.outputs
     assert tuple(
-        (e.kind, e.wires, e.dirty, e.instruction_offset) for e in left.events
-    ) == tuple((e.kind, e.wires, e.dirty, e.instruction_offset) for e in right.events)
+        (e.kind, e.qubits, e.dirty, e.instruction_offset) for e in left.events
+    ) == tuple((e.kind, e.qubits, e.dirty, e.instruction_offset) for e in right.events)
 
 
 @pytest.fixture(scope="module", autouse=True)

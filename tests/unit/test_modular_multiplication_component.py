@@ -166,7 +166,7 @@ def source_stream(
             and e.position not in root_allocations
             and e.instruction_offset is not None
             and cursor <= e.instruction_offset < cursor + len(dry)
-            for w in e.wires
+            for w in e.qubits
         )
         returned = {
             r.name: old[r.name] for r in bloq.signature.rights() if r.name in old
@@ -250,7 +250,7 @@ def test_doubling_source_stream_and_output_ownership(
         input_ownership=((0, False),),
         allow_workspace_outputs=True,
     )
-    alloc = tuple(w for e in bound.events if e.kind == "allocate" for w in e.wires)
+    alloc = tuple(w for e in bound.events if e.kind == "allocate" for w in e.qubits)
     expected = reference_arithmetic_gates(
         source,
         {"x": inputs[0]},

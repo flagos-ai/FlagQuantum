@@ -133,8 +133,8 @@ def test_owned_libraries_use_existing_physical_registry_and_refuse_unbound_param
     )
     assert actual.circuit == expected.circuit and actual.outputs == expected.outputs
     assert tuple(
-        (e.kind, e.wires, e.instruction_offset) for e in actual.events
-    ) == tuple((e.kind, e.wires, e.instruction_offset) for e in expected.events)
+        (e.kind, e.qubits, e.instruction_offset) for e in actual.events
+    ) == tuple((e.kind, e.qubits, e.instruction_offset) for e in expected.events)
     symbolic = product_modular_component_library(kind, dtype, _P, constant=2)
     with pytest.raises(ValueError, match="component bodies"):
         bind_quantum_library(

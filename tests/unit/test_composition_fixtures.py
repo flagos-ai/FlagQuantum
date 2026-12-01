@@ -107,7 +107,7 @@ def assert_composition_port_actions_and_projection(
     )
     assert bound.outputs == ((ports,) if width else ())
     assert_source(bound.circuit.instructions, gates)
-    assert [(e.kind, e.wires, e.dirty) for e in bound.events] == list(lifetime)
+    assert [(e.kind, e.qubits, e.dirty) for e in bound.events] == list(lifetime)
     assert len(gates) == 3 and all(g.name == "x" for g in gates)
     assert get_cost_value(source, QECGatesCost()).t == 300
     assert (

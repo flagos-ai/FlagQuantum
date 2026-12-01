@@ -109,7 +109,7 @@ def test_literal_product_padding_uses_the_same_analysis() -> None:
         karatsuba_decomposition_program(dtype(5, 37), modulus=37)
     )
     releases = tuple(
-        (e.instruction_offset, e.wires) for e in bound.events if e.kind == "free"
+        (e.instruction_offset, e.qubits) for e in bound.events if e.kind == "free"
     )
     assert releases and all(offset is not None for offset, _ in releases)
     points = []

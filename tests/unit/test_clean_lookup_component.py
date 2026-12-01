@@ -50,7 +50,7 @@ def test_source_forward_primitive_operands_and_per_event_feedback(log: int) -> N
         w
         for e in bound.events
         if e.kind == "allocate"
-        for w in e.wires
+        for w in e.qubits
         if w not in bank
     )
     source = QROAMClean.build_from_data(

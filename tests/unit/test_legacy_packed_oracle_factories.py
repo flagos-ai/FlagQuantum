@@ -112,8 +112,8 @@ def test_original_packed_examples_and_source_autopartition_boundary(
         # Packing adds logical view operations. Physical lease offsets and
         # ownership remain identical beneath that explicit wrapper.
         assert [
-            (e.kind, e.wires, e.dirty, e.instruction_offset) for e in actual.events
-        ] == [(e.kind, e.wires, e.dirty, e.instruction_offset) for e in expected.events]
+            (e.kind, e.qubits, e.dirty, e.instruction_offset) for e in actual.events
+        ] == [(e.kind, e.qubits, e.dirty, e.instruction_offset) for e in expected.events]
     # Original max_depth=1 fails before native decoding. Preserve that cause.
     from qualtran.serialization.bloq import bloqs_to_proto
 

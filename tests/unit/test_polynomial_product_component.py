@@ -73,8 +73,8 @@ def test_complete_source_graph_and_existing_owner(
     model = get_cost_value(source, QECGatesCost())
     assert (count["ccx"], count["cx"]) == (model.toffoli, model.clifford)
     assert bound.classical_outputs == ()
-    assert sum(len(e.wires) for e in bound.events if e.kind == "allocate") == sum(
-        len(e.wires) for e in bound.events if e.kind == "free"
+    assert sum(len(e.qubits) for e in bound.events if e.kind == "allocate") == sum(
+        len(e.qubits) for e in bound.events if e.kind == "free"
     )
 
 
@@ -93,7 +93,7 @@ def test_every_arbitrary_target_complex_amplitude_and_padding_zero(
     bound, ports = bind_product(program)
     data = sum(map(len, ports.values()))
     # Size from actual lifetimes, never the unused binder reserve.
-    active = max([data, *(w + 1 for e in bound.events for w in e.wires)])
+    active = max([data, *(w + 1 for e in bound.events for w in e.qubits)])
     count = active + 1
     logical = torch.arange(1, (1 << (data + 1)) + 1, dtype=torch.float64)
     logical = torch.complex(logical, logical.flip(0))

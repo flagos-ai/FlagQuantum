@@ -111,8 +111,8 @@ def test_native_graphs_feed_existing_exact_owners_with_sdk_imports_blocked(
     actual = bind_quantum_library(record, inputs, n)
     assert actual.circuit == expected.circuit and actual.outputs == expected.outputs
     assert tuple(
-        (e.kind, e.wires, e.instruction_offset) for e in actual.events
-    ) == tuple((e.kind, e.wires, e.instruction_offset) for e in expected.events)
+        (e.kind, e.qubits, e.instruction_offset) for e in actual.events
+    ) == tuple((e.kind, e.qubits, e.instruction_offset) for e in expected.events)
     symbolic = inverse_modular_component_library(
         kind,
         _N if kind.startswith("_KaliskiIterationStep") else 3,

@@ -287,7 +287,7 @@ def test_controlled_body_keeps_lifetimes_unconditional_and_restores_joint_state(
     gates, events = lifetime_source_gates(source, n, bits)
     assert_gate_parameters(bound.circuit.instructions, gates)
     assert (
-        tuple((e.kind, e.dirty) for e in bound.events if e.wires == (life,))
+        tuple((e.kind, e.dirty) for e in bound.events if e.qubits == (life,))
         == events
         == (("allocate", dirty), ("free", free_dirty))
     )
@@ -429,7 +429,7 @@ def test_returned_work_transfer_and_caller_consumption_preserve_entanglement(
     }
     gates, events = lifetime_source_gates(source, 1, bits, output=not consume)
     assert_gate_parameters(bound.circuit.instructions, gates)
-    assert tuple((e.kind, e.dirty) for e in bound.events if e.wires == (3,)) == events
+    assert tuple((e.kind, e.dirty) for e in bound.events if e.qubits == (3,)) == events
     initial, expected = initial_and_expected(
         1, dirty and (not consume or free_dirty), (1,)
     )
@@ -505,7 +505,7 @@ def test_controlled_lifetime_exact_adjoint_restores_all_history_pairs(
     gates, events = lifetime_source_gates(inverted, 1, bits)
     assert_gate_parameters(reverse.circuit.instructions, gates)
     assert (
-        tuple((e.kind, e.dirty) for e in reverse.events if e.wires == (3,))
+        tuple((e.kind, e.dirty) for e in reverse.events if e.qubits == (3,))
         == events
         == (("allocate", free_dirty), ("free", dirty))
     )

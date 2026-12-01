@@ -104,7 +104,7 @@ def test_complete_existing_primitive_sequence_and_ownership(
     )
     assert CircuitIR.from_json(bound.circuit.to_json()) == bound.circuit
     assert (
-        sum(len(e.wires) * (1 if e.kind == "allocate" else -1) for e in bound.events)
+        sum(len(e.qubits) * (1 if e.kind == "allocate" else -1) for e in bound.events)
         == 0
     )
 

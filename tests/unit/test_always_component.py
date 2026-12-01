@@ -164,7 +164,7 @@ def test_always_wraps_atomic_allocate_and_propagates_cost_error():
     )
     assert bound.outputs == ((2, 0, 1),)
     assert bound.circuit.instructions == ()
-    assert [(e.kind, e.wires) for e in bound.events] == [("allocate", (2, 0, 1))]
+    assert [(e.kind, e.qubits) for e in bound.events] == [("allocate", (2, 0, 1))]
     with pytest.raises(DecomposeTypeError, match="Allocate is atomic"):
         get_cost_value(Always(Allocate(QAny(3))), QECGatesCost())
     diagnostic = ValueError("child has no direct decomposition")

@@ -258,7 +258,7 @@ def test_directional_default_fallback_calls_actual_positive_system(
     )
     assert bound.outputs == (*((i,) for i in range(n)), (n, n + 1))
     assert not any(
-        e.kind == "free" and set(e.wires) & set(range(n + 2)) for e in bound.events
+        e.kind == "free" and set(e.qubits) & set(range(n + 2)) for e in bound.events
     )
     bits = {
         g.wires[0]: g.metadata["classical_bit"]

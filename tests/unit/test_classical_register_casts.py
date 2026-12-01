@@ -298,7 +298,7 @@ def test_measurement_cast_read_feedback_all_complex_branches_and_clean_work() ->
     from flagquantum.core.classical_control import instruction_condition_clauses
 
     assert instruction_condition_clauses(bound.circuit.instructions[-1]) == (((0, 1),),)
-    assert [(e.kind, e.wires) for e in bound.events] == [
+    assert [(e.kind, e.qubits) for e in bound.events] == [
         ("allocate", (2,)),
         ("free", (2,)),
     ]

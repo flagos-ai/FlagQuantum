@@ -110,8 +110,8 @@ def test_source_lifetimes_cast_and_append_preserve_entangled_state(
     assert tuple(int(q.x) for q in outputs["reg"]) == wires
     assert source_free.as_cirq_op(manager, **outputs) == (None, {})
     assert manager.live == {}
-    assert manager.events == [(e.kind, e.wires, e.dirty) for e in bound.events]
-    assert all(e.wires == wires and e.dirty == dirty for e in bound.events)
+    assert manager.events == [(e.kind, e.qubits, e.dirty) for e in bound.events]
+    assert all(e.qubits == wires and e.dirty == dirty for e in bound.events)
     for source in (source_alloc, source_free):
         assert get_cost_value(source, QECGatesCost()).asdict() == {}
         assert get_cost_value(source, QubitCount()) == 3

@@ -60,8 +60,8 @@ def test_complete_named_graph_dependency_stream_operands_feedback_and_inventory(
         assert bound.circuit.instructions == expected.circuit.instructions
         assert bound.outputs == expected.outputs
         assert tuple(
-            (e.kind, e.wires, e.instruction_offset) for e in bound.events
-        ) == tuple((e.kind, e.wires, e.instruction_offset) for e in expected.events)
+            (e.kind, e.qubits, e.instruction_offset) for e in bound.events
+        ) == tuple((e.kind, e.qubits, e.instruction_offset) for e in expected.events)
     else:
         assert bound == expected
     assert_source(bound.circuit.instructions, source_stream(source, bound, ports))

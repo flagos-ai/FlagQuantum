@@ -160,7 +160,7 @@ def test_mixed_directional_composition_transfers_and_consumes_owned_words(
     )
     bound = bind_register_program(record, args, **kwargs)
     assert bound.outputs == ((0,), (6,), (2, 3), (4, 5), (1,))
-    assert [(e.kind, e.wires, e.dirty) for e in bound.events] == [
+    assert [(e.kind, e.qubits, e.dirty) for e in bound.events] == [
         ("free", (1,), dirty),
         ("allocate", (1,), dirty),
     ]

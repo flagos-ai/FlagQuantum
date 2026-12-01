@@ -138,7 +138,7 @@ def source_stream(
             if e.kind == "allocate"
             and e.instruction_offset is not None
             and cursor <= e.instruction_offset < cursor + len(dry)
-            for w in e.wires
+            for w in e.qubits
         )
         returned = {
             r.name: old[r.name] for r in bloq.signature.rights() if r.name in old
@@ -187,9 +187,9 @@ def test_full_source_graph_primitives_feedback_and_resources(
     peak = 0
     for e in bound.events:
         if e.kind == "allocate":
-            active.update(e.wires)
+            active.update(e.qubits)
         else:
-            active.difference_update(e.wires)
+            active.difference_update(e.qubits)
         peak = max(peak, len(active))
     assert not active
     assert logical + peak == get_cost_value(source, QubitCount())
@@ -381,7 +381,7 @@ def test_original_exterior_negation_retains_dirty_flag(kind: str, cv: int) -> No
     expected = [0] * n
     if kind == "cneg":
         expected[0] = cv
-    expected[bound.events[-1].wires[0]] = 1
+    expected[bound.events[-1].qubits[0]] = 1
     assert mapped == tuple(expected)
 
 

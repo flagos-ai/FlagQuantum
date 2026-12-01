@@ -112,7 +112,7 @@ def source_stream(
 
     slots = MeasurementSlots(bound.circuit.instructions)
     if not isinstance(source, CtrlScaleModAdd):
-        plan = tuple(w for e in bound.events if e.kind == "allocate" for w in e.wires)
+        plan = tuple(w for e in bound.events if e.kind == "allocate" for w in e.qubits)
         return reference_arithmetic_gates(
             source,
             ports,
@@ -480,7 +480,7 @@ def test_target_at_modulus_retains_original_dirty_sign() -> None:
     initial = torch.zeros(1 << n, dtype=torch.complex128)
     initial[3 << (n - logical)] = 1
     actual = forced_branch(initial, bound.circuit.instructions, (0,) * 7)
-    sign = bound.events[-1].wires[0]
+    sign = bound.events[-1].qubits[0]
     expected = torch.zeros_like(initial)
     expected[1 << (n - 1 - sign)] = 2 ** (-7 / 2)
     torch.testing.assert_close(actual, expected, rtol=0, atol=3e-12)

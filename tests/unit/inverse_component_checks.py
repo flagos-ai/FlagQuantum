@@ -107,7 +107,7 @@ def inverse_source_stream(
                 and e.position not in used
                 and e.instruction_offset is not None
                 and e.instruction_offset >= cursor
-                for w in e.wires
+                for w in e.qubits
             )
             gates = reference_arithmetic_gates(
                 bloq.as_composite_bloq(),

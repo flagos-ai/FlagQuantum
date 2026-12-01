@@ -162,7 +162,7 @@ def test_serial_calls_reuse_work_but_preserve_event_slots_and_all_branches(
     bound = bind_serial(record, n, dirty)
     original, events = reference_serial(source, n, dirty)
     assert_gate_parameters(bound.circuit.instructions, original)
-    assert tuple((e.kind, e.wires, e.dirty) for e in bound.events if e.wires) == events
+    assert tuple((e.kind, e.qubits, e.dirty) for e in bound.events if e.qubits) == events
     measured = [g for g in bound.circuit.instructions if g.name == "measure"]
     assert [g.metadata["classical_bit"] for g in measured] == list(range(2 * n))
     assert [g.wires for g in measured[:n]] == [g.wires for g in measured[n:]]
@@ -222,7 +222,7 @@ def test_serial_exact_inverse_restores_every_history_pair(
     original, events = reference_serial(source, 1, dirty)
     assert_gate_parameters(reversed_bound.circuit.instructions, original)
     assert (
-        tuple((e.kind, e.wires, e.dirty) for e in reversed_bound.events if e.wires)
+        tuple((e.kind, e.qubits, e.dirty) for e in reversed_bound.events if e.qubits)
         == events
     )
     initial, _ = initial_and_expected(1, dirty, (value,), 0)
@@ -287,11 +287,11 @@ def test_two_control_serial_exact_inverse_all_history_pairs(
     assert_gate_parameters(computed.circuit.instructions, original_forward)
     assert_gate_parameters(backwards.circuit.instructions, original_inverse)
     assert (
-        tuple((e.kind, e.wires, e.dirty) for e in computed.events if e.wires)
+        tuple((e.kind, e.qubits, e.dirty) for e in computed.events if e.qubits)
         == forward_events
     )
     assert (
-        tuple((e.kind, e.wires, e.dirty) for e in backwards.events if e.wires)
+        tuple((e.kind, e.qubits, e.dirty) for e in backwards.events if e.qubits)
         == inverse_events
     )
     assert computed.outputs == backwards.outputs == ((0,), (1,), (2, 3), (4, 5))

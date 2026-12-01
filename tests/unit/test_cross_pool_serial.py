@@ -132,7 +132,7 @@ def test_calls_with_different_allocation_flags_keep_pools_and_exact_inverse(
         )
         assert_gate_parameters(bound.circuit.instructions, gates)
         assert (
-            tuple((e.kind, e.wires, e.dirty) for e in bound.events if e.wires) == events
+            tuple((e.kind, e.qubits, e.dirty) for e in bound.events if e.qubits) == events
         )
         assert [(kind, wires) for kind, wires, dirty in events if dirty] == [
             ("allocate", (width - 1,)),

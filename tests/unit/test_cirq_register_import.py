@@ -247,7 +247,7 @@ def test_raw_and_sided_wrappers_preserve_reset_and_clean_releases() -> None:
         sided, ((0, 1),), input_ownership=((0, False), (1, False))
     )
     assert not bound_sided.outputs
-    assert [(e.kind, e.wires) for e in bound_sided.events] == [
+    assert [(e.kind, e.qubits) for e in bound_sided.events] == [
         ("free", (0,)),
         ("free", (1,)),
     ]
@@ -298,7 +298,7 @@ def test_wrapper_decomposition_owns_internal_workspace() -> None:
     assert module.functions[0].registers == (Register("q", quantum_bit_type()),)
     bound = bind_register_program(module, ((0,),), clean=(1,))
     assert bound.outputs == ((0,),)
-    assert [(e.kind, e.wires) for e in bound.events] == [
+    assert [(e.kind, e.qubits) for e in bound.events] == [
         ("allocate", (1,)),
         ("free", (1,)),
     ]

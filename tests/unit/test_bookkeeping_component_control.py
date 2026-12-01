@@ -207,9 +207,9 @@ def test_actual_bookkeeping_callback_is_unconditional_and_preserves_control_iden
     assert bound.outputs[:logical_controls] == tuple(
         (i,) for i in range(logical_controls)
     )
-    assert not any(set(e.wires) & set(range(logical_controls)) for e in bound.events)
+    assert not any(set(e.qubits) & set(range(logical_controls)) for e in bound.events)
     if kind in ("allocate", "free"):
-        assert [(e.kind, e.wires, e.dirty) for e in bound.events] == [
+        assert [(e.kind, e.qubits, e.dirty) for e in bound.events] == [
             (
                 kind,
                 (
@@ -366,7 +366,7 @@ def test_repeated_allocation_leaf_keeps_distinct_output_ownership() -> None:
         caller, ((0,),), clean=(2, 1), allow_workspace_outputs=True, entry="caller"
     )
     assert bound.outputs == ((0,), (2,), (1,))
-    assert tuple(e.wires for e in bound.events) == ((2,), (1,))
+    assert tuple(e.qubits for e in bound.events) == ((2,), (1,))
     assert bound.circuit.instructions == ()
 
 

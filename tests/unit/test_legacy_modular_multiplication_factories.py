@@ -102,7 +102,7 @@ def test_word_constructor_exact_source_stream_output_aliases_and_resources(
     ports = dict(zip(("x",) if doubling else ("ctrl", "x"), inputs, strict=True))
     if doubling:
         allocations = tuple(
-            q for e in bound.events if e.kind == "allocate" for q in e.wires
+            q for e in bound.events if e.kind == "allocate" for q in e.qubits
         )
         expected = reference_arithmetic_gates(
             source,

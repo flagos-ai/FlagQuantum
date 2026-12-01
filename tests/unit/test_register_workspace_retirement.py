@@ -107,7 +107,7 @@ def test_reset_reuses_input_wire_but_retirement_exhausts_pool(
         allow_workspace_outputs=True,
     )
     assert bound.outputs == ((), (0,)) and bound.classical_outputs == ((0,), ())
-    assert [(e.kind, e.wires) for e in bound.events] == [
+    assert [(e.kind, e.qubits) for e in bound.events] == [
         ("free", (0,)),
         ("allocate", (0,)),
     ]

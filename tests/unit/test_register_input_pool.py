@@ -140,8 +140,8 @@ def test_partial_ownership_cannot_free_a_word_or_release_any_prefix() -> None:
         input_ownership=((3, False), (1, False), (2, False)),
         allow_workspace_outputs=True,
     )
-    assert result.events[0].wires == (2, 1, 3)
-    assert result.events[1].wires == (2, 1, 3)
+    assert result.events[0].qubits == (2, 1, 3)
+    assert result.events[1].qubits == (2, 1, 3)
 
 
 def test_mixed_adopted_and_allocated_words_return_to_origin_pools() -> None:

@@ -429,7 +429,7 @@ def test_predicate_constructor_keeps_negative_and_grouped_source_recipes(
     expected = reference_arithmetic_gates(
         source.decompose_bloq().flatten(),
         ports,
-        tuple(w for e in bound.events if e.kind == "allocate" for w in e.wires),
+        tuple(w for e in bound.events if e.kind == "allocate" for w in e.qubits),
         MeasurementSlots(bound.circuit.instructions),
         preserve_components=True,
         reuse_allocations=False,

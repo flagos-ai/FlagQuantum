@@ -264,7 +264,7 @@ def test_shaped_controlled_compute_erasure_all_histories(
     )
     assert_gate_parameters(bound.circuit.instructions, original)
     assert (
-        tuple((e.kind, e.dirty) for e in bound.events if e.wires == (2 * n + 3,))
+        tuple((e.kind, e.dirty) for e in bound.events if e.qubits == (2 * n + 3,))
         == events
         == (("allocate", dirty), ("free", dirty))
     )

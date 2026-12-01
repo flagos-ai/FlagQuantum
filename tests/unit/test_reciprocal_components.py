@@ -193,8 +193,8 @@ def test_newton_complete_raw_domain_and_owned_lifetimes(
     assert Counter(g.name for g in bound.circuit.instructions) == Counter(
         g.name for g in flat
     )
-    allocated = sum(len(e.wires) for e in bound.events if e.kind == "allocate")
-    freed = sum(len(e.wires) for e in bound.events if e.kind == "free")
+    allocated = sum(len(e.qubits) for e in bound.events if e.kind == "allocate")
+    freed = sum(len(e.qubits) for e in bound.events if e.kind == "free")
     assert allocated == freed
     images = []
     for word, value, occupied in product(range(1 << n), range(1 << p), range(1 << p)):

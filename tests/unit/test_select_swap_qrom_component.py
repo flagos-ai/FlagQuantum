@@ -91,7 +91,7 @@ def test_source_operands_feedback_all_small_branches_and_borrowed_entanglement(
             w
             for e in bound.events
             if e.kind == "allocate"
-            for w in e.wires
+            for w in e.qubits
             if w not in bank_wires
         )
     )
