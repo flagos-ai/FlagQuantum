@@ -15,10 +15,6 @@ from ....core.ir.program.register_types import (
 )
 from ....core.ir.program.registers import Register
 from ....core.ir.program.signatures import Signature
-from ..component_adjoint import adjoint_component_calls
-from ..component_builder import ComponentProgramBuilder
-from ..component_gate_function import bit_gate_function
-from .majorana_component import majorana_program
 
 SPARSE_SELECT_STAGES: tuple[tuple[str, str, Literal["X", "Y"], bool], ...] = (
     ("p", "alpha", "Y", True),
@@ -67,6 +63,11 @@ def sparse_select_component_pair(
     control is a source bystander for either polarity, not a corrected control.
     The source's zero-width spatial axis is not an executable typed recipe.
     """
+    from ..component_adjoint import adjoint_component_calls
+    from ..component_builder import ComponentProgramBuilder
+    from ..component_gate_function import bit_gate_function
+    from .majorana_component import majorana_program
+
     signature = sparse_select_signature(num_spin_orb, control_value=control_value)
     if num_spin_orb == 2:
         raise ValueError(

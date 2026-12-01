@@ -9,9 +9,6 @@ from dataclasses import dataclass
 
 from ...compiler._component_trace.resource_model import ComponentCost, GateCost
 from ...compiler.registers.control.multi_control import multi_control_z_ir
-from ...compiler.registers.primitives.controlled_z_word_component import (
-    controlled_z_word_signature as _word_signature,
-)
 from ...core.ir.program.signatures import Signature
 from ._block_binding import _BoundBlockOperation, _validate_block_work
 
@@ -33,7 +30,11 @@ class ChemistryNumberPhase:
 
     @property
     def signature(self) -> Signature:
-        return _word_signature(self.system_width, len(self.values))
+        from ...compiler.registers.primitives.controlled_z_word_component import (
+            controlled_z_word_signature,
+        )
+
+        return controlled_z_word_signature(self.system_width, len(self.values))
 
     def resource_model(self, name: str = "ApplyControlledZs") -> ComponentCost:
         """Use the locked Toffoli declaration and the predicate's logical peak."""
