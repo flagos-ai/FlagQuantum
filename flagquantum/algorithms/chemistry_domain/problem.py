@@ -1,5 +1,7 @@
 """Historical import facade for the relocated implementation."""
 
+import torch as torch
+
 from flagquantum.algorithms.chemistry.models.problem import (
     MolecularProblem as MolecularProblem,
 )

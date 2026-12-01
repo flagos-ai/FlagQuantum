@@ -28,6 +28,35 @@ from flagquantum.runtime.results.trajectories import MPSMonteCarloResult
 pytestmark = pytest.mark.unit
 
 
+@pytest.mark.parametrize("child", ("active_space", "orbital_rotation", "problem"))
+def test_documented_chemistry_model_locators_preserve_identity(child: str) -> None:
+    historical = importlib.import_module(
+        "flagquantum.algorithms.chemistry_domain." + child
+    )
+    canonical = importlib.import_module(
+        "flagquantum.algorithms.chemistry.models." + child
+    )
+    parent = importlib.import_module("flagquantum.algorithms.chemistry_domain")
+    assert getattr(parent, child) is historical
+    ledger = json.loads(
+        (
+            Path(__file__).parents[2]
+            / "docs/development/migration/internal-forwarder-retirement.json"
+        ).read_text()
+    )
+    entry = next(
+        row
+        for row in ledger["retained_public"]
+        if row["path"] == "flagquantum/algorithms/chemistry_domain/" + child + ".py"
+    )
+    for name in entry["module_exports"]:
+        value = getattr(historical, name)
+        assert value is getattr(canonical, name)
+        assert value.__module__ == historical.__name__
+        assert pickle.loads(pickle.dumps(value, protocol=4)) is value
+        assert get_type_hints(value)
+
+
 def test_relocated_registry_and_public_entry_share_provider_state(monkeypatch) -> None:
     provider = object()
     monkeypatch.setattr(registry, "_PLATFORMS", {"test": provider})

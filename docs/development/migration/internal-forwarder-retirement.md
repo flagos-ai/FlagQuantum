@@ -223,3 +223,15 @@ remains lazy; historical public object identities and _PauliTerm are retained.
 Before implementation: remove redundant _OWNERS and its lazy branch; every listed name already binds eagerly to Core. Preserve imports, __all__, _PauliTerm serialization and fermion/boson discovery. Correct README ownership. Run observable contracts, algebra and compatibility files, frozen API and architecture gates.
 
 Observable cleanup acceptance on the publication tree: five complete contract, algebra and compatibility files322passed20.95seconds; frozen public API, full architecture, Ruff, Black and diff checks pass. No new public locator or compatibility guarantee.
+
+
+## Chemistry annotation locator dependencies
+
+Before implementation: restore the historical MolecularProblem and torch annotation globals required by ActiveSpaceResult and MolecularProblem after sys.modules alias retirement. Pinned chemistry README lines32-33 and generated CAPABILITIES line1587 establish these public paths. Preserve canonical object identity and pickle module locators; add the source-qualified three-child annotation/identity regression. Run complete compatibility and chemistry workflows on this publication tree. No alias table, frozen API delta or new implementation.
+
+Publication-tree qualification: the complete structure-import compatibility,
+chemistry and orbital-rotation files passed all 188 tests in 20.65 seconds.
+The three historical child modules preserve canonical exported object identity,
+pickle resolution and annotation evaluation. Frozen public API, complete
+architecture, Ruff, Black and diff checks passed. The imports restore annotation
+globals only; no implementation or module alias registry was introduced.

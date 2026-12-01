@@ -6,3 +6,6 @@ from flagquantum.algorithms.chemistry.models.active_space import (
 from flagquantum.algorithms.chemistry.models.active_space import (
     select_active_space as select_active_space,
 )
+from flagquantum.algorithms.chemistry.models.problem import (
+    MolecularProblem as MolecularProblem,
+)
