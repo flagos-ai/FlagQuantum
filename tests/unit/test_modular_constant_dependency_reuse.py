@@ -33,3 +33,37 @@ def test_scaled_dependency_constructed_once_per_direction(
     # The dependency lifetime ends with this invocation.
     assert owner.scaled_modular_addition_program(4, 5, scale, adjoint=adjoint) == record
     assert calls == ([False, True] if adjoint else [False]) * 2
+
+
+@pytest.mark.parametrize("adjoint", [False, True])
+def test_multiplication_shares_modular_add_body_across_scales(
+    monkeypatch: pytest.MonkeyPatch, adjoint: bool
+) -> None:
+    from flagquantum.compiler.registers.modular.modular_multiplication_component import (
+        modular_multiplication_program,
+    )
+    from flagquantum.core.ir.program.register_types import unsigned_register_type
+
+    calls: list[bool] = []
+
+    def construct(
+        dtype: RegisterType, modulus: int, *, adjoint: bool = False
+    ) -> ProgramRecord:
+        calls.append(adjoint)
+        return controlled_modular_addition_program(dtype, modulus, adjoint=adjoint)
+
+    monkeypatch.setattr(
+        scaled_modular_addition_component,
+        "controlled_modular_addition_program",
+        construct,
+    )
+    record = modular_multiplication_program(
+        unsigned_register_type(2), 3, 2, adjoint=adjoint
+    )
+    expected = [False, True] if adjoint else [False]
+    assert calls == expected
+    assert (
+        modular_multiplication_program(unsigned_register_type(2), 3, 2, adjoint=adjoint)
+        == record
+    )
+    assert calls == expected * 2

@@ -30,6 +30,18 @@ def scaled_modular_addition_program(
     remain observable. No cross-bit regrouping changes the call sequence.
     Adjoints reverse logical calls while retaining their original constants.
     """
+    return _scaled_modular_addition_program(width, modulus, scale, adjoint=adjoint)
+
+
+def _scaled_modular_addition_program(
+    width: int,
+    modulus: int,
+    scale: int,
+    *,
+    adjoint: bool = False,
+    addition_bodies: dict[bool, ProgramRecord] | None = None,
+) -> ProgramRecord:
+    """Compose scales with same-width/modulus bodies owned by one parent call."""
     if type(adjoint) is not bool:
         raise ValueError("Scaled modular direction requires a boolean")
     if type(scale) is not int:
@@ -37,6 +49,8 @@ def scaled_modular_addition_program(
     modular_add_requirements(width)
     if type(modulus) is not int or not 1 <= modulus <= 1 << width:
         raise ValueError("Modulus must be a positive integer fitting the operand")
+    if addition_bodies is None:
+        addition_bodies = {}
     word = unsigned_register_type(width)
     compute = and_component_program((1, 1), name="scale_and")
     erase = and_component_program((1, 1), name="scale_erase", uncompute=True)
@@ -61,11 +75,17 @@ def scaled_modular_addition_program(
         constant = (scale * 2 ** (width - 1 - i)) % modulus
         if constant not in additions:
             if addition_body is None:
-                addition_body = controlled_modular_addition_program(word, modulus)
-                if adjoint:
-                    inverse_addition_body = controlled_modular_addition_program(
-                        word, modulus, adjoint=True
+                if False not in addition_bodies:
+                    addition_bodies[False] = controlled_modular_addition_program(
+                        word, modulus
                     )
+                addition_body = addition_bodies[False]
+                if adjoint:
+                    if True not in addition_bodies:
+                        addition_bodies[True] = controlled_modular_addition_program(
+                            word, modulus, adjoint=True
+                        )
+                    inverse_addition_body = addition_bodies[True]
             addition = _controlled_modular_constant_program(
                 width, constant, addition_body
             )

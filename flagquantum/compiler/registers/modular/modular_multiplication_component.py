@@ -16,7 +16,7 @@ from ....core.ir.program.signatures import Signature
 from ..component_adjoint import adjoint_component_calls
 from ..component_builder import ComponentProgramBuilder
 from ..primitives.controlled_swap_component import controlled_swap_program
-from .scaled_modular_addition_component import scaled_modular_addition_program
+from .scaled_modular_addition_component import _scaled_modular_addition_program
 
 
 def modular_multiplication_program(
@@ -46,13 +46,18 @@ def modular_multiplication_program(
         Signature.build_from_dtypes(ctrl=quantum_bit_type(), x=dtype)
     )
     result = builder.allocate(width)
-    scale = scaled_modular_addition_program(width, modulus, multiplier)
+    addition_bodies: dict[bool, ProgramRecord] = {}
+    scale = _scaled_modular_addition_program(
+        width, modulus, multiplier, addition_bodies=addition_bodies
+    )
     added = builder.call_program(
         scale,
         {"ctrl": builder.inputs["ctrl"], "x": builder.inputs["x"], "y": result},
     )
     inverse_scale = -pow(multiplier, -1, modulus)
-    clear = scaled_modular_addition_program(width, modulus, inverse_scale)
+    clear = _scaled_modular_addition_program(
+        width, modulus, inverse_scale, addition_bodies=addition_bodies
+    )
     cleared = builder.call_program(
         clear,
         {"ctrl": added["ctrl"], "x": added["y"], "y": added["x"]},
@@ -73,14 +78,22 @@ def modular_multiplication_program(
         (
             (
                 scale,
-                scaled_modular_addition_program(
-                    width, modulus, multiplier, adjoint=True
+                _scaled_modular_addition_program(
+                    width,
+                    modulus,
+                    multiplier,
+                    adjoint=True,
+                    addition_bodies=addition_bodies,
                 ),
             ),
             (
                 clear,
-                scaled_modular_addition_program(
-                    width, modulus, inverse_scale, adjoint=True
+                _scaled_modular_addition_program(
+                    width,
+                    modulus,
+                    inverse_scale,
+                    adjoint=True,
+                    addition_bodies=addition_bodies,
                 ),
             ),
             (swap, swap),

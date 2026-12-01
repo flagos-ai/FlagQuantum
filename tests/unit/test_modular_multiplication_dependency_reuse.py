@@ -6,7 +6,7 @@ from flagquantum.compiler.registers.modular import (
     modular_multiplication_component as owner,
 )
 from flagquantum.compiler.registers.modular.scaled_modular_addition_component import (
-    scaled_modular_addition_program,
+    _scaled_modular_addition_program,
 )
 from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.core.ir.program.register_types import unsigned_register_type
@@ -18,16 +18,23 @@ pytestmark = pytest.mark.unit
 def test_multiplication_constructs_each_scale_once_per_direction(
     monkeypatch: pytest.MonkeyPatch, adjoint: bool
 ) -> None:
-    original = scaled_modular_addition_program
+    original = _scaled_modular_addition_program
     calls: list[tuple[int, bool]] = []
 
     def construct(
-        width: int, modulus: int, scale: int, *, adjoint: bool = False
+        width: int,
+        modulus: int,
+        scale: int,
+        *,
+        adjoint: bool = False,
+        addition_bodies: dict[bool, ProgramRecord] | None = None,
     ) -> ProgramRecord:
         calls.append((scale, adjoint))
-        return original(width, modulus, scale, adjoint=adjoint)
+        return original(
+            width, modulus, scale, adjoint=adjoint, addition_bodies=addition_bodies
+        )
 
-    monkeypatch.setattr(owner, "scaled_modular_addition_program", construct)
+    monkeypatch.setattr(owner, "_scaled_modular_addition_program", construct)
     record = owner.modular_multiplication_program(
         unsigned_register_type(2), 3, 2, adjoint=adjoint
     )
