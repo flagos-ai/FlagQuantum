@@ -28,6 +28,28 @@ pytestmark = pytest.mark.unit
 TOPOLOGY = CouplingMap(3, ((0, 1), (1, 2)))
 
 
+def test_reset_program_keeps_mixed_channel_and_named_outputs() -> None:
+    from flagquantum import synth
+    from flagquantum.synth import CX, RESET, H, Output, QBit, allocate, qfunc
+
+    @qfunc
+    def circuit(a: Output[QBit], b: Output[QBit]) -> None:
+        allocate(a)
+        allocate(b)
+        H(a)
+        CX(a, b)
+        RESET(a)
+
+    program = synth.synthesize(circuit)
+    assert program.execution.state_mode == "density_matrix"
+    result = fq.run(program)
+    expected = torch.diag(torch.tensor([0.5, 0.5, 0.0, 0.0], dtype=torch.complex128))
+    torch.testing.assert_close(result.state.reshape(4, 4), expected, atol=1e-12, rtol=0)
+    assert dict(program.probabilities(result, registers=("a", "b"))) == (
+        pytest.approx({(0, 0): 0.5, (0, 1): 0.5}, abs=1e-12)
+    )
+
+
 def _options(**changes: Any) -> fq.ExecutionOptions:
     return replace(
         fq.ExecutionOptions(
