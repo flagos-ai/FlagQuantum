@@ -114,3 +114,20 @@ policy tests, including tracked-path coverage and dead-pattern checks.
 
 All 18 ownership policy tests pass in 0.97 seconds, including complete
 tracked-path classification and owned-pattern existence. No test was changed.
+
+## Core shard wall-time correction
+
+Current commit core-3-12 shard zero succeeds but takes 659 seconds: 531 seconds
+inside pytest plus 128 seconds source/environment/report overhead. Preserve the
+complete tier selection and deterministic partition, increase this matrix from
+four to eight shards, and assign each to an existing validation runner label.
+No source assertions or duration hints change. Runtime shard wall-time remains
+separately pending; published execution must be measured again.
+
+Partition qualification: 55 tests pass on initial grouped selection; one
+parallel timing case fails because the local environment lacks pytest-xdist.
+After installing the declared test plugin, all nine partition/timing tests pass
+in 0.51 seconds. CPU-budget and dependency-policy tests already pass unchanged.
+All four added runner labels preexist in the workflow. Published timing remains
+unproven. Runtime shard38 includes one206.47-second case and setup overhead;
+it remains a measured gap rather than receiving an unqualified shard increase.

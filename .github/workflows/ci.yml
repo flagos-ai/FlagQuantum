@@ -1099,7 +1099,7 @@ jobs:
 
   cpu-core-3-12-tests:
     needs: prepare-source
-    runs-on: ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('["self-hosted","linux","x64","flagquantum-cpu","{0}"]', fromJSON('{"0":"fq-bw1100-14-cpu13-validation","1":"fq-bw1100-15-cpu14-validation","2":"fq-bw1100-16-cpu13-validation","3":"fq-bw1100-17-cpu14-validation"}')[format('{0}', matrix.shard)]) || '["ubuntu-latest"]') }}
+    runs-on: ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('["self-hosted","linux","x64","flagquantum-cpu","{0}"]', fromJSON('{"0":"fq-bw1100-14-cpu13-validation","1":"fq-bw1100-15-cpu14-validation","2":"fq-bw1100-16-cpu13-validation","3":"fq-bw1100-17-cpu14-validation","4":"fq-bw1100-14-cpu04-validation","5":"fq-bw1100-15-cpu01-validation","6":"fq-bw1100-16-cpu01-validation","7":"fq-bw1100-17-cpu01-validation"}')[format('{0}', matrix.shard)]) || '["ubuntu-latest"]') }}
     permissions:
       actions: read
       contents: read
@@ -1108,7 +1108,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
     env:
       OMP_NUM_THREADS: "1"
       MKL_NUM_THREADS: "1"
@@ -1190,7 +1190,7 @@ jobs:
       - name: Run smoke and unit tests with bounded workers
         env:
           PYTEST_ADDOPTS: -n ${{ env.FQ_PYTEST_WORKERS }} --dist=worksteal --durations=50 --junitxml=${{ env.FQ_CI_REPORT_DIR }}/pytest.xml
-        run: python tools/ci/ci_tier.py pr-default --shard-count 4 --shard-index ${{ matrix.shard }}
+        run: python tools/ci/ci_tier.py pr-default --shard-count 8 --shard-index ${{ matrix.shard }}
       - name: Prove JAX is absent from the PyTorch-only environment
         run: python -c "import importlib.util; assert importlib.util.find_spec('jax') is None"
       - name: Prove NumPy is absent from the PyTorch-only environment
