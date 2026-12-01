@@ -1,5 +1,20 @@
 # Internal forwarder retirement
 
+## Braket preview historical annotation
+
+Before implementation: restore CloudBackendProfile in the historical Braket
+module for BraketSubmissionPreview annotation evaluation. Review the twenty
+remote public locators against canonical Compute owners and verify pickle
+globals, class annotations and complete offline remote consumer files. Typing
+aliases preserve structural equality through pickle; class/function globals
+retain identity. No provider execution, schema or submission behavior changes.
+
+Publication-tree receipt: complete compatibility and offline remote/provider
+consumer files666passed21.14seconds with no skips. All twenty remote entries
+preserve canonical exports, class/function pickle globals and class annotation
+resolution. Ruff, Black, diff, full architecture and frozen API checks pass.
+Only the missing canonical CloudBackendProfile annotation import was added.
+
 ## Research execution annotation dependencies
 
 Before implementation: qualify four historical research service locators and

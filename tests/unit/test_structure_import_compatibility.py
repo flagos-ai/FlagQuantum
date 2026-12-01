@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tarfile
 from pathlib import Path
-from typing import get_type_hints
+from typing import get_origin, get_type_hints
 
 import pytest
 import torch
@@ -26,6 +26,46 @@ from flagquantum.runtime.results.counts import PauliMeasurementPlan
 from flagquantum.runtime.results.trajectories import MPSMonteCarloResult
 
 pytestmark = pytest.mark.unit
+
+
+def test_remote_public_serialization_locators() -> None:
+    ledger = json.loads(
+        (
+            Path(__file__).parents[2]
+            / "docs/development/migration/internal-forwarder-retirement.json"
+        ).read_text()
+    )
+    entries = [
+        row
+        for row in ledger["retained_public"]
+        if row["path"].startswith("flagquantum/remote/")
+        and "realtime" not in row["path"]
+    ]
+    assert len(entries) == 20
+    for row in entries:
+        path = row["path"].removesuffix(".py").removesuffix("/__init__")
+        facade = importlib.import_module(path.replace("/", "."))
+        owners = [
+            importlib.import_module(
+                path.removesuffix(".py").removesuffix("/__init__").replace("/", ".")
+            )
+            for path in row["owners"]
+        ]
+        for name in row["module_exports"]:
+            value = getattr(facade, name)
+            assert any(value is getattr(owner, name, None) for owner in owners), (
+                path,
+                name,
+            )
+            if get_origin(value) is not None:
+                assert pickle.loads(pickle.dumps(value, protocol=4)) == value
+            elif isinstance(value, type) or callable(value):
+                assert pickle.loads(pickle.dumps(value, protocol=4)) is value, (
+                    path,
+                    name,
+                )
+            if isinstance(value, type):
+                get_type_hints(value)
 
 
 @pytest.mark.parametrize(
