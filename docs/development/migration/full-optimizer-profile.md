@@ -95,3 +95,26 @@ the real absent-hint case and requires both original full-workload singletons
 to select A800. Planner/resource tests pass 68 cases locally. The larger pool
 does not itself establish the less-than-600-second outcome; full remote
 execution and terminal whole-job timings remain required.
+
+## Reuse the IR decoded by the current contract validation
+
+Runtime's private inspection now returns the IR already decoded while checking
+the plan payload. Program inspection and plan program reading consume that
+fresh record instead of deserializing the same validated snapshot again. Each
+call still validates the complete payload, compiler identity and fingerprints;
+there is no cache between calls. Canonical JSON ordering is applied before
+decoding so noncanonical input preserves the established metadata iteration
+order. Native Ising validation and its separate CircuitIR refusal are retained.
+
+On the existing macOS Python 3.12.14 environment, torch 2.15.0, four threads,
+three alternating reads of the actual 34,185-instruction induced-coloring
+plan took 0.327/0.344/0.346 seconds with repeated decoding and
+0.233/0.281/0.282 seconds with the scoped inspection. Every read returned
+content hash `7fef20971ad773d906d6b175396638ae36cdd6be468e07283766b4414b6ddc0c`.
+This measures plan reading only and does not qualify whole-job performance.
+
+The focused plan materialization, synthesis boundary, execution-contract and
+native compatibility suites pass 98 tests. These include noncanonical JSON,
+nested mutable tensor/metadata isolation, payload/fingerprint/decision/compiler
+tampering and current live-plan control changes. The public API baseline passes.
+The complete optimizer cases still require remote qualification below 600 seconds.

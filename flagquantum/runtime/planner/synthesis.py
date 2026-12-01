@@ -26,8 +26,8 @@ from flagquantum.core.runtime_config import RuntimeConfig
 from flagquantum.runtime.execution_plan import ExecutionPlan
 from flagquantum.runtime.execution_plan_contract import (
     _canonical_program,
+    _inspect_plan,
     canonical_json,
-    plan_to_dict,
 )
 from flagquantum.runtime.results import ExecutionResult
 from flagquantum.runtime.results.adapters import native_mps
@@ -55,7 +55,7 @@ _UNBOUNDED_LIMITS = CircuitLimits()
 def _program(plan: ExecutionPlan) -> tuple[CircuitIR, str]:
     if not isinstance(plan, ExecutionPlan):
         raise TypeError("inspection requires an existing ExecutionPlan from fq.plan")
-    payload = plan_to_dict(plan)  # Validate through Runtime, not a subclass override.
+    payload, sealed_program = _inspect_plan(plan)
     identity = str(payload["identity"])
     decision = payload["decision"]
     fingerprints = payload["fingerprints"]
@@ -88,9 +88,6 @@ def _program(plan: ExecutionPlan) -> tuple[CircuitIR, str]:
     program_fingerprint = fingerprints["program"]
     # Decode this freshly validated snapshot once. Independent public calls
     # still validate their own payload and all live controls below.
-    program_payload = payload["program"]
-    assert isinstance(program_payload, Mapping)
-    sealed_program = CircuitIR.from_dict(program_payload)
     del payload, fingerprints
     if plan.state_bytes != decision["state_bytes"]:
         raise ExecutionContractError(
