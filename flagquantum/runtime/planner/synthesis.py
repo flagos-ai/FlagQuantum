@@ -52,10 +52,11 @@ def _check_limits(limits: CircuitLimits, resources: ResourceEstimate) -> None:
 _UNBOUNDED_LIMITS = CircuitLimits()
 
 
-def _program(plan: ExecutionPlan) -> CircuitIR:
+def _program(plan: ExecutionPlan) -> tuple[CircuitIR, str]:
     if not isinstance(plan, ExecutionPlan):
         raise TypeError("inspection requires an existing ExecutionPlan from fq.plan")
     payload = plan_to_dict(plan)  # Validate through Runtime, not a subclass override.
+    identity = str(payload["identity"])
     decision = payload["decision"]
     fingerprints = payload["fingerprints"]
     assert isinstance(decision, Mapping)
@@ -231,7 +232,7 @@ def _program(plan: ExecutionPlan) -> CircuitIR:
         raise ExecutionContractError(
             "execution.profile", "density execution needs a checked full reset"
         )
-    return actual
+    return actual, identity
 
 
 def _controls(plan: ExecutionPlan, program: CircuitIR) -> str:
@@ -381,9 +382,9 @@ class CheckedExecution:
     numeric_formats: tuple[tuple[str, bool, int], ...] = ()
 
     def _check(self, plan: ExecutionPlan) -> CircuitIR:
-        program = _program(plan)
+        program, identity = _program(plan)
         if (
-            plan.identity != self._identity
+            identity != self._identity
             or program.content_hash != self._program_hash
             or _controls(plan, program) != self._controls_json
         ):
@@ -502,7 +503,7 @@ def _inspect_execution_with_resources(
     """
     if not isinstance(limits, CircuitLimits):
         raise TypeError("limits must be CircuitLimits")
-    program = _program(plan)
+    program, identity = _program(plan)
     gates = None if basis is None else require_basis(basis)
     _check_basis(program, gates)
     layout = _layout(program, plan, coupling)
@@ -537,7 +538,7 @@ def _inspect_execution_with_resources(
         gates,
         coupling,
         MappingProxyType(mapped),
-        plan.identity,
+        identity,
         program.content_hash,
         _controls(plan, program),
     )

@@ -86,6 +86,16 @@ def test_result_association_revalidates_same_and_distinct_mutable_plans() -> Non
     assert checked.verify_result(result).n_operations == 1
 
 
+def test_result_association_rejects_another_valid_program() -> None:
+    plan = fq.plan(fq.Circuit(1).h(0), options=_options())
+    checked = inspect_execution(plan)
+    other = fq.plan(fq.Circuit(1).x(0), options=_options())
+    other_result = fq.run(other)
+    with pytest.raises(ExecutionContractError, match="execution.identity"):
+        checked.verify_result(other_result)
+    assert checked.verify_result(fq.run(plan)).n_operations == 1
+
+
 def _routed() -> CircuitIR:
     source = fq.Circuit(3, dtype=torch.complex128).h(0).cx(0, 2)
     return remove_layout_restore(
