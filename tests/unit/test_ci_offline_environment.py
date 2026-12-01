@@ -632,3 +632,35 @@ def test_offline_manifest_accepts_resource_metadata_but_checks_dependencies(
         timeout=10,
     )
     assert result.returncode == int(fault), result.stderr
+
+
+@pytest.mark.parametrize("runtime_change", [False, True])
+def test_offline_manifest_separates_static_tools_from_test_dependencies(
+    tmp_path: Path, runtime_change: bool
+) -> None:
+    original = (
+        '[project]\ndependencies = ["torch>=2.13"]\n'
+        "[project.optional-dependencies]\n"
+        'dev = ["ruff>=0.15.0", "black>=24.1.0", "mypy>=2.0.0", "pytest>=7"]\n'
+    )
+    image = tmp_path / "image.toml"
+    image.write_text(original)
+    updated = original.replace("ruff>=0.15.0", "ruff>=0.16.10")
+    updated = updated.replace("black>=24.1.0", "black>=26.10.1")
+    updated = updated.replace("mypy>=2.0.0", "mypy>=2.4.1")
+    if runtime_change:
+        updated = updated.replace("pytest>=7", "pytest>=9")
+    checkout = tmp_path / "checkout.toml"
+    checkout.write_text(updated)
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / ".github/actions/offline-cpu/check_manifest.py"),
+            str(checkout),
+            str(image),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode == int(runtime_change), result.stderr
