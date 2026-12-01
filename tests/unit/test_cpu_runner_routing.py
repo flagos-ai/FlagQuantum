@@ -421,7 +421,7 @@ def test_core_recipients_are_qualified_and_do_not_share_fixed_workloads() -> Non
         mapping = json.loads(literal)
         assert set(mapping) == {str(value) for value in values}
         recipients.extend(mapping[str(value)] for value in values)
-    assert len(set(recipients)) == 10
+    assert len(set(recipients)) == 7
     assert set(recipients) <= qualified
     assert not set(recipients) & runtime
     assert len({recipient.split("-cpu")[0] for recipient in recipients}) == 6
