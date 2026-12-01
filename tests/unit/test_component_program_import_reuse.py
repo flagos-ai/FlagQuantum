@@ -8,6 +8,7 @@ from flagquantum.compiler.registers.arithmetic.constant_addition_component impor
     constant_addition_program,
 )
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
+from flagquantum.compiler.registers.component_power import binary_power_program
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.core.ir.program.register_types import unsigned_register_type
@@ -16,6 +17,37 @@ from tests.unit.measurement_checks import certified_and_channel_map
 from tests.unit.test_sparse_chemistry_prepare import _branch
 
 pytestmark = pytest.mark.unit
+
+
+@pytest.mark.parametrize("exponent", (0, 1, 3, 8))
+def test_binary_power_imports_each_level_once_without_changing_program(
+    exponent: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    child = constant_addition_program(unsigned_register_type(3), 1)
+    assert child.functions[0].registers is not None
+    expected = child
+    for _ in range(exponent):
+        builder = ComponentProgramBuilder(Signature(child.functions[0].registers))
+        values = builder.inputs
+        for _ in range(2):
+            values = builder.call_program(
+                expected, values, entry=expected.functions[0].name
+            )
+        expected = builder.finalize(values)
+
+    imports = 0
+    original = ComponentProgramBuilder.import_program
+
+    def counted_import(
+        self: ComponentProgramBuilder, record: ProgramRecord, *, entry: str = "main"
+    ) -> str:
+        nonlocal imports
+        imports += 1
+        return original(self, record, entry=entry)
+
+    monkeypatch.setattr(ComponentProgramBuilder, "import_program", counted_import)
+    assert binary_power_program(child, exponent) == expected
+    assert imports == exponent
 
 
 def _two_additions(explicit_import: bool) -> ProgramRecord:

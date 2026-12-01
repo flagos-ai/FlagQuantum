@@ -34,9 +34,10 @@ def binary_power_program(child: ProgramRecord, exponent: int) -> ProgramRecord:
     result = child
     for _ in range(exponent):
         builder = ComponentProgramBuilder(Signature(child.functions[0].registers))
+        entry = builder.import_program(result, entry=result.functions[0].name)
         state = builder.inputs
         for _ in range(2):
-            state = builder.call_program(result, state, entry=result.functions[0].name)
+            state = builder.call_dict(entry, state)
         result = builder.finalize(state)
     return result
 

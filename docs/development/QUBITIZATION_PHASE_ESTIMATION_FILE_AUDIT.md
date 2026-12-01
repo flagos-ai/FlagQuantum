@@ -1,5 +1,41 @@
 # Complete qubitization phase-estimation source audit
 
+## Complete sparse LP21 graph and child binding — 2026-12-01
+
+The unchanged sparse chemistry factory uses twenty-one phase bits and forty-two
+target bits. Literal source capture preserves that target interface, but its
+ordinary and controlled inverse dependencies retain the original bodyless
+QROAM eraser. Physical binding remains refused at that leaf.
+
+The executable retained-signal capture has seventy-nine target bits, including
+thirty-seven additional caller-owned signal bits. Its full forward and inverse
+QPE graphs verify with 29,957 and 60,556 function definitions respectively.
+Construction of both roots and six complete child bindings takes 192.157 seconds.
+This retained interface differs from the original source interface.
+
+| Complete child, in each direction | Logical bits | Physical bits | Emitted primitives | Measurements | Workspace events |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Ordinary walk | 79 | 126 | 5,760 | 184 | 358 |
+| Positive-controlled walk | 80 | 127 | 5,755 | 184 | 356 |
+| Zero-control reflection | 65 | 112 | 5,316 | 166 | 312 |
+
+These are materialized child primitive counts. No QEC model estimate is inferred
+from them. Full LP21 root physical execution, complex-channel comparison and
+workspace cleanup remain unverified. Existing small-channel and all-history
+certificates retain their original scope. Q-0631 remains open.
+
+Binary power construction now imports each preceding complete Program once per
+level and calls that entry twice. Complete Program equality against the previous
+construction passes at exponents zero, one, three and eight, including a measured
+constant-addition dependency. The six-file import, builder, power and binding
+regression passes 102 cases with two original serialization warnings. Strict
+typing and repository checks are recorded with the publication receipt.
+
+Reference-directory receipts are g2-sparse-qpe-intake-20261201.json,
+g2-sparse-qpe-root-20261201.json, g2-binary-import-equality-20261201.log and
+g2-binary-import-regression-20261201.log. Root definition counts describe stored
+graphs rather than an executed primitive stream.
+
 ## Actual LP14 full physical expansion scan — 2026-11-30
 
 The retained-signal small Hubbard root traversed all 36,749,654 expanded SSA
