@@ -56,5 +56,5 @@ def conditional_addition_score(
     # Frozen source drawings reject Controlled(BitwiseNot)'s TextBox title.
     return register_score_data(
         component_register_score(record, record.functions[0].name),
-        register_wire_symbol=partition_qubit_symbol,
+        register_qubit_symbol=partition_qubit_symbol,
     )

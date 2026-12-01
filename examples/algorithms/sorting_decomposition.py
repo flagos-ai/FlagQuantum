@@ -172,5 +172,5 @@ def sorting_score(
         return None
     return register_score_data(
         component_register_score(record, record.functions[0].name),
-        register_wire_symbol=sorting_symbols(record, operation),
+        register_qubit_symbol=sorting_symbols(record, operation),
     )

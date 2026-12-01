@@ -99,7 +99,7 @@ def phase_rotation_score(
         return None
     return register_score_data(
         component_register_score(record),
-        register_wire_symbol=phase_rotation_symbols(record),
+        register_qubit_symbol=phase_rotation_symbols(record),
     )
 
 

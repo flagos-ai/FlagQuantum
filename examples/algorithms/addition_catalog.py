@@ -128,7 +128,7 @@ def addition_signature_data(
     column = score.columns[0]
     column = replace(column, step=replace(column.step, gate=call.operation))
     return register_score_data(
-        replace(score, columns=(column,)), wire_symbol=addition_qubit_symbol
+        replace(score, columns=(column,)), qubit_symbol=addition_qubit_symbol
     )
 
 

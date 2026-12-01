@@ -235,5 +235,5 @@ def comparison_score(
         return None
     return register_score_data(
         component_register_score(record, record.functions[0].name),
-        register_wire_symbol=comparison_symbols(record, operation, parameters),
+        register_qubit_symbol=comparison_symbols(record, operation, parameters),
     )

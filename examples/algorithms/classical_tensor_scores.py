@@ -80,5 +80,5 @@ def crosscheck_score_data(record: ProgramRecord, kind: str) -> MusicalScoreData:
     }
     return register_score_data(
         component_register_score(record, "classical_vectors", style=style),
-        wire_symbol=symbols(record, vectors, kind),
+        qubit_symbol=symbols(record, vectors, kind),
     )

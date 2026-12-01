@@ -128,5 +128,5 @@ def permutation_score(
         return None
     return register_score_data(
         component_register_score(record, record.functions[0].name),
-        register_wire_symbol=_cycle_symbols,
+        register_qubit_symbol=_cycle_symbols,
     )

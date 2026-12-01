@@ -265,5 +265,5 @@ def decomposition_score(component: object) -> MusicalScoreData | None:
         return None
     return register_score_data(
         component_register_score(record, record.functions[0].name),
-        register_wire_symbol=decomposition_symbols(record, component),
+        register_qubit_symbol=decomposition_symbols(record, component),
     )

@@ -108,7 +108,7 @@ def notebook_consumer_score(
     )
     return register_score_data(
         score,
-        register_wire_symbol=partial(hubbard_consumer_qubit_symbol, majorana=majorana),
+        register_qubit_symbol=partial(hubbard_consumer_qubit_symbol, majorana=majorana),
     )
 
 

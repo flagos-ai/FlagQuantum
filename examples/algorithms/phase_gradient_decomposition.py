@@ -174,7 +174,7 @@ def gradient_score(
         )
     return register_score_data(
         component_register_score(record),
-        register_wire_symbol=gradient_symbols(
+        register_qubit_symbol=gradient_symbols(
             record, exponent=exponent, additions=additions
         ),
     )

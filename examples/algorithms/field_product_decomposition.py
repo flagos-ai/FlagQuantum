@@ -88,7 +88,7 @@ def field_product_score(
         return None
     return register_score_data(
         component_register_score(record, record.functions[0].name),
-        register_wire_symbol=field_product_symbols(record, ports, parameters),
+        register_qubit_symbol=field_product_symbols(record, ports, parameters),
     )
 
 

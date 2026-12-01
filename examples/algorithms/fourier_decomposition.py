@@ -164,7 +164,7 @@ def fourier_score(
         angle = 2 * pi * k / n
     return register_score_data(
         component_register_score(record),
-        register_wire_symbol=fourier_symbols(record, angle=angle),
+        register_qubit_symbol=fourier_symbols(record, angle=angle),
     )
 
 

@@ -81,5 +81,5 @@ def rotation_gate_score(
         return None
     return register_score_data(
         component_register_score(record),
-        register_wire_symbol=rotation_gate_symbols(operation, parameters),
+        register_qubit_symbol=rotation_gate_symbols(operation, parameters),
     )

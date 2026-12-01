@@ -114,5 +114,5 @@ def word_score(operation: str, ports: Signature) -> MusicalScoreData | None:
         return None
     return register_score_data(
         component_register_score(record, record.functions[0].name),
-        register_wire_symbol=word_symbols(record, operation),
+        register_qubit_symbol=word_symbols(record, operation),
     )

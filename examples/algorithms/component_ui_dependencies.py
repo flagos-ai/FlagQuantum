@@ -76,7 +76,7 @@ class ComponentFunction:
             _, record, symbols = self.presentation
             return register_score_data(
                 component_register_score(record, record.functions[0].name),
-                register_wire_symbol=symbols,
+                register_qubit_symbol=symbols,
             )
         functions = {f.name: f for f in self.program.functions}
         if _has_call_decomposition(self.function, functions):

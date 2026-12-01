@@ -89,5 +89,5 @@ def controlled_addition_score(
     assert type(polarity) is int
     return register_score_data(
         component_register_score(record, record.functions[0].name),
-        register_wire_symbol=controlled_addition_symbols(record, polarity),
+        register_qubit_symbol=controlled_addition_symbols(record, polarity),
     )

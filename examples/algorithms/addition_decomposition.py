@@ -117,5 +117,5 @@ def addition_score(
         return None
     return register_score_data(
         component_register_score(record, record.functions[0].name),
-        register_wire_symbol=addition_symbols(record, parameters),
+        register_qubit_symbol=addition_symbols(record, parameters),
     )

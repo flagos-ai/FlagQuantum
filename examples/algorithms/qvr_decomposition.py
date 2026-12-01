@@ -152,7 +152,7 @@ def qvr_score(
         return None
     return register_score_data(
         component_register_score(record),
-        register_wire_symbol=qvr_symbols(record, parameters),
+        register_qubit_symbol=qvr_symbols(record, parameters),
     )
 
 

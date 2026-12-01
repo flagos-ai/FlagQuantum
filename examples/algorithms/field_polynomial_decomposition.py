@@ -217,7 +217,7 @@ def field_polynomial_score(
         return None
     return register_score_data(
         component_register_score(record, record.functions[0].name),
-        register_wire_symbol=field_polynomial_symbols(record),
+        register_qubit_symbol=field_polynomial_symbols(record),
     )
 
 

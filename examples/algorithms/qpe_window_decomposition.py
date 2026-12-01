@@ -236,7 +236,7 @@ def window_score(
     assert isinstance(width, (int, Expr))
     return register_score_data(
         component_register_score(record),
-        register_wire_symbol=window_symbols(record, width=width, exponent=exponent),
+        register_qubit_symbol=window_symbols(record, width=width, exponent=exponent),
     )
 
 

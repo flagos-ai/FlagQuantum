@@ -135,7 +135,7 @@ def hamming_phase_score(
     assert isinstance(exponent, (int, float))
     return register_score_data(
         component_register_score(record),
-        register_wire_symbol=hamming_symbols(record, exponent=exponent),
+        register_qubit_symbol=hamming_symbols(record, exponent=exponent),
     )
 
 

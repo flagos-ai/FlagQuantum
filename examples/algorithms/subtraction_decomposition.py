@@ -175,5 +175,5 @@ def subtraction_score(operation: str, ports: Signature) -> MusicalScoreData | No
         return None
     return register_score_data(
         component_register_score(record, record.functions[0].name),
-        register_wire_symbol=subtraction_symbols(record),
+        register_qubit_symbol=subtraction_symbols(record),
     )
