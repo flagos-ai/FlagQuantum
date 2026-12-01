@@ -169,7 +169,6 @@ Homepage = "https://github.com/flagos-ai/FlagQuantum"
 Repository = "https://github.com/flagos-ai/FlagQuantum"
 Issues = "https://github.com/flagos-ai/FlagQuantum/issues"
 
-[project.scripts]
 
 [project.entry-points."flagquantum.extensions"]
 "backend.qiskit_aer" = "flagquantum.ecosystem.qiskit.aer:create_extension"

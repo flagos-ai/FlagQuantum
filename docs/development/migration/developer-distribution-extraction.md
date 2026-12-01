@@ -74,3 +74,13 @@ contracts and test assertions remain unchanged. All three failing cases pass
 on complete retry in 133.24 seconds. Existing source-relocation tests pass 9/9.
 Repository hygiene passes, with existing repository-growth notices retained.
 No full-suite repeat is claimed after the one-line locator correction.
+
+## Published offline bootstrap correction
+
+The first published runtime jobs exit before test execution because the locked
+image manifest still contains the former benchmark CLI. Normalize only the exact
+historical flagquantum-benchmark entry; unknown scripts and all dependency/build
+requirements remain compared. Remove the now-empty product scripts table.
+The actual checkout versus main baseline manifest comparison passes, and all
+41 offline-environment tests pass, including positive and negative script probes.
+No image dependency exception, contract update or scientific test relaxation.

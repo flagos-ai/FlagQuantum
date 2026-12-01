@@ -14,6 +14,14 @@ def offline_manifest(path: Path) -> dict[str, object]:
         config = tomllib.load(stream)
     # These fields only affect distribution contents and release-wheel testing.
     config["project"].pop("license-files", None)
+    # This exact CLI moved to the independently installed benchmark distribution.
+    # It changes no locked dependencies; unknown script changes remain checked.
+    scripts = config["project"].get("scripts", {})
+    if scripts.get("flagquantum-benchmark") == "flagquantum.benchmarking.__main__:main":
+        scripts.pop("flagquantum-benchmark")
+        if not scripts:
+            config["project"].pop("scripts", None)
+
     tools = config.get("tool", {})
     tools.pop("cibuildwheel", None)
     # Lint configuration does not change the installed dependency environment.
