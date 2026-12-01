@@ -4,8 +4,14 @@ import re
 from dataclasses import asdict
 from itertools import product
 
-import numpy as np
 import pytest
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 
 from flagquantum.simulation.classical_action import evaluate_classical_action
 from tests.unit.test_classical_comparison import same_value

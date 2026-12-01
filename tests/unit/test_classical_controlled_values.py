@@ -2,9 +2,15 @@
 
 from types import NotImplementedType
 
-import numpy as np
 import pytest
-import sympy
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+    import sympy
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 
 from flagquantum.simulation.classical_controlled_values import (
     controlled_basis_phase,

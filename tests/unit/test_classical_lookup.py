@@ -3,9 +3,15 @@
 from copy import deepcopy
 from itertools import product
 
-import numpy as np
 import pytest
-import torch
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+    import torch
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 
 from flagquantum.compiler.registers.lookup.qrom_table import QromTable
 from flagquantum.simulation.classical_lookup import lookup_classical_values

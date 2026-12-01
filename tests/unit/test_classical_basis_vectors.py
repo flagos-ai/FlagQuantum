@@ -1,8 +1,14 @@
 """Source vector constructor/callback order and numerical ownership boundaries."""
 
-import numpy as np
 import pytest
-import sympy
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+    import sympy
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 
 from flagquantum.simulation.classical_basis_vectors import (
     bit_basis_classical_values,

@@ -109,3 +109,21 @@ preparation gap keep Q-0009 and Q-0011 open. The complete existing quantum gate,
 complex-state, measured-history, work cleanup and separate resource assertions
 ran through their original test entry points. No physical algorithm or resource
 model was changed by this dependency-boundary repair.
+
+## Complete classical consumer collection boundaries, 2026-12-01
+
+Sixteen complete classical consumer modules now use the existing
+unavailable_reference boundary for their NumPy and SymPy imports. This covers
+action dispatch, automatic partition, basis vectors, bit binding, contiguous
+indices, controlled bits/values, lookup, Montgomery multiplication/window,
+OnEach, partition, Pauli values, power, signed truncation and updates.
+Optional absence explicitly skips; mandatory reference absence preserves the
+original ModuleNotFoundError. No numerical implementation or comparison changed.
+
+The complete consumer and shared-boundary run passes4380cases with56existing
+numerical warnings. The updated full missing-SDK injection suite passes458cases,
+including both dependency modes for every new boundary. Strict typing passes
+the shared injection owner. Black, Ruff, Simulation scope and whitespace checks
+pass. Global unmodified dependency policy reports441findings, down from457.
+Full workflow acceptance remains open. Receipts use
+g2-classical-guards-{regression,injection,strict,black,ruff,dependencies}-20261201.log.

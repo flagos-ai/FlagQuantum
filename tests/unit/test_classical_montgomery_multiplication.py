@@ -1,8 +1,14 @@
 """Unmodified Montgomery window table, integer action, history and reverse checks."""
 
-import numpy as np
 import pytest
-import sympy
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+    import sympy
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 
 from flagquantum.simulation.classical_montgomery_multiplication import (
     montgomery_multiply_classical_values,

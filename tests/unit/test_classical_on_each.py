@@ -3,9 +3,15 @@
 from dataclasses import asdict
 from itertools import product
 
-import numpy as np
 import pytest
-import sympy
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+    import sympy
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 
 from flagquantum.simulation.classical_on_each import on_each_classical_value
 from flagquantum.simulation.integer_encoding import integer_from_bits, integer_to_bits

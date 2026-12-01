@@ -3,9 +3,15 @@
 from dataclasses import asdict
 from itertools import product
 
-import numpy as np
 import pytest
-import sympy
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+    import sympy
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 
 from flagquantum.simulation.classical_power import power_classical_values
 from tests.unit.test_classical_comparison import same_value

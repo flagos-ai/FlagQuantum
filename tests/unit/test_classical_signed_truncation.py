@@ -1,8 +1,14 @@
 """Original signed truncation casts, prefix checks and shared codec ownership."""
 
-import numpy as np
 import pytest
-import sympy
+
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+    import sympy
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 
 from flagquantum.simulation.classical_signed_truncation import (
     signed_truncate_classical_value,
