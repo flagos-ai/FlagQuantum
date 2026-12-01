@@ -30,9 +30,9 @@ dev = [
     "pytest>=7.0.0,<10",
     "pytest-cov>=4.0.0,<8",
     "pytest-xdist>=3.0.0,<4",
-    "ruff>=0.15.0,<0.17",
-    "black>=24.1.0,<27",
-    "mypy>=2.0.0,<3",
+    "ruff>=0.16.10,<0.17",
+    "black>=26.10.1,<27",
+    "mypy>=2.4.1,<3",
     "build>=1.2.0,<2",
     "pre-commit>=3.7.0,<5",
     "tomli>=2.0,<3; python_version < '3.11'",
@@ -149,9 +149,9 @@ all = [
     "pytest>=7.0.0,<10",
      "pytest-cov>=4.0.0,<8",
      "pytest-xdist>=3.0.0,<4",
-     "ruff>=0.15.0,<0.17",
-     "black>=24.1.0,<27",
-     "mypy>=2.0.0,<3",
+     "ruff>=0.16.10,<0.17",
+     "black>=26.10.1,<27",
+     "mypy>=2.4.1,<3",
      "build>=1.2.0,<2",
      "pre-commit>=3.7.0,<5",
      "tomli>=2.0,<3; python_version < '3.11'",
@@ -350,6 +350,7 @@ python_classes = ["Test*"]
 python_functions = ["test_*"]
 addopts = ["-v", "--tb=short", "--strict-markers", "-p", "no:cacheprovider"]
 markers = [
+    "notebook: locked upstream notebook examples",
     "ftqc_reference: explicit locked-source comparisons",
     "openfermion: real upstream operator conversion tests run by the isolated optional OpenFermion workflow",
     "slow: tests that are intentionally slow; exclude from the fastest local loops with '-m \"not slow\"'",

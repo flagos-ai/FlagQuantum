@@ -13,6 +13,7 @@ import pytest
 from tests._reference_dependencies import unavailable_reference
 
 try:
+    __import__("sphinx")
     import numpy as np
 except ModuleNotFoundError as error:
     unavailable_reference(error)

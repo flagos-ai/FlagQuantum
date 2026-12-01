@@ -14,6 +14,7 @@ from pathlib import Path
 from tests._reference_dependencies import unavailable_reference
 
 try:
+    __import__("qualtran")
     import numpy as np
 except ModuleNotFoundError as error:
     unavailable_reference(error)
