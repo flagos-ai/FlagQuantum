@@ -2010,7 +2010,26 @@ def test_tapered_h2_uccsd_trains_on_two_qubits(encoding: str | None) -> None:
 
 @pytest.mark.parametrize("name", REGISTER_EXAMPLES)
 def test_register_example_executes_its_workflow(name: str) -> None:
-    if name in {"register_subtraction", "register_controlled_comparison"}:
+    if name in {
+        "register_bitonic_sort",
+        "register_compare_exchange",
+        "register_comparison",
+        "register_constant_addition",
+        "register_controlled_add_or_subtract",
+        "register_controlled_addition",
+        "register_controlled_comparison",
+        "register_equality",
+        "register_greater",
+        "register_half_comparison",
+        "register_hamming_weight",
+        "register_less_equal",
+        "register_modular_doubling",
+        "register_modular_inverse",
+        "register_modular_multiplication",
+        "register_permutation",
+        "register_subtraction",
+        "register_windowed_mod_mul",
+    }:
         pytest.importorskip("numpy", reason="Typed register builders require NumPy")
     output = _run(name)
     assert REGISTER_EXAMPLES[name] in output, output
