@@ -1,5 +1,20 @@
 # Internal forwarder retirement
 
+## Research execution annotation dependencies
+
+Before implementation: qualify four historical research service locators and
+restore only missing annotation bindings in research_execution. Pinned5f8e97c
+services namespace exports the recorded objects and their owners explicitly
+retain historical module identities. Preserve candidate schemas, model fields,
+execution behavior and canonical owners. Verify full compatibility and service
+consumer files, class pickle identity and annotation resolution.
+
+Publication-tree receipt: five complete compatibility/service files215passed
+23.61seconds. All four historical module export sets match canonical owners;
+class/function pickle identities and all class annotations pass. Only missing
+annotation bindings changed. Frozen API, complete architecture, Ruff, Black
+and diff checks pass; no candidate contract or model field changed.
+
 ## Synthetic Git fixture isolation
 
 Before implementation: current-head CI fails synthetic repository commits after

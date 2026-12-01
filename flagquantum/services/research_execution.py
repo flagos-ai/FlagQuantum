@@ -1,7 +1,15 @@
 """Historical import facade for the relocated implementation."""
 
-from importlib import import_module as _import_module
+from collections.abc import Mapping as Mapping
+from typing import Any as Any
+from typing import Literal as Literal
 
+from flagquantum.algorithms.optimization._research_capabilities import (
+    ResearchValidationIssue as ResearchValidationIssue,
+)
+from flagquantum.algorithms.optimization._research_capabilities import (
+    ResearchValidationReport as ResearchValidationReport,
+)
 from flagquantum.algorithms.optimization._research_execution import (
     ResearchCapabilityAttempt as ResearchCapabilityAttempt,
 )
@@ -19,8 +27,4 @@ from flagquantum.algorithms.optimization._research_execution import (
 )
 from flagquantum.algorithms.optimization._research_execution import (
     validate_research_evidence as validate_research_evidence,
-)
-
-_implementation = _import_module(
-    "flagquantum.algorithms.optimization._research_execution"
 )

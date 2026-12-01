@@ -28,6 +28,38 @@ from flagquantum.runtime.results.trajectories import MPSMonteCarloResult
 pytestmark = pytest.mark.unit
 
 
+@pytest.mark.parametrize(
+    "child",
+    (
+        "research_capabilities",
+        "research_execution",
+        "research_options",
+        "research_schemas",
+    ),
+)
+def test_research_service_serialization_locators(child: str) -> None:
+    historical = importlib.import_module("flagquantum.services." + child)
+    canonical = importlib.import_module("flagquantum.algorithms.optimization._" + child)
+    ledger = json.loads(
+        (
+            Path(__file__).parents[2]
+            / "docs/development/migration/internal-forwarder-retirement.json"
+        ).read_text()
+    )
+    entry = next(
+        row
+        for row in ledger["retained_public"]
+        if row["path"] == "flagquantum/services/" + child + ".py"
+    )
+    for name in entry["module_exports"]:
+        value = getattr(historical, name)
+        assert value is getattr(canonical, name)
+        assert value.__module__ == historical.__name__
+        assert pickle.loads(pickle.dumps(value, protocol=4)) is value
+        if isinstance(value, type):
+            get_type_hints(value)
+
+
 @pytest.mark.parametrize("child", ("active_space", "orbital_rotation", "problem"))
 def test_documented_chemistry_model_locators_preserve_identity(child: str) -> None:
     historical = importlib.import_module(
