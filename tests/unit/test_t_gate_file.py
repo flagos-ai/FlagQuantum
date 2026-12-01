@@ -16,6 +16,7 @@ from flagquantum.ecosystem.pennylane import (
     to_pennylane,
 )
 from flagquantum.simulation.unitary import get_unitary
+from tests._reference_dependencies import unavailable_reference
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
@@ -74,10 +75,16 @@ def test_original_magic_state_full_unitary_and_adjoint() -> None:
 
 
 def test_original_t_forward_bridges_and_adjoint_boundary() -> None:
-    import cirq
-    from qualtran.bloqs.basic_gates import TGate
+    try:
+        import cirq
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
+    from qualtran.bloqs.basic_gates.t_gate import TGate
 
-    qml = pytest.importorskip("pennylane")
+    try:
+        import pennylane as qml
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
     forward = Circuit(1, dtype=torch.complex128).t(0)
     ir = forward.to_ir()
     assert to_cirq(ir) == cirq.Circuit(cirq.T(cirq.LineQubit(0)))

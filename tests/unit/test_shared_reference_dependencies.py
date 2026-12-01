@@ -110,6 +110,27 @@ print(json.dumps(result))
         ("test_classical_swap", "numpy", None),
         ("test_classical_swap", "sympy", None),
         ("test_block_encoding_ui_export", "numpy", None),
+        ("test_s_gate_file", "numpy", None),
+        (
+            "test_s_gate_file",
+            "cirq",
+            "test_original_h_s_sdagger_path_and_cirq_contract",
+        ),
+        (
+            "test_s_gate_file",
+            "pennylane",
+            "test_s_pennylane_forward_adapter_matches_original",
+        ),
+        (
+            "test_t_gate_file",
+            "cirq",
+            "test_original_t_forward_bridges_and_adjoint_boundary",
+        ),
+        (
+            "test_t_gate_file",
+            "pennylane",
+            "test_original_t_forward_bridges_and_adjoint_boundary",
+        ),
         (
             "test_y_gate_file",
             "cirq",

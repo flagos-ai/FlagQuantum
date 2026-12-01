@@ -92,3 +92,8 @@ Its atom costs one T; the existing controlled-owner resource comparisons also
 pass. The early ledger note about a precision-sensitive terminal does not
 describe a missing TGate parameter. Generic rotation precision remains owned
 by the separate rotation resource inventory.
+
+
+## Complete phase consumer dependency recertification on 2026-12-01
+
+Both complete S/T consumer files and all ten real missing-dependency scenarios pass16cases per Cirq SDK lane. The three SDK imports and NumPy boundary use the existing shared dependency policy. Original forward/inverse phase operators, magic-state action, literal SDK paths, wire operands and model assertions remain active. Strict three-file typing uses source defining modules. Black/Ruff, Ecosystem scope, architecture, IR/API and whitespace pass. Earlier420shared absence and100register/integration receipts are reused. The global dependency gate remains failed with461findings, reduced from464. No parent G2 acceptance or quantum implementation changes. Receipts use g2-st-consumer-recertification-20261201 in ftqc-reference-env.

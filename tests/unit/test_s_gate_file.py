@@ -1,6 +1,5 @@
 """Reconcile the original S gate fixtures with the native interop boundaries."""
 
-import numpy as np
 import pytest
 import torch
 
@@ -17,6 +16,12 @@ from flagquantum.ecosystem.pennylane import (
     to_pennylane,
 )
 from flagquantum.simulation.unitary import get_unitary
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
@@ -56,9 +61,13 @@ def test_atomic_s_and_adjoint_leaf_and_display() -> None:
 
 
 def test_original_h_s_sdagger_path_and_cirq_contract() -> None:
-    import cirq
-    from qualtran import BloqBuilder
-    from qualtran.bloqs.basic_gates import PlusState, SGate
+    try:
+        import cirq
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
+    from qualtran._infra.composite_bloq import BloqBuilder
+    from qualtran.bloqs.basic_gates.s_gate import SGate
+    from qualtran.bloqs.basic_gates.x_basis import PlusState
 
     bb = BloqBuilder()
     q = bb.add(PlusState())
@@ -90,8 +99,11 @@ def test_original_h_s_sdagger_path_and_cirq_contract() -> None:
 
 
 def test_s_pennylane_forward_adapter_matches_original() -> None:
-    qml = pytest.importorskip("pennylane")
-    from qualtran.bloqs.basic_gates import SGate
+    try:
+        import pennylane as qml
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
+    from qualtran.bloqs.basic_gates.s_gate import SGate
 
     forward = Circuit(1, dtype=torch.complex128).s(0)
     script = to_pennylane(forward.to_ir())
