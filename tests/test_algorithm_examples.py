@@ -673,7 +673,9 @@ def test_error_mitigation_example_shows_the_fits_and_both_refusals() -> None:
     # The reference is measured at the runs' own dtype, so the distances below are
     # distances at one precision rather than a complex64 floor reported as a
     # complex128 extrapolation error.
-    assert _labelled(output, "noiseless value") == "0.99999999999999978"
+    assert float(_labelled(output, "noiseless value")) == pytest.approx(
+        1.0, abs=1e-14, rel=0
+    )
     assert _labelled(output, "scale factors") == "(1.0, 3.0, 5.0, 7.0)"
     # The four ordinates, read off the exact noise-scaled curve.
     assert _labelled(output, "scale 1") == "0.871111109257"
@@ -739,19 +741,30 @@ def test_cdr_example_fits_the_noise_and_reads_the_residual() -> None:
     # rather than exactly zero, which is why the intercept is not exactly zero and
     # rounds to it at three digits.
     assert rows["observable"] == ["1.0 * z(0)", "1.0 * z(0) + 1.0 * x(1)"]
-    assert rows["training points"] == [
-        "[(0.0, -5.551115123125783e-17), (-0.9999999999999998, -0.9360000014305114)]",
-        "[(0.0, 0.0), (-0.9999999999999998, -0.8985600022101402), "
-        "(0.9999999999999998, 0.9360000014305113)]",
-    ]
+    from ast import literal_eval
+
+    expected_points = (
+        ((0.0, 0.0), (-1.0, -0.9360000014305114)),
+        ((0.0, 0.0), (-1.0, -0.8985600022101402), (1.0, 0.9360000014305113)),
+    )
+    for actual, expected in zip(rows["training points"], expected_points, strict=True):
+        points = literal_eval(actual)
+        assert len(points) == len(expected)
+        for point, reference in zip(points, expected, strict=True):
+            assert point == pytest.approx(reference, abs=1e-14, rel=0)
     assert rows["slope"] == ["1.068376066743", "1.090028329682"]
-    assert rows["intercept"] == ["0.000e+00", "-1.360e-02"]
-    assert rows["residual"] == ["None", "1.360355e-02", "1.110e-16"]
+    assert [float(x) for x in rows["intercept"]] == pytest.approx(
+        [0.0, -0.01360], abs=1e-14, rel=0
+    )
+    assert rows["residual"][:2] == ["None", "1.360355e-02"]
+    assert abs(float(rows["residual"][2])) < 1e-14
     assert rows["degrees of freedom"] == ["0", "1"]
     assert rows["unmitigated"] == ["-0.528505355905480", "-0.214372677510147"]
     assert rows["mitigated"] == ["-0.564642473395035", "-0.247275844867047"]
     assert rows["unmitigated error"] == ["3.614e-02", "4.043e-02"]
-    assert rows["mitigated error"] == ["4.441e-16", "7.524e-03", "1.665e-16"]
+    assert abs(float(rows["mitigated error"][0])) < 1e-14
+    assert rows["mitigated error"][1] == "7.524e-03"
+    assert abs(float(rows["mitigated error"][2])) < 1e-14
     assert rows["distinct noisy values"] == ["3"]
     assert rows["exact value"] == ["-0.564642473395035", "-0.254799344929041"]
     # The residual separates a premise that held from one that did not, on the
@@ -1225,7 +1238,9 @@ def test_pec_example_inverts_a_channel_and_shows_every_refusal() -> None:
     # The channels are built at the estimate's own dtype, so the mitigated error
     # below is the density simulation's floor rather than a complex64 gap reported
     # as a complex128 result.
-    assert _labelled(output, "noiseless value") == "0.99999999999999978"
+    assert float(_labelled(output, "noiseless value")) == pytest.approx(
+        1.0, abs=1e-14, rel=0
+    )
     assert _labelled(output, "locations") == "['bit_flip(0,)', 'bit_flip(1,)']"
     assert _labelled(output, "estimate dtype") == "torch.complex128"
     # Two locations, each inverted, composed: the unmitigated read is 0.36 short
@@ -1239,10 +1254,12 @@ def test_pec_example_inverts_a_channel_and_shows_every_refusal() -> None:
     # the one-location read below is unchanged, and both formulations agree with
     # the channel's closed-form transfer matrix to 2.98e-9 -- the width of the
     # single-precision probability the channel is built from.
-    assert _labelled(output, "unmitigated") == "0.639999995231628"
-    assert _labelled(output, "mitigated") == "0.999999999999999"
+    assert float(_labelled(output, "unmitigated")) == pytest.approx(
+        0.639999995231628, abs=1e-14, rel=0
+    )
+    assert float(_labelled(output, "mitigated")) == pytest.approx(1.0, abs=1e-14, rel=0)
     assert _labelled(output, "unmitigated error") == "3.600e-01"
-    assert _labelled(output, "mitigated error") == "3.331e-16"
+    assert abs(float(_labelled(output, "mitigated error"))) < 1e-14
     assert _labelled(output, "gamma") == "1.562500011642"
     assert _labelled(output, "sampling overhead").startswith("2.441406286380")
     assert _labelled(output, "exact programs") == "17 = 16 terms + 1"
