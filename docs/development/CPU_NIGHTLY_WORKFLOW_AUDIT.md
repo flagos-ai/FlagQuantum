@@ -178,3 +178,22 @@ existing behavior and independently rejects a Circle connector caption. The
 production drawing contract is unchanged. Receipts use
 g2-drawer-guards-{regression,injection,strict,black,ruff,architecture,ir,api,
 dependencies}-20261201.log. No quantum execution or resource claims are added.
+
+## Complete chemistry consumer boundaries, 2026-12-01
+
+Fourteen complete consumer files cover single/double factorization encoding,
+indexed data, inner/outer preparation and walks, plus Hubbard GQSP, LCU,
+PREPARE, SELECT and walk execution. Their NumPy/Cirq imports use the shared
+unavailable_reference policy. Optional absence is explicit. Mandatory absence
+retains ModuleNotFoundError. No algorithm schedule or resource model changed.
+
+The initial combined run hit its 180-second harness limit without a reported
+assertion failure. Two complete-file groups pass all 143 cases, 83 in 161.11s
+and 60 in 54.42s. These complete runs supersede the partial timeout receipt.
+Missing-SDK injection passes 10 cases. Strict typing of the shared injection
+owner, Black/Ruff, Compiler scope, architecture, IR/API and whitespace checks
+pass. The unmodified global dependency scan falls from 398 to 377 findings and
+still fails. Whole-workflow acceptance remains open. Raw receipts use
+g2-chemistry-guards-{regression-first,regression-remaining,injection,strict,
+black,ruff,architecture,ir,api,dependencies}-20261201.log. No new quantum
+primitive or model resource claim is introduced by dependency handling.

@@ -17,6 +17,7 @@ from flagquantum.compiler._component_trace.resource_model import (
 from flagquantum.compiler.registers.layout.partition import partition_register
 from flagquantum.core.ir import Instruction
 from flagquantum.dynamic import DynamicCircuit
+from tests._reference_dependencies import unavailable_reference
 from tests.unit.test_register_constant_addition import reference_arithmetic_gates
 from tests.unit.test_register_subtraction import assert_source
 from tests.unit.test_sparse_chemistry_prepare import _branch
@@ -72,8 +73,14 @@ def test_hubbard_select_locked_signature_and_cost(side, control_value):
 @pytest.mark.parametrize("side", [2, 3, 5, 11])
 @pytest.mark.parametrize("control_value", [None, 0, 1])
 def test_hubbard_select_gate_dependencies_match_source(side, control_value):
-    import cirq
-    import numpy as np
+    try:
+        import cirq
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
+    try:
+        import numpy as np
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
     from qualtran import QAny, Register
     from qualtran._infra.gate_with_registers import split_qubits
     from qualtran.bloqs.chemistry.hubbard_model.qubitization.select_hubbard import (
@@ -336,8 +343,14 @@ def test_hubbard_select_complex_amplitudes_branches_and_work(side, control_value
 @pytest.mark.ftqc_reference
 @pytest.mark.parametrize("control_value", [None, 0, 1])
 def test_side_one_select_matches_normalized_locked_schedule(control_value):
-    import cirq
-    import numpy as np
+    try:
+        import cirq
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
+    try:
+        import numpy as np
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
     from qualtran import BloqError, BQUInt, CtrlSpec, QBit, Register
     from qualtran.bloqs.basic_gates import CSwap
     from qualtran.bloqs.chemistry.hubbard_model.qubitization.select_hubbard import (

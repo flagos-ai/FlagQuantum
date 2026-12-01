@@ -25,6 +25,7 @@ from flagquantum.compiler.registers.preparation.prepare_reflection import (
 )
 from flagquantum.core.ir import Instruction
 from flagquantum.dynamic import DynamicCircuit
+from tests._reference_dependencies import unavailable_reference
 from tests.unit.test_sparse_chemistry_prepare import _branch
 
 pytestmark = pytest.mark.unit
@@ -72,7 +73,10 @@ def test_hubbard_walk_locked_schedule_and_resources(side):
 @pytest.mark.ftqc_reference
 def test_locked_walk_binds_the_original_reflection_operands_and_phase():
     pytest.importorskip("qualtran")
-    import cirq
+    try:
+        import cirq
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
     from qualtran._infra.gate_with_registers import get_named_qubits
     from qualtran.bloqs.chemistry.hubbard_model.qubitization.walk_operator import (
         get_walk_operator_for_hubbard_model,

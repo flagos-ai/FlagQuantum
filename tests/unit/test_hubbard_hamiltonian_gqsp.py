@@ -6,7 +6,12 @@ from itertools import repeat
 from math import sqrt
 from typing import Any
 
-import cirq
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import cirq
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 import pytest
 
 from flagquantum.algorithms.primitives.hubbard_hamiltonian_gqsp import (

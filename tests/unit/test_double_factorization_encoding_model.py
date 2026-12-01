@@ -26,6 +26,7 @@ from flagquantum.compiler._component_trace.resource_model import (
     estimate_component_resources,
 )
 from flagquantum.qec.resources.estimation import estimate_ftqc_resources
+from tests._reference_dependencies import unavailable_reference
 from tests.unit.test_register_constant_addition import reference_arithmetic_gates
 from tests.unit.test_register_subtraction import assert_source
 from tests.unit.test_sparse_chemistry_prepare import _branch
@@ -212,7 +213,10 @@ def test_df_notebook_models_match_both_locked_depth_one_graphs():
             expected_counts
         )
 
-    import numpy as np
+    try:
+        import numpy as np
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
     from qualtran import LeftDangle, Soquet
 
     composite = originals[1].decompose_bloq()

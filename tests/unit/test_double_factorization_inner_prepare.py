@@ -13,6 +13,7 @@ from flagquantum.compiler._component_trace.resource_comparison import (
 )
 from flagquantum.compiler.registers.layout.partition import partition_register
 from flagquantum.dynamic import DynamicCircuit
+from tests._reference_dependencies import unavailable_reference
 from tests.unit.test_sparse_chemistry_prepare import _branch
 
 pytestmark = pytest.mark.unit
@@ -29,8 +30,14 @@ pytestmark = pytest.mark.unit
 )
 def test_inner_aliases_keep_factor_local_signs_and_invert(rows, log):
     pytest.importorskip("qualtran")
-    import cirq
-    import numpy as np
+    try:
+        import cirq
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
+    try:
+        import numpy as np
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
     from qualtran.bloqs.swap_network.cswap_approx import CSwapApprox
     from qualtran.linalg.lcu_util import (
         preprocess_probabilities_for_reversible_sampling,

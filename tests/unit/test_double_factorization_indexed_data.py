@@ -13,6 +13,7 @@ from flagquantum.compiler._component_trace.resource_comparison import (
 )
 from flagquantum.compiler.registers.layout.partition import partition_register
 from flagquantum.dynamic import DynamicCircuit
+from tests._reference_dependencies import unavailable_reference
 from tests.unit.test_register_subtraction import assert_source
 from tests.unit.test_relative_controlled_swap import source_relative_swap
 from tests.unit.test_source_qroam_clean import source_clean_graph
@@ -25,7 +26,10 @@ pytestmark = pytest.mark.unit
 @pytest.mark.parametrize("log", [0, 1])
 def test_indexed_data_matches_locked_stream_and_restores_all_banks(log):
     pytest.importorskip("qualtran")
-    import numpy as np
+    try:
+        import numpy as np
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
     from qualtran.bloqs.data_loading.qroam_clean import QROAMClean
     from qualtran.resource_counting import QECGatesCost, get_cost_value
 

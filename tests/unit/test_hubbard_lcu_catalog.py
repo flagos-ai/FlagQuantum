@@ -17,6 +17,7 @@ from flagquantum.compiler._component_trace.resource_model import (
 )
 from flagquantum.core.ir import CircuitIR
 from flagquantum.dynamic import DynamicCircuit
+from tests._reference_dependencies import unavailable_reference
 from tests.unit.test_hubbard_walk import _projected_select
 from tests.unit.test_sparse_chemistry_prepare import _branch
 
@@ -168,7 +169,10 @@ def test_hubbard_lcu_projected_complex_outputs_and_workspace() -> None:
 def test_hubbard_lcu_three_by_three_locked_full_output(
     control: int | None, adjoint: bool
 ) -> None:
-    import cirq
+    try:
+        import cirq
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
     from qualtran import CtrlSpec
     from qualtran._infra.gate_with_registers import get_named_qubits
     from qualtran.bloqs.block_encoding.lcu_block_encoding import _lcu_block

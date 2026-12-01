@@ -16,6 +16,7 @@ from flagquantum.compiler.registers.preparation.uniform_preparation import (
     uniform_preparation_ir,
     uniform_preparation_requirements,
 )
+from tests._reference_dependencies import unavailable_reference
 from tests.unit.test_register_subtraction import assert_source
 from tests.unit.test_relative_controlled_swap import source_relative_swap
 from tests.unit.test_single_factorization_outer_prepare import _circuits
@@ -42,8 +43,14 @@ def test_paper_eigenvalue_weights_match_explicit_factor_distribution():
 @pytest.mark.parametrize("weights,log", [((1,), 0), ((4, 0, 2), 0), ((1, 3, 1, 7), 1)])
 def test_factor_alias_complex_branches_and_clean_inverse(weights, log):
     pytest.importorskip("qualtran")
-    import cirq
-    import numpy as np
+    try:
+        import cirq
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
+    try:
+        import numpy as np
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
     from qualtran.bloqs.data_loading.qroam_clean import QROAMClean
     from qualtran.bloqs.swap_network.cswap_approx import CSwapApprox
     from qualtran.linalg.lcu_util import (
