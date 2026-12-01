@@ -195,12 +195,20 @@ def _namespace_helpers(
                 f,
                 name=names[f.name],
                 blocks=tuple(
-                    replace(
-                        block,
-                        operations=tuple(
-                            replace(op, callee=names[op.callee]) if op.callee else op
-                            for op in block.operations
-                        ),
+                    (
+                        replace(
+                            block,
+                            operations=tuple(
+                                (
+                                    replace(op, callee=names[op.callee])
+                                    if op.callee
+                                    else op
+                                )
+                                for op in block.operations
+                            ),
+                        )
+                        if any(op.callee for op in block.operations)
+                        else block
                     )
                     for block in f.blocks
                 ),
