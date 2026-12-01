@@ -29,6 +29,10 @@ _BUILD_EMBEDDED_STIM = os.environ.get("FQ_BUILD_EMBEDDED_STIM") == "1"
 class _BuildPython(build_py):
     def run(self) -> None:
         super().run()
+        expected = {Path(name).resolve() for name in self.get_outputs()}
+        for generated in (Path(self.build_lib) / "flagquantum").rglob("*.py"):
+            if generated.resolve() not in expected:
+                generated.unlink()
         if _BUILD_EMBEDDED_STIM:
             marker = (
                 Path(self.build_lib)

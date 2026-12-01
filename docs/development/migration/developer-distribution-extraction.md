@@ -169,3 +169,9 @@ Qualification: all62audit snapshot, hardware reachability, supply-chain and
 runner routing tests pass2.50s. RuffBlack/diff checks pass. Exact owner exclusions
 retain similarly prefixed external packages and transitive dependencies.
 Published full audit and CI remain pending.
+
+## Incremental build removal ownership
+
+The incoming migration rehearsal observed95deleted modules reincorporated from stale build/lib Python output. The same setuptools build command packages this extraction. Preregister removal of generated product .py outputs absent from the build_py declared output set after current sources are copied. Retain native extensions and non-Python resources. Add a real temporary package build witness preserving current sources, resource bytes and native sentinel while removing a retired module. No incoming production code is copied. Rebuild current wheel/sdist and compare exact source membership before publication.
+
+Qualification: complete package-policy file28passed1.05s; RuffBlack/diff checks pass. An intentionally stale generated product module is automatically removed by the real wheel build. Wheel4,272,640bytes and sdist3,204,800bytes both pass artifact policy and contain exactly1216current product Python files, byte-identical with zero missing/stale/different members. Current native binaries/resources remain included. Published CI remains required after this correction.
