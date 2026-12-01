@@ -504,7 +504,9 @@ def _run(name: str, *args: str) -> str:
         text=True,
         capture_output=True,
         check=True,
-        timeout=TIMEOUT_SECONDS,
+        # The 22-qubit forward/reverse workflow retains multiple 64 MiB
+        # vectors under subprocess coverage on shared four-core runners.
+        timeout=300 if name == "register_inverse_iteration" else TIMEOUT_SECONDS,
     )
     return completed.stdout
 
