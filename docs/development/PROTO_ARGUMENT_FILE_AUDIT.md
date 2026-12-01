@@ -599,3 +599,32 @@ The complete argument file passes409cases, and eight complete native consumers p
 A fresh unchanged-source probe confirms that bounded KroneckerDelta intervals and partial Bell-polynomial symbol tuples serialize and restore successfully. The native scalar-function path previously rejected their tuple arguments. The existing bounded dispatcher now constructs a SymPy Tuple only for these two already admitted constructors. Each tuple member uses the existing scalar expression evaluator. Root tuples, nested tuples, attributes, subscripts and arbitrary calls retain their refusals.
 
 Six source/native cases preserve exact canonical bytes, expression types and values, including arithmetic and Piecewise composition. Concrete substitutions retain the original values. Five negative cases retain SerializationError. Eight complete native consumers and seven unchanged original serialization files pass561cases with100existing warnings. Strict two-file typing, Black/Ruff, Compiler scope, architecture, IR/API and whitespace pass. Receipts are g2-tuple-full-20261201.log and g2-tuple-quality-20261201.log. The initial negative fixture incorrectly called a protobuf message instance and was corrected before acceptance. No quantum primitive, work register or analytical estimate is introduced. Existing execution/feedback/cleanup evidence is reused. General constructor grammar, undefined functions, algebraic budgets and pending135 remain separate open obligations. Q0864 stays open.
+
+## Accumulation-bound constructor transport, 2026-12-01
+
+The unchanged source successfully restores AccumBounds as AccumulationBounds.
+The bounded native scalar dispatcher now admits that explicit constructor.
+Finite/rational/transcendental and infinite endpoints, arithmetic, sine and
+Piecewise compositions preserve source-decoded classes, canonical wire bytes,
+substitutions and deterministic component-library count transport. Invalid
+endpoint order, nonreal endpoints, wrong arity and forbidden AST forms preserve
+SerializationError. The complete argument file passes 435 cases. Eight complete
+native consumers and seven unchanged source serialization files pass 576 cases
+with 100 existing warnings. The initial strict run found missing type narrowing
+in the new source-value fixture, which was corrected before acceptance.
+
+The intake also distinguishes successful source text decoding from object
+restoration. Original FourierSeries and FiniteFourierSeries values decode as
+AppliedUndef expressions because those constructors are absent from the source
+parser namespace. They do not recover the original series class or its methods.
+Their nested SeqFormula syntax belongs to the still-open general undefined
+function/constructor grammar. No native series constructor was substituted for
+that actual source behavior. The first intake fixtures used an unsupported
+nonreal-symbol bounds value and a nonexistent top-level FourierSeries export.
+Corrected probes use valid values and inspect the actual restored node types.
+
+The receipts are g2-accumulation-arguments-20261201.log,
+g2-accumulation-full-20261201.log and g2-accumulation-quality-20261201.log.
+This format change adds no quantum gate, resource formula or work register.
+Existing executable complex-state, feedback and cleanup evidence is reused.
+Q-0864 remains open for its complete grammar and pending Proposal 135.

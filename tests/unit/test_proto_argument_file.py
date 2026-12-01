@@ -917,3 +917,56 @@ def test_tuple_function_arguments_keep_expression_refusals(text: str) -> None:
     wire = native._integer_message()(sympy_expr=text).SerializeToString()
     with pytest.raises(SerializationError):
         native.deserialize_integer_argument(wire)
+
+
+@pytest.mark.parametrize(
+    "text",
+    (
+        "AccumBounds(0, 1)",
+        "AccumBounds(-oo, oo)",
+        "AccumBounds(-oo, 3)",
+        "AccumBounds(1/3, 2/3)",
+        "AccumBounds(pi, 2*pi)",
+        "x + AccumBounds(0, 1)",
+        "2*AccumBounds(-1, 3)",
+        "sin(AccumBounds(0, pi))",
+        "Piecewise((AccumBounds(0, 1), x > 0), (AccumBounds(-1, 0), True))",
+    ),
+)
+def test_accumulation_bounds_preserve_source_transport(text: str) -> None:
+    source = import_module("qualtran.serialization.args")
+    value = sympy.sympify(text)
+    wire = source.int_or_sympy_to_proto(value)
+    expected = source.int_or_sympy_from_proto(wire)
+    assert isinstance(expected, sympy.Expr)
+    actual = native.deserialize_integer_argument(wire.SerializeToString())
+    assert actual == expected
+    assert type(actual) is type(expected)
+    assert native.serialize_integer_argument(actual) == wire.SerializeToString()
+    assert isinstance(actual, sympy.Expr)
+    assert sympy.sympify(actual).subs(x, 2) == sympy.sympify(expected).subs(x, 2)
+    library = import_module("qualtran.protos.bloq_pb2").BloqLibrary(name="bounds")
+    row = library.table.add(bloq_id=0)
+    row.bloq.name = "fixture"
+    row.bloq_counts[0].CopyFrom(wire)
+    payload = library.SerializeToString(deterministic=True)
+    restored = deserialize_component_library(payload)
+    assert restored.entries[0].counts == ((0, expected),)
+    assert serialize_component_library(restored) == payload
+
+
+@pytest.mark.parametrize(
+    "text",
+    (
+        "AccumBounds(2, 1)",
+        "AccumBounds(I, 1)",
+        "AccumBounds(0)",
+        "AccumBounds(0, 1, 2)",
+        "AccumBounds(x.real, 1)",
+        "AccumBounds(0, 1, evaluate=False)",
+    ),
+)
+def test_accumulation_bounds_retain_invalid_input_refusal(text: str) -> None:
+    wire = native._integer_message()(sympy_expr=text).SerializeToString()
+    with pytest.raises(SerializationError):
+        native.deserialize_integer_argument(wire)

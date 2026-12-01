@@ -34,6 +34,7 @@ _RELATIONS = {
 _BOOLEAN_INFIX = {ast.BitAnd: "And", ast.BitOr: "Or", ast.BitXor: "Xor"}
 _BOOLEAN_CALLS = {"And", "Or", "Xor", "Not", "Implies", "Equivalent", "ITE"}
 _BOUND_FUNCTIONS = {
+    "AccumBounds",
     "Sum",
     "Product",
     "Integral",
