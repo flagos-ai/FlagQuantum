@@ -277,7 +277,7 @@ def test_empty_word_source_index_failure_retains_bodyless_constructor(
 
 
 @pytest.mark.parametrize("kind", ("bounded", "fixed_point"))
-def test_symbolic_metadata_concrete_widths_retain_source_graph_boundary(
+def test_symbolic_metadata_concrete_widths_execute_raw_storage(
     kind: str,
 ) -> None:
     from qualtran import BQUInt, QFxp
@@ -295,7 +295,24 @@ def test_symbolic_metadata_concrete_widths_retain_source_graph_boundary(
         graph.functions[0].registers
         == _library(source, 0).entries[0].declaration.registers
     )
-    with pytest.raises(ValueError, match="unsupported executable"):
-        bind_register_program(
-            graph, ((0, 1),), clean=(2, 3, 4), allow_workspace_outputs=True
-        )
+    bound = bind_register_program(
+        graph, ((0, 1),), clean=(2, 3, 4), allow_workspace_outputs=True
+    )
+    assert bound.outputs == ((2, 3, 4, 0, 1),)
+    with pytest.raises(ValueError, match="symbolic data type"):
+        source.decompose_bloq()
+    concrete = (
+        SignExtend(BQUInt(2, 3), BQUInt(5, 4))
+        if kind == "bounded"
+        else SignExtend(QFxp(2, 1), QFxp(5, 2))
+    )
+    assert_source(
+        bound.circuit.instructions,
+        reference_arithmetic_gates(
+            concrete,
+            {"x": (0, 1)},
+            (2, 3, 4),
+            {},
+            expected_outputs={"y": bound.outputs[0]},
+        ),
+    )

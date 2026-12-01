@@ -486,7 +486,7 @@ def test_explicit_symbolic_precision_stays_declared_and_refuses_physical_binding
         bind_register_program(record, ((0,), (1,), (2,)))
 
 
-def test_fixed_width_symbolic_ordinal_bound_retains_physical_storage_gap() -> None:
+def test_fixed_width_symbolic_ordinal_bound_executes_identity_storage() -> None:
     from qualtran.bloqs.block_encoding.sparse_matrix import TopLeftRowColumnOracle
     from sympy import Symbol
 
@@ -509,8 +509,9 @@ def test_fixed_width_symbolic_ordinal_bound_retains_physical_storage_gap() -> No
     record = resolve_component_program(library, 0, sparse_matrix_library_factories())
     assert not verify_program_record(record)
     assert record.functions[0].registers == library.entries[0].declaration.registers
-    with pytest.raises(ValueError, match="unsupported executable register descriptor"):
-        bind_register_program(record, ((0, 1), (2, 3)))
+    bound = bind_register_program(record, ((0, 1), (2, 3)))
+    assert bound.outputs == ((0, 1), (2, 3))
+    assert not bound.circuit.instructions
 
 
 @pytest.mark.parametrize("inverse", (False, True))

@@ -156,11 +156,15 @@ def test_gate_conversion_preserves_partitions_and_unknown_gates() -> None:
     assert generalize_cirq_resource_call(
         CirqResourceCall(cirq.S, ("outer", "inner"))
     ) == PartitionedCall(PartitionedCall(PhaseCall("s"), "inner"), "outer")
-    opaque = CirqResourceCall(cirq.ISWAP, ("outer", "inner"))
+
+    class Unknown(cirq.Gate):
+        def _num_qubits_(self) -> int:
+            return 2
+
+    unknown = Unknown()
+    opaque = CirqResourceCall(unknown, ("outer", "inner"))
     assert generalize_cirq_resource_call(opaque) is opaque
-    assert source.cirq_to_bloqs(CirqGateAsBloq(cirq.ISWAP)) == CirqGateAsBloq(
-        cirq.ISWAP
-    )
+    assert source.cirq_to_bloqs(CirqGateAsBloq(unknown)) == CirqGateAsBloq(unknown)
 
 
 def test_generic_inverse_keeps_ordered_native_leaves_and_complex_amplitudes() -> None:
