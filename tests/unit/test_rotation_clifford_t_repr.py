@@ -36,7 +36,7 @@ from flagquantum.synth import _su2_ct
 from flagquantum.synth._clifford_t_operation import CliffordTOperation
 from flagquantum.synth._rotation_generation import generate_rotations_iter
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
 
 def _make_random_su(

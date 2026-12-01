@@ -128,6 +128,7 @@ def test_reusable_nested_failed_and_out_of_order_marks() -> None:
     assert observe(builder.freeze()) == _DATA["marks"]
 
 
+@pytest.mark.ftqc_reference
 def test_original_broadcast_swap_and_exact_phase_consumers() -> None:
     import kickmix as km
 
@@ -169,6 +170,7 @@ def test_original_reusable_marks_feed_existing_flame_renderer() -> None:
         assert expected in svg
 
 
+@pytest.mark.ftqc_reference
 def test_source_integer_protocols_and_budget_float32_boundary() -> None:
     import kickmix as km
 

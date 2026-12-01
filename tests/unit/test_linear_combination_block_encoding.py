@@ -261,6 +261,7 @@ def test_full_matrix_all_complex_branches_and_clean_work(
         )
 
 
+@pytest.mark.ftqc_reference
 def test_invalid_packed_binding_and_overlapping_prepare_work():
     native, _, _, _, _, work, _, _, binders, options = fixture(
         2, 1, False, False, False
@@ -278,6 +279,7 @@ def test_invalid_packed_binding_and_overlapping_prepare_work():
     assert work
 
 
+@pytest.mark.ftqc_reference
 def test_model_requires_full_ports_and_no_circuit_emission(monkeypatch):
     native, _, _, _, _, _, _, costs, _, _ = fixture(2, 1, False, False, False)
 
