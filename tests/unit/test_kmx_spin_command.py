@@ -72,7 +72,14 @@ def test_original_spin_pair_accepts_1024_shots(tmp_path: Path) -> None:
 def test_binary_stdin_and_stdout() -> None:
     case = next(row for row in _CASES if row["name"] == "measured")
     run = subprocess.run(
-        [sys.executable, "-m", "flagquantum.ecosystem.kmx_spin", *case["argv"]],
+        [
+            sys.executable,
+            "-W",
+            "ignore:Failed to initialize NumPy:UserWarning",
+            "-m",
+            "flagquantum.ecosystem.kmx_spin",
+            *case["argv"],
+        ],
         input=encode_kmb(_INPUTS[case["name"]]),
         capture_output=True,
         timeout=20,

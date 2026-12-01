@@ -52,7 +52,16 @@ def test_both_original_consumers_word_for_word(row: list[object]) -> None:
         assert source == ""
         return
     assert isinstance(units, str)
+    # Fraction string admission expanded in Python 3.11 and 3.12.
+    try:
+        normalized = Fraction(value)
+    except ValueError:
+        assert name in {"fraction_string", "underscored_string"}
+        with pytest.raises(ValueError, match="Invalid literal"):
+            phase_angle_from_half_turns(value)
+        return
     angle = phase_angle_from_half_turns(value)
+    assert angle.units == round((normalized % 2) * (1 << 127)) % (1 << 128)
     assert angle.units == int(units)
     # The builder consumer retains exactly one phase instruction, including zero.
     record = KmxRecord("Z_POW", (0,), angle=angle)

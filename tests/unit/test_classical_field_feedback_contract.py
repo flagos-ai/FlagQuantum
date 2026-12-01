@@ -74,6 +74,12 @@ def test_previous_word_artifacts_are_identical() -> None:
             ROOT / "tests/fixtures/classical_field_feedback_compatibility.json"
         ).read_text()
     )
+    # Proposal 133 adds only the absent descriptor to existing function reprs.
+    for entry in fixture.values():
+        entry["program_repr"] = entry["program_repr"].replace(
+            "side=<RegisterSide.THRU: 3>)))",
+            "side=<RegisterSide.THRU: 3>)), basis_vector=None)",
+        )
     assert existing_artifacts() == fixture
 
 

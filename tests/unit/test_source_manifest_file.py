@@ -69,7 +69,7 @@ def test_native_sdist_retains_authoritative_build_inputs(
         }
         assert required <= members
         assert any(
-            name.startswith("flagquantum/simulation/native_cpu/csrc/")
+            name.startswith("flagquantum/simulation/kernels/native_cpu/csrc/")
             and name.endswith(".cpp")
             for name in members
         )

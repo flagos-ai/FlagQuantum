@@ -34,7 +34,7 @@ from flagquantum.synth._rotation_generation import (
 )
 from flagquantum.synth._su2_ct import SU2CliffordT
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
 
 def _are_close_up_to_global_phase(

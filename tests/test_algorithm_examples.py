@@ -23,6 +23,7 @@ from __future__ import annotations
 import ast
 import json
 import math
+import os
 import re
 import subprocess
 import sys
@@ -494,6 +495,12 @@ def _run(name: str, *args: str) -> str:
     completed = subprocess.run(
         [sys.executable, "-m", f"examples.algorithms.{name}", *args],
         cwd=ROOT,
+        env={
+            **os.environ,
+            "OMP_NUM_THREADS": "1",
+            "MKL_NUM_THREADS": "1",
+            "OPENBLAS_NUM_THREADS": "1",
+        },
         text=True,
         capture_output=True,
         check=True,

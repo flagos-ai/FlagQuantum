@@ -556,7 +556,7 @@ pushes run the installed-wheel acceptance job instead of another full matrix;
 manual full validation remains available. See [the PR and main policy](CI_MERGE_QUEUE.md).
 
 GPU and multi-node tiers must run on explicitly provisioned environments.
-The checked-in `ci.yml` defines thirty-four jobs:
+The checked-in `ci.yml` defines thirty-five jobs:
 
 - `pre-commit`: source-file hygiene hooks, using the same action as the manual
   diagnostics workflow;
@@ -574,6 +574,7 @@ The checked-in `ci.yml` defines thirty-four jobs:
 - `quality-provenance`: the existing performance-evidence provenance tests;
 - `quality-evidence-origins`: recorded evidence revision origin validation.
   All four quality jobs retain full Git history for their existing checks;
+- `ftqc-reference`: locked-source comparisons and declared numerical dependencies in an isolated environment;
 - `native-fermion`: independent Ubuntu source installations on Python 3.10 and
   3.12, testing the native fermion workflow without optional science packages
   before installing PySCF and requiring three real RHF cases to pass;

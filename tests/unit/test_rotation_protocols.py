@@ -30,7 +30,7 @@ from scipy import stats
 from flagquantum.synth import _rotation_math as mc
 from flagquantum.synth._rotation_protocols import _clifford_t_synthesis
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
 
 @pytest.fixture

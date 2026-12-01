@@ -60,6 +60,7 @@ def declaration(
 
 @pytest.mark.parametrize("characteristic,degree,polynomial_degree", PROFILES)
 @pytest.mark.parametrize("shape", ((), (2, 2), (0, 2)))
+@pytest.mark.ftqc_reference
 def test_declarations_and_typed_identity_calls_retain_exact_metadata_and_refuse_binding(
     characteristic: SymbolicInt,
     degree: SymbolicInt,

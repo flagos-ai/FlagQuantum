@@ -255,6 +255,6 @@ def test_controlled_modular_validation_and_certificate_fail_closed() -> None:
     from flagquantum.core.ir import Instruction
 
     with pytest.raises(AssertionError):
-        certified_and_channel_map((Instruction("t", (0,)),), ((0,),))
+        certified_and_channel_map((Instruction("t", (0,)),), ((1,),))
     with pytest.raises(AssertionError, match="nonempty"):
         certified_and_channel_map((), ())

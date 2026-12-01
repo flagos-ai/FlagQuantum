@@ -30,7 +30,7 @@ import tests.unit.rotation_lattice_fixtures as tu
 from flagquantum.synth import _lattice as lattice
 from flagquantum.synth import _rings as rings
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
 
 def test_enumerate1d_requiring_swapping() -> None:

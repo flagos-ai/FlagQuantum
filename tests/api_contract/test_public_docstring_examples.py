@@ -146,6 +146,18 @@ from flagquantum.simulation.unitary import get_unitary
 
 pytestmark = pytest.mark.unit
 
+REFERENCE_DOCTEST_MODULES = (
+    "flagquantum.algorithms.kxor_instance",
+    "flagquantum.algorithms.primitives.phase_estimation_window",
+    "flagquantum.algorithms.primitives.prepared_state_reflection",
+    "flagquantum.compiler._component_trace.logical_width",
+    "flagquantum.drawer.call_graph",
+    "flagquantum.drawer.flame_graph",
+    "flagquantum.drawer.register_score_data",
+    "flagquantum.simulation.numerics.qsp_fft_complement",
+    "flagquantum.simulation.numerics.qsp_optimization",
+)
+
 # Every entry whose docstrings carry examples. `fq.plan` and `planner.plan` are
 # different functions that document different things, so both are listed. The
 # Lindblad planner and the density-matrix integrator are two more distinct entry
@@ -403,7 +415,7 @@ def test_every_module_with_examples_is_covered() -> None:
     docstring written in a module outside that list would look tested while
     nothing ran it. Adding the module's public entry to ``ENTRIES`` is the fix.
     """
-    covered = {entry.__module__ for entry in ENTRIES}
+    covered = {entry.__module__ for entry in ENTRIES} | set(REFERENCE_DOCTEST_MODULES)
     batch_owner = importlib.import_module("flagquantum.qec.adapters.pymatching")
     assert batch_owner.__file__ is not None
     assert batch_owner.PyMatchingDecoder.decode_batch is PyMatchingDecoder.decode_batch
@@ -512,3 +524,13 @@ def test_every_module_with_examples_is_covered() -> None:
     assert (
         uncovered == []
     ), f"docstring examples in modules that no doctest entry runs: {uncovered}"
+
+
+@pytest.mark.ftqc_reference
+@pytest.mark.parametrize("name", REFERENCE_DOCTEST_MODULES)
+def test_reference_module_docstrings_execute(name: str) -> None:
+    pytest.importorskip("numpy")
+    module = importlib.import_module(name)
+    result = doctest.testmod(module)
+    assert result.attempted > 0
+    assert result.failed == 0

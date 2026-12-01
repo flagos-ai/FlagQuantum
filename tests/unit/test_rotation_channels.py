@@ -47,7 +47,7 @@ from flagquantum.synth._rotation_channel_operation import (
 )
 from tests.unit.measurement_checks import forced_branch
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
 
 def _make_gates(n_seqs: int, n_gates: int, seed: int) -> Iterator[list[str]]:

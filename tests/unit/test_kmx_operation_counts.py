@@ -49,6 +49,8 @@ def _run(*flags: str, data: bytes = b"") -> subprocess.CompletedProcess[bytes]:
     return subprocess.run(
         [
             sys.executable,
+            "-W",
+            "ignore:Failed to initialize NumPy:UserWarning",
             "-m",
             "flagquantum.compiler.formats.kmx_operation_counts",
             *flags,

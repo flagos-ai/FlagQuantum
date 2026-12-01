@@ -106,6 +106,7 @@ def test_half_relation_validation(relation: Any) -> None:
 
 
 def test_user_append_half_comparison_example() -> None:
+    pytest.importorskip("numpy")
     from examples.algorithms.register_half_comparison import main
 
     main()

@@ -48,7 +48,13 @@ def test_sample_command_matches_locked_bytes(
 def test_sample_kmb_pipe() -> None:
     case = _SOURCE["rotation_only"]
     run = subprocess.run(
-        [sys.executable, "-m", "flagquantum.ecosystem.kmx_sample"],
+        [
+            sys.executable,
+            "-W",
+            "ignore:Failed to initialize NumPy:UserWarning",
+            "-m",
+            "flagquantum.ecosystem.kmx_sample",
+        ],
         input=encode_kmb(case["kmx"]),
         capture_output=True,
         timeout=20,

@@ -31,7 +31,7 @@ from flagquantum import Circuit
 from flagquantum.synth import _rotation_math as mc
 from flagquantum.synth import _su2_ct, _zsqrt2, _zw
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
 _GATES = [
     _su2_ct.ISqrt2,

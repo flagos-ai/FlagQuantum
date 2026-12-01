@@ -46,7 +46,9 @@ def test_existing_cbit_graph_bytes_hash_and_slots() -> None:
     bound = bind_register_program(
         ProgramRecord((function,)), ((), (0,)), classical_inputs=(1, None)
     )
-    assert repr(function) == fixture["function_repr"]
+    # Proposal 133 adds the approved optional descriptor to the repr.
+    assert function.basis_vector is None
+    assert repr(function) == fixture["function_repr"][:-1] + ", basis_vector=None)"
     assert bound.circuit.to_json() == fixture["circuit_json"]
     assert bound.circuit.content_hash == fixture["content_hash"]
     assert [list(word) for word in bound.outputs] == fixture["outputs"]

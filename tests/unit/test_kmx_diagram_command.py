@@ -58,7 +58,13 @@ def test_source_diagram_file_output(
 
 def test_default_stdin_stdout_matches_locked_text() -> None:
     output = subprocess.run(
-        [sys.executable, "-m", "flagquantum.drawer.kmx_diagram_command"],
+        [
+            sys.executable,
+            "-W",
+            "ignore:Failed to initialize NumPy:UserWarning",
+            "-m",
+            "flagquantum.drawer.kmx_diagram_command",
+        ],
         input=_INPUTS["incrementer"].encode(),
         capture_output=True,
         timeout=20,

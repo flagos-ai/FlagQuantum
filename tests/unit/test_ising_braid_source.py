@@ -349,7 +349,7 @@ def test_existing_internal_contract_reader_requires_both_approved_profiles() -> 
         / "contracts/multi-level-ir-internal-v1-candidate.json"
     )
     contract = json.loads(contract_path.read_text())
-    assert contract["version"] == "0.5"
+    assert contract["version"] == "0.9"
     assert contract_errors(contract) == ()
     removed = deepcopy(contract)
     removed["physical_profiles"] = [contract["physical_profiles"][0]]

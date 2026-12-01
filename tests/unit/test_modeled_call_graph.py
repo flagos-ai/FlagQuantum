@@ -129,6 +129,7 @@ def test_reject_root_removal_cycles_and_invalid_counts() -> None:
 
 
 def test_rotation_lookup_leaf_counts_from_declared_model() -> None:
+    pytest.importorskip("numpy")
     from collections import Counter
 
     from flagquantum.algorithms.primitives.rotation_preparation import (

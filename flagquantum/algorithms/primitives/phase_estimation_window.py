@@ -76,9 +76,11 @@ class RectangularWindowState(PhaseEstimationWindow):
         """Bind concrete positive-width output storage through named PREPARE.
 
         Examples:
+            >>> from flagquantum import Circuit
+            >>> circuit = Circuit(3)
             >>> state = RectangularWindowState(3).bind()
             >>> op = state.make_on(selection=(0, 1, 2), junk=())
-            >>> circuit.append(op)
+            >>> _ = circuit.append(op)
         """
         if self.bitsize == 0:
             raise ValueError("Source rectangular window has no zero-width tensor body")

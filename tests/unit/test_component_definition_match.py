@@ -27,7 +27,7 @@ from flagquantum.compiler.registers.primitives.relative_swap_component import (
 )
 from flagquantum.core.ir.program import ProgramRecord
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
 
 @pytest.mark.parametrize("erase", [False, True])
