@@ -1,5 +1,15 @@
 """Locked dense rotation factories, state grids, and phase-gradient kickback."""
 
+from importlib import import_module as _optional_import
+
+from tests._reference_dependencies import unavailable_reference as _missing_reference
+
+try:
+    _optional_import("numpy")
+except ModuleNotFoundError as _dependency_error:
+    _missing_reference(_dependency_error)
+
+
 import ast
 from cmath import exp
 from hashlib import sha1
@@ -385,9 +395,11 @@ def test_rotation_and_prga_typed_direct_declarations(
                 qrom.target_bitsizes,
                 qrom.target_shapes,
                 qrom.num_controls,
-                tuple(tuple(map(int, data.flat)) for data in qrom.data)
-                if qrom.has_data()
-                else None,
+                (
+                    tuple(tuple(map(int, data.flat)) for data in qrom.data)
+                    if qrom.has_data()
+                    else None
+                ),
             )
             lookup = PhaseGradientLookupCall(table)
             assert native[lookup] == multiplicity

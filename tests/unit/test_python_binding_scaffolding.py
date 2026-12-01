@@ -1,6 +1,16 @@
 # SPDX-License-Identifier: Apache-2.0
 """Replace foreign binding storage with existing native consumer paths."""
 
+from importlib import import_module as _optional_import
+
+from tests._reference_dependencies import unavailable_reference as _missing_reference
+
+try:
+    _optional_import("numpy")
+except ModuleNotFoundError as _dependency_error:
+    _missing_reference(_dependency_error)
+
+
 import csv
 import hashlib
 import json

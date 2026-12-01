@@ -1,10 +1,22 @@
 """Source empty sorting networks preserve zero storage and spectator phases."""
 
+from importlib import import_module as _optional_import
+
+from tests._reference_dependencies import unavailable_reference as _missing_reference
+
+try:
+    _optional_import("numpy")
+except ModuleNotFoundError as _dependency_error:
+    _missing_reference(_dependency_error)
+
+
 from typing import Any
 
 import pytest
 import torch
 
+from examples.algorithms.binary_field_arithmetic import FieldOperation
+from flagquantum.circuit import Circuit
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
@@ -21,8 +33,6 @@ from flagquantum.compiler.registers.sorting.bitonic_sort_component import (
     bitonic_sort_program,
 )
 from flagquantum.core.ir.program import verify_program_record
-from examples.algorithms.binary_field_arithmetic import FieldOperation
-from flagquantum.circuit import Circuit
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_legacy_arithmetic_factories import _library
 

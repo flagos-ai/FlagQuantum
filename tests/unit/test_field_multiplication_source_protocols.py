@@ -1,5 +1,15 @@
 """Observe complete multiplication factory protocols without source skip policy."""
 
+from importlib import import_module as _optional_import
+
+from tests._reference_dependencies import unavailable_reference as _missing_reference
+
+try:
+    _optional_import("qualtran")
+except ModuleNotFoundError as _dependency_error:
+    _missing_reference(_dependency_error)
+
+
 import pytest
 
 from tests.unit.source_example_protocols import source_example_protocols

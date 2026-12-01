@@ -64,11 +64,11 @@ def test_complete_frozen_field_addition_streams() -> None:
             classical = n
         elif kind == "m":
             source = tuple(
-                quantum + k // 4
-                if k % 4 == 0
-                else Bit(k // 4 % 2)
-                if k % 4 == 1
-                else k % 4 != 3
+                (
+                    quantum + k // 4
+                    if k % 4 == 0
+                    else Bit(k // 4 % 2) if k % 4 == 1 else k % 4 != 3
+                )
                 for k in reversed(range(n))
             )
             quantum += (n + 3) // 4

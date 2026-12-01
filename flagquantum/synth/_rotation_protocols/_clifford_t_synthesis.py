@@ -224,9 +224,9 @@ def fallback_protocol(
                 rotation.p, theta, config
             )
         )
-        assert err_proj <= eps_rotation, (
-            f"err_proj={err_proj:e} eps_rotation={eps_rotation:e}"
-        )
+        assert (
+            err_proj <= eps_rotation
+        ), f"err_proj={err_proj:e} eps_rotation={eps_rotation:e}"
         eps_correction = min(
             (eps - err_proj) / max(abs_v2, 1 - success_probability), 0.1
         )

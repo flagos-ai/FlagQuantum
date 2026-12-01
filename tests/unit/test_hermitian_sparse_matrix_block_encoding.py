@@ -1,5 +1,15 @@
 """Check the locked Hermitian sparse fixtures, controlled swaps and symbolic costs."""
 
+from importlib import import_module as _optional_import
+
+from tests._reference_dependencies import unavailable_reference as _missing_reference
+
+try:
+    _optional_import("numpy")
+except ModuleNotFoundError as _dependency_error:
+    _missing_reference(_dependency_error)
+
+
 from dataclasses import asdict
 from itertools import product
 from math import acos, sqrt
@@ -385,10 +395,13 @@ def _assert_locked_hermitian_stream(
                 inputs,
             )
         if isinstance(bloq, Swap):
-            return tuple(
-                Instruction("swap", (left, right))
-                for left, right in zip(inputs["x"], inputs["y"], strict=True)
-            ), inputs
+            return (
+                tuple(
+                    Instruction("swap", (left, right))
+                    for left, right in zip(inputs["x"], inputs["y"], strict=True)
+                ),
+                inputs,
+            )
         return None
 
     expected, outputs = walk_source_graph(source, ports, ports, leaf)

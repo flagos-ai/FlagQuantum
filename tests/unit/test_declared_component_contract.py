@@ -1,5 +1,15 @@
 """Unchanged-source declaration calls establish ownership before implementation."""
 
+from importlib import import_module as _optional_import
+
+from tests._reference_dependencies import unavailable_reference as _missing_reference
+
+try:
+    _optional_import("attrs")
+except ModuleNotFoundError as _dependency_error:
+    _missing_reference(_dependency_error)
+
+
 from collections.abc import Callable
 from typing import Any
 

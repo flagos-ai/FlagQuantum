@@ -1,5 +1,15 @@
 """Blocked XOR calls preserve source flow and restore coherent borrowed banks."""
 
+from importlib import import_module as _optional_import
+
+from tests._reference_dependencies import unavailable_reference as _missing_reference
+
+try:
+    _optional_import("numpy")
+except ModuleNotFoundError as _dependency_error:
+    _missing_reference(_dependency_error)
+
+
 from hashlib import sha1
 from importlib.metadata import version
 from itertools import product

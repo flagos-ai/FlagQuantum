@@ -4,6 +4,16 @@
 
 """Close main-registration workflows through existing native owning modules."""
 
+from importlib import import_module as _optional_import
+
+from tests._reference_dependencies import unavailable_reference as _missing_reference
+
+try:
+    _optional_import("numpy")
+except ModuleNotFoundError as _dependency_error:
+    _missing_reference(_dependency_error)
+
+
 import io
 import json
 from base64 import b64decode

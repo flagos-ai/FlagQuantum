@@ -1,5 +1,15 @@
 """Combined catalog publication, domain documentation and source navigation witnesses."""
 
+from importlib import import_module as _optional_import
+
+from tests._reference_dependencies import unavailable_reference as _missing_reference
+
+try:
+    _optional_import("numpy")
+except ModuleNotFoundError as _dependency_error:
+    _missing_reference(_dependency_error)
+
+
 import importlib
 import json
 from pathlib import Path

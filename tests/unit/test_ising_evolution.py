@@ -21,7 +21,9 @@ from tests.unit.register_source_graph import walk_source_graph
 pytestmark = pytest.mark.unit
 
 
-def _source_instructions(source: Any, wires: tuple[int, ...]) -> tuple[Instruction, ...]:
+def _source_instructions(
+    source: Any, wires: tuple[int, ...]
+) -> tuple[Instruction, ...]:
     from qualtran.bloqs.basic_gates import CNOT, Rx, Rz
 
     def leaf(bloq, inputs, desired):

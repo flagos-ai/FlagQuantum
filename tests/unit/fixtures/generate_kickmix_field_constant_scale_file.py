@@ -54,12 +54,16 @@ def main() -> None:
                     "factor": hex(factor),
                     "modulus": modulus,
                     "rejected": rejected,
-                    "counts": {}
-                    if rejected
-                    else dict(Counter(line.split()[0] for line in records)),
-                    "sha256": None
-                    if rejected
-                    else hashlib.sha256("\n".join(records).encode()).hexdigest(),
+                    "counts": (
+                        {}
+                        if rejected
+                        else dict(Counter(line.split()[0] for line in records))
+                    ),
+                    "sha256": (
+                        None
+                        if rejected
+                        else hashlib.sha256("\n".join(records).encode()).hexdigest()
+                    ),
                 }
             )
     args.output.write_text(

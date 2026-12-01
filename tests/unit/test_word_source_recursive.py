@@ -1,5 +1,15 @@
 """Complete word, negation and subtraction source graphs retain recursive glyphs."""
 
+from importlib import import_module as _optional_import
+
+from tests._reference_dependencies import unavailable_reference as _missing_reference
+
+try:
+    _optional_import("numpy")
+except ModuleNotFoundError as _dependency_error:
+    _missing_reference(_dependency_error)
+
+
 from typing import Any
 
 import pytest
@@ -65,7 +75,9 @@ def test_whole_word_negation_and_subtraction_recursive_source_closure(
             try:
                 expected = _source_score(composite)
             except IndexError:
-                assert type(source).__name__ == "Add" and source.a_dtype.num_qubits == 64
+                assert (
+                    type(source).__name__ == "Add" and source.a_dtype.num_qubits == 64
+                )
             else:
                 actual = node.score()
                 assert isinstance(actual, dict)

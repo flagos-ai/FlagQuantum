@@ -1,3 +1,12 @@
+from importlib import import_module as _optional_import
+
+from tests._reference_dependencies import unavailable_reference as _missing_reference
+
+try:
+    _optional_import("numpy")
+except ModuleNotFoundError as _dependency_error:
+    _missing_reference(_dependency_error)
+
 #  Copyright 2025 Google LLC
 #
 #  Licensed under the Apache License, Version 2.0 (the "License");
@@ -47,9 +56,9 @@ def test_seeded_four_coordinate_targets(m: tuple[int, int, int, int]) -> None:
     solver = CliffordTRelativeNormSolver()
     got = solver.solve(target)
     assert got is not None
-    assert (got * got.conjugate()).to_zsqrt2()[0] == target, (
-        f"{got=} {w=} {target} {m=}"
-    )
+    assert (got * got.conjugate()).to_zsqrt2()[
+        0
+    ] == target, f"{got=} {w=} {target} {m=}"
 
 
 def test_exact_locked_witnesses_and_inert_rejection() -> None:

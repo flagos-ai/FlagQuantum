@@ -1,5 +1,15 @@
 """Whole-file metadata semantics against the locked example-factory source."""
 
+from importlib import import_module as _optional_import
+
+from tests._reference_dependencies import unavailable_reference as _missing_reference
+
+try:
+    _optional_import("numpy")
+except ModuleNotFoundError as _dependency_error:
+    _missing_reference(_dependency_error)
+
+
 import runpy
 from collections.abc import Callable, Iterator
 from dataclasses import FrozenInstanceError, replace

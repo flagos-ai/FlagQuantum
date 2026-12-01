@@ -52,11 +52,11 @@ def test_full_locked_comparison_streams() -> None:
         elif kind == "m":
             q_count, b_count = (n + 2) // 3, (n + 1) // 3
             right = tuple(
-                n + i // 3
-                if i % 3 == 0
-                else ClassicalFieldCoefficient(i // 3)
-                if i % 3 == 1
-                else i % 2 == 0
+                (
+                    n + i // 3
+                    if i % 3 == 0
+                    else ClassicalFieldCoefficient(i // 3) if i % 3 == 1 else i % 2 == 0
+                )
                 for i in reversed(range(n))
             )
         else:
