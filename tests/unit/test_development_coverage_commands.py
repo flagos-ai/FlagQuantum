@@ -365,6 +365,7 @@ def test_real_native_coverage_cli_and_profile(tmp_path: Path) -> None:
         PYTHONPATH=os.pathsep.join([str(tmp_path), *sys.path]),
         PYTEST_DISABLE_PLUGIN_AUTOLOAD="1",
         PYTEST_PLUGINS="pytest_cov.plugin,xdist.plugin",
+        COVERAGE_FILE=str(tmp_path / ".coverage"),
     )
 
     def run(mode: str, *arguments: str) -> subprocess.CompletedProcess[str]:

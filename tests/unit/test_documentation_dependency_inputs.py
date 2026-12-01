@@ -98,10 +98,7 @@ def test_actual_autobuild_serves_rebuilt_native_documentation(tmp_path: Path) ->
     (source / "conf.py").write_bytes((ROOT / "docs/conf.py").read_bytes())
     for name in ("_static", "_templates"):
         shutil.copytree(ROOT / "docs" / name, source / name)
-    (tmp_path / "assets").mkdir()
-    (tmp_path / "assets/logo_flagquantum.png").write_bytes(
-        (ROOT / "assets/logo_flagquantum.png").read_bytes()
-    )
+    shutil.copytree(ROOT / "docs/assets", source / "assets")
     page = source / "index.md"
     page.write_text("# Initial native document\n\nFirst content.\n")
     with socket.socket() as probe:

@@ -229,7 +229,10 @@ def test_symbolic_source_assumption_loss_and_native_physical_refusal(
     for native, original in zip(
         direct.functions[0].registers, source.signature, strict=True
     ):
-        assert native.dtype.encoding == "opaque" and native.bitsize is width
+        assert native.dtype.encoding == "opaque"
+        assert isinstance(native.bitsize, sympy.Symbol)
+        assert native.bitsize == width
+        assert native.bitsize.assumptions0 == width.assumptions0
         assert (native.name, native.bitsize, native.shape, native.side.name) == (
             original.name,
             original.bitsize,

@@ -39,5 +39,5 @@ html_sidebars = {
 }
 html_static_path = ["_static"]
 html_css_files = ["layout.css", "theme.css"]
-html_logo = "../assets/logo_flagquantum.png"
+html_logo = "assets/logo_flagquantum.png"
 html_favicon = "_static/favicon.png"
