@@ -35,6 +35,7 @@ checked-in disclosure a checked fact rather than a claim in a pull request.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from collections.abc import Sequence
 from pathlib import Path
@@ -170,6 +171,9 @@ def _git(root: Path, *arguments: str) -> str:
     completed = subprocess.run(
         ("git", *arguments),
         cwd=root,
+        env={
+            key: value for key, value in os.environ.items() if key != "GIT_INDEX_FILE"
+        },
         check=True,
         capture_output=True,
         text=True,

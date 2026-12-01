@@ -32,7 +32,14 @@ def _git(directory: Path, *arguments: str, data: bytes | None = None) -> bytes:
     return subprocess.check_output(
         ["git", "-C", str(directory), *arguments],
         input=data,
-        env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
+        env={
+            **{
+                key: value
+                for key, value in os.environ.items()
+                if key != "GIT_INDEX_FILE"
+            },
+            "GIT_NO_LAZY_FETCH": "1",
+        },
         stderr=subprocess.PIPE,
         timeout=15,
     )

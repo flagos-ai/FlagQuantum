@@ -108,7 +108,7 @@ def test_source_artifact_restores_the_exact_tree_and_rejects_another_commit(
     for directory in (source, target, temporary):
         directory.mkdir()
     environment = {
-        **os.environ,
+        **{key: value for key, value in os.environ.items() if key != "GIT_INDEX_FILE"},
         "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_CONFIG_GLOBAL": os.devnull,
         "RUNNER_TEMP": str(temporary),
@@ -400,7 +400,7 @@ def test_dependency_source_repair_verifies_git_transport_before_api_fallback(
         if step.get("id") == "source-repair"
     )
     environment = {
-        **os.environ,
+        **{key: value for key, value in os.environ.items() if key != "GIT_INDEX_FILE"},
         "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_CONFIG_GLOBAL": os.devnull,
         "RUNNER_TEMP": str(tmp_path),
@@ -530,7 +530,7 @@ def test_source_pack_uses_the_previous_pr_tree_with_verified_full_fallback(
     source = tmp_path / "source"
     source.mkdir()
     environment = {
-        **os.environ,
+        **{key: value for key, value in os.environ.items() if key != "GIT_INDEX_FILE"},
         "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_CONFIG_GLOBAL": os.devnull,
         "GITHUB_RUN_ID": "123",
@@ -654,7 +654,7 @@ def test_multi_commit_pr_pack_completes_an_older_consumer_without_api(
     source.mkdir()
     target.mkdir()
     environment = {
-        **os.environ,
+        **{key: value for key, value in os.environ.items() if key != "GIT_INDEX_FILE"},
         "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_CONFIG_GLOBAL": os.devnull,
         "GITHUB_EVENT_NAME": "pull_request",

@@ -1,5 +1,31 @@
 # Internal forwarder retirement
 
+## Synthetic Git fixture isolation
+
+Before implementation: current-head CI fails synthetic repository commits after
+per-job GIT_INDEX_FILE propagation. Fixture repositories must use their own
+indexes instead of inheriting the checkout index. Remove that variable only
+from synthetic fixture Git environments, retaining it for actual checkout
+readers and explicit workflow private-index tests. Reproduce with a sentinel
+ambient index and verify its bytes remain unchanged. Do not weaken evidence or
+source restoration assertions.
+
+Before implementation: make the repository-budget refusal test construct its
+own tracked source, benchmark and development-document files. Its zero-budget
+assertions must exercise measured fixture bytes regardless of the checkout's
+artifact population. Keep production budgets and all three refusals unchanged.
+
+Qualification: four complete Git/evidence files initially passed168cases in
+168.58seconds, but the outer ambient-index hash assertion detected one remaining
+unisolated shallow clone. Its environment is now isolated too. The repeated
+fixture-focused run excludes only three unchanged checked-in corpus scans;
+all165selected cases pass and the ambient checkout index hash remains unchanged.
+The earlier complete run covers the three corpus scans. Repository hygiene
+passes19cases2.52seconds after moving ignored build outputs to temporary storage;
+the initial link failure was confined to those generated copies. Black, Ruff
+and diff checks pass. Production source restoration, budget limits, evidence
+assertions and public API are unchanged.
+
 Baseline: `5f8e97c771925ebaf0a19f8fca26ab16c328ec4a`. Audited #1084 head: `9b1a8cd196f9d8b8427b382c404f66705cc57840`.
 
 The initial retirement removed 283 tracked files, including 138 root tool command wrappers. The later structured-namespace closeout removes its three unused import files and README as well. Public compatibility entries remain individually justified below; no private merge-buffer namespace is retained.
