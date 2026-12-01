@@ -1,5 +1,31 @@
 # Development requirement lock compiler audit
 
+## Complete remaining lock inventory, 2026-12-01
+
+A read-only metadata survey covers every pin in all seven remaining scientific
+locks using the actual G2 runner search paths. Exact candidate availability
+does not establish which version imports first or a coherent executable environment.
+
+| Profile | Pins | Exact candidate | Missing distribution | Other version only |
+| --- | --- | --- | --- | --- |
+| dev | 250 | 130 | 71 | 49 |
+| docs | 194 | 103 | 54 | 37 |
+| format | 168 | 75 | 54 | 39 |
+| mypy | 168 | 73 | 55 | 40 |
+| pylint | 200 | 99 | 58 | 43 |
+| pytest | 182 | 77 | 60 | 45 |
+| runtime | 162 | 72 | 53 | 37 |
+
+The formatter and typing locks include the complete runtime dependency input.
+Their accepted direct tool witnesses therefore cannot close these environments.
+The external receipt g2-full-lock-metadata-audit-20261201.json records source
+SHA256 hashes, every candidate package version and unresolved active requirement
+edges. These are metadata diagnostics rather than execution certificates.
+All seven parents remain open. Scientific installation remains declined.
+No packages were installed and no quantum resource or execution claim is added.
+The initial publication attempt failed because the filesystem could not create
+temporary data or the Git index lock. Existing source and evidence were retained.
+
 ## Current container migration disposition — 2026-11-30
 
 Q-0093 and Q-0111 satisfy the approved faithful-migration closure rule after
