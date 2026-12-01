@@ -219,7 +219,10 @@ def test_cpu_pytest_tiers_use_sixteen_bounded_work_stealing_workers() -> None:
         assert "python -m pip check" in commands
         assert 'test "$sha" = "$GITHUB_SHA"' in commands
         assert 'git checkout --force --detach "$sha"' in commands
-        assert 'test "$(git rev-parse HEAD)" = "$GITHUB_SHA"' in commands
+        assert (
+            'test "$(GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git rev-parse HEAD)" = "$GITHUB_SHA"'
+            in commands
+        )
         tier_steps.extend(
             step
             for step in _steps("ci.yml", job)
@@ -673,7 +676,10 @@ def test_native_fermion_uses_isolated_cpu_capacity_for_trusted_changes() -> None
     )
     assert 'test "$sha" = "$GITHUB_SHA"' in commands
     assert 'git checkout --force --detach "$sha"' in commands
-    assert 'test "$(git rev-parse HEAD)" = "$GITHUB_SHA"' in commands
+    assert (
+        'test "$(GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git rev-parse HEAD)" = "$GITHUB_SHA"'
+        in commands
+    )
     assert "importlib.util.find_spec(name) is None" in commands
     assert "tests/integration/test_native_chemistry_driver.py" in commands
     assert _document("ci.yml")["jobs"]["package"]["runs-on"] == "ubuntu-22.04"

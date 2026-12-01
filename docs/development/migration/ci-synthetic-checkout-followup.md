@@ -12,3 +12,11 @@ Verification: all three complete files passed, 41 tests in 1.20 seconds, with
 GIT_INDEX_FILE pointing to an absent ambient path. The ambient index remained
 absent after the run. This is fixture isolation, not removal of the actual
 checkout private-index protection. Other failed CI jobs still require review.
+
+Before follow-up: logs143063607288 and143063631642 expose the same obsolete
+exact-source command assertion in two capacity-policy scenarios. Require the
+explicit private-index rev-parse command while retaining exact GITHUB_SHA
+equality and all existing capacity, trust and dependency isolation assertions.
+
+Capacity-policy complete-file verification:67passed10.77seconds. No capacity
+limit, test selection, SHA equality or trusted-change admission was relaxed.
