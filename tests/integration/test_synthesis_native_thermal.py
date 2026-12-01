@@ -77,7 +77,7 @@ def test_complete_channel_and_all_reset_environment(
     assert resources.channel_count == 8 * rounds
     assert program.report["workspace_qubits"] == 0
     if rounds == 50 and phase == 0:
-        assert resources.n_operations == 57700
+        assert resources.n_operations == 57650
         original = synth.synthesize(_original())
         original_state = fq.run(original).state
         assert isinstance(original_state, torch.Tensor)

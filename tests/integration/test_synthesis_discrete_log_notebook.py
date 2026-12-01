@@ -24,7 +24,7 @@ pytestmark = pytest.mark.integration
 
 @pytest.mark.parametrize(
     "modulus,seed,logarithm,qubits,operations,depth",
-    [(5, 1605, 3, 8, 65, 50), (13, 1613, 8, 16, 1068, 872)],
+    [(5, 1605, 3, 8, 65, 50), (13, 1613, 8, 16, 1068, 878)],
 )
 def test_original_shots_recovery_full_state_and_resources(
     modulus: int, seed: int, logarithm: int, qubits: int, operations: int, depth: int

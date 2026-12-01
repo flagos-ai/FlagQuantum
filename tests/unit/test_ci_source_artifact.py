@@ -104,6 +104,7 @@ def test_source_artifact_restores_the_exact_tree_and_rejects_another_commit(
         "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_CONFIG_GLOBAL": os.devnull,
         "RUNNER_TEMP": str(temporary),
+        "RUNNER_ENVIRONMENT": "github-hosted",
     }
 
     def git(*arguments: str, cwd: Path = source) -> str:

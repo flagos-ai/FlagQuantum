@@ -41,7 +41,7 @@ def test_original_native_notebook_resources_and_complex_amplitudes() -> None:
     assert isinstance(resource, ResourceEstimate)
     assert resource.n_qubits == 4
     assert sum(resource.operation_counts.values()) == 12
-    assert resource.depth == 8
+    assert resource.depth == 11
     assert resource.operation_counts == {"h": 4, "cphase": 6, "swap": 2}
     assert program.report["workspace_qubits"] == 0
     assert program.report["source_format"] == "python"

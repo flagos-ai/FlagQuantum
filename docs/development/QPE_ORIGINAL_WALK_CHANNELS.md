@@ -226,3 +226,20 @@ for typed Cirq import, recursive controls and QFT/QPE entry points. The complete
 75-check Fourier group also passed. Strict typing, formatting, lint and scope
 checks passed for the modified production owners. Remote full CI remains the
 merge acceptance authority.
+
+
+The source-order Fourier reconciliation also changes the static CX/U3 schedule
+in the sawtooth-map caller. Local replays at 0, 1, 2, 4, 6 and 8 kicks measure
+depths 1, 59, 117, 233, 349 and 465, with 28 CX per kick. Complete native and
+converted complex states match the independent Fourier/diagonal target. The
+integration assertion records these measured 58-layer blocks. The primitive
+admission import inventory records the remaining public qft consumer,
+measure_qft. Textbook QPE imports the shared source-order kernel directly to
+preserve source adjoint moment order.
+
+The complete consumer regression also records the four-qubit Fourier schedule
+at depth 11 (12 operations), Shor at depth 1885 (2116 operations), and discrete
+log modulo 13 at depth 878 (1068 operations). Ordered quantum operands and all
+complex-state and clean-workspace checks remain active. The thermal caller's
+50 rounds measure 57650 operations after the shared order change. These are
+static sequence resources, separately from source model estimates.
