@@ -131,3 +131,24 @@ in 0.51 seconds. CPU-budget and dependency-policy tests already pass unchanged.
 All four added runner labels preexist in the workflow. Published timing remains
 unproven. Runtime shard38 includes one206.47-second case and setup overhead;
 it remains a measured gap rather than receiving an unqualified shard increase.
+
+## Eight-shard routing witness reconciliation
+
+Coverage shard 234 fails because the routing witness still requires four core
+shards after the measured wall-time correction. Update the explicit expected
+matrix to eight and recipient cardinality to ten (two older-Python jobs plus
+eight Python 3.12 shards). Retain qualified-slot membership, runtime exclusion,
+coverage exclusion and six distinct host checks: added slots use the same four
+qualified core hosts. Run the complete runner-routing file and partition tests.
+
+Complete routing verification exposes a real slot collision: the four newly
+selected labels already belong to runtime jobs. Replace only those core routing
+entries with qualified, unused slots on the same six existing core hosts:
+14/cpu01, 14/cpu16, 17/cpu16, and 11/cpu02. Preserve the eight-way partition and
+all separation assertions. Qualification ledger and workflow/coverage ownership
+were inspected before selection.
+
+Qualification after slot correction: all 36 runner-routing and deterministic
+partition tests pass in 1.83 seconds. Ruff, Black and diff whitespace checks pass.
+This verifies routing membership and separation; published wall-time and full
+CI acceptance remain pending.

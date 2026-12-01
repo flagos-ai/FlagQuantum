@@ -409,7 +409,7 @@ def test_core_recipients_are_qualified_and_do_not_share_fixed_workloads() -> Non
     recipients: list[str] = []
     for name, key, values in (
         ("cpu-core", "python-version", ["3.10", "3.11"]),
-        ("cpu-core-3-12-tests", "shard", [0, 1, 2, 3]),
+        ("cpu-core-3-12-tests", "shard", list(range(8))),
     ):
         job = jobs[name]
         assert job["strategy"]["matrix"] == {key: values}
@@ -421,7 +421,7 @@ def test_core_recipients_are_qualified_and_do_not_share_fixed_workloads() -> Non
         mapping = json.loads(literal)
         assert set(mapping) == {str(value) for value in values}
         recipients.extend(mapping[str(value)] for value in values)
-    assert len(set(recipients)) == 6
+    assert len(set(recipients)) == 10
     assert set(recipients) <= qualified
     assert not set(recipients) & runtime
     assert len({recipient.split("-cpu")[0] for recipient in recipients}) == 6
