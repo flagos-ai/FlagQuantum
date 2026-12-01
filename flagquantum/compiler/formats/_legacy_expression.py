@@ -515,7 +515,15 @@ def parse_legacy_expression(text: str) -> Expr:
                 if isinstance(piecewise, Expr):
                     return piecewise
             if name in _FUNCTIONS:
-                values = tuple(evaluate(arg) for arg in node.args)
+                values = tuple(
+                    (
+                        sympy.Tuple(*(evaluate(item) for item in arg.elts))
+                        if name in {"bell", "KroneckerDelta"}
+                        and isinstance(arg, ast.Tuple)
+                        else evaluate(arg)
+                    )
+                    for arg in node.args
+                )
                 _check_combinatorial_budget(name, values)
                 result = getattr(sympy, name)(*values)
                 if isinstance(result, sympy.Expr):

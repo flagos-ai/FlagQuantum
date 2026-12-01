@@ -866,3 +866,54 @@ def test_algebraic_root_rejects_invalid_or_unbounded_construction(text: str) -> 
     proto = import_module("qualtran.protos.args_pb2").IntOrSympy(sympy_expr=text)
     with pytest.raises(SerializationError):
         native.deserialize_integer_argument(proto.SerializeToString())
+
+
+@pytest.mark.parametrize(
+    "text",
+    (
+        "KroneckerDelta(i, j, (0, 3))",
+        "KroneckerDelta(i, j, (x, y))",
+        "bell(n, k, (x, y))",
+        "bell(n, k, (x, y, z))",
+        "x + bell(n, k, (x, y))",
+        "Piecewise((bell(n, k, (x, y)), x > 0), (KroneckerDelta(i, j, (0, 3)), True))",
+    ),
+)
+def test_tuple_function_arguments_preserve_source_bytes_and_values(text: str) -> None:
+    source = import_module("qualtran.serialization.args")
+    value = sympy.sympify(text)
+    wire = source.int_or_sympy_to_proto(value)
+    restored = native.deserialize_integer_argument(wire.SerializeToString())
+    assert isinstance(restored, sympy.Expr)
+    assert restored == source.int_or_sympy_from_proto(wire)
+    assert type(restored) is type(value)
+    assert native.serialize_integer_argument(restored) == wire.SerializeToString()
+    substitution = {
+        sympy.Symbol(key): value
+        for key, value in {
+            "n": 3,
+            "k": 2,
+            "x": 2,
+            "y": 4,
+            "z": 5,
+            "i": 1,
+            "j": 1,
+        }.items()
+    }
+    assert restored.subs(substitution) == value.subs(substitution)
+
+
+@pytest.mark.parametrize(
+    "text",
+    (
+        "sin((x, y))",
+        "bell(n, k, ((x, y), z))",
+        "bell(n, k, (__import__('os'), y))",
+        "KroneckerDelta(i, j, (x.real, y))",
+        "KroneckerDelta(i, j, (x[0], y))",
+    ),
+)
+def test_tuple_function_arguments_keep_expression_refusals(text: str) -> None:
+    wire = native._integer_message()(sympy_expr=text).SerializeToString()
+    with pytest.raises(SerializationError):
+        native.deserialize_integer_argument(wire)
