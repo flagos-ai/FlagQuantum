@@ -68,3 +68,21 @@ def test_rejects_invalid_channels() -> None:
         noisy_pauli_rotation("Z", 0.5, 0.5, 0.5, (0,))
     with pytest.raises(ValueError, match="X or Z"):
         storage_error("Y", (0.1,), (0,))
+
+
+@pytest.mark.parametrize("kind", ("X", "Z"))
+def test_constant_storage_scalar_sqrt_preserves_last_bit(kind: str) -> None:
+    from math import sqrt
+
+    probability = 1 - 0.9999999999989319
+    (operation,) = storage_error(kind, (probability,), (0,))
+    assert operation.matrix is not None
+    assert operation.matrix[0][0, 0].real.item() == sqrt(1 - probability)
+
+
+@pytest.mark.parametrize("probability", (-0.1, 1.1))
+def test_constant_storage_retains_probability_refusal(probability: float) -> None:
+    from flagquantum.errors import ValidationError
+
+    with pytest.raises(ValidationError, match="probability must be between 0 and 1"):
+        storage_error("X", (probability,), (0,))

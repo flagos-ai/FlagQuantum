@@ -278,3 +278,17 @@ scope, language, architecture, IR and protected API checks pass. The complete
 720-finding dependency baseline is identical. The earlier broad-suite diagnostic
 remains open as documented above. CPU arithmetic qualification and the original
 source's mathematical and backend boundaries remain explicit.
+
+
+### Linux constant storage square roots
+
+A Linux Torch 2.14.1+cpu probe reproduced a one-ulp square-root difference at
+1-p = 0.9999999999989319 for distances (11, 5, 5). Torch returns
+0x1.fffffffffed36p-1; NumPy and scalar math.sqrt both return
+0x1.fffffffffed35p-1. This changes the storage Kraus payload before contraction.
+The factory-specific immutable scalar storage channels now use math.sqrt,
+already used by its noisy rotations. Generic trainable channel factories retain
+their Torch implementation. Channel names, parameters, completeness checks,
+probability refusals, wire order and resource counts are retained. Local full
+density and factory regression passes 101 cases including exact complex entries
+and large-demand integer ceilings. Linux complete-source CI remains required.

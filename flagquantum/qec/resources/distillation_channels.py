@@ -12,11 +12,10 @@ import torch
 from flagquantum.core.operators.channels import (
     KrausChannel,
     _pauli_basis,
-    bit_flip_channel,
-    phase_flip_channel,
 )
 
 from ...core.ir import Instruction
+from ...errors import ValidationError
 
 _DTYPE = torch.complex128
 
@@ -53,11 +52,18 @@ def storage_error(
     """Apply each independent X or Z storage error to its declared qubit."""
     if kind not in ("X", "Z"):
         raise ValueError("Storage error must be X or Z")
-    channel_factory = bit_flip_channel if kind == "X" else phase_flip_channel
+    identity, x, _, z = _pauli_basis(dtype=_DTYPE, device="cpu")
+    error = x if kind == "X" else z
     instructions = []
     for probability, wire in zip(probabilities, qubits, strict=True):
-        channel = channel_factory(
-            torch.tensor(probability, dtype=torch.float64), dtype=_DTYPE, device="cpu"
+        if probability < 0 or probability > 1:
+            raise ValidationError("probability must be between 0 and 1.")
+        # These source probabilities are immutable scalar model inputs.
+        # Torch's CPU sqrt can differ from the scalar reference by one ulp.
+        channel = KrausChannel(
+            "bit_flip" if kind == "X" else "phase_flip",
+            (sqrt(1 - probability) * identity, sqrt(probability) * error),
+            (("probability", probability),),
         )
         instructions.append(
             Instruction(
