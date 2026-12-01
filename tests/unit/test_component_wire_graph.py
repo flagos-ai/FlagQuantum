@@ -2,7 +2,12 @@
 
 from typing import Any
 
-import numpy as np
+from tests._reference_dependencies import unavailable_reference
+
+try:
+    import numpy as np
+except ModuleNotFoundError as error:
+    unavailable_reference(error)
 import pytest
 import torch
 
@@ -33,7 +38,10 @@ pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 def test_lazy_words_earliest_layers_seed_cleanup_and_complex_tensor(
     shaped: bool,
 ) -> None:
-    import cirq
+    try:
+        import cirq
+    except ModuleNotFoundError as error:
+        unavailable_reference(error)
     from qualtran.cirq_interop import cirq_optree_to_cbloq
 
     ports = Signature(

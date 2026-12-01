@@ -127,3 +127,22 @@ the shared injection owner. Black, Ruff, Simulation scope and whitespace checks
 pass. Global unmodified dependency policy reports441findings, down from457.
 Full workflow acceptance remains open. Receipts use
 g2-classical-guards-{regression,injection,strict,black,ruff,dependencies}-20261201.log.
+
+## Complete component consumer collection boundaries, 2026-12-01
+
+Sixteen complete component consumer files now retain optional NumPy absence
+through the existing unavailable_reference policy. This covers adjoint/control,
+AutoPartition, bit and opaque values, casts, control extension/selection, dense
+and superoperator tensors, builder/rebindings, pure evaluation, trace-only,
+wire graphs and zero initialization. The wire-graph Cirq leaf uses the same
+policy. Mandatory absence remains a ModuleNotFoundError.
+
+All1209complete consumer and shared-injection cases pass in133.74seconds.
+Strict typing passes the shared injection owner; Black/Ruff, Compiler scope,
+architecture, IR/API and whitespace checks pass. The unmodified global dependency
+checker reports424findings, down from441. Full workflow acceptance remains open.
+The separate UI export change was withdrawn after two disk-full export attempts.
+Only generated current-run catalogue outputs were removed (about229MiB each
+attempt); source files, reference environments and existing evidence remain.
+Receipts use g2-component-guards-{regression,strict,black,ruff,architecture,ir,
+api,dependencies}-20261201.log. Failed UI receipts remain separately recorded.
