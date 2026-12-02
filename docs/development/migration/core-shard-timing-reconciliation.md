@@ -137,4 +137,3 @@ ambiguity, partial mappings and removal retain their previous resolution rules.
 Ruff/Black and receipt links pass. This removes repeated JSON decoding without
 weakening a contract or changing shard coverage; actual final remote job durations
 still require measurement on the next published commit.
-
