@@ -373,6 +373,9 @@ def run_planned_partition(
             if payload["shard_count"] != count or payload["shard_index"] != index:
                 raise ValueError("Shared pytest plan has the wrong shard coordinates")
             shutil.copytree(source, selection)
+            collection_report = Path(shared_plan) / "collection.xml"
+            if collection_report.is_file():
+                shutil.copyfile(collection_report, directory / "collection.xml")
         else:
             print("+ " + " ".join(collect), flush=True)
             result = subprocess.run(collect, cwd=cwd, env=environment)

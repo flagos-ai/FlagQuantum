@@ -50,7 +50,7 @@ def test_complete_packaging_input_and_active_installed_closure() -> None:
             installed[canonicalize_name(requirement.name)].version
             in requirement.specifier
         )
-    assert len(installed) == 32
+    assert len(installed) == (37 if sys.platform == "linux" else 32)
     for name, distribution in installed.items():
         notices = [
             path

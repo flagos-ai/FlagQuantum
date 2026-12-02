@@ -61,6 +61,7 @@ def test_shared_plan_preserves_selection_without_global_recollection(
 
 
 def environment(root: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.delenv("FQ_PYTEST_SHARD_PLAN", raising=False)
     (root / "tests").mkdir()
     (root / "pytest.ini").write_text(
         "[pytest]\nmarkers =\n    integration\n    slow\n    unit\n"
