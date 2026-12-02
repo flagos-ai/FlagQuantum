@@ -124,7 +124,9 @@ def test_complete_factory_exact_numerical_and_large_demand_boundary(
                 1 - np.trace(native_projected.numpy() @ target_density)
             ).item(),
         }
-        assert actual_output == expected_output, observations
+        pytest.fail(
+            f"Exact output mismatch {actual_output!r} != {expected_output!r}; {observations!r}"
+        )
     for demand in (0, 1, 3, 2_500_000_000_091, 10**14, 2**53 + 1, 10**18):
         gates = GateCost(t=demand)
         source_gates = GateCounts(t=demand)
