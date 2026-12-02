@@ -27,23 +27,6 @@ from typing import TYPE_CHECKING, Any
 #: out-of-memory error instead of an unrecoverable fault.
 FLAT_LOCAL_MAX_AMPLITUDES = 1 << 32
 
-_EXPORT_MODULES = {
-    "fused_complex_bmm": "complex_bmm",
-    "fused_complex_layout_bmm": "complex_bmm",
-    "fused_mps_one_site": "mps_one_site",
-    "fused_mps_two_site": "mps_two_site",
-    "heisenberg_hva_forward_tangents": "hva_forward_tangent",
-    "cx_sequence": "statevector_gates",
-    "repeated_rx_rz": "single_qubit_loop",
-    "repeated_rx_rz_tangents": "single_qubit_loop",
-    "ry_rz_pair": "statevector_gates",
-    "single_qubit_matrix": "statevector_gates",
-    "statevector_marginal_probabilities": "statevector_measurement",
-    "statevector_pauli_expectation": "statevector_measurement",
-    "statevector_probabilities": "statevector_measurement",
-    "repeated_rxx_ryy_rzz_tangents": "two_qubit_pauli_tangent",
-}
-
 if TYPE_CHECKING:
     from .complex_bmm import (
         fused_complex_bmm,
@@ -75,11 +58,42 @@ if TYPE_CHECKING:
 
 def __getattr__(name: str) -> Any:
     """Load an accelerator kernel only when that kernel is requested."""
-    try:
-        module_name = _EXPORT_MODULES[name]
-    except KeyError as exc:
-        raise AttributeError(name) from exc
-    value = getattr(import_module(f"{__name__}.{module_name}"), name)
+    if name in ("fused_complex_bmm", "fused_complex_layout_bmm"):
+        module = import_module("flagquantum.simulation.kernels.triton.complex_bmm")
+    elif name == "fused_mps_one_site":
+        module = import_module("flagquantum.simulation.kernels.triton.mps_one_site")
+    elif name == "fused_mps_two_site":
+        module = import_module("flagquantum.simulation.kernels.triton.mps_two_site")
+    elif name == "heisenberg_hva_forward_tangents":
+        module = import_module(
+            "flagquantum.simulation.kernels.triton.hva_forward_tangent"
+        )
+    elif name in ("cx_sequence", "ry_rz_pair", "single_qubit_matrix"):
+        module = import_module(
+            "flagquantum.simulation.kernels.triton.statevector_gates"
+        )
+    elif name in ("repeated_rx_rz", "repeated_rx_rz_tangents"):
+        module = import_module(
+            "flagquantum.simulation.kernels.triton.single_qubit_loop"
+        )
+    elif name in (
+        "statevector_marginal_probabilities",
+        "statevector_pauli_expectation",
+        "statevector_probabilities",
+    ):
+        module = import_module(
+            "flagquantum.simulation.kernels.triton.statevector_measurement"
+        )
+    elif name == "repeated_rxx_ryy_rzz_tangents":
+        module = import_module(
+            "flagquantum.simulation.kernels.triton.two_qubit_pauli_tangent"
+        )
+    else:
+        try:
+            raise KeyError(name)
+        except KeyError as exc:
+            raise AttributeError(name) from exc
+    value = getattr(module, name)
     globals()[name] = value
     return value
 
