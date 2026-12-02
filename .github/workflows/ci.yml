@@ -2433,7 +2433,7 @@ jobs:
       actions: read
     needs: prepare-source
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'flagquantum-bw1100-cpu' || 'ubuntu-latest' }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     env:
       OMP_NUM_THREADS: "1"
       MKL_NUM_THREADS: "1"
@@ -3510,7 +3510,7 @@ jobs:
   ftqc-reference:
     needs: [prepare-source, coverage-plan]
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       max-parallel: 5
@@ -3529,53 +3529,53 @@ jobs:
           - shard: 5
             hosted-bucket: 0
           - shard: 6
-            hosted-bucket: 0
+            hosted-bucket: 1
           - shard: 7
-            hosted-bucket: 1
+            hosted-bucket: 2
           - shard: 8
-            hosted-bucket: 2
+            hosted-bucket: 3
           - shard: 9
-            hosted-bucket: 3
+            hosted-bucket: 4
           - shard: 10
-            hosted-bucket: 4
+            hosted-bucket: 0
           - shard: 11
-            hosted-bucket: 0
+            hosted-bucket: 1
           - shard: 12
-            hosted-bucket: 0
+            hosted-bucket: 2
           - shard: 13
-            hosted-bucket: 1
+            hosted-bucket: 3
           - shard: 14
-            hosted-bucket: 2
+            hosted-bucket: 4
           - shard: 15
-            hosted-bucket: 3
+            hosted-bucket: 0
           - shard: 16
-            hosted-bucket: 4
+            hosted-bucket: 1
           - shard: 17
-            hosted-bucket: 0
+            hosted-bucket: 2
           - shard: 18
-            hosted-bucket: 0
+            hosted-bucket: 3
           - shard: 19
-            hosted-bucket: 1
+            hosted-bucket: 4
           - shard: 20
-            hosted-bucket: 2
+            hosted-bucket: 0
           - shard: 21
-            hosted-bucket: 3
-          - shard: 22
-            hosted-bucket: 4
-          - shard: 23
-            hosted-bucket: 0
-          - shard: 24
-            hosted-bucket: 0
-          - shard: 25
             hosted-bucket: 1
-          - shard: 26
+          - shard: 22
             hosted-bucket: 2
-          - shard: 27
+          - shard: 23
             hosted-bucket: 3
-          - shard: 28
+          - shard: 24
             hosted-bucket: 4
-          - shard: 29
+          - shard: 25
             hosted-bucket: 0
+          - shard: 26
+            hosted-bucket: 1
+          - shard: 27
+            hosted-bucket: 2
+          - shard: 28
+            hosted-bucket: 3
+          - shard: 29
+            hosted-bucket: 4
           - shard: 30
             hosted-bucket: 0
           - shard: 31

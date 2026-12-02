@@ -94,7 +94,7 @@ from flagquantum.algorithms.primitives import modular_exponentiation
 from flagquantum.algorithms.primitives.modular_exponentiation import (
     ModularExponentiation,
 )
-from flagquantum.testing.component_examples import (
+from flagquantum_validation.component_examples import (
     ComponentDocumentation,
     component_example,
 )

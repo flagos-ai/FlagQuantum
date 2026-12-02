@@ -333,7 +333,16 @@ def test_resolved_symbolic_source_replaces_uniform_execution(
         == json.loads(emitter.snapshots[int(adjoint)].to_json())["instructions"]
     )
     expected = DynamicCircuit(native.qubit_count).append(native).to_ir()
-    assert Counter(g.name for g in imported.instructions) == Counter(
+    from flagquantum.ecosystem.cirq._component_snapshot import _snapshot
+
+    # Compare the same matrix-leaf boundary. The normal emitter expands SDK
+    # single-qubit recipes, whose Euler choices can depend on rounding. Its
+    # expanded executable stream is still certified against native below.
+    leaf_source = source.adjoint() if adjoint else source
+    source_leaves, _ = _snapshot(
+        leaf_source, restored.layout, expand_single_qubit_matrices=False
+    )
+    assert Counter(g.name for g in source_leaves.instructions) == Counter(
         g.name for g in expected.instructions
     )
     branches = []

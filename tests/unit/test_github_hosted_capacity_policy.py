@@ -329,6 +329,15 @@ def test_dependency_bounds_retain_the_full_matrix_on_isolated_cpu_runners() -> N
     assert "--no-deps" not in project["run"]
 
 
+def test_reference_shards_balance_the_existing_hosted_slots() -> None:
+    job = _document("ci.yml")["jobs"]["ftqc-reference"]
+    rows = job["strategy"]["matrix"]["include"]
+    assert [row["shard"] for row in rows] == list(range(32))
+    assert job["strategy"]["max-parallel"] == 5
+    assert all(row["hosted-bucket"] == row["shard"] % 5 for row in rows)
+    assert job["timeout-minutes"] == 90
+
+
 def test_pull_requests_use_compatibility_smoke_on_older_python() -> None:
     document = _document("ci.yml")
     jobs = document.get("jobs")
