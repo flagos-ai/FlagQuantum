@@ -33915,6 +33915,51 @@
       "same_import_path": false,
       "compatibility": "none",
       "retirement": "Private Fourier recipe moved to phase family; direct consumers updated without forwarding."
+    },
+    {
+      "group": "compiler",
+      "old": "flagquantum/compiler/registers/_arithmetic_kernels.py",
+      "new": "flagquantum/compiler/registers/arithmetic/_arithmetic_kernels.py",
+      "symbols": [
+        "ripple_add",
+        "ripple_subtract_mod",
+        "ripple_add_modular",
+        "_ripple_add",
+        "multiply_accumulate",
+        "_multiplication_bits",
+        "square_accumulate",
+        "_validate_product_maps",
+        "_controlled_increment",
+        "constant_multiply_accumulate",
+        "xor_add_parts",
+        "comparison_xor",
+        "borrowed_less_xor"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Internal arithmetic implementation moved to arithmetic family; direct consumers use owner without forwarding."
+    },
+    {
+      "group": "compiler",
+      "old": "flagquantum/compiler/registers/arithmetic.py",
+      "new": "flagquantum/compiler/registers/arithmetic/addition.py",
+      "symbols": [
+        "controlled_add_or_subtract_ir",
+        "add_ir",
+        "measurement_add_or_subtract_ir"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Internal arithmetic implementation moved to arithmetic family; direct consumers use owner without forwarding."
+    },
+    {
+      "group": "compiler",
+      "old": "flagquantum/compiler/registers/arithmetic.py",
+      "new": "flagquantum/compiler/registers/arithmetic/__init__.py",
+      "symbols": [],
+      "same_import_path": true,
+      "compatibility": "none",
+      "retirement": "Module namespace becomes the owning arithmetic package; no former implementations are reexported."
     }
   ],
   "retired_namespace_parents": [

@@ -41,7 +41,7 @@ from flagquantum.compiler.frontends._structured.verifier import (
     HybridVerificationError,
 )
 from flagquantum.compiler.optimization.resource_estimation import estimate_resources
-from flagquantum.compiler.registers._arithmetic_kernels import (
+from flagquantum.compiler.registers.arithmetic._arithmetic_kernels import (
     borrowed_less_xor,
     comparison_xor,
     constant_multiply_accumulate,

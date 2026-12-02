@@ -7,7 +7,7 @@ low sum in b and its high bit in carry_out. No execution objects enter here.
 
 from collections.abc import Iterator
 
-from ...core.ir import Instruction
+from ....core.ir import Instruction
 
 
 def ripple_add(

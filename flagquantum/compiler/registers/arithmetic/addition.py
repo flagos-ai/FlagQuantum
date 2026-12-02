@@ -9,7 +9,7 @@
 
 """Register-level arithmetic decompositions."""
 
-from ...core.ir import Instruction
+from ....core.ir import Instruction
 from ._arithmetic_kernels import ripple_add_modular
 
 

@@ -1,7 +1,7 @@
 # Register decompositions
 
 Compiler owns shared register-level instruction decompositions here.
-`arithmetic.py` and `_arithmetic_kernels.py` implement arithmetic circuits,
+`arithmetic/addition.py` and `arithmetic/_arithmetic_kernels.py` implement arithmetic circuits,
 `phase/_fourier_kernels.py` and `phase_gradient.py` implement Fourier and phase
 primitives, and `qrom.py`, `qroam.py` and `unary_iteration.py` implement lookup
 circuits. Construction and algorithm consumers compose these instructions.

@@ -231,7 +231,7 @@ def test_paired_qrom_erasure_on_native_dynamic_runtime() -> None:
 
 
 def test_controlled_adder_preserves_complex_superposition() -> None:
-    from flagquantum.compiler.registers.arithmetic import (
+    from flagquantum.compiler.registers.arithmetic.addition import (
         measurement_add_or_subtract_ir,
     )
 

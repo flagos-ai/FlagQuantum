@@ -22,7 +22,7 @@ from flagquantum.compiler.frontends._structured.model import (
     ValueId,
 )
 from flagquantum.compiler.frontends._structured.verifier import HybridVerificationError
-from flagquantum.compiler.registers._arithmetic_kernels import ripple_add
+from flagquantum.compiler.registers.arithmetic._arithmetic_kernels import ripple_add
 from flagquantum.core.ir import CircuitIR
 
 pytestmark = pytest.mark.unit
