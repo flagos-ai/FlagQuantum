@@ -14,7 +14,7 @@ The Compiler team owns conversion of verified construction programs into
 | `controls.py` | Bounded controlled operations and modular exponentiation |
 | `transforms.py` | Pattern gates and real-transform decomposition |
 
-Source capture belongs to `../frontend/`. Semantic verification and candidate
+Source capture belongs to `../../frontends/python/`. Semantic verification and candidate
 selection belong to `../verification/` and `../scheduling/`. This package must not
 select runtime backends, execute circuits, submit jobs or define another IR.
 Allowed dependencies are existing Core circuit semantics, construction models,
@@ -28,7 +28,7 @@ The public workflow uses `flagquantum.synth.qfunc` and
 `arithmetic.schedule_arithmetic`, `registers.schedule_register_program`,
 `boolean.lower_boolean_value` and `gate_tape.expand_gate_tape`.
 Consumers import the authoritative modules directly. Former private lowering
-aliases were retired under the [parent migration](../README.md#retired-private-imports).
+aliases were retired under the [parent migration](../PROFILE.md#retired-private-imports).
 
 ## Make and verify a small change
 

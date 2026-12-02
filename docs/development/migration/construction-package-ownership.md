@@ -48,3 +48,15 @@ Black pass across 251 Python files. Setuptools discovers all canonical packages
 and no retired package. PROFILE.md relative links resolve. Full built artifact
 and published-head CI acceptance remain pending; do not claim them from package
 discovery. Supplemental policy/census tests are still running.
+
+
+Before CI link repair: current a3 quality and core shard0 both reject stale
+Compiler README links after package retirement; quality additionally identifies
+frontend/codegen parent anchors and the density module link. Update all eight
+reported links to canonical directories/profile anchors and correct adjacent
+owner descriptions. Preserve detailed documentation, tests and checker rules.
+Run both exact hygiene test and full documentation link gate.
+
+CI link repair qualification: full checker inspected2001Markdownfiles with all
+local targets/anchors resolving. Exact failed hygiene test1passed0.29s. No
+checker/test exclusions or contract changes; diffcheck passed.

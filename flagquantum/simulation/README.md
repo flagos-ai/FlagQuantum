@@ -15,7 +15,7 @@ Runtime owns those decisions and calls the appropriate numerical primitives.
 | Dense gates, sampling, and adjoints | [statevector/](statevector/README.md) |
 | MPS updates, factorization, and truncation | [mps/](mps/README.md) |
 | Contraction, slicing, and pullbacks | [tensor_network/](tensor_network/README.md) |
-| Exact noisy evolution | [density_matrix.py](density_matrix.py) |
+| Exact noisy evolution | [density_matrix.py](density_matrix/) |
 | Continuous-time Lindblad evolution | [lindblad.py](lindblad.py) |
 | Clifford sampling beyond an amplitude store | [stabilizer/](stabilizer/README.md) |
 | Reusable arithmetic and precision | [numerics/](numerics/README.md) |

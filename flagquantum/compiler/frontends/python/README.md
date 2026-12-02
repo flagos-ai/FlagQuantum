@@ -6,14 +6,14 @@ program capture, `python.py` reads source and captures scalar expressions, and
 the other modules capture their named source constructs.
 
 Compiler verification, register expansion and candidate selection belong to
-`../verification/`, `../codegen/` and `../scheduling/`, respectively. Arithmetic kernels, allocation and gate lowering
-are owned by the sibling [`codegen/`](../codegen/README.md) package. This frontend must not execute user bodies, choose runtime backends,
+`../../construction/verification/`, `../../construction/codegen/` and `../../construction/scheduling/`, respectively. Arithmetic kernels, allocation and gate lowering
+are owned by the sibling [`codegen/`](../../construction/codegen/README.md) package. This frontend must not execute user bodies, choose runtime backends,
 submit jobs or define another IR.
 
 ## Dependencies and entry points
 
 Allowed dependencies are the standard library, existing construction semantics
-in `../semantics/`, `../analysis/` and `../verification/`, and Compiler's shared `_hybrid` model, diagnostics and
+in `../../construction/semantics/`, `../../construction/analysis/` and `../../construction/verification/`, and Compiler's shared construction model, diagnostics and
 unitary-effect helpers. Sibling frontend modules share capture state and dispatch
 through `program.py`. Type-only imports retain the existing cycle boundaries.
 
@@ -22,14 +22,14 @@ The public workflow enters through `flagquantum.synth.qfunc` and
 `program.capture_program` and `python.capture`/`python.capture_named`.
 Repository consumers import these authoritative modules directly. Private
 `frontend_*.py` aliases were retired as documented in the
-[parent migration](../README.md#retired-private-imports).
+[parent migration](../../construction/PROFILE.md#retired-private-imports).
 
 ## Make and verify a small change
 
 For a typed statement change, follow `statements.py` into `program.py` and its
 named capture handler. Update an accepted and a rejected scenario in
 `tests/team/compiler/test_construction_python_program.py`. Keep effects checked
-by `../verification/register_verifier.py`.
+by `../../construction/verification/register_verifier.py`.
 
 Run the existing Bell-state example from the repository root.
 
