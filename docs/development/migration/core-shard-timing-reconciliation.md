@@ -52,3 +52,7 @@ certify the separate unpublished 1084 architecture integration.
 Publication validation: all 80 partition/conformance/capacity-policy cases pass
 in 19.43 seconds. Ruff, Black and whitespace checks pass. Only the four timing
 weights, two provenance entries and fixture-local index isolation change.
+
+Before correction at aab4cd661: job 143287680062 in run 46830793039 succeeds in 601 seconds. Test step is 460 seconds; prepare-source/setup/offline environment and reporting consume the remainder. Five measured vocabulary scan hints remain understated by roughly 8-230 times, clustering expensive scans in partition 2. Correct only those measured scheduling inputs using actual call durations, preserve the already conservative new-parameter hint, tests and scientific contracts. Do not add shards or claim final timing from estimates.
+
+Validation: all 90 complete partition, planned-selection and runner-capacity policy cases pass in 16.96 seconds. Five measured hints and provenance only; no assertion, selection, worker count or CI matrix change. New remote whole-job timing must qualify the published commit independently.

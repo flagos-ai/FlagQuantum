@@ -7,6 +7,15 @@
     "selection": "pull-request coverage; three shards; pytest --durations=50",
     "additional_measurements": [
       {
+        "run_id": 46830793039,
+        "commit": "aab4cd661f199ca986bd1ddacbd9ba8ce55b9e0f",
+        "recorded_at": "2026-12-02",
+        "job_ids": [
+          143287680062
+        ],
+        "selection": "Python 3.12 core partition 2: whole job 601 seconds; test step 460 seconds, 2850 collected, zero failed. Five measured scan call durations replace stale scheduling hints only. Assertions, contracts and partition count unchanged."
+      },
+      {
         "run_id": 46824436130,
         "commit": "28a281d8f56793dbd1590145b6bba2a2e1a1f65b",
         "recorded_at": "2026-12-02",
@@ -2521,10 +2530,10 @@
     "tests/unit/test_qubit_vocabulary_contract.py::test_a_deleted_attribute_exclusion_is_reported": 11.6753,
     "tests/unit/test_qubit_vocabulary_contract.py::test_a_forbidden_alternative_as_an_attribute_name_is_reported": 88.44,
     "tests/unit/test_qubit_vocabulary_contract.py::test_a_forbidden_alternative_spelling_is_reported": 9.2956,
-    "tests/unit/test_qubit_vocabulary_contract.py::test_a_new_wire_named_public_definition_outside_the_ledger_is_reported": 12.71,
-    "tests/unit/test_qubit_vocabulary_contract.py::test_an_attribute_rename_without_a_retirement_entry_is_reported": 9.2044,
-    "tests/unit/test_qubit_vocabulary_contract.py::test_an_exclusion_for_a_class_that_still_serializes_is_not_reported": 8.5026,
-    "tests/unit/test_qubit_vocabulary_contract.py::test_an_exclusion_for_a_class_that_stopped_serializing_is_reported": 8.758,
+    "tests/unit/test_qubit_vocabulary_contract.py::test_a_new_wire_named_public_definition_outside_the_ledger_is_reported": 93.36,
+    "tests/unit/test_qubit_vocabulary_contract.py::test_an_attribute_rename_without_a_retirement_entry_is_reported": 96.09,
+    "tests/unit/test_qubit_vocabulary_contract.py::test_an_exclusion_for_a_class_that_still_serializes_is_not_reported": 91.16,
+    "tests/unit/test_qubit_vocabulary_contract.py::test_an_exclusion_for_a_class_that_stopped_serializing_is_reported": 101.57,
     "tests/unit/test_qubit_vocabulary_contract.py::test_the_checked_in_contract_passes": 193.36,
     "tests/unit/test_stabilizer_execution_mode.py::test_planning_succeeds_past_the_width_an_amplitude_count_cannot_serialize": 1.3788,
     "tests/unit/test_static_mps.py::test_bucketed_scheduler_matches_unbucketed_loss_and_gradient": 3.43,
@@ -6446,7 +6455,7 @@
     "tests/unit/test_variational_solvers.py::test_the_solver_declares_the_saddle_and_the_layer_inexactness_it_measures": 0.37,
     "tests/qec/test_dem_from_memory_circuit.py::test_the_derivation_reaches_a_width_no_execution_can": 0.36,
     "tests/unit/test_gpu_workflow_watchdog_policy.py::test_the_required_names_are_names_github_actually_reports": 0.36,
-    "tests/unit/test_census_wire_vocabulary.py::test_the_documentation_exemptions_cover_exactly_the_live_sites": 0.36,
+    "tests/unit/test_census_wire_vocabulary.py::test_the_documentation_exemptions_cover_exactly_the_live_sites": 83.46,
     "tests/unit/test_census_wire_vocabulary.py::test_every_documented_wire_keyword_names_a_file_that_exists": 83.09,
     "tests/integration/test_synthesis_native_modulo.py::test_every_small_pair_and_remainder_width[0-3-8]": 0.32,
     "tests/unit/test_gpu_workflow_watchdog_policy.py::test_matrix_check_names_are_derived_the_way_github_names_them": 0.31,
