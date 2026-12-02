@@ -408,8 +408,10 @@ def test_expensive_cpu_runtime_proofs_run_once_on_the_newest_python() -> None:
     assert all(row["runner"] == "flagquantum-a800-cpu" for row in rows[:30])
     assert rows[30]["runner"] == "fq-bw1100-16-cpu15-validation"
     assert rows[31]["runner"] == "fq-bw1100-2-cpu14-validation"
-    recipients = [row["runner"] for row in rows[30:]]
-    assert len(recipients) == len(set(recipients)) == 98
+    recipients = [
+        row["runner"] for row in rows if row["runner"] != "flagquantum-a800-cpu"
+    ]
+    assert len(recipients) == len(set(recipients)) == 92
     record = json.loads(
         (
             ROOT / "docs/development/migration/ci-cpu-cache-qualification.json"

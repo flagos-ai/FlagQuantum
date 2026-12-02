@@ -1286,7 +1286,7 @@ sixteen A800 registrations while the larger general CPU pool became idle again.
 
 The [per-registration cache record](migration/ci-cpu-cache-qualification.json)
 binds successful read-only probes to their workflow source and the current image
-lock. Runtime's 96 additional recipients are selected only from that record;
+lock. Runtime's 92 fixed recipients are selected only from that record. Six formerly offline fixed selections use the existing A800 pool, keeping Core's dedicated slots separate;
 o runner labels, services, CPU quotas or memory quotas change. Replay of the
 original 14,260-case inventory with the existing weights keeps all thirty actual
 sole-heavy Runtime selections inside the reserved first 32 A800 partitions.
