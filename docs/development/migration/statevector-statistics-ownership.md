@@ -16,3 +16,7 @@ Publication-tree receipt: complete native/dynamic/dtype/product-state283passed
 5.21s with loopback access; complete composition124passed59.06s. Frozen API,
 architecture, Ruff, Black and diffcheck passed. Only the private statistics type
 and three direct type consumers change; no count helper relocation is retained.
+
+Before source-map completion: record this exact symbol extraction as a partial move, with its private reexport retired and original module retained for Circuit. Preserve historical baseline hashes and all prior move rows. Verify relocation identities and absence of duplicate definitions through the existing reader.
+
+Source-map receipt: nine existing relocation tests pass0.08s; complete publication-tree relocation_errors returns zero. Only the new symbol-specific partial row is added; historical source revisions and existing entries are unchanged.

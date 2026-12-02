@@ -32717,6 +32717,23 @@
       "same_import_path": false,
       "compatibility": "none",
       "retirement": "Developer documentation moved with its implementation."
+    },
+    {
+      "group": "simulation/statevector",
+      "old": "flagquantum/circuit.py",
+      "new": "flagquantum/simulation/statevector/statistics.py",
+      "split_symbols": [
+        "_StatevectorExecutionStatistics"
+      ],
+      "partial": true,
+      "symbols": [
+        "_StatevectorExecutionStatistics"
+      ],
+      "same_import_path": false,
+      "retired_reexports": [
+        "_StatevectorExecutionStatistics"
+      ],
+      "remaining_imports": "Circuit uses the canonical type only for internal annotations; no historical forwarding interface"
     }
   ],
   "retired_namespace_parents": [
