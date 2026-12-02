@@ -1,5 +1,30 @@
 # Measured core partition timing correction
 
+## CPU dependency transport
+
+Before implementation: run46824436130 jobs143266407716/143266407735 succeed
+but take672/667seconds. The local Torch wheel installs in about9seconds;
+subsequent dependency resolution downloads SymPy in287seconds and NetworkX
+in56seconds. Attempt complete dependency resolution from the existing shared
+wheel cache first on self-hosted runners. Preserve the selected Torch range,
+CPU-only validation and ordinary mirror fallback for incomplete caches. Hosted
+runner routing stays unchanged. Do not add dependency pins or omit dependencies.
+Extend existing shell-action tests to cover dependency-cache hits and misses.
+Remote whole-job measurement remains required after publication.
+
+Local shell replay: all 108 runner-isolation cases pass in 65.62 seconds,
+including dependency-cache hits/misses, absent caches, both Torch ranges, hosted
+routing and domestic-mirror failure/timeout. Ruff, Black and whitespace pass.
+
+Before scheduling synchronization: copy only the two reviewed estimates from
+run46824436130 job143266407875: alternative-attribute vocabulary refusal88.44s
+and documented keyword-file validation83.09s. Core3.12partition0 succeeded in
+631s (pytest423.93s). Preserve all prior hints/provenance, tests and selection.
+These scheduling estimates do not certify the next remote job's elapsed time.
+
+Publication selection: all 81 planned-partition and capacity-policy cases pass
+in 15.96 seconds after estimate synchronization. No test selection is reduced.
+
 Before implementation: published head 553bdbc90c9e01e832f8eab2a39051fdb1370e63
 run 46810405324 contains two successful Python 3.10 core integration jobs that
 miss the less-than-600-second whole-job target. Job 143219345495 takes 729

@@ -148,6 +148,7 @@ def test_cpu_wheel_cache_defaults_to_the_shared_readable_runner_directory() -> N
 
 
 @pytest.mark.parametrize("cache_location", ["configured", "provisioned"])
+@pytest.mark.parametrize("dependency_cache_state", ["hit", "miss"])
 @pytest.mark.parametrize("cache_state", ["absent", "hit", "miss"])
 @pytest.mark.parametrize("torch_spec", ["torch>=2.13,<2.14", "torch>=2.10,<2.11"])
 @pytest.mark.parametrize(
@@ -166,6 +167,7 @@ def test_cpu_wheel_mirror_fallback_preserves_the_official_hosted_route(
     torch_spec: str,
     cache_state: str,
     cache_location: str,
+    dependency_cache_state: str,
 ) -> None:
     action = yaml.safe_load(
         (ROOT / ".github/actions/install-cpu-torch/action.yml").read_text()
@@ -188,6 +190,8 @@ def test_cpu_wheel_mirror_fallback_preserves_the_official_hosted_route(
         "if sys.argv[1] == '-c' and 'Requirement' in sys.argv[2]:\n"
         "    raise SystemExit(1)\n"
         "if '--find-links' in sys.argv and os.environ['EXPECTED_WHEEL_CACHE'] in sys.argv:\n"
+        "    if '--no-deps' not in sys.argv:\n"
+        "        raise SystemExit(0 if os.environ['DEPENDENCY_CACHE_STATE'] == 'hit' else 1)\n"
         "    raise SystemExit(0 if os.environ['CACHE_STATE'] == 'hit' else 1)\n"
         "if 'download' in sys.argv:\n"
         "    if os.environ['MIRROR_FAILURE'] == 'error':\n"
@@ -217,6 +221,7 @@ def test_cpu_wheel_mirror_fallback_preserves_the_official_hosted_route(
             "PIP_CALL_LOG": str(log),
             "MIRROR_FAILURE": mirror_failure,
             "CACHE_STATE": cache_state,
+            "DEPENDENCY_CACHE_STATE": dependency_cache_state,
             "FQ_CPU_WHEEL_CACHE": str(cache) if cache_location == "configured" else "",
             "EXPECTED_WHEEL_CACHE": str(cache),
             "FQ_TORCH_SPEC": torch_spec,
@@ -228,6 +233,38 @@ def test_cpu_wheel_mirror_fallback_preserves_the_official_hosted_route(
     )
     commands = [json.loads(line) for line in log.read_text().splitlines()]
     pip_calls = [command for command in commands if command[:2] == ["-m", "pip"]]
+    dependency_cache_calls = [
+        call for call in pip_calls if str(cache) in call and "--no-deps" not in call
+    ]
+    if runner_environment == "self-hosted" and cache_state != "absent":
+        assert dependency_cache_calls == [
+            [
+                "-m",
+                "pip",
+                "install",
+                "--no-index",
+                "--find-links",
+                str(cache),
+                torch_spec,
+            ]
+        ]
+        dependency_index = pip_calls.index(dependency_cache_calls[0])
+        if dependency_cache_state == "hit":
+            assert dependency_index == len(pip_calls) - 1
+        else:
+            assert pip_calls[dependency_index + 1] == [
+                "-m",
+                "pip",
+                "install",
+                torch_spec,
+            ]
+        # Normalize only the dependency-resolution phase for the existing
+        # independent Torch wheel route assertions below.
+        pip_calls = pip_calls[:dependency_index] + [
+            ["-m", "pip", "install", torch_spec]
+        ]
+    else:
+        assert not dependency_cache_calls
     cached = [call for call in pip_calls if str(cache) in call]
     if runner_environment == "self-hosted" and cache_state != "absent":
         assert cached == [

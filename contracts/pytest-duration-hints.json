@@ -7,17 +7,30 @@
     "selection": "pull-request coverage; three shards; pytest --durations=50",
     "additional_measurements": [
       {
+        "run_id": 46824436130,
+        "commit": "28a281d8f56793dbd1590145b6bba2a2e1a1f65b",
+        "recorded_at": "2026-12-02",
+        "job_ids": [
+          143266407875
+        ],
+        "selection": "Python 3.12 core partition 0: whole job 631 seconds; pytest 423.93 seconds, 2767 passed and 183 skipped. Measured call durations 88.44 seconds for alternative-attribute vocabulary refusal and 83.09 seconds for documented wire-keyword file validation. Scheduling only."
+      },
+      {
         "run_id": 46810405324,
         "commit": "553bdbc90c9e01e832f8eab2a39051fdb1370e63",
         "recorded_at": "2026-12-02",
-        "job_ids": [143219345177],
+        "job_ids": [
+          143219345177
+        ],
         "selection": "Python 3.10 core integration partition 18: whole job 604 seconds; test step 433 seconds. Measured call durations 177.79 seconds for new-parameter vocabulary refusal and 39.96 seconds for Cirq architecture isolation. Scheduling only."
       },
       {
         "run_id": 46810405324,
         "commit": "553bdbc90c9e01e832f8eab2a39051fdb1370e63",
         "recorded_at": "2026-12-02",
-        "job_ids": [143219345495],
+        "job_ids": [
+          143219345495
+        ],
         "selection": "Python 3.10 core integration partition 17: 722 passed, 133 skipped; pytest 592.10 seconds; whole job 729 seconds. Measured vocabulary contract call durations replace stale estimates. Scheduling only."
       },
       {
@@ -25,7 +38,9 @@
         "commit": "e27ed7d370dbc95cb01a8ec27ead8f330c458e9e",
         "recorded_at": "2026-11-30",
         "selection": "Complete original/native network-traffic parameter-1 case, measured call 454.61 seconds inside coverage job 141814933224; whole job 625 seconds. Scheduling hint only.",
-        "job_ids": [141814933224],
+        "job_ids": [
+          141814933224
+        ],
         "assigned_ci_cpus": 4
       },
       {
@@ -2504,7 +2519,7 @@
     "tests/unit/test_qubit_vocabulary_contract.py::test_a_definition_rename_that_disagrees_with_the_rule_is_reported": 12.89,
     "tests/unit/test_qubit_vocabulary_contract.py::test_a_definition_rename_without_a_retirement_entry_is_reported": 8.98,
     "tests/unit/test_qubit_vocabulary_contract.py::test_a_deleted_attribute_exclusion_is_reported": 11.6753,
-    "tests/unit/test_qubit_vocabulary_contract.py::test_a_forbidden_alternative_as_an_attribute_name_is_reported": 9.041,
+    "tests/unit/test_qubit_vocabulary_contract.py::test_a_forbidden_alternative_as_an_attribute_name_is_reported": 88.44,
     "tests/unit/test_qubit_vocabulary_contract.py::test_a_forbidden_alternative_spelling_is_reported": 9.2956,
     "tests/unit/test_qubit_vocabulary_contract.py::test_a_new_wire_named_public_definition_outside_the_ledger_is_reported": 12.71,
     "tests/unit/test_qubit_vocabulary_contract.py::test_an_attribute_rename_without_a_retirement_entry_is_reported": 9.2044,
@@ -6432,7 +6447,7 @@
     "tests/qec/test_dem_from_memory_circuit.py::test_the_derivation_reaches_a_width_no_execution_can": 0.36,
     "tests/unit/test_gpu_workflow_watchdog_policy.py::test_the_required_names_are_names_github_actually_reports": 0.36,
     "tests/unit/test_census_wire_vocabulary.py::test_the_documentation_exemptions_cover_exactly_the_live_sites": 0.36,
-    "tests/unit/test_census_wire_vocabulary.py::test_every_documented_wire_keyword_names_a_file_that_exists": 0.34,
+    "tests/unit/test_census_wire_vocabulary.py::test_every_documented_wire_keyword_names_a_file_that_exists": 83.09,
     "tests/integration/test_synthesis_native_modulo.py::test_every_small_pair_and_remainder_width[0-3-8]": 0.32,
     "tests/unit/test_gpu_workflow_watchdog_policy.py::test_matrix_check_names_are_derived_the_way_github_names_them": 0.31,
     "tests/unit/test_explicit_basis_contract.py::test_fusion_basis_consumer_preserves_coordinate_order[contract-fake-encoded-product-fake]": 0.29,
