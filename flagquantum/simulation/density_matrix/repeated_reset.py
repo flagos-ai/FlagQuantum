@@ -6,10 +6,9 @@ from dataclasses import replace
 
 import torch
 
+from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.operators.channels import amplitude_damping_channel
 from flagquantum.core.operators.schema import get_operator_schema
-
-from flagquantum.core.ir import CircuitIR, Instruction
 
 
 def _matches_reset(gate: Instruction, kraus: tuple[torch.Tensor, ...]) -> bool:
