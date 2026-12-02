@@ -392,7 +392,7 @@ def density_matrix_from_ir(
             dtype, fallback=getattr(torch, get_runtime_config().complex_dtype)
         )
         if bsz in {None, 1} and "construction_reset_repetitions" in ir.metadata:
-            from flagquantum.simulation.repeated_reset import repeated_reset_density
+            from .repeated_reset import repeated_reset_density
 
             compact = repeated_reset_density(ir, target_dtype, target_device)
             if compact is not None:

@@ -9,7 +9,7 @@ import torch
 from flagquantum.core.operators.channels import amplitude_damping_channel
 from flagquantum.core.operators.schema import get_operator_schema
 
-from ..core.ir import CircuitIR, Instruction
+from flagquantum.core.ir import CircuitIR, Instruction
 
 
 def _matches_reset(gate: Instruction, kraus: tuple[torch.Tensor, ...]) -> bool:
@@ -77,7 +77,7 @@ def repeated_reset_density(
         elif gate.matrix is not None or gate != original:
             return None
 
-    from ..circuit import Circuit
+    from flagquantum.circuit import Circuit
 
     size = 1 << len(carried)
     dimension = 1 << width
