@@ -227,7 +227,9 @@ def test_portable_cpu_work_uses_general_or_validated_scale_sets() -> None:
         "triton-optional",
     ):
         job = jobs[name]
-        labels = '["self-hosted","linux","x64","flagquantum-cpu"]'
+        labels = (
+            '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]'
+        )
         if name == "triton-optional":
             # The generic CPU label also exists on legacy A800 hosts without
             # the provisioned MC550 wheel directories and network path.
