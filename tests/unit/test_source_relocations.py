@@ -13,9 +13,34 @@ from tools.architecture.source_relocations import (
     retired_import_errors,
     source_identity,
     source_location,
+    source_path,
 )
 
 pytestmark = pytest.mark.unit
+
+
+def test_whole_file_lookup_observes_manifest_changes_in_the_same_process(
+    tmp_path: Path,
+) -> None:
+    manifest = tmp_path / "docs/development/migration/independent-structure-moves.json"
+    manifest.parent.mkdir(parents=True)
+    old = "flagquantum/original.py"
+
+    def write(rows):
+        manifest.write_text(json.dumps({"moves": rows}))
+
+    row = {"old": old, "new": "flagquantum/first.py", "symbols": []}
+    write([row])
+    assert source_path(tmp_path, old) == tmp_path / row["new"]
+    changed = {**row, "new": "flagquantum/other.py"}
+    write([changed])
+    assert source_path(tmp_path, old) == tmp_path / changed["new"]
+    write([row, changed])
+    assert source_path(tmp_path, old) == tmp_path / old
+    write([{**row, "partial": True}])
+    assert source_path(tmp_path, old) == tmp_path / old
+    manifest.unlink()
+    assert source_path(tmp_path, old) == tmp_path / old
 
 
 def _moved_package(tmp_path: Path) -> Path:

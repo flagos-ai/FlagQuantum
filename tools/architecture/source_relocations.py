@@ -55,17 +55,24 @@ def source_identity(package_root: Path, path: str, qualname: str) -> str:
     return mapping.get((path, qualname.split(".", 1)[0]), path)
 
 
+@lru_cache(maxsize=8)
+def _whole_file_destinations(payload: bytes) -> dict[str, frozenset[str]]:
+    destinations: dict[str, set[str]] = {}
+    for row in json.loads(payload)["moves"]:
+        if not row.get("partial"):
+            destinations.setdefault(row["old"], set()).add(row["new"])
+    return {old: frozenset(targets) for old, targets in destinations.items()}
+
+
 def source_path(repository_root: Path, historical_path: str) -> Path:
     """Resolve one whole-file relocation without changing its evidence identifier."""
     manifest = repository_root / _MANIFEST
     if manifest.is_file():
-        matches = {
-            row["new"]
-            for row in json.loads(manifest.read_bytes())["moves"]
-            if row["old"] == historical_path and not row.get("partial")
-        }
+        matches = _whole_file_destinations(manifest.read_bytes()).get(
+            historical_path, frozenset()
+        )
         if len(matches) == 1:
-            return repository_root / matches.pop()
+            return repository_root / next(iter(matches))
     return repository_root / historical_path
 
 

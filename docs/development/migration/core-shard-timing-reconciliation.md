@@ -121,3 +121,20 @@ all selected dependencies and fresh-environment assertions.
 Validation: complete67capacity-policy cases pass13.95s; Black and whitespace
 checks pass. Prior175runner-policy replay still covers unchanged isolation and
 fallback behavior. Explicit mirror network execution remains to be measured.
+Before content-keyed relocation lookup caching: exact b37c main CI run46855455378
+has five successful core integration jobs above600seconds, maximum798seconds.
+Job143372180377 reports576.22seconds pytest, including164.75and163.92seconds
+in vocabulary mutation cases. source_path reparses the complete relocation JSON
+for every contract path lookup. Cache only its immutable payload-derived whole-file
+mapping; read the manifest bytes on each query so in-process edits remain visible.
+Preserve ambiguous/missing/partial resolution, validation rules and all assertions.
+Verify same-process manifest replacement and complete vocabulary/relocation suites
+before publishing. This is not final remote timing qualification.
+
+Content-keyed path lookup validation: complete relocation and vocabulary contract
+files124passed186.07seconds, zero skips. Same-process manifest replacement,
+ambiguity, partial mappings and removal retain their previous resolution rules.
+Ruff/Black and receipt links pass. This removes repeated JSON decoding without
+weakening a contract or changing shard coverage; actual final remote job durations
+still require measurement on the next published commit.
+
