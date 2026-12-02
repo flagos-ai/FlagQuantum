@@ -184,3 +184,42 @@ def test_relocated_artifact_keeps_bytes_and_rejects_retained_source(
             "retained": "retired artifact still exists",
         }[state]
         assert len(errors) == 1 and expected in errors[0]
+
+
+def test_partial_extraction_tracks_module_to_package_without_allowing_duplicates(
+    tmp_path,
+):
+    package = tmp_path / "flagquantum"
+    package.mkdir()
+    destination = package / "original"
+    destination.mkdir()
+    current = destination / "__init__.py"
+    current.write_text("from flagquantum.moved import Model as Model\n")
+    (package / "moved.py").write_text("class Model:\n    pass\n")
+    manifest = tmp_path / "docs/development/migration/independent-structure-moves.json"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text(
+        json.dumps(
+            {
+                "moves": [
+                    {
+                        "old": "flagquantum/original.py",
+                        "new": "flagquantum/moved.py",
+                        "symbols": ["Model"],
+                        "partial": True,
+                    },
+                    {
+                        "old": "flagquantum/original.py",
+                        "new": "flagquantum/original/__init__.py",
+                        "symbols": [],
+                    },
+                ]
+            }
+        )
+    )
+    assert relocation_errors(tmp_path) == ()
+    current.write_text("class Model:\n    pass\n")
+    assert any(
+        "still defines implementations" in error
+        for error in relocation_errors(tmp_path)
+    )

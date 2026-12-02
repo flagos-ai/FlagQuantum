@@ -8,6 +8,7 @@ from typing import Any, cast
 
 import torch
 
+from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.operators.channels import KrausChannel
 from flagquantum.core.operators.embedding import (
     _validate_qubits as _validate_qubits,
@@ -16,14 +17,12 @@ from flagquantum.core.operators.embedding import (
     expand_operator as expand_operator,
 )
 from flagquantum.core.operators.superoperator import SuperOperator
+from flagquantum.core.runtime_config import get_runtime_config
 from flagquantum.errors import ValidationError
+from flagquantum.simulation.density_matrix.dispatch import _density_bmm
 from flagquantum.simulation.dynamics.problem import _require_density_matrices
+from flagquantum.simulation.gate_matrix import gate_matrix
 from flagquantum.simulation.kernels.catalog import KERNEL_DEVICES
-
-from ..core.ir import CircuitIR, Instruction
-from ..core.runtime_config import get_runtime_config
-from .density_matrix_dispatch import _density_bmm
-from .gate_matrix import gate_matrix
 
 
 def _resolve_device(

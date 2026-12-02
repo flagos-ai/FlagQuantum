@@ -9398,7 +9398,7 @@
     {
       "group": "density-instrument-numerics",
       "old": "flagquantum/runtime/measurements.py",
-      "new": "flagquantum/simulation/density_matrix.py",
+      "new": "flagquantum/simulation/density_matrix/__init__.py",
       "symbols": [
         "_draw_probability_indices",
         "_DensityMatrixTarget"
@@ -9423,7 +9423,7 @@
     {
       "group": "density-instrument-numerics",
       "old": "flagquantum/runtime/_terminal_instruments.py",
-      "new": "flagquantum/simulation/density_matrix.py",
+      "new": "flagquantum/simulation/density_matrix/__init__.py",
       "symbols": [
         "_instrument_probabilities"
       ],
@@ -32768,6 +32768,44 @@
         "validate_disjunctive_clauses"
       ],
       "remaining_imports": "Construction and hybrid execution import Core directly; no old forwarding bindings"
+    },
+    {
+      "old": "flagquantum/simulation/density_matrix.py",
+      "new": "flagquantum/simulation/density_matrix/__init__.py",
+      "symbols": [
+        "_resolve_device",
+        "_resolve_density_dtype",
+        "density_matrix",
+        "_projector",
+        "_condition_clauses",
+        "_is_dynamic_instruction",
+        "_channel_operators",
+        "_read_classical_bits",
+        "_execute_density",
+        "_execute_density_ensemble",
+        "apply_unitary_density",
+        "apply_kraus_density",
+        "density_matrix_from_ir",
+        "reduced_density_matrix",
+        "expectation_z_density"
+      ],
+      "group": "density-matrix-package",
+      "same_import_path": true
+    },
+    {
+      "old": "flagquantum/simulation/density_matrix_dispatch.py",
+      "new": "flagquantum/simulation/density_matrix/dispatch.py",
+      "symbols": [
+        "density_matmul_route_stats",
+        "reset_density_matmul_route_stats",
+        "_density_matmul_kernel_match",
+        "_require_density_matmul_kernel",
+        "_density_matmul_declared",
+        "_apply_cataloged_density_matmul",
+        "_density_bmm"
+      ],
+      "group": "density-matrix-package",
+      "compatibility": "none"
     }
   ],
   "retired_namespace_parents": [

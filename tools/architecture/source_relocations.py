@@ -112,7 +112,12 @@ def relocation_errors(repository_root: Path) -> tuple[str, ...]:
                 errors.append(f"retired artifact still exists: {old}")
         if not old.endswith(".py"):
             continue
-        current, previous = repository_root / new, repository_root / old
+        current = repository_root / new
+        previous = (
+            source_path(repository_root, old)
+            if row.get("partial") and row.get("compatibility") != "none"
+            else repository_root / old
+        )
         if not current.is_file():
             errors.append(f"missing relocated implementation: {new}")
             continue

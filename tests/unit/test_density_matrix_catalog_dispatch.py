@@ -6,12 +6,12 @@ import pytest
 import torch
 
 import flagquantum.simulation.kernels.dispatch as kernel_dispatch
-from flagquantum.simulation import density_matrix_dispatch as dispatch
 from flagquantum.simulation.density_matrix import (
     apply_kraus_density,
     apply_unitary_density,
+    dispatch,
 )
-from flagquantum.simulation.density_matrix_dispatch import (
+from flagquantum.simulation.density_matrix.dispatch import (
     _density_bmm,
     _density_matmul_declared,
     _density_matmul_kernel_match,
