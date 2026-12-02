@@ -52,7 +52,7 @@ def test_original_ten_wire_allocate_split_join_transfers_the_zero_word() -> None
     bound = bind_register_program(module, (), clean=wires, allow_workspace_outputs=True)
     assert bound.outputs == (wires,) and bound.circuit.instructions == ()
     (allocation,) = bound.events
-    assert (allocation.kind, allocation.wires, allocation.dirty) == (
+    assert (allocation.kind, allocation.qubits, allocation.dirty) == (
         "allocate",
         wires,
         False,
