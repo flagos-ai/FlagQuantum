@@ -41,6 +41,8 @@ runs:
   using: composite
   steps:
   - id: first
+    env:
+      ACTIONS_ARTIFACT_UPLOAD_TIMEOUT_MS: "60000"
     if: ${{ !cancelled() }}
     uses: ./.github/actions/upload-artifact/vendor
     continue-on-error: true
@@ -53,6 +55,8 @@ runs:
       overwrite: ${{ inputs.overwrite }}
       include-hidden-files: ${{ inputs.include-hidden-files }}
   - id: second
+    env:
+      ACTIONS_ARTIFACT_UPLOAD_TIMEOUT_MS: "60000"
     if: ${{ !cancelled() && steps.first.outcome == 'failure' }}
     uses: ./.github/actions/upload-artifact/vendor
     continue-on-error: true
@@ -65,6 +69,8 @@ runs:
       overwrite: 'true'
       include-hidden-files: ${{ inputs.include-hidden-files }}
   - id: third
+    env:
+      ACTIONS_ARTIFACT_UPLOAD_TIMEOUT_MS: "60000"
     if: ${{ !cancelled() && steps.second.outcome == 'failure' }}
     uses: ./.github/actions/upload-artifact/vendor
     with:

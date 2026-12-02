@@ -66,6 +66,9 @@ def test_only_uploads_are_retried_and_the_last_attempt_is_required() -> None:
         False,
     ]
     for index, step in enumerate(steps):
+        # A stalled first upload must leave time for both retries within the
+        # caller's six-minute budget. This is a no-progress timeout.
+        assert step["env"]["ACTIONS_ARTIFACT_UPLOAD_TIMEOUT_MS"] == "60000"
         for key in (
             "name",
             "path",
