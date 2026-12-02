@@ -3600,6 +3600,13 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
+      - name: Reuse downloaded reference dependency bytes
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.npm
+          key: ftqc-downloads-v1-${{ runner.os }}-py312-${{ hashFiles('pyproject.toml', 'config/dependency-policy.toml', '.github/actions/install-cpu-torch/action.yml', '.github/actions/prepare-ftqc-reference-inputs/action.yml') }}
       - uses: ./.github/actions/isolated-python
       - uses: ./.github/actions/install-cpu-torch
         timeout-minutes: 8
@@ -3627,7 +3634,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/fq-reference-coverage"
           index=$((FQ_COVERAGE_SHARDS + ${{ matrix.shard }}))
           export COVERAGE_FILE="$RUNNER_TEMP/fq-reference-coverage/.coverage.$index"
-          python -m pytest tests -m "ftqc_reference" -n 2 --dist=worksteal -ra --tb=short --maxfail=1 \
+          python -m pytest tests -m "ftqc_reference" -n 2 --dist=worksteal --durations=50 -ra --tb=short --maxfail=1 \
             -p tools.ci.pytest_shard --fq-shard-count 32 --fq-shard-index ${{ matrix.shard }} \
             --cov=flagquantum --cov-report=
           echo "database=$COVERAGE_FILE" >> "$GITHUB_OUTPUT"
@@ -3637,6 +3644,15 @@ jobs:
           name: coverage-reference-shard-${{ matrix.shard }}-${{ github.sha }}
           path: ${{ steps.reference-tests.outputs.database }}
           include-hidden-files: true
+
+      - name: Retain reference resource limits and test timings
+        if: ${{ always() && env.FQ_CI_REPORT_DIR != '' }}
+        uses: ./.github/actions/upload-artifact
+        timeout-minutes: 6
+        with:
+          name: cpu-report-ftqc-reference-${{ matrix.shard }}
+          path: ${{ env.FQ_CI_REPORT_DIR }}
+          retention-days: 7
 
   ci-complete:
     name: CI complete

@@ -340,6 +340,26 @@ def test_reference_shards_balance_the_existing_hosted_slots() -> None:
     assert job["timeout-minutes"] == 90
 
 
+def test_reference_download_caches_preserve_fresh_install_and_source_verification() -> (
+    None
+):
+    steps = _steps("ci.yml", "ftqc-reference")
+    cache = next(step for step in steps if step.get("uses") == "actions/cache@v4")
+    assert set(cache["with"]["path"].split()) == {"~/.cache/pip", "~/.npm"}
+    assert "config/dependency-policy.toml" in cache["with"]["key"]
+    assert any(
+        step.get("uses") == "./.github/actions/isolated-python" for step in steps
+    )
+    assert any("python -m pip check" in step.get("run", "") for step in steps)
+    action = yaml.safe_load(
+        (ROOT / ".github/actions/prepare-ftqc-reference-inputs/action.yml").read_text()
+    )
+    source_steps = action["runs"]["steps"]
+    assert source_steps[0]["with"]["path"] == "${{ runner.temp }}/ftqc-source-archives"
+    assert "ftqc_source_inventory.csv" in source_steps[0]["with"]["key"]
+    assert "python tools/ftqc_source_inputs.py" in source_steps[1]["run"]
+
+
 def test_pull_requests_use_compatibility_smoke_on_older_python() -> None:
     document = _document("ci.yml")
     jobs = document.get("jobs")

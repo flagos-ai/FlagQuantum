@@ -3,6 +3,11 @@ description: Verify pinned source snapshots and supply isolated source-tool prof
 runs:
   using: composite
   steps:
+    - name: Reuse frozen reference archive downloads
+      uses: actions/cache@v4
+      with:
+        path: ${{ runner.temp }}/ftqc-source-archives
+        key: ftqc-source-archives-v1-${{ hashFiles('docs/development/ftqc_source_inventory.csv') }}
     - name: Acquire and verify frozen source files
       shell: bash
       run: |
