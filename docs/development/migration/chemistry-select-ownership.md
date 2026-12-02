@@ -46,3 +46,10 @@ CPU runtime33 failed source-artifact HTTP recovery before tests executed.
 A second style run uses Black26.10.1 while dependency-bounds pins24.1.0.
 Split literal assignment from placeholder replacement; both formatter versions
 now accept the identical file. Both import-order subprocess regressions pass.
+
+Observable namespace follow-up: replace the one supported child-module dynamic
+name construction with an explicit lazy import of flagquantum.observables.boson.
+Preserve its historical module identity, exported classes, delayed loading and
+unknown-attribute refusal. Complete boson and structure compatibility files pass
+205 cases with zero skips in24.88s; API baseline, Ruff and Black pass. This does
+not qualify the later incoming integration or its expanded compatibility cases.
