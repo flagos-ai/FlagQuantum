@@ -107,3 +107,19 @@ index. The executable fixtures preserve a pre-existing shared index lock across
 two exact-source restores, sparse-checkout recovery, full source-byte checks
 and wrong-commit refusal. Ruff and diff checks pass. Current-head CI remains
 required; these local results do not certify the 600-second execution target.
+
+## Docker inventory failure before source restore
+
+Before implementation: run46869289051 jobs143420443508 and143420446370 fail
+before tests because Docker inventory exits1. Captured stderr is absent from
+the traceback, so daemon availability is not yet diagnosed. Retry the read-only
+inventory once within its existing20second per-call bound, emit bounded stderr,
+and refuse checkout if inventory still fails. Keep ownership filters, container
+removal confirmation and all source/scientific checks unchanged. Exercise
+transient nonzero/timeout recovery and persistent failure without destructive
+commands, then run the complete source-archive regressions. No CI acceptance
+or daemon root-cause claim follows from local recovery tests.
+
+Local acceptance: all88 source-archive and source-artifact cases pass21.44seconds,
+including transient and persistent inventory failures and existing ownership/
+removal checks. Ruff, Black and diff checks pass. Current-head CI is still required.
