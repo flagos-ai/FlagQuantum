@@ -47,7 +47,7 @@ from .wire_permutation import _apply_wire_permutation_gather
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from ...circuit import _StatevectorExecutionStatistics
+    from .statistics import _StatevectorExecutionStatistics
 
 
 _PRODUCT_STATE_MIN_WIRES = 16
