@@ -42,3 +42,7 @@ Reformatted with24.1.0; both changed files pass its check and Ruff. Complete
 Focused strict mypy passes. Full local1227file mypy reports four existing
 OpenFermion optional-dependency typing errors, so it is not claimed passing.
 CPU runtime33 failed source-artifact HTTP recovery before tests executed.
+
+A second style run uses Black26.10.1 while dependency-bounds pins24.1.0.
+Split literal assignment from placeholder replacement; both formatter versions
+now accept the identical file. Both import-order subprocess regressions pass.

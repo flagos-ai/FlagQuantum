@@ -31,7 +31,6 @@ except AttributeError:
     pass
 else:
     raise AssertionError("Unknown export must fail")
-""".replace(
-        "CANONICAL_FIRST", repr(canonical_first)
-    )
+"""
+    code = code.replace("CANONICAL_FIRST", repr(canonical_first))
     subprocess.run([sys.executable, "-c", code], check=True, timeout=30)
