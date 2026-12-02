@@ -10467,7 +10467,7 @@
     {
       "group": "runtime-direct-seam-retirement",
       "old": "flagquantum/runtime/dynamic/_conditions.py",
-      "new": "flagquantum/core/classical_control.py",
+      "new": "flagquantum/core/classical/control.py",
       "symbols": [],
       "partial": true,
       "retired_private_members": [
@@ -32734,6 +32734,40 @@
         "_StatevectorExecutionStatistics"
       ],
       "remaining_imports": "Circuit uses the canonical type only for internal annotations; no historical forwarding interface"
+    },
+    {
+      "old": "flagquantum/core/classical_control.py",
+      "new": "flagquantum/core/classical/control.py",
+      "symbols": [
+        "is_classical_control_instruction",
+        "_integer",
+        "_condition_pair",
+        "_condition_clause",
+        "instruction_condition_clauses",
+        "validate_classical_control"
+      ],
+      "group": "core-classical-package",
+      "compatibility": "none"
+    },
+    {
+      "group": "core/classical",
+      "old": "flagquantum/runtime/dynamic/_conditions.py",
+      "new": "flagquantum/core/classical/control.py",
+      "split_symbols": [
+        "validate_condition_clauses",
+        "validate_disjunctive_clauses"
+      ],
+      "partial": true,
+      "symbols": [
+        "validate_condition_clauses",
+        "validate_disjunctive_clauses"
+      ],
+      "same_import_path": false,
+      "retired_reexports": [
+        "validate_condition_clauses",
+        "validate_disjunctive_clauses"
+      ],
+      "remaining_imports": "Construction and hybrid execution import Core directly; no old forwarding bindings"
     }
   ],
   "retired_namespace_parents": [

@@ -319,7 +319,7 @@ def run(
             ir = import_module(".core.ir", __package__).ensure_circuit_ir(
                 program_or_plan
             )
-            classical_control = import_module(".core.classical_control", __package__)
+            classical_control = import_module(".core.classical.control", __package__)
             is_dynamic = any(
                 classical_control.is_classical_control_instruction(instruction)
                 for instruction in ir.instructions
@@ -372,7 +372,7 @@ def run(
         dynamic_ir = import_module(".core.ir", __package__).ensure_circuit_ir(
             program_or_plan
         )
-        classical_control = import_module(".core.classical_control", __package__)
+        classical_control = import_module(".core.classical.control", __package__)
         has_dynamic_semantics = any(
             classical_control.is_classical_control_instruction(instruction)
             for instruction in dynamic_ir.instructions

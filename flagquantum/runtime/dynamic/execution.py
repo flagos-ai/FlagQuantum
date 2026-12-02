@@ -11,7 +11,7 @@ from flagquantum.simulation.statevector import (
     measurement_ops as _statevector_measurements,
 )
 
-from ...core.classical_control import validate_classical_control
+from ...core.classical.control import validate_classical_control
 from ...core.ir import Instruction
 from ...errors import ValidationError
 from ._conditions import classical_width, instruction_condition_clauses

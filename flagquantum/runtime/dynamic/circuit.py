@@ -7,16 +7,17 @@ from typing import Any
 
 import torch
 
-from ...circuit import Circuit
-from ...core.classical_control import validate_classical_control
-from ...core.ir import Instruction
-from ...errors import CapabilityError, ValidationError
-from ._conditions import (
+from flagquantum.core.classical.control import (
     validate_condition_clauses as _validate_condition_clauses,
 )
-from ._conditions import (
+from flagquantum.core.classical.control import (
     validate_disjunctive_clauses as _validate_disjunctive_clauses,
 )
+
+from ...circuit import Circuit
+from ...core.classical.control import validate_classical_control
+from ...core.ir import Instruction
+from ...errors import CapabilityError, ValidationError
 
 
 def _disjunctive_clauses(

@@ -10,7 +10,7 @@ from typing import Any
 
 from flagquantum.core.measurement import OutputRequest
 
-from ...core.classical_control import (
+from ...core.classical.control import (
     is_classical_control_instruction,
     validate_classical_control,
 )

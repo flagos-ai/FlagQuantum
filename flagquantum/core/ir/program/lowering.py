@@ -31,7 +31,7 @@ from __future__ import annotations
 from typing import Any
 
 from ....errors import ValidationError
-from ...classical_control import (
+from ...classical.control import (
     instruction_condition_clauses,
     validate_classical_control,
 )

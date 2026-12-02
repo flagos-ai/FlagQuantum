@@ -40,7 +40,7 @@ from typing import Any
 
 import torch
 
-from flagquantum.core.classical_control import is_classical_control_instruction
+from flagquantum.core.classical.control import is_classical_control_instruction
 from flagquantum.core.controlled import controlled_instructions
 from flagquantum.core.ir import Instruction
 from flagquantum.core.operators.schema import (

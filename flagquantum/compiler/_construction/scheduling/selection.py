@@ -13,7 +13,7 @@ from flagquantum.compiler.frontends._structured.verifier import (
 )
 from flagquantum.core.operators.schema import get_operator_schema
 
-from ....core.classical_control import is_classical_control_instruction
+from ....core.classical.control import is_classical_control_instruction
 from ....core.ir import CircuitIR, Instruction
 from ....core.parameters import parameter_names_in_value
 from ...optimization.resource_estimation import ResourceEstimate, estimate_resources

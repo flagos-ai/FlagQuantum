@@ -11,7 +11,7 @@ import torch
 import flagquantum as fq
 from flagquantum.algorithms.primitives.multiplexers import SelectTHC
 from flagquantum.compiler.registers.qrom import controlled_qrom_ir
-from flagquantum.core.classical_control import (
+from flagquantum.core.classical.control import (
     instruction_condition_clauses,
     validate_classical_control,
 )
