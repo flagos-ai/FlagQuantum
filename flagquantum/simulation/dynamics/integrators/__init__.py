@@ -21,8 +21,9 @@ from collections.abc import Callable, Mapping
 
 import torch
 
-from flagquantum.simulation.numerics.matrix_free.exponential import exponential_action
-from flagquantum.simulation.numerics.matrix_free.linear_solve import gmres
+from .crank_nicolson import _crank_nicolson_interval
+from .krylov import _krylov_exponential_interval
+from .runge_kutta import _runge_kutta_4_step
 
 RUNGE_KUTTA = "runge-kutta"
 CRANK_NICOLSON = "crank-nicolson"
@@ -114,6 +115,8 @@ def advance_interval(
             step.to(dtype=state.real.dtype),
             tolerance=solve_tolerance,
             max_iterations=solve_max_iterations,
+            restart=SOLVE_RESTART,
+            substeps=SUBSTEPS_PER_INTERVAL,
         )
     return _krylov_exponential_interval(
         derivative,
@@ -121,112 +124,8 @@ def advance_interval(
         float(step),
         tolerance=solve_tolerance,
         max_iterations=solve_max_iterations,
-    )
-
-
-def _runge_kutta_4_step(
-    derivative: Callable[[torch.Tensor], torch.Tensor],
-    state: torch.Tensor,
-    step: torch.Tensor,
-) -> torch.Tensor:
-    """Take one classical fourth-order Runge--Kutta step."""
-
-    k1 = derivative(state)
-    k2 = derivative(state + step * k1 / 2)
-    k3 = derivative(state + step * k2 / 2)
-    k4 = derivative(state + step * k3)
-    return state + step * (k1 + 2 * k2 + 2 * k3 + k4) / 6
-
-
-def _crank_nicolson_interval(
-    derivative: Callable[[torch.Tensor], torch.Tensor],
-    state: torch.Tensor,
-    step: torch.Tensor,
-    *,
-    tolerance: float,
-    max_iterations: int,
-) -> tuple[torch.Tensor, float]:
-    """Take the interval's trapezoidal substeps through matrix-free solves."""
-
-    residual = 0.0
-    for _ in range(SUBSTEPS_PER_INTERVAL):
-        state, residual = _crank_nicolson_step(
-            derivative,
-            state,
-            step,
-            tolerance=tolerance,
-            max_iterations=max_iterations,
-        )
-    return state, residual
-
-
-def _crank_nicolson_step(
-    derivative: Callable[[torch.Tensor], torch.Tensor],
-    state: torch.Tensor,
-    step: torch.Tensor,
-    *,
-    tolerance: float,
-    max_iterations: int,
-) -> tuple[torch.Tensor, float]:
-    """Take one second-order trapezoidal step through a matrix-free solve.
-
-    A leading batch axis is folded into the solved vector: the generator acts
-    on every member independently, so the flattened operator is block diagonal
-    and one solve advances the whole batch. The reported residual is the
-    relative defect of that flat vector.
-    """
-
-    shape = state.shape
-
-    def apply(vector: torch.Tensor) -> torch.Tensor:
-        matrix = vector.reshape(shape)
-        return (matrix - (step / 2) * derivative(matrix)).reshape(-1)
-
-    rhs = (state + (step / 2) * derivative(state)).reshape(-1)
-    solution, residual = gmres(
-        apply,
-        rhs,
-        tolerance=tolerance,
-        max_iterations=max_iterations,
         restart=SOLVE_RESTART,
     )
-    return solution.reshape(shape), residual
-
-
-def _krylov_exponential_interval(
-    derivative: Callable[[torch.Tensor], torch.Tensor],
-    state: torch.Tensor,
-    step: float,
-    *,
-    tolerance: float,
-    max_iterations: int,
-) -> tuple[torch.Tensor, float]:
-    """Advance a whole interval by one matrix-free exponential step.
-
-    The exponential acts on the vectorized state, and the generator is applied
-    there through the density form: for the row-major vectorization
-    ``Tensor.reshape(-1)`` gives, ``vec(d rho / dt)`` equals ``L vec(rho)``, so
-    reshaping a Krylov vector into a density matrix, applying the density-form
-    generator and reshaping back is an application of ``L`` that never forms it.
-    A leading batch axis is folded into that vector, where the generator is
-    block diagonal and one Krylov window advances every member.
-    """
-
-    shape = state.shape
-
-    def apply(vector: torch.Tensor) -> torch.Tensor:
-        matrix = vector.reshape(shape)
-        return derivative(matrix).reshape(-1)
-
-    advanced, relative = exponential_action(
-        apply,
-        step,
-        state.reshape(-1),
-        tolerance=tolerance,
-        max_iterations=max_iterations,
-        restart=SOLVE_RESTART,
-    )
-    return advanced.reshape(shape), relative
 
 
 __all__ = (
