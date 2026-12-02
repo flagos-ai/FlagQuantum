@@ -17,6 +17,13 @@ from tools.ci.ci_source_archive import _Commit, _Redirect, _restore, _verified_c
 pytestmark = pytest.mark.unit
 
 
+@pytest.fixture(autouse=True)
+def isolated_git_index(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Fixture repositories must never inherit the runner checkout's private
+    # index. Production restoration and helper subprocesses use the same env.
+    monkeypatch.delenv("GIT_INDEX_FILE", raising=False)
+
+
 def _git(directory: Path, *args: str, data: bytes | None = None) -> bytes:
     return subprocess.run(
         ["git", *args],
