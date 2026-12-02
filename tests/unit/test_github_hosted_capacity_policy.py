@@ -359,6 +359,9 @@ def test_reference_download_caches_preserve_fresh_install_and_source_verificatio
     assert source_steps[0]["with"]["path"] == "${{ runner.temp }}/ftqc-source-archives"
     assert "ftqc_source_inventory.csv" in source_steps[0]["with"]["key"]
     assert "python tools/ftqc_source_inputs.py" in source_steps[1]["run"]
+    source_commands = "\n".join(step.get("run", "") for step in source_steps)
+    assert "--no-cache-dir" not in source_commands
+    assert source_commands.count("--no-deps --only-binary=:all:") == 6
 
 
 def test_pull_requests_use_compatibility_smoke_on_older_python() -> None:

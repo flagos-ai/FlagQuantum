@@ -1344,7 +1344,9 @@ The `ftqc-reference` matrix runs all tests carrying `ftqc_reference`, including
 integration examples, across 32 deterministic partitions with at most seven
 concurrent jobs. Each partition has a 90-minute limit and records line coverage.
 Reference jobs cache pip/npm download bytes by dependency configuration and
-frozen source archives by source inventory. They still create private Python
+frozen source archives by source inventory. Isolated source-tool installations
+also reuse pip download bytes with pinned requirements and separate target
+directories. They still create private Python
 environments, install dependencies, run pip consistency checks, and verify
 source contents. Resource and per-test timing reports are retained for seven
 days, including failed runs. These caches reduce repeated setup work but do

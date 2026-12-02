@@ -43,22 +43,22 @@ runs:
     - name: Install isolated source format and lint tools
       shell: bash
       run: |
-        python -m pip install --disable-pip-version-check --no-cache-dir --no-deps --only-binary=:all: --retries 0 --timeout 30 \
+        python -m pip install --disable-pip-version-check --no-deps --only-binary=:all: --retries 0 --timeout 30 \
           --target ../ftqc-reference-env/format-command-deps \
           -r <(python tools/architecture/check_dependency_policy.py --print-test-environment ftqc-reference-format)
-        python -m pip install --disable-pip-version-check --no-cache-dir --no-deps --only-binary=:all: --retries 0 --timeout 30 \
+        python -m pip install --disable-pip-version-check --no-deps --only-binary=:all: --retries 0 --timeout 30 \
           --target ../ftqc-reference-env/lint-deps \
           -r <(python tools/architecture/check_dependency_policy.py --print-test-environment ftqc-reference-lint)
-        python -m pip install --disable-pip-version-check --no-cache-dir --no-deps --only-binary=:all: --retries 0 --timeout 30 \
+        python -m pip install --disable-pip-version-check --no-deps --only-binary=:all: --retries 0 --timeout 30 \
           --target ../ftqc-reference-env/mypy-profile-deps \
           -r <(python tools/architecture/check_dependency_policy.py --print-test-environment ftqc-reference-mypy)
-        python -m pip install --disable-pip-version-check --no-cache-dir --no-deps --only-binary=:all: --retries 0 --timeout 30 \
+        python -m pip install --disable-pip-version-check --no-deps --only-binary=:all: --retries 0 --timeout 30 \
           --target ../ftqc-reference-env/protobuf-build-deps \
           -r <(python tools/architecture/check_dependency_policy.py --print-test-environment ftqc-reference-protobuf)
-        python -m pip install --disable-pip-version-check --no-cache-dir --no-deps --only-binary=:all: --retries 0 --timeout 30 \
+        python -m pip install --disable-pip-version-check --no-deps --only-binary=:all: --retries 0 --timeout 30 \
           --target ../ftqc-reference-env/requirement-lock-deps \
           -r <(python tools/architecture/check_dependency_policy.py --print-test-environment ftqc-reference-lock)
-        python -m pip download --disable-pip-version-check --no-cache-dir --no-deps --only-binary=:all: --retries 0 --timeout 30 \
+        python -m pip download --disable-pip-version-check --no-deps --only-binary=:all: --retries 0 --timeout 30 \
           --dest ../ftqc-reference-env/requirement-lock-wheels packaging==25.0
     - name: Install pinned source context packer
       shell: bash
