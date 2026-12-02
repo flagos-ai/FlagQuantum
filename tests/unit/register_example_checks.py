@@ -4,11 +4,15 @@
 
 """Pytest and classical-action adapters for shared register example checks."""
 
+from importlib import import_module
+
 import pytest
 
 from tests._reference_dependencies import unavailable_reference
 
 try:
+    import_module("numpy")
+
     from flagquantum_validation._classical_action import (
         assert_classical_action as assert_classical_action,
     )

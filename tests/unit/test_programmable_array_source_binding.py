@@ -213,7 +213,15 @@ def test_external_local_gate_array_full_operators_and_owned_replacement(
             == Counter(g.name for g in original.snapshots[0].instructions)["measure"]
         )
     else:
-        assert Counter(g.name for g in original.snapshots[0].instructions) == Counter(
+        from flagquantum.ecosystem.cirq._component_snapshot import _snapshot
+
+        # The ordinary emitter expands single-qubit matrix leaves into the SDK's
+        # chosen Euler recipe. Compare primitive inventories at the shared
+        # matrix-leaf boundary while the full operators above certify semantics.
+        source_leaves, _ = _snapshot(
+            source, emitter.layout, expand_single_qubit_matrices=False
+        )
+        assert Counter(g.name for g in source_leaves.instructions) == Counter(
             g.name for g in native_ir.instructions
         )
         assert (

@@ -11,6 +11,7 @@ except ModuleNotFoundError as _dependency_error:
 
 
 from collections import Counter
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -82,7 +83,7 @@ def test_su2_child_closure_exact_calls_gates_complex_amplitudes_and_clean_carrie
         ).circuit
     )
     expected_gates = tuple(
-        gate
+        replace(gate, wires=(min(wires),)) if gate.name in {"x", "phase"} else gate
         for wire in wires
         for gate in bind_register_program(
             _resolve(child), ((wire,),), clean=(carrier,)
@@ -93,7 +94,8 @@ def test_su2_child_closure_exact_calls_gates_complex_amplitudes_and_clean_carrie
     assert actual == Counter(
         {"rz": 2 * width, "rx": width, "x": 2 * width, "phase": 2 * width}
     )
-    assert [event.kind for event in bound.events] == ["allocate", "free"] * width
+    # Proposal 119 uses an existing arbitrary-state carrier for scalar effects.
+    assert bound.events == ()
     assert not any(
         gate.name in {"measure", "reset"} for gate in bound.circuit.instructions
     )

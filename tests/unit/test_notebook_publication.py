@@ -306,10 +306,10 @@ def test_complete_native_library_site_from_authored_notebooks(tmp_path: Path) ->
     for name in ("_static", "_templates"):
         shutil.copytree(ROOT / "docs" / name, source / name)
     shutil.copyfile(ROOT / "docs/conf.py", source / "conf.py")
-    (tmp_path / "assets").mkdir()
+    (source / "assets").mkdir()
     shutil.copyfile(
-        ROOT / "assets/logo_flagquantum.png",
-        tmp_path / "assets/logo_flagquantum.png",
+        ROOT / "docs/assets/logo_flagquantum.png",
+        source / "assets/logo_flagquantum.png",
     )
     native.publish_notebooks(ROOT / "examples/notebooks", source / "components")
     (source / "index.rst").write_text(

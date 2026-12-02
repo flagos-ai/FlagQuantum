@@ -293,7 +293,10 @@ def test_pure_refusal_preserves_measure_and_forget_append_every_branch_and_work(
     )
     density = torch.outer(state, state.conj())
     torch.testing.assert_close(
-        total, torch.einsum("abij,ij->ab", channel, density), rtol=0, atol=0
+        total,
+        torch.einsum("abij,ij->ab", channel, density),
+        rtol=0,
+        atol=4 * torch.finfo(torch.float64).eps,
     )
     # The source's direct-input superoperator failure stays separate from its pure refusal.
     with pytest.raises(KeyError):

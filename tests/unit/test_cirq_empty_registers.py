@@ -265,7 +265,7 @@ def test_zero_operand_gate_import_and_scalar_phase_carrier() -> None:
         circuit.state().flatten(), 1j * initial, rtol=0, atol=2e-14
     )
     assert bound.outputs == ((), ())
-    assert [event.qubits for event in bound.events] == [(0,), (0,)]
+    assert bound.events == ()
 
 
 def test_live_empty_output_collision_and_layout_failure_are_explicit() -> None:

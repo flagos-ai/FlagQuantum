@@ -81,7 +81,7 @@ def test_all_configuration_assignments_have_native_owners() -> None:
     assert native["project"] == "FlagQuantum"
     assert native["author"] == "FlagQuantum Team"
     assert native["copyright"] == "2026, FlagQuantum Team"
-    assert native["html_logo"] == "../assets/logo_flagquantum.png"
+    assert native["html_logo"] == "assets/logo_flagquantum.png"
     assert native["html_favicon"] == "_static/favicon.png"
     assert native["html_css_files"] == ["layout.css", "theme.css"]
     assert native["html_sidebars"] == {
@@ -163,10 +163,10 @@ def test_complete_renderer_sidebar_math_assets_and_stored_notebook(
         ):
             arguments.extend(["-D", f"{key}={source / '_static' / name}"])
     else:
-        (tmp_path / "assets").mkdir()
+        (source / "assets").mkdir()
         shutil.copyfile(
-            ROOT / "assets/logo_flagquantum.png",
-            tmp_path / "assets/logo_flagquantum.png",
+            ROOT / "docs/assets/logo_flagquantum.png",
+            source / "assets/logo_flagquantum.png",
         )
     output = tmp_path / "html"
     result = subprocess.run(
@@ -193,7 +193,7 @@ def test_complete_renderer_sidebar_math_assets_and_stored_notebook(
             image = footer.get("src")
             assert isinstance(image, str) and "://" not in image
             assert (path.parent / image).read_bytes() == (
-                ROOT / "assets/logo_flagquantum.png"
+                ROOT / "docs/assets/logo_flagquantum.png"
             ).read_bytes()
     rendered = (output / "example.html").read_text()
     assert "execution must remain off" in rendered

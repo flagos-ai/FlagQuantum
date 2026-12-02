@@ -140,9 +140,25 @@ def test_symbolic_lifetime_widths_remain_display_metadata(
     data = register_score_data(score)
     assert "alloc" in export_register_score_json(data)
     assert "free" in export_register_score_html(data)
-    # A displayed width never supplies a concrete physical allocation size.
-    with pytest.raises(ValueError, match="unsupported executable register descriptor"):
-        bind_register_program(record, (), clean=(0, 1, 2), borrowed=(3, 4, 5))
+    # A concrete symbolic constant has a physical width. An expression with
+    # unresolved symbols remains display-only metadata.
+    if expression == "3":
+        pool = (0, 1, 2)
+        bound = bind_register_program(
+            record, (), clean=() if dirty else pool, borrowed=pool if dirty else ()
+        )
+        assert bound.outputs == ()
+        assert bound.circuit.n_wires == len(pool)
+        assert [(event.kind, event.qubits, event.dirty) for event in bound.events] == [
+            ("allocate", pool, dirty),
+            ("free", pool, dirty),
+        ]
+        assert bound.circuit.instructions == ()
+    else:
+        with pytest.raises(
+            ValueError, match="unsupported executable register descriptor"
+        ):
+            bind_register_program(record, (), clean=(0, 1, 2), borrowed=(3, 4, 5))
 
 
 @pytest.mark.parametrize("width", (-1, True, 1.5, "n"))

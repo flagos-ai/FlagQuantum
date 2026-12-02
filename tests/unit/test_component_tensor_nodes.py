@@ -520,6 +520,11 @@ def test_directional_ket_bra_calls_and_scalar_network(width: int) -> None:
         # Source emits no zero-bit kets/bras and cannot contract the empty TN.
         # Native scalar one comes explicitly from the two supplied scalar nodes.
         assert len(original.tensors) == 0
-        with pytest.raises(ValueError, match="not enough values"):
+        # Quimb reports the empty network at either its reduction or contraction
+        # boundary, depending on the installed tensor-contract implementation.
+        with pytest.raises(
+            (ValueError, TypeError),
+            match="not enough values|tensor_contract requires at least 1 positional argument",
+        ):
             original.contract()
     assert len(nodes) == 2

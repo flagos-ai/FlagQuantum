@@ -271,6 +271,7 @@ def test_actual_native_module_commands(tmp_path: Path) -> None:
         os.environ,
         PYTHONPATH=os.pathsep.join(sys.path),
         PYTEST_DISABLE_PLUGIN_AUTOLOAD="1",
+        PYTEST_ADDOPTS="",
     )
 
     def run(arguments: list[str]) -> subprocess.CompletedProcess[str]:
