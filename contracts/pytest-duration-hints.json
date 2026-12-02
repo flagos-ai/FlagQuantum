@@ -7,6 +7,20 @@
     "selection": "pull-request coverage; three shards; pytest --durations=50",
     "additional_measurements": [
       {
+        "run_id": 46810405324,
+        "commit": "553bdbc90c9e01e832f8eab2a39051fdb1370e63",
+        "recorded_at": "2026-12-02",
+        "job_ids": [143219345177],
+        "selection": "Python 3.10 core integration partition 18: whole job 604 seconds; test step 433 seconds. Measured call durations 177.79 seconds for new-parameter vocabulary refusal and 39.96 seconds for Cirq architecture isolation. Scheduling only."
+      },
+      {
+        "run_id": 46810405324,
+        "commit": "553bdbc90c9e01e832f8eab2a39051fdb1370e63",
+        "recorded_at": "2026-12-02",
+        "job_ids": [143219345495],
+        "selection": "Python 3.10 core integration partition 17: 722 passed, 133 skipped; pytest 592.10 seconds; whole job 729 seconds. Measured vocabulary contract call durations replace stale estimates. Scheduling only."
+      },
+      {
         "run_id": 46408397820,
         "commit": "e27ed7d370dbc95cb01a8ec27ead8f330c458e9e",
         "recorded_at": "2026-11-30",
@@ -2441,7 +2455,7 @@
     "tests/unit/test_circuit_control.py::test_a_controlled_gate_runs_only_when_every_control_is_set[ryy]": 5.2804,
     "tests/unit/test_circuit_control.py::test_a_controlled_gate_runs_only_when_every_control_is_set[rzz]": 10.08,
     "tests/unit/test_circuit_control.py::test_a_controlled_gate_runs_only_when_every_control_is_set[swap]": 8.8832,
-    "tests/unit/test_cirq_interop_boundary.py::test_architecture_isolates_cirq_imports": 31.59,
+    "tests/unit/test_cirq_interop_boundary.py::test_architecture_isolates_cirq_imports": 39.96,
     "tests/unit/test_compilation_layout.py::test_remove_layout_restore_preserves_the_state_under_the_output_layout[5-5-1]": 123.05,
     "tests/unit/test_density_matrix_output.py::test_the_bound_does_not_apply_to_a_run_that_already_holds_the_matrix": 21.9,
     "tests/unit/test_dependency_policy.py::test_collected_modules_guard_every_optional_reference": 29.41,
@@ -2496,7 +2510,7 @@
     "tests/unit/test_qubit_vocabulary_contract.py::test_an_attribute_rename_without_a_retirement_entry_is_reported": 9.2044,
     "tests/unit/test_qubit_vocabulary_contract.py::test_an_exclusion_for_a_class_that_still_serializes_is_not_reported": 8.5026,
     "tests/unit/test_qubit_vocabulary_contract.py::test_an_exclusion_for_a_class_that_stopped_serializing_is_reported": 8.758,
-    "tests/unit/test_qubit_vocabulary_contract.py::test_the_checked_in_contract_passes": 31.8664,
+    "tests/unit/test_qubit_vocabulary_contract.py::test_the_checked_in_contract_passes": 193.36,
     "tests/unit/test_stabilizer_execution_mode.py::test_planning_succeeds_past_the_width_an_amplitude_count_cannot_serialize": 1.3788,
     "tests/unit/test_static_mps.py::test_bucketed_scheduler_matches_unbucketed_loss_and_gradient": 3.43,
     "tests/unit/test_tensor_network_peak_admission.py::test_an_undeclared_limit_enforces_nothing": 2.4744,
@@ -5701,8 +5715,8 @@
     "tests/integration/test_synthesis_native_brownian.py::test_scratch_free_brownian_preserves_the_complete_state": 15.38,
     "tests/unit/test_qubit_vocabulary_contract.py::test_a_vacuous_boundary_is_reported": 8.61,
     "tests/unit/test_qubit_vocabulary_contract.py::test_a_rename_without_a_retirement_entry_is_reported": 8.61,
-    "tests/unit/test_qubit_vocabulary_contract.py::test_a_changed_private_bucket_is_reported": 8.34,
-    "tests/unit/test_qubit_vocabulary_contract.py::test_a_new_wire_parameter_outside_the_ledger_is_reported": 8.34,
+    "tests/unit/test_qubit_vocabulary_contract.py::test_a_changed_private_bucket_is_reported": 157.12,
+    "tests/unit/test_qubit_vocabulary_contract.py::test_a_new_wire_parameter_outside_the_ledger_is_reported": 177.79,
     "tests/test_algorithm_examples.py::test_tapered_h2_uccsd_trains_on_two_qubits[None]": 5.64,
     "tests/test_algorithm_examples.py::test_fermion_hubbard_training_lowers_energy_with_valid_gradients": 5.4,
     "tests/test_algorithm_examples.py::test_tapered_h2_uccsd_trains_on_two_qubits[parity]": 5.3,
