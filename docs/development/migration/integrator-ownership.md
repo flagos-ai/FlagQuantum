@@ -1,5 +1,17 @@
 # Time integrator implementation ownership
 
+Before evidence-validator correction: quality job143420443305 rejects the two
+historical integrator evidence paths after the original implementation splits.
+Keep frozen contract identifiers unchanged; resolve every explicitly recorded
+split destination and require all destinations to exist. Do not select only
+one algorithm or reinterpret scientific evidence as newly qualified. Add a
+regression that removes each destination and requires rejection.
+
+Validation: complete parity/source-relocation/scope62cases pass5.35seconds,
+zero skips. Live parity contract and generated document check passes unchanged.
+All split owners are required; missing policy or either fixture algorithm
+rejects the original historical evidence identifier. Ruff/Black/diff pass.
+
 Before implementation: convert dynamics/integrators.py into the planned owning
 package. Keep method metadata, validation and active interval dispatch in its
 initializer; place Runge-Kutta, Crank-Nicolson and Krylov methods in their own

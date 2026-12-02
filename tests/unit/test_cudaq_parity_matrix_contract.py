@@ -60,6 +60,41 @@ def test_parity_contract_points_at_recorded_baseline(
     assert (ROOT / instrument).is_file()
 
 
+@pytest.mark.parametrize("missing", [None, "policy.py", "rk.py", "krylov.py"])
+def test_split_evidence_requires_every_recorded_owner(
+    tmp_path, monkeypatch, contract_and_registry, missing
+):
+    from tools.architecture import parity_matrix
+    from tools.architecture.source_relocations import source_paths
+
+    old = "historical_integrators.py"
+    folder = tmp_path / "docs/development/migration"
+    folder.mkdir(parents=True)
+    names = ("policy.py", "rk.py", "krylov.py")
+    (folder / "independent-structure-moves.json").write_text(
+        json.dumps(
+            {"moves": [{"old": old, "new": name, "partial": True} for name in names]}
+        )
+    )
+    for name in names:
+        if name != missing:
+            (tmp_path / name).touch()
+    original = parity_matrix.source_paths
+    monkeypatch.setattr(
+        parity_matrix,
+        "source_paths",
+        lambda root, item: (
+            source_paths(tmp_path, item) if item == old else original(root, item)
+        ),
+    )
+    contract, registry = copy.deepcopy(contract_and_registry)
+    _first_row(contract)["evidence"] = [old]
+    errors = validate_contract(contract, registry)
+    assert any(f"evidence path does not exist: {old}" in error for error in errors) == (
+        missing is not None
+    )
+
+
 def test_generated_scoreboard_is_current(
     contract_and_registry: tuple[dict, dict],
 ) -> None:

@@ -76,6 +76,24 @@ def source_path(repository_root: Path, historical_path: str) -> Path:
     return repository_root / historical_path
 
 
+@lru_cache(maxsize=8)
+def _all_destinations(payload: bytes) -> dict[str, tuple[str, ...]]:
+    destinations: dict[str, set[str]] = {}
+    for row in json.loads(payload)["moves"]:
+        destinations.setdefault(row["old"], set()).add(row["new"])
+    return {old: tuple(sorted(targets)) for old, targets in destinations.items()}
+
+
+def source_paths(repository_root: Path, historical_path: str) -> tuple[Path, ...]:
+    """Locate every recorded owner of a historical file, including splits."""
+    manifest = repository_root / _MANIFEST
+    if manifest.is_file():
+        targets = _all_destinations(manifest.read_bytes()).get(historical_path)
+        if targets:
+            return tuple(repository_root / target for target in targets)
+    return (repository_root / historical_path,)
+
+
 def source_location(repository_root: Path, identifier: str) -> Path:
     """Locate the current implementation of a historical ledger identifier."""
     path, _, tail = identifier.partition("::")
