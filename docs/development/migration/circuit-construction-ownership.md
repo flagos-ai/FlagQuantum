@@ -68,3 +68,25 @@ change or claimed stable full pass; retain this transient for CI follow-up.
 All19 canonical diagnostic stage cases passed including both moved frontends;
 actual timing/memory/diagnostic worker evidence assertions passed in the80.
 RuffBlack27filespass; final architecture/API/vocabulary and relocation passed.
+
+Before static sequence ownership extraction: move the exact private input
+embedding helper from root to construction/circuit, and instruction sequence
+adjoint, placement and controlled expansion to existing construction/composition.
+Public methods retain count/placement rejection, object creation and cache
+mutation required by frozen source/behavior contracts. Preserve eager versus
+lazy mutation: compose uses a generator so earlier valid instructions remain
+appended if a later remapping fails, exactly as the current loop does. No
+atomicity improvement or eagerly materialized compose sequence is authorized.
+
+Initial composition replay584pass2fail110.78s: frozen consumer census requires
+root Circuit directly call Core remap_qubits. Restore exact compose loop and
+remove new placement helper, without contract/reader changes. Retain independent
+adjoint/control sequence generation and embedded-state owner extraction. The
+placement migration is not qualified by this slice.
+
+Final retained-scope qualification: composition contract124passed60.88s after
+restoring exact frozen remap consumer; guide/parameter/dynamic stable26passed
+1.17s. The prior462semantic composition/adjoint/power/control cases passed
+before that restore, and restored compose equals its already qualified HEAD
+implementation. APIarchitecturevocabulary pass. Embedded state AST exact.
+No frozen contract or census edits, no retained placement wrapper.

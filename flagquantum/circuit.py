@@ -15,14 +15,15 @@ from typing import TYPE_CHECKING, Any, Protocol, TypedDict
 import torch
 
 from flagquantum.compiler.construction.circuit import (
+    _embedded_input_state,
     bind_instructions,
     gate_instruction,
     instruction_parameter_names,
 )
 from flagquantum.compiler.construction.composition import (
-    controlled_instruction,
+    adjoint_instructions,
+    controlled_program,
     copy_instruction,
-    inverted_instruction,
     powered_instructions,
 )
 from flagquantum.compiler.construction.gate_methods import install_gate_method
@@ -89,30 +90,6 @@ def _count_argument(
     if minimum is not None and count < minimum:
         raise ValidationError(f"Circuit {name} must be >= {minimum}, got {count}")
     return count
-
-
-def _embedded_input_state(
-    inputs: torch.Tensor | None,
-    n_qubits: int,
-    width: int,
-    dtype: torch.dtype,
-    device: torch.device | str,
-) -> torch.Tensor | None:
-    """Embed existing inputs with qubit zero most significant and added low bits zero."""
-
-    if inputs is None:
-        return None
-    resolved = inputs.to(device=device, dtype=dtype)
-    if resolved.ndim == 1:
-        resolved = resolved.reshape(1, -1)
-    trailing = 2 ** (width - n_qubits)
-    embedded = torch.zeros(
-        (*resolved.shape[:-1], resolved.shape[-1] * trailing),
-        dtype=dtype,
-        device=device,
-    )
-    embedded.view(*resolved.shape[:-1], resolved.shape[-1], trailing)[..., 0] = resolved
-    return embedded
 
 
 def _composition_source(other: Any) -> tuple[int, Any, tuple[Instruction, ...]]:
@@ -453,10 +430,7 @@ class Circuit(_BuiltinGateMethods):
             inputs=self._inputs,
             config=self.runtime_config,
         )
-        inverse._instructions.extend(
-            inverted_instruction(instruction)
-            for instruction in reversed(self._instructions)
-        )
+        inverse._instructions.extend(adjoint_instructions(self._instructions))
         if self._instructions:
             inverse._invalidate_execution_cache(instructions_changed=True)
         return inverse
@@ -740,10 +714,9 @@ class Circuit(_BuiltinGateMethods):
             ),
             config=self.runtime_config,
         )
-        for instruction in self._instructions:
-            controlled._instructions.extend(
-                controlled_instruction(instruction, controls)
-            )
+        controlled._instructions.extend(
+            controlled_program(self._instructions, controls)
+        )
         if controlled._instructions:
             controlled._invalidate_execution_cache(instructions_changed=True)
         return controlled

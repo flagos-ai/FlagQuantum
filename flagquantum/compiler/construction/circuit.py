@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
+import torch
+
 from flagquantum.core.ir import Instruction
 from flagquantum.core.operators.schema import canonical_opcode, get_operator_schema
 from flagquantum.core.parameters import bind_parameter_value, parameter_names_in_value
@@ -80,3 +82,27 @@ def bind_instructions(
         )
         for instruction in instructions
     )
+
+
+def _embedded_input_state(
+    inputs: torch.Tensor | None,
+    n_qubits: int,
+    width: int,
+    dtype: torch.dtype,
+    device: torch.device | str,
+) -> torch.Tensor | None:
+    """Embed existing inputs with qubit zero most significant and added low bits zero."""
+
+    if inputs is None:
+        return None
+    resolved = inputs.to(device=device, dtype=dtype)
+    if resolved.ndim == 1:
+        resolved = resolved.reshape(1, -1)
+    trailing = 2 ** (width - n_qubits)
+    embedded = torch.zeros(
+        (*resolved.shape[:-1], resolved.shape[-1] * trailing),
+        dtype=dtype,
+        device=device,
+    )
+    embedded.view(*resolved.shape[:-1], resolved.shape[-1], trailing)[..., 0] = resolved
+    return embedded
