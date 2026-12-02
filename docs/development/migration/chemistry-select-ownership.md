@@ -22,3 +22,14 @@ The complete relocation/compatibility replay passes 185 cases and fails one
 while writing its generated source archive with ENOSPC. Preserve that failed
 attempt; archive-worker replay, installed-artifact checks and publication are
 not yet qualified. Current parent CI must finish independently.
+
+Follow-up verification after removing regenerable task-environment bytecode:
+the complete relocation/compatibility replay passes all 186 cases, zero skips,
+in 24.16 seconds. The earlier ENOSPC attempts remain failed historical attempts.
+A fresh package staging directory produces the platform wheel successfully.
+All 1,227 packaged Python files equal checkout bytes; the three retired leaves
+are absent. Both import orders pass from the extracted wheel outside the
+checkout using existing dependencies. This is artifact import verification,
+not a fresh dependency installation or native-kernel qualification. Wheel SHA256:
+429529f3af1564431056037da452a76c6a7439537b549ad31e24a93ab7a38df4.
+Publication and current-head CI acceptance remain pending.
