@@ -62,3 +62,17 @@ Before next correction: f1f1872f6 jobs 143296863041/143296863292 take 626/699 se
 Before expectation update: preserve the complete dependency-bound isolation, immutable cache and exact Torch constraint assertions while changing only the mirror expectation to the measured official-index configuration. Initial unchanged test failure is retained in the transport-partition log.
 
 Validation: original combined run197pass/1old-index-expectation failure; corrected complete policy/partition selection90pass. All108 runner-isolation cases passed in the original combined run. Ruff/Black on the updated policy test and whitespace checks pass. New remote official-index transport and whole-job duration remain to be measured.
+
+## Private-index isolation follow-up
+
+Before editing: isolate the temporary Git repositories in the MPS capacity
+artifact replay from the runner's inherited GIT_INDEX_FILE. Job 143305670129
+failed ownership coverage after the replay inserted binary.dat and workload.txt
+into the runner index. Preserve ownership coverage and all artifact assertions;
+exercise an inherited sentinel index and require its bytes to remain unchanged.
+
+Validation: complete capacity replay, ownership policy and source artifact suites
+pass all 65 cases in 18.80 seconds. Both inherited-index and normal environments
+restore exact artifacts twice and reject a mismatched source SHA. The inherited
+sentinel index remains byte-identical. Ruff and Black pass for the changed test.
+Remote exact-head validation remains pending.
