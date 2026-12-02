@@ -3572,6 +3572,9 @@ jobs:
           "$chrome" --version
           echo "FLAGQUANTUM_CHROME=$chrome" >> "$GITHUB_ENV"
           python -m ipykernel install --user --name python3
+      - name: Diagnose complete distillation arithmetic before parallel references
+        if: matrix.shard == 3
+        run: python -m pytest tests/unit/test_fifteen_to_one_file.py -q --tb=long --maxfail=1
       - name: Compare compiler behavior with the pinned references
         id: reference-tests
         run: |
