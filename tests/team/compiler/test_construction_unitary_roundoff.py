@@ -6,7 +6,7 @@ import pytest
 import torch
 
 import flagquantum as fq
-from flagquantum.compiler._construction.semantics.unitary import unitary_instructions
+from flagquantum.compiler.construction.semantics.unitary import unitary_instructions
 from flagquantum.compiler.frontends._structured.model import Operation
 from flagquantum.core.ir import CircuitIR, Instruction
 
@@ -68,7 +68,7 @@ def test_controlled_block_keeps_absolute_phase_with_two_clean_work_bits(
     """Phase compensation survives both full and borrowed-control predicates."""
     import cmath
 
-    from flagquantum.compiler._construction.semantics.unitary import _controlled_block
+    from flagquantum.compiler.construction.semantics.unitary import _controlled_block
 
     target = control_count
     gates = _controlled_block(

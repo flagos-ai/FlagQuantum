@@ -14,7 +14,7 @@ import warnings
 
 import torch
 
-from flagquantum.compiler._construction.scheduling.selection import (
+from flagquantum.compiler.construction.scheduling.selection import (
     select_register_program,
 )
 from flagquantum.compiler.resource_estimation import estimate_resources

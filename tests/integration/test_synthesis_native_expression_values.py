@@ -12,7 +12,7 @@ import torch
 import flagquantum as fq
 from examples.synthesis.compare_states import compare_states
 from flagquantum import synth
-from flagquantum.compiler._construction.frontend.python import _QuantumFunction
+from flagquantum.compiler.frontends.python.python import _QuantumFunction
 
 pytestmark = pytest.mark.integration
 RELATIONS = {

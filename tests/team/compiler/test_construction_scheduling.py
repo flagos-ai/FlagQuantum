@@ -7,16 +7,15 @@ import pytest
 
 from flagquantum.compiler import compile as compile_program
 from flagquantum.compiler import estimate_resources
-from flagquantum.compiler._construction.analysis.lifetimes import analyze_lifetimes
-from flagquantum.compiler._construction.codegen.arithmetic import (
+from flagquantum.compiler.construction.analysis.lifetimes import analyze_lifetimes
+from flagquantum.compiler.construction.codegen.arithmetic import (
     ArithmeticCandidate,
     Schedule,
     _emit_arithmetic,
     lower_arithmetic,
     schedule_arithmetic,
 )
-from flagquantum.compiler._construction.frontend.python import capture
-from flagquantum.compiler._construction.verification.profile import uint_type
+from flagquantum.compiler.construction.verification.profile import uint_type
 from flagquantum.compiler.frontends._structured.model import (
     Block,
     HybridProgram,
@@ -26,6 +25,7 @@ from flagquantum.compiler.frontends._structured.model import (
     ValueId,
 )
 from flagquantum.compiler.frontends._structured.verifier import HybridVerificationError
+from flagquantum.compiler.frontends.python.python import capture
 
 pytestmark = pytest.mark.unit
 
@@ -447,7 +447,7 @@ def test_long_zero_chain_is_simplified_without_relaxing_original_depth_limit() -
     assert lower_arithmetic(
         (graph,), {x.id: (0,)}, (1,), scheduling="retain", **options
     )
-    from flagquantum.compiler._construction.codegen.arithmetic import _emit_arithmetic
+    from flagquantum.compiler.construction.codegen.arithmetic import _emit_arithmetic
 
     with pytest.raises(HybridVerificationError, match="dependency depth"):
         _emit_arithmetic(

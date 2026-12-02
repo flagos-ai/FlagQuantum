@@ -6,10 +6,10 @@ import pytest
 import torch
 
 import flagquantum as fq
-from flagquantum.compiler._construction.codegen.registers import (
+from flagquantum.compiler.construction.codegen.registers import (
     schedule_register_program,
 )
-from flagquantum.compiler._construction.verification.register_profile import (
+from flagquantum.compiler.construction.verification.register_profile import (
     verify_register_program,
 )
 from flagquantum.compiler.frontends._structured.verifier import HybridVerificationError

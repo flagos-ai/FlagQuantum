@@ -4,13 +4,13 @@ from dataclasses import replace
 
 import pytest
 
-from flagquantum.compiler._construction.analysis.ranges import unsigned_width
-from flagquantum.compiler._construction.codegen.arithmetic import (
+from flagquantum.compiler.construction.analysis.ranges import unsigned_width
+from flagquantum.compiler.construction.codegen.arithmetic import (
     _emit_arithmetic,
     lower_arithmetic,
     schedule_arithmetic,
 )
-from flagquantum.compiler._construction.verification.profile import uint_type
+from flagquantum.compiler.construction.verification.profile import uint_type
 from flagquantum.compiler.frontends._structured.model import (
     INDEX,
     Block,

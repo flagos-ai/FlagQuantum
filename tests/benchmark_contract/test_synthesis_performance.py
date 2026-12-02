@@ -55,7 +55,7 @@ pytestmark = pytest.mark.benchmark_contract
 def test_construction_modules_retain_the_diagnostic_stage(
     module: str, stage: str
 ) -> None:
-    assert stage_of(f"flagquantum.compiler._construction.{module}", "emit") == stage
+    assert stage_of(f"flagquantum.compiler.construction.{module}", "emit") == stage
 
 
 @pytest.mark.parametrize(
@@ -236,7 +236,7 @@ def test_actual_timing_memory_and_diagnostic_workers_are_separate(
     assert {s["stage"] for s in spans} == {"C1", "C2", "C3", "C4", "C5", "C6"}
     assert any(
         s["stage"] == "C3"
-        and s["function"].startswith("flagquantum.compiler._construction.codegen.")
+        and s["function"].startswith("flagquantum.compiler.construction.codegen.")
         for s in spans
     )
     assert {v for s in spans for k, v in s["context"] if k == "scheduling"} >= {

@@ -8,7 +8,7 @@ import torch
 
 import flagquantum as fq
 from flagquantum import synth
-from flagquantum.compiler._construction.verification.register_profile import (
+from flagquantum.compiler.construction.verification.register_profile import (
     verify_register_program,
 )
 from flagquantum.compiler.frontends._structured.verifier import HybridVerificationError

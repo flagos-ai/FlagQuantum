@@ -10,7 +10,7 @@ import torch
 import flagquantum as fq
 from examples.synthesis.tutorials.basics.mcx.main import build_program
 from flagquantum import synth
-from flagquantum.compiler._construction.scheduling.selection import (
+from flagquantum.compiler.construction.scheduling.selection import (
     select_register_program,
 )
 from flagquantum.core.ir import CircuitIR, Instruction

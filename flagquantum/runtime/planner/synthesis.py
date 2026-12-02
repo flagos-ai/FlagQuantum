@@ -7,7 +7,7 @@ from types import MappingProxyType
 import torch
 
 from flagquantum.compiler import ResourceEstimate, estimate_resources
-from flagquantum.compiler._construction.verification.constraints import CircuitLimits
+from flagquantum.compiler.construction.verification.constraints import CircuitLimits
 from flagquantum.compiler.lowering.basis_conversion import require_basis
 from flagquantum.compiler.pipeline import schedule_layers
 from flagquantum.compiler.topology.coupling import CouplingMap
