@@ -323,3 +323,21 @@ and Sandybridge fail at distances (7,3,3), reporting
 based on the first passing input therefore does not close this discrepancy.
 The exact comparison remains enabled. Portable final matrix-product
 arithmetic and complete-file validation remain unresolved.
+
+### AVX2 final projection correction
+
+The 32-square Haswell product uses five six-row blocks with interleaved fused
+complex accumulation and a two-row remainder with separate real products.
+An independent Torch implementation of those orders reproduces every element
+of the three failing final projection matrices exactly. Simulation now owns
+this internal projection product for complex128 32-square CPU inputs when
+Torch reports AVX2. Other input shapes, dtypes and instruction sets retain
+their existing matrix multiplication. The factory calls this owner only for
+its final target projection.
+
+With OPENBLAS_CORETYPE=Haswell and ATEN_CPU_CAPABILITY=avx2, all 83 unchanged
+factory tests pass on the MC550 probe. All 33 complex reduction and projection
+gradient tests also pass there. On macOS, all 115 existing factory/reduction
+tests pass through the original matrix multiplication path. The new projection
+gradient check passes separately on AVX2. Published CI still must verify the
+actual hosted runner dispatch. No reference source or exact assertion changed.

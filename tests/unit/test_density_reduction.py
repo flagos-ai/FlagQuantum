@@ -3,7 +3,10 @@
 import pytest
 import torch
 
-from flagquantum.simulation.density_reduction import _pairwise_complex_trace
+from flagquantum.simulation.density_reduction import (
+    _complex_projection_product,
+    _pairwise_complex_trace,
+)
 
 pytestmark = pytest.mark.unit
 np = pytest.importorskip("numpy")
@@ -29,3 +32,22 @@ def test_complete_complex_trace_matches_pairwise_reference(
     )[0]
     diagonal = torch.eye(size, dtype=dtype).expand(3, -1, -1)
     torch.testing.assert_close(actual_gradient, diagonal * (1 + 2j), atol=0, rtol=0)
+
+
+def test_projection_product_preserves_complex_values_and_gradients() -> None:
+    generator = torch.Generator().manual_seed(1084)
+    left = torch.randn(
+        32, 32, generator=generator, dtype=torch.complex128
+    ).requires_grad_()
+    right = torch.randn(
+        32, 32, generator=generator, dtype=torch.complex128
+    ).requires_grad_()
+    actual = _complex_projection_product(left, right)
+    expected = left @ right
+    torch.testing.assert_close(actual, expected, rtol=1e-13, atol=1e-13)
+    gradients = torch.autograd.grad(actual.abs().square().sum(), (left, right))
+    reference = torch.autograd.grad(expected.abs().square().sum(), (left, right))
+    for actual_gradient, expected_gradient in zip(gradients, reference, strict=True):
+        torch.testing.assert_close(
+            actual_gradient, expected_gradient, rtol=1e-13, atol=1e-12
+        )

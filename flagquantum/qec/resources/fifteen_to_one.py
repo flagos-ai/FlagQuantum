@@ -17,7 +17,10 @@ from ...compiler._component_trace.resource_model import GateCost
 from ...core.ir import CircuitIR, Instruction
 from ...core.value_math import SymbolicReal
 from ...simulation.density_matrix import density_matrix_from_ir
-from ...simulation.density_reduction import _pairwise_complex_trace
+from ...simulation.density_reduction import (
+    _complex_projection_product,
+    _pairwise_complex_trace,
+)
 from .distillation_channels import noisy_pauli_rotation, storage_error
 from .error_model import LogicalErrorModel, SurfaceCodeScheme
 from .magic_state_factory import MagicStateFactory
@@ -181,7 +184,9 @@ class FifteenToOneFactory(MagicStateFactory):
         ) / sqrt(2)
         target_density = torch.kron(target.mH @ target, check)
         output_error = 1 - float(
-            _pairwise_complex_trace(postselected @ target_density).real
+            _pairwise_complex_trace(
+                _complex_projection_product(postselected, target_density)
+            ).real
         )
         return acceptance, output_error
 
