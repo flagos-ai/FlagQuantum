@@ -19,6 +19,47 @@ ROOT = Path(__file__).resolve().parents[2]
 COMMAND = (sys.executable, "-m", "pytest", "-m", "integration and not slow", "-q")
 
 
+def test_shared_plan_preserves_selection_without_global_recollection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tools.ci.pytest_shard import _write_shard_plan
+
+    monkeypatch.setenv("GITHUB_SHA", "shared-plan-source")
+    monkeypatch.delenv("FQ_CI_REPORT_DIR", raising=False)
+    monkeypatch.setenv("FQ_PYTEST_WORKERS", "1")
+    nodes = tuple(f"tests/test_selected.py::test_case[{i}]" for i in range(6))
+    plan = tmp_path / "plan"
+    _write_shard_plan(plan, nodes, count=3)
+    monkeypatch.setenv("FQ_PYTEST_SHARD_PLAN", str(plan))
+    executed: list[str] = []
+
+    def run(command: Sequence[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        assert "--collect-only" not in command
+        selected = next(part[1:] for part in command if part.startswith("@"))
+        executed.extend(Path(selected).read_text().splitlines())
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(ci_tier.subprocess, "run", run)
+    for index in range(3):
+        assert (
+            ci_tier.run_planned_partition(
+                COMMAND, cwd=tmp_path, count=3, index=index, dry_run=False
+            )
+            == 0
+        )
+    assert len(executed) == len(set(executed)) == len(nodes)
+    assert set(executed) == set(nodes)
+    with pytest.raises(ValueError, match="coordinates"):
+        ci_tier.run_planned_partition(
+            COMMAND, cwd=tmp_path, count=2, index=0, dry_run=False
+        )
+    monkeypatch.setenv("GITHUB_SHA", "another-source")
+    with pytest.raises(ValueError, match="source or content"):
+        ci_tier.run_planned_partition(
+            COMMAND, cwd=tmp_path, count=3, index=0, dry_run=False
+        )
+
+
 def environment(root: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (root / "tests").mkdir()
     (root / "pytest.ini").write_text(

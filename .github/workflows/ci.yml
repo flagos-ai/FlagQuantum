@@ -3507,8 +3507,56 @@ jobs:
           path: ${{ env.FQ_CI_REPORT_DIR }}
           retention-days: 7
 
+  ftqc-reference-plan:
+    needs: prepare-source
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    concurrency:
+      group: flagquantum-gh-0
+      queue: max
+    env:
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.npm
+          key: ftqc-downloads-v1-${{ runner.os }}-py312-${{ hashFiles('pyproject.toml', 'config/dependency-policy.toml', '.github/actions/install-cpu-torch/action.yml', '.github/actions/prepare-ftqc-reference-inputs/action.yml') }}
+      - uses: ./.github/actions/isolated-python
+      - uses: ./.github/actions/install-cpu-torch
+        timeout-minutes: 8
+      - name: Install independent FTQC references for collection
+        run: |
+          python -m pip install --no-build-isolation -e '.[dev]' -e tools/validation -e benchmarks
+          python -m pip install -r <(python tools/architecture/check_dependency_policy.py --print-test-environment ftqc-reference)
+          python -m pip check
+      - uses: ./.github/actions/prepare-ftqc-reference-inputs
+        timeout-minutes: 7
+      - name: Collect and bind all reference partitions once
+        run: |
+          python -m pytest --collect-only -n 0 -q -m ftqc_reference \
+            -p tools.ci.pytest_shard --fq-shard-count 32 \
+            --fq-write-shard-plan "$RUNNER_TEMP/fq-reference-plan"
+      - uses: ./.github/actions/upload-artifact
+        timeout-minutes: 6
+        with:
+          name: reference-plan-${{ github.sha }}
+          path: ${{ runner.temp }}/fq-reference-plan/
+          if-no-files-found: error
+
   ftqc-reference:
-    needs: [prepare-source, coverage-plan]
+    needs: [prepare-source, coverage-plan, ftqc-reference-plan]
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
@@ -3629,9 +3677,16 @@ jobs:
       - name: Diagnose complete distillation arithmetic before parallel references
         if: matrix.shard == 3
         run: python -m pytest tests/unit/test_fifteen_to_one_file.py -q --tb=long --maxfail=1
+      - uses: actions/download-artifact@v8.0.2
+        timeout-minutes: 6
+        with:
+          digest-mismatch: error
+          name: reference-plan-${{ github.sha }}
+          path: ${{ runner.temp }}/fq-reference-plan
       - name: Compare compiler behavior with the pinned references
         id: reference-tests
         env:
+          FQ_PYTEST_SHARD_PLAN: ${{ runner.temp }}/fq-reference-plan
           PYTEST_ADDOPTS: -n 2 --dist=worksteal --durations=50 -ra --tb=short --maxfail=1 --cov=flagquantum --cov-report=
         run: |
           mkdir -p "$RUNNER_TEMP/fq-reference-coverage"
@@ -3692,6 +3747,7 @@ jobs:
       - coverage-shard
       - coverage
       - supply-chain
+      - ftqc-reference-plan
       - ftqc-reference
     # Required checks must reject cancelled/skipped dependencies, never skip.
     if: ${{ always() }}

@@ -1350,7 +1350,7 @@ directories. They still create private Python
 environments, install dependencies, run pip consistency checks, and verify
 source contents. Resource and per-test timing reports are retained for seven
 days, including failed runs. These caches reduce repeated setup work but do
-not remove hosted scheduling limits or repeated collection. Increasing shard
+not remove hosted scheduling limits. Increasing shard
 count requires measuring those overheads and qualifying additional execution
 capacity first.
 Reference coverage also uses the Python 3.12 sysmon core. A Linux distillation
@@ -1359,10 +1359,15 @@ sysmon, across 2,413 measured files and 8,547 executed lines. Its pytest
 execution took 6.76 seconds with ctrace and 4.12 seconds with sysmon. This
 single-case measurement does not establish a full-suite speedup.
 Each reference partition invokes `python tools/ci/ci_tier.py pr-ftqc-reference`
-with `--plan-shard`, its shard count and index. Serial collection retains the
-complete marker selection and writes a source-bound node manifest. Workers
-then collect only those selected node IDs using the existing planned-partition
-executor. Collection failures and original test outcomes remain failures.
+with `--plan-shard`, its shard count and index. The `ftqc-reference-plan` job
+collects the complete marker selection once and publishes all 32 manifests.
+Each executor verifies the manifest source SHA, shard coordinates, node count
+and content hash before collecting only its selected node IDs. This preserves
+the existing duration-balanced assignments while avoiding 32 full repository
+collections. Collection failures and original test outcomes remain failures.
+The planner starts after source publication, concurrently with native coverage
+planning. Its artifact is mandatory for every reference partition and the
+final CI gate. The full-pipeline latency reduction must be measured in CI.
 The coverage gate requires every native and reference partition to succeed and
 verifies their complete artifact inventory before combining measurements.
 The default native selection is `python -m pytest -m "(smoke or unit) and not ftqc_reference" -q`.

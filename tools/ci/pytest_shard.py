@@ -99,6 +99,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     group.addoption("--fq-write-selected-tests", type=Path)
     group.addoption("--fq-write-coverage-plan", type=Path)
     group.addoption("--fq-coverage-plan-count", type=int, default=16)
+    group.addoption("--fq-write-shard-plan", type=Path)
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -129,6 +130,14 @@ def pytest_collection_modifyitems(
             int(config.getoption("--fq-coverage-plan-count")),
         )
     collected = tuple(item.nodeid for item in items)
+    if directory := config.getoption("--fq-write-shard-plan"):
+        if not config.option.collectonly or hasattr(config, "workerinput"):
+            raise pytest.UsageError("Shard planning requires serial --collect-only")
+        _write_shard_plan(
+            directory,
+            collected,
+            count=int(config.getoption("--fq-shard-count")),
+        )
     count = int(config.getoption("--fq-shard-count"))
     if count > 1:
         index = int(config.getoption("--fq-shard-index"))
@@ -154,6 +163,28 @@ def pytest_collection_modifyitems(
                 count=count,
                 index=int(config.getoption("--fq-shard-index")),
             )
+
+
+def _write_shard_plan(directory: Path, nodeids: tuple[str, ...], *, count: int) -> None:
+    """Persist one deterministic, source-bound plan for later CI workers."""
+    if not nodeids or len(nodeids) != len(set(nodeids)):
+        raise ValueError("Shard planning requires nonempty unique node IDs")
+    if not 1 <= count <= len(nodeids):
+        raise ValueError("Shard planning count must not exceed collected tests")
+    default, durations = load_duration_hints()
+    assignments = balanced_assignments(
+        nodeids, count, default_seconds=default, durations=durations
+    )
+    directory.mkdir(parents=True, exist_ok=False)
+    for index in range(count):
+        selected = tuple(node for node in nodeids if assignments[node] == index)
+        _write_selected_tests(
+            directory / f"shard-{index}",
+            selected,
+            collected=nodeids,
+            count=count,
+            index=index,
+        )
 
 
 def _write_selected_tests(
@@ -205,9 +236,9 @@ def pytest_runtest_makereport(item: pytest.Item) -> Generator[None, Any, None]:
     """Retain each completed phase without changing its report or outcome."""
     outcome = yield
     report = outcome.get_result()
-    item.config.stash[PHASE_DURATIONS].setdefault(item.nodeid, {})[
-        report.when
-    ] = report.duration
+    item.config.stash[PHASE_DURATIONS].setdefault(item.nodeid, {})[report.when] = (
+        report.duration
+    )
 
 
 @pytest.hookimpl(optionalhook=True)

@@ -366,10 +366,18 @@ def run_planned_partition(
             "--junitxml",
             str(directory / "collection.xml"),
         )
-        print("+ " + " ".join(collect), flush=True)
-        result = subprocess.run(collect, cwd=cwd, env=environment)
-        if result.returncode:
-            return result.returncode
+        if shared_plan := os.environ.get("FQ_PYTEST_SHARD_PLAN"):
+            source = Path(shared_plan) / f"shard-{index}"
+            _verified_selection(source)
+            payload = json.loads((source / "selection.json").read_text())
+            if payload["shard_count"] != count or payload["shard_index"] != index:
+                raise ValueError("Shared pytest plan has the wrong shard coordinates")
+            shutil.copytree(source, selection)
+        else:
+            print("+ " + " ".join(collect), flush=True)
+            result = subprocess.run(collect, cwd=cwd, env=environment)
+            if result.returncode:
+                return result.returncode
         nodes, exclusive = _verified_selection(selection)
         environment = dict(os.environ)
         if exclusive and int(environment.get("FQ_PYTEST_WORKERS", "1")) > 1:
