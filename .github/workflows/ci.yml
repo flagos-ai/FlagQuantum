@@ -2560,7 +2560,7 @@ jobs:
         with:
           torch-spec: ${{ matrix.torch }}
           inherit-installed-dependencies: "false"
-          self-hosted-pypi-index: https://mirrors.aliyun.com/pypi/simple
+          self-hosted-pypi-index: https://pypi.org/simple
           seed-wheel-responses: "true"
       - run: python -m pip install --upgrade pip 'setuptools>=77.0.3' wheel
       - uses: ./.github/actions/install-cpu-torch

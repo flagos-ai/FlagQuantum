@@ -956,7 +956,7 @@ def test_coverage_data_stays_outside_the_source_tree_copied_by_mutation_tests():
     )
 
 
-def test_dependency_bounds_uses_checked_mirror_without_changing_torch_spec() -> None:
+def test_dependency_bounds_uses_official_index_without_changing_torch_spec() -> None:
     job = _document("ci.yml")["jobs"]["dependency-bounds"]
     isolated = next(
         step
@@ -966,7 +966,7 @@ def test_dependency_bounds_uses_checked_mirror_without_changing_torch_spec() -> 
     assert isolated["with"] == {
         "torch-spec": "${{ matrix.torch }}",
         "inherit-installed-dependencies": "false",
-        "self-hosted-pypi-index": "https://mirrors.aliyun.com/pypi/simple",
+        "self-hosted-pypi-index": "https://pypi.org/simple",
         "seed-wheel-responses": "true",
     }
     assert any(

@@ -7,6 +7,15 @@
     "selection": "pull-request coverage; three shards; pytest --durations=50",
     "additional_measurements": [
       {
+        "run_id": 46833580860,
+        "commit": "f1f1872f6ac61b09434d529496d487a5890ca6f3",
+        "recorded_at": "2026-12-02",
+        "job_ids": [
+          143296863888
+        ],
+        "selection": "Core Python 3.12 partition6: whole job642 seconds; measured call88.78s fabricated definition refusal and85.95s prose recount. Scheduling metadata only."
+      },
+      {
         "run_id": 46830793039,
         "commit": "aab4cd661f199ca986bd1ddacbd9ba8ce55b9e0f",
         "recorded_at": "2026-12-02",
@@ -2558,7 +2567,7 @@
     "tests/unit/test_parameter_shift_hessian_contract.py::test_the_gate_refuses_a_contract_that_stopped_being_true[_drop_a_census_string-census string]": 0.28,
     "tests/qec/test_sampling_memory_circuit.py::test_a_larger_distance_decodes_to_a_lower_logical_failure_rate": 0.59,
     "tests/integration/test_synthesis_qmod_double_slit_gate_tape.py::test_double_slit_matches_complete_independent_state[95]": 58.36,
-    "tests/unit/test_qubit_vocabulary_contract.py::test_a_fabricated_definition_retirement_is_reported": 9.06,
+    "tests/unit/test_qubit_vocabulary_contract.py::test_a_fabricated_definition_retirement_is_reported": 88.78,
     "tests/unit/test_qubit_vocabulary_contract.py::test_the_definition_ledger_is_the_scanner_output_at_the_baseline": 2.92,
     "tests/unit/test_qubit_vocabulary_contract.py::test_the_ledger_is_the_scanner_output_at_the_baseline": 2.07,
     "tests/qec/test_matched_checkpoints.py::test_invalid_trainer_refused_before_creating_directory[seed]": 1.72,
@@ -3968,7 +3977,7 @@
     "tests/integration/test_synthesis_boolean_predicates.py::test_complete_truth_tables_and_nonzero_xor_targets_on_real_cpu[x or y or z-retain]": 0.32,
     "tests/integration/test_synthesis_native_catalog.py::test_original_source_reference_remains_a_test_only_check[tests/fixtures/classiq_qmod/example_references/functions/arithmetic/negation/negation_example/comparisons/circuit.py]": 0.31,
     "tests/unit/test_matrix_output_frontdoors.py::test_root_circuit_paths_refuse_before_runtime[run]": 0.26,
-    "tests/unit/test_census_wire_vocabulary.py::test_the_prose_noun_reading_agrees_with_a_file_by_file_recount": 0.26,
+    "tests/unit/test_census_wire_vocabulary.py::test_the_prose_noun_reading_agrees_with_a_file_by_file_recount": 85.95,
     "tests/integration/test_synthesis_native_catalog.py::test_original_source_reference_remains_a_test_only_check[tests/fixtures/classiq_qmod/example_references/functions/arithmetic/modular_exp/modular_exp_example/comparisons/circuit.py]": 0.21,
     "tests/integration/test_synthesis_boolean_predicates.py::test_complete_truth_tables_and_nonzero_xor_targets_on_real_cpu[x or y and z-recompute]": 0.21,
     "tests/qec/test_surface_memory_sweep_example.py::test_real_point_matches_original_source_reference[point0]": 0.2,
