@@ -9,14 +9,13 @@ from typing import TYPE_CHECKING
 
 import torch
 
+from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.operators.schema import get_operator_schema
-
-from ..core.ir import CircuitIR, Instruction
-from ..core.parameters import Parameter, ParameterExpression
-from .latex_figure import LatexFigure, _document
+from flagquantum.core.parameters import Parameter, ParameterExpression
+from flagquantum.drawer.circuits.latex_figure import LatexFigure, _document
 
 if TYPE_CHECKING:
-    from .register_tex import RegisterLayout
+    from flagquantum.drawer.registers.register_tex import RegisterLayout
 
 
 def _escape_text(value: object) -> str:
@@ -228,7 +227,7 @@ def draw_latex(
             for instruction in ir.instructions
         )
     ):
-        from .paper_tex import paper_circuit_tex
+        from flagquantum.drawer.circuits.paper_tex import paper_circuit_tex
 
         if ir.observables or ir.measurements:
             raise ValueError(
@@ -237,7 +236,7 @@ def draw_latex(
         if layout is None:
             body = paper_circuit_tex(ir, inputs or {}, outputs or {})
         else:
-            from .register_tex import register_circuit_tex
+            from flagquantum.drawer.registers.register_tex import register_circuit_tex
 
             body = register_circuit_tex(ir, layout, comparison, row_spacing=row_spacing)
         source = (

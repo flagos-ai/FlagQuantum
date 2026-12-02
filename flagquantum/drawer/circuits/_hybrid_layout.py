@@ -5,9 +5,9 @@ from __future__ import annotations
 import re
 from dataclasses import replace
 
-from ..core.ir import CircuitIR
-from .hybrid_layers import ClassicalLayer
-from .latex_drawer import _circuit_body, _escape_text
+from flagquantum.core.ir import CircuitIR
+from flagquantum.drawer.circuits.hybrid_layers import ClassicalLayer
+from flagquantum.drawer.circuits.latex_drawer import _circuit_body, _escape_text
 
 _FONT = r"\fontencoding{T1}\fontfamily{phv}\fontsize{7}{8.5}\selectfont"
 _CANVAS_MM = 181.5

@@ -33735,6 +33735,175 @@
       "retired_reexports": [
         "_disjunctive_clauses"
       ]
+    },
+    {
+      "group": "drawer-registers",
+      "old": "flagquantum/drawer/register_tex.py",
+      "new": "flagquantum/drawer/registers/register_tex.py",
+      "compatibility": "none",
+      "symbols": [
+        "GateSymbol",
+        "RegisterLayout",
+        "register_circuit_tex"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-circuits",
+      "old": "flagquantum/drawer/text_drawer.py",
+      "new": "flagquantum/drawer/circuits/text_drawer.py",
+      "compatibility": "none",
+      "symbols": [
+        "_CurrentTotals",
+        "_Config",
+        "TextDrawer",
+        "draw_text"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-circuits",
+      "old": "flagquantum/drawer/mpl_drawer.py",
+      "new": "flagquantum/drawer/circuits/mpl_drawer.py",
+      "compatibility": "none",
+      "symbols": [
+        "resolve_legacy_options",
+        "MPLDrawer",
+        "draw_mpl"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-circuits",
+      "old": "flagquantum/drawer/latex_drawer.py",
+      "new": "flagquantum/drawer/circuits/latex_drawer.py",
+      "compatibility": "none",
+      "symbols": [
+        "_escape_text",
+        "_parameter_tex",
+        "_as_ir",
+        "_gate",
+        "_circuit_body",
+        "draw_latex"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-circuits",
+      "old": "flagquantum/drawer/paper_drawer.py",
+      "new": "flagquantum/drawer/circuits/paper_drawer.py",
+      "compatibility": "none",
+      "symbols": [
+        "draw_paper_circuit",
+        "_circuit_columns"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-circuits",
+      "old": "flagquantum/drawer/hybrid_drawer.py",
+      "new": "flagquantum/drawer/circuits/hybrid_drawer.py",
+      "compatibility": "none",
+      "symbols": [
+        "_layers",
+        "_vector_count",
+        "draw_hybrid"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-circuits",
+      "old": "flagquantum/drawer/hybrid_layers.py",
+      "new": "flagquantum/drawer/circuits/hybrid_layers.py",
+      "compatibility": "none",
+      "symbols": [
+        "_positive_count",
+        "ClassicalLayer"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-circuits",
+      "old": "flagquantum/drawer/ir_adapter.py",
+      "new": "flagquantum/drawer/circuits/ir_adapter.py",
+      "compatibility": "none",
+      "symbols": [
+        "DrawableCircuit",
+        "_parameter_values",
+        "_instruction_to_op",
+        "_op_qubits",
+        "_normalize_op",
+        "_qubit_count",
+        "_detected_qubit_count",
+        "to_drawable_circuit"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-circuits",
+      "old": "flagquantum/drawer/latex_figure.py",
+      "new": "flagquantum/drawer/circuits/latex_figure.py",
+      "compatibility": "none",
+      "symbols": [
+        "_document",
+        "_runtime_files",
+        "_write_runtime",
+        "_tool",
+        "_run",
+        "LatexFigure"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-circuits",
+      "old": "flagquantum/drawer/paper_tex.py",
+      "new": "flagquantum/drawer/circuits/paper_tex.py",
+      "compatibility": "none",
+      "symbols": [
+        "source_link",
+        "paper_circuit_tex"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-circuits",
+      "old": "flagquantum/drawer/style.py",
+      "new": "flagquantum/drawer/circuits/style.py",
+      "compatibility": "none",
+      "symbols": [
+        "_needs_mpl",
+        "_black_white",
+        "_black_white_dark",
+        "_sketch",
+        "_flagquantum",
+        "_flagquantum_sketch",
+        "_sketch_dark",
+        "_solarized_light",
+        "_solarized_dark",
+        "available_styles",
+        "use_style",
+        "_apply_style"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-circuits",
+      "old": "flagquantum/drawer/_hybrid_layout.py",
+      "new": "flagquantum/drawer/circuits/_hybrid_layout.py",
+      "compatibility": "none",
+      "symbols": [
+        "_shape_tex",
+        "_label_tex",
+        "_tensor_tex",
+        "_stage_tex",
+        "_quantum_tex",
+        "_readout_tex",
+        "_architecture",
+        "_width_guard",
+        "_paper_panel",
+        "_circuit_grid"
+      ],
+      "same_import_path": false
     }
   ],
   "retired_namespace_parents": [

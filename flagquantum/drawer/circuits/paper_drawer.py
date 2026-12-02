@@ -3,7 +3,7 @@
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
-from .ir_adapter import to_drawable_circuit
+from flagquantum.drawer.circuits.ir_adapter import to_drawable_circuit
 
 if TYPE_CHECKING:
     from matplotlib.figure import Figure

@@ -6,7 +6,10 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, ClassVar, Optional
 
-from .ir_adapter import _detected_qubit_count, to_drawable_circuit
+from flagquantum.drawer.circuits.ir_adapter import (
+    _detected_qubit_count,
+    to_drawable_circuit,
+)
 
 
 @dataclass

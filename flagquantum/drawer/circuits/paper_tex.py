@@ -2,8 +2,8 @@
 
 from collections.abc import Mapping
 
-from .ir_adapter import to_drawable_circuit
-from .paper_drawer import _circuit_columns
+from flagquantum.drawer.circuits.ir_adapter import to_drawable_circuit
+from flagquantum.drawer.circuits.paper_drawer import _circuit_columns
 
 
 def source_link(key: str, x: float, y: float, width: float, height: float) -> str:

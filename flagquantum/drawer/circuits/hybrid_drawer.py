@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from itertools import pairwise
 from typing import Literal
 
-from ._hybrid_layout import (
+from flagquantum.drawer.circuits._hybrid_layout import (
     _architecture,
     _circuit_grid,
     _paper_panel,
@@ -15,9 +15,9 @@ from ._hybrid_layout import (
     _stage_tex,
     _width_guard,
 )
-from .hybrid_layers import ClassicalLayer, _positive_count
-from .latex_drawer import _as_ir, _circuit_body
-from .latex_figure import LatexFigure, _document
+from flagquantum.drawer.circuits.hybrid_layers import ClassicalLayer, _positive_count
+from flagquantum.drawer.circuits.latex_drawer import _as_ir, _circuit_body
+from flagquantum.drawer.circuits.latex_figure import LatexFigure, _document
 
 
 def _layers(

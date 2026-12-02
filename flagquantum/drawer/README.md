@@ -3,7 +3,7 @@
 The drawer owns presentation, source export and optional image rendering. It
 never executes a model, compiles quantum gates, chooses devices or submits jobs.
 Circuit semantics come from Core IR and its operator schema. Existing legacy
-operation-history adaptation stays in `ir_adapter.py` for text/Matplotlib.
+operation-history adaptation stays in `circuits/ir_adapter.py` for text/Matplotlib.
 
 ## Existing workflows
 
@@ -175,8 +175,8 @@ compiler/image conformance is in `tests/integration/test_drawer_latex_rendering.
 Use Matplotlib's Agg backend for headless tests and close caller-owned figures.
 
 
-The private `_hybrid_layout.py` owns tensor glyphs, aligned stage geometry,
-measured circuit rows and font/width handling. `hybrid_drawer.py` owns input
+The private `circuits/_hybrid_layout.py` owns tensor glyphs, aligned stage geometry,
+measured circuit rows and font/width handling. `circuits/hybrid_drawer.py` owns input
 validation and composes that renderer. The owned flaghybrid.sty supplies separate
 TeX box registers. Font selection stays local to the generated hybrid figure,
 preserving the enclosing paper's sans-serif default; upstream

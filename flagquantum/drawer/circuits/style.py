@@ -5,7 +5,7 @@ Drawing style management
 from collections.abc import Callable
 from functools import wraps
 
-from ..core.runtime_config import get_runtime_config, set_runtime_config
+from flagquantum.core.runtime_config import get_runtime_config, set_runtime_config
 
 _has_mpl = True
 try:

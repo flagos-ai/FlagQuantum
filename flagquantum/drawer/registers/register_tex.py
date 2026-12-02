@@ -3,9 +3,9 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from ..core.operators.pauli import decode_controlled_pauli
-from .latex_drawer import _as_ir
-from .paper_tex import source_link
+from flagquantum.core.operators.pauli import decode_controlled_pauli
+from flagquantum.drawer.circuits.latex_drawer import _as_ir
+from flagquantum.drawer.circuits.paper_tex import source_link
 
 
 @dataclass(frozen=True)

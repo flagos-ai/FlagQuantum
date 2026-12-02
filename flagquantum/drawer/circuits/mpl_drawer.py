@@ -12,8 +12,11 @@ from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 from matplotlib.patches import Circle, FancyBboxPatch
 
-from ..core._qubit_aliases import warn_qubit_alias
-from .ir_adapter import _detected_qubit_count, to_drawable_circuit
+from flagquantum.core._qubit_aliases import warn_qubit_alias
+from flagquantum.drawer.circuits.ir_adapter import (
+    _detected_qubit_count,
+    to_drawable_circuit,
+)
 
 #: Presentation options this drawer accepts, under their pre-qubit names.
 #:
