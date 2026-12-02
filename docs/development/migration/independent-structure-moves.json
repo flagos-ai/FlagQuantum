@@ -34043,6 +34043,30 @@
       "symbols": [],
       "same_import_path": true,
       "compatibility": "active owning package with policy and dispatch"
+    },
+    {
+      "group": "algorithms/chemistry",
+      "old": "flagquantum/algorithms/primitives/multiplexers/select_sparse.py",
+      "new": "flagquantum/algorithms/chemistry/sparse/select_sparse.py",
+      "symbols": [],
+      "same_import_path": false,
+      "compatibility": "none"
+    },
+    {
+      "group": "algorithms/chemistry",
+      "old": "flagquantum/algorithms/primitives/multiplexers/select_thc.py",
+      "new": "flagquantum/algorithms/chemistry/factorization/select_thc.py",
+      "symbols": [],
+      "same_import_path": false,
+      "compatibility": "none"
+    },
+    {
+      "group": "algorithms/chemistry",
+      "old": "flagquantum/algorithms/primitives/multiplexers/thc_rotations.py",
+      "new": "flagquantum/algorithms/chemistry/factorization/thc_rotations.py",
+      "symbols": [],
+      "same_import_path": false,
+      "compatibility": "none"
     }
   ],
   "retired_namespace_parents": [

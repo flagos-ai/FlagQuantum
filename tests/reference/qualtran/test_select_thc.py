@@ -8,7 +8,7 @@ import pytest
 import torch
 
 import flagquantum as fq
-from flagquantum.algorithms.primitives.multiplexers import SelectTHC
+from flagquantum.algorithms.chemistry.factorization.select_thc import SelectTHC
 
 
 def test_select_thc_complex_amplitudes_and_workspace() -> None:

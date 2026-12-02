@@ -5,9 +5,12 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from flagquantum.algorithms.primitives.multiplexers.selected_majorana_fermion import (
+    SelectedMajoranaFermion,
+)
+
 from ....circuit import Circuit
 from ....errors import ValidationError
-from .selected_majorana_fermion import SelectedMajoranaFermion
 
 
 @dataclass(frozen=True)
