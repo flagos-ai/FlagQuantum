@@ -4,7 +4,7 @@ from importlib.metadata import version
 
 import pytest
 
-from flagquantum.compiler.registers.qrom import controlled_qrom_ir
+from flagquantum.compiler.registers.lookup.qrom import controlled_qrom_ir
 from flagquantum.core.ir import CircuitIR
 from tests.unit.algorithms.primitives.multiplexers.test_thc_qrom import _execute_sparse
 
@@ -26,7 +26,9 @@ def test_qualtran_v070_component_decompositions() -> None:
     from flagquantum.compiler.registers.arithmetic.addition import (
         controlled_add_or_subtract_ir,
     )
-    from flagquantum.compiler.registers.phase_gradient import phase_gradient_state_ir
+    from flagquantum.compiler.registers.phase.phase_gradient import (
+        phase_gradient_state_ir,
+    )
 
     words = (6, 1, 5, 0)
     for blocked in (False, True):

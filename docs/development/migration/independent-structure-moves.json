@@ -33960,6 +33960,51 @@
       "same_import_path": true,
       "compatibility": "none",
       "retirement": "Module namespace becomes the owning arithmetic package; no former implementations are reexported."
+    },
+    {
+      "group": "compiler",
+      "old": "flagquantum/compiler/registers/qrom.py",
+      "new": "flagquantum/compiler/registers/lookup/qrom.py",
+      "symbols": [
+        "controlled_qrom_ir"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Implementation relocated to lookup/phase family; direct callers updated without forwarding."
+    },
+    {
+      "group": "compiler",
+      "old": "flagquantum/compiler/registers/qroam.py",
+      "new": "flagquantum/compiler/registers/lookup/qroam.py",
+      "symbols": [
+        "paired_lookup_ir"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Implementation relocated to lookup/phase family; direct callers updated without forwarding."
+    },
+    {
+      "group": "compiler",
+      "old": "flagquantum/compiler/registers/unary_iteration.py",
+      "new": "flagquantum/compiler/registers/lookup/unary_iteration.py",
+      "symbols": [
+        "unary_iteration_workspace",
+        "append_unary_iteration"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Implementation relocated to lookup/phase family; direct callers updated without forwarding."
+    },
+    {
+      "group": "compiler",
+      "old": "flagquantum/compiler/registers/phase_gradient.py",
+      "new": "flagquantum/compiler/registers/phase/phase_gradient.py",
+      "symbols": [
+        "phase_gradient_state_ir"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Implementation relocated to lookup/phase family; direct callers updated without forwarding."
     }
   ],
   "retired_namespace_parents": [

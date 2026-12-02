@@ -8,7 +8,7 @@
 
 from collections.abc import Sequence
 
-from ...core.ir import CircuitIR, Instruction
+from ....core.ir import CircuitIR, Instruction
 from .qroam import paired_lookup_ir
 from .unary_iteration import append_unary_iteration
 

@@ -1,0 +1,1 @@
+"""Register lookup instruction recipes."""

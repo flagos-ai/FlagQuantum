@@ -8,7 +8,7 @@
 
 from math import pi
 
-from ...core.ir import Instruction
+from ....core.ir import Instruction
 
 
 def phase_gradient_state_ir(

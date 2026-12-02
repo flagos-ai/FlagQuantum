@@ -8,7 +8,7 @@
 
 from collections.abc import Sequence
 
-from ...core.ir import CircuitIR, Instruction
+from ....core.ir import CircuitIR, Instruction
 from .unary_iteration import append_unary_iteration
 
 
