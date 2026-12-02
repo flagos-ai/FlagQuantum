@@ -1,5 +1,19 @@
 # Measured core partition timing correction
 
+Before probe correction: d017 job143340696075 receives344010of391865bytes
+from the setuptools mirror index, then the five-second curl deadline expires.
+Shell pipefail discards the successful package-name match and selects official
+PyPI; that route times out downloading bootstrap wheels. Inspect bounded probe
+output for a package link even after transport timeout. Empty or missing package
+responses still fall back to official PyPI; pip validates actual downloads.
+Extend the existing full environment replay with a partial-index timeout case.
+Preserve fresh environments, dependency bounds, cache isolation and time limits.
+
+Complete isolation replay:108passed in61.18seconds, including a partial valid
+index ending with curl exit28 and an unavailable index retaining official
+fallback. Ruff/Black and git diff --check pass. Remote exact-head qualification
+remains required; this local replay does not certify network performance.
+
 ## CPU dependency transport
 
 Before implementation: run46824436130 jobs143266407716/143266407735 succeed

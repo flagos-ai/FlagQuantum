@@ -55,8 +55,9 @@ def test_isolation_rejects_host_packages_and_reuses_no_previous_environment(
     curl = tmp_path / "curl"
     curl.write_text(
         "#!/bin/bash\n"
-        'test "$MIRROR_STATE" = healthy || exit 22\n'
+        'test "$MIRROR_STATE" != unavailable || exit 22\n'
         'printf "%s\\n" "filelock-1.0.whl setuptools-77.0.3.whl"\n'
+        'test "$MIRROR_STATE" != partial || exit 28\n'
     )
     curl.chmod(0o755)
     wheel_cache = tmp_path / "public-wheels"
@@ -65,6 +66,7 @@ def test_isolation_rejects_host_packages_and_reuses_no_previous_environment(
     for attempt, (runner_environment, mirror_state) in enumerate(
         [
             ("self-hosted", "healthy"),
+            ("self-hosted", "partial"),
             ("self-hosted", "unavailable"),
             ("github-hosted", "unavailable"),
         ]
@@ -91,7 +93,7 @@ def test_isolation_rejects_host_packages_and_reuses_no_previous_environment(
         )
         assert exported["PIP_INDEX_URL"] == (
             "https://mirror.example/simple"
-            if mirror_state == "healthy"
+            if mirror_state in {"healthy", "partial"}
             else "https://pypi.org/simple"
         )
         if runner_environment == "self-hosted":
