@@ -333,8 +333,10 @@ def test_reference_shards_balance_the_existing_hosted_slots() -> None:
     job = _document("ci.yml")["jobs"]["ftqc-reference"]
     rows = job["strategy"]["matrix"]["include"]
     assert [row["shard"] for row in rows] == list(range(32))
-    assert job["strategy"]["max-parallel"] == 5
-    assert all(row["hosted-bucket"] == row["shard"] % 5 for row in rows)
+    assert job["strategy"]["max-parallel"] == 7
+    assert all(
+        row["hosted-bucket"] == (0, 1, 2, 3, 4, 6, 7)[row["shard"] % 7] for row in rows
+    )
     assert job["timeout-minutes"] == 90
 
 
@@ -642,11 +644,16 @@ def test_the_container_matrix_does_not_land_all_at_once() -> None:
         )
 
 
-def test_container_builds_cannot_hold_a_trusted_pull_request_ci_capacity_lock() -> None:
+def test_container_builds_share_capacity_only_with_reference_shards() -> None:
     publish = _document("publish-dev-container.yml")["jobs"]["publish"]
     build_groups = _groups(publish)
     assert len(build_groups) == publish["strategy"]["max-parallel"] == 2
     for name, job in _github_hosted_jobs("ci.yml").items():
+        if name == "ftqc-reference":
+            # Reference shards use the two build slots to reduce their serial
+            # waves while preserving the repository-wide eight-runner ceiling.
+            assert _groups(job) & build_groups == build_groups
+            continue
         # Trusted pool jobs have independent locks, checked by the CPU routing
         # policy; their hosted fallback is only used by fork pull requests.
         if "flagquantum-cpu" in str(job["runs-on"]):
