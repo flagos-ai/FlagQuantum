@@ -3631,13 +3631,14 @@ jobs:
         run: python -m pytest tests/unit/test_fifteen_to_one_file.py -q --tb=long --maxfail=1
       - name: Compare compiler behavior with the pinned references
         id: reference-tests
+        env:
+          PYTEST_ADDOPTS: -n 2 --dist=worksteal --durations=50 -ra --tb=short --maxfail=1 --cov=flagquantum --cov-report=
         run: |
           mkdir -p "$RUNNER_TEMP/fq-reference-coverage"
           index=$((FQ_COVERAGE_SHARDS + ${{ matrix.shard }}))
           export COVERAGE_FILE="$RUNNER_TEMP/fq-reference-coverage/.coverage.$index"
-          python -m pytest tests -m "ftqc_reference" -n 2 --dist=worksteal --durations=50 -ra --tb=short --maxfail=1 \
-            -p tools.ci.pytest_shard --fq-shard-count 32 --fq-shard-index ${{ matrix.shard }} \
-            --cov=flagquantum --cov-report=
+          python tools/ci/ci_tier.py pr-ftqc-reference --plan-shard \
+            --shard-count 32 --shard-index ${{ matrix.shard }}
           echo "database=$COVERAGE_FILE" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/upload-artifact
         timeout-minutes: 6

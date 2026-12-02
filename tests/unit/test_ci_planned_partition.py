@@ -304,3 +304,34 @@ def test_planned_cli_keeps_the_original_runtime_selector_and_exit_status(
 
 def test_planned_cli_refuses_to_drop_other_tier_commands() -> None:
     assert ci_tier.main(["pr-distributed", "--plan-shard"]) == 2
+
+
+def test_reference_cli_preserves_the_complete_marker_and_failure_status(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = []
+
+    def planned(command: ci_tier.Command, **kwargs: Any) -> int:
+        calls.append((command, kwargs))
+        return 1
+
+    monkeypatch.setattr(ci_tier, "run_planned_partition", planned)
+    assert (
+        ci_tier.main(
+            [
+                "pr-ftqc-reference",
+                "--plan-shard",
+                "--shard-count",
+                "32",
+                "--shard-index",
+                "3",
+            ]
+        )
+        == 1
+    )
+    assert calls == [
+        (
+            (sys.executable, "-m", "pytest", "-m", "ftqc_reference", "-q"),
+            {"cwd": ROOT, "count": 32, "index": 3, "dry_run": False},
+        )
+    ]

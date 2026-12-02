@@ -11,6 +11,7 @@ def test_ci_tiers_define_commands_and_triggers():
     expected = {
         "pr-default",
         "pr-runtime",
+        "pr-ftqc-reference",
         "pr-distributed",
         "nightly",
         "gpu-scheduled",

@@ -1356,6 +1356,11 @@ reference witness recorded identical executed-line sets under ctrace and
 sysmon, across 2,413 measured files and 8,547 executed lines. Its pytest
 execution took 6.76 seconds with ctrace and 4.12 seconds with sysmon. This
 single-case measurement does not establish a full-suite speedup.
+Each reference partition invokes `python tools/ci/ci_tier.py pr-ftqc-reference`
+with `--plan-shard`, its shard count and index. Serial collection retains the
+complete marker selection and writes a source-bound node manifest. Workers
+then collect only those selected node IDs using the existing planned-partition
+executor. Collection failures and original test outcomes remain failures.
 The coverage gate requires every native and reference partition to succeed and
 verifies their complete artifact inventory before combining measurements.
 The default native selection is `python -m pytest -m "(smoke or unit) and not ftqc_reference" -q`.

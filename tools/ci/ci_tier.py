@@ -83,6 +83,13 @@ CI_TIERS: dict[str, CITier] = {
             ("{python}", "-m", "pytest", "-m", "integration and not slow", "-q"),
         ),
     ),
+    "pr-ftqc-reference": CITier(
+        name="pr-ftqc-reference",
+        trigger="Pull-request locked FTQC reference comparisons.",
+        proves="All seeded ftqc_reference source, amplitude and resource comparisons.",
+        does_not_prove="Hardware performance or scalability claims.",
+        commands=(("{python}", "-m", "pytest", "-m", "ftqc_reference", "-q"),),
+    ),
     "pr-distributed": CITier(
         name="pr-distributed",
         trigger="Pull requests that touch distributed planning/runtime metadata, audit, benchmark JSON, or release gates.",
@@ -416,7 +423,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     parser.add_argument(
         "--plan-shard",
         action="store_true",
-        help="Collect a Runtime shard once before starting its test workers",
+        help="Collect a Runtime or reference shard once before starting its workers",
     )
     parser.add_argument("--shard-count", type=int, default=1)
     parser.add_argument("--shard-index", type=int, default=0)
@@ -446,9 +453,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         return 2
     if args.plan_shard:
-        if args.tier != "pr-runtime" or len(commands) != 1:
+        if args.tier not in ("pr-runtime", "pr-ftqc-reference") or len(commands) != 1:
             print(
-                "error: planned collection is supported only for pr-runtime",
+                "error: planned collection requires pr-runtime or pr-ftqc-reference",
                 file=sys.stderr,
             )
             return 2
