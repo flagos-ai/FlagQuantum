@@ -123,3 +123,24 @@ or daemon root-cause claim follows from local recovery tests.
 Local acceptance: all88 source-archive and source-artifact cases pass21.44seconds,
 including transient and persistent inventory failures and existing ownership/
 removal checks. Ruff, Black and diff checks pass. Current-head CI is still required.
+
+## Provisioned locked-container pool
+
+Before incominga6d1c4c3 routing integration: use its explicit A800 pool label
+for distributed-cpu-shard, coverage-plan and coverage aggregation. These locked
+container jobs currently accept any generic CPU runner, including unprovisioned
+hosts where Docker inventory failed. Preserve workload, container image, all
+source checks, shard counts and existing per-shard runner routing. Validate
+complete capacity and source-artifact policies before publication.
+
+Validation incomplete:103cases pass and one pack fixture restores an empty
+file. Next pytest startup cannot create a temporary file. Focused replay after
+task cache cleanup1passes1fails at index-pack128, leaving a partial1953280byte
+pack. Disk reports116MiB but writes remain unreliable. Only task-owned compiled
+cache and disposable fixture directories removed; code and failure records
+retained. Routing edits remain uncommitted/unpublished pending valid replay.
+
+After available space recovers to232MiB, a fresh task-owned temporary directory
+supports complete104capacity/source-artifact cases25.03seconds, zero skips.
+Earlier failed runs remain recorded. Ruff/Black/diff pass. Publish the reviewed
+pool routing; actual current-head CI and duration qualification remain required.
