@@ -22,3 +22,18 @@ The first correction replay found the remaining older-Python overlap:
 A separate coverage shard 105 failed during action resolution before any test
 step. It requires an infrastructure retry after its parent run completes,
 not a scientific test correction.
+
+
+## Existing A800 pool overflow
+
+Incoming PR1084 head d245bb98a12ea7b69958d1fcda67b9bd0060ca55 routes the six
+unavailable fixed slots through the existing A800 pool. Apply the same six-row
+change here. Preserve all 128 shard selections, hosted bucket assignments,
+resource quotas, Core fixed-slot isolation and the 92 remaining unique fixed
+Runtime recipients. Tests assert the exact pooled shard set (0-29 plus
+47, 68, 69, 85, 96 and 124), rather than allowing arbitrary shared recipients.
+
+The runner API reports 16 A800 registrations, 10 online and none idle at the
+time of inspection. This provides a schedulable queue, not immediate capacity
+or a sub-600-second performance claim. No runner services, labels or quotas
+are changed. Requalify the new commit in full CI.
