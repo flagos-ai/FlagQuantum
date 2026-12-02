@@ -1341,8 +1341,16 @@ License metadata and package resource declarations come from the checkout's
 editable installation and do not require a new dependency image.
 
 The `ftqc-reference` matrix runs all tests carrying `ftqc_reference`, including
-integration examples, across 32 deterministic partitions with at most five
-concurrent jobs. Each partition has a 60-minute limit and records line coverage.
+integration examples, across 32 deterministic partitions with at most seven
+concurrent jobs. Each partition has a 90-minute limit and records line coverage.
+Reference jobs cache pip/npm download bytes by dependency configuration and
+frozen source archives by source inventory. They still create private Python
+environments, install dependencies, run pip consistency checks, and verify
+source contents. Resource and per-test timing reports are retained for seven
+days, including failed runs. These caches reduce repeated setup work but do
+not remove hosted scheduling limits or repeated collection. Increasing shard
+count requires measuring those overheads and qualifying additional execution
+capacity first.
 The coverage gate requires every native and reference partition to succeed and
 verifies their complete artifact inventory before combining measurements.
 The default native selection is `python -m pytest -m "(smoke or unit) and not ftqc_reference" -q`.

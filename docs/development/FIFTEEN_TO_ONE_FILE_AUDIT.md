@@ -304,3 +304,22 @@ reciprocal in native postselection. This preserves the source floating-point
 order without a tolerance adjustment or reference change. All 83 complete
 factory source cases pass locally after correction. Published CI remains
 required for the original Linux witness.
+
+## Linux BLAS dispatch witness on December 2, 2026
+
+Published job 143378739861 on cdbd9265838521d159c4bcb64b2e645944a31860
+reports identical final density, acceptance, projection, target vector and
+target density, followed by a maximum final matrix-product difference of
+2.4831089015007235e-17. The resulting output errors are
+0.00579518093313125 and 0.005795180933131583. Both inputs to that final
+product are identical. NumPy is 2.5.5 and Torch is 2.13.0+cpu.
+
+An isolated MC550 probe reproduces the same failure with
+OPENBLAS_CORETYPE=Haswell. The same first input passes with SkylakeX,
+Prescott, Nehalem and Sandybridge. The unforced MC550 environment passes all
+72 parameterized factory cases. However, complete-file runs under Nehalem
+and Sandybridge fail at distances (7,3,3), reporting
+1.3138084953290274e-08 versus 1.3138084842267972e-08. Selecting a kernel
+based on the first passing input therefore does not close this discrepancy.
+The exact comparison remains enabled. Portable final matrix-product
+arithmetic and complete-file validation remain unresolved.
