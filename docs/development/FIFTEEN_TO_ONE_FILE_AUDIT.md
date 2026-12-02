@@ -292,3 +292,15 @@ their Torch implementation. Channel names, parameters, completeness checks,
 probability refusals, wire order and resource counts are retained. Local full
 density and factory regression passes 101 cases including exact complex entries
 and large-demand integer ceilings. Linux complete-source CI remains required.
+
+## Rejection-complement normalization order
+
+Published reference shard 4 on f5f9d341c observes exactly equal final density
+matrices but conditional errors 0.0002609945250164891 and
+0.0002609945250169332 for distances (9,3,3), physical error 0.001, scaler 0.1
+and threshold 0.01. The unchanged source normalizes with 1 - p_fail, where
+p_fail itself is 1 - acceptance. Retain both complement operations before the
+reciprocal in native postselection. This preserves the source floating-point
+order without a tolerance adjustment or reference change. All 83 complete
+factory source cases pass locally after correction. Published CI remains
+required for the original Linux witness.

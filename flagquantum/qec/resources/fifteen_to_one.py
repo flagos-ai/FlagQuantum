@@ -173,7 +173,9 @@ class FifteenToOneFactory(MagicStateFactory):
         acceptance = float(_pairwise_complex_trace(projector @ density).real)
         if acceptance <= 0:
             raise ValueError("Distillation postselection has zero acceptance")
-        postselected = (1 / acceptance) * (projector @ density @ projector.mH)
+        # Preserve the source rejection-complement rounding before normalization.
+        retained_acceptance = 1 - (1 - acceptance)
+        postselected = (1 / retained_acceptance) * (projector @ density @ projector.mH)
         target = torch.tensor(
             ((1, exp(-1j * pi / 4)),), dtype=check.dtype, device="cpu"
         ) / sqrt(2)
