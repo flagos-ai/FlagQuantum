@@ -26,7 +26,7 @@ class RunnerSpec:
 _RUNNERS: dict[str, RunnerSpec] = {
     "ftqc_mixed_reference": RunnerSpec(
         name="ftqc_mixed_reference",
-        module="flagquantum.benchmarking.ftqc_mixed_reference",
+        module="flagquantum_benchmarks.ftqc_mixed_reference",
         attribute="main",
         category="simulation",
         summary="Observe one approved exact CPU Clifford+T study point.",
@@ -35,7 +35,7 @@ _RUNNERS: dict[str, RunnerSpec] = {
     ),
     "ftqc_exact_reference": RunnerSpec(
         name="ftqc_exact_reference",
-        module="flagquantum.benchmarking.ftqc_exact_reference",
+        module="flagquantum_benchmarks.ftqc_exact_reference",
         attribute="main",
         category="simulation",
         summary="Observe fixed H-T-H construction, planning and execution phases.",
@@ -47,7 +47,7 @@ _RUNNERS: dict[str, RunnerSpec] = {
     ),
     "qec_memory_sampling": RunnerSpec(
         name="qec_memory_sampling",
-        module="flagquantum.benchmarking.qec_memory_sampling",
+        module="flagquantum_benchmarks.qec_memory_sampling",
         attribute="main",
         category="qec",
         summary="Observe compiled Surface memory sampling phases and local memory.",
@@ -59,7 +59,7 @@ _RUNNERS: dict[str, RunnerSpec] = {
     ),
     "batched_statevector_memory": RunnerSpec(
         name="batched_statevector_memory",
-        module="flagquantum.benchmarking.batched_statevector_memory",
+        module="flagquantum_benchmarks.batched_statevector_memory",
         attribute="main",
         category="interop",
         summary="Compare CPU batch time and fresh-process peak RSS.",
@@ -72,7 +72,7 @@ _RUNNERS: dict[str, RunnerSpec] = {
     ),
     "batched_statevector_corpus": RunnerSpec(
         name="batched_statevector_corpus",
-        module="flagquantum.benchmarking.batched_statevector_corpus",
+        module="flagquantum_benchmarks.batched_statevector_corpus",
         attribute="main",
         category="interop",
         summary="Compare independent-parameter CPU statevector batch throughput.",
@@ -85,7 +85,7 @@ _RUNNERS: dict[str, RunnerSpec] = {
     ),
     "environment_probe": RunnerSpec(
         name="environment_probe",
-        module="flagquantum.benchmarking.environment_probe",
+        module="flagquantum_benchmarks.environment_probe",
         attribute="main",
         category="environment",
         summary="Record the runtime, package, CPU, and accelerator environment.",
@@ -97,7 +97,7 @@ _RUNNERS: dict[str, RunnerSpec] = {
     ),
     "dynamic_unified_run": RunnerSpec(
         name="dynamic_unified_run",
-        module="flagquantum.benchmarking.dynamic_unified_run",
+        module="flagquantum_benchmarks.dynamic_unified_run",
         attribute="main",
         category="runtime",
         summary="Measure stable local DynamicCircuit planning and execution overhead.",
@@ -110,7 +110,7 @@ _RUNNERS: dict[str, RunnerSpec] = {
     ),
     "dynamic_remote_preflight": RunnerSpec(
         name="dynamic_remote_preflight",
-        module="flagquantum.benchmarking.dynamic_remote_preflight",
+        module="flagquantum_benchmarks.dynamic_remote_preflight",
         attribute="main",
         category="runtime",
         summary="Measure remote DynamicCircuit preflight and static classification.",
@@ -123,7 +123,7 @@ _RUNNERS: dict[str, RunnerSpec] = {
     ),
     "dynamic_terminal_measurement": RunnerSpec(
         name="dynamic_terminal_measurement",
-        module="flagquantum.benchmarking.dynamic_terminal_measurement",
+        module="flagquantum_benchmarks.dynamic_terminal_measurement",
         attribute="main",
         category="runtime",
         summary="Measure terminal-measurement normalization and counts projection.",
@@ -136,7 +136,7 @@ _RUNNERS: dict[str, RunnerSpec] = {
     ),
     "statevector_local": RunnerSpec(
         name="statevector_local",
-        module="flagquantum.benchmarking.statevector_local",
+        module="flagquantum_benchmarks.statevector_local",
         attribute="main",
         category="statevector",
         summary="Measure local statevector execution on CPU or one GPU.",
@@ -149,7 +149,7 @@ _RUNNERS: dict[str, RunnerSpec] = {
     ),
     "statevector_cpu_paths": RunnerSpec(
         name="statevector_cpu_paths",
-        module="flagquantum.benchmarking.statevector_cpu_paths",
+        module="flagquantum_benchmarks.statevector_cpu_paths",
         attribute="main",
         category="statevector",
         summary="Measure each CPU statevector fast path separately on one host.",
@@ -162,7 +162,7 @@ _RUNNERS: dict[str, RunnerSpec] = {
     ),
     "simulator_compare": RunnerSpec(
         name="simulator_compare",
-        module="flagquantum.benchmarking.simulator_compare",
+        module="flagquantum_benchmarks.simulator_compare",
         attribute="main",
         category="interop",
         summary="Compare exact statevector execution across simulator engines.",
@@ -176,7 +176,7 @@ _RUNNERS: dict[str, RunnerSpec] = {
     ),
     "simulator_compare_cirq": RunnerSpec(
         name="simulator_compare_cirq",
-        module="flagquantum.benchmarking.external_simulator_compare",
+        module="flagquantum_benchmarks.external_simulator_compare",
         attribute="cirq_main",
         category="interop",
         summary="Measure Cirq Simulator on the shared exact-statevector workload.",
@@ -189,7 +189,7 @@ _RUNNERS: dict[str, RunnerSpec] = {
     ),
     "simulator_compare_pennylane": RunnerSpec(
         name="simulator_compare_pennylane",
-        module="flagquantum.benchmarking.external_simulator_compare",
+        module="flagquantum_benchmarks.external_simulator_compare",
         attribute="pennylane_main",
         category="interop",
         summary="Measure PennyLane Lightning on the shared statevector workload.",
@@ -202,7 +202,7 @@ _RUNNERS: dict[str, RunnerSpec] = {
     ),
     "simulator_comparison_report": RunnerSpec(
         name="simulator_comparison_report",
-        module="flagquantum.benchmarking.simulator_comparison_report",
+        module="flagquantum_benchmarks.simulator_comparison_report",
         attribute="main",
         category="interop",
         summary="Generate validated JSON and Markdown simulator comparisons.",
@@ -215,7 +215,7 @@ _RUNNERS: dict[str, RunnerSpec] = {
     ),
     "simulator_workload_corpus": RunnerSpec(
         name="simulator_workload_corpus",
-        module="flagquantum.benchmarking.simulator_workload_corpus",
+        module="flagquantum_benchmarks.simulator_workload_corpus",
         attribute="main",
         category="interop",
         summary="Measure a feature-labelled workload corpus across simulators.",
@@ -228,7 +228,7 @@ _RUNNERS: dict[str, RunnerSpec] = {
     ),
     "socket_local_throughput": RunnerSpec(
         name="socket_local_throughput",
-        module="flagquantum.benchmarking.socket_local_throughput",
+        module="flagquantum_benchmarks.socket_local_throughput",
         attribute="main",
         category="statevector",
         summary="Measure independent-simulation throughput on one pinned CPU socket.",
@@ -244,7 +244,7 @@ _RUNNERS: dict[str, RunnerSpec] = {
     ),
     "differentiable_simulator_corpus": RunnerSpec(
         name="differentiable_simulator_corpus",
-        module="flagquantum.benchmarking.differentiable_simulator_corpus",
+        module="flagquantum_benchmarks.differentiable_simulator_corpus",
         attribute="main",
         category="interop",
         summary="Compare matched backprop or adjoint gradients across simulators.",
@@ -258,7 +258,7 @@ _RUNNERS: dict[str, RunnerSpec] = {
     ),
     "numa_memory_traffic": RunnerSpec(
         name="numa_memory_traffic",
-        module="flagquantum.benchmarking.numa_memory_traffic",
+        module="flagquantum_benchmarks.numa_memory_traffic",
         attribute="main",
         category="statevector",
         summary="Measure adjoint latency and Intel DRAM traffic across NUMA policies.",
@@ -272,7 +272,7 @@ _RUNNERS: dict[str, RunnerSpec] = {
     ),
     "cpu_performance_gate": RunnerSpec(
         name="cpu_performance_gate",
-        module="flagquantum.benchmarking.cpu_performance_gate",
+        module="flagquantum_benchmarks.cpu_performance_gate",
         attribute="main",
         category="statevector",
         summary="Gate CPU corpus regressions on a matching measurement profile.",
@@ -284,7 +284,7 @@ _RUNNERS: dict[str, RunnerSpec] = {
     ),
     "statevector_weak_scaling": RunnerSpec(
         name="statevector_weak_scaling",
-        module="flagquantum.benchmarking.statevector_weak_scaling",
+        module="flagquantum_benchmarks.statevector_weak_scaling",
         attribute="main",
         category="statevector",
         summary="Aggregate audited weak-scaling result payloads.",
@@ -296,7 +296,7 @@ _RUNNERS: dict[str, RunnerSpec] = {
     ),
     "statevector_strong_scaling": RunnerSpec(
         name="statevector_strong_scaling",
-        module="flagquantum.benchmarking.statevector_strong_scaling",
+        module="flagquantum_benchmarks.statevector_strong_scaling",
         attribute="main",
         category="statevector",
         summary="Aggregate audited strong-scaling result payloads.",
@@ -308,7 +308,7 @@ _RUNNERS: dict[str, RunnerSpec] = {
     ),
     "statevector_training_scaling": RunnerSpec(
         name="statevector_training_scaling",
-        module="flagquantum.benchmarking.statevector_training_scaling",
+        module="flagquantum_benchmarks.statevector_training_scaling",
         attribute="main",
         category="statevector",
         summary="Aggregate distributed statevector training results.",

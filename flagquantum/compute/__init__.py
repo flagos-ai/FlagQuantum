@@ -54,8 +54,12 @@ __all__ = (
 
 
 def __getattr__(name: str) -> Any:
-    if name in {"local", "remote", "realtime"}:
-        return import_module(f".{name}", __name__)
+    if name == "local":
+        return import_module(".local", __name__)
+    if name == "remote":
+        return import_module(".remote", __name__)
+    if name == "realtime":
+        return import_module(".realtime", __name__)
     if name in __all__:
         value = getattr(import_module(".local", __name__), name)
         globals()[name] = value

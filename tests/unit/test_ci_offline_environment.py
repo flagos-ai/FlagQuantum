@@ -102,6 +102,7 @@ def test_container_wrapper_preserves_offline_runtime_and_read_only_wheels(
     assert len(mounts) == (3 if cached_wheels else 2)
     environment = [actual[i + 1] for i, value in enumerate(actual) if value == "--env"]
     assert "FQ_DISTRIBUTED_WORKERS" in environment
+    assert "GIT_INDEX_FILE" in environment
     assert "MAX_JOBS" in environment
     assert "COVERAGE_CORE" in environment
     assert "FQ_COVERAGE_SHARDS" in environment
@@ -605,3 +606,42 @@ def test_docker_identity_consumes_complete_security_query_before_selection(
         assert result.returncode == 0, result.stderr
         expected = "1003:1004" if security == "rootful" else "0:0"
         assert result.stdout == expected
+
+
+@pytest.mark.parametrize(
+    "target, accepted",
+    [
+        ("flagquantum.benchmarking.__main__:main", True),
+        ("unreviewed.module:main", False),
+    ],
+)
+def test_offline_manifest_allows_only_the_declared_benchmark_cli_move(
+    tmp_path, target, accepted
+):
+    import runpy
+
+    checker = runpy.run_path(
+        str(ROOT / ".github/actions/offline-cpu/check_manifest.py")
+    )
+    image = tmp_path / "image.toml"
+    checkout = tmp_path / "checkout.toml"
+    base = (
+        "[project]"
+        + chr(10)
+        + 'name = "fixture"'
+        + chr(10)
+        + 'dependencies = ["torch>=2.13"]'
+        + chr(10)
+    )
+    checkout.write_text(base)
+    image.write_text(
+        base
+        + "[project.scripts]"
+        + chr(10)
+        + 'flagquantum-benchmark = "'
+        + target
+        + '"'
+        + chr(10)
+    )
+    normalize = checker["offline_manifest"]
+    assert (normalize(image) == normalize(checkout)) is accepted

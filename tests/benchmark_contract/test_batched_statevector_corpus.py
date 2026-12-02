@@ -3,11 +3,10 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import flagquantum_benchmarks as runners
 import pytest
 import torch
-
-import flagquantum.benchmarking as runners
-from flagquantum.benchmarking.batched_statevector_corpus import (
+from flagquantum_benchmarks.batched_statevector_corpus import (
     SCHEMA,
     build_parameter_batch,
     render_markdown,

@@ -99,9 +99,9 @@ This requires permission to open system-wide perf events and Intel IMC PMUs
 that expose `cas_count_read` and `cas_count_write`.
 
 The executable implementations are
-[`simulator_compare.py`](../flagquantum/benchmarking/simulator_compare.py) for
+[`simulator_compare.py`](src/flagquantum_benchmarks/simulator_compare.py) for
 FlagQuantum/Qiskit Aer and
-[`external_simulator_compare.py`](../flagquantum/benchmarking/external_simulator_compare.py)
+[`external_simulator_compare.py`](src/flagquantum_benchmarks/external_simulator_compare.py)
 for Cirq/PennyLane Lightning. They are installed through the
 `flagquantum-benchmark` CLI; the commands below execute those source files and
 write the complete raw samples, not a manually assembled summary.
@@ -499,7 +499,7 @@ flagquantum-benchmark run statevector_training_scaling INPUT... \
 
 | Directory | Stability | Purpose |
 | --- | --- | --- |
-| `flagquantum/benchmarking/` | Supported | Packaged CLI, registry, result contract, and maintained runners. |
+| `benchmarks/src/flagquantum_benchmarks/` | Supported | Packaged CLI, registry, result contract, and maintained runners. |
 | `benchmarks/runners/` | Maintained | Reproducible hardware and workload entry points. |
 | `artifacts/benchmarks/` | Evidence | Structured local, comparison, smoke, and certified scalability results. |
 | `benchmarks/internal/evidence/` | Internal | Development-evidence generators required by current contracts. |

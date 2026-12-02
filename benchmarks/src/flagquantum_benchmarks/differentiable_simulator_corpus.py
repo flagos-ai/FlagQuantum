@@ -556,7 +556,7 @@ def _isolated_peak_rss(
     command = (
         sys.executable,
         "-m",
-        "flagquantum.benchmarking.differentiable_simulator_corpus",
+        "flagquantum_benchmarks.differentiable_simulator_corpus",
         "--memory-worker",
         "--workloads",
         workload,

@@ -99,7 +99,7 @@ def _probe_engine(
         command = (
             sys.executable,
             "-m",
-            "flagquantum.benchmarking.batched_statevector_memory",
+            "flagquantum_benchmarks.batched_statevector_memory",
             "--worker-output",
             str(output),
             "--workloads",

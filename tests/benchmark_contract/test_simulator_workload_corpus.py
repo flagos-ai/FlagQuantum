@@ -7,9 +7,7 @@ from typing import Any
 
 import pytest
 import torch
-
-import flagquantum as fq
-from flagquantum.benchmarking.simulator_workload_corpus import (
+from flagquantum_benchmarks.simulator_workload_corpus import (
     FEATURE_SCHEMA,
     SCHEMA,
     WORKLOAD_NAMES,
@@ -19,6 +17,8 @@ from flagquantum.benchmarking.simulator_workload_corpus import (
     extract_features,
     run_benchmark,
 )
+
+import flagquantum as fq
 
 pytestmark = pytest.mark.benchmark_contract
 ROOT = Path(__file__).parents[2]

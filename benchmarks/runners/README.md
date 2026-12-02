@@ -15,7 +15,7 @@ Library tooling may inspect the lazy registry without importing heavy
 benchmark implementations:
 
 ```python
-import flagquantum.benchmarking as runners
+import flagquantum_benchmarks as runners
 
 for spec in runners.specs():
     print(spec.name, spec.hardware)

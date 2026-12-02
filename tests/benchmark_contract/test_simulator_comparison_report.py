@@ -5,12 +5,12 @@ import json
 from pathlib import Path
 
 import pytest
-
-from flagquantum.benchmarking.simulator_comparison_report import (
+from flagquantum_benchmarks.simulator_comparison_report import (
     SCHEMA,
     build_report,
     render_markdown,
 )
+
 from tools.architecture.source_relocations import source_path
 
 pytestmark = pytest.mark.benchmark_contract

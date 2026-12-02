@@ -6,7 +6,6 @@ allowed_top_level_directories = [
     "synth",
     "services",
     "algorithms",
-    "benchmarking",
     "compiler",
     "core",
     "deployment",
@@ -118,7 +117,6 @@ names = ["compile_training_callable"]
 approval = "docs/development/TORCH_TRAINING_COMPILATION_CONTRACT.md"
 
 [accelerator_boundaries.direct_cuda_call_ceiling]
-"flagquantum/benchmarking/statevector_local.py" = 5
 "flagquantum/runtime/executors/mps/compiled_layers.py" = 1
 "flagquantum/runtime/executors/mps/factorization.py" = 4
 "flagquantum/runtime/executors/mps/reverse_transport.py" = 5

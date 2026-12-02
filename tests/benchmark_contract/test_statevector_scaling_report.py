@@ -6,7 +6,7 @@ import pytest
 
 pytestmark = pytest.mark.benchmark_contract
 
-SCRIPT = Path("flagquantum/benchmarking/statevector_scaling_report.py")
+SCRIPT = Path("benchmarks/src/flagquantum_benchmarks/statevector_scaling_report.py")
 SPEC = importlib.util.spec_from_file_location("statevector_scaling_report", SCRIPT)
 assert SPEC is not None and SPEC.loader is not None
 MODULE = importlib.util.module_from_spec(SPEC)

@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tarfile
 from pathlib import Path
-from typing import get_type_hints
+from typing import get_origin, get_type_hints
 
 import pytest
 import torch
@@ -26,6 +26,150 @@ from flagquantum.runtime.results.counts import PauliMeasurementPlan
 from flagquantum.runtime.results.trajectories import MPSMonteCarloResult
 
 pytestmark = pytest.mark.unit
+
+
+@pytest.mark.parametrize(
+    "path",
+    (
+        "flagquantum/lindblad/__init__.py",
+        "flagquantum/operators/registry.py",
+        "flagquantum/services/ground_state.py",
+        "flagquantum/services/managed_simulator.py",
+        "flagquantum/services/preflight.py",
+        "flagquantum/services/synthesis.py",
+        "flagquantum/simulation/lindblad.py",
+        "flagquantum/simulation/lindblad_adjoint.py",
+    ),
+)
+def test_service_and_evolution_public_locators(path: str) -> None:
+    ledger = json.loads(
+        (
+            Path(__file__).parents[2]
+            / "docs/development/migration/internal-forwarder-retirement.json"
+        ).read_text()
+    )
+    row = next(row for row in ledger["retained_public"] if row["path"] == path)
+    module_name = path.removesuffix(".py").removesuffix("/__init__").replace("/", ".")
+    facade = importlib.import_module(module_name)
+    owners = [
+        importlib.import_module(
+            owner.removesuffix(".py").removesuffix("/__init__").replace("/", ".")
+        )
+        for owner in row["owners"]
+    ]
+    for name in row["module_exports"]:
+        value = getattr(facade, name)
+        assert any(value is getattr(owner, name, None) for owner in owners), (
+            path,
+            name,
+        )
+        if get_origin(value) is not None:
+            assert pickle.loads(pickle.dumps(value, protocol=4)) == value
+        elif isinstance(value, type) or callable(value):
+            assert pickle.loads(pickle.dumps(value, protocol=4)) is value
+        if isinstance(value, type):
+            get_type_hints(value)
+
+
+def test_remote_public_serialization_locators() -> None:
+    ledger = json.loads(
+        (
+            Path(__file__).parents[2]
+            / "docs/development/migration/internal-forwarder-retirement.json"
+        ).read_text()
+    )
+    entries = [
+        row
+        for row in ledger["retained_public"]
+        if row["path"].startswith("flagquantum/remote/")
+        and "realtime" not in row["path"]
+    ]
+    assert len(entries) == 20
+    for row in entries:
+        path = row["path"].removesuffix(".py").removesuffix("/__init__")
+        facade = importlib.import_module(path.replace("/", "."))
+        owners = [
+            importlib.import_module(
+                path.removesuffix(".py").removesuffix("/__init__").replace("/", ".")
+            )
+            for path in row["owners"]
+        ]
+        for name in row["module_exports"]:
+            value = getattr(facade, name)
+            assert any(value is getattr(owner, name, None) for owner in owners), (
+                path,
+                name,
+            )
+            if get_origin(value) is not None:
+                assert pickle.loads(pickle.dumps(value, protocol=4)) == value
+            elif isinstance(value, type) or callable(value):
+                assert pickle.loads(pickle.dumps(value, protocol=4)) is value, (
+                    path,
+                    name,
+                )
+            if isinstance(value, type):
+                get_type_hints(value)
+
+
+@pytest.mark.parametrize(
+    "child",
+    (
+        "research_capabilities",
+        "research_execution",
+        "research_options",
+        "research_schemas",
+    ),
+)
+def test_research_service_serialization_locators(child: str) -> None:
+    historical = importlib.import_module("flagquantum.services." + child)
+    canonical = importlib.import_module("flagquantum.algorithms.optimization._" + child)
+    ledger = json.loads(
+        (
+            Path(__file__).parents[2]
+            / "docs/development/migration/internal-forwarder-retirement.json"
+        ).read_text()
+    )
+    entry = next(
+        row
+        for row in ledger["retained_public"]
+        if row["path"] == "flagquantum/services/" + child + ".py"
+    )
+    for name in entry["module_exports"]:
+        value = getattr(historical, name)
+        assert value is getattr(canonical, name)
+        assert value.__module__ == historical.__name__
+        assert pickle.loads(pickle.dumps(value, protocol=4)) is value
+        if isinstance(value, type):
+            get_type_hints(value)
+
+
+@pytest.mark.parametrize("child", ("active_space", "orbital_rotation", "problem"))
+def test_documented_chemistry_model_locators_preserve_identity(child: str) -> None:
+    historical = importlib.import_module(
+        "flagquantum.algorithms.chemistry_domain." + child
+    )
+    canonical = importlib.import_module(
+        "flagquantum.algorithms.chemistry.models." + child
+    )
+    parent = importlib.import_module("flagquantum.algorithms.chemistry_domain")
+    assert getattr(parent, child) is historical
+    ledger = json.loads(
+        (
+            Path(__file__).parents[2]
+            / "docs/development/migration/internal-forwarder-retirement.json"
+        ).read_text()
+    )
+    entry = next(
+        row
+        for row in ledger["retained_public"]
+        if row["path"] == "flagquantum/algorithms/chemistry_domain/" + child + ".py"
+    )
+    for name in entry["module_exports"]:
+        value = getattr(historical, name)
+        assert value is getattr(canonical, name)
+        assert value.__module__ == historical.__name__
+        assert pickle.loads(pickle.dumps(value, protocol=4)) is value
+        assert get_type_hints(value)
 
 
 def test_relocated_registry_and_public_entry_share_provider_state(monkeypatch) -> None:

@@ -104,9 +104,25 @@ def test_artifact_and_large_file_rejections_survive_policy_change(
         assert any("generated cache" in error for error in errors)
 
 
-def test_repository_budgets_fail_closed_when_a_ceiling_is_exceeded() -> None:
+def test_repository_budgets_fail_closed_when_a_ceiling_is_exceeded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import tools.architecture.check_repository_hygiene as hygiene
+
+    files = tuple(
+        tmp_path / name
+        for name in (
+            "source.py",
+            "artifacts/benchmarks/comparison/result.json",
+            "docs/development/report.md",
+        )
+    )
+    for path in files:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("fixture\n")
+    monkeypatch.setattr(hygiene, "tracked_files", lambda root: files)
     errors = violations(
-        ROOT,
+        tmp_path,
         max_file_bytes=DEFAULT_MAX_FILE_BYTES,
         max_total_bytes=0,
         max_tracked_files=0,

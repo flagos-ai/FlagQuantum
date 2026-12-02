@@ -78,7 +78,7 @@ def source_location(repository_root: Path, identifier: str) -> Path:
         for (current, symbol), previous in _identities(manifest.read_bytes()).items():
             if previous == path and symbol == name:
                 return repository_root / current
-    return repository_root / path
+    return source_path(repository_root, path)
 
 
 def relocation_errors(repository_root: Path) -> tuple[str, ...]:
