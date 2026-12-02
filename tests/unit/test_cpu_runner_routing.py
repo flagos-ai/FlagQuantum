@@ -470,10 +470,10 @@ def test_full_older_python_selections_cover_all_sixteen_shards_on_qualified_slot
     job = jobs["cpu-core-integration-tests"]
     rows = job["strategy"]["matrix"]["include"]
     assert {(row["python-version"], row["shard"]) for row in rows} == set(
-        product(("3.10", "3.11"), range(16))
+        product(("3.10", "3.11"), range(32))
     )
     recipients = {row["runner"] for row in rows}
-    assert len(rows) == 32
+    assert len(rows) == 64
     assert len(recipients) == 8
     record = json.loads(
         (
