@@ -33,3 +33,12 @@ checkout using existing dependencies. This is artifact import verification,
 not a fresh dependency installation or native-kernel qualification. Wheel SHA256:
 429529f3af1564431056037da452a76c6a7439537b549ad31e24a93ab7a38df4.
 Publication and current-head CI acceptance remain pending.
+
+CI follow-up: strict typing requires an explicit class-union return annotation
+for the lazy export hook, using TYPE_CHECKING imports to preserve runtime order.
+CI pins Black24.1.0; its multiline-string formatting differs from local26.10.1.
+Reformatted with24.1.0; both changed files pass its check and Ruff. Complete
+13case scientific/import-order replay passes20.46seconds; API baseline passes.
+Focused strict mypy passes. Full local1227file mypy reports four existing
+OpenFermion optional-dependency typing errors, so it is not claimed passing.
+CPU runtime33 failed source-artifact HTTP recovery before tests executed.
