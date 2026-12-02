@@ -96,3 +96,14 @@ Complete GraphQL suite31pass4.23s under inherited sentinel GIT_INDEX_FILE; its
 bytes remain unchanged. Ruff/Black pass. Single-job retry was refused by GitHub
 because its parent workflow is still active; no run was cancelled or restarted.
 New remote transport success and whole-job timing remain unqualified.
+
+Before override correction: deee job143324873053 records
+FQ_SELF_HOSTED_PYPI_INDEX=https://pypi.org/simple despite the new mirror default.
+The repository variable overrides the default and pip again times out on
+files.pythonhosted.org. Select the explicit Tsinghua mirror only for the
+dependency-bound job; keep the shared availability probes, official fallback,
+all selected dependencies and fresh-environment assertions.
+
+Validation: complete67capacity-policy cases pass13.95s; Black and whitespace
+checks pass. Prior175runner-policy replay still covers unchanged isolation and
+fallback behavior. Explicit mirror network execution remains to be measured.
