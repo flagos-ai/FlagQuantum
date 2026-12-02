@@ -24,6 +24,7 @@ from flagquantum.qec.resources.fifteen_to_one import FifteenToOneFactory
 from flagquantum.qec.resources.magic_state_factory import MagicStateFactory
 from flagquantum.qec.resources.parallel_factory import ParallelFactory
 from flagquantum.simulation.density_matrix import density_matrix_from_ir
+from flagquantum.simulation.density_reduction import _pairwise_complex_trace
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
@@ -70,7 +71,60 @@ def test_complete_factory_exact_numerical_and_large_demand_boundary(
         native._final_state(model).numpy(), original._final_state(reference)
     )
     assert native.p_fail(model) == original.p_fail(reference)
-    assert native.p_out(model) == original.p_out(reference)
+    actual_output = native.p_out(model)
+    expected_output = original.p_out(reference)
+    if actual_output != expected_output:
+        density = original._final_state(reference)
+        projector = np.kron(np.eye(2), np.ones((16, 16)) / 16)
+        native_projector = torch.from_numpy(projector).to(torch.complex128)
+        native_density = torch.from_numpy(density)
+        acceptance = 1 - original.p_fail(reference)
+        projected = (1 / acceptance) * (projector @ density @ projector.T.conj())
+        native_projected = (1 / acceptance) * (
+            native_projector @ native_density @ native_projector.mH
+        )
+        target = np.array([1, np.exp(-1j * np.pi / 4)]).reshape(1, 2) / np.sqrt(2)
+        from cmath import exp
+        from math import pi, sqrt
+
+        native_target = torch.tensor(
+            ((1, exp(-1j * pi / 4)),), dtype=torch.complex128
+        ) / sqrt(2)
+        target_density = np.kron(target.T.conj() @ target, np.ones((16, 16)) / 16)
+        native_target_density = torch.kron(
+            native_target.mH @ native_target,
+            torch.ones((16, 16), dtype=torch.complex128) / 16,
+        )
+        observations = {
+            "numpy": np.__version__,
+            "torch": torch.__version__,
+            "left_product": np.max(
+                np.abs(
+                    projector @ density - (native_projector @ native_density).numpy()
+                )
+            ),
+            "projection": np.max(np.abs(projected - native_projected.numpy())),
+            "target": (target - native_target.numpy()).tolist(),
+            "target_density": np.max(
+                np.abs(target_density - native_target_density.numpy())
+            ),
+            "output_product": np.max(
+                np.abs(
+                    projected @ target_density
+                    - (native_projected @ native_target_density).numpy()
+                )
+            ),
+            "native_from_source_projection": 1
+            - float(
+                _pairwise_complex_trace(
+                    torch.from_numpy(projected) @ native_target_density
+                ).real
+            ),
+            "source_from_native_projection": (
+                1 - np.trace(native_projected.numpy() @ target_density)
+            ).item(),
+        }
+        assert actual_output == expected_output, observations
     for demand in (0, 1, 3, 2_500_000_000_091, 10**14, 2**53 + 1, 10**18):
         gates = GateCost(t=demand)
         source_gates = GateCounts(t=demand)
