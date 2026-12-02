@@ -5,11 +5,12 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from flagquantum.dynamic import DynamicCircuit
+
 from ....circuit import Circuit
 from ....compiler.registers.phase.phase_gradient import phase_gradient_state_ir
 from ....core.classical.control import validate_classical_control
 from ....errors import ValidationError
-from ....runtime.dynamic.circuit import DynamicCircuit
 from .thc_rotations import THCRotations
 
 _ANGLE_BITS = 8

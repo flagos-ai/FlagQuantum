@@ -6,11 +6,12 @@ from typing import Any
 
 import torch
 
+from flagquantum.dynamic import DynamicCircuit
+
 from ....core.ir import Instruction
 from .._conditions import (
     instruction_condition_clauses as _instruction_condition_clauses,
 )
-from ..circuit import DynamicCircuit
 
 
 def _qasm_angle(value: Any) -> str:

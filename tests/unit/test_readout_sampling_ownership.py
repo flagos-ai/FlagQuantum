@@ -6,8 +6,8 @@ import pytest
 import torch
 
 from flagquantum.core.noise import NoiseModel, ReadoutError
+from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime import measurements
-from flagquantum.runtime.dynamic.circuit import DynamicCircuit
 from flagquantum.runtime.dynamic.execution import run_dynamic
 from flagquantum.runtime.results.trajectories import MPSMonteCarloResult
 from flagquantum.simulation.mps import sampling as mps_sampling

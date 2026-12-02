@@ -119,9 +119,7 @@ def _static_classifier_case(*, warmup: int, iterations: int) -> dict[str, Any]:
     circuit = fq.Circuit(2).h(0).cx(0, 1)
 
     def classify() -> bool:
-        dynamic_type = import_module(
-            "flagquantum.runtime.dynamic.circuit"
-        ).DynamicCircuit
+        dynamic_type = import_module("flagquantum.dynamic").DynamicCircuit
         return isinstance(circuit, dynamic_type)
 
     timing, classified_dynamic = _measure(
