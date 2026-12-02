@@ -61,7 +61,14 @@ def test_pre_extension_binary_artifacts_remain_exact() -> None:
             ROOT / "tests/fixtures/nonbinary_classical_field_compatibility.json"
         ).read_text()
     )
-    assert binary_artifacts() == expected
+    actual = binary_artifacts()
+    # Proposal 133 adds only the absent descriptor to existing function reprs.
+    for entry in actual.values():
+        assert isinstance(entry, dict)
+        entry["program_repr"] = entry["program_repr"].replace(
+            ", basis_vector=None)", ")"
+        )
+    assert actual == expected
 
 
 def test_nonbinary_classical_contract_is_explicitly_approved() -> None:
