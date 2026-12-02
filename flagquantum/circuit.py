@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Protocol, TypedDict
 
 import torch
 
+from flagquantum.compiler.construction.circuit import gate_instruction
 from flagquantum.compiler.construction.composition import (
     controlled_instruction,
     copy_instruction,
@@ -25,8 +26,6 @@ from flagquantum.core.operators.schema import (
     MAX_POWER_REPEATS,
     OPERATOR_ALIASES,
     OPERATOR_SCHEMAS,
-    canonical_opcode,
-    get_operator_schema,
 )
 
 from .core.ir import CircuitIR, Instruction
@@ -347,37 +346,8 @@ class Circuit(_BuiltinGateMethods):
         matrix: Any | None = None,
         **kwargs: Any,
     ) -> "Circuit":
-        merged_params = dict(params or {})
-        merged_params.update(kwargs)
-        normalized_qubits = normalize_qubits(qubits, owner=f"Gate {name!r}")
-        outside = tuple(qubit for qubit in normalized_qubits if qubit >= self.n_qubits)
-        if outside:
-            raise ValidationError(
-                f"Gate {name!r} references qubit(s) {outside} outside circuit "
-                f"range [0, {self.n_qubits - 1}]."
-            )
-        opcode = canonical_opcode(name)
-        schema = get_operator_schema(opcode)
-        metadata: dict[str, Any] = {}
-        if schema is not None and schema.channel:
-            if matrix is not None:
-                raise ValidationError(
-                    f"Channel {opcode!r} derives its Kraus operators from its "
-                    "declared parameters; pass parameters instead of a matrix."
-                )
-            from flagquantum.core.operators.channels import channel_from_parameters
-
-            channel = channel_from_parameters(opcode, merged_params)
-            matrix = channel.kraus
-            # Preserve stored channel parameters in both inline/noise-model IR identities.
-            merged_params = dict(channel.parameters)
-            metadata["is_channel"] = True
-        instruction = Instruction(
-            name=opcode,
-            wires=normalized_qubits,
-            params=merged_params,
-            matrix=matrix,
-            metadata=metadata,
+        instruction = gate_instruction(
+            name, qubits, n_qubits=self.n_qubits, params=params, matrix=matrix, **kwargs
         )
         self._instructions.append(instruction)
         self._invalidate_execution_cache(instructions_changed=True)

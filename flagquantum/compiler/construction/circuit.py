@@ -1,0 +1,56 @@
+"""Instruction construction shared by the public native circuit frontend."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from typing import Any
+
+from flagquantum.core.ir import Instruction
+from flagquantum.core.operators.schema import canonical_opcode, get_operator_schema
+from flagquantum.core.qubit_mapping import normalize_qubits
+from flagquantum.errors import ValidationError
+
+
+def gate_instruction(
+    name: str,
+    qubits: Iterable[int] | int,
+    *,
+    n_qubits: int,
+    params: Mapping[str, Any] | None,
+    matrix: Any | None,
+    **kwargs: Any,
+) -> Instruction:
+    """Construct one checked instruction without mutating a builder or executing it."""
+    merged_params = dict(params or {})
+    merged_params.update(kwargs)
+    normalized_qubits = normalize_qubits(qubits, owner=f"Gate {name!r}")
+    outside = tuple(qubit for qubit in normalized_qubits if qubit >= n_qubits)
+    if outside:
+        raise ValidationError(
+            f"Gate {name!r} references qubit(s) {outside} outside circuit "
+            f"range [0, {n_qubits - 1}]."
+        )
+    opcode = canonical_opcode(name)
+    schema = get_operator_schema(opcode)
+    metadata: dict[str, Any] = {}
+    if schema is not None and schema.channel:
+        if matrix is not None:
+            raise ValidationError(
+                f"Channel {opcode!r} derives its Kraus operators from its "
+                "declared parameters; pass parameters instead of a matrix."
+            )
+        from flagquantum.core.operators.channels import channel_from_parameters
+
+        channel = channel_from_parameters(opcode, merged_params)
+        matrix = channel.kraus
+        # Preserve stored channel parameters in both inline/noise-model IR identities.
+        merged_params = dict(channel.parameters)
+        metadata["is_channel"] = True
+    instruction = Instruction(
+        name=opcode,
+        wires=normalized_qubits,
+        params=merged_params,
+        matrix=matrix,
+        metadata=metadata,
+    )
+    return instruction

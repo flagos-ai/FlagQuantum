@@ -59,3 +59,7 @@ relocation ledger retains historical source identities without old import paths.
 
 The [construction profile guide](PROFILE.md) preserves detailed admission rules,
 exact semantics, implementation families and scenario-specific acceptance paths.
+
+Native circuit gate instruction construction lives in circuit.py. The protected
+public Circuit method owns builder mutation and execution-cache invalidation;
+the compiler function owns checked instruction creation without execution.
