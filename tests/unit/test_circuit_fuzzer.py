@@ -7,6 +7,11 @@ from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 
 import pytest
+from flagquantum_validation._circuit_fuzzer import (
+    CircuitFuzzer,
+    InputSample,
+    OutputSample,
+)
 
 from flagquantum.compiler.artifacts.phase_angle import PhaseAngle128
 from flagquantum.compiler.formats.kmb import KmxRegister
@@ -19,7 +24,6 @@ from flagquantum.simulation.physical_basis_shots import (
     PackedBasisState,
     apply_packed_basis_records,
 )
-from flagquantum_validation._circuit_fuzzer import CircuitFuzzer, InputSample, OutputSample
 
 pytestmark = pytest.mark.unit
 _DATA = json.loads(

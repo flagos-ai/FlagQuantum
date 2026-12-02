@@ -22,7 +22,10 @@ def test_original_periodic_window_coefficients_exact(width: int, alpha: float) -
     actual = kaiser_window_coefficients(width, alpha)
     np.testing.assert_array_equal(actual, expected)
     assert actual.dtype == np.float64
-    np.testing.assert_allclose(np.linalg.norm(actual), 1, atol=2e-16, rtol=0)
+    # The unchanged source normalization can leave a reduction residual.
+    # Its norm remains an independent check with a float64 reduction bound.
+    tolerance = 4 * np.finfo(np.float64).eps
+    np.testing.assert_allclose(np.linalg.norm(actual), 1, atol=tolerance, rtol=0)
 
 
 def test_original_overflow_and_negative_width_failures() -> None:

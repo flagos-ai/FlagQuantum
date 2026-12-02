@@ -8,8 +8,6 @@ from collections.abc import Callable, Sequence
 from itertools import product
 from typing import TypeVar
 
-import numpy as np
-
 Value = TypeVar("Value")
 Result = TypeVar("Result")
 
@@ -20,6 +18,13 @@ def assert_classical_action(
     **inputs: Sequence[Value],
 ) -> None:
     """Compare both classical paths over their complete Cartesian fixture."""
+    try:
+        import numpy as np
+    except ModuleNotFoundError as error:
+        raise ModuleNotFoundError(
+            "Classical array comparisons require the optional NumPy dependency"
+        ) from error
+
     names = tuple(inputs)
     for values in product(*inputs.values()):
         arguments = dict(zip(names, values, strict=True))

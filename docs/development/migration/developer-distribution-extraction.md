@@ -234,3 +234,24 @@ sandbox socket permissions. The same full selection passes with local kernel
 ports available. Architecture and public API gates pass. Focused strict typing
 passes for five relocated or shared execution files. Ruff and Black pass on the
 touched developer implementation selection. Published full CI remains required.
+
+## Published reference and development command corrections
+
+The first merged-head checks identify eight consumer import-order changes and
+one optional NumPy import in the relocated classical comparison helper. Keep
+that dependency lazy with an explicit missing-dependency error. Full repository
+Ruff and dependency policy pass after correction.
+
+Reference shard 6 already matches every Kaiser coefficient exactly. Its extra
+unit-norm check fails by one float64 epsilon on Linux, so retain exact source
+coefficient equality and use four float64 epsilons for the independent reduction
+residual. Reference shard 10 exposes a fanout example caller using the retired
+qubit_symbols spelling; call the actual wire_symbols method. Its command fixture
+also exposes a coverage configuration mismatch: collection uses coverage.ini,
+whereas annotation discovers pyproject.toml with relative_files enabled. Pass
+the same explicit configuration to annotation, retaining strict touched-line
+rejection and cleanup. Isolate the fixture coverage data file as well.
+
+All 294 complete reference, classical comparison and development command tests
+pass locally, including real subprocess coverage and injected failure cases.
+Black passes all 14 changed Python files. Full published CI remains required.

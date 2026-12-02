@@ -88,7 +88,13 @@ def run_coverage(
             # The original ignores annotation conversion's status and still
             # invokes its analyzer and cleanup. Preserve that observable order.
             process.run(
-                [sys.executable, "-m", "coverage", "annotate"],
+                [
+                    sys.executable,
+                    "-m",
+                    "coverage",
+                    "annotate",
+                    "--rcfile=tools/development/coverage.ini",
+                ],
                 cwd=root,
                 check=False,
                 timeout=120,

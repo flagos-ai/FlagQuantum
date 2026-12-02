@@ -25,12 +25,12 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 import pytest
-from nbformat import NotebookNode
-
 from flagquantum_validation.notebook_execution import (
     execute_notebook,
     execute_notebook_node,
 )
+from nbformat import NotebookNode
+
 from tests.unit.notebook_data import installed_jupyter_data
 from tests.unit.test_development_tools import REFERENCE, load_source
 from tools.development import notebook_execution as native

@@ -199,6 +199,8 @@ def normalize_original(events: list[list[Any]]) -> list[list[Any]]:
     for role, args in events:
         if role == "analyze":
             args = args[1:]
+        elif role == "annotate":
+            args = [*args, "--rcfile=tools/development/coverage.ini"]
         elif role == "pytest":
             args = [
                 (

@@ -8,11 +8,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-
 from flagquantum_validation.component_examples import (
     ComponentDocumentation,
     ComponentExample,
 )
+
 from tests.unit.test_development_tools import REFERENCE, load_source
 from tools.development import component_discovery as discovery
 from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY

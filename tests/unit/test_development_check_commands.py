@@ -244,6 +244,7 @@ def test_actual_native_pipeline_and_earlier_failure_propagation(checkout: Path) 
                 *sys.path,
             ]
         ),
+        COVERAGE_FILE=str(checkout / ".coverage"),
         PYTEST_DISABLE_PLUGIN_AUTOLOAD="1",
         PYTEST_PLUGINS="pytest_cov.plugin,xdist.plugin",
         PYTEST_XDIST_AUTO_NUM_WORKERS="1",
