@@ -33710,6 +33710,31 @@
       "symbols": [],
       "group": "construction-package",
       "compatibility": "merged domain documentation"
+    },
+    {
+      "old": "flagquantum/runtime/dynamic/circuit.py",
+      "new": "flagquantum/dynamic.py",
+      "symbols": [
+        "DynamicCircuit"
+      ],
+      "group": "circuit-construction",
+      "compatibility": "historical public class locator; dynamic-circuit-v1 and pickle identity",
+      "public_compatibility_symbols": [
+        "DynamicCircuit"
+      ]
+    },
+    {
+      "old": "flagquantum/runtime/dynamic/circuit.py",
+      "new": "flagquantum/compiler/construction/dynamic.py",
+      "symbols": [
+        "_disjunctive_clauses"
+      ],
+      "group": "circuit-construction",
+      "partial": true,
+      "compatibility": "private reexport retired; class locator preserved separately",
+      "retired_reexports": [
+        "_disjunctive_clauses"
+      ]
     }
   ],
   "retired_namespace_parents": [

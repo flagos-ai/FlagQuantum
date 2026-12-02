@@ -8,7 +8,7 @@ import torch
 from flagquantum import Circuit
 from flagquantum.algorithms.primitives.multiplexers import SelectSparse
 from flagquantum.compiler.select_lowering import lower_select_program
-from flagquantum.runtime.dynamic.circuit import DynamicCircuit
+from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic.execution import run_dynamic
 from tests.reference.qualtran.clifford_t_counts import clifford_t_counts
 

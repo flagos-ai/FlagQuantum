@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 from flagquantum.core.ir import Instruction
 from flagquantum.core.operators.schema import canonical_opcode, get_operator_schema
+from flagquantum.core.parameters import bind_parameter_value, parameter_names_in_value
 from flagquantum.core.qubit_mapping import normalize_qubits
 from flagquantum.errors import ValidationError
 
@@ -54,3 +55,28 @@ def gate_instruction(
         metadata=metadata,
     )
     return instruction
+
+
+def instruction_parameter_names(instructions: Sequence[Instruction]) -> tuple[str, ...]:
+    """Read the sorted symbolic parameter names in recorded instructions."""
+    names: set[str] = set()
+    for instruction in instructions:
+        for value in instruction.params.values():
+            names.update(parameter_names_in_value(value))
+    return tuple(sorted(names))
+
+
+def bind_instructions(
+    instructions: Sequence[Instruction], values: Mapping[str | Any, Any]
+) -> tuple[Instruction, ...]:
+    """Bind instruction parameters while preserving matrices and metadata."""
+    return tuple(
+        Instruction(
+            name=instruction.name,
+            wires=instruction.wires,
+            params=bind_parameter_value(instruction.params, values),
+            matrix=instruction.matrix,
+            metadata=instruction.metadata,
+        )
+        for instruction in instructions
+    )

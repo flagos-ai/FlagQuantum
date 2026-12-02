@@ -14,7 +14,11 @@ from typing import TYPE_CHECKING, Any, Protocol, TypedDict
 
 import torch
 
-from flagquantum.compiler.construction.circuit import gate_instruction
+from flagquantum.compiler.construction.circuit import (
+    bind_instructions,
+    gate_instruction,
+    instruction_parameter_names,
+)
 from flagquantum.compiler.construction.composition import (
     controlled_instruction,
     copy_instruction,
@@ -29,10 +33,6 @@ from flagquantum.core.operators.schema import (
 )
 
 from .core.ir import CircuitIR, Instruction
-from .core.parameters import (
-    bind_parameter_value,
-    parameter_names_in_value,
-)
 from .core.qubit_mapping import normalize_qubits, qubit_map_from, remap_qubits
 from .core.runtime_config import RuntimeConfig, get_runtime_config
 from .errors import ValidationError
@@ -812,11 +812,7 @@ class Circuit(_BuiltinGateMethods):
     def parameter_names(self) -> tuple[str, ...]:
         """Names of symbolic parameters used by this circuit."""
 
-        names: set[str] = set()
-        for instruction in self._instructions:
-            for value in instruction.params.values():
-                names.update(parameter_names_in_value(value))
-        return tuple(sorted(names))
+        return instruction_parameter_names(self._instructions)
 
     def is_parameterized(self) -> bool:
         """Return whether the circuit contains unbound symbolic parameters."""
@@ -827,16 +823,7 @@ class Circuit(_BuiltinGateMethods):
         """Return a copy with named symbolic parameters replaced by values."""
 
         bound = type(self)(**self.circuit_param)
-        bound._instructions.extend(
-            Instruction(
-                name=instruction.name,
-                wires=instruction.wires,
-                params=bind_parameter_value(instruction.params, values),
-                matrix=instruction.matrix,
-                metadata=instruction.metadata,
-            )
-            for instruction in self._instructions
-        )
+        bound._instructions.extend(bind_instructions(self._instructions, values))
         return bound
 
     @classmethod

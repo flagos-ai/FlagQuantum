@@ -15,6 +15,8 @@ Stage = Literal["C1", "C2", "C3", "C4", "C5", "C6"]
 
 
 def stage_of(module: str, function: str) -> Stage | None:
+    if module.startswith("flagquantum.compiler.frontends.python."):
+        return "C1"
     if module.startswith("flagquantum.compiler.construction."):
         leaf = module.rsplit(".", 1)[-1]
         if module.startswith("flagquantum.compiler.construction.analysis."):
@@ -27,12 +29,7 @@ def stage_of(module: str, function: str) -> Stage | None:
             return "C4"
         if leaf == "selection":
             return "C5"
-        if module.startswith(
-            (
-                "flagquantum.compiler.frontends.python.",
-                "flagquantum.compiler.construction.verification.",
-            )
-        ):
+        if module.startswith(("flagquantum.compiler.construction.verification.",)):
             return "C1"
     if module.startswith(
         ("flagquantum.ecosystem._qmod", "flagquantum.compiler._hybrid.verifier")

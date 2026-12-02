@@ -10,7 +10,7 @@ from ...core.classical.control import (
 from ...core.ir import Instruction
 
 if TYPE_CHECKING:
-    from .circuit import DynamicCircuit
+    from flagquantum.dynamic import DynamicCircuit
 
 
 def instruction_conditions(

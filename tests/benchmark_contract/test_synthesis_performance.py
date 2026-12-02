@@ -31,8 +31,8 @@ pytestmark = pytest.mark.benchmark_contract
 @pytest.mark.parametrize(
     ("module", "stage"),
     [
-        ("frontend.python", "C1"),
-        ("frontend.program", "C1"),
+        ("flagquantum.compiler.frontends.python.python", "C1"),
+        ("flagquantum.compiler.frontends.python.program", "C1"),
         ("verification.profile", "C1"),
         ("verification.register_profile", "C1"),
         ("verification.register_verifier", "C1"),
@@ -55,7 +55,12 @@ pytestmark = pytest.mark.benchmark_contract
 def test_construction_modules_retain_the_diagnostic_stage(
     module: str, stage: str
 ) -> None:
-    assert stage_of(f"flagquantum.compiler.construction.{module}", "emit") == stage
+    canonical = (
+        module
+        if module.startswith("flagquantum.")
+        else f"flagquantum.compiler.construction.{module}"
+    )
+    assert stage_of(canonical, "emit") == stage
 
 
 @pytest.mark.parametrize(

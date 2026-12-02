@@ -63,3 +63,12 @@ exact semantics, implementation families and scenario-specific acceptance paths.
 Native circuit gate instruction construction lives in circuit.py. The protected
 public Circuit method owns builder mutation and execution-cache invalidation;
 the compiler function owns checked instruction creation without execution.
+
+Dynamic instruction construction lives in dynamic.py: measurement destinations,
+reset instructions and conjunction/disjunction gate metadata. Core validates
+classical semantics; the public root DynamicCircuit mutates its instruction
+list and invalidates execution caches. Runtime imports that public frontend,
+not Compiler. Circuit parameter enumeration and binding share circuit.py.
+Run tests/unit/test_dynamic_circuit_stable.py, tests/test_dynamic_circuit.py,
+tests/unit/test_parameter_binding_contract.py and the dynamic API contract suite
+for the shortest construction-to-execution acceptance path.
