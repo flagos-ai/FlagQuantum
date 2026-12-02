@@ -76,3 +76,23 @@ pass all 65 cases in 18.80 seconds. Both inherited-index and normal environments
 restore exact artifacts twice and reject a mismatched source SHA. The inherited
 sentinel index remains byte-identical. Ruff and Black pass for the changed test.
 Remote exact-head validation remains pending.
+
+Before GraphQL replay isolation: all temporary Git repositories in the complete
+source GraphQL test module must use their own indexes. Remove only inherited
+GIT_INDEX_FILE within its monkeypatch fixture, leaving production checkout
+index selection intact. Replay with an external sentinel index and require its
+bytes unchanged; preserve all source identity and tamper assertions.
+
+Before dependency transport correction: afc5e8b57 jobs143317039616/143317039785
+fail before tests: files.pythonhosted.org times out downloading pip and the
+official setuptools index exposes no candidates. Use the existing repository
+FQ_CI_PYPI_MIRROR override with the Tsinghua default already used by isolated
+CPU lanes. Retain package-availability probes and official fallback in the
+shared action, exact Torch bounds, fresh environments and immutable wheel
+response seeding. Do not add retries or remove dependency checks.
+
+Validation: complete capacity-policy and runner-isolation suites175pass73.56s.
+Complete GraphQL suite31pass4.23s under inherited sentinel GIT_INDEX_FILE; its
+bytes remain unchanged. Ruff/Black pass. Single-job retry was refused by GitHub
+because its parent workflow is still active; no run was cancelled or restarted.
+New remote transport success and whole-job timing remain unqualified.
