@@ -17,6 +17,12 @@ from tools.ci.ci_source_archive import _Commit, _Redirect, _restore, _verified_c
 pytestmark = pytest.mark.unit
 
 
+@pytest.fixture(autouse=True)
+def isolated_git_index(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep temporary repositories independent of the runner source index."""
+    monkeypatch.delenv("GIT_INDEX_FILE", raising=False)
+
+
 def _git(directory: Path, *args: str, data: bytes | None = None) -> bytes:
     return subprocess.run(
         ["git", *args],
