@@ -27,3 +27,20 @@ tests passed3.64s,53dynamic/channel/dispatch tests passed1.15s and30final ledger
 dispatch tests passed0.66s. APIarchitecturevocabulary gates passed, relocation
 reader0errors. Prior Runtime origins retained for three instrument definitions.
 RuffBlack/diff checks pass. Final distribution and published-head CI pending.
+
+PR1375 dependency-floor CI found a missed lazy relative import after converting
+the module to a package: .repeated_reset incorrectly resolves below the new
+package. Before implementation, resolve it to the existing authoritative
+simulation.repeated_reset module, preserving all numerical code and return
+types. Replay compact/uncompressed reset parity and strict type checks; do not
+cast away the Any error or suppress missing imports.
+
+Exact reset regression replay17passed11.22s, including repeated compressed
+versus uncompressed CPU density parity. Ruff/Black/diffcheck pass. Local mypy
+not installed; strict published dependency-floor CI remains the type acceptance.
+Earlier wheel/sdist build at4826 succeeded and artifact verifier passed both
+(3206629-byte sdist;4272189-byte wheel). Canonical/retired member audit passed.
+Extracted-wheel product smoke outside checkout passed with same-level existing
+Torch directory linked to match installed dependency layout; initial raw unzip
+failed libomp discovery. This is not full isolated installation acceptance.
+Rebuild/CI must qualify this import correction on its new published head.
