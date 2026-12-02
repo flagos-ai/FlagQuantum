@@ -236,9 +236,9 @@ def pytest_runtest_makereport(item: pytest.Item) -> Generator[None, Any, None]:
     """Retain each completed phase without changing its report or outcome."""
     outcome = yield
     report = outcome.get_result()
-    item.config.stash[PHASE_DURATIONS].setdefault(item.nodeid, {})[report.when] = (
-        report.duration
-    )
+    item.config.stash[PHASE_DURATIONS].setdefault(item.nodeid, {})[
+        report.when
+    ] = report.duration
 
 
 @pytest.hookimpl(optionalhook=True)
