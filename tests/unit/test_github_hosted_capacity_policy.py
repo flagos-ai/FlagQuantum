@@ -338,6 +338,7 @@ def test_reference_shards_balance_the_existing_hosted_slots() -> None:
         row["hosted-bucket"] == (0, 1, 2, 3, 4, 6, 7)[row["shard"] % 7] for row in rows
     )
     assert job["timeout-minutes"] == 90
+    assert job["env"]["COVERAGE_CORE"] == "sysmon"
 
 
 def test_reference_download_caches_preserve_fresh_install_and_source_verification() -> (

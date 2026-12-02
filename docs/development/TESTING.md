@@ -1351,6 +1351,11 @@ days, including failed runs. These caches reduce repeated setup work but do
 not remove hosted scheduling limits or repeated collection. Increasing shard
 count requires measuring those overheads and qualifying additional execution
 capacity first.
+Reference coverage also uses the Python 3.12 sysmon core. A Linux distillation
+reference witness recorded identical executed-line sets under ctrace and
+sysmon, across 2,413 measured files and 8,547 executed lines. Its pytest
+execution took 6.76 seconds with ctrace and 4.12 seconds with sysmon. This
+single-case measurement does not establish a full-suite speedup.
 The coverage gate requires every native and reference partition to succeed and
 verifies their complete artifact inventory before combining measurements.
 The default native selection is `python -m pytest -m "(smoke or unit) and not ftqc_reference" -q`.
