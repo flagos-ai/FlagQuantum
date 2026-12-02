@@ -2,7 +2,7 @@
 
 import math
 
-from ...core.ir import Instruction
+from ....core.ir import Instruction
 
 
 def qft_instructions(wires: tuple[int, ...]) -> tuple[Instruction, ...]:

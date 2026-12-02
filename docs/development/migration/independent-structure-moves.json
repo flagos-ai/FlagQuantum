@@ -33904,6 +33904,17 @@
         "_circuit_grid"
       ],
       "same_import_path": false
+    },
+    {
+      "group": "compiler",
+      "old": "flagquantum/compiler/registers/_fourier_kernels.py",
+      "new": "flagquantum/compiler/registers/phase/_fourier_kernels.py",
+      "symbols": [
+        "qft_instructions"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Private Fourier recipe moved to phase family; direct consumers updated without forwarding."
     }
   ],
   "retired_namespace_parents": [

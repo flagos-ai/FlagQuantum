@@ -20,7 +20,7 @@ def test_construction_profile_has_no_execution_or_algorithm_imports() -> None:
             root / "mcx.py",
             root / "program_types.py",
             root.parent / "registers" / "_arithmetic_kernels.py",
-            root.parent / "registers" / "_fourier_kernels.py",
+            root.parent / "registers" / "phase" / "_fourier_kernels.py",
             root.parent / "lowering" / "_pauli_products.py",
             root.parent / "lowering" / "_pauli_schedule.py",
         )

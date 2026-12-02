@@ -94,7 +94,7 @@ from flagquantum.compiler.optimization.commutation_cancellation import (
 from flagquantum.compiler.optimization.state_preparation_synthesis import (
     _synthesize_real_state,
 )
-from flagquantum.compiler.registers._fourier_kernels import qft_instructions
+from flagquantum.compiler.registers.phase._fourier_kernels import qft_instructions
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.operators.channels import amplitude_damping_channel
 
