@@ -9,7 +9,7 @@ import glob
 import importlib.util
 from pathlib import Path
 
-from flagquantum.benchmarking._timing_suite import TimingSuite
+from flagquantum_benchmarks._timing_suite import TimingSuite
 
 
 def run_directory(directory: Path) -> None:

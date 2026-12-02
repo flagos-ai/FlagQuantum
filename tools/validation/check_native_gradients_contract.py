@@ -47,7 +47,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from tools.architecture.source_relocations import source_path
+from tools.architecture.source_relocations import source_identity, source_path
 
 try:
     import tomllib
@@ -55,10 +55,10 @@ except ModuleNotFoundError:  # pragma: no cover - Python 3.10 and older
     import tomli as tomllib
 
 import torch
+from flagquantum_benchmarks.differentiable_support import build_support_matrix
 
 import flagquantum as fq
 from flagquantum import gradients as gradient_module
-from flagquantum.benchmarking.differentiable_support import build_support_matrix
 from flagquantum.errors import CapabilityError, ValidationError
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -190,7 +190,11 @@ class _ScopeVisitor(ast.NodeVisitor):
             if isinstance(key, ast.Constant) and key.value in CENSUS_FIELDS:
                 self.rows.append(
                     {
-                        "site": self.path.relative_to(ROOT).as_posix(),
+                        "site": source_identity(
+                            ROOT / CENSUS_SOURCE,
+                            self.path.relative_to(ROOT).as_posix(),
+                            self.stack[0] if self.stack else "<module>",
+                        ),
                         "field": key.value,
                         "declared_by": self._scope(),
                         "value_source": ast.unparse(value),
@@ -218,7 +222,17 @@ def _axis_of(site: str, values: tuple[str, ...] | None) -> str:
 def _census() -> tuple[dict[str, Any], ...]:
     """Every gradient-method declaration in the package, with its resolved value."""
     rows: list[dict[str, Any]] = []
-    for path in sorted((source_path(ROOT, CENSUS_SOURCE)).rglob("*.py")):
+    paths = set(source_path(ROOT, CENSUS_SOURCE).rglob("*.py"))
+    manifest = ROOT / "docs/development/migration/independent-structure-moves.json"
+    for move in json.loads(manifest.read_text())["moves"]:
+        if (
+            move["old"].startswith(CENSUS_SOURCE + "/")
+            and move["old"].endswith(".py")
+            and not move.get("partial")
+            and not move["new"].startswith(CENSUS_SOURCE + "/")
+        ):
+            paths.add(source_path(ROOT, move["old"]))
+    for path in sorted(paths):
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         visitor = _ScopeVisitor(path)
         visitor.visit(tree)

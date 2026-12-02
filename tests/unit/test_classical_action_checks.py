@@ -10,7 +10,7 @@ try:
 except ModuleNotFoundError as error:
     unavailable_reference(error)
 
-from flagquantum.testing._classical_action import assert_classical_action
+from flagquantum_validation._classical_action import assert_classical_action
 from tests.unit.register_example_checks import assert_classical_action as pytest_check
 
 pytestmark = pytest.mark.unit

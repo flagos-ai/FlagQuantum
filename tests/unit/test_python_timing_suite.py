@@ -6,11 +6,10 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
-
-from flagquantum.benchmarking import _timing_suite as suite_module
-from flagquantum.benchmarking._adaptive_timing import TimingSample, measure_suite
-from flagquantum.benchmarking._timing_report import _rounded_si2, format_suite_timing
-from flagquantum.benchmarking._timing_suite import TimingSuite
+from flagquantum_benchmarks import _timing_suite as suite_module
+from flagquantum_benchmarks._adaptive_timing import TimingSample, measure_suite
+from flagquantum_benchmarks._timing_report import _rounded_si2, format_suite_timing
+from flagquantum_benchmarks._timing_suite import TimingSuite
 
 pytestmark = pytest.mark.unit
 _DATA: dict[str, Any] = json.loads(

@@ -198,6 +198,7 @@ owns = [
 branch = "refactor/vnext-team-verification"
 worktree = "FlagQuantum-vNext-verification"
 owns = [
-    "flagquantum/benchmarking/**",
+    "benchmarks/src/flagquantum_benchmarks/**",
+    "tools/validation/src/flagquantum_validation/**",
     "flagquantum/testing/**",
 ]

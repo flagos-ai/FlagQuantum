@@ -5,8 +5,9 @@
 
 """Time stateful physical construction through existing native compiler owners."""
 
-from flagquantum.benchmarking._adaptive_timing import TimingSample
-from flagquantum.benchmarking._timing_suite import TimingSuite
+from flagquantum_benchmarks._adaptive_timing import TimingSample
+from flagquantum_benchmarks._timing_suite import TimingSuite
+
 from flagquantum.compiler.artifacts.operand_identity import OperandIdentity, OperandKind
 from flagquantum.compiler.formats.kmb import KmxRegister
 from flagquantum.compiler.formats.kmx import encode_kmx

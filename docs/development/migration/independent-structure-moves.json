@@ -31973,6 +31973,1024 @@
       "same_import_path": false,
       "original_sha256": "8f0acc1ecbaf6d83666fc3f56d8f3403814911dbeffdfae6f27435c104dc2f9c",
       "retirement": "Private program-construction implementation; all operational consumers bind the canonical Compiler owner, without an old module or forwarding facade."
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/benchmarking/__init__.py",
+      "new": "benchmarks/src/flagquantum_benchmarks/__init__.py",
+      "symbols": [],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Developer implementation moved outside the product package; no internal forwarder."
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/benchmarking/__main__.py",
+      "new": "benchmarks/src/flagquantum_benchmarks/__main__.py",
+      "symbols": [
+        "_print_list",
+        "_print_info",
+        "main"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Developer implementation moved outside the product package; no internal forwarder."
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/benchmarking/_environment.py",
+      "new": "benchmarks/src/flagquantum_benchmarks/_environment.py",
+      "symbols": [
+        "cpu_model",
+        "cpu_affinity",
+        "temporary_boolean_environment"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Developer implementation moved outside the product package; no internal forwarder."
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/benchmarking/batched_statevector_corpus.py",
+      "new": "benchmarks/src/flagquantum_benchmarks/batched_statevector_corpus.py",
+      "symbols": [
+        "_temporary_environment",
+        "_timing",
+        "_parameter_matrix",
+        "build_parameter_batch",
+        "_stack_results",
+        "_pennylane_native_batch_callable",
+        "_engine_callable",
+        "_engine_versions",
+        "_execution_strategy",
+        "run_case",
+        "run_benchmark",
+        "render_markdown",
+        "main"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Developer implementation moved outside the product package; no internal forwarder."
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/benchmarking/batched_statevector_memory.py",
+      "new": "benchmarks/src/flagquantum_benchmarks/batched_statevector_memory.py",
+      "symbols": [
+        "_peak_rss_bytes",
+        "_worker_payload",
+        "_probe_engine",
+        "_summarize_memory_probes",
+        "run_benchmark",
+        "render_markdown",
+        "main"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Developer implementation moved outside the product package; no internal forwarder."
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/benchmarking/contract.py",
+      "new": "benchmarks/src/flagquantum_benchmarks/contract.py",
+      "symbols": [
+        "runtime_metadata",
+        "write_json_atomic",
+        "validate_payload"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Developer implementation moved outside the product package; no internal forwarder."
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/benchmarking/cpu_performance_gate.py",
+      "new": "benchmarks/src/flagquantum_benchmarks/cpu_performance_gate.py",
+      "symbols": [
+        "_report_metadata",
+        "_mapping",
+        "_sequence",
+        "_required",
+        "_version_family",
+        "comparison_profile",
+        "_case_key",
+        "_measurements",
+        "_native_engine",
+        "_case_index",
+        "evaluate",
+        "_load",
+        "main"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Developer implementation moved outside the product package; no internal forwarder."
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/benchmarking/differentiable_adjoint_report.py",
+      "new": "benchmarks/src/flagquantum_benchmarks/differentiable_adjoint_report.py",
+      "symbols": [
+        "render_adjoint_markdown"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Developer implementation moved outside the product package; no internal forwarder."
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/benchmarking/differentiable_engines.py",
+      "new": "benchmarks/src/flagquantum_benchmarks/differentiable_engines.py",
+      "symbols": [],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Developer implementation moved outside the product package; no internal forwarder."
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/benchmarking/differentiable_regression_report.py",
+      "new": "benchmarks/src/flagquantum_benchmarks/differentiable_regression_report.py",
+      "symbols": [
+        "_milliseconds",
+        "render_forward_cx_markdown",
+        "render_observable_cache_markdown",
+        "render_observable_boundary_markdown",
+        "render_rotation_tile_markdown",
+        "render_forward_wide_tile_markdown",
+        "render_euler_triple_markdown"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Developer implementation moved outside the product package; no internal forwarder."
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/benchmarking/differentiable_simulator_corpus.py",
+      "new": "benchmarks/src/flagquantum_benchmarks/differentiable_simulator_corpus.py",
+      "symbols": [
+        "_timing_semantics",
+        "_Workload",
+        "_Execution",
+        "_require_scalar_tensor",
+        "_parameters",
+        "_vqe_hamiltonian",
+        "_maxcut_hamiltonian",
+        "build_workload",
+        "_flagquantum_executor",
+        "_pennylane_executor",
+        "_engine_callable",
+        "_timing",
+        "_configure_threads",
+        "_package_versions",
+        "_peak_rss_bytes",
+        "_isolated_peak_rss",
+        "run_case",
+        "run_benchmark",
+        "_render_markdown",
+        "_memory_worker",
+        "main"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Developer implementation moved outside the product package; no internal forwarder."
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/benchmarking/differentiable_support.py",
+      "new": "benchmarks/src/flagquantum_benchmarks/differentiable_support.py",
+      "symbols": [
+        "build_support_matrix"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Developer implementation moved outside the product package; no internal forwarder."
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/benchmarking/dynamic_remote_preflight.py",
+      "new": "benchmarks/src/flagquantum_benchmarks/dynamic_remote_preflight.py",
+      "symbols": [
+        "build_workload",
+        "_percentile",
+        "_summary",
+        "_measure",
+        "_number",
+        "_preflight_case",
+        "_static_classifier_case",
+        "run_benchmark",
+        "main"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Developer implementation moved outside the product package; no internal forwarder."
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/benchmarking/dynamic_terminal_measurement.py",
+      "new": "benchmarks/src/flagquantum_benchmarks/dynamic_terminal_measurement.py",
+      "symbols": [
+        "build_workload",
+        "_percentile",
+        "_summary",
+        "_measure",
+        "_number",
+        "_counts",
+        "_case",
+        "run_benchmark",
+        "main"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Developer implementation moved outside the product package; no internal forwarder."
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/benchmarking/dynamic_unified_run.py",
+      "new": "benchmarks/src/flagquantum_benchmarks/dynamic_unified_run.py",
+      "symbols": [
+        "build_dynamic_workload",
+        "build_static_sentinel",
+        "_percentile",
+        "_summary",
+        "_measure",
+        "_number",
+        "_median",
+        "_dynamic_case",
+        "_static_case",
+        "run_benchmark",
+        "main"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Developer implementation moved outside the product package; no internal forwarder."
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/benchmarking/environment_probe.py",
+      "new": "benchmarks/src/flagquantum_benchmarks/environment_probe.py",
+      "symbols": [
+        "build_payload",
+        "main"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Developer implementation moved outside the product package; no internal forwarder."
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/benchmarking/external_simulator_compare.py",
+      "new": "benchmarks/src/flagquantum_benchmarks/external_simulator_compare.py",
+      "symbols": [
+        "_configure_threads",
+        "_prepare_cirq",
+        "_prepare_pennylane",
+        "_prepare_engine",
+        "run_case",
+        "run_benchmark",
+        "_main",
+        "cirq_main",
+        "pennylane_main"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Developer implementation moved outside the product package; no internal forwarder."
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/benchmarking/ftqc_exact_reference.py",
+      "new": "benchmarks/src/flagquantum_benchmarks/ftqc_exact_reference.py",
+      "symbols": [
+        "_Observation",
+        "_probabilities",
+        "_run_once",
+        "run_benchmark",
+        "main"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Developer implementation moved outside the product package; no internal forwarder."
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/benchmarking/ftqc_mixed_reference.py",
+      "new": "benchmarks/src/flagquantum_benchmarks/ftqc_mixed_reference.py",
+      "symbols": [
+        "_circuit",
+        "_reference",
+        "_peak_rss_bytes",
+        "_errors",
+        "run_benchmark",
+        "_execution_evidence",
+        "main"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Developer implementation moved outside the product package; no internal forwarder."
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/benchmarking/numa_memory_traffic.py",
+      "new": "benchmarks/src/flagquantum_benchmarks/numa_memory_traffic.py",
+      "symbols": [
+        "_PerfEventAttr",
+        "_require_linux_x86_64",
+        "_set_memory_policy",
+        "_event_config",
+        "_uncore_sources",
+        "_open_uncore_event",
+        "_UncoreCounters",
+        "_summary",
+        "parse_cpu_list",
+        "_worker",
+        "_run_case",
+        "_annotate_cases",
+        "run_benchmark",
+        "render_markdown",
+        "_parse_int_list",
+        "build_parser",
+        "main"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Developer implementation moved outside the product package; no internal forwarder."
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/benchmarking/qec_memory_sampling.py",
+      "new": "benchmarks/src/flagquantum_benchmarks/qec_memory_sampling.py",
+      "symbols": [
+        "_Observation",
+        "_timed",
+        "_peak_rss_bytes",
+        "_run_once",
+        "run_benchmark",
+        "main"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Developer implementation moved outside the product package; no internal forwarder."
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/benchmarking/registry.py",
+      "new": "benchmarks/src/flagquantum_benchmarks/registry.py",
+      "symbols": [
+        "RunnerSpec",
+        "register",
+        "names",
+        "specs",
+        "describe",
+        "resolve"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Developer implementation moved outside the product package; no internal forwarder."
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/benchmarking/simulator_compare.py",
+      "new": "benchmarks/src/flagquantum_benchmarks/simulator_compare.py",
+      "symbols": [
+        "build_workload",
+        "_measure_calls",
+        "_timing",
+        "_qiskit_runtime",
+        "_interleaved_samples",
+        "run_case",
+        "run_benchmark",
+        "main"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Developer implementation moved outside the product package; no internal forwarder."
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/benchmarking/simulator_comparison_report.py",
+      "new": "benchmarks/src/flagquantum_benchmarks/simulator_comparison_report.py",
+      "symbols": [
+        "_mapping",
+        "_sequence",
+        "_finite_non_negative",
+        "_canonical",
+        "_fingerprint",
+        "_load_payload",
+        "_case_index",
+        "_comparison_identity",
+        "_validate_input",
+        "_engine_order",
+        "_engine_measurement",
+        "_attach_history",
+        "build_report",
+        "_format_seconds",
+        "render_markdown",
+        "_check_exact",
+        "main"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Developer implementation moved outside the product package; no internal forwarder."
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/benchmarking/simulator_workload_corpus.py",
+      "new": "benchmarks/src/flagquantum_benchmarks/simulator_workload_corpus.py",
+      "symbols": [
+        "_truncated_qft",
+        "_random_clifford",
+        "_local_brickwork",
+        "_dense_nonlocal",
+        "_swap_routing",
+        "build_workload",
+        "_stable_hash",
+        "extract_features",
+        "_timing",
+        "_configure_threads",
+        "_engine_callable",
+        "_engine_versions",
+        "run_case",
+        "run_benchmark",
+        "_case_key",
+        "_recompute_case_summary",
+        "_refresh_benchmark",
+        "_render_markdown",
+        "main"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Developer implementation moved outside the product package; no internal forwarder."
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/benchmarking/socket_local_throughput.py",
+      "new": "benchmarks/src/flagquantum_benchmarks/socket_local_throughput.py",
+      "symbols": [
+        "parse_cpu_list",
+        "split_cpu_groups",
+        "_percentile",
+        "latency_summary",
+        "_sched_getaffinity",
+        "_configure_worker",
+        "_worker_subprocess_main",
+        "_worker_environment",
+        "_start_worker",
+        "_collect_messages",
+        "run_configuration",
+        "_cpu_model",
+        "_validate_matrix",
+        "_derive_comparison",
+        "run_benchmark",
+        "render_markdown",
+        "_parser",
+        "main"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Developer implementation moved outside the product package; no internal forwarder."
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/benchmarking/statevector_cpu_paths.py",
+      "new": "benchmarks/src/flagquantum_benchmarks/statevector_cpu_paths.py",
+      "symbols": [
+        "PathCase",
+        "cpu_kernel_switch_state",
+        "_angles",
+        "_normalized_initial_state",
+        "_ir_gate_counts",
+        "build_rotation_chain",
+        "build_diagonal_chain",
+        "build_two_qubit_diagonal_chain",
+        "build_cx_chain",
+        "build_mixed_chain",
+        "build_marginal_circuit",
+        "_percentile",
+        "_timing",
+        "_measure",
+        "_measure_pair",
+        "_speedup_samples",
+        "_direct_marginal_probabilities",
+        "_case_arguments",
+        "_stability",
+        "_paired_measurement",
+        "_run_statevector_case",
+        "_run_marginal_case",
+        "run_benchmark",
+        "main"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Developer implementation moved outside the product package; no internal forwarder."
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/benchmarking/statevector_local.py",
+      "new": "benchmarks/src/flagquantum_benchmarks/statevector_local.py",
+      "symbols": [
+        "build_workload",
+        "sequential_reference",
+        "_sync",
+        "_measure",
+        "_timing",
+        "run_benchmark",
+        "main"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Developer implementation moved outside the product package; no internal forwarder."
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/benchmarking/statevector_scaling_report.py",
+      "new": "benchmarks/src/flagquantum_benchmarks/statevector_scaling_report.py",
+      "symbols": [
+        "_SpeedupEstimate",
+        "_BootstrapEstimate",
+        "_validate_timing_samples",
+        "_percentile",
+        "bootstrap_median_speedup",
+        "build_report",
+        "main"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Developer implementation moved outside the product package; no internal forwarder."
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/benchmarking/statevector_strong_scaling.py",
+      "new": "benchmarks/src/flagquantum_benchmarks/statevector_strong_scaling.py",
+      "symbols": [
+        "main"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Developer implementation moved outside the product package; no internal forwarder."
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/benchmarking/statevector_training_scaling.py",
+      "new": "benchmarks/src/flagquantum_benchmarks/statevector_training_scaling.py",
+      "symbols": [
+        "main"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Developer implementation moved outside the product package; no internal forwarder."
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/benchmarking/statevector_training_scaling_report.py",
+      "new": "benchmarks/src/flagquantum_benchmarks/statevector_training_scaling_report.py",
+      "symbols": [
+        "build_report",
+        "main"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Developer implementation moved outside the product package; no internal forwarder."
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/benchmarking/statevector_weak_scaling.py",
+      "new": "benchmarks/src/flagquantum_benchmarks/statevector_weak_scaling.py",
+      "symbols": [
+        "main"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Developer implementation moved outside the product package; no internal forwarder."
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/benchmarking/statevector_weak_scaling_report.py",
+      "new": "benchmarks/src/flagquantum_benchmarks/statevector_weak_scaling_report.py",
+      "symbols": [
+        "build_report",
+        "main"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Developer implementation moved outside the product package; no internal forwarder."
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/testing/_finite.py",
+      "new": "tools/validation/src/flagquantum_validation/_finite.py",
+      "symbols": [
+        "require_finite"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Developer implementation moved outside the product package; no internal forwarder."
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/testing/correctness.py",
+      "new": "tools/validation/src/flagquantum_validation/correctness.py",
+      "symbols": [
+        "TolerancePolicy",
+        "CertificationCase",
+        "CertificationResult",
+        "certification_matrix",
+        "generate_circuit_ir",
+        "execute_certification_case",
+        "FailureArtifact"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Developer implementation moved outside the product package; no internal forwarder."
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/testing/mps_capacity_certification.py",
+      "new": "tools/validation/src/flagquantum_validation/mps_capacity_certification.py",
+      "symbols": [
+        "finalize_capacity_source_integrity",
+        "require_capacity_source_integrity",
+        "MPSCapacityCertificationError",
+        "require_general_mps_capacity"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Developer implementation moved outside the product package; no internal forwarder."
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/testing/mps_certification.py",
+      "new": "tools/validation/src/flagquantum_validation/mps_certification.py",
+      "symbols": [
+        "MPSCertificationError",
+        "require_mps_numerical_certification"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Developer implementation moved outside the product package; no internal forwarder."
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/testing/mps_communication_certification.py",
+      "new": "tools/validation/src/flagquantum_validation/mps_communication_certification.py",
+      "symbols": [
+        "MPSCommunicationCertificationError",
+        "require_mps_communication"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Developer implementation moved outside the product package; no internal forwarder."
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/testing/mps_portability_certification.py",
+      "new": "tools/validation/src/flagquantum_validation/mps_portability_certification.py",
+      "symbols": [
+        "MPSPortabilityCertificationError",
+        "_require",
+        "_sha256",
+        "require_mps_portability"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Developer implementation moved outside the product package; no internal forwarder."
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/testing/mps_scaling_certification.py",
+      "new": "tools/validation/src/flagquantum_validation/mps_scaling_certification.py",
+      "symbols": [
+        "MPSScalingCertificationError",
+        "_fail",
+        "_percentile",
+        "_close",
+        "require_mps_scaling"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Developer implementation moved outside the product package; no internal forwarder."
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/testing/mps_stability_certification.py",
+      "new": "tools/validation/src/flagquantum_validation/mps_stability_certification.py",
+      "symbols": [
+        "MPSStabilityCertificationError",
+        "_require_rank_timelines",
+        "require_mps_stability"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Developer implementation moved outside the product package; no internal forwarder."
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/testing/remote.py",
+      "new": "tools/validation/src/flagquantum_validation/remote.py",
+      "symbols": [
+        "InMemoryRemoteTarget"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Developer implementation moved outside the product package; no internal forwarder."
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/testing/synthetic_remote.py",
+      "new": "tools/validation/src/flagquantum_validation/synthetic_remote.py",
+      "symbols": [
+        "_freeze_fixture_json",
+        "_validate_fixture_fact_value",
+        "_freeze_fact_mapping",
+        "SyntheticRemoteCapabilityFixture",
+        "_isoformat",
+        "_missing_blocker",
+        "_validate_fact_names",
+        "synthetic_remote_target_capability_snapshot"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Developer implementation moved outside the product package; no internal forwarder."
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/benchmarking/README.md",
+      "new": "benchmarks/src/flagquantum_benchmarks/README.md",
+      "symbols": [],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Developer documentation moved with its implementation."
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/testing/_component_count_checks.py",
+      "new": "tools/validation/src/flagquantum_validation/_component_count_checks.py",
+      "compatibility": "none",
+      "symbols": [
+        "check_component_counts",
+        "check_component_example_counts",
+        "counts"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/testing/notebook_execution.py",
+      "new": "tools/validation/src/flagquantum_validation/notebook_execution.py",
+      "compatibility": "none",
+      "symbols": [
+        "execute_notebook"
+      ],
+      "same_import_path": false,
+      "partial": true
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/testing/_physical_operand_cases.py",
+      "new": "tools/validation/src/flagquantum_validation/_physical_operand_cases.py",
+      "compatibility": "none",
+      "symbols": [
+        "broadcast_logic",
+        "read64",
+        "store64",
+        "x_cases_bc",
+        "x_cases_q",
+        "x_list_cases",
+        "z_cases",
+        "z_list_cases"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/testing/_example_protocol_checks.py",
+      "new": "tools/validation/src/flagquantum_validation/_example_protocol_checks.py",
+      "compatibility": "none",
+      "symbols": [
+        "check_component_example_decomposition"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/testing/_circuit_fuzzer.py",
+      "new": "tools/validation/src/flagquantum_validation/_circuit_fuzzer.py",
+      "compatibility": "none",
+      "symbols": [
+        "CircuitFuzzer",
+        "InputSample",
+        "OutputSample",
+        "__copy__",
+        "__deepcopy__",
+        "__enter__",
+        "__exit__",
+        "__getitem__",
+        "__init__",
+        "__setitem__",
+        "_batch",
+        "_failure_detail",
+        "_require_touched",
+        "_sample_lane",
+        "close",
+        "fuzz",
+        "fuzz_current_circuit",
+        "old",
+        "switch_to_new_circuit",
+        "use_circuit_builder",
+        "use_input_and_output_sampler",
+        "use_input_sampler",
+        "use_output_sampler"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/testing/_component_type_checks.py",
+      "new": "tools/validation/src/flagquantum_validation/_component_type_checks.py",
+      "compatibility": "none",
+      "symbols": [
+        "_edges",
+        "check_component_types"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/testing/_example_make.py",
+      "new": "tools/validation/src/flagquantum_validation/_example_make.py",
+      "compatibility": "none",
+      "symbols": [
+        "check_component_example_make"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/testing/example_checks.py",
+      "new": "tools/validation/src/flagquantum_validation/example_checks.py",
+      "compatibility": "none",
+      "symbols": [
+        "CheckResult",
+        "CheckStatus",
+        "RegisterExample",
+        "_check_counts",
+        "_check_types",
+        "check_example"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/testing/_wire_symbols.py",
+      "new": "tools/validation/src/flagquantum_validation/_wire_symbols.py",
+      "compatibility": "none",
+      "symbols": [
+        "assert_register_wire_symbols"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/testing/_component_graph_checks.py",
+      "new": "tools/validation/src/flagquantum_validation/_component_graph_checks.py",
+      "compatibility": "none",
+      "symbols": [
+        "assert_component_decomposition"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/testing/_example_serialization.py",
+      "new": "tools/validation/src/flagquantum_validation/_example_serialization.py",
+      "compatibility": "none",
+      "symbols": [
+        "check_component_example_serialization",
+        "check_component_serialization"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/testing/_component_connection_checks.py",
+      "new": "tools/validation/src/flagquantum_validation/_component_connection_checks.py",
+      "compatibility": "none",
+      "symbols": [
+        "assert_component_connections",
+        "assert_connection_boundaries",
+        "assert_connection_membership",
+        "assert_connection_types",
+        "assert_connection_uses",
+        "assert_connections_compatible"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/testing/_physical_register_fuzz.py",
+      "new": "tools/validation/src/flagquantum_validation/_physical_register_fuzz.py",
+      "compatibility": "none",
+      "symbols": [
+        "assert_fuzz_testing_acts_like",
+        "indentation_fix"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/testing/component_examples.py",
+      "new": "tools/validation/src/flagquantum_validation/component_examples.py",
+      "compatibility": "none",
+      "symbols": [
+        "ComponentDocumentation",
+        "ComponentExample",
+        "_Default",
+        "__call__",
+        "__init__",
+        "__post_init__",
+        "_identity",
+        "component_example",
+        "decorate",
+        "make"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/testing/_classical_action.py",
+      "new": "tools/validation/src/flagquantum_validation/_classical_action.py",
+      "compatibility": "none",
+      "symbols": [
+        "assert_classical_action"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/benchmarking/_adaptive_timing.py",
+      "new": "benchmarks/src/flagquantum_benchmarks/_adaptive_timing.py",
+      "compatibility": "none",
+      "symbols": [
+        "TimingCase",
+        "TimingSample",
+        "_next_repetitions",
+        "measure",
+        "measure_suite",
+        "with_goal",
+        "with_rate"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/benchmarking/_physical_basis_workloads.py",
+      "new": "benchmarks/src/flagquantum_benchmarks/_physical_basis_workloads.py",
+      "compatibility": "none",
+      "symbols": [
+        "body",
+        "simulation_workload",
+        "transpose_workload"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/benchmarking/_timing_report.py",
+      "new": "benchmarks/src/flagquantum_benchmarks/_timing_report.py",
+      "compatibility": "none",
+      "symbols": [
+        "_ratio",
+        "_rounded_si2",
+        "format_suite_timing",
+        "format_timing",
+        "select_benchmarks"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/benchmarking/_timing_suite.py",
+      "new": "benchmarks/src/flagquantum_benchmarks/_timing_suite.py",
+      "compatibility": "none",
+      "symbols": [
+        "TimingSuite",
+        "__call__",
+        "__init__",
+        "go",
+        "main",
+        "run",
+        "wrap"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "ecosystem",
+      "old": "flagquantum/testing/notebook_execution.py",
+      "new": "flagquantum/ecosystem/_notebook_execution.py",
+      "compatibility": "none",
+      "partial": true,
+      "symbols": [
+        "execute_notebook_node",
+        "locked_setup"
+      ],
+      "same_import_path": false
     }
   ],
   "retired_namespace_parents": [
@@ -31995,6 +33013,7 @@
     "artifacts/development",
     "docs/development/evidence",
     "flagquantum/simulation/native_cpu",
-    "flagquantum/compiler/_hybrid"
+    "flagquantum/compiler/_hybrid",
+    "flagquantum/benchmarking"
   ]
 }

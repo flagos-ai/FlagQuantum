@@ -10,7 +10,7 @@ from flagquantum.core.ir.program.registers import Register
 from flagquantum.drawer.hadamard_symbols import hadamard_qubit_symbol
 from flagquantum.drawer.register_score import RegisterStep
 from flagquantum.drawer.register_score_data import SymbolClass
-from flagquantum.testing._wire_symbols import assert_register_wire_symbols
+from flagquantum_validation._wire_symbols import assert_register_wire_symbols
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 

@@ -64,7 +64,7 @@ from flagquantum.algorithms.primitives.thc_uniform_preparation import (
 )
 from flagquantum.algorithms.primitives.trotter_product import TrotterProduct
 from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.testing.component_examples import (
+from flagquantum_validation.component_examples import (
     ComponentDocumentation,
     ComponentExample,
 )

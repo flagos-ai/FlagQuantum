@@ -45,7 +45,7 @@ from flagquantum.algorithms.kxor_loading import (
 )
 from flagquantum.core.ir.program.signatures import Signature
 from flagquantum.simulation.value_dimensions import SymbolicSequenceLength
-from flagquantum.testing.component_examples import (
+from flagquantum_validation.component_examples import (
     ComponentDocumentation,
     ComponentExample,
 )

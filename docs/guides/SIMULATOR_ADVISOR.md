@@ -8,7 +8,7 @@ well as the recorded environment. The first evidence bundle covers the exact
 single-process ARM64 CPU environment:
 
 ```python
-from flagquantum.benchmarking.simulator_compare import build_workload
+from flagquantum_benchmarks.simulator_compare import build_workload
 from flagquantum.ecosystem.simulators import recommend
 
 measured_circuit = build_workload(n_qubits=22, layers=2)

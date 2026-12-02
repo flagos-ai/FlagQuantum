@@ -8,13 +8,14 @@ import logging
 from collections.abc import Callable, Hashable, Iterable, Sequence
 from typing import TYPE_CHECKING, TypeVar
 
+from flagquantum_validation.component_examples import ComponentExample
+
 from flagquantum.compiler._component_trace.call_graph import (
     CallDeclaration,
     Generalizer,
     symbolic_call_graph_union,
 )
 from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
-from flagquantum.testing.component_examples import ComponentExample
 
 if TYPE_CHECKING:
     from flagquantum.compiler._component_trace.resource_generalization import (

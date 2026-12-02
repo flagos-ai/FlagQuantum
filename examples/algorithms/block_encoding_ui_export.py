@@ -64,7 +64,7 @@ from flagquantum.algorithms.primitives.unitary_block_encoding import (
 )
 from flagquantum.core.ir import Instruction
 from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.testing.component_examples import (
+from flagquantum_validation.component_examples import (
     ComponentDocumentation,
     ComponentExample,
 )

@@ -5,9 +5,9 @@ from unittest.mock import Mock
 
 import pytest
 import torch
+from flagquantum_validation import InMemoryRemoteTarget
 
 import flagquantum as fq
-from flagquantum.testing import InMemoryRemoteTarget
 
 pytestmark = pytest.mark.unit
 

@@ -16,22 +16,24 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from flagquantum_validation._component_count_checks import (
+    check_component_example_counts,
+)
+from flagquantum_validation._example_make import check_component_example_make
+from flagquantum_validation._example_protocol_checks import (
+    check_component_example_decomposition,
+)
+from flagquantum_validation._example_serialization import (
+    check_component_example_serialization,
+)
+from flagquantum_validation.component_examples import ComponentExample
+from flagquantum_validation.example_checks import CheckKind, CheckResult, CheckStatus
 
 from flagquantum.compiler._component_trace.program_call_graph import (
     program_component_call_graph,
 )
 from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.core.ir.program.registers import Register
-from flagquantum.testing._component_count_checks import check_component_example_counts
-from flagquantum.testing._example_make import check_component_example_make
-from flagquantum.testing._example_protocol_checks import (
-    check_component_example_decomposition,
-)
-from flagquantum.testing._example_serialization import (
-    check_component_example_serialization,
-)
-from flagquantum.testing.component_examples import ComponentExample
-from flagquantum.testing.example_checks import CheckKind, CheckResult, CheckStatus
 from tests.unit.test_component_expansion import _hierarchy
 from tools.development.component_report import CHECK_COLUMNS, record_for_example
 

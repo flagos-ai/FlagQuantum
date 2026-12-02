@@ -9,27 +9,27 @@ import pytest
 from tests._reference_dependencies import unavailable_reference
 
 try:
-    from flagquantum.testing._classical_action import (
+    from flagquantum_validation._classical_action import (
         assert_classical_action as assert_classical_action,
     )
 except ModuleNotFoundError as error:
     unavailable_reference(error)
-from flagquantum.testing.example_checks import (
+from flagquantum_validation.example_checks import (
     CHECKS as CHECKS,
 )
-from flagquantum.testing.example_checks import (
+from flagquantum_validation.example_checks import (
     CheckKind as CheckKind,
 )
-from flagquantum.testing.example_checks import (
+from flagquantum_validation.example_checks import (
     CheckResult as CheckResult,
 )
-from flagquantum.testing.example_checks import (
+from flagquantum_validation.example_checks import (
     CheckStatus as CheckStatus,
 )
-from flagquantum.testing.example_checks import (
+from flagquantum_validation.example_checks import (
     RegisterExample as RegisterExample,
 )
-from flagquantum.testing.example_checks import (
+from flagquantum_validation.example_checks import (
     check_example as check_example,
 )
 

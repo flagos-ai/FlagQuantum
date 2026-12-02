@@ -26,7 +26,7 @@ from examples.algorithms import (
     register_gate_ui_export,
     rotations_ui_export,
 )
-from flagquantum.testing.component_examples import ComponentDocumentation
+from flagquantum_validation.component_examples import ComponentDocumentation
 
 
 def _product_documentation_name(

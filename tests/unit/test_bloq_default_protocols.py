@@ -9,7 +9,7 @@ import pytest
 from flagquantum.core.ir.program.registers import Register, RegisterSide, RegisterType
 from flagquantum.drawer.register_score import RegisterStep, layout_register_score
 from flagquantum.drawer.register_score_data import register_score_data
-from flagquantum.testing.component_examples import ComponentDocumentation
+from flagquantum_validation.component_examples import ComponentDocumentation
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 pytest.importorskip("qualtran")

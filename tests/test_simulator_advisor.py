@@ -10,9 +10,9 @@ from pathlib import Path
 
 import pytest
 import torch
+from flagquantum_benchmarks.simulator_compare import build_workload
 
 import flagquantum as fq
-from flagquantum.benchmarking.simulator_compare import build_workload
 from flagquantum.ecosystem.simulators import (
     SimulatorAdvisorEvidenceError,
     _calibration,

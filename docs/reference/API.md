@@ -1005,7 +1005,7 @@ checked-in comparison row matches the requested circuit, workload, and
 environment:
 
 ```python
-from flagquantum.benchmarking.simulator_compare import build_workload
+from flagquantum_benchmarks.simulator_compare import build_workload
 from flagquantum.ecosystem.simulators import recommend
 
 decision = recommend(build_workload(n_qubits=22, layers=2))

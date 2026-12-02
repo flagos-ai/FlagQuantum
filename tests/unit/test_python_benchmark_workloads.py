@@ -18,11 +18,11 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
+from flagquantum_benchmarks._adaptive_timing import TimingSample
+from flagquantum_benchmarks._timing_report import format_suite_timing
+from flagquantum_benchmarks._timing_suite import TimingSuite
 
 from benchmarks import physical_array_perf, physical_builder_perf
-from flagquantum.benchmarking._adaptive_timing import TimingSample
-from flagquantum.benchmarking._timing_report import format_suite_timing
-from flagquantum.benchmarking._timing_suite import TimingSuite
 from flagquantum.compiler.artifacts.operand_identity import OperandIdentity, OperandKind
 from flagquantum.compiler.formats.kmx_builder import KmxCircuitBuilder
 from flagquantum.compiler.formats.kmx_circuit import read_kmx_circuit

@@ -249,7 +249,7 @@ def _start_worker(*, payload: Mapping[str, Any], taskset: str) -> subprocess.Pop
             cpu_list,
             sys.executable,
             "-m",
-            "flagquantum.benchmarking.socket_local_throughput",
+            "flagquantum_benchmarks.socket_local_throughput",
             "--worker-json",
             json.dumps(payload, separators=(",", ":")),
         ),

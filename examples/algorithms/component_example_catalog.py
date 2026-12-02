@@ -4,7 +4,7 @@ import torch
 
 import flagquantum as fq
 from examples.algorithms.register_component_tutorial import WordSwap
-from flagquantum.testing.component_examples import (
+from flagquantum_validation.component_examples import (
     ComponentDocumentation,
     component_example,
 )

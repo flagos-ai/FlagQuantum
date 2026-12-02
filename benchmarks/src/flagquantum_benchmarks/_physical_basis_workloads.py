@@ -7,11 +7,11 @@
 from collections.abc import Callable
 from typing import Literal
 
-from ..compiler.formats.kmx_circuit import KmxCircuit
-from ..core._binary_matrix import BinaryMatrix
-from ..simulation._basis_simulation import PackedBasisSimulation
-from ..simulation._packed_word import pack_lanes
-from ..simulation.physical_basis_rng import _mt19937_64
+from flagquantum.compiler.formats.kmx_circuit import KmxCircuit
+from flagquantum.core._binary_matrix import BinaryMatrix
+from flagquantum.simulation._basis_simulation import PackedBasisSimulation
+from flagquantum.simulation._packed_word import pack_lanes
+from flagquantum.simulation.physical_basis_rng import _mt19937_64
 
 SimulationWorkload = Literal["sample", "counting", "populates"]
 

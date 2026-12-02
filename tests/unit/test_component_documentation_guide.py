@@ -21,8 +21,8 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
+from flagquantum_validation.component_examples import ComponentDocumentation
 
-from flagquantum.testing.component_examples import ComponentDocumentation
 from tools.development.docstrings import get_markdown_docstring, get_references
 from tools.development.notebook_autogen import (
     NotebookSpec,

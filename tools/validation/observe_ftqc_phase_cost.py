@@ -115,8 +115,7 @@ def expansion(word: Word) -> tuple[tuple[complex, Word], ...]:
 
 def reference(name: str) -> torch.Tensor:
     import torch
-
-    from flagquantum.benchmarking.ftqc_mixed_reference import _reference
+    from flagquantum_benchmarks.ftqc_mixed_reference import _reference
 
     n, _ = description(name)
     if name not in ("hth", "bell"):

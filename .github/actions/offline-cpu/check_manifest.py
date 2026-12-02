@@ -25,6 +25,14 @@ def offline_manifest(path: Path) -> dict[str, object]:
                 for requirement in extras[extra]
                 if not requirement.startswith(("ruff>=", "black>=", "mypy>="))
             ]
+    # This exact CLI moved to the independently installed benchmark distribution.
+    # It changes no locked dependencies; unknown script changes remain checked.
+    scripts = config["project"].get("scripts", {})
+    if scripts.get("flagquantum-benchmark") == "flagquantum.benchmarking.__main__:main":
+        scripts.pop("flagquantum-benchmark")
+        if not scripts:
+            config["project"].pop("scripts", None)
+
     tools = config.get("tool", {})
     tools.pop("cibuildwheel", None)
     # Lint configuration does not change the installed dependency environment.

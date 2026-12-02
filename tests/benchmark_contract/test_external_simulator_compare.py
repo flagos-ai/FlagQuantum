@@ -4,12 +4,11 @@ import json
 from pathlib import Path
 
 import pytest
-
-from flagquantum.benchmarking.external_simulator_compare import (
+from flagquantum_benchmarks.external_simulator_compare import (
     run_benchmark,
     run_case,
 )
-from flagquantum.benchmarking.simulator_compare import ABSOLUTE_TOLERANCE, SCHEMA
+from flagquantum_benchmarks.simulator_compare import ABSOLUTE_TOLERANCE, SCHEMA
 
 pytestmark = pytest.mark.benchmark_contract
 ROOT = Path(__file__).parents[2]

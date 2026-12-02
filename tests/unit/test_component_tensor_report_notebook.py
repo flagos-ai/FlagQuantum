@@ -24,6 +24,7 @@ from typing import Any
 import pandas as pd
 import pytest
 import torch
+from flagquantum_validation.notebook_execution import execute_notebook_node
 
 from examples.algorithms import component_tensor_report as native
 from examples.algorithms.factorized_controlled_not import (
@@ -40,7 +41,6 @@ from flagquantum.simulation.tensor_network.register_tensor_binding import (
     contract_register_tensors,
 )
 from flagquantum.simulation.unitary import get_unitary
-from flagquantum.testing.notebook_execution import execute_notebook_node
 from tests.unit.test_component_report_notebook import execute_cells
 from tests.unit.test_development_tools import REFERENCE
 from tests.unit.test_notebook_execution import configure_kernel_environment

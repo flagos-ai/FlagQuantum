@@ -65,6 +65,10 @@ from typing import Any
 
 import torch
 import torch.distributed as dist
+from flagquantum_validation import (
+    MPSCapacityCertificationError,
+    require_general_mps_capacity,
+)
 
 import flagquantum.experimental.distributed as fqxd
 import flagquantum.runtime.executors.mps.records as fqxm
@@ -92,10 +96,6 @@ from flagquantum.runtime.audit.release_policy import (
     attach_sharded_optimizer_step_evidence,
 )
 from flagquantum.runtime.executors.mps.training_records import ShardedMPSTrainingResult
-from flagquantum.testing import (
-    MPSCapacityCertificationError,
-    require_general_mps_capacity,
-)
 from tools.architecture.source_relocations import source_path
 
 SCHEMA = "flagquantum.mps_release_measurements.v1"

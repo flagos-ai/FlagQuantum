@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import pytest
 import torch
+from flagquantum_validation import InMemoryRemoteTarget
 
 import flagquantum as fq
 import flagquantum.deployment as fqd
 from flagquantum.algorithms.primitives.hamiltonian import Hamiltonian, pauli_term
-from flagquantum.testing import InMemoryRemoteTarget
 
 pytestmark = pytest.mark.integration
 

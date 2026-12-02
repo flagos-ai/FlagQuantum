@@ -14,11 +14,11 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from flagquantum_validation._example_make import check_component_example_make
+from flagquantum_validation.component_examples import ComponentExample
+from flagquantum_validation.example_checks import CheckStatus
 
 from flagquantum.compiler.formats.legacy_component_library import ComponentLibrary
-from flagquantum.testing._example_make import check_component_example_make
-from flagquantum.testing.component_examples import ComponentExample
-from flagquantum.testing.example_checks import CheckStatus
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 

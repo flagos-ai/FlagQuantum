@@ -8,16 +8,16 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-
-from benchmarks import reversible_phase_timing
-from benchmarks.reversible_phase_timing import benchmark_options, run_increment
-from flagquantum.benchmarking._adaptive_timing import (
+from flagquantum_benchmarks._adaptive_timing import (
     TimingCase,
     TimingSample,
     _next_repetitions,
     measure,
 )
-from flagquantum.benchmarking._timing_report import format_timing, select_benchmarks
+from flagquantum_benchmarks._timing_report import format_timing, select_benchmarks
+
+from benchmarks import reversible_phase_timing
+from benchmarks.reversible_phase_timing import benchmark_options, run_increment
 from flagquantum.compiler.artifacts.reversible_phase import ReversiblePhaseProgram
 from flagquantum.compiler.formats.kmx_spin_report import _si2
 from flagquantum.ecosystem._command_arguments import find_argument

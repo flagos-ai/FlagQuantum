@@ -64,7 +64,7 @@ from flagquantum.core.ir.program.signatures import Signature
 from flagquantum.core.value_math import ceil, log2
 from flagquantum.simulation.numerics.qsp_complement import qsp_complementary_polynomial
 from flagquantum.simulation.value_dimensions import SymbolicSequenceLength
-from flagquantum.testing.component_examples import (
+from flagquantum_validation.component_examples import (
     ComponentDocumentation,
     ComponentExample,
 )

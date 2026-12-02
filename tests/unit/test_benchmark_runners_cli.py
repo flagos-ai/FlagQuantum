@@ -6,9 +6,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-
-from flagquantum.benchmarking import registry
-from flagquantum.benchmarking.registry import describe, names, register, resolve
+from flagquantum_benchmarks import registry
+from flagquantum_benchmarks.registry import describe, names, register, resolve
 
 pytestmark = pytest.mark.unit
 
@@ -66,7 +65,7 @@ def test_resolve_is_lazy_and_preserves_nonzero_exit_code(
     ),
 )
 def test_benchmark_scripts_run_without_package_context(module: str) -> None:
-    script = ROOT / "flagquantum" / "benchmarking" / f"{module}.py"
+    script = ROOT / "benchmarks" / "src" / "flagquantum_benchmarks" / f"{module}.py"
     result = subprocess.run(
         [sys.executable, "-S", str(script), "--help"],
         cwd=ROOT,
@@ -125,12 +124,12 @@ def test_runner_registry_rejects_unknown_name() -> None:
 
 def test_runner_registry_rejects_duplicate_registration() -> None:
     with pytest.raises(ValueError, match="already registered"):
-        register("environment_probe", "flagquantum.benchmarking.environment_probe")
+        register("environment_probe", "flagquantum_benchmarks.environment_probe")
 
 
 def test_runner_registry_enforces_name_convention() -> None:
     with pytest.raises(ValueError, match="lowercase snake_case"):
-        register("BadRunner", "flagquantum.benchmarking.environment_probe")
+        register("BadRunner", "flagquantum_benchmarks.environment_probe")
 
 
 def test_runner_cli_writes_contract_payload(tmp_path: Path) -> None:
@@ -139,7 +138,7 @@ def test_runner_cli_writes_contract_payload(tmp_path: Path) -> None:
         [
             sys.executable,
             "-m",
-            "flagquantum.benchmarking",
+            "flagquantum_benchmarks",
             "environment_probe",
             "--json-output",
             str(output),
@@ -157,7 +156,7 @@ def test_runner_cli_writes_contract_payload(tmp_path: Path) -> None:
 
 def test_runner_package_lists_available_runner() -> None:
     result = subprocess.run(
-        [sys.executable, "-m", "flagquantum.benchmarking"],
+        [sys.executable, "-m", "flagquantum_benchmarks"],
         cwd=ROOT,
         check=True,
         capture_output=True,
@@ -174,7 +173,7 @@ def test_runner_info_is_discoverable_without_importing_implementation() -> None:
     assert spec.category == "statevector"
     assert "CPU or one GPU" in spec.hardware
     result = subprocess.run(
-        [sys.executable, "-m", "flagquantum.benchmarking", "info", "statevector_local"],
+        [sys.executable, "-m", "flagquantum_benchmarks", "info", "statevector_local"],
         cwd=ROOT,
         check=True,
         capture_output=True,
@@ -190,7 +189,7 @@ def test_explicit_run_subcommand_writes_contract_payload(tmp_path: Path) -> None
         [
             sys.executable,
             "-m",
-            "flagquantum.benchmarking",
+            "flagquantum_benchmarks",
             "run",
             "environment_probe",
             "--json-output",
@@ -206,9 +205,9 @@ def test_explicit_run_subcommand_writes_contract_payload(tmp_path: Path) -> None
 
 
 def test_pyproject_installs_benchmark_command_and_runner_namespace() -> None:
-    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'flagquantum-benchmark = "flagquantum.benchmarking.__main__:main"' in text
-    assert 'include = ["flagquantum*"]' in text
+    text = (ROOT / "benchmarks" / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'flagquantum-benchmark = "flagquantum_benchmarks.__main__:main"' in text
+    assert 'where = ["src"]' in text
 
 
 def test_benchmark_root_stays_free_of_internal_assets() -> None:

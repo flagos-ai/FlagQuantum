@@ -13,12 +13,12 @@ from pathlib import Path
 from types import ModuleType
 
 from attrs import field, frozen
-from nbformat import NotebookNode
-
-from flagquantum.testing.component_examples import (
+from flagquantum_validation.component_examples import (
     ComponentDocumentation,
     ComponentExample,
 )
+from nbformat import NotebookNode
+
 from tools.development.files import WriteIfDifferent
 
 # nbformat exposes untyped optional I/O; validate nodes at this boundary.

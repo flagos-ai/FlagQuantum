@@ -461,3 +461,49 @@ def test_distribution_size_budget_boundary(tmp_path, monkeypatch, wheel) -> None
     assert artifact_errors(artifact) == (
         f"artifact size {size} bytes exceeds budget {size - 1} bytes",
     )
+
+
+def test_incremental_build_removes_retired_python_modules(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from setuptools import Distribution
+    from setuptools.command.build_py import build_py
+
+    # Load the real command without executing setup() or building extensions.
+    tree = ast.parse((ROOT / "setup.py").read_text())
+    command = next(
+        node
+        for node in tree.body
+        if isinstance(node, ast.ClassDef) and node.name == "_BuildPython"
+    )
+    namespace = {"build_py": build_py, "Path": Path, "_BUILD_EMBEDDED_STIM": False}
+    exec(
+        compile(ast.Module(body=[command], type_ignores=[]), "setup.py", "exec"),
+        namespace,
+    )
+    monkeypatch.chdir(tmp_path)
+    package = tmp_path / "flagquantum"
+    package.mkdir()
+    (package / "__init__.py").write_text("")
+    (package / "current.py").write_text("value = 7\n")
+    (package / "resource.json").write_text("{}")
+    built = tmp_path / "build" / "flagquantum"
+    built.mkdir(parents=True)
+    (built / "retired.py").write_text("obsolete = True\n")
+    native = built / "_C.abi3.so"
+    native.write_bytes(b"native sentinel")
+    distribution = Distribution(
+        {
+            "packages": ["flagquantum"],
+            "package_data": {"flagquantum": ["*.json"]},
+        }
+    )
+    distribution.script_name = "setup.py"
+    builder = namespace["_BuildPython"](distribution)
+    builder.ensure_finalized()
+    builder.build_lib = str(tmp_path / "build")
+    builder.run()
+    assert not (built / "retired.py").exists()
+    assert (built / "current.py").read_bytes() == (package / "current.py").read_bytes()
+    assert (built / "resource.json").read_text() == "{}"
+    assert native.read_bytes() == b"native sentinel"

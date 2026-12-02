@@ -5,8 +5,9 @@
 
 """Time complete mixed operand-array construction using its native binder."""
 
-from flagquantum.benchmarking._adaptive_timing import TimingSample
-from flagquantum.benchmarking._timing_suite import TimingSuite
+from flagquantum_benchmarks._adaptive_timing import TimingSample
+from flagquantum_benchmarks._timing_suite import TimingSuite
+
 from flagquantum.compiler.artifacts.operand_identity import OperandIdentity, OperandKind
 from flagquantum.compiler.registers.layout.operand_word import bind_operand_array
 

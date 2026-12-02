@@ -28,7 +28,7 @@ from flagquantum.compiler._component_trace.call_graph import (
     symbolic_call_graph_union,
 )
 from flagquantum.errors import CapabilityError
-from flagquantum.testing.component_examples import ComponentExample
+from flagquantum_validation.component_examples import ComponentExample
 from tests.unit.test_development_tools import REFERENCE
 from tools.development.library_call_graph import (
     library_call_graph,

@@ -8,10 +8,10 @@
 import random
 from collections.abc import Callable
 
-from ..compiler.artifacts.operand_array import OperandArray
-from ..compiler.artifacts.operand_identity import OperandIdentity, OperandKind
-from ..compiler.formats.kmx_circuit import KmxCircuit
-from ..ecosystem._physical_basis_session import PhysicalBasisSession
+from flagquantum.compiler.artifacts.operand_array import OperandArray
+from flagquantum.compiler.artifacts.operand_identity import OperandIdentity, OperandKind
+from flagquantum.compiler.formats.kmx_circuit import KmxCircuit
+from flagquantum.ecosystem._physical_basis_session import PhysicalBasisSession
 
 
 def indentation_fix(code: str) -> str:

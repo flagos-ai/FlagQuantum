@@ -38,7 +38,7 @@ jobs:
             "qiskit==2.5.1" \
             "qiskit-aer==0.17.2"
           "$BENCHMARK_VENV/bin/python" -m pip install \
-            --no-deps --no-build-isolation -e .
+            --no-deps --no-build-isolation -e . -e benchmarks -e tools/validation
           "$BENCHMARK_VENV/bin/python" -c \
             "import pennylane, qiskit, qiskit_aer, torch"
       - name: Measure the pinned Linux x86 corpus
@@ -50,7 +50,7 @@ jobs:
             --timeout-seconds 900 \
             --diagnostics hardware-run/watchdog-corpus \
             -- taskset -c 0-31 "$BENCHMARK_VENV/bin/python" \
-              -m flagquantum.benchmarking \
+              -m flagquantum_benchmarks \
               simulator_workload_corpus \
               --workloads random_clifford_statevector \
               --n-wires 22 \
@@ -63,7 +63,7 @@ jobs:
         run: |
           baseline=artifacts/benchmarks/comparison/linux_x86_cpu_regression_baseline_20261004.json
           for engine in qiskit_aer pennylane_lightning_qubit; do
-            "$BENCHMARK_VENV/bin/python" -m flagquantum.benchmarking \
+            "$BENCHMARK_VENV/bin/python" -m flagquantum_benchmarks \
               cpu_performance_gate \
               "$baseline" hardware-run/current.json \
               --max-slowdown 1.20 --minimum-samples 7 \

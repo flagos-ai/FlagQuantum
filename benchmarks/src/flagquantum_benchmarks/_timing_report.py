@@ -7,7 +7,8 @@
 from collections.abc import Sequence
 from math import ceil, copysign, floor, isfinite, isnan, log
 
-from ..compiler.formats.kmx_spin_report import _si2
+from flagquantum.compiler.formats.kmx_spin_report import _si2
+
 from ._adaptive_timing import TimingCase, TimingSample
 
 

@@ -16,12 +16,12 @@ from pathlib import Path
 from typing import cast
 
 import pytest
-
-from flagquantum.compiler.formats.kmx_circuit import read_kmx_circuit
-from flagquantum.testing._physical_register_fuzz import (
+from flagquantum_validation._physical_register_fuzz import (
     assert_fuzz_testing_acts_like,
     indentation_fix,
 )
+
+from flagquantum.compiler.formats.kmx_circuit import read_kmx_circuit
 
 pytestmark = pytest.mark.unit
 _CASES = json.loads(

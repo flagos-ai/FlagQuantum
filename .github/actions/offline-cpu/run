@@ -13,7 +13,7 @@ if [[ "${1:-}" == --prepare && "${0##*/}" == python ]]; then
     seed="$(/opt/ci/bin/python -c "import sysconfig; print(sysconfig.get_path(\"purelib\"))")"
     private="$("$FQ_CI_PRIVATE/venv/bin/python" -c "import sysconfig; print(sysconfig.get_path(\"purelib\"))")"
     printf "%s\n" "$seed" > "$private/locked-dependencies.pth"
-    "$FQ_CI_PRIVATE/venv/bin/python" -m pip --isolated install --no-index --no-deps --no-build-isolation -e .
+    "$FQ_CI_PRIVATE/venv/bin/python" -m pip --isolated install --no-index --no-deps --no-build-isolation -e . -e tools/validation -e benchmarks
     echo "Verified loopback-only network and installed the checkout offline"
   ' prepare "${FQ_CI_PROFILE##*-py}")
 elif [[ "${0##*/}" == torchrun ]]; then
@@ -79,7 +79,7 @@ docker run --rm --pull never --cidfile "$cidfile" \
   --env "HOME=$FQ_CI_PRIVATE" --env USER --env LOGNAME \
   --env "PATH=$FQ_CI_PRIVATE/venv/bin:/opt/ci/bin:/usr/local/bin:/usr/bin:/bin" \
   --env FQ_CI_PRIVATE --env FQ_CI_HOST_BUDGET --env FQ_CI_REPORT_DIR --env FQ_PYTEST_WORKERS \
-  --env FQ_DISTRIBUTED_WORKERS --env MAX_JOBS --env QISKIT_VERSION \
+  --env FQ_DISTRIBUTED_WORKERS --env MAX_JOBS --env QISKIT_VERSION --env GIT_INDEX_FILE \
   --env GITHUB_ENV --env GITHUB_OUTPUT --env GITHUB_RUN_ID --env GITHUB_RUN_ATTEMPT --env GITHUB_JOB --env GITHUB_SHA --env GITHUB_STEP_SUMMARY --env RUNNER_TEMP --env RUNNER_NAME --env RUNNER_ENVIRONMENT \
   --env PET_LOCAL_ADDR=127.0.0.1 --env GLOO_SOCKET_IFNAME=lo \
   --env OMP_NUM_THREADS --env MKL_NUM_THREADS --env OPENBLAS_NUM_THREADS \

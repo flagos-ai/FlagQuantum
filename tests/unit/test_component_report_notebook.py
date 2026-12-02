@@ -24,12 +24,12 @@ from typing import Any
 import pandas as pd
 import pytest
 import torch
+from flagquantum_validation.example_checks import CheckStatus
+from flagquantum_validation.notebook_execution import execute_notebook_node
 
 from examples.algorithms.register_component_tutorial import WordSwap
 from flagquantum.circuit import Circuit
 from flagquantum.compiler.registers.register_binding import bind_register_program
-from flagquantum.testing.example_checks import CheckStatus
-from flagquantum.testing.notebook_execution import execute_notebook_node
 from tests.unit.test_development_tools import REFERENCE
 from tests.unit.test_notebook_execution import configure_kernel_environment
 from tools.development import component_report

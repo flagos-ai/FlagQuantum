@@ -5,13 +5,13 @@ from pathlib import Path
 from typing import cast, get_args
 
 import pytest
-
-from flagquantum.benchmarking._adaptive_timing import measure
-from flagquantum.benchmarking._physical_basis_workloads import (
+from flagquantum_benchmarks._adaptive_timing import measure
+from flagquantum_benchmarks._physical_basis_workloads import (
     SimulationWorkload,
     simulation_workload,
     transpose_workload,
 )
+
 from flagquantum.compiler.artifacts.phase_angle import PhaseAngle128
 from flagquantum.compiler.formats.kmx_circuit import read_kmx_circuit
 from flagquantum.core._binary_matrix import BinaryMatrix

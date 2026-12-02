@@ -27,7 +27,7 @@ from typing import Any, ClassVar
 import pytest
 from nbformat import NotebookNode
 
-from flagquantum.testing.notebook_execution import (
+from flagquantum_validation.notebook_execution import (
     execute_notebook,
     execute_notebook_node,
 )
@@ -241,7 +241,7 @@ def test_complete_original_execution_exports_and_error_outcomes(
     nbformat.write(notebook(), path)
     before = path.read_bytes()
     monkeypatch.setattr(original, "ExecutePreprocessor", FakeExecutor)
-    owner = import_module("flagquantum.testing.notebook_execution")
+    owner = import_module("flagquantum.ecosystem._notebook_execution")
     monkeypatch.setattr(
         owner,
         "import_module",
@@ -295,7 +295,7 @@ def test_export_failure_preserves_old_outputs_and_reclaims_temporaries(
     assert paths.nb_out is not None and paths.md_out is not None
     paths.nb_out.write_text("old-notebook")
     paths.md_out.write_text("old-markdown")
-    owner = import_module("flagquantum.testing.notebook_execution")
+    owner = import_module("flagquantum.ecosystem._notebook_execution")
     monkeypatch.setattr(
         owner,
         "import_module",
@@ -652,7 +652,7 @@ def test_startup_failure_scope_is_explicit(
             yield
 
     monkeypatch.setattr(original, "ExecutePreprocessor", StartupFailure)
-    owner = import_module("flagquantum.testing.notebook_execution")
+    owner = import_module("flagquantum.ecosystem._notebook_execution")
     monkeypatch.setattr(
         owner,
         "import_module",

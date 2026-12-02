@@ -10,6 +10,7 @@ import posixpath
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 
+from flagquantum_validation.component_examples import ComponentDocumentation
 from sympy import Symbol
 
 from flagquantum.core.ir.program.registers import RegisterSide
@@ -17,7 +18,6 @@ from flagquantum.core.ir.program.signatures import Signature
 from flagquantum.core.value_math import SymbolicInt
 from flagquantum.drawer.register_score import RegisterStep, layout_register_score
 from flagquantum.drawer.register_score_data import register_score_data
-from flagquantum.testing.component_examples import ComponentDocumentation
 from tools.development.docstrings import get_markdown_docstring
 from tools.development.notebook_autogen import NotebookSpec
 

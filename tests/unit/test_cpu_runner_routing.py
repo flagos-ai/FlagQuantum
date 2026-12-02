@@ -409,7 +409,7 @@ def test_core_recipients_are_qualified_and_do_not_share_fixed_workloads() -> Non
     recipients: list[str] = []
     for name, key, values in (
         ("cpu-core", "python-version", ["3.10", "3.11"]),
-        ("cpu-core-3-12-tests", "shard", [0, 1, 2, 3]),
+        ("cpu-core-3-12-tests", "shard", list(range(8))),
     ):
         job = jobs[name]
         assert job["strategy"]["matrix"] == {key: values}
@@ -421,7 +421,7 @@ def test_core_recipients_are_qualified_and_do_not_share_fixed_workloads() -> Non
         mapping = json.loads(literal)
         assert set(mapping) == {str(value) for value in values}
         recipients.extend(mapping[str(value)] for value in values)
-    assert len(set(recipients)) == 6
+    assert len(set(recipients)) == 7
     assert set(recipients) <= qualified
     assert not set(recipients) & runtime
     assert len({recipient.split("-cpu")[0] for recipient in recipients}) == 6
@@ -463,17 +463,18 @@ def test_mixed_runtime_partitions_use_distinct_qualified_bw_recipients() -> None
     assert all(value not in coverage for value in expected.values())
 
 
-def test_full_older_python_selections_cover_all_four_shards_on_qualified_slots() -> (
+def test_full_older_python_selections_cover_all_sixteen_shards_on_qualified_slots() -> (
     None
 ):
     jobs = yaml.safe_load((WORKFLOWS / "ci.yml").read_text())["jobs"]
     job = jobs["cpu-core-integration-tests"]
     rows = job["strategy"]["matrix"]["include"]
     assert {(row["python-version"], row["shard"]) for row in rows} == set(
-        product(("3.10", "3.11"), range(4))
+        product(("3.10", "3.11"), range(16))
     )
     recipients = {row["runner"] for row in rows}
-    assert len(rows) == len(recipients) == 8
+    assert len(rows) == 32
+    assert len(recipients) == 8
     record = json.loads(
         (
             ROOT / "docs/development/migration/ci-cpu-cache-qualification.json"

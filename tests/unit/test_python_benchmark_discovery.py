@@ -7,9 +7,9 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
+from flagquantum_benchmarks._timing_suite import TimingSuite
 
 from benchmarks import physical_array_perf
-from flagquantum.benchmarking._timing_suite import TimingSuite
 
 pytestmark = pytest.mark.unit
 _DATA: dict[str, Any] = json.loads(
@@ -43,7 +43,7 @@ def test_discovery_filters_suite_types_and_keeps_glob_order(
     second = tmp_path / "physical_second_perf.py"
     empty = tmp_path / "physical_empty_perf.py"
     wrong = tmp_path / "physical_wrong_perf.py"
-    source = "from flagquantum.benchmarking._timing_suite import TimingSuite\nbenchmark = TimingSuite({name!r})\n"
+    source = "from flagquantum_benchmarks._timing_suite import TimingSuite\nbenchmark = TimingSuite({name!r})\n"
     first.write_text(source.format(name="first"))
     second.write_text(source.format(name="second"))
     empty.write_text('print("loaded empty")\n')

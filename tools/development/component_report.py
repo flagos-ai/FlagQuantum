@@ -9,10 +9,10 @@ import warnings
 from collections.abc import Callable, Iterable
 
 import pandas as pd
+from flagquantum_validation.component_examples import ComponentExample
+from flagquantum_validation.example_checks import CheckKind, CheckResult, CheckStatus
 from pandas.io.formats.style import Styler
 
-from flagquantum.testing.component_examples import ComponentExample
-from flagquantum.testing.example_checks import CheckKind, CheckResult, CheckStatus
 from tools.development.component_discovery import (
     get_component_classes,
     get_component_examples,

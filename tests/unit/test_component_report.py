@@ -19,9 +19,8 @@ from typing import Any
 
 import pandas as pd
 import pytest
-
-from flagquantum.testing.component_examples import ComponentExample
-from flagquantum.testing.example_checks import (
+from flagquantum_validation.component_examples import ComponentExample
+from flagquantum_validation.example_checks import (
     CHECKS,
     CheckKind,
     CheckResult,
@@ -29,6 +28,7 @@ from flagquantum.testing.example_checks import (
     RegisterExample,
     check_example,
 )
+
 from tests.unit.test_library_call_graph import load_reference
 from tests.unit.test_reference_testing_file import lower_fixture, parallel_example
 from tools.development import component_report as native

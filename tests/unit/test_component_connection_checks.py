@@ -13,6 +13,12 @@ except ModuleNotFoundError as _dependency_error:
 from dataclasses import replace
 
 import pytest
+from flagquantum_validation._component_connection_checks import (
+    assert_component_connections,
+    assert_connection_membership,
+    assert_connection_uses,
+    assert_connections_compatible,
+)
 
 from flagquantum.compiler.formats.legacy_component_library import (
     ComponentConnection,
@@ -24,12 +30,6 @@ from flagquantum.compiler.formats.legacy_component_library import (
 )
 from flagquantum.core.ir.program.register_types import quantum_bit_type
 from flagquantum.core.ir.program.registers import Register, RegisterSide
-from flagquantum.testing._component_connection_checks import (
-    assert_component_connections,
-    assert_connection_membership,
-    assert_connection_uses,
-    assert_connections_compatible,
-)
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 

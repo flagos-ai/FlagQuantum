@@ -9,10 +9,11 @@ import inspect
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
-from flagquantum.testing.component_examples import (
+from flagquantum_validation.component_examples import (
     ComponentDocumentation,
     ComponentExample,
 )
+
 from tools.development import process
 from tools.development.repository import get_git_root
 

@@ -4,9 +4,9 @@ import math
 
 import pytest
 import torch
+from flagquantum_benchmarks import ftqc_exact_reference as reference
 
 import flagquantum as fq
-from flagquantum.benchmarking import ftqc_exact_reference as reference
 
 pytestmark = pytest.mark.benchmark_contract
 

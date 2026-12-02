@@ -11,7 +11,7 @@ from flagquantum.compiler._component_trace.call_graph import SymbolAllocator
 from flagquantum.compiler._component_trace.resource_model import ComponentCost
 from flagquantum.drawer.component_score import component_register_score
 from flagquantum.drawer.register_score_data import register_score_data
-from flagquantum.testing.component_examples import (
+from flagquantum_validation.component_examples import (
     ComponentDocumentation,
     ComponentExample,
 )

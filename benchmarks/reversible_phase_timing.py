@@ -7,8 +7,9 @@ import sys
 from collections.abc import Sequence
 from functools import partial
 
-from flagquantum.benchmarking._adaptive_timing import TimingCase, TimingSample, measure
-from flagquantum.benchmarking._timing_report import format_timing, select_benchmarks
+from flagquantum_benchmarks._adaptive_timing import TimingCase, TimingSample, measure
+from flagquantum_benchmarks._timing_report import format_timing, select_benchmarks
+
 from flagquantum.compiler.registers.arithmetic.increment import physical_increment
 from flagquantum.ecosystem._command_arguments import (
     check_unknown_arguments,

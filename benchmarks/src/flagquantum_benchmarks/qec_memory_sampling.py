@@ -149,7 +149,7 @@ def run_benchmark(
         row["warmup"] = index < warmup
         observations.append(row)
     after = _peak_rss_bytes()
-    root = Path(__file__).resolve().parents[2]
+    root = Path(__file__).resolve().parents[3]
     source: dict[str, object] = {"source_revision": None, "tracked_tree_clean": None}
     if (root / ".git").exists():
         source = {

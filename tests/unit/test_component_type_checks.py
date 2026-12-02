@@ -13,6 +13,8 @@ except ModuleNotFoundError as _dependency_error:
 from dataclasses import replace
 
 import pytest
+from flagquantum_validation._component_type_checks import check_component_types
+from flagquantum_validation.example_checks import CheckStatus
 
 from flagquantum import Circuit
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
@@ -30,8 +32,6 @@ from flagquantum.core.ir.program.register_types import (
 )
 from flagquantum.core.ir.program.registers import Register, RegisterType
 from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.testing._component_type_checks import check_component_types
-from flagquantum.testing.example_checks import CheckStatus
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 

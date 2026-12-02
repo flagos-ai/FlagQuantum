@@ -18,13 +18,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-
-from examples.algorithms.register_component_tutorial import WordSwap
-from flagquantum.testing.component_examples import (
+from flagquantum_validation.component_examples import (
     ComponentDocumentation,
     ComponentExample,
     component_example,
 )
+
+from examples.algorithms.register_component_tutorial import WordSwap
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 pytest.importorskip("numpy")

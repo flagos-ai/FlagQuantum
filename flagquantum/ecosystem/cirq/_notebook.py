@@ -79,7 +79,7 @@ def execute_notebook(
     name: str | Path, *, timeout: int = 600, kernel_name: str = "python3"
 ) -> Any:
     """Execute a notebook from an explicit path or a caller-relative stem."""
-    from ...testing.notebook_execution import execute_notebook_node
+    from .._notebook_execution import execute_notebook_node
 
     path = Path(name)
     if not path.is_absolute():

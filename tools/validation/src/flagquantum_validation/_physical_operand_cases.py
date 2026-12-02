@@ -8,9 +8,9 @@
 from collections.abc import Sized
 from typing import cast
 
-from ..compiler.artifacts.operand_identity import OperandIdentity, OperandKind
-from ..compiler.registers.layout.operand_word import bind_operand_array
-from ..ecosystem._physical_basis_session import PhysicalBasisSession
+from flagquantum.compiler.artifacts.operand_identity import OperandIdentity, OperandKind
+from flagquantum.compiler.registers.layout.operand_word import bind_operand_array
+from flagquantum.ecosystem._physical_basis_session import PhysicalBasisSession
 
 U64_FALSE = 0
 U64_TRUE = (1 << 64) - 1

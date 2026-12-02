@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -154,6 +155,9 @@ def _git(root: Path, *arguments: str) -> str:
     return subprocess.run(
         ["git", *arguments],
         cwd=root,
+        env={
+            key: value for key, value in os.environ.items() if key != "GIT_INDEX_FILE"
+        },
         check=True,
         capture_output=True,
         text=True,
@@ -380,6 +384,9 @@ def _shallow_clone(tmp_path: Path) -> Path:
     shallow = tmp_path / "shallow"
     subprocess.run(
         ["git", "clone", "--depth", "1", origin.as_uri(), str(shallow)],
+        env={
+            key: value for key, value in os.environ.items() if key != "GIT_INDEX_FILE"
+        },
         check=True,
         capture_output=True,
         text=True,

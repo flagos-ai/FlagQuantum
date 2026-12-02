@@ -18,9 +18,9 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Literal
 
+from flagquantum_validation.notebook_execution import execute_notebook_node
 from nbformat import NotebookNode
 
-from flagquantum.testing.notebook_execution import execute_notebook_node
 from tools.development import process
 from tools.development.repository import get_git_root
 

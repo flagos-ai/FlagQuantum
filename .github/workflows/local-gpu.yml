@@ -172,6 +172,7 @@ jobs:
           root="$(mktemp -d "$RUNNER_TEMP/fq-source.XXXXXXXX")"
           echo "path=$root/input" >> "$GITHUB_OUTPUT"
           echo "FQ_CI_SOURCE_DIR=$root/input" >> "$GITHUB_ENV"
+          echo "FQ_CI_INDEX_FILE=$root/runner.index" >> "$GITHUB_ENV"
       - &source_transport_1
         uses: actions/download-artifact@v8.0.2
         id: source-incremental-download
@@ -344,10 +345,11 @@ jobs:
           git config --worktree core.sparseCheckout false
           git config --worktree core.sparseCheckoutCone false
           rm -f .git/info/sparse-checkout
-          git read-tree --empty
-          git checkout --force --detach "$sha"
-          git clean -ffdx
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git read-tree --empty
+          GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git checkout --force --detach "$sha"
+          GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git clean -ffdx
+          test "$(GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "GIT_INDEX_FILE=$FQ_CI_INDEX_FILE" >> "$GITHUB_ENV"
       - name: Install FlagQuantum without replacing the runner's framework stack
         run: |
           python -c "import pytest, torch, numpy"
@@ -509,10 +511,11 @@ jobs:
           git config --worktree core.sparseCheckout false
           git config --worktree core.sparseCheckoutCone false
           rm -f .git/info/sparse-checkout
-          git read-tree --empty
-          git checkout --force --detach "$sha"
-          git clean -ffdx
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git read-tree --empty
+          GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git checkout --force --detach "$sha"
+          GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git clean -ffdx
+          test "$(GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "GIT_INDEX_FILE=$FQ_CI_INDEX_FILE" >> "$GITHUB_ENV"
       - name: Install FlagQuantum without replacing the runner's framework stack
         run: |
           python -c "import pytest, torch"
@@ -747,10 +750,11 @@ jobs:
           git config --worktree core.sparseCheckout false
           git config --worktree core.sparseCheckoutCone false
           rm -f .git/info/sparse-checkout
-          git read-tree --empty
-          git checkout --force --detach "$sha"
-          git clean -ffdx
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git read-tree --empty
+          GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git checkout --force --detach "$sha"
+          GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git clean -ffdx
+          test "$(GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "GIT_INDEX_FILE=$FQ_CI_INDEX_FILE" >> "$GITHUB_ENV"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"

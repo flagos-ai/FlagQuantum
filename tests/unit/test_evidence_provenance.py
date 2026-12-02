@@ -68,6 +68,12 @@ GATED_ARTIFACTS: tuple[tuple[str, Callable[[dict], tuple[str, ...]]], ...] = (
 )
 
 
+@pytest.fixture(autouse=True)
+def isolated_fixture_git_index(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Synthetic checkouts must own their index, including subprocess readers."""
+    monkeypatch.delenv("GIT_INDEX_FILE", raising=False)
+
+
 def _git(root: Path, *arguments: str) -> str:
     completed = subprocess.run(
         ("git", *arguments),

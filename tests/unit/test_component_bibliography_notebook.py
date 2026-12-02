@@ -20,8 +20,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from flagquantum_validation.notebook_execution import execute_notebook_node
 
-from flagquantum.testing.notebook_execution import execute_notebook_node
 from tests.unit.test_development_tools import REFERENCE
 from tests.unit.test_notebook_execution import configure_kernel_environment
 from tools.development import component_discovery, docstrings

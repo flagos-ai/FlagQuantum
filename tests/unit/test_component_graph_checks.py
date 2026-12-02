@@ -14,13 +14,15 @@ from dataclasses import replace
 
 import pytest
 import torch
+from flagquantum_validation._component_graph_checks import (
+    assert_component_decomposition,
+)
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum import Circuit
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord, ValueRef
 from flagquantum.ecosystem.cirq._register_graph import import_register_graph
-from flagquantum.testing._component_graph_checks import assert_component_decomposition
 from tests.unit.test_reference_testing_file import parallel_example
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

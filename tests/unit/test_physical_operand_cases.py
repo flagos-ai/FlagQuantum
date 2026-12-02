@@ -16,12 +16,12 @@ from pathlib import Path
 from typing import cast
 
 import pytest
+from flagquantum_validation import _physical_operand_cases as native
 
 from flagquantum.compiler.artifacts.operand_array import OperandArray
 from flagquantum.compiler.artifacts.operand_identity import OperandIdentity, OperandKind
 from flagquantum.compiler.formats.kmx_circuit import read_kmx_circuit
 from flagquantum.ecosystem._physical_basis_session import PhysicalBasisSession
-from flagquantum.testing import _physical_operand_cases as native
 
 pytestmark = pytest.mark.unit
 _DATA = json.loads(

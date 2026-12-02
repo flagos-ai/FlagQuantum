@@ -25,6 +25,11 @@ from typing import Any
 
 import pytest
 import torch
+from flagquantum_validation.component_examples import (
+    ComponentDocumentation,
+    ComponentExample,
+)
+from flagquantum_validation.notebook_execution import execute_notebook_node
 from sympy import Symbol
 
 from examples.algorithms import component_ui_export as example
@@ -32,11 +37,6 @@ from flagquantum.circuit import Circuit
 from flagquantum.compiler._component_trace.call_graph import SymbolAllocator
 from flagquantum.core.ir.program.registers import RegisterSide
 from flagquantum.errors import CapabilityError
-from flagquantum.testing.component_examples import (
-    ComponentDocumentation,
-    ComponentExample,
-)
-from flagquantum.testing.notebook_execution import execute_notebook_node
 from tests.unit.test_development_tools import REFERENCE
 from tests.unit.test_notebook_execution import configure_kernel_environment
 from tools.development import component_ui_export as native

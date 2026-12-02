@@ -13,24 +13,13 @@ __all__ = (
     "train_distributed_tensor_network",
 )
 
-_EXPORTS = {
-    "ShardedTensorNetworkTrainingResult": (
-        "flagquantum.runtime.executors.tensor_network.training",
-        "ShardedTensorNetworkTrainingResult",
-    ),
-    "train_distributed_tensor_network": (
-        "flagquantum.runtime.executors.tensor_network.training",
-        "train_distributed_tensor_network",
-    ),
-}
-
 
 def __getattr__(name: str) -> Any:
-    try:
-        module_name, symbol = _EXPORTS[name]
-    except KeyError as exc:
-        raise AttributeError(f"module {__name__!r} has no attribute {name!r}") from exc
-    return getattr(import_module(module_name), symbol)
+    if name not in __all__:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    return getattr(
+        import_module("flagquantum.runtime.executors.tensor_network.training"), name
+    )
 
 
 def __dir__() -> list[str]:

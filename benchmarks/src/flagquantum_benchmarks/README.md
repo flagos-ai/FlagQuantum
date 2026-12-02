@@ -25,7 +25,7 @@ not create evidence for hardware that was not observed.
   Install the Stim/PyMatching extras. Run one process per shot-count case; process
   RSS includes imports, warmups and repetitions and is not exclusive sampler
   memory. Visible batch tensor bytes exclude engine/SDK scratch and temporaries.
-  See [the baseline protocol](../../docs/development/FTQC_SAMPLING_PHASE_BASELINE.md).
+  See [the baseline protocol](../../../../docs/development/FTQC_SAMPLING_PHASE_BASELINE.md).
 
 Research plots and one-off comparisons belong under `benchmarks/`, not in this
 importable package. A runner may contain an explicit reference implementation
@@ -132,7 +132,7 @@ Markdown table.
 
 - `ftqc_exact_reference.py`: observe W1-A H-T-H construction, planning and
   execution through existing public APIs. Core CPU only, no performance gate.
-  See [the exact reference baseline](../../docs/development/FTQC_EXACT_REFERENCE_BASELINE.md).
+  See [the exact reference baseline](../../../docs/development/FTQC_EXACT_REFERENCE_BASELINE.md).
 
 `_adaptive_timing.py` owns original source-ordered repeated timing with explicit
 clock and sample ownership. `_timing_report.py` owns ordered filter selection and
@@ -147,6 +147,6 @@ python -m pytest tests/unit/test_benchmark_support.py tests/unit/test_kmx_spin_c
 The displayed comparisons use the original C++ workload goals of 580/610 ns.
 They remain separate from observed native timings. These single-process generation
 measurements establish no accelerator or distributed performance claim. The
-[complete source audit](../../docs/development/BENCHMARK_SUPPORT_AUDIT.md) records
+[complete source audit](../../../docs/development/BENCHMARK_SUPPORT_AUDIT.md) records
 clock substitution in the reference harness, ownership changes and undefined
 original goal-comparison boundaries.

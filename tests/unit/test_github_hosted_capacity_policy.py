@@ -219,7 +219,10 @@ def test_cpu_pytest_tiers_use_sixteen_bounded_work_stealing_workers() -> None:
         assert "python -m pip check" in commands
         assert 'test "$sha" = "$GITHUB_SHA"' in commands
         assert 'git checkout --force --detach "$sha"' in commands
-        assert 'test "$(git rev-parse HEAD)" = "$GITHUB_SHA"' in commands
+        assert (
+            'test "$(GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git rev-parse HEAD)" = "$GITHUB_SHA"'
+            in commands
+        )
         tier_steps.extend(
             step
             for step in _steps("ci.yml", job)
@@ -683,7 +686,10 @@ def test_native_fermion_uses_isolated_cpu_capacity_for_trusted_changes() -> None
     )
     assert 'test "$sha" = "$GITHUB_SHA"' in commands
     assert 'git checkout --force --detach "$sha"' in commands
-    assert 'test "$(git rev-parse HEAD)" = "$GITHUB_SHA"' in commands
+    assert (
+        'test "$(GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git rev-parse HEAD)" = "$GITHUB_SHA"'
+        in commands
+    )
     assert "importlib.util.find_spec(name) is None" in commands
     assert "tests/integration/test_native_chemistry_driver.py" in commands
     assert _document("ci.yml")["jobs"]["package"]["runs-on"] == "ubuntu-22.04"
@@ -791,9 +797,18 @@ def test_queue_uses_full_integration_suites_and_preserves_required_check_names()
     )
     assert (
         full["run"]
-        == "python tools/ci/ci_tier.py pr-default --shard-count 4 --shard-index ${{ matrix.shard }}"
+        == "python tools/ci/ci_tier.py pr-default --shard-count 16 --shard-index ${{ matrix.shard }}"
     )
     assert "if" not in full
+    integration_rows = jobs["cpu-core-integration-tests"]["strategy"]["matrix"][
+        "include"
+    ]
+    for version in ("3.10", "3.11"):
+        rows = [row for row in integration_rows if row["python-version"] == version]
+        assert sorted(row["shard"] for row in rows) == list(range(16))
+        recipients = [row["runner"] for row in rows]
+        assert len(set(recipients)) == 4
+        assert all(recipients.count(runner) == 4 for runner in set(recipients))
     coverage = next(
         s
         for s in _steps("ci.yml", "coverage-shard")
@@ -909,7 +924,7 @@ def test_distributed_matrix_runs_both_complete_selections_and_one_rank_probe() -
     rows = job["strategy"]["matrix"]["include"]
     assert rows == [
         {"command": command, "shard": shard, "shards": count}
-        for command, count in [(0, 4), (1, 2)]
+        for command, count in [(0, 4), (1, 4)]
         for shard in range(count)
     ]
     assert job["strategy"]["fail-fast"] is False

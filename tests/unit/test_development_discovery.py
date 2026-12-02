@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from flagquantum.testing.component_examples import (
+from flagquantum_validation.component_examples import (
     ComponentDocumentation,
     ComponentExample,
 )

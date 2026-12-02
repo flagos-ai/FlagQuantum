@@ -6,9 +6,12 @@
 
 from collections.abc import Sequence
 
-from ..core.ir.program.registers import Register
-from ..drawer.register_score import RegisterStep
-from ..drawer.register_score_data import RegisterWireSymbolSupplier, SymbolClass
+from flagquantum.core.ir.program.registers import Register
+from flagquantum.drawer.register_score import RegisterStep
+from flagquantum.drawer.register_score_data import (
+    RegisterWireSymbolSupplier,
+    SymbolClass,
+)
 
 
 def assert_register_wire_symbols(

@@ -5,8 +5,7 @@ import os
 from pathlib import Path
 
 import pytest
-
-from flagquantum.benchmarking.differentiable_simulator_corpus import (
+from flagquantum_benchmarks.differentiable_simulator_corpus import (
     ADJOINT_ENGINE_NAMES,
     ENGINE_NAMES,
     SCHEMA,

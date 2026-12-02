@@ -1,5 +1,8 @@
 """Historical import facade for the relocated implementation."""
 
+from flagquantum.compute.remote.packages import (
+    CloudBackendProfile as CloudBackendProfile,
+)
 from flagquantum.compute.remote.qpu.braket import (
     AmazonBraketProvider as AmazonBraketProvider,
 )

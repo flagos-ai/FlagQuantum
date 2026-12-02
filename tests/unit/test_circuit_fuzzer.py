@@ -19,7 +19,7 @@ from flagquantum.simulation.physical_basis_shots import (
     PackedBasisState,
     apply_packed_basis_records,
 )
-from flagquantum.testing._circuit_fuzzer import CircuitFuzzer, InputSample, OutputSample
+from flagquantum_validation._circuit_fuzzer import CircuitFuzzer, InputSample, OutputSample
 
 pytestmark = pytest.mark.unit
 _DATA = json.loads(
