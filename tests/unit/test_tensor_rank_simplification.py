@@ -20,7 +20,11 @@ from flagquantum.simulation.tensor_network.rank_simplification import (
 )
 from flagquantum.simulation.tensor_network.stages import einsum_pair_by_labels
 
-pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
+pytestmark = [
+    pytest.mark.unit,
+    pytest.mark.ftqc_reference,
+    pytest.mark.usefixtures("tensor_reference"),
+]
 
 # Rank-preserving chain, protected hyperedge, repeated indices, free sums,
 # all-scalar closure, blocked contraction, shared retained hyperedge and isolates.

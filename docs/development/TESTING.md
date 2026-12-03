@@ -1043,8 +1043,15 @@ To run the comparison job locally with Python 3.12:
 python -m pip install -e '.[dev]'
 python tools/architecture/check_dependency_policy.py --print-test-environment ftqc-reference > /tmp/fq-ftqc-reference.txt
 python -m pip install -r /tmp/fq-ftqc-reference.txt
+python tools/architecture/check_dependency_policy.py --print-test-environment ftqc-reference-tensor > /tmp/fq-tensor-reference.txt
+python -m pip install --no-deps --target ../ftqc-reference-env/tensor-reference-deps -r /tmp/fq-tensor-reference.txt
 python -m pytest -m ftqc_reference -q
 ```
+
+The tensor diagonal, column and rank-reduction comparisons require their original
+Quimb 1.15.0 source. Their module-scoped fixture loads that isolated target and
+restores the prior Quimb modules afterward. Qualtran comparisons retain Quimb
+1.11.2. CI prepares both releases once in the shared reference artifact.
 
 The reference objects stay in test functions and helpers. Retiring either
 dependency requires replacing its corresponding source graph or execution

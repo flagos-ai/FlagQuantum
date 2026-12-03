@@ -26,7 +26,11 @@ from flagquantum.simulation.tensor_network.simplification_axes import (
 )
 from flagquantum.simulation.tensor_network.tensor_columns import find_tensor_column
 
-pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
+pytestmark = [
+    pytest.mark.unit,
+    pytest.mark.ftqc_reference,
+    pytest.mark.usefixtures("tensor_reference"),
+]
 DTYPES = [torch.float32, torch.float64, torch.complex64, torch.complex128]
 
 

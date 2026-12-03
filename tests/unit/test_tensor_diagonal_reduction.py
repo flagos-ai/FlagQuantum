@@ -21,7 +21,11 @@ from flagquantum.simulation.tensor_network.models import TensorNetworkNode
 from flagquantum.simulation.tensor_network.path_search import _contract_nodes_greedy
 from flagquantum.simulation.tensor_network.tensor_structure import find_tensor_diagonal
 
-pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
+pytestmark = [
+    pytest.mark.unit,
+    pytest.mark.ftqc_reference,
+    pytest.mark.usefixtures("tensor_reference"),
+]
 DTYPES = [torch.float32, torch.float64, torch.complex64, torch.complex128]
 
 
