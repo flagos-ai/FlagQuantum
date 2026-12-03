@@ -53,3 +53,29 @@ dependency consistency check remain in force.
 The follow-up passed 125 relocation/vocabulary tests, 85 CI policy and reference
 handoff tests, and both native Program scope audit tests. Architecture, Ruff and
 Black checks passed for the change.
+
+## Runner isolation and current main
+
+The branch also incorporates main at
+`7c0394d0ba6319015ab8c5a54dbcf3701a54e379`, retaining independent reference
+selection and main's module-atomic coverage scheduling. The merged CI planning,
+runner routing and artifact policies passed 169 focused tests. The integer-square
+replacement probe now imports its defining arithmetic module directly.
+
+Run 47042972582 exposed two pre-test reference failures. Twenty shards reached
+Graphviz installation, where systemd's no-new-privileges boundary prevented
+sudo. Twelve stopped earlier when source restoration tried to inventory Docker
+through an inaccessible socket. The coverage aggregator correctly rejected the
+failed reference matrix. Single-GPU and required two-GPU checks passed on that
+run's head, `7ade7fb687dd99de50d0ca8b0df74315f91c0940`.
+
+Container cleanup now recognizes Linux accounts with no effective capabilities,
+no privilege escalation and no access to the default Docker socket. Such accounts
+cannot create the privileged leftover containers this cleanup owns. Explicit
+Docker endpoints and contexts retain inventory checks, as do accessible sockets
+and privileged accounts. The source/index ownership checks remain active. A
+read-only inspection of the affected H800 service confirmed its dedicated account,
+empty supplementary groups, no-new-privileges setting and inaccessible socket.
+The cleanup change passed 87 source-restoration and transport tests, Ruff, Black
+and strict typing of the changed tool. Graphviz runtime preparation is being
+handled separately before the next complete reference run.

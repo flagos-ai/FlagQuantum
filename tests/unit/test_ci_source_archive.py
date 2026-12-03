@@ -23,6 +23,16 @@ def isolated_git_index(monkeypatch: pytest.MonkeyPatch) -> None:
     # Fixture repositories must never inherit the runner checkout's private
     # index. Production restoration and helper subprocesses use the same env.
     monkeypatch.delenv("GIT_INDEX_FILE", raising=False)
+    from tools.ci import ci_source_archive as archive
+
+    access = archive.os.access
+    monkeypatch.setattr(
+        archive.os,
+        "access",
+        lambda path, mode: (
+            True if path == "/var/run/docker.sock" else access(path, mode)
+        ),
+    )
 
 
 def _git(directory: Path, *args: str, data: bytes | None = None) -> bytes:
@@ -452,6 +462,65 @@ def test_cleanup_inventory_retries_once_and_refuses_unknown_containers(
         )
     assert len(calls) == 2
     assert "retrying inventory once" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("no_new_privileges", "capabilities", "socket_access", "endpoint", "skip"),
+    [
+        (1, "0000000000000000", False, None, True),
+        (0, "0000000000000000", False, None, False),
+        (1, "0000000000000001", False, None, False),
+        (1, "0000000000000000", True, None, False),
+        (1, "0000000000000000", False, "DOCKER_HOST", False),
+        (1, "0000000000000000", False, "DOCKER_CONTEXT", False),
+    ],
+)
+def test_cleanup_recognizes_runner_without_docker_authority(
+    tmp_path,
+    monkeypatch,
+    capsys,
+    no_new_privileges,
+    capabilities,
+    socket_access,
+    endpoint,
+    skip,
+):
+    from tools.ci import ci_source_archive as archive
+
+    monkeypatch.setenv("RUNNER_ENVIRONMENT", "self-hosted")
+    monkeypatch.setenv("RUNNER_NAME", "cpu03")
+    monkeypatch.setenv("GITHUB_WORKSPACE", str(tmp_path))
+    for name in ("DOCKER_HOST", "DOCKER_CONTEXT"):
+        monkeypatch.delenv(name, raising=False)
+    if endpoint:
+        monkeypatch.setenv(endpoint, "test-endpoint")
+    monkeypatch.setattr(archive.shutil, "which", lambda _: "/usr/bin/docker")
+    monkeypatch.setattr(archive.os, "access", lambda *args: socket_access)
+    original_is_file = Path.is_file
+    original_read_text = Path.read_text
+    status = Path("/proc/self/status")
+    monkeypatch.setattr(
+        Path, "is_file", lambda path: path == status or original_is_file(path)
+    )
+    monkeypatch.setattr(
+        Path,
+        "read_text",
+        lambda path, *args, **kwargs: (
+            f"NoNewPrivs:\t{no_new_privileges}\nCapEff:\t{capabilities}\n"
+            if path == status
+            else original_read_text(path, *args, **kwargs)
+        ),
+    )
+    calls = []
+
+    def command(arguments, **kwargs):
+        calls.append(arguments)
+        return subprocess.CompletedProcess(arguments, 0, "", "")
+
+    monkeypatch.setattr(archive.subprocess, "run", command)
+    archive.cleanup_runner_containers()
+    assert bool(calls) is not skip
+    assert ("cleanup is inapplicable" in capsys.readouterr().out) is skip
 
 
 def test_cleanup_does_not_access_docker_on_hosted_or_non_docker_runners(monkeypatch):

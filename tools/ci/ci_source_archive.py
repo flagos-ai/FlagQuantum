@@ -969,6 +969,20 @@ def cleanup_runner_containers() -> None:
             "Runner identity and workspace are required for container cleanup"
         )
     workspace = Path(workspace_text).resolve()
+    if (
+        not os.environ.get("DOCKER_HOST")
+        and not os.environ.get("DOCKER_CONTEXT")
+        and Path("/proc/self/status").is_file()
+        and not os.access("/var/run/docker.sock", os.R_OK | os.W_OK)
+    ):
+        status = Path("/proc/self/status").read_text()
+        if "NoNewPrivs:\t1" in status and "CapEff:\t0000000000000000" in status:
+            print(
+                "Docker cleanup is inapplicable to this unprivileged runner: "
+                "the default socket is inaccessible and privilege escalation is disabled",
+                flush=True,
+            )
+            return
 
     def docker(*arguments: str, check: bool = True) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
