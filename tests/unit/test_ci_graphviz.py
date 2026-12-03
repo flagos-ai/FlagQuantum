@@ -255,7 +255,9 @@ def test_render_tests_are_split_into_parallel_subten_minute_shards() -> None:
     command = next(
         step["run"] for step in job["steps"] if step.get("id") == "graphviz-tests"
     )
-    assert "timeout --kill-after=10s 540s python -m pytest -m graphviz_render" in command
+    assert (
+        "timeout --kill-after=10s 540s python -m pytest -m graphviz_render" in command
+    )
     assert "-p tools.ci.pytest_shard --fq-shard-count 3" in command
     assert "--fq-shard-index ${{ matrix.shard }}" in command
     assert "FQ_COVERAGE_SHARDS + ${{ matrix.coverage-shard }}" in command
