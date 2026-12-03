@@ -91,11 +91,11 @@ def test_coverage_workflow_consumes_only_isolated_download_outputs() -> None:
         else:
             retry, promotion, preserved_plan = steps[index + 1 : index + 4]
             assert step["uses"] == "actions/download-artifact@v8.0.2"
-            assert "timeout --kill-after=5s 235s" in retry["run"]
+            assert "timeout --kill-after=5s 415s" in retry["run"]
             assert "--download-artifact" in retry["run"]
             assert step["continue-on-error"] is True
             assert step["timeout-minutes"] == 1
-            assert retry["timeout-minutes"] == 4
+            assert retry["timeout-minutes"] == 7
             assert not retry.get("continue-on-error", False)
             assert (
                 retry["if"]
