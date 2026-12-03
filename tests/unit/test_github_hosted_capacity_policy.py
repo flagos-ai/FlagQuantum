@@ -449,7 +449,7 @@ def test_launched_distributed_steps_never_inherit_xdist_workers() -> None:
         assert not isinstance(env, dict) or "PYTEST_ADDOPTS" not in env
 
 
-def test_coverage_uses_the_same_bounded_work_stealing_policy() -> None:
+def test_coverage_uses_the_planned_bounded_xdist_policy() -> None:
     steps = [
         step
         for step in _steps("ci.yml", "coverage-shard")
@@ -460,7 +460,7 @@ def test_coverage_uses_the_same_bounded_work_stealing_policy() -> None:
         command = str(step.get("run", ""))
         for token in (
             "-n ${{ env.FQ_PYTEST_WORKERS }}",
-            "--dist=worksteal",
+            "--dist=${{ matrix.xdist_distribution }}",
             "--durations=50",
         ):
             assert token in command

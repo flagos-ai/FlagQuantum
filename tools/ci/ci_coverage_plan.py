@@ -24,6 +24,12 @@ EXCLUSIVE_TEST_SECONDS = 120.0
 MAX_FILE_BATCH_TESTS = 16
 MAX_FILE_BATCH_SECONDS = 60.0
 DEFAULT_TIMEOUT_MINUTES = 60
+# These modules have module-scoped fixtures that launch resource-sensitive
+# subprocesses. Keep every collected test together in one shard and run that
+# shard with loadscope so the fixture runs on only one worker.
+ATOMIC_TEST_MODULES = frozenset(
+    {"tests/benchmark_contract/test_mps_training_recovery.py"}
+)
 # Original embedding reports used 1.09 CPU cores out of twelve admitted.
 # Map only independently verified complete workloads to the existing BW pool;
 # keep Maxwell on A800 because its original run actually used seven cores.
@@ -79,6 +85,7 @@ def write_plan(nodeids: tuple[str, ...], directory: Path, requested: int) -> int
     # other slots were idle. A single long test remains indivisible.
     batches: dict[str, list[str]] = {}
     for filename, nodes in sorted(files.items()):
+        atomic = filename in ATOMIC_TEST_MODULES
         batch: list[str] = []
         seconds = 0.0
         batch_index = 0
@@ -86,9 +93,13 @@ def write_plan(nodeids: tuple[str, ...], directory: Path, requested: int) -> int
             weight = max(
                 hints.get(node, default), LONG_TEST_TIMEOUT_MINUTES.get(node, 0) * 60
             )
-            if batch and (
-                len(batch) >= MAX_FILE_BATCH_TESTS
-                or seconds + weight > MAX_FILE_BATCH_SECONDS
+            if (
+                batch
+                and not atomic
+                and (
+                    len(batch) >= MAX_FILE_BATCH_TESTS
+                    or seconds + weight > MAX_FILE_BATCH_SECONDS
+                )
             ):
                 batches[f"{filename}::batch-{batch_index}"] = batch
                 batch_index += 1
@@ -189,6 +200,13 @@ def write_plan(nodeids: tuple[str, ...], directory: Path, requested: int) -> int
             {
                 "shard": i,
                 "hosted-bucket": (0, 1, 2, 3, 4, 6, 7)[i % 7],
+                "xdist_distribution": (
+                    "loadscope"
+                    if any(
+                        node.split("::", 1)[0] in ATOMIC_TEST_MODULES for node in nodes
+                    )
+                    else "worksteal"
+                ),
                 "exclusive": len(nodes) == 1
                 and max(
                     hints.get(nodes[0], default),
