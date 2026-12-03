@@ -260,7 +260,7 @@ def test_definition_names_and_execution_profile_fail_explicitly():
 def test_builder_replaces_existing_append_consumer_with_exact_instructions_and_all_branches(
     monkeypatch, consumer, factory_created
 ):
-    from flagquantum.compiler.registers.arithmetic.addition import addition
+    import flagquantum.compiler.registers.arithmetic.addition as addition
     from flagquantum.compiler.registers.lookup.qrom_table import QromTable
     from flagquantum.core.ir import CircuitIR
     from tests.unit.test_register_bindings import (
