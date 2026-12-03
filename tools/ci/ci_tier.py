@@ -68,7 +68,7 @@ CI_TIERS: dict[str, CITier] = {
                 "-m",
                 "pytest",
                 "-m",
-                "(smoke or unit) and not ftqc_reference",
+                "(smoke or unit) and not ftqc_reference and not graphviz_render",
                 "-q",
             ),
         ),
@@ -80,7 +80,14 @@ CI_TIERS: dict[str, CITier] = {
         proves="Local cross-module runtime/API behavior selected by the integration marker.",
         does_not_prove="Multi-process transport, accelerator execution, or scalability claims.",
         commands=(
-            ("{python}", "-m", "pytest", "-m", "integration and not slow", "-q"),
+            (
+                "{python}",
+                "-m",
+                "pytest",
+                "-m",
+                "integration and not slow and not graphviz_render",
+                "-q",
+            ),
         ),
     ),
     "pr-ftqc-reference": CITier(
@@ -88,7 +95,16 @@ CI_TIERS: dict[str, CITier] = {
         trigger="Pull-request locked FTQC reference comparisons.",
         proves="All seeded ftqc_reference source, amplitude and resource comparisons.",
         does_not_prove="Hardware performance or scalability claims.",
-        commands=(("{python}", "-m", "pytest", "-m", "ftqc_reference", "-q"),),
+        commands=(
+            (
+                "{python}",
+                "-m",
+                "pytest",
+                "-m",
+                "ftqc_reference and not graphviz_render",
+                "-q",
+            ),
+        ),
     ),
     "pr-distributed": CITier(
         name="pr-distributed",
@@ -118,7 +134,7 @@ CI_TIERS: dict[str, CITier] = {
                 "-m",
                 "pytest",
                 "-m",
-                "not benchmark_contract and not scalability and not distributed_multinode and not distributed_accel and not gpu",
+                "not benchmark_contract and not scalability and not distributed_multinode and not distributed_accel and not gpu and not graphviz_render",
                 "-q",
             ),
         ),

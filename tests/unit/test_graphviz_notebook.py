@@ -34,6 +34,7 @@ def execute(notebook: dict[str, Any]) -> dict[str, Any]:
     return namespace
 
 
+@pytest.mark.graphviz_render
 def test_all_original_code_cells_and_native_asset(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

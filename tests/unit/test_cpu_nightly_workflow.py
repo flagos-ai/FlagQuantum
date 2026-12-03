@@ -55,13 +55,15 @@ def test_nightly_environment_is_cpu_only_and_prepared_before_execution() -> None
     assert actions.index("./.github/actions/isolated-python") < actions.index(
         "./.github/actions/install-cpu-torch"
     )
-    graphviz = next(step for step in steps if "setup-graphviz@" in step.get("uses", ""))
-    assert graphviz["uses"].endswith("c001ccfb5aff62e28bda6a6c39b59a7e061be5b9")
+    assert not any("setup-graphviz@" in step.get("uses", "") for step in steps)
     install = next(
         step for step in steps if "--print-test-environment" in step.get("run", "")
     )
     assert "ftqc-reference" in install["run"] and "pip check" in install["run"]
-    prerequisites = next(step for step in steps if "dot -V" in step.get("run", ""))
+    prerequisites = next(
+        step for step in steps if 'hasattr(kickmix, "Simulator")' in step.get("run", "")
+    )
+    assert "dot -V" not in prerequisites["run"]
     assert 'hasattr(kickmix, "Simulator")' in prerequisites["run"]
     execution = next(
         step

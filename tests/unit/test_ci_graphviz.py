@@ -1,0 +1,216 @@
+"""The isolated Graphviz renderer uses one pinned and bounded installation."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from tools.ci import ci_graphviz
+
+pytestmark = pytest.mark.unit
+
+
+def test_platform_mapping_is_explicit_and_checksummed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    expected = {
+        ("Linux", "x86_64"): (
+            "linux-64",
+            "701f39c06f8e6a670a0e186c8479b9e5c0502a2f0cda6cef65d83bdd2875e8bd",
+        ),
+        ("Darwin", "arm64"): (
+            "osx-arm64",
+            "c547639f5caf742236641c362746abb4a3505774753ecd08fe341643670c4c01",
+        ),
+    }
+    for (system, machine), distribution in expected.items():
+        monkeypatch.setattr(
+            ci_graphviz.platform, "system", lambda system=system: system
+        )
+        monkeypatch.setattr(
+            ci_graphviz.platform, "machine", lambda machine=machine: machine
+        )
+        assert ci_graphviz._distribution() == distribution
+
+    monkeypatch.setattr(ci_graphviz.platform, "system", lambda: "Windows")
+    monkeypatch.setattr(ci_graphviz.platform, "machine", lambda: "AMD64")
+    with pytest.raises(ValueError, match="supports Linux x86_64 and macOS arm64"):
+        ci_graphviz._distribution()
+
+
+def test_micromamba_uses_the_versioned_official_binary_asset(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    digest = ci_graphviz._DISTRIBUTIONS[("linux", "x86_64")][1]
+    downloads: list[tuple[str, Path, str]] = []
+    monkeypatch.setattr(
+        ci_graphviz,
+        "_distribution",
+        lambda: ("linux-64", digest),
+    )
+
+    def download(url: str, destination: Path, expected_digest: str) -> None:
+        downloads.append((url, destination, expected_digest))
+        destination.write_bytes(b"binary")
+
+    monkeypatch.setattr(ci_graphviz, "_download", download)
+    binary = ci_graphviz._ensure_micromamba(cache)
+
+    assert binary == cache / "micromamba"
+    assert binary.stat().st_mode & 0o777 == 0o755
+    assert downloads == [
+        (
+            "https://github.com/mamba-org/micromamba-releases/releases/download/"
+            "2.10.0-0/micromamba-linux-64",
+            binary,
+            digest,
+        )
+    ]
+
+
+class _Response:
+    def __init__(self, body: bytes, length: int | None = None) -> None:
+        self._body = body
+        self.headers = {} if length is None else {"Content-Length": str(length)}
+
+    def __enter__(self) -> _Response:
+        return self
+
+    def __exit__(self, *arguments: object) -> None:
+        return None
+
+    def read(self, size: int) -> bytes:
+        body, self._body = self._body[:size], self._body[size:]
+        return body
+
+
+def test_download_is_bounded_and_sha256_verified(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    destination = tmp_path / "micromamba"
+    monkeypatch.setattr(
+        ci_graphviz,
+        "urlopen",
+        lambda request, timeout: _Response(b"x", ci_graphviz.MAX_MICROMAMBA_BYTES + 1),
+    )
+    with pytest.raises(ValueError, match="size limit"):
+        ci_graphviz._download("https://example.invalid/mamba", destination, "0" * 64)
+    assert not destination.exists()
+
+    monkeypatch.setattr(
+        ci_graphviz,
+        "urlopen",
+        lambda request, timeout: _Response(b"payload"),
+    )
+    with pytest.raises(ValueError, match="SHA-256 mismatch"):
+        ci_graphviz._download("https://example.invalid/mamba", destination, "0" * 64)
+    assert not destination.exists()
+
+
+def test_install_uses_pinned_conda_forge_and_replaces_stale_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cache = tmp_path / "cache"
+    environment = tmp_path / "environment"
+    environment.mkdir()
+    (environment / "stale").write_text("old", encoding="utf-8")
+    binary = cache / "micromamba"
+    calls: list[tuple[str, ...]] = []
+    verified: list[Path] = []
+    persisted: list[Path] = []
+
+    def ensure(cache_path: Path) -> Path:
+        cache_path.mkdir(parents=True, exist_ok=True)
+        binary.write_bytes(b"binary")
+        return binary
+
+    def run(arguments: tuple[str, ...], *, env: dict[str, str], timeout: int) -> str:
+        calls.append(tuple(arguments))
+        assert env["MAMBA_ROOT_PREFIX"] == str(cache)
+        assert env["CONDA_PKGS_DIRS"] == str(cache / "pkgs")
+        assert timeout == ci_graphviz.INSTALL_TIMEOUT_SECONDS
+        assert timeout < 600
+        return ""
+
+    monkeypatch.setattr(ci_graphviz, "_ensure_micromamba", ensure)
+    monkeypatch.setattr(ci_graphviz, "_run", run)
+    monkeypatch.setattr(ci_graphviz, "_verify_environment", verified.append)
+    monkeypatch.setattr(ci_graphviz, "_persist", persisted.append)
+    ci_graphviz.install(cache, environment)
+
+    assert not (environment / "stale").exists()
+    assert calls == [
+        (
+            str(binary),
+            "create",
+            "--yes",
+            "--prefix",
+            str(environment),
+            "--channel",
+            "conda-forge",
+            "--override-channels",
+            "graphviz=14.1.2",
+        )
+    ]
+    assert verified == [environment]
+    assert persisted == [environment]
+
+
+def test_environment_verification_checks_version_and_svg(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    environment = tmp_path / "environment"
+    (environment / "bin").mkdir(parents=True)
+    (environment / "bin/dot").write_text("dot", encoding="utf-8")
+    outputs = iter(
+        (
+            "dot - graphviz version 14.1.2\n",
+            "<svg><text>source</text><text>target</text></svg>\n",
+        )
+    )
+    arguments: list[tuple[str, ...]] = []
+
+    def run(
+        values, *, env: dict[str, str], input_text: str | None = None, timeout: int
+    ) -> str:
+        arguments.append(tuple(values))
+        assert env["GVBINDIR"] == str(environment / "lib/graphviz")
+        assert timeout == 30
+        return next(outputs)
+
+    monkeypatch.setattr(ci_graphviz, "_run", run)
+    ci_graphviz._verify_environment(environment)
+    assert arguments == [
+        (str(environment / "bin/dot"), "-V"),
+        (str(environment / "bin/dot"), "-Tsvg"),
+    ]
+
+
+def test_persist_rejects_multiline_paths_before_writing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    destination = tmp_path / "github-env"
+    destination.write_text("before\n", encoding="utf-8")
+    monkeypatch.setenv("GITHUB_ENV", str(destination))
+    monkeypatch.setenv("PATH", "/safe\nUNEXPECTED=value")
+    with pytest.raises(ValueError, match="not one line"):
+        ci_graphviz._persist(tmp_path / "environment")
+    assert destination.read_text(encoding="utf-8") == "before\n"
+
+
+def test_persist_exports_dot_and_plugin_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    destination = tmp_path / "github-env"
+    environment = tmp_path / "environment"
+    monkeypatch.setenv("GITHUB_ENV", str(destination))
+    monkeypatch.setenv("PATH", "/usr/bin")
+    ci_graphviz._persist(environment)
+    assert destination.read_text(encoding="utf-8").splitlines() == [
+        f"GRAPHVIZ_DOT={environment / 'bin/dot'}",
+        f"GVBINDIR={environment / 'lib/graphviz'}",
+        f"PATH={environment / 'bin'}:/usr/bin",
+    ]

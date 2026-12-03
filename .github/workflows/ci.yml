@@ -3069,7 +3069,7 @@ jobs:
       - name: Collect the complete coverage selection and publish a balanced plan
         id: plan
         run: |
-          marker="(smoke or unit or integration or jax) and not qiskit and not cudaq and not triton and not ftqc_reference"
+          marker="(smoke or unit or integration or jax) and not qiskit and not cudaq and not triton and not ftqc_reference and not graphviz_render"
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             marker="$marker and not slow"
           fi
@@ -3249,7 +3249,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/fq-coverage"
           export COVERAGE_FILE="$RUNNER_TEMP/fq-coverage/.coverage.${{ matrix.shard }}"
           plan="$(python -m tools.ci.ci_coverage_plan "$FQ_COVERAGE_PLAN" ${{ matrix.shard }})"
-          python -m pytest "@$plan" -m "(smoke or unit or integration or jax) and not slow and not qiskit and not cudaq and not triton and not ftqc_reference" \
+          python -m pytest "@$plan" -m "(smoke or unit or integration or jax) and not slow and not qiskit and not cudaq and not triton and not ftqc_reference and not graphviz_render" \
             -n ${{ env.FQ_PYTEST_WORKERS }} --dist=${{ matrix.xdist_distribution }} --durations=50 \
             -p tools.ci.pytest_shard --cov=flagquantum --cov-report= \
             -p tools.ci.pytest_stack_watchdog --fq-stack-dump-after=300 -o faulthandler_timeout=0
@@ -3261,7 +3261,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/fq-coverage"
           export COVERAGE_FILE="$RUNNER_TEMP/fq-coverage/.coverage.${{ matrix.shard }}"
           plan="$(python -m tools.ci.ci_coverage_plan "$FQ_COVERAGE_PLAN" ${{ matrix.shard }})"
-          python -m pytest "@$plan" -m "(smoke or unit or integration or jax) and not qiskit and not cudaq and not triton and not ftqc_reference" \
+          python -m pytest "@$plan" -m "(smoke or unit or integration or jax) and not qiskit and not cudaq and not triton and not ftqc_reference and not graphviz_render" \
             -n ${{ env.FQ_PYTEST_WORKERS }} --dist=${{ matrix.xdist_distribution }} --durations=50 \
             -p tools.ci.pytest_shard --cov=flagquantum --cov-report= \
             -p tools.ci.pytest_stack_watchdog --fq-stack-dump-after=300 -o faulthandler_timeout=0
@@ -3300,9 +3300,6 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - name: Prepare Graphviz for browser drawing fixtures
-        uses: ts-graphviz/setup-graphviz@c001ccfb5aff62e28bda6a6c39b59a7e061be5b9
-        timeout-minutes: 5
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
@@ -3327,7 +3324,6 @@ jobs:
           python -c "import graphviz, numpy, qualtran"
       - name: Verify browser prerequisites
         run: |
-          dot -V
           chrome="$(command -v google-chrome || command -v chromium)"
           "$chrome" --version
           echo "FLAGQUANTUM_CHROME=$chrome" >> "$GITHUB_ENV"
@@ -3370,6 +3366,7 @@ jobs:
         coverage-shard,
         browser-tests,
         ftqc-reference,
+        graphviz-render,
       ]
     permissions:
       contents: read
@@ -3377,7 +3374,7 @@ jobs:
       actions: read
     env:
       FQ_COVERAGE_SHARDS: ${{ needs.coverage-plan.outputs.count }}
-      FQ_REFERENCE_SHARDS: "33"
+      FQ_REFERENCE_SHARDS: "34"
     if: ${{ !cancelled() }}
     runs-on: ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]' || '["ubuntu-latest"]') }}
     timeout-minutes: 20
@@ -3386,7 +3383,7 @@ jobs:
       queue: max
     steps:
       - name: Require every coverage shard to pass
-        run: test '${{ needs.coverage-shard.result }}' = success && test '${{ needs.browser-tests.result }}' = success && test '${{ needs.ftqc-reference.result }}' = success
+        run: test '${{ needs.coverage-shard.result }}' = success && test '${{ needs.browser-tests.result }}' = success && test '${{ needs.ftqc-reference.result }}' = success && test '${{ needs.graphviz-render.result }}' = success
       - *source_job_stage
       - *source_transport_1
       - *source_transport_2
@@ -3690,7 +3687,7 @@ jobs:
           if-no-files-found: error
       - name: Collect and bind all reference partitions once
         run: |
-          python -m pytest --collect-only -n 0 -q -m ftqc_reference \
+          python -m pytest --collect-only -n 0 -q -m "ftqc_reference and not graphviz_render" \
             -p tools.ci.pytest_shard --fq-shard-count 32 \
             --fq-write-shard-plan "$RUNNER_TEMP/fq-reference-plan" \
             --junitxml "$RUNNER_TEMP/fq-reference-collection.xml" \
@@ -3854,9 +3851,6 @@ jobs:
           GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git clean -ffdx
           test "$(GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git rev-parse HEAD)" = "$GITHUB_SHA"
           echo "GIT_INDEX_FILE=$FQ_CI_INDEX_FILE" >> "$GITHUB_ENV"
-      - name: Prepare Graphviz for diagram consumers
-        uses: ts-graphviz/setup-graphviz@c001ccfb5aff62e28bda6a6c39b59a7e061be5b9
-        timeout-minutes: 5
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
@@ -3866,9 +3860,8 @@ jobs:
       - uses: ./.github/actions/restore-ftqc-reference-environment
         with:
           artifact-id: ${{ needs.ftqc-reference-plan.outputs.environment-artifact-id }}
-      - name: Verify diagram and notebook prerequisites
+      - name: Verify notebook prerequisites
         run: |
-          dot -V
           python -m ipykernel install --user --name python3
       - name: Diagnose complete distillation arithmetic before parallel references
         if: matrix.shard == 3
@@ -3904,6 +3897,109 @@ jobs:
         timeout-minutes: 6
         with:
           name: cpu-report-ftqc-reference-${{ matrix.shard }}
+          path: ${{ env.FQ_CI_REPORT_DIR }}
+          retention-days: 7
+
+  graphviz-render:
+    needs: [prepare-source, coverage-plan, ftqc-reference-plan]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
+    concurrency:
+      group: flagquantum-gh-0
+      queue: max
+    env:
+      FQ_COVERAGE_SHARDS: ${{ needs.coverage-plan.outputs.count }}
+      COVERAGE_CORE: sysmon
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      CUDA_VISIBLE_DEVICES: ""
+      JAX_PLATFORMS: cpu
+    steps:
+      - *source_job_stage
+      - *source_transport_1
+      - *source_transport_2
+      - *source_transport_3
+      - name: Check whether cached Git objects complete the source tree
+        id: source-cache
+        run: |
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
+          test "$sha" = "$GITHUB_SHA"
+          if [ ! -d .git ]; then
+            git init .
+          fi
+          git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
+          complete=false
+          if objects="$(git rev-list --objects --missing=print --no-walk "$sha")"; then
+            if ! printf '%s\n' "$objects" | grep -q '^?'; then
+              complete=true
+            fi
+          fi
+          echo "complete=$complete" >> "$GITHUB_OUTPUT"
+      - *source_transport_4
+      - *source_transport_5
+      - *source_transport_6
+      - name: Restore and verify this run's exact source commit
+        run: |
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
+          test "$sha" = "$GITHUB_SHA"
+          if [ ! -d .git ]; then
+            git init .
+          fi
+          git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
+          printf '%s\n' "$sha" >> .git/shallow
+          sort -u .git/shallow -o .git/shallow
+          git config --worktree core.sparseCheckout false
+          git config --worktree core.sparseCheckoutCone false
+          rm -f .git/info/sparse-checkout
+          GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git read-tree --empty
+          GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git checkout --force --detach "$sha"
+          GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git clean -ffdx
+          test "$(GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "GIT_INDEX_FILE=$FQ_CI_INDEX_FILE" >> "$GITHUB_ENV"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: ./.github/actions/isolated-python
+        with:
+          inherit-installed-dependencies: "false"
+      - uses: ./.github/actions/restore-ftqc-reference-environment
+        with:
+          artifact-id: ${{ needs.ftqc-reference-plan.outputs.environment-artifact-id }}
+      - uses: ./.github/actions/prepare-graphviz
+        with:
+          cache: ${{ runner.temp }}/fq-graphviz-cache
+          environment: ${{ runner.temp }}/fq-graphviz
+      - name: Verify Graphviz and notebook prerequisites
+        run: |
+          dot -V
+          python -m ipykernel install --user --name python3
+      - name: Run SVG rendering and notebook render references
+        id: graphviz-tests
+        timeout-minutes: 9
+        env:
+          PYTEST_ADDOPTS: -n 2 --dist=worksteal --durations=50 -ra --tb=short --maxfail=1 --cov=flagquantum --cov-report=
+        run: |
+          mkdir -p "$RUNNER_TEMP/fq-graphviz-coverage"
+          index=$((FQ_COVERAGE_SHARDS + 33))
+          export COVERAGE_FILE="$RUNNER_TEMP/fq-graphviz-coverage/.coverage.$index"
+          timeout --kill-after=10s 540s python -m pytest -m graphviz_render
+          echo "database=$COVERAGE_FILE" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/upload-artifact
+        timeout-minutes: 6
+        with:
+          name: coverage-reference-shard-33-${{ github.sha }}
+          path: ${{ steps.graphviz-tests.outputs.database }}
+          include-hidden-files: true
+      - name: Retain Graphviz resource limits and test timings
+        if: ${{ always() && env.FQ_CI_REPORT_DIR != '' }}
+        uses: ./.github/actions/upload-artifact
+        timeout-minutes: 6
+        with:
+          name: cpu-report-graphviz-render-0
           path: ${{ env.FQ_CI_REPORT_DIR }}
           retention-days: 7
 
@@ -3946,6 +4042,7 @@ jobs:
       - supply-chain
       - ftqc-reference-plan
       - ftqc-reference
+      - graphviz-render
     # Required checks must reject cancelled/skipped dependencies, never skip.
     if: ${{ always() }}
     timeout-minutes: 2

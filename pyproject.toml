@@ -351,6 +351,7 @@ addopts = ["-v", "--tb=short", "--strict-markers", "-p", "no:cacheprovider"]
 markers = [
     "notebook: locked upstream notebook examples",
     "ftqc_reference: explicit locked-source comparisons",
+    "graphviz_render: tests requiring the external Graphviz dot executable",
     "openfermion: real upstream operator conversion tests run by the isolated optional OpenFermion workflow",
     "slow: tests that are intentionally slow; exclude from the fastest local loops with '-m \"not slow\"'",
     "gpu: tests that require a CUDA, vendor, or accelerator device and must not run in CPU-only defaults",

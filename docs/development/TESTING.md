@@ -114,7 +114,8 @@ performance measurements or a guaranteed total time for the full CI workflow.
 
 ```bash
 python -m pytest -m "smoke or unit" -q
-python -m pytest -m "integration and not slow" -q
+python -m pytest -m "integration and not slow and not graphviz_render" -q
+python -m pytest -m "ftqc_reference and not graphviz_render" -q
 python -m pytest -m "distributed_cpu" -q
 python -m pytest -m "distributed_cpu or release_gate or benchmark_contract" -q
 python -m pytest -m "benchmark_contract or release_gate" -q
@@ -148,6 +149,7 @@ so the check is per test rather than per file.
 | --- | --- | --- | --- |
 | `notebook` | Jupyter kernel and notebook dependencies. | Notebook execution and retained outputs. | Accelerator capacity or release scalability. |
 | `ftqc_reference` | Isolated pinned Qualtran, Kickmix and scientific reference environment. | Source graph, complex amplitude and resource comparisons. | Hardware performance or G3 acceptance. |
+| `graphviz_render` | Isolated environment with the pinned external Graphviz `dot` executable. | SVG rendering through the real Graphviz binary, including notebook display paths that render diagrams. | DOT/source generation alone, which remains a pure-Python dependency, or any QPU behavior. |
 | `smoke` | Fast local CPU; no subprocess, GPU, or benchmark run. | Importability, minimal `fq.Circuit`, expectation, and autograd health. | Planner completeness, distributed semantics, performance, or release readiness. |
 | `openfermion` | Isolated optional workflow with real OpenFermion 1.7.1 on Python 3.10/3.12. | Ordered operator conversion, matrix agreement and round trips at the explicit migration boundary. | Native dependency requirements, upstream execution support, or full OpenFermion compatibility. |
 | `unit` | Fast local CPU pure logic. | IR, planner, audit, metadata, helper, and schema logic in isolation. | Runtime integration, process-group behavior, accelerator execution, or benchmark truth. |
@@ -277,9 +279,11 @@ entry point for every change.
 python tools/ci/ci_tier.py pr-default
 ```
 
-This runs `smoke or unit`. It must stay fast, local, and free of torchrun, GPU,
-benchmark generation, or distributed setup. The baseline must not require torchrun, process groups, benchmark execution,
-GPU hardware, or distributed setup.
+This runs `(smoke or unit) and not ftqc_reference and not graphviz_render`. It
+must stay fast, local, and free of torchrun, GPU, benchmark generation,
+distributed setup, and the external Graphviz binary. The baseline must not
+require torchrun, process groups, benchmark execution, GPU hardware, or
+distributed setup.
 
 ### Attributing A Failure To A Change
 
@@ -571,7 +575,7 @@ pushes run the installed-wheel acceptance job instead of another full matrix;
 manual full validation remains available. See [the PR and main policy](CI_MERGE_QUEUE.md).
 
 GPU and multi-node tiers must run on explicitly provisioned environments.
-The checked-in `ci.yml` defines thirty-seven jobs:
+The checked-in `ci.yml` defines thirty-eight jobs:
 
 - `pre-commit`: source-file hygiene hooks, using the same action as the manual
   diagnostics workflow;
@@ -667,12 +671,19 @@ The checked-in `ci.yml` defines thirty-seven jobs:
   under the unchanged marker expression on separate runners;
 - `browser-tests`: the complete drawer browser comparison in a minimal
   environment containing the project, CPU PyTorch, pytest, NumPy, locked
-  Qualtran, Graphviz and the browser. This producer fetches only the three
-  frozen Qualtran drawing assets and pinned D3 library instead of preparing the
-  complete reference-source and source-tool profile;
+  Qualtran, the Python `graphviz` package and the browser. Tests that invoke the
+  external `dot` executable belong to the separate rendering lane. This
+  producer fetches only the three frozen Qualtran drawing assets and pinned D3
+  library instead of preparing the complete reference-source and source-tool
+  profile;
+- `graphviz-render`: the isolated renderer for tests carrying
+  `graphviz_render`. It installs the pinned external Graphviz 14.1.2 binary
+  without root, verifies both `dot -V` and an SVG smoke render, then runs the
+  marked SVG and notebook rendering checks. The install and test steps are each
+  bounded below ten minutes;
 - `coverage`: the required aggregation gate, which combines all raw coverage
-  data files from native, browser and reference producers before enforcing the
-  floors in `contracts/coverage-policy.toml` with
+  data files from native, browser, reference and Graphviz-render producers
+  before enforcing the floors in `contracts/coverage-policy.toml` with
   `tools/ci/check_coverage.py`;
 - `supply-chain`: `pip-audit`, `bandit`, and a validated CycloneDX SBOM;
 - `ci-complete`: the single required CI complete gate, which requires every other
@@ -819,13 +830,15 @@ execution proof.
 `cpu-nightly.yml` schedules the existing CPU nightly tier on weekdays at 11:00
 UTC and supports explicit maintainer dispatch. It uses a hosted Ubuntu runner,
 the existing isolated Python/CPU Torch actions, native test extras and the
-policy-owned FTQC references. Graphviz and native reference imports are checked
-before execution. Pytest runs serially with slow CPU cases included; the existing
-tier excludes benchmark contracts, scalability and hardware/multi-node tests.
-The 120-minute job and 90-minute test step are bounded. This independent entry
-adds no pull-request trigger or required check, and never cancels an older main
-reading. Its [source workflow audit](CPU_NIGHTLY_WORKFLOW_AUDIT.md) distinguishes
-local dispatch verification from an actual complete hosted-suite result.
+policy-owned FTQC references. Native reference imports are checked before
+execution; external Graphviz is excluded with `graphviz_render` and remains
+owned by the isolated PR rendering lane. Pytest runs serially with slow CPU
+cases included; the existing tier excludes benchmark contracts, scalability,
+hardware/multi-node tests and external Graphviz rendering. The 120-minute job
+and 90-minute test step are bounded. This independent entry adds no pull-request
+trigger or required check, and never cancels an older main reading. Its
+[source workflow audit](CPU_NIGHTLY_WORKFLOW_AUDIT.md) distinguishes local
+dispatch verification from an actual complete hosted-suite result.
 
 | CI Tier | Trigger Condition | Command | Blocks Ordinary PRs | Proof Boundary |
 | --- | --- | --- | --- | --- |
@@ -1370,11 +1383,13 @@ Locked CPU image reuse compares installation requirements and build settings.
 License metadata and package resource declarations come from the checkout's
 editable installation and do not require a new dependency image.
 
-The `ftqc-reference` matrix runs the remaining tests carrying `ftqc_reference`
-across 32 deterministic partitions on the trusted CPU pool. Each partition has
-a 90-minute limit and records line coverage. The six drawer browser files run
-as one separate minimal-environment producer, so their Chrome and rendering
-assets do not delay or expand every reference partition.
+The `ftqc-reference` matrix runs the tests carrying `ftqc_reference` that do not
+also require external Graphviz across 32 deterministic partitions on the
+trusted CPU pool. Each partition has a 90-minute limit and records line
+coverage. The six drawer browser files run as one separate minimal-environment
+producer, and `graphviz_render` runs in one further producer with the pinned
+external binary. This keeps Chrome, SVG rendering and their assets out of every
+reference partition.
 Reference jobs cache pip/npm download bytes by dependency configuration and
 frozen source archives by source inventory. Isolated source-tool installations
 also reuse pip download bytes with pinned requirements and separate target
@@ -1401,6 +1416,7 @@ planning. Its artifact is mandatory for every reference partition and the
 final CI gate. The full-pipeline latency reduction must be measured in CI.
 The coverage gate requires every native and reference partition to succeed and
 verifies their complete artifact inventory before combining measurements.
-The default native selection is `python -m pytest -m "(smoke or unit) and not ftqc_reference" -q`.
+The default native selection is
+`python -m pytest -m "(smoke or unit) and not ftqc_reference and not graphviz_render" -q`.
 
 Set `FLAGQUANTUM_CHROME` to a local Chrome executable to run the offline drawer browser integration tests.

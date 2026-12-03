@@ -36,9 +36,6 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - name: Prepare Graphviz for diagram consumers
-        uses: ts-graphviz/setup-graphviz@c001ccfb5aff62e28bda6a6c39b59a7e061be5b9
-        timeout-minutes: 5
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
@@ -54,9 +51,8 @@ jobs:
           python -m pip check
       - uses: ./.github/actions/prepare-ftqc-reference-inputs
         timeout-minutes: 7
-      - name: Verify native and diagram prerequisites
+      - name: Verify native prerequisites
         run: |
-          dot -V
           python - <<'PYTHON'
           from importlib.metadata import version
 
@@ -67,6 +63,6 @@ jobs:
           assert kickmix.__version__ == "0.1" and hasattr(kickmix, "Simulator")
           assert torch.version.cuda is None and "+cpu" in torch.__version__
           PYTHON
-      - name: Run the existing complete CPU nightly tier
+      - name: Run the complete CPU nightly tier
         timeout-minutes: 90
         run: python tools/ci/ci_tier.py nightly

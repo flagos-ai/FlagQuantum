@@ -102,6 +102,9 @@ TEST_ENVIRONMENT = re.compile(
     r"pip install -r <\(python tools/(?:architecture/)?check_dependency_policy.py "
     r"--print-test-environment ([\w-]+)\)"
 )
+RESTORED_TEST_ENVIRONMENT = re.compile(
+    r"uses:\s+\./\.github/actions/restore-([\w-]+)-environment\b"
+)
 QUOTED_EXPRESSION = re.compile(r'-m\s+"([^"]+)"')
 BARE_EXPRESSION = re.compile(r"-m\s+([A-Za-z_]\w*)")
 DISTRIBUTION = re.compile(r"[\w-]+")
@@ -284,6 +287,11 @@ def _installed_extras(text: str) -> frozenset[str]:
     job with an extra it never asked for.
     """
     extras = set(TEST_ENVIRONMENT.findall(text)) & TEST_ENVIRONMENTS
+    extras.update(
+        environment
+        for environment in RESTORED_TEST_ENVIRONMENT.findall(text)
+        if environment in TEST_ENVIRONMENTS
+    )
     for line in _logical_lines(text):
         start = line.find("pip install")
         if start < 0:
@@ -853,8 +861,8 @@ def test_the_lane_audit_reads_the_workflows_it_claims_to() -> None:
         }
     )
     assert coverage.expressions == (
-        "(smoke or unit or integration or jax) and not slow and not qiskit and not cudaq and not triton and not ftqc_reference",
-        "(smoke or unit or integration or jax) and not qiskit and not cudaq and not triton and not ftqc_reference",
+        "(smoke or unit or integration or jax) and not slow and not qiskit and not cudaq and not triton and not ftqc_reference and not graphviz_render",
+        "(smoke or unit or integration or jax) and not qiskit and not cudaq and not triton and not ftqc_reference and not graphviz_render",
     )
     # A conjunction stays a conjunction: `and not qiskit` must not read as "any
     # of these names", which is what would hand a skipped test a clean bill.

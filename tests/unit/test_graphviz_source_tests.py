@@ -50,6 +50,7 @@ def source_tests(request: pytest.FixtureRequest) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize("pretty", [False, True])
+@pytest.mark.graphviz_render
 def test_original_graph_assertions_with_native_construction(
     source_tests: dict[str, Any], pretty: bool
 ) -> None:

@@ -27,6 +27,7 @@ from tests.unit.test_first_quantization_resource_model import assert_source_mode
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
 
+@pytest.mark.graphviz_render
 def test_complete_reference_and_sdk_free_native_notebook(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

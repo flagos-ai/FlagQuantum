@@ -269,6 +269,7 @@ def test_and_exact_stream_models_and_both_measurement_branches(
         assert torch.count_nonzero(actual[[i for i in range(16) if i & 2]]) == 0
 
 
+@pytest.mark.graphviz_render
 def test_graph_outputs_render_without_changing_execution(
     native: dict[str, Any], tmp_path: Path
 ) -> None:

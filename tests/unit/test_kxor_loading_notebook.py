@@ -20,6 +20,7 @@ from tests.unit.test_addition_file_audit import execute
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
 
+@pytest.mark.graphviz_render
 def test_complete_original_native_cells_graphs_costs_and_physical_entry(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

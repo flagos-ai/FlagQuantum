@@ -257,6 +257,7 @@ def test_concrete_tutorial_model_graph_retains_every_call_parameter_and_weight(
     } == {source_model_key(node): count for node, count in expected_leaves.items()}
 
 
+@pytest.mark.graphviz_render
 def test_complete_native_tutorial_cells_render_graphs_and_preserve_costs_without_sdks(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

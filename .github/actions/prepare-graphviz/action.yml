@@ -1,0 +1,22 @@
+name: Prepare rootless Graphviz
+description: Install one pinned Graphviz build for the isolated SVG renderer lane.
+inputs:
+  cache:
+    description: Writable package cache for the rootless installation.
+    required: true
+  environment:
+    description: Destination for the rootless Graphviz environment.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Install pinned Graphviz without root
+      shell: bash
+      timeout-minutes: 9
+      env:
+        FQ_GRAPHVIZ_CACHE: ${{ inputs.cache }}
+        FQ_GRAPHVIZ_ENVIRONMENT: ${{ inputs.environment }}
+      run: |
+        python tools/ci/ci_graphviz.py \
+          --cache "$FQ_GRAPHVIZ_CACHE" \
+          --environment "$FQ_GRAPHVIZ_ENVIRONMENT"

@@ -79,6 +79,7 @@ def test_multi_and_register_graph_matches_locked_instance_connections() -> None:
     assert node.index("junk[0]") < node.index("ctrl[2]") < node.index("junk[1]")
 
 
+@pytest.mark.graphviz_render
 def test_real_multi_and_graphviz_renders_all_register_connections() -> None:
     if shutil.which("dot") is None:
         pytest.skip("Real register graph rendering requires Graphviz")

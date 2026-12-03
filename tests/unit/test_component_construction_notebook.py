@@ -199,6 +199,7 @@ def test_expansion_stages_and_separate_synthetic_resource_model(
     assert native["primitive_counts"] == {"x": 9}
 
 
+@pytest.mark.graphviz_render
 def test_copy_presentation_labels_and_diagrams(native: dict[str, Any]) -> None:
     from examples.algorithms.component_construction_tutorial import labelled_connections
 
