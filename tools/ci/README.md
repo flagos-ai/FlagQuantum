@@ -117,3 +117,9 @@ permits one network transfer per host. Every consumer independently verifies
 archive size and SHA-256 after current run, head and attempt validation. Each
 account removes only its own cache archives older than 24 hours. The outer
 recovery timeout is 415 seconds inside a seven-minute step.
+
+PR source packs union the observed producer-cache difference with the most
+recent eight PR revisions. A short history uses its merge base. Source
+completeness checks, verified missing-object repair and full-source fallback
+handle recipients with older caches. This prevents every CI repair from
+republishing the complete integration difference from main.

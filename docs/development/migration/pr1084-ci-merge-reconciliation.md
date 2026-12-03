@@ -171,3 +171,24 @@ runner accounts fqbw02 and fqbw03 also populated and reused a checksum-verified
 fixture. The source and transport regression suite passed 201 tests, including bounded network retries. These
 probes qualify the recovery mechanism only. Latest-head full CI, GPU and branch
 protection remain the merge condition.
+
+## Bounded recent-history source packs
+
+The 8ae137ebd run advanced more than two hundred jobs through tests, but
+coverage-plan recovery still exhausted its deadline on several hosts. Its
+incremental source union included the entire PR difference from main and
+repeated approximately 17 MB of already published integration objects.
+A resumable curl probe also failed the 400-second budget and was not retained.
+
+The producer now unions its observed-cache difference with the most recent
+eight PR revisions. Short PR histories use the merge base. Missing older
+objects still enter the existing Git completeness check, bounded verified API
+repair and complete-source fallback. A real synthetic merge pack measured
+327,565 bytes, compared with the earlier approximately 17-MB incremental
+archive and 94,814,258-byte full pack. Regression fixtures include a large
+PR-only payload already cached by consumers and multiple unpublished changes.
+
+Run 47096593820 also exposed four cold setup-python downloads rejected by
+the runner proxy with status 503. These environment failures remain separate
+from executed tests. The stale coverage retry timeout assertion was already
+published independently in 0396af5b5 and is included in this baseline.

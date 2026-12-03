@@ -142,7 +142,7 @@ jobs:
           base="${FQ_CI_SOURCE_BASE:-}"
           # PR consumers already cache earlier PR trees, rather than just main.
           if [ -z "$base" ] && [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then
-            base="$(git rev-parse --verify 'HEAD^2^' 2>/dev/null || true)"
+            base="$(git rev-parse --verify 'HEAD^2~8' 2>/dev/null || git merge-base HEAD^1 HEAD^2 2>/dev/null || true)"
           fi
           if [ -z "$base" ]; then
             base="$(git rev-list --first-parent --max-count=9 HEAD | tail -n 1)"
@@ -150,9 +150,13 @@ jobs:
           {
             git rev-parse HEAD
             git rev-list --objects 'HEAD^{tree}' "^${base}^{tree}"
-            # Earlier unpublished PR commits may be absent from consumer caches.
+            # Carry recent PR revisions, including unpublished intermediate changes.
+            # Older missing objects still use the verified repair/full fallback.
             if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && git rev-parse --verify 'HEAD^2' >/dev/null 2>&1; then
-              git rev-list --objects 'HEAD^{tree}' '^HEAD^1^{tree}'
+              recent_base="$(git rev-parse --verify 'HEAD^2~8' 2>/dev/null || git merge-base HEAD^1 HEAD^2 2>/dev/null || true)"
+              if [ -n "$recent_base" ]; then
+                git rev-list --objects 'HEAD^{tree}' "^${recent_base}^{tree}"
+              fi
             fi
             # Carry the Git path proof for bounded API repair of cache misses.
             git rev-parse 'HEAD^{tree}' 'HEAD:tools' 'HEAD:tools/ci' 'HEAD:tools/ci/ci_source_archive.py'
