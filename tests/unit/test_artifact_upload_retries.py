@@ -35,8 +35,11 @@ def test_retry_graph_stops_on_success_and_propagates_persistent_failure(
     for step in _steps():
         condition = step["if"]
         assert "!cancelled()" in condition
-        dependency = re.search(r"steps\.([a-z]+)\.outcome == 'failure'", condition)
-        if dependency and outcomes.get(dependency[1]) != "failure":
+        dependency = re.search(r"steps\.([a-z]+)\.outcome != 'success'", condition)
+        if dependency and outcomes.get(dependency[1]) not in {
+            "cancelled",
+            "failure",
+        }:
             continue
         calls += 1
         outcome = "failure" if calls <= failures else "success"
@@ -58,7 +61,7 @@ def test_only_uploads_are_retried_and_the_last_attempt_is_required() -> None:
             following["if"]
             == "${{ !cancelled() && steps."
             + previous["id"]
-            + ".outcome == 'failure' }}"
+            + ".outcome != 'success' }}"
         )
     assert [step.get("continue-on-error", False) for step in steps] == [
         True,
@@ -85,6 +88,24 @@ def test_only_uploads_are_retried_and_the_last_attempt_is_required() -> None:
         yaml.safe_load(ACTION.read_text())["inputs"]["include-hidden-files"]["default"]
         == "false"
     )
+
+
+def test_cancelled_upload_attempt_does_not_suppress_the_final_retry() -> None:
+    steps = _steps()
+    outcomes = {steps[0]["id"]: "cancelled"}
+
+    def should_run(step: dict[str, object]) -> bool:
+        condition = step["if"]
+        assert isinstance(condition, str)
+        dependency = re.search(r"steps\.([a-z]+)\.outcome != 'success'", condition)
+        return dependency is None or outcomes.get(dependency[1]) in {
+            "cancelled",
+            "failure",
+        }
+
+    assert should_run(steps[1])
+    outcomes[steps[1]["id"]] = "cancelled"
+    assert should_run(steps[2])
 
 
 def test_workflow_uploads_have_budgets_and_unique_names_for_every_matrix_leg() -> None:
