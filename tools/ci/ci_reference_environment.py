@@ -17,100 +17,62 @@ import tempfile
 import time
 import zipfile
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
-from http.client import HTTPMessage
 from pathlib import Path
 from typing import IO
-from urllib.error import HTTPError
 from urllib.parse import urlsplit
-from urllib.request import Request, build_opener
 
 from tools.ci.ci_source_archive import (
     _artifact_cache_lock,
     _source_artifact_bytes,
-    _SourceArtifactRedirect,
+    _source_artifact_range,
 )
 
 
-class _ReferenceArtifactLocation(_SourceArtifactRedirect):
-    def redirect_request(
-        self,
-        req: Request,
-        fp: IO[bytes],
-        code: int,
-        msg: str,
-        headers: HTTPMessage,
-        newurl: str,
-    ) -> Request | None:
-        super().redirect_request(req, fp, code, msg, headers, newurl)
-        return None
+def _pwrite_all(descriptor: int, data: bytes, offset: int) -> None:
+    view = memoryview(data)
+    while view:
+        written = os.pwrite(descriptor, view, offset)
+        if written <= 0:
+            raise OSError("Reference artifact write made no progress")
+        view = view[written:]
+        offset += written
 
 
-def _download_archive(url: str, token: str, deadline: float, output: Path) -> None:
-    """Resume bounded curl transfers without exposing signed URLs or credentials."""
-    for attempt in range(3):
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            raise TimeoutError("Reference artifact transport deadline exceeded")
-        request = Request(url, headers={"Authorization": f"Bearer {token}"})
-        try:
-            with build_opener(_ReferenceArtifactLocation()).open(
-                request, timeout=min(10.0, remaining)
-            ):
-                raise ValueError("Reference artifact API did not redirect")
-        except HTTPError as error:
-            try:
-                if error.code != 302:
-                    raise
-                location = error.headers["Location"]
-            finally:
-                error.close()
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            raise TimeoutError("Reference artifact transport deadline exceeded")
-        result = subprocess.run(
-            [
-                "curl",
-                "--config",
-                "-",
-                "--fail",
-                "--silent",
-                "--show-error",
-                "--proto",
-                "=https",
-                "--tls-max",
-                "1.2",
-                "--connect-timeout",
-                "10",
-                "--max-time",
-                str(max(1, int(remaining))),
-                "--speed-limit",
-                "1024",
-                "--speed-time",
-                "20",
-                "--continue-at",
-                "-",
-                "--max-filesize",
-                str(1024**3),
-                "--output",
-                str(output),
-            ],
-            input="url = " + json.dumps(location),
-            text=True,
-            capture_output=True,
-            timeout=remaining + 1,
-        )
-        if result.returncode == 0:
+def _download_archive(
+    url: str, token: str, deadline: float, output: Path, size: int
+) -> None:
+    """Fetch bounded byte ranges concurrently without exposing credentials."""
+    if not 0 < size <= 1024**3:
+        raise ValueError("Reference artifact size exceeds its byte limit")
+    if output.exists() or output.is_symlink():
+        raise ValueError("Reference artifact destination already exists")
+    block = 16 * 1024 * 1024
+    first, location = _source_artifact_range(url, token, deadline, 0, 0, size)
+    with output.open("xb") as destination:
+        destination.truncate(size)
+        _pwrite_all(destination.fileno(), first, 0)
+        if len(first) == size:
             return
-        if (
-            result.returncode not in {5, 6, 7, 18, 28, 35, 52, 55, 56, 92}
-            or attempt == 2
-        ):
-            raise RuntimeError(
-                f"Reference artifact curl transfer failed (exit {result.returncode})"
-            )
-        print(f"Resuming reference artifact transport ({attempt + 1}/2)", flush=True)
-        time.sleep(min(attempt + 1, max(0.0, deadline - time.monotonic())))
+        ranges = [(1, min(block, size) - 1)] + [
+            (start, min(start + block, size) - 1) for start in range(block, size, block)
+        ]
+
+        def fetch(bounds: tuple[int, int]) -> tuple[int, bytes]:
+            start, end = bounds
+            data, _ = _source_artifact_range(location, "", deadline, start, end, size)
+            return start, data
+
+        with ThreadPoolExecutor(max_workers=8) as executor:
+            futures = {executor.submit(fetch, bounds): bounds for bounds in ranges}
+            for future in as_completed(futures):
+                start, data = future.result()
+                end = futures[future][1]
+                if len(data) != end - start + 1:
+                    raise ValueError("Reference artifact range size differs")
+                _pwrite_all(destination.fileno(), data, start)
+                print(f"Recovered reference artifact bytes {start}-{end}", flush=True)
 
 
 def _run(*arguments: str) -> str:
@@ -168,7 +130,7 @@ def _reference_archive(
 ) -> Iterator[IO[bytes]]:
     """Stream a verified archive and coalesce self-hosted Linux downloads."""
     if os.environ.get("RUNNER_ENVIRONMENT") != "self-hosted" or sys.platform != "linux":
-        _download_archive(url, token, deadline, output)
+        _download_archive(url, token, deadline, output, size)
         with output.open("rb") as stream:
             _verify_archive(stream, size, digest)
             yield stream
@@ -179,7 +141,7 @@ def _reference_archive(
                 prefix=".reference-", dir=cache
             ) as temporary:
                 staged = Path(temporary) / "archive.zip"
-                _download_archive(url, token, deadline, staged)
+                _download_archive(url, token, deadline, staged, size)
                 with staged.open("rb") as stream:
                     _verify_archive(stream, size, digest)
                 staged.chmod(0o444)
@@ -230,7 +192,7 @@ def download(identifier: int, output: Path) -> None:
         or not token
     ):
         raise ValueError("Reference artifact API must use safe authenticated HTTPS")
-    deadline = time.monotonic() + 540
+    deadline = time.monotonic() + 420
     metadata = json.loads(_source_artifact_bytes(base, token, deadline, 1048576))
     if not isinstance(metadata, dict) or not isinstance(
         metadata.get("workflow_run"), dict

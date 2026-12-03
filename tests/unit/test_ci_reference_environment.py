@@ -6,17 +6,12 @@ import hashlib
 import io
 import json
 import stat
-import subprocess
 import sys
 import tarfile
 import threading
 import time
 import zipfile
-from email.message import Message
-from http.client import HTTPMessage
 from pathlib import Path
-from urllib.error import HTTPError
-from urllib.request import Request
 
 import pytest
 
@@ -25,76 +20,76 @@ from tools.ci import ci_reference_environment as environment
 pytestmark = pytest.mark.unit
 
 
-@pytest.mark.parametrize("fault", ("none", "tls", "permanent", "unsafe"))
-def test_reference_transfer_resumes_without_exposing_credentials(
+def test_reference_transfer_uses_disjoint_ranges_without_exposing_secrets(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    fault: str,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    calls = 0
+    data = bytes(range(251)) * (140000)
     output = tmp_path / "download.zip"
+    api_url = "https://api.github.com/repos/example/archive"
     signed_url = "https://blob.example/archive?secret=signed"
+    calls: list[tuple[int, int, str, str]] = []
+    lock = threading.Lock()
 
-    class Opener:
-        def open(self, request: Request, timeout: float) -> None:
-            assert request.get_header("Authorization") == "Bearer private-token"
-            headers = Message()
-            headers["Location"] = signed_url
-            raise HTTPError(request.full_url, 302, "Found", headers, None)
+    def read_range(
+        url: str,
+        token: str,
+        deadline: float,
+        start: int,
+        end: int,
+        total: int,
+    ) -> tuple[bytes, str]:
+        assert deadline > time.monotonic()
+        assert total == len(data)
+        assert 0 <= start <= end < len(data)
+        with lock:
+            calls.append((start, end, url, token))
+        return data[start : end + 1], signed_url
 
-    def run(arguments: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
-        nonlocal calls
-        calls += 1
-        assert "private-token" not in str(arguments)
-        assert "signed" not in str(arguments)
-        assert kwargs["input"] == "url = " + json.dumps(signed_url)
-        assert arguments[arguments.index("--tls-max") + 1] == "1.2"
-        assert arguments[arguments.index("--continue-at") + 1] == "-"
-        if calls == 1:
-            output.write_bytes(b"first ")
-        else:
-            assert output.read_bytes() == b"first "
-            with output.open("ab") as stream:
-                stream.write(b"last")
-        status = 35 if fault == "tls" and calls == 1 else 0
-        if fault == "permanent":
-            status = 22
-        return subprocess.CompletedProcess(arguments, status, "", signed_url)
+    monkeypatch.setattr(environment, "_source_artifact_range", read_range)
+    environment._download_archive(
+        api_url,
+        "private-token",
+        time.monotonic() + 60,
+        output,
+        len(data),
+    )
 
-    monkeypatch.setattr(environment, "build_opener", lambda *args: Opener())
-    monkeypatch.setattr(subprocess, "run", run)
-    monkeypatch.setattr(time, "sleep", lambda seconds: None)
-    if fault == "unsafe":
-        request = Request("https://api.example/archive")
-        with pytest.raises(ValueError, match="safe HTTPS"):
-            environment._ReferenceArtifactLocation().redirect_request(
-                request,
-                io.BytesIO(),
-                302,
-                "Found",
-                HTTPMessage(),
-                "http://unsafe.example",
-            )
-        assert calls == 0
-    elif fault == "permanent":
-        with pytest.raises(RuntimeError, match="exit 22") as error:
-            environment._download_archive(
-                "https://api.example/archive",
-                "private-token",
-                time.monotonic() + 60,
-                output,
-            )
-        assert signed_url not in str(error.value)
-        assert calls == 1
-    else:
+    assert output.read_bytes() == data
+    assert calls[0] == (0, 0, api_url, "private-token")
+    ranges = sorted((start, end) for start, end, _, _ in calls[1:])
+    assert ranges[0][0] == 1
+    assert all(
+        left[1] + 1 == right[0]
+        for left, right in zip(ranges[:-1], ranges[1:], strict=True)
+    )
+    assert ranges[-1][1] == len(data) - 1
+    assert all((url, token) == (signed_url, "") for _, _, url, token in calls[1:])
+    captured = capsys.readouterr()
+    assert "private-token" not in captured.out + captured.err
+    assert signed_url not in captured.out + captured.err
+
+
+def test_reference_transfer_refuses_an_existing_destination(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    output = tmp_path / "retained.zip"
+    output.write_bytes(b"retain")
+    monkeypatch.setattr(
+        environment,
+        "_source_artifact_range",
+        lambda *args: pytest.fail("existing output must be refused before transport"),
+    )
+    with pytest.raises(ValueError, match="already exists"):
         environment._download_archive(
-            "https://api.example/archive",
+            "https://api.github.com/repos/example/archive",
             "private-token",
             time.monotonic() + 60,
             output,
+            1,
         )
-        assert calls == (2 if fault == "tls" else 1)
-        assert output.read_bytes() == (b"first last" if fault == "tls" else b"first ")
+    assert output.read_bytes() == b"retain"
 
 
 @pytest.mark.parametrize("fault", ("none", "checksum", "symlink", "interrupted"))
@@ -112,9 +107,10 @@ def test_reference_host_cache_coalesces_and_rejects_unverified_bytes(
     entered = threading.Event()
     release = threading.Event()
 
-    def fetch(url: str, token: str, deadline: float, output: Path) -> None:
+    def fetch(url: str, token: str, deadline: float, output: Path, size: int) -> None:
         nonlocal calls
         calls += 1
+        assert size == len(data)
         output.write_bytes(data)
         entered.set()
         assert release.wait(timeout=5)
@@ -236,9 +232,12 @@ def test_reference_download_checks_identity_and_archive_before_publication(
         assert token == "test-token"
         return json.dumps([] if fault == "metadata" else metadata).encode()
 
-    def read_archive(url: str, token: str, deadline: float, output: Path) -> None:
+    def read_archive(
+        url: str, token: str, deadline: float, output: Path, size: int
+    ) -> None:
         assert url.endswith("/actions/artifacts/7/zip")
         assert token == "test-token"
+        assert size == len(payload)
         if fault == "destination":
             destination.mkdir()
             (destination / "original").write_text("preserve")

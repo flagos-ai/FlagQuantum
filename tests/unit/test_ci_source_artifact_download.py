@@ -804,6 +804,10 @@ def test_large_range_archive_preserves_real_cold_git_or_refuses_mixed_bytes(
     bundle: dict[str, Any],
     corrupt: bool,
 ) -> None:
+    # Coverage runs on self-hosted hosts with a real shared cache. This test
+    # deliberately corrupts the transport, so it must not inherit a valid host
+    # entry that would bypass the mocked byte stream.
+    monkeypatch.setenv("RUNNER_ENVIRONMENT", "github-hosted")
     original = b"".join(hashlib.sha256(str(i).encode()).digest() for i in range(180000))
     repository = tmp_path / "original repo"
     (repository / "range-payload.bin").write_bytes(original)
@@ -990,9 +994,9 @@ def test_slow_first_payload_does_not_serialize_other_ranges(
 
         def read1(self, size: int = -1) -> bytes:
             if self.tell() == 0 and self.content_start == 1:
-                assert another_payload_started.wait(
-                    timeout=5
-                ), "first payload serialized the transfer"
+                assert another_payload_started.wait(timeout=5), (
+                    "first payload serialized the transfer"
+                )
             return super().read1(size)
 
     class Opener:
