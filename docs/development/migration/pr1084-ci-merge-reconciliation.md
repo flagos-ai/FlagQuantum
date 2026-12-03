@@ -221,3 +221,11 @@ Both native sdist consumers now build from separate temporary project copies.
 Their actual archive, metadata and source-byte comparisons remain active.
 Two concurrent workers passed the real manifest and vocabulary reproducer.
 The separate Twine consumer passed using the existing packaging reference path.
+
+## Artifact transport fixture isolation
+
+Coverage shard 127 on 04d4851a0 reused a valid host archive while exercising an
+intentionally corrupted mock transport. This prevented the corruption branch
+from running. Transport fixtures now clear the inherited runner environment;
+cache-specific tests explicitly enable caching and keep their private cache.
+Production cache verification and corrupted-byte refusal are unchanged.

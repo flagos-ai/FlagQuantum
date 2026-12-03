@@ -28,6 +28,12 @@ ROOT = Path(__file__).resolve().parents[2]
 HEAD = "b" * 40
 
 
+@pytest.fixture(autouse=True)
+def isolate_runner_artifact_cache(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Transport fixtures start cold unless they explicitly test host caching."""
+    monkeypatch.delenv("RUNNER_ENVIRONMENT", raising=False)
+
+
 @pytest.mark.parametrize("corrupt", (False, True))
 def test_same_host_downloads_share_only_checksum_verified_bytes(
     tmp_path: Path,

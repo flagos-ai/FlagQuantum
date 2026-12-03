@@ -25,6 +25,12 @@ from tools.ci import ci_reference_environment as environment
 pytestmark = pytest.mark.unit
 
 
+@pytest.fixture(autouse=True)
+def isolate_runner_artifact_cache(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Transport fixtures start cold unless they explicitly test host caching."""
+    monkeypatch.delenv("RUNNER_ENVIRONMENT", raising=False)
+
+
 @pytest.mark.parametrize("fault", ("none", "tls", "permanent", "unsafe"))
 def test_reference_transfer_resumes_without_exposing_credentials(
     tmp_path: Path,
