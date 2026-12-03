@@ -420,7 +420,8 @@ def test_browser_tests_fetch_only_their_frozen_assets() -> None:
     assert "benchmarks" not in commands
     assert "--print-test-environment ftqc-reference" not in commands
     assert "qualtran==0.7.0" in commands
-    assert "graphviz==0.20.3" in commands
+    assert "graphviz==0.20.3" not in commands
+    assert "import graphviz" not in commands
     assert not any("setup-graphviz@" in str(action or "") for action in actions)
 
     action = yaml.safe_load(

@@ -671,11 +671,12 @@ The checked-in `ci.yml` defines thirty-eight jobs:
   under the unchanged marker expression on separate runners;
 - `browser-tests`: the complete drawer browser comparison in a minimal
   environment containing the project, CPU PyTorch, pytest, NumPy, locked
-  Qualtran, the Python `graphviz` package and the browser. Tests that invoke the
-  external `dot` executable belong to the separate rendering lane. This
-  producer fetches only the three frozen Qualtran drawing assets and pinned D3
-  library instead of preparing the complete reference-source and source-tool
-  profile;
+  Qualtran and the browser. Tests that invoke the external `dot` executable
+  belong to the separate rendering lane, while the frozen reference environment
+  retains the Python `graphviz` package because its upstream notebooks import
+  it. This producer fetches only the three frozen Qualtran drawing assets and
+  pinned D3 library instead of preparing the complete reference-source and
+  source-tool profile;
 - `graphviz-render`: the isolated renderer for tests carrying
   `graphviz_render`. It installs the pinned external Graphviz 14.1.2 binary
   without root, verifies both `dot -V` and an SVG smoke render, then runs the
