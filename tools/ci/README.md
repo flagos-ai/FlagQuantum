@@ -132,3 +132,12 @@ through the same descriptor used for safe extraction. Partial downloads remain
 private and only verified read-only files are published atomically. Consumers
 retain independent job-local wheel installation and source restoration. Each
 account removes only its own archives older than 24 hours.
+
+The FTQC reference consumers use the existing A800 CPU runner pool for trusted
+jobs. Current-run measurements on the generic pool showed proxy failures before
+actions started and first-writer reference downloads exceeding 540 seconds.
+A800 measurements restored the same producer artifact in 157.72 seconds for one
+consumer and 219.60 seconds for 32 consumers sharing one network transfer.
+These measurements cover verified download and extraction. Independent offline
+installation and reference tests remain required for each job. Fork pull
+requests retain the GitHub-hosted fallback and its existing capacity buckets.

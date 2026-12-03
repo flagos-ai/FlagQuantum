@@ -3711,8 +3711,8 @@ jobs:
   ftqc-reference:
     needs: [prepare-source, coverage-plan, ftqc-reference-plan]
     runs-on: >-
-      ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-      && 'flagquantum-cpu-general' || 'ubuntu-latest' }}
+      ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+      && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]' || '["ubuntu-latest"]') }}
     timeout-minutes: 90
     strategy:
       fail-fast: false

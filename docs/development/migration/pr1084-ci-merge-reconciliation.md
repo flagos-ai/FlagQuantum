@@ -229,3 +229,32 @@ intentionally corrupted mock transport. This prevented the corruption branch
 from running. Transport fixtures now clear the inherited runner environment;
 cache-specific tests explicitly enable caching and keep their private cache.
 Production cache verification and corrupted-byte refusal are unchanged.
+
+## Reference pool qualification
+
+On published head 04d4851a0, first-writer reference transfers still exceeded the
+540-second bound on generic BW1100/H800 runners. Some jobs failed before their
+first step when the configured proxy returned CONNECT 503. Host caching alone
+did not establish a reliable cold-start path on those hosts.
+
+The existing A800 CPU pool is selected for the 32 trusted reference shards.
+A800-171 restored artifact 15727090247 in 157.72 seconds for one consumer and
+219.60 seconds for 32 concurrent consumers with exactly one network transfer.
+Every consumer restored 261 entries. A800-172 restored the same archive into a
+fresh Python 3.12.15 virtual environment, installed all wheels offline, completed
+pip check and imported Torch 2.13.0+cpu, Galois, Kickmix Simulator and Qualtran.
+Download, verification and extraction took 107.75 seconds. The cumulative
+restoration and installation time was 229.52 seconds.
+
+The focused local routing and artifact suite passed 165 tests. The capacity
+policy test file has 69 pre-existing strict mypy errors on both the parent and
+modified revision. No strict-typing pass is claimed for that file. Ruff, Black,
+architecture, dependency and team scope checks passed for this change.
+Latest-head full CI, GPU checks and protection remain required before merging.
+
+A fixed candidate snapshot subsequently passed all 248 remote Linux acceptance
+tests, including the complete fifteen-to-one source file, artifact transports
+and the A800 routing policy. Its fresh offline restore took 129.97 seconds
+using the verified host cache. An earlier probe changed routing fixtures after
+pytest collection and was invalidated; its mixed-snapshot result is not cited
+as candidate acceptance.

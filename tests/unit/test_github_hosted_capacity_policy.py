@@ -338,7 +338,7 @@ def test_reference_shards_use_independent_trusted_capacity() -> None:
     rows = job["strategy"]["matrix"]["include"]
     assert [row["shard"] for row in rows] == list(range(32))
     assert "max-parallel" not in job["strategy"]
-    assert _normalized_route(job["runs-on"]) == _normalized_route(TRUSTED_CPU_ROUTE)
+    assert _normalized_route(job["runs-on"]) == _normalized_route(A800_CPU_ROUTE)
     assert all(
         row["hosted-bucket"] == (0, 1, 2, 3, 4, 6, 7)[row["shard"] % 7] for row in rows
     )
@@ -762,9 +762,7 @@ def test_container_builds_share_capacity_only_with_reference_shards() -> None:
     build_groups = _groups(publish)
     assert len(build_groups) == publish["strategy"]["max-parallel"] == 2
     reference = _document("ci.yml")["jobs"]["ftqc-reference"]
-    assert _normalized_route(TRUSTED_CPU_ROUTE) == _normalized_route(
-        reference["runs-on"]
-    )
+    assert _normalized_route(A800_CPU_ROUTE) == _normalized_route(reference["runs-on"])
     assert _groups(reference) & build_groups == build_groups
     for name, job in _github_hosted_jobs("ci.yml").items():
         if name == "ftqc-reference":
