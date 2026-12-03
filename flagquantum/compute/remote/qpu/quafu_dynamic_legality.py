@@ -9,7 +9,7 @@ from datetime import datetime
 from typing import Any
 
 from flagquantum.core.target_capabilities import TargetCapabilitySnapshot
-from flagquantum.runtime.dynamic.circuit import DynamicCircuit
+from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic.dialects.openqasm3 import export_dynamic_qasm3
 from flagquantum.runtime.dynamic.remote_capabilities import (
     dynamic_remote_requirements,

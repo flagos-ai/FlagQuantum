@@ -62,7 +62,9 @@ runs:
           index="${FQ_SELF_HOSTED_PYPI_INDEX:-$index}"
           if [ "$index" != https://pypi.org/simple ]; then
             for package in filelock setuptools; do
-              if ! curl -fsSL --max-time 5 "${index%/}/$package/" | grep -F "$package-" >/dev/null; then
+              # A bounded index response can contain valid links before timeout.
+              metadata="$(curl -fsSL --max-time 5 "${index%/}/$package/" || true)"
+              if ! grep -F "$package-" <<< "$metadata" >/dev/null; then
                 echo "::warning::Configured PyPI mirror is missing $package; using official PyPI for this job."
                 index=https://pypi.org/simple
                 break

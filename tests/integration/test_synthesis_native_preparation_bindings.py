@@ -18,8 +18,8 @@ from examples.synthesis.functions.state_preparation.prepare_state_and_amplitudes
 )
 from flagquantum import synth
 from flagquantum.compiler import ResourceEstimate
-from flagquantum.compiler._construction.frontend.python import _QuantumFunction
 from flagquantum.compiler.frontends._structured.verifier import HybridVerificationError
+from flagquantum.compiler.frontends.python.python import _QuantumFunction
 from flagquantum.synth import Const, Output, QBit, QNum, allocate, prepare_state, qfunc
 
 pytestmark = pytest.mark.integration

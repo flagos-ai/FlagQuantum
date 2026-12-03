@@ -7,10 +7,11 @@ from dataclasses import dataclass
 
 import torch
 
+from flagquantum.dynamic import DynamicCircuit
+
 from ...core.ir import Instruction
 from ._conditions import classical_width as _classical_width
 from ._conditions import instruction_condition_clauses as _instruction_condition_clauses
-from .circuit import DynamicCircuit
 from .execution import run_dynamic
 from .result import DynamicExecutionResult
 

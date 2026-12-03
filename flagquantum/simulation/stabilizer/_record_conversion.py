@@ -17,7 +17,7 @@ import torch
 
 from flagquantum.simulation.stabilizer._circuit_text import _annotated_stim_source
 
-from ...core.classical_control import is_classical_control_instruction
+from ...core.classical.control import is_classical_control_instruction
 from ...core.ir import CircuitIR, Instruction
 from ...errors import CapabilityError
 from ._measurement_file_validation import (

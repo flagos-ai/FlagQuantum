@@ -227,7 +227,9 @@ def test_portable_cpu_work_uses_general_or_validated_scale_sets() -> None:
         "triton-optional",
     ):
         job = jobs[name]
-        labels = '["self-hosted","linux","x64","flagquantum-cpu"]'
+        labels = (
+            '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]'
+        )
         if name == "triton-optional":
             # The generic CPU label also exists on legacy A800 hosts without
             # the provisioned MC550 wheel directories and network path.
@@ -443,9 +445,12 @@ def test_mixed_runtime_partitions_use_distinct_qualified_bw_recipients() -> None
         31: "fq-bw1100-2-cpu14-validation",
     }
     assert {index: rows[index]["runner"] for index in expected} == expected
-    assert all(row["runner"] == "flagquantum-a800-cpu" for row in rows[:30])
-    recipients = [row["runner"] for row in rows[30:]]
-    assert len(set(recipients)) == 98
+    pooled = set(range(30)) | {47, 68, 69, 85, 96, 124}
+    assert {
+        row["shard"] for row in rows if row["runner"] == "flagquantum-a800-cpu"
+    } == pooled
+    recipients = [row["runner"] for row in rows if row["shard"] not in pooled]
+    assert len(set(recipients)) == 92
     record = json.loads(
         (
             ROOT / "docs/development/migration/ci-cpu-cache-qualification.json"
@@ -470,10 +475,10 @@ def test_full_older_python_selections_cover_all_sixteen_shards_on_qualified_slot
     job = jobs["cpu-core-integration-tests"]
     rows = job["strategy"]["matrix"]["include"]
     assert {(row["python-version"], row["shard"]) for row in rows} == set(
-        product(("3.10", "3.11"), range(16))
+        product(("3.10", "3.11"), range(32))
     )
     recipients = {row["runner"] for row in rows}
-    assert len(rows) == 32
+    assert len(rows) == 64
     assert len(recipients) == 8
     record = json.loads(
         (

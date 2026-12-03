@@ -32,7 +32,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from tools.architecture.source_relocations import source_path
+from tools.architecture.source_relocations import source_path, source_paths
 
 try:
     import tomllib
@@ -472,7 +472,7 @@ def validate_contract(contract: dict[str, Any], maturity: dict[str, Any]) -> lis
                             "what was searched"
                         )
                     continue
-                if not source_path(REPO_ROOT, item).exists():
+                if not all(path.exists() for path in source_paths(REPO_ROOT, item)):
                     problems.append(f"{where}: evidence path does not exist: {item}")
 
     if not contract.get("baseline", {}).get("instrument"):

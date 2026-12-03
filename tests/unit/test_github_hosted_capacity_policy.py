@@ -23,7 +23,7 @@ CEILING = 8
 BUCKETS = frozenset(f"flagquantum-gh-{slot}" for slot in range(CEILING))
 TRUSTED_CPU_ROUTE = "${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'flagquantum-cpu-general' || 'ubuntu-latest' }}"
 BW_CPU_ROUTE = "${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'flagquantum-bw1100-cpu' || 'ubuntu-latest' }}"
-A800_CPU_ROUTE = '${{ fromJSON((github.event_name != \'pull_request\' || github.event.pull_request.head.repo.full_name == github.repository) && \'["self-hosted","linux","x64","flagquantum-cpu"]\' || \'["ubuntu-latest"]\') }}'
+A800_CPU_ROUTE = '${{ fromJSON((github.event_name != \'pull_request\' || github.event.pull_request.head.repo.full_name == github.repository) && \'["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]\' || \'["ubuntu-latest"]\') }}'
 BOUNDED_PYTEST_ADDOPTS = "-n 16 --dist=worksteal --durations=50"
 
 _MATRIX_REFERENCE = re.compile(r"\$\{\{\s*matrix\.([A-Za-z0-9_-]+)\s*\}\}")
@@ -373,8 +373,10 @@ def test_expensive_cpu_runtime_proofs_run_once_on_the_newest_python() -> None:
     assert all(row["runner"] == "flagquantum-a800-cpu" for row in rows[:30])
     assert rows[30]["runner"] == "fq-bw1100-16-cpu15-validation"
     assert rows[31]["runner"] == "fq-bw1100-2-cpu14-validation"
-    recipients = [row["runner"] for row in rows[30:]]
-    assert len(recipients) == len(set(recipients)) == 98
+    recipients = [
+        row["runner"] for row in rows if row["runner"] != "flagquantum-a800-cpu"
+    ]
+    assert len(recipients) == len(set(recipients)) == 92
     record = json.loads(
         (
             ROOT / "docs/development/migration/ci-cpu-cache-qualification.json"
@@ -787,7 +789,7 @@ def test_queue_uses_full_integration_suites_and_preserves_required_check_names()
     )
     assert (
         full["run"]
-        == "python tools/ci/ci_tier.py pr-default --shard-count 16 --shard-index ${{ matrix.shard }}"
+        == "python tools/ci/ci_tier.py pr-default --shard-count 32 --shard-index ${{ matrix.shard }}"
     )
     assert "if" not in full
     integration_rows = jobs["cpu-core-integration-tests"]["strategy"]["matrix"][
@@ -795,10 +797,10 @@ def test_queue_uses_full_integration_suites_and_preserves_required_check_names()
     ]
     for version in ("3.10", "3.11"):
         rows = [row for row in integration_rows if row["python-version"] == version]
-        assert sorted(row["shard"] for row in rows) == list(range(16))
+        assert sorted(row["shard"] for row in rows) == list(range(32))
         recipients = [row["runner"] for row in rows]
         assert len(set(recipients)) == 4
-        assert all(recipients.count(runner) == 4 for runner in set(recipients))
+        assert all(recipients.count(runner) == 8 for runner in set(recipients))
     coverage = next(
         s
         for s in _steps("ci.yml", "coverage-shard")
@@ -956,7 +958,7 @@ def test_coverage_data_stays_outside_the_source_tree_copied_by_mutation_tests():
     )
 
 
-def test_dependency_bounds_uses_checked_mirror_without_changing_torch_spec() -> None:
+def test_dependency_bounds_uses_explicit_mirror_without_changing_torch_spec() -> None:
     job = _document("ci.yml")["jobs"]["dependency-bounds"]
     isolated = next(
         step
@@ -966,7 +968,7 @@ def test_dependency_bounds_uses_checked_mirror_without_changing_torch_spec() -> 
     assert isolated["with"] == {
         "torch-spec": "${{ matrix.torch }}",
         "inherit-installed-dependencies": "false",
-        "self-hosted-pypi-index": "https://mirrors.aliyun.com/pypi/simple",
+        "self-hosted-pypi-index": "https://pypi.tuna.tsinghua.edu.cn/simple",
         "seed-wheel-responses": "true",
     }
     assert any(

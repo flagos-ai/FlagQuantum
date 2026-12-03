@@ -1816,23 +1816,6 @@
     },
     {
       "group": "dynamics",
-      "old": "flagquantum/simulation/lindblad_integrators.py",
-      "new": "flagquantum/simulation/dynamics/integrators.py",
-      "symbols": [
-        "_crank_nicolson_interval",
-        "_crank_nicolson_step",
-        "_krylov_exponential_interval",
-        "_runge_kutta_4_step",
-        "advance_interval",
-        "integrator_order",
-        "substeps_per_interval"
-      ],
-      "same_import_path": false,
-      "compatibility": "none",
-      "retirement": "internal path removed; consumers use authoritative owner"
-    },
-    {
-      "group": "dynamics",
       "old": "flagquantum/simulation/lindblad_request.py",
       "new": "flagquantum/simulation/dynamics/problem.py",
       "symbols": [
@@ -9398,7 +9381,7 @@
     {
       "group": "density-instrument-numerics",
       "old": "flagquantum/runtime/measurements.py",
-      "new": "flagquantum/simulation/density_matrix.py",
+      "new": "flagquantum/simulation/density_matrix/__init__.py",
       "symbols": [
         "_draw_probability_indices",
         "_DensityMatrixTarget"
@@ -9423,7 +9406,7 @@
     {
       "group": "density-instrument-numerics",
       "old": "flagquantum/runtime/_terminal_instruments.py",
-      "new": "flagquantum/simulation/density_matrix.py",
+      "new": "flagquantum/simulation/density_matrix/__init__.py",
       "symbols": [
         "_instrument_probabilities"
       ],
@@ -10467,7 +10450,7 @@
     {
       "group": "runtime-direct-seam-retirement",
       "old": "flagquantum/runtime/dynamic/_conditions.py",
-      "new": "flagquantum/core/classical_control.py",
+      "new": "flagquantum/core/classical/control.py",
       "symbols": [],
       "partial": true,
       "retired_private_members": [
@@ -32717,6 +32700,1373 @@
       "same_import_path": false,
       "compatibility": "none",
       "retirement": "Developer documentation moved with its implementation."
+    },
+    {
+      "group": "simulation/statevector",
+      "old": "flagquantum/circuit.py",
+      "new": "flagquantum/simulation/statevector/statistics.py",
+      "split_symbols": [
+        "_StatevectorExecutionStatistics"
+      ],
+      "partial": true,
+      "symbols": [
+        "_StatevectorExecutionStatistics"
+      ],
+      "same_import_path": false,
+      "retired_reexports": [
+        "_StatevectorExecutionStatistics"
+      ],
+      "remaining_imports": "Circuit uses the canonical type only for internal annotations; no historical forwarding interface"
+    },
+    {
+      "old": "flagquantum/core/classical_control.py",
+      "new": "flagquantum/core/classical/control.py",
+      "symbols": [
+        "is_classical_control_instruction",
+        "_integer",
+        "_condition_pair",
+        "_condition_clause",
+        "instruction_condition_clauses",
+        "validate_classical_control"
+      ],
+      "group": "core-classical-package",
+      "compatibility": "none"
+    },
+    {
+      "group": "core/classical",
+      "old": "flagquantum/runtime/dynamic/_conditions.py",
+      "new": "flagquantum/core/classical/control.py",
+      "split_symbols": [
+        "validate_condition_clauses",
+        "validate_disjunctive_clauses"
+      ],
+      "partial": true,
+      "symbols": [
+        "validate_condition_clauses",
+        "validate_disjunctive_clauses"
+      ],
+      "same_import_path": false,
+      "retired_reexports": [
+        "validate_condition_clauses",
+        "validate_disjunctive_clauses"
+      ],
+      "remaining_imports": "Construction and hybrid execution import Core directly; no old forwarding bindings"
+    },
+    {
+      "old": "flagquantum/simulation/density_matrix.py",
+      "new": "flagquantum/simulation/density_matrix/__init__.py",
+      "symbols": [
+        "_resolve_device",
+        "_resolve_density_dtype",
+        "density_matrix",
+        "_projector",
+        "_condition_clauses",
+        "_is_dynamic_instruction",
+        "_channel_operators",
+        "_read_classical_bits",
+        "_execute_density",
+        "_execute_density_ensemble",
+        "apply_unitary_density",
+        "apply_kraus_density",
+        "density_matrix_from_ir",
+        "reduced_density_matrix",
+        "expectation_z_density"
+      ],
+      "group": "density-matrix-package",
+      "same_import_path": true
+    },
+    {
+      "old": "flagquantum/simulation/density_matrix_dispatch.py",
+      "new": "flagquantum/simulation/density_matrix/dispatch.py",
+      "symbols": [
+        "density_matmul_route_stats",
+        "reset_density_matmul_route_stats",
+        "_density_matmul_kernel_match",
+        "_require_density_matmul_kernel",
+        "_density_matmul_declared",
+        "_apply_cataloged_density_matmul",
+        "_density_bmm"
+      ],
+      "group": "density-matrix-package",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/mcx.py",
+      "new": "flagquantum/compiler/construction/mcx.py",
+      "symbols": [
+        "_dirty_mcx",
+        "one_clean_mcx"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/program_types.py",
+      "new": "flagquantum/compiler/construction/program_types.py",
+      "symbols": [
+        "_QuantumRegister",
+        "_numeric_spec",
+        "_width_spec",
+        "QNum",
+        "QBit",
+        "QArray",
+        "allocate",
+        "reset",
+        "drop",
+        "qpe",
+        "select_rotation",
+        "quantize",
+        "hadamard_transform",
+        "unitary",
+        "qft",
+        "qct_type2",
+        "qst_type2",
+        "qct_qst_type2",
+        "qct_qst_type1",
+        "suzuki_trotter",
+        "qdrift",
+        "modular_exp",
+        "phase",
+        "cx",
+        "swap",
+        "crx",
+        "r",
+        "u",
+        "x",
+        "h",
+        "s",
+        "rx",
+        "rz",
+        "phase_gate",
+        "rzz",
+        "prepare_bell_state",
+        "prepare_ghz_state",
+        "prepare_amplitudes",
+        "prepare_state",
+        "inplace_prepare_amplitudes",
+        "inplace_prepare_state",
+        "prepare_uniform_interval_state",
+        "control",
+        "within",
+        "apply",
+        "adjoint",
+        "minimum",
+        "maximum"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/analysis/bit_facts.py",
+      "new": "flagquantum/compiler/construction/analysis/bit_facts.py",
+      "symbols": [
+        "BitFacts",
+        "facts",
+        "constant_facts",
+        "_choices",
+        "add_facts",
+        "multiply_facts"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/analysis/__init__.py",
+      "new": "flagquantum/compiler/construction/analysis/__init__.py",
+      "symbols": [],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/analysis/ranges.py",
+      "new": "flagquantum/compiler/construction/analysis/ranges.py",
+      "symbols": [
+        "unsigned_width",
+        "bitwise_width"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/analysis/arithmetic_rewrites.py",
+      "new": "flagquantum/compiler/construction/analysis/arithmetic_rewrites.py",
+      "symbols": [
+        "ArithmeticNormalization",
+        "normalize_arithmetic"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/analysis/lifetimes.py",
+      "new": "flagquantum/compiler/construction/analysis/lifetimes.py",
+      "symbols": [
+        "ValueLifetime",
+        "LifetimeAnalysis",
+        "analyze_lifetimes"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/frontend/phase.py",
+      "new": "flagquantum/compiler/frontends/python/phase.py",
+      "symbols": [
+        "expand_native_phase",
+        "capture_polynomial_phase"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/frontend/controlled_effects.py",
+      "new": "flagquantum/compiler/frontends/python/controlled_effects.py",
+      "symbols": [
+        "capture_controlled_effects"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/frontend/matrix.py",
+      "new": "flagquantum/compiler/frontends/python/matrix.py",
+      "symbols": [
+        "capture_controlled_unitary",
+        "capture_unitary"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/frontend/transforms.py",
+      "new": "flagquantum/compiler/frontends/python/transforms.py",
+      "symbols": [
+        "capture_transform",
+        "capture_modular_exp"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/frontend/phase_factors.py",
+      "new": "flagquantum/compiler/frontends/python/phase_factors.py",
+      "symbols": [
+        "expand_factored_phase",
+        "emit_factor",
+        "capture_sparse_predicate_phase"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/frontend/quantized.py",
+      "new": "flagquantum/compiler/frontends/python/quantized.py",
+      "symbols": [
+        "_reachable_marker",
+        "_Native",
+        "try_capture_quantized",
+        "_emit"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/frontend/rotation_table.py",
+      "new": "flagquantum/compiler/frontends/python/rotation_table.py",
+      "symbols": [
+        "capture_rotation_table"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/frontend/increment.py",
+      "new": "flagquantum/compiler/frontends/python/increment.py",
+      "symbols": [
+        "_emit",
+        "_target",
+        "capture_increment",
+        "is_increment_helper",
+        "capture_increment_call"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/frontend/regions.py",
+      "new": "flagquantum/compiler/frontends/python/regions.py",
+      "symbols": [
+        "_checked_effects",
+        "_emit_inverse",
+        "capture_unitary_within",
+        "capture_adjoint"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/frontend/evolution.py",
+      "new": "flagquantum/compiler/frontends/python/evolution.py",
+      "symbols": [
+        "capture_suzuki_trotter",
+        "capture_qdrift",
+        "_pauli_inputs",
+        "_Evolution",
+        "_emit_rotations",
+        "flush_evolutions",
+        "_observable_terms"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/frontend/control.py",
+      "new": "flagquantum/compiler/frontends/python/control.py",
+      "symbols": [
+        "is_composite_predicate",
+        "capture_control",
+        "capture_controlled_x"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/frontend/ports.py",
+      "new": "flagquantum/compiler/frontends/python/ports.py",
+      "symbols": [
+        "_Port",
+        "_resolve",
+        "_annotation_node",
+        "program_annotation_names",
+        "_ClassicalParameter",
+        "classical_parameters",
+        "quantum_port",
+        "program_ports"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/frontend/repeated_effects.py",
+      "new": "flagquantum/compiler/frontends/python/repeated_effects.py",
+      "symbols": [
+        "_contains_reset",
+        "capture_reset_loop"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/frontend/__init__.py",
+      "new": "flagquantum/compiler/frontends/python/__init__.py",
+      "symbols": [],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/frontend/predicate_views.py",
+      "new": "flagquantum/compiler/frontends/python/predicate_views.py",
+      "symbols": [
+        "has_predicate_views",
+        "predicate_views"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/frontend/classical.py",
+      "new": "flagquantum/compiler/frontends/python/classical.py",
+      "symbols": [
+        "_checked_real",
+        "_checked_integer",
+        "bind_inputs",
+        "classical_number",
+        "real_number",
+        "bind_helper"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/frontend/qpe.py",
+      "new": "flagquantum/compiler/frontends/python/qpe.py",
+      "symbols": [
+        "capture_qpe",
+        "_capture_effects"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/frontend/fixed_xor.py",
+      "new": "flagquantum/compiler/frontends/python/fixed_xor.py",
+      "symbols": [
+        "is_fixed_xor_helper",
+        "capture_fixed_xor"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/frontend/storage.py",
+      "new": "flagquantum/compiler/frontends/python/storage.py",
+      "symbols": [
+        "require_root_storage",
+        "declare_hidden",
+        "drop_hidden",
+        "hidden_declarations",
+        "capture_reset"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/frontend/numeric.py",
+      "new": "flagquantum/compiler/frontends/python/numeric.py",
+      "symbols": [
+        "has_numeric",
+        "needs_numeric",
+        "has_numeric_reads",
+        "reject_numeric_reads",
+        "_expression",
+        "_numeric_input",
+        "capture_numeric_expression",
+        "assign_numeric"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/frontend/python.py",
+      "new": "flagquantum/compiler/frontends/python/python.py",
+      "symbols": [
+        "_Source",
+        "_error",
+        "_annotation_name",
+        "_source",
+        "_QuantumFunction",
+        "qfunc",
+        "capture",
+        "capture_named"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/frontend/xor.py",
+      "new": "flagquantum/compiler/frontends/python/xor.py",
+      "symbols": [
+        "_predicate_expression",
+        "capture_expression_xor",
+        "_capture_boolean_xor"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/frontend/program.py",
+      "new": "flagquantum/compiler/frontends/python/program.py",
+      "symbols": [
+        "_Capture",
+        "_Body",
+        "capture_program"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/frontend/callback_controls.py",
+      "new": "flagquantum/compiler/frontends/python/callback_controls.py",
+      "symbols": [
+        "scalar_comparison",
+        "capture_predicate_x"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/frontend/statements.py",
+      "new": "flagquantum/compiler/frontends/python/statements.py",
+      "symbols": [
+        "_condition",
+        "capture_conditional",
+        "capture_statements"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/frontend/cnf.py",
+      "new": "flagquantum/compiler/frontends/python/cnf.py",
+      "symbols": [
+        "_terms",
+        "_bitwise_condition",
+        "capture_cnf_phase"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/frontend/callback_effects.py",
+      "new": "flagquantum/compiler/frontends/python/callback_effects.py",
+      "symbols": [
+        "emit_callback_effects"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/frontend/calls.py",
+      "new": "flagquantum/compiler/frontends/python/calls.py",
+      "symbols": [
+        "capture_helper_call"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/frontend/borrowed_expression.py",
+      "new": "flagquantum/compiler/frontends/python/borrowed_expression.py",
+      "symbols": [
+        "borrowed_expression"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/frontend/preparation.py",
+      "new": "flagquantum/compiler/frontends/python/preparation.py",
+      "symbols": [
+        "_number",
+        "capture_preparation"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/frontend/views.py",
+      "new": "flagquantum/compiler/frontends/python/views.py",
+      "symbols": [
+        "_require_builtin",
+        "static_integer",
+        "packed_locations",
+        "locations",
+        "gate_target",
+        "capture_loop",
+        "expand_loop",
+        "inline_mutable"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/scheduling/__init__.py",
+      "new": "flagquantum/compiler/construction/scheduling/__init__.py",
+      "symbols": [],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/scheduling/target.py",
+      "new": "flagquantum/compiler/construction/scheduling/target.py",
+      "symbols": [
+        "TargetError",
+        "Target",
+        "TargetProduct",
+        "compile_target"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/scheduling/selection.py",
+      "new": "flagquantum/compiler/construction/scheduling/selection.py",
+      "symbols": [
+        "Constraints",
+        "ConstructionBudget",
+        "CandidateRow",
+        "Recovery",
+        "Selection",
+        "_rank",
+        "_recover",
+        "_check_phase_target",
+        "select_arithmetic",
+        "select_register_program",
+        "_select_candidates"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/semantics/unitary.py",
+      "new": "flagquantum/compiler/construction/semantics/unitary.py",
+      "symbols": [
+        "unitary_instructions",
+        "_small_decomposition",
+        "_controlled_block",
+        "_pattern_block",
+        "_two_level_instructions",
+        "_givens_instructions"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/semantics/rotation_table.py",
+      "new": "flagquantum/compiler/construction/semantics/rotation_table.py",
+      "symbols": [
+        "emit_rotation_table"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/semantics/fixed_point_program.py",
+      "new": "flagquantum/compiler/construction/semantics/fixed_point_program.py",
+      "symbols": [
+        "FixedPointScope",
+        "emit_fixed_point_tables"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/semantics/reset_cycles.py",
+      "new": "flagquantum/compiler/construction/semantics/reset_cycles.py",
+      "symbols": [
+        "reset_cycle_template"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/semantics/_phase_polynomial.py",
+      "new": "flagquantum/compiler/construction/semantics/_phase_polynomial.py",
+      "symbols": [
+        "expand_phase"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/semantics/numeric_expression.py",
+      "new": "flagquantum/compiler/construction/semantics/numeric_expression.py",
+      "symbols": [
+        "WordExpression"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/semantics/borrowed_unitary.py",
+      "new": "flagquantum/compiler/construction/semantics/borrowed_unitary.py",
+      "symbols": [
+        "unitary_template_parts",
+        "owned_unitary_layout"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/semantics/qpe_control.py",
+      "new": "flagquantum/compiler/construction/semantics/qpe_control.py",
+      "symbols": [
+        "emit_controlled_effect"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/semantics/__init__.py",
+      "new": "flagquantum/compiler/construction/semantics/__init__.py",
+      "symbols": [],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/semantics/_fixed_word.py",
+      "new": "flagquantum/compiler/construction/semantics/_fixed_word.py",
+      "symbols": [
+        "exact_expression",
+        "fixed_xor_table",
+        "truth_cubes"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/semantics/spectral_powers.py",
+      "new": "flagquantum/compiler/construction/semantics/spectral_powers.py",
+      "symbols": [
+        "lower_spectral_powers"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/semantics/_sparse_predicate.py",
+      "new": "flagquantum/compiler/construction/semantics/_sparse_predicate.py",
+      "symbols": [
+        "sparse_predicate"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/semantics/cnf_phase.py",
+      "new": "flagquantum/compiler/construction/semantics/cnf_phase.py",
+      "symbols": [
+        "canonical_cnf",
+        "emit_cnf_phase"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/semantics/pauli_rotation.py",
+      "new": "flagquantum/compiler/construction/semantics/pauli_rotation.py",
+      "symbols": [
+        "checked_support",
+        "pauli_rotation_instructions"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/semantics/_phase_factors.py",
+      "new": "flagquantum/compiler/construction/semantics/_phase_factors.py",
+      "symbols": [
+        "preserve_factors"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/semantics/fixed_point.py",
+      "new": "flagquantum/compiler/construction/semantics/fixed_point.py",
+      "symbols": [
+        "FixedPointScalar",
+        "truncate_fixed_point",
+        "fixed_point_number",
+        "fixed_point_scalar",
+        "FixedPointBranches",
+        "FixedPointExpression"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/semantics/clean_unitary_proof.py",
+      "new": "flagquantum/compiler/construction/semantics/clean_unitary_proof.py",
+      "symbols": [
+        "_matrix",
+        "verify_clean_unitary",
+        "_replay_columns",
+        "verify_zero_preparation"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/codegen/arithmetic.py",
+      "new": "flagquantum/compiler/construction/codegen/arithmetic.py",
+      "symbols": [
+        "ScheduleEvent",
+        "ArithmeticCandidate",
+        "BoundArithmetic",
+        "_self_adjoint_gates",
+        "adjoint_value_candidate",
+        "_Allocation",
+        "_copy",
+        "_bitwise",
+        "_emit_arithmetic",
+        "_logical_cost",
+        "_schedule_normalized_arithmetic",
+        "schedule_arithmetic",
+        "lower_arithmetic"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/codegen/transforms.py",
+      "new": "flagquantum/compiler/construction/codegen/transforms.py",
+      "symbols": [
+        "_pattern_gate",
+        "_type2_instructions",
+        "_type1_instructions",
+        "_real_transform_instructions"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/codegen/registers.py",
+      "new": "flagquantum/compiler/construction/codegen/registers.py",
+      "symbols": [
+        "RegisterCandidate",
+        "schedule_register_program"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/codegen/controls.py",
+      "new": "flagquantum/compiler/construction/codegen/controls.py",
+      "symbols": [
+        "_array_controlled_x",
+        "_bounded_control_group",
+        "_modular_exp_instructions"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/codegen/__init__.py",
+      "new": "flagquantum/compiler/construction/codegen/__init__.py",
+      "symbols": [],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/codegen/gate_tape.py",
+      "new": "flagquantum/compiler/construction/codegen/gate_tape.py",
+      "symbols": [
+        "pack_gate_templates",
+        "check_gate_tape",
+        "expand_gate_tape"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/codegen/boolean.py",
+      "new": "flagquantum/compiler/construction/codegen/boolean.py",
+      "symbols": [
+        "_ordered_cubes",
+        "_disjoint_cubes",
+        "BooleanCandidateError",
+        "BooleanValueCandidate",
+        "_Expansion",
+        "lower_boolean_value"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/codegen/register_expansion.py",
+      "new": "flagquantum/compiler/construction/codegen/register_expansion.py",
+      "symbols": [
+        "is_register_function",
+        "expand_register_calls"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/codegen/preparation.py",
+      "new": "flagquantum/compiler/construction/codegen/preparation.py",
+      "symbols": [
+        "_uniform_interval"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/verification/profile.py",
+      "new": "flagquantum/compiler/construction/verification/profile.py",
+      "symbols": [
+        "uint_type",
+        "_positive_integer",
+        "_fail",
+        "_width",
+        "verify_construction"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/verification/register_verifier.py",
+      "new": "flagquantum/compiler/construction/verification/register_verifier.py",
+      "symbols": [
+        "_verify_body"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/verification/__init__.py",
+      "new": "flagquantum/compiler/construction/verification/__init__.py",
+      "symbols": [],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/verification/register_profile.py",
+      "new": "flagquantum/compiler/construction/verification/register_profile.py",
+      "symbols": [
+        "unitary_matrix",
+        "_check_real_preparation",
+        "equatorial_rotation",
+        "euler_rotation",
+        "register_type",
+        "register_width",
+        "record_fields",
+        "record_readouts",
+        "_publication",
+        "_publication_destinations",
+        "_publication_sources",
+        "_publication_layout",
+        "semantic_hidden_width",
+        "register_ports",
+        "_borrowed_program",
+        "_verify_borrowed_effects",
+        "verify_register_program",
+        "verify_operation_attributes"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/verification/bindings.py",
+      "new": "flagquantum/compiler/construction/verification/bindings.py",
+      "symbols": [
+        "verify_bindings"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/verification/constraints.py",
+      "new": "flagquantum/compiler/construction/verification/constraints.py",
+      "symbols": [
+        "CircuitLimits"
+      ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/analysis/README.md",
+      "new": "flagquantum/compiler/construction/analysis/README.md",
+      "symbols": [],
+      "group": "construction-package",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/frontend/README.md",
+      "new": "flagquantum/compiler/frontends/python/README.md",
+      "symbols": [],
+      "group": "construction-package",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/scheduling/README.md",
+      "new": "flagquantum/compiler/construction/scheduling/README.md",
+      "symbols": [],
+      "group": "construction-package",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/semantics/README.md",
+      "new": "flagquantum/compiler/construction/semantics/README.md",
+      "symbols": [],
+      "group": "construction-package",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/codegen/README.md",
+      "new": "flagquantum/compiler/construction/codegen/README.md",
+      "symbols": [],
+      "group": "construction-package",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/verification/README.md",
+      "new": "flagquantum/compiler/construction/verification/README.md",
+      "symbols": [],
+      "group": "construction-package",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/README.md",
+      "new": "flagquantum/compiler/construction/README.md",
+      "symbols": [],
+      "group": "construction-package",
+      "compatibility": "merged domain documentation"
+    },
+    {
+      "old": "flagquantum/runtime/dynamic/circuit.py",
+      "new": "flagquantum/dynamic.py",
+      "symbols": [
+        "DynamicCircuit"
+      ],
+      "group": "circuit-construction",
+      "compatibility": "historical public class locator; dynamic-circuit-v1 and pickle identity",
+      "public_compatibility_symbols": [
+        "DynamicCircuit"
+      ]
+    },
+    {
+      "old": "flagquantum/runtime/dynamic/circuit.py",
+      "new": "flagquantum/compiler/construction/dynamic.py",
+      "symbols": [
+        "_disjunctive_clauses"
+      ],
+      "group": "circuit-construction",
+      "partial": true,
+      "compatibility": "private reexport retired; class locator preserved separately",
+      "retired_reexports": [
+        "_disjunctive_clauses"
+      ]
+    },
+    {
+      "group": "drawer-registers",
+      "old": "flagquantum/drawer/register_tex.py",
+      "new": "flagquantum/drawer/registers/register_tex.py",
+      "compatibility": "none",
+      "symbols": [
+        "GateSymbol",
+        "RegisterLayout",
+        "register_circuit_tex"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-circuits",
+      "old": "flagquantum/drawer/text_drawer.py",
+      "new": "flagquantum/drawer/circuits/text_drawer.py",
+      "compatibility": "none",
+      "symbols": [
+        "_CurrentTotals",
+        "_Config",
+        "TextDrawer",
+        "draw_text"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-circuits",
+      "old": "flagquantum/drawer/mpl_drawer.py",
+      "new": "flagquantum/drawer/circuits/mpl_drawer.py",
+      "compatibility": "none",
+      "symbols": [
+        "resolve_legacy_options",
+        "MPLDrawer",
+        "draw_mpl"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-circuits",
+      "old": "flagquantum/drawer/latex_drawer.py",
+      "new": "flagquantum/drawer/circuits/latex_drawer.py",
+      "compatibility": "none",
+      "symbols": [
+        "_escape_text",
+        "_parameter_tex",
+        "_as_ir",
+        "_gate",
+        "_circuit_body",
+        "draw_latex"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-circuits",
+      "old": "flagquantum/drawer/paper_drawer.py",
+      "new": "flagquantum/drawer/circuits/paper_drawer.py",
+      "compatibility": "none",
+      "symbols": [
+        "draw_paper_circuit",
+        "_circuit_columns"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-circuits",
+      "old": "flagquantum/drawer/hybrid_drawer.py",
+      "new": "flagquantum/drawer/circuits/hybrid_drawer.py",
+      "compatibility": "none",
+      "symbols": [
+        "_layers",
+        "_vector_count",
+        "draw_hybrid"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-circuits",
+      "old": "flagquantum/drawer/hybrid_layers.py",
+      "new": "flagquantum/drawer/circuits/hybrid_layers.py",
+      "compatibility": "none",
+      "symbols": [
+        "_positive_count",
+        "ClassicalLayer"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-circuits",
+      "old": "flagquantum/drawer/ir_adapter.py",
+      "new": "flagquantum/drawer/circuits/ir_adapter.py",
+      "compatibility": "none",
+      "symbols": [
+        "DrawableCircuit",
+        "_parameter_values",
+        "_instruction_to_op",
+        "_op_qubits",
+        "_normalize_op",
+        "_qubit_count",
+        "_detected_qubit_count",
+        "to_drawable_circuit"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-circuits",
+      "old": "flagquantum/drawer/latex_figure.py",
+      "new": "flagquantum/drawer/circuits/latex_figure.py",
+      "compatibility": "none",
+      "symbols": [
+        "_document",
+        "_runtime_files",
+        "_write_runtime",
+        "_tool",
+        "_run",
+        "LatexFigure"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-circuits",
+      "old": "flagquantum/drawer/paper_tex.py",
+      "new": "flagquantum/drawer/circuits/paper_tex.py",
+      "compatibility": "none",
+      "symbols": [
+        "source_link",
+        "paper_circuit_tex"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-circuits",
+      "old": "flagquantum/drawer/style.py",
+      "new": "flagquantum/drawer/circuits/style.py",
+      "compatibility": "none",
+      "symbols": [
+        "_needs_mpl",
+        "_black_white",
+        "_black_white_dark",
+        "_sketch",
+        "_flagquantum",
+        "_flagquantum_sketch",
+        "_sketch_dark",
+        "_solarized_light",
+        "_solarized_dark",
+        "available_styles",
+        "use_style",
+        "_apply_style"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-circuits",
+      "old": "flagquantum/drawer/_hybrid_layout.py",
+      "new": "flagquantum/drawer/circuits/_hybrid_layout.py",
+      "compatibility": "none",
+      "symbols": [
+        "_shape_tex",
+        "_label_tex",
+        "_tensor_tex",
+        "_stage_tex",
+        "_quantum_tex",
+        "_readout_tex",
+        "_architecture",
+        "_width_guard",
+        "_paper_panel",
+        "_circuit_grid"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "compiler",
+      "old": "flagquantum/compiler/registers/_fourier_kernels.py",
+      "new": "flagquantum/compiler/registers/phase/_fourier_kernels.py",
+      "symbols": [
+        "qft_instructions"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Private Fourier recipe moved to phase family; direct consumers updated without forwarding."
+    },
+    {
+      "group": "compiler",
+      "old": "flagquantum/compiler/registers/_arithmetic_kernels.py",
+      "new": "flagquantum/compiler/registers/arithmetic/_arithmetic_kernels.py",
+      "symbols": [
+        "ripple_add",
+        "ripple_subtract_mod",
+        "ripple_add_modular",
+        "_ripple_add",
+        "multiply_accumulate",
+        "_multiplication_bits",
+        "square_accumulate",
+        "_validate_product_maps",
+        "_controlled_increment",
+        "constant_multiply_accumulate",
+        "xor_add_parts",
+        "comparison_xor",
+        "borrowed_less_xor"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Internal arithmetic implementation moved to arithmetic family; direct consumers use owner without forwarding."
+    },
+    {
+      "group": "compiler",
+      "old": "flagquantum/compiler/registers/arithmetic.py",
+      "new": "flagquantum/compiler/registers/arithmetic/addition.py",
+      "symbols": [
+        "controlled_add_or_subtract_ir",
+        "add_ir",
+        "measurement_add_or_subtract_ir"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Internal arithmetic implementation moved to arithmetic family; direct consumers use owner without forwarding."
+    },
+    {
+      "group": "compiler",
+      "old": "flagquantum/compiler/registers/arithmetic.py",
+      "new": "flagquantum/compiler/registers/arithmetic/__init__.py",
+      "symbols": [],
+      "same_import_path": true,
+      "compatibility": "none",
+      "retirement": "Module namespace becomes the owning arithmetic package; no former implementations are reexported."
+    },
+    {
+      "group": "compiler",
+      "old": "flagquantum/compiler/registers/qrom.py",
+      "new": "flagquantum/compiler/registers/lookup/qrom.py",
+      "symbols": [
+        "controlled_qrom_ir"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Implementation relocated to lookup/phase family; direct callers updated without forwarding."
+    },
+    {
+      "group": "compiler",
+      "old": "flagquantum/compiler/registers/qroam.py",
+      "new": "flagquantum/compiler/registers/lookup/qroam.py",
+      "symbols": [
+        "paired_lookup_ir"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Implementation relocated to lookup/phase family; direct callers updated without forwarding."
+    },
+    {
+      "group": "compiler",
+      "old": "flagquantum/compiler/registers/unary_iteration.py",
+      "new": "flagquantum/compiler/registers/lookup/unary_iteration.py",
+      "symbols": [
+        "unary_iteration_workspace",
+        "append_unary_iteration"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Implementation relocated to lookup/phase family; direct callers updated without forwarding."
+    },
+    {
+      "group": "compiler",
+      "old": "flagquantum/compiler/registers/phase_gradient.py",
+      "new": "flagquantum/compiler/registers/phase/phase_gradient.py",
+      "symbols": [
+        "phase_gradient_state_ir"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "Implementation relocated to lookup/phase family; direct callers updated without forwarding."
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/lindblad_integrators.py",
+      "new": "flagquantum/simulation/dynamics/integrators/runge_kutta.py",
+      "symbols": [
+        "_runge_kutta_4_step"
+      ],
+      "partial": true,
+      "same_import_path": false,
+      "compatibility": "none"
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/lindblad_integrators.py",
+      "new": "flagquantum/simulation/dynamics/integrators/krylov.py",
+      "symbols": [
+        "_krylov_exponential_interval"
+      ],
+      "partial": true,
+      "same_import_path": false,
+      "compatibility": "none"
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/lindblad_integrators.py",
+      "new": "flagquantum/simulation/dynamics/integrators/crank_nicolson.py",
+      "symbols": [
+        "_crank_nicolson_interval",
+        "_crank_nicolson_step"
+      ],
+      "partial": true,
+      "same_import_path": false,
+      "compatibility": "none"
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/lindblad_integrators.py",
+      "new": "flagquantum/simulation/dynamics/integrators/__init__.py",
+      "symbols": [
+        "advance_interval",
+        "integrator_order",
+        "substeps_per_interval"
+      ],
+      "partial": true,
+      "same_import_path": false,
+      "compatibility": "none"
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/dynamics/integrators.py",
+      "new": "flagquantum/simulation/dynamics/integrators/__init__.py",
+      "symbols": [],
+      "same_import_path": true,
+      "compatibility": "active owning package with policy and dispatch"
+    },
+    {
+      "group": "algorithms/chemistry",
+      "old": "flagquantum/algorithms/primitives/multiplexers/select_sparse.py",
+      "new": "flagquantum/algorithms/chemistry/sparse/select_sparse.py",
+      "symbols": [],
+      "same_import_path": false,
+      "compatibility": "none"
+    },
+    {
+      "group": "algorithms/chemistry",
+      "old": "flagquantum/algorithms/primitives/multiplexers/select_thc.py",
+      "new": "flagquantum/algorithms/chemistry/factorization/select_thc.py",
+      "symbols": [],
+      "same_import_path": false,
+      "compatibility": "none"
+    },
+    {
+      "group": "algorithms/chemistry",
+      "old": "flagquantum/algorithms/primitives/multiplexers/thc_rotations.py",
+      "new": "flagquantum/algorithms/chemistry/factorization/thc_rotations.py",
+      "symbols": [],
+      "same_import_path": false,
+      "compatibility": "none"
     }
   ],
   "retired_namespace_parents": [
@@ -32740,6 +34090,7 @@
     "docs/development/evidence",
     "flagquantum/simulation/native_cpu",
     "flagquantum/compiler/_hybrid",
-    "flagquantum/benchmarking"
+    "flagquantum/benchmarking",
+    "flagquantum/compiler/_construction"
   ]
 }

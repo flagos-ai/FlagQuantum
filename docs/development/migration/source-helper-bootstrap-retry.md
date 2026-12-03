@@ -22,3 +22,17 @@ Python with controlled transport failures, verifying successful recovery after
 a TLS error or HTTP 503, exactly three exhausted connection attempts, immediate
 HTTP 403 rejection and corrupted Git blob rejection. Black, Ruff and diff
 checks pass. Remote exact-head acceptance and whole-job timing remain required.
+
+## Fixture Git index isolation
+
+Before implementation: current coverage shard 136 fails at fixture git add,
+before source restoration runs. CI exports a shared source GIT_INDEX_FILE;
+temporary fixture repositories inherit it and contend across workers. Clear
+that variable for this test module so fixture and restoration Git commands use
+each temporary repository's own index. Preserve production source-index policy,
+object verification, tamper rejection and all assertions. Replay the complete
+module with a deliberately inherited external index and verify it is unchanged.
+
+Complete source archive suite: 47 passed in 3.19 seconds with four workers and
+an inherited external index sentinel. The sentinel bytes remain unchanged.
+Ruff, Black and diff checks pass. Current-head remote CI remains required.

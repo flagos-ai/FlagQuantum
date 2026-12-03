@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import pytest
 
-from flagquantum.compiler._construction.verification.register_profile import (
+from flagquantum.compiler.construction.verification.register_profile import (
     register_type,
 )
 from flagquantum.compiler.frontends._structured.model import Operation, Value, ValueId

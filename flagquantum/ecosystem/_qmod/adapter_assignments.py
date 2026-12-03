@@ -5,10 +5,11 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from ...compiler._construction.analysis.ranges import unsigned_width
-from ...compiler._construction.verification.register_profile import (
+from flagquantum.compiler.construction.analysis.ranges import unsigned_width
+from flagquantum.compiler.construction.verification.register_profile import (
     register_width,
 )
+
 from .adapter_model import (
     _Expression,
     _literal_angle,

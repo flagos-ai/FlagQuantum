@@ -4,7 +4,7 @@ import pytest
 import torch
 
 import flagquantum as fq
-from flagquantum.compiler._construction.mcx import _dirty_mcx, one_clean_mcx
+from flagquantum.compiler.construction.mcx import _dirty_mcx, one_clean_mcx
 from flagquantum.core.ir import Instruction
 
 pytestmark = pytest.mark.unit

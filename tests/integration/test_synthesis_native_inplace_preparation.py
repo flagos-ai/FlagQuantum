@@ -183,7 +183,7 @@ def test_operation_and_memory_budget_refuse() -> None:
 
 
 def test_public_exports_preserve_single_implementation_identity() -> None:
-    from flagquantum.compiler._construction import program_types
+    from flagquantum.compiler.construction import program_types
     from flagquantum.synth import _workflow as synthesis
 
     for name in ("inplace_prepare_amplitudes", "inplace_prepare_state"):

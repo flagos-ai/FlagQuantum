@@ -30,7 +30,7 @@ from flagquantum.core.target_capabilities import (
     TargetIdentity,
     match_target_capabilities,
 )
-from flagquantum.runtime.dynamic.circuit import DynamicCircuit
+from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic.post_routing import (
     _DynamicPostRoutingRematchDecision,
     evaluate_dynamic_post_routing_rematch,

@@ -16,7 +16,7 @@ from flagquantum.compute.local.cpu_target_capabilities import (
 )
 from flagquantum.runtime.results import ExecutionResult
 
-from ..core.classical_control import is_classical_control_instruction
+from ..core.classical.control import is_classical_control_instruction
 from ..core.ir import CircuitIR, MeasurementNode
 from ..core.runtime_config import RuntimeConfig
 from ..core.target_capabilities import (

@@ -212,7 +212,7 @@ def test_a_qubit_named_planner_estimate_refuses_the_wire_spelling():
 def test_dynamic_circuit_uses_qubit_wording():
     """A dynamic program names its operands the way every other entry point does."""
 
-    from flagquantum.runtime.dynamic.circuit import DynamicCircuit
+    from flagquantum.dynamic import DynamicCircuit
 
     program = (
         DynamicCircuit(n_qubits=2)

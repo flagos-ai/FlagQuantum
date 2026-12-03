@@ -2,13 +2,14 @@
 
 from typing import Any
 
+from flagquantum.dynamic import DynamicCircuit
+
 from .._conditions import (
     classical_width as _classical_width,
 )
 from .._conditions import (
     instruction_condition_clauses as _instruction_condition_clauses,
 )
-from ..circuit import DynamicCircuit
 
 
 def export_dynamic_qasm3(circuit: DynamicCircuit) -> str:

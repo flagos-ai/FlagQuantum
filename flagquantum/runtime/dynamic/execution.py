@@ -6,12 +6,13 @@ from time import perf_counter
 import torch
 
 from flagquantum.core.noise import NoiseModel
+from flagquantum.dynamic import DynamicCircuit
 from flagquantum.simulation.statevector import instruction as _statevector_instruction
 from flagquantum.simulation.statevector import (
     measurement_ops as _statevector_measurements,
 )
 
-from ...core.classical_control import validate_classical_control
+from ...core.classical.control import validate_classical_control
 from ...core.ir import Instruction
 from ...errors import ValidationError
 from ._conditions import classical_width, instruction_condition_clauses
@@ -28,7 +29,6 @@ from ._noise import (
 )
 from ._noise import apply_readout_error as _apply_readout_error
 from ._noise import validate_dynamic_noise as _validate_dynamic_noise
-from .circuit import DynamicCircuit
 from .result import DynamicExecutionResult
 
 

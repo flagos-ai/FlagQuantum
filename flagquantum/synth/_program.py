@@ -3,12 +3,12 @@
 from collections.abc import Mapping, Sequence
 from typing import Literal
 
-from flagquantum.compiler._construction.scheduling.selection import (
+from flagquantum.compiler.construction.scheduling.selection import (
     Constraints,
     ConstructionBudget,
     select_register_program,
 )
-from flagquantum.compiler._construction.scheduling.target import Target
+from flagquantum.compiler.construction.scheduling.target import Target
 from flagquantum.compiler.frontends._structured.model import HybridProgram
 from flagquantum.runtime.options import ExecutionOptions
 from flagquantum.runtime.planner.estimates import (

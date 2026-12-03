@@ -11,7 +11,7 @@ import pytest
 from examples.synthesis.compare_states import compare_states
 from examples.synthesis.pauli_evolution import load_terms, reference_sequence
 from flagquantum import synth
-from flagquantum.compiler._construction.frontend.program import capture_program
+from flagquantum.compiler.frontends.python.program import capture_program
 from tools.docs.synthesis_catalog import load_catalog
 from tools.validation.validate_qmod_large_pauli import original_terms
 

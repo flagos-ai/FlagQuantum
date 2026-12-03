@@ -11,63 +11,63 @@ from typing import Literal, overload
 from typing import get_type_hints as _class_type_hints
 
 from flagquantum.compiler import estimate_resources
-from flagquantum.compiler._construction import program_types
-from flagquantum.compiler._construction.codegen.arithmetic import ArithmeticCandidate
-from flagquantum.compiler._construction.frontend.python import (
-    Definition,
-    _QuantumFunction,
-    capture_named,
-)
-from flagquantum.compiler._construction.frontend.python import qfunc as qfunc
-from flagquantum.compiler._construction.program_types import (
+from flagquantum.compiler.construction import program_types
+from flagquantum.compiler.construction.codegen.arithmetic import ArithmeticCandidate
+from flagquantum.compiler.construction.program_types import (
     Const as Const,
 )
-from flagquantum.compiler._construction.program_types import (
+from flagquantum.compiler.construction.program_types import (
     Output as Output,
 )
-from flagquantum.compiler._construction.program_types import (
+from flagquantum.compiler.construction.program_types import (
     QArray as QArray,
 )
-from flagquantum.compiler._construction.program_types import (
+from flagquantum.compiler.construction.program_types import (
     QBit as QBit,
 )
-from flagquantum.compiler._construction.program_types import (
+from flagquantum.compiler.construction.program_types import (
     QNum as QNum,
 )
-from flagquantum.compiler._construction.program_types import (
+from flagquantum.compiler.construction.program_types import (
     adjoint as adjoint,
 )
-from flagquantum.compiler._construction.program_types import (
+from flagquantum.compiler.construction.program_types import (
     allocate as allocate,
 )
-from flagquantum.compiler._construction.program_types import (
+from flagquantum.compiler.construction.program_types import (
     apply as apply,
 )
-from flagquantum.compiler._construction.program_types import (
+from flagquantum.compiler.construction.program_types import (
     hadamard_transform as hadamard_transform,
 )
-from flagquantum.compiler._construction.program_types import (
+from flagquantum.compiler.construction.program_types import (
     phase as phase,
 )
-from flagquantum.compiler._construction.program_types import (
+from flagquantum.compiler.construction.program_types import (
     within as within,
 )
-from flagquantum.compiler._construction.scheduling.selection import (
+from flagquantum.compiler.construction.scheduling.selection import (
     Constraints,
     ConstructionBudget,
     Selection,
     select_arithmetic,
 )
-from flagquantum.compiler._construction.scheduling.target import Target
-from flagquantum.compiler._construction.verification.constraints import CircuitLimits
-from flagquantum.compiler._construction.verification.profile import uint_type
-from flagquantum.compiler._construction.verification.register_profile import (
+from flagquantum.compiler.construction.scheduling.target import Target
+from flagquantum.compiler.construction.verification.constraints import CircuitLimits
+from flagquantum.compiler.construction.verification.profile import uint_type
+from flagquantum.compiler.construction.verification.register_profile import (
     register_ports,
 )
 from flagquantum.compiler.frontends._structured.verifier import (
     Diagnostic,
     HybridVerificationError,
 )
+from flagquantum.compiler.frontends.python.python import (
+    Definition,
+    _QuantumFunction,
+    capture_named,
+)
+from flagquantum.compiler.frontends.python.python import qfunc as qfunc
 from flagquantum.compiler.lowering.basis_conversion import require_basis
 from flagquantum.compiler.synthesis.programs.preparation import (
     prepare_inputs as _prepare_inputs,
@@ -794,7 +794,7 @@ def _synthesize(
                 "typed qfunc programs own preparation and Output ports; omit scalar "
                 "inputs/state/constants/functions/preparation and use value mode"
             )
-        from flagquantum.compiler._construction.frontend.program import capture_program
+        from flagquantum.compiler.frontends.python.program import capture_program
 
         owned_program, owned_functions = capture_program(function, classical_inputs)
         owned_source = "python"

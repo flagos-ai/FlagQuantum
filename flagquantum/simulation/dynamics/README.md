@@ -1,5 +1,11 @@
 # Dynamics numerics
 
+Time integration policy and interval dispatch live in `integrators/__init__.py`.
+The Runge-Kutta, Crank-Nicolson and Krylov numerical implementations live in
+`integrators/runge_kutta.py`, `integrators/crank_nicolson.py` and
+`integrators/krylov.py`. Dispatch passes its current restart and substep policy
+to the implementations; unsupported method names still fail at the same boundary.
+
 Owns Lindblad generators, physical program numerical assembly and actions, problem validation, numerical integrators, density-matrix evolution and its adjoint. This is the numerical dynamics domain; other admitted evolution methods can join when implemented. Runtime evolution prepares requests and execution policy. Do not select resources, submit jobs or import Runtime.
 
 Allowed dependencies: Core operator and measurement semantics plus tensor numerics.

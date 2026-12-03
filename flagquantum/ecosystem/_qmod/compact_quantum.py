@@ -519,7 +519,7 @@ def candidate_tape(
 
 
 def emit_compact_region(owner: _Adapt, tape: Tape) -> None:
-    from ...compiler._construction.codegen.gate_tape import pack_gate_templates
+    from flagquantum.compiler.construction.codegen.gate_tape import pack_gate_templates
 
     token = owner.syntax.name
     ports = tuple(

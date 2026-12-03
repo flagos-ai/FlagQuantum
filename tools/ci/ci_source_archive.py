@@ -979,7 +979,29 @@ def cleanup_runner_containers() -> None:
             timeout=20,
         )
 
-    listing = docker("ps", "--all", "--no-trunc", "--format", "{{.ID}} {{.Image}}")
+    for attempt in range(2):
+        try:
+            listing = docker(
+                "ps",
+                "--all",
+                "--no-trunc",
+                "--format",
+                "{{.ID}} {{.Image}}",
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            detail = "Docker inventory timed out after 20 seconds"
+        else:
+            if listing.returncode == 0:
+                break
+            detail = (
+                f"Docker inventory exited {listing.returncode}: "
+                f"{listing.stderr.strip()[:500]}"
+            )
+        if attempt == 1:
+            raise RuntimeError(f"Cannot inventory previous CI containers: {detail}")
+        print(f"{detail}; retrying inventory once", flush=True)
+        time.sleep(0.5)
     candidates = []
     for line in listing.stdout.splitlines():
         identifier, _, image = line.partition(" ")
