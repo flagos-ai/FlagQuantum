@@ -102,7 +102,7 @@ families, the complete main/incoming developer-distribution union,
 and final all-domain G0 acceptance. At incoming head
 `0f813d6f25940a2c301d4e1468c1d34579a223cb`, the destination-aware union still
 contains 65 Python modules: 38 Benchmarking and 27 Testing modules. All 65
-current standalone destinations exist in #1084; 46 are present in main and 19
+current destination paths exist in #1084; 46 are present in main and 19
 remain incoming-only. The earlier 56-module inventory is historical. The
 current 46-module subset is not an acceptable replacement for this union.
 Comparison of the 46 overlapping destination blobs finds one incoming change:

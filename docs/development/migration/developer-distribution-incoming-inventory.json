@@ -24,7 +24,14 @@
     "tools/validation/src/flagquantum_validation/example_checks.py",
     "tools/validation/src/flagquantum_validation/notebook_execution.py"
   ],
-  "note": "Exact destination-aware planning inventory for the module union introduced by PR 1084. Legacy source values retain the pre-extraction package locators for mapping; destination is the current standalone-distribution path. Relative imports, dynamic consumers, packaging and scientific acceptance must be reconciled at integration. Watchdog already has its sole implementation in Runtime.",
+  "incoming_main_drift": [
+    {
+      "destination": "benchmarks/src/flagquantum_benchmarks/dynamic_remote_preflight.py",
+      "incoming_blob": "bc0357b48ebd9c04ffca2a77fb2a9a57e53bdf5f",
+      "main_blob": "dbe7ef173b8176b2c12f1918346ce34542abb4c8"
+    }
+  ],
+  "note": "Exact destination-aware planning inventory for the module union introduced by PR 1084. Legacy source values retain the pre-extraction package locators for mapping; destination is the current repository path. Relative imports, dynamic consumers, packaging and scientific acceptance must be reconciled at integration. Watchdog already has its sole implementation in Runtime.",
   "files": [
     {
       "source": "flagquantum/benchmarking/__init__.py",
