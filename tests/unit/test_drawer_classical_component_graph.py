@@ -273,6 +273,7 @@ def test_unknown_entry_and_unexecuted_assignment_failure() -> None:
         export_classical_component_graph_dot(record, state.assignments)
 
 
+@pytest.mark.graphviz_render
 def test_closed_state_child_effect_lifetimes_and_real_render(tmp_path: Path) -> None:
     from xml.etree import ElementTree
 

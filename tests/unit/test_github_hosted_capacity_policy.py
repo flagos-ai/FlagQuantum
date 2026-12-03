@@ -404,6 +404,7 @@ def test_browser_tests_fetch_only_their_frozen_assets() -> None:
     assert "--print-test-environment ftqc-reference" not in commands
     assert "qualtran==0.7.0" in commands
     assert "graphviz==0.20.3" in commands
+    assert not any("setup-graphviz@" in str(action or "") for action in actions)
 
     action = yaml.safe_load(
         (ROOT / ".github/actions/prepare-browser-test-inputs/action.yml").read_text()
@@ -426,6 +427,7 @@ def test_browser_tests_fetch_only_their_frozen_assets() -> None:
     assert "browser-tests" in _document("ci.yml")["jobs"]["ci-complete"]["needs"]
     coverage = _document("ci.yml")["jobs"]["coverage"]
     assert "browser-tests" in coverage["needs"]
+    assert "graphviz-render" in coverage["needs"]
 
 
 def test_pull_requests_use_compatibility_smoke_on_older_python() -> None:
@@ -600,6 +602,7 @@ def test_coverage_shards_are_combined_before_the_policy_is_enforced() -> None:
         "coverage-shard",
         "browser-tests",
         "ftqc-reference",
+        "graphviz-render",
     ]
     assert final["runs-on"] == A800_CPU_ROUTE
     assert final["timeout-minutes"] == 20
@@ -619,6 +622,7 @@ def test_coverage_shards_are_combined_before_the_policy_is_enforced() -> None:
     assert "needs.coverage-shard.result" in commands
     assert "needs.browser-tests.result" in commands
     assert "needs.ftqc-reference.result" in commands
+    assert "needs.graphviz-render.result" in commands
     download = next(step for step in source_steps if step.get("id") == "coverage-data")
     assert "python3 -I tools/ci/ci_coverage_artifacts.py" in download["run"]
     assert '--run-id "$GITHUB_RUN_ID"' in download["run"]
@@ -645,7 +649,7 @@ def test_coverage_download_validation_refuses_partial_or_corrupt_inputs(
 ):
     directory = tmp_path / "coverage-data"
     directory.mkdir()
-    reference_count = 32
+    reference_count = 34
     total = count + reference_count
     for i in range(total):
         with sqlite3.connect(directory / f".coverage.{i}") as connection:
@@ -970,6 +974,7 @@ def test_pr_gate_template_preserves_strict_checks_without_a_merge_queue() -> Non
         "coverage-shard",
         "browser-tests",
         "ftqc-reference",
+        "graphviz-render",
     ],
 )
 def test_integration_aggregation_never_accepts_an_unsuccessful_suite(
@@ -977,7 +982,8 @@ def test_integration_aggregation_never_accepts_an_unsuccessful_suite(
 ) -> None:
     job = (
         "coverage"
-        if upstream in ("coverage-shard", "browser-tests", "ftqc-reference")
+        if upstream
+        in ("coverage-shard", "browser-tests", "ftqc-reference", "graphviz-render")
         else "cpu-core-3-12"
     )
     command = _steps("ci.yml", job)[0]["run"]
@@ -987,6 +993,7 @@ def test_integration_aggregation_never_accepts_an_unsuccessful_suite(
         "coverage-shard",
         "browser-tests",
         "ftqc-reference",
+        "graphviz-render",
     ):
         command = command.replace(
             "${{ needs." + name + ".result }}",

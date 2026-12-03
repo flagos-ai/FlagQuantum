@@ -74,6 +74,7 @@ def source_names() -> dict[str, str]:
     }
 
 
+@pytest.mark.graphviz_render
 def test_entire_original_and_native_notebooks(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -193,6 +194,7 @@ def test_full_recursive_costs_and_annotations_match_source(repetitions: int) -> 
     )
 
 
+@pytest.mark.graphviz_render
 def test_dot_tables_edges_and_customization_match_source() -> None:
     import pydot
     from qualtran.bloqs.for_testing.with_call_graph import TestBloqWithCallGraph

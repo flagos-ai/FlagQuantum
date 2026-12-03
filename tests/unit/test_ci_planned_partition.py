@@ -16,7 +16,14 @@ from tools.ci import ci_tier
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
-COMMAND = (sys.executable, "-m", "pytest", "-m", "integration and not slow", "-q")
+COMMAND = (
+    sys.executable,
+    "-m",
+    "pytest",
+    "-m",
+    "integration and not slow and not graphviz_render",
+    "-q",
+)
 
 
 def test_shared_plan_preserves_selection_without_global_recollection(
@@ -373,7 +380,14 @@ def test_reference_cli_preserves_the_complete_marker_and_failure_status(
     )
     assert calls == [
         (
-            (sys.executable, "-m", "pytest", "-m", "ftqc_reference", "-q"),
+            (
+                sys.executable,
+                "-m",
+                "pytest",
+                "-m",
+                "ftqc_reference and not graphviz_render",
+                "-q",
+            ),
             {"cwd": ROOT, "count": 32, "index": 3, "dry_run": False},
         )
     ]

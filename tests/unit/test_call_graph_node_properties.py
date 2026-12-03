@@ -77,6 +77,7 @@ def properties_from_dot(dot: str) -> list[dict[str, str]]:
 
 @pytest.mark.parametrize("title", ["root", '<x & "y">', "Unicode θ", "same\ntitle"])
 @pytest.mark.parametrize("detail", ["", "T count = 4", '<a & "b">\nsecond line'])
+@pytest.mark.graphviz_render
 def test_rectangular_details_match_unmodified_base(title: str, detail: str) -> None:
     import networkx as nx
     from qualtran.drawing.bloq_counts_graph import _CallGraphDrawerBase
@@ -132,6 +133,7 @@ def test_rectangular_details_match_unmodified_base(title: str, detail: str) -> N
         {"label": "", "shape": "point"},
     ],
 )
+@pytest.mark.graphviz_render
 def test_complete_properties_replace_source_labels_without_mutation(
     properties: dict[str, str],
 ) -> None:
@@ -178,6 +180,7 @@ def test_complete_properties_replace_source_labels_without_mutation(
     ]
 
 
+@pytest.mark.graphviz_render
 def test_property_values_cannot_create_additional_nodes_or_edges() -> None:
     text = 'x"]; injected -> other; //\n\\ tail'
     dot = export_call_graph_dot(
@@ -192,6 +195,7 @@ def test_property_values_cannot_create_additional_nodes_or_edges() -> None:
 
 @pytest.mark.parametrize("depth", [0, 1, None])
 @pytest.mark.parametrize("mode", ["detail", "properties"])
+@pytest.mark.graphviz_render
 def test_typed_and_concrete_factories_forward_only_visible_callbacks(
     depth: int | None,
     mode: str,

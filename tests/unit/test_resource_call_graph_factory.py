@@ -123,6 +123,7 @@ def native_title(node: ResourceCall) -> str:
 @pytest.mark.parametrize(
     "family", ["and-positive", "and-negative", "swap", "symbolic-swap"]
 )
+@pytest.mark.graphviz_render
 def test_factory_matches_source_full_rows_edges_and_svg(
     family: str, depth: int | None, aggregation: GateAggregation
 ) -> None:

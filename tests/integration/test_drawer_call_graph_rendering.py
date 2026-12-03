@@ -64,6 +64,7 @@ def _svg_labels(
     return nodes, edges
 
 
+@pytest.mark.graphviz_render
 def test_svg_rendering_thc_resource_cutoff(dot: str) -> None:
     model = select_thc_cost(2, 4, 8, 1)
     source = export_modeled_call_graph_dot(model, max_depth=0, aggregation="total_t")
@@ -72,12 +73,14 @@ def test_svg_rendering_thc_resource_cutoff(dot: str) -> None:
     assert edges == {}
 
 
+@pytest.mark.graphviz_render
 def test_svg_surfaces_graphviz_diagnostic(dot: str) -> None:
     with pytest.raises(RuntimeError, match="Graphviz SVG rendering failed:"):
         render_call_graph_svg("not a DOT graph", executable=dot)
 
 
 @pytest.mark.ftqc_reference
+@pytest.mark.graphviz_render
 def test_svg_labels_match_locked_graphviz_fixture(dot: str) -> None:
     pytest.importorskip("qualtran")
     from qualtran.bloqs.for_testing import TestBloqWithCallGraph

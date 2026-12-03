@@ -41,6 +41,7 @@ SOURCE = (
         ("TypedGraphDrawer", True, True),
     ],
 )
+@pytest.mark.graphviz_render
 def test_three_styles_against_source(
     drawer_name: str, pretty: bool, typed: bool
 ) -> None:
@@ -112,6 +113,7 @@ def test_three_styles_against_source(
     assert len(svg.findall(".//{*}g[@class='edge']")) == 8
 
 
+@pytest.mark.graphviz_render
 def test_boundary_uses_formal_output_name_and_multiplicity() -> None:
     bit = quantum_bit_type()
     signature = Signature((Register("published<&", bit, side=RegisterSide.RIGHT),))
@@ -126,6 +128,7 @@ def test_boundary_uses_formal_output_name_and_multiplicity() -> None:
         export_component_graph_dot(record, pretty=False, typed=True)
 
 
+@pytest.mark.graphviz_render
 def test_directional_array_boundaries_follow_formal_spelling() -> None:
     register = Register("input", quantum_bit_type(), (1, 2))
     builder = ComponentProgramBuilder(Signature((register,)))

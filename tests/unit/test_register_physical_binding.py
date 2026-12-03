@@ -47,7 +47,7 @@ pytestmark = pytest.mark.unit
 def test_existing_append_consumer_uses_actual_private_lifetimes(
     monkeypatch: pytest.MonkeyPatch, consumer: str, factory_created: bool
 ) -> None:
-    from flagquantum.compiler.registers.arithmetic.addition import addition
+    import flagquantum.compiler.registers.arithmetic.addition as addition
     from flagquantum.compiler.registers.lookup.qrom_table import QromTable
     from tests.unit.test_register_bindings import (
         NativeContract,

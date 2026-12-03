@@ -160,6 +160,7 @@ def test_invalid_aggregation_and_empty_rows_follow_source_dispatch() -> None:
 
 @pytest.mark.parametrize("aggregation", get_args(GateAggregation))
 @pytest.mark.parametrize("depth", [0, 1, None])
+@pytest.mark.graphviz_render
 def test_existing_modeled_entry_preserves_full_costs(
     depth: int | None, aggregation: GateAggregation
 ) -> None:
@@ -177,6 +178,7 @@ def test_existing_modeled_entry_preserves_full_costs(
     ElementTree.fromstring(render_call_graph_svg(dot))
 
 
+@pytest.mark.graphviz_render
 def test_formatting_callback_boundary_accepts_escape_sensitive_values() -> None:
     from flagquantum.drawer.call_graph import export_call_graph_dot
 

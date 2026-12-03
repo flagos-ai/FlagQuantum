@@ -67,6 +67,7 @@ def _svg_text(source: str, xpath: str = ".//{*}text") -> list[str]:
     ]
 
 
+@pytest.mark.graphviz_render
 def test_graph_dtype_and_musical_score(monkeypatch: pytest.MonkeyPatch) -> None:
     display = import_module("IPython.display")
     reference = import_module("qualtran.drawing")
@@ -122,6 +123,7 @@ def test_typed_boundary_differs_by_endpoint() -> None:
     assert dot.count("encoding='uint'") == 1
 
 
+@pytest.mark.graphviz_render
 def test_grouped_programs_and_negative_inputs(monkeypatch: pytest.MonkeyPatch) -> None:
     display = import_module("IPython.display")
     source = import_module("qualtran.drawing")
@@ -148,6 +150,7 @@ def test_grouped_programs_and_negative_inputs(monkeypatch: pytest.MonkeyPatch) -
 @pytest.mark.parametrize(
     "aggregation", ["factored", "total_t", "t_and_ccz", "beverland"]
 )
+@pytest.mark.graphviz_render
 def test_call_graph_profiles(
     monkeypatch: pytest.MonkeyPatch, aggregation: GateAggregation
 ) -> None:
@@ -164,6 +167,7 @@ def test_call_graph_profiles(
     assert "3" in new
 
 
+@pytest.mark.graphviz_render
 def test_prebuilt_graph_and_symbolic_markdown(monkeypatch: pytest.MonkeyPatch) -> None:
     display = import_module("IPython.display")
     sympy = import_module("sympy")
