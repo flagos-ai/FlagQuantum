@@ -21,7 +21,11 @@ def rotation_table_words(
     if type(uncompute) is not bool:
         raise ValueError("Rotation preparation direction must be boolean")
 
-    weights = [0.0] * size + [abs(value) ** 2 for value in coefficients]
+    # NumPy scalar squaring uses multiplication. Python float power can round
+    # differently and move a half-integer ROM word across its quantization boundary.
+    weights = [0.0] * size + [
+        magnitude * magnitude for magnitude in map(abs, coefficients)
+    ]
     for node in range(size - 1, 0, -1):
         weights[node] = weights[2 * node] + weights[2 * node + 1]
     if not isclose(sqrt(weights[1]), 1, rel_tol=1e-5, abs_tol=1e-8):

@@ -229,6 +229,53 @@ def test_sdk_real_bounded_signature_stream_amplitudes_and_clean_work(
         else:
             normalized.append(leaf)
     source_leaves = normalized
+    # Register import expands each one-qubit matrix through Cirq's own recipe.
+    # Keep the scalar phase in that connected recipe at the same primitive
+    # granularity, and independently check its full local operator first.
+    expanded = []
+    anchor = min(operation.qubits)
+    for leaf in source_leaves:
+        if not isinstance(leaf.gate, cirq.MatrixGate) or len(leaf.qubits) != 1:
+            expanded.append(leaf)
+            continue
+        recipe = []
+        for gate in cirq.decompose_once(leaf):
+            if isinstance(gate.gate, (cirq.XPowGate, cirq.YPowGate)) and gate not in (
+                cirq.X(*gate.qubits),
+                cirq.Y(*gate.qubits),
+            ):
+                angle = np.pi * float(gate.gate.exponent)
+                rotation = (
+                    cirq.rx(angle)
+                    if isinstance(gate.gate, cirq.XPowGate)
+                    else cirq.ry(angle)
+                )
+                recipe.append(rotation.on(*gate.qubits))
+                gate = cirq.global_phase_operation(
+                    np.exp(1j * angle * (gate.gate.global_shift + 0.5))
+                )
+            if isinstance(gate.gate, cirq.GlobalPhaseGate):
+                exponent = float(np.angle(complex(gate.gate.coefficient))) / np.pi
+                if exponent:
+                    recipe.extend(
+                        (
+                            cirq.X(anchor),
+                            cirq.Z(anchor) ** exponent,
+                            cirq.X(anchor),
+                            cirq.Z(anchor) ** exponent,
+                        )
+                    )
+            else:
+                recipe.append(gate)
+        order = tuple(dict.fromkeys((anchor, *leaf.qubits)))
+        np.testing.assert_allclose(
+            cirq.Circuit(recipe).unitary(qubit_order=order),
+            cirq.Circuit(leaf).unitary(qubit_order=order),
+            atol=3e-15,
+            rtol=0,
+        )
+        expanded.extend(recipe)
+    source_leaves = expanded
     mapping = dict(zip(operation.qubits, range(width), strict=True))
     available = iter(work)
     assert len(actual.circuit.instructions) == len(source_leaves)
