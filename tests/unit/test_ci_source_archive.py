@@ -473,6 +473,8 @@ def test_cleanup_inventory_retries_once_and_refuses_unknown_containers(
         (1, "0000000000000000", True, None, False),
         (1, "0000000000000000", False, "DOCKER_HOST", False),
         (1, "0000000000000000", False, "DOCKER_CONTEXT", False),
+        (1, "0000000000000000", False, "DOCKER_CONFIG", False),
+        (1, "0000000000000000", False, "saved-context", False),
     ],
 )
 def test_cleanup_recognizes_runner_without_docker_authority(
@@ -490,9 +492,15 @@ def test_cleanup_recognizes_runner_without_docker_authority(
     monkeypatch.setenv("RUNNER_ENVIRONMENT", "self-hosted")
     monkeypatch.setenv("RUNNER_NAME", "cpu03")
     monkeypatch.setenv("GITHUB_WORKSPACE", str(tmp_path))
-    for name in ("DOCKER_HOST", "DOCKER_CONTEXT"):
+    for name in ("DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG"):
         monkeypatch.delenv(name, raising=False)
-    if endpoint:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    if endpoint == "saved-context":
+        (tmp_path / ".docker").mkdir()
+        (tmp_path / ".docker" / "config.json").write_text(
+            '{"currentContext": "remote"}'
+        )
+    elif endpoint:
         monkeypatch.setenv(endpoint, "test-endpoint")
     monkeypatch.setattr(archive.shutil, "which", lambda _: "/usr/bin/docker")
     monkeypatch.setattr(archive.os, "access", lambda *args: socket_access)

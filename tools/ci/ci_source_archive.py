@@ -972,6 +972,8 @@ def cleanup_runner_containers() -> None:
     if (
         not os.environ.get("DOCKER_HOST")
         and not os.environ.get("DOCKER_CONTEXT")
+        and not os.environ.get("DOCKER_CONFIG")
+        and not (Path.home() / ".docker" / "config.json").exists()
         and Path("/proc/self/status").is_file()
         and not os.access("/var/run/docker.sock", os.R_OK | os.W_OK)
     ):
