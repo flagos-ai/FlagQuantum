@@ -241,6 +241,8 @@ def test_render_tests_are_split_into_parallel_subten_minute_shards() -> None:
     document = yaml.safe_load((root / ".github/workflows/ci.yml").read_text())
     job = document["jobs"]["graphviz-render"]
     assert job["timeout-minutes"] <= 10
+    assert "flagquantum-cpu-general" in job["runs-on"]
+    assert "ubuntu-latest" in job["runs-on"]
     assert job["strategy"] == {
         "fail-fast": False,
         "matrix": {
@@ -252,6 +254,9 @@ def test_render_tests_are_split_into_parallel_subten_minute_shards() -> None:
         },
     }
     assert "matrix.hosted-bucket" in job["concurrency"]["group"]
+    assert "matrix.shard" in job["concurrency"]["group"]
+    assert "self-hosted-{0}-graphviz-render-{1}" in job["concurrency"]["group"]
+    assert "|| 'gh'" in job["concurrency"]["group"]
     command = next(
         step["run"] for step in job["steps"] if step.get("id") == "graphviz-tests"
     )

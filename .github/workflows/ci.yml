@@ -3910,7 +3910,7 @@ jobs:
 
   graphviz-render:
     needs: [prepare-source, coverage-plan, ftqc-reference-plan]
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'flagquantum-cpu-general' || 'ubuntu-latest' }}
     timeout-minutes: 10
     strategy:
       fail-fast: false
@@ -3929,7 +3929,7 @@ jobs:
       actions: read
       contents: read
     concurrency:
-      group: flagquantum-gh-${{ matrix.hosted-bucket }}
+      group: flagquantum-${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('self-hosted-{0}-graphviz-render-{1}', github.run_id, matrix.shard) || 'gh' }}-${{ matrix.hosted-bucket }}
       queue: max
     env:
       FQ_COVERAGE_SHARDS: ${{ needs.coverage-plan.outputs.count }}
