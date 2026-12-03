@@ -7,6 +7,9 @@ inputs:
   environment:
     description: Destination for the rootless Graphviz environment.
     required: true
+  micromamba:
+    description: Optional pre-downloaded pinned micromamba binary to verify and reuse.
+    required: false
 runs:
   using: composite
   steps:
@@ -15,7 +18,13 @@ runs:
       env:
         FQ_GRAPHVIZ_CACHE: ${{ inputs.cache }}
         FQ_GRAPHVIZ_ENVIRONMENT: ${{ inputs.environment }}
+        FQ_GRAPHVIZ_MICROMAMBA: ${{ inputs.micromamba }}
       run: |
-        python tools/ci/ci_graphviz.py \
-          --cache "$FQ_GRAPHVIZ_CACHE" \
+        arguments=(
+          --cache "$FQ_GRAPHVIZ_CACHE"
           --environment "$FQ_GRAPHVIZ_ENVIRONMENT"
+        )
+        if [[ -n "$FQ_GRAPHVIZ_MICROMAMBA" ]]; then
+          arguments+=(--micromamba "$FQ_GRAPHVIZ_MICROMAMBA")
+        fi
+        python tools/ci/ci_graphviz.py "${arguments[@]}"

@@ -36,6 +36,7 @@ from tools.ftqc_source_inputs import read_inventory
 ArtifactProfile = Literal["full", "graphviz"]
 
 _GRAPHVIZ_REQUIREMENT_ROOTS = (
+    "black",
     "cirq-core",
     "graphviz",
     "ipykernel",

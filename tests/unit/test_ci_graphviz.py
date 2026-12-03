@@ -71,6 +71,47 @@ def test_micromamba_uses_the_versioned_official_binary_asset(
     ]
 
 
+def test_supplied_micromamba_is_digest_verified_and_avoids_download(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cache = tmp_path / "cache"
+    source = tmp_path / "micromamba"
+    source.write_bytes(b"verified binary")
+    digest = ci_graphviz._digest(source)
+    monkeypatch.setattr(
+        ci_graphviz,
+        "_distribution",
+        lambda: ("linux-64", digest),
+    )
+    monkeypatch.setattr(
+        ci_graphviz,
+        "_download",
+        lambda *arguments: pytest.fail("supplied micromamba must not be downloaded"),
+    )
+
+    binary = ci_graphviz._ensure_micromamba(cache, source)
+
+    assert binary.read_bytes() == source.read_bytes()
+    assert binary.stat().st_mode & 0o777 == 0o755
+
+
+def test_supplied_micromamba_fails_closed_on_digest_mismatch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "micromamba"
+    source.write_bytes(b"unexpected binary")
+    monkeypatch.setattr(
+        ci_graphviz,
+        "_distribution",
+        lambda: ("linux-64", "0" * 64),
+    )
+
+    with pytest.raises(ValueError, match="Supplied micromamba SHA-256 mismatch"):
+        ci_graphviz._ensure_micromamba(tmp_path / "cache", source)
+
+    assert not (tmp_path / "cache/micromamba").exists()
+
+
 class _Response:
     def __init__(self, body: bytes, length: int | None = None) -> None:
         self._body = body
@@ -122,7 +163,8 @@ def test_install_uses_pinned_conda_forge_and_replaces_stale_output(
     verified: list[Path] = []
     persisted: list[Path] = []
 
-    def ensure(cache_path: Path) -> Path:
+    def ensure(cache_path: Path, supplied: Path | None = None) -> Path:
+        assert supplied is None
         cache_path.mkdir(parents=True, exist_ok=True)
         binary.write_bytes(b"binary")
         return binary
@@ -261,6 +303,22 @@ def test_render_tests_are_split_into_parallel_subten_minute_shards() -> None:
         "${{ needs.ftqc-reference-plan.outputs.graphviz-artifact-id }}"
     )
     assert restore["with"]["profile"] == "graphviz"
+    micromamba = next(
+        step
+        for step in job["steps"]
+        if step.get("uses") == "./.github/actions/download-artifact"
+    )
+    assert micromamba["with"]["name"] == (
+        "micromamba-${{ github.sha }}-${{ github.run_attempt }}"
+    )
+    prepare = next(
+        step
+        for step in job["steps"]
+        if step.get("uses") == "./.github/actions/prepare-graphviz"
+    )
+    assert prepare["with"]["micromamba"] == (
+        "${{ steps.graphviz-micromamba.outputs.path }}/micromamba"
+    )
     assert job["strategy"] == {
         "fail-fast": False,
         "matrix": {
@@ -290,3 +348,36 @@ def test_render_tests_are_split_into_parallel_subten_minute_shards() -> None:
 
     coverage = document["jobs"]["coverage"]
     assert coverage["env"]["FQ_REFERENCE_SHARDS"] == "39"
+
+
+def test_graphviz_setup_shares_one_pinned_micromamba_producer() -> None:
+    import yaml
+
+    root = Path(__file__).resolve().parents[2]
+    document = yaml.safe_load((root / ".github/workflows/ci.yml").read_text())
+    plan = document["jobs"]["ftqc-reference-plan"]
+    producer = next(
+        step
+        for step in plan["steps"]
+        if step.get("name") == ("Download and verify pinned micromamba once")
+    )
+    assert "--download-only" in producer["run"]
+    upload = next(
+        step
+        for step in plan["steps"]
+        if step.get("uses") == "./.github/actions/upload-artifact"
+        and step.get("with", {}).get("name", "").startswith("micromamba-")
+    )
+    assert upload["with"] == {
+        "name": "micromamba-${{ github.sha }}-${{ github.run_attempt }}",
+        "path": "${{ runner.temp }}/fq-micromamba/micromamba",
+        "compression-level": 0,
+        "if-no-files-found": "error",
+    }
+    ftqc_reference = document["jobs"]["ftqc-reference"]
+    node = next(
+        step
+        for step in ftqc_reference["steps"]
+        if step.get("uses") == "actions/setup-node@v6"
+    )
+    assert node["with"] == {"node-version": "24"}
