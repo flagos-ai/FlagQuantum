@@ -79,3 +79,21 @@ empty supplementary groups, no-new-privileges setting and inaccessible socket.
 The cleanup change passed 87 source-restoration and transport tests, Ruff, Black
 and strict typing of the changed tool. Graphviz runtime preparation is being
 handled separately before the next complete reference run.
+
+## Isolated Graphviz coverage producer
+
+The integration branch now keeps real SVG rendering in the independent
+`graphviz-render` job rather than installing the external binary in every
+reference partition. That job uploads the same source-bound coverage database
+as the other producers, and the final `coverage` job requires its success and
+combines its database. The aggregation-policy regression and the documented
+smoke/unit boundary were updated to include this producer while retaining the
+dependency-free baseline and the `540s` execution deadline.
+
+Run `47062733808` at `7d7f4e427d5c2719cdc03d875ecf1e18e2c0f0ef` exposed both
+stale expectations in `cpu-core-3-12-tests (1)`. The source recovery retry
+completed and the test lane executed 3,848 tests with 3,846 passing and 454
+skipped; the two failures were these aggregation and documentation policy
+assertions. The failed run remains failed evidence. The corrected tree retains
+all source identity, coverage-count, Graphviz-rendering and external-binary
+requirements and requires a fresh exact-head CI run.

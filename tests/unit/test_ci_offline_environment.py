@@ -538,13 +538,15 @@ def test_coverage_aggregation_uses_the_producers_locked_environment() -> None:
         "coverage-shard",
         "browser-tests",
         "ftqc-reference",
+        "graphviz-render",
     ]
     assert aggregate["timeout-minutes"] == 20
     commands = [step.get("run", "") for step in aggregate["steps"]]
     assert (
         "test '${{ needs.coverage-shard.result }}' = success && "
         "test '${{ needs.browser-tests.result }}' = success && "
-        "test '${{ needs.ftqc-reference.result }}' = success"
+        "test '${{ needs.ftqc-reference.result }}' = success && "
+        "test '${{ needs.graphviz-render.result }}' = success"
     ) in commands
     assert "python tools/ci/check_coverage.py" in commands
 

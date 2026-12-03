@@ -280,7 +280,7 @@ python tools/ci/ci_tier.py pr-default
 ```
 
 This runs `(smoke or unit) and not ftqc_reference and not graphviz_render`. It
-must stay fast, local, and free of torchrun, GPU, benchmark generation,
+must stay fast, local, and free of torchrun, GPU, benchmark generation, or
 distributed setup, and the external Graphviz binary. The baseline must not
 require torchrun, process groups, benchmark execution, GPU hardware, or
 distributed setup.
