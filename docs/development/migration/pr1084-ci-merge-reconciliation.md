@@ -258,3 +258,13 @@ and the A800 routing policy. Its fresh offline restore took 129.97 seconds
 using the verified host cache. An earlier probe changed routing fixtures after
 pytest collection and was invalidated; its mixed-snapshot result is not cited
 as candidate acceptance.
+
+
+The first A800 routing revision retained the generic pool's concurrency prefix.
+Two additional repository policies correctly rejected that inconsistent prefix.
+The reference concurrency group now uses the existing self-hosted prefix with
+independent run and shard keys. Both policies and the expanded routing, checkout,
+offline and Graphviz suite passed locally (185 tests across the focused runs).
+The fixed remote Linux candidate passed 275 tests including the complete CPU
+routing policy. Additional MC550 failures in this run stopped during plan
+artifact download and fallback API transport, before executing tests.

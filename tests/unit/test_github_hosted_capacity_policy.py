@@ -343,8 +343,9 @@ def test_reference_shards_use_independent_trusted_capacity() -> None:
         row["hosted-bucket"] == (0, 1, 2, 3, 4, 6, 7)[row["shard"] % 7] for row in rows
     )
     concurrency = job["concurrency"]["group"]
-    assert "format('a100-cpu-{0}-ftqc-reference-{1}', github.run_id, matrix.shard)" in (
-        concurrency
+    assert (
+        "format('self-hosted-{0}-ftqc-reference-{1}', github.run_id, matrix.shard)"
+        in (concurrency)
     )
     assert "|| 'gh'" in concurrency
     assert "-${{ matrix.hosted-bucket }}" in concurrency
