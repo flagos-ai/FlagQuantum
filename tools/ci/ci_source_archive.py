@@ -14,6 +14,7 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 import tarfile
 import tempfile
 import time
@@ -565,6 +566,99 @@ def _source_artifact_zip(url: str, token: str, deadline: float, size: int) -> by
         return first + b"".join(executor.map(fetch, ranges))
 
 
+def _shared_source_artifact_zip(
+    url: str,
+    token: str,
+    deadline: float,
+    size: int,
+    digest: str,
+    *,
+    cache: Path = Path("/dev/shm/flagquantum-source-artifacts"),
+) -> bytes:
+    """Coalesce identical Linux runner downloads and reverify every cache hit."""
+    if os.environ.get("RUNNER_ENVIRONMENT") != "self-hosted" or sys.platform != "linux":
+        return _source_artifact_zip(url, token, deadline, size)
+    import fcntl
+
+    try:
+        cache.mkdir(mode=0o1777)
+        cache.chmod(0o1777)
+    except FileExistsError as error:
+        if cache.is_symlink() or not cache.is_dir():
+            raise ValueError(
+                "Shared source artifact cache is not a directory"
+            ) from error
+    key = digest.removeprefix("sha256:")
+    target = cache / (key + ".zip")
+    # Sticky-directory entries cannot be replaced by another runner account.
+    # The lock contains no data and supports locking through a read descriptor.
+    lock_path = cache / (key + ".lock")
+    try:
+        descriptor = os.open(lock_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        try:
+            descriptor = os.open(
+                lock_path,
+                os.O_RDONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_NONBLOCK,
+                0o444,
+            )
+            os.fchmod(descriptor, 0o444)
+        except FileExistsError:
+            descriptor = os.open(lock_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(descriptor, "rb") as lock:
+        if not stat.S_ISREG(os.fstat(lock.fileno()).st_mode):
+            raise ValueError("Source artifact cache lock is not a regular file")
+        waiting = False
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError as error:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError(
+                        "Shared source artifact wait deadline exceeded"
+                    ) from error
+                if not waiting:
+                    print(
+                        "Waiting for this host's identical source artifact transfer",
+                        flush=True,
+                    )
+                    waiting = True
+                time.sleep(min(0.25, max(0.0, deadline - time.monotonic())))
+        if target.exists() or target.is_symlink():
+            with os.fdopen(
+                os.open(target, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb"
+            ) as stream:
+                if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                    raise ValueError("Cached source artifact is not a regular file")
+                raw = stream.read(size + 1)
+            if (
+                len(raw) != size
+                or "sha256:" + hashlib.sha256(raw).hexdigest() != digest
+            ):
+                raise ValueError("Cached source artifact size or SHA-256 differs")
+            print("Reused and SHA-256 verified this host's source artifact", flush=True)
+            return raw
+        raw = _source_artifact_zip(url, token, deadline, size)
+        if len(raw) != size or "sha256:" + hashlib.sha256(raw).hexdigest() != digest:
+            raise ValueError("Source artifact size or SHA-256 differs")
+        with tempfile.NamedTemporaryFile(prefix=".source-", dir=cache) as staged:
+            staged.write(raw)
+            staged.flush()
+            os.fchmod(staged.fileno(), 0o444)
+            os.link(staged.name, target)
+        # Each runner removes only its own expired immutable files.
+        cutoff = time.time() - 86400
+        for path in cache.glob("*.zip"):
+            try:
+                metadata = path.lstat()
+            except FileNotFoundError:
+                continue
+            if metadata.st_uid == os.getuid() and metadata.st_mtime < cutoff:
+                path.unlink(missing_ok=True)
+        return raw
+
+
 def download_source_artifact(
     api: str,
     repository: str,
@@ -604,7 +698,9 @@ def download_source_artifact(
         or not token
     ):
         raise ValueError("Invalid source artifact identity or existing retry output")
-    deadline = time.monotonic() + 220
+    deadline = time.monotonic() + (
+        400 if os.environ.get("RUNNER_ENVIRONMENT") == "self-hosted" else 220
+    )
     base = f"{api.rstrip('/')}/repos/{repository}/actions"
     print("Verifying source artifact workflow identity", flush=True)
     run = json.loads(
@@ -657,8 +753,8 @@ def download_source_artifact(
     ):
         raise ValueError("Source artifact identity or integrity metadata differs")
     print("Recovering verified source artifact byte ranges", flush=True)
-    raw = _source_artifact_zip(
-        f"{base}/artifacts/{identifier}/zip", token, deadline, size
+    raw = _shared_source_artifact_zip(
+        f"{base}/artifacts/{identifier}/zip", token, deadline, size, digest
     )
     if len(raw) != size or "sha256:" + hashlib.sha256(raw).hexdigest() != digest:
         raise ValueError("Source artifact size or SHA-256 differs")

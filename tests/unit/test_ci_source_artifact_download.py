@@ -28,6 +28,61 @@ ROOT = Path(__file__).resolve().parents[2]
 HEAD = "b" * 40
 
 
+@pytest.mark.parametrize("corrupt", (False, True))
+def test_same_host_downloads_share_only_checksum_verified_bytes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    corrupt: bool,
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    monkeypatch.setenv("RUNNER_ENVIRONMENT", "self-hosted")
+    monkeypatch.setattr(source.sys, "platform", "linux")
+    data = b"sealed source artifact" * 1024
+    digest = "sha256:" + hashlib.sha256(data).hexdigest()
+    calls = 0
+    entered = threading.Event()
+    release = threading.Event()
+
+    def fetch(url: str, token: str, deadline: float, size: int) -> bytes:
+        nonlocal calls
+        calls += 1
+        entered.set()
+        assert release.wait(timeout=5)
+        return data
+
+    monkeypatch.setattr(source, "_source_artifact_zip", fetch)
+    cache = tmp_path / "host-cache"
+
+    def consume() -> bytes:
+        return source._shared_source_artifact_zip(
+            "https://api.example/archive",
+            "token",
+            time.monotonic() + 10,
+            len(data),
+            digest,
+            cache=cache,
+        )
+
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        futures = [executor.submit(consume) for _ in range(8)]
+        assert entered.wait(timeout=5)
+        release.set()
+        assert [future.result(timeout=10) for future in futures] == [data] * 8
+    assert calls == 1
+    target = cache / (digest.removeprefix("sha256:") + ".zip")
+    assert target.stat().st_mode & 0o777 == 0o444
+    if corrupt:
+        target.chmod(0o644)
+        target.write_bytes(b"corrupt")
+        with pytest.raises(ValueError, match="SHA-256"):
+            consume()
+        assert calls == 1
+    else:
+        assert consume() == data
+        assert calls == 1
+
+
 def _git(directory: Path, *arguments: str, data: bytes | None = None) -> bytes:
     return subprocess.check_output(
         ["git", "-C", str(directory), *arguments],
@@ -380,7 +435,7 @@ def test_actual_precheckout_loader_verifies_blob_before_running_real_source_reco
     )
     lines = step["run"].splitlines()
     assert (
-        lines[0] == "timeout --kill-after=5s 235s python3 - <<'PYTHON'"
+        lines[0] == "timeout --kill-after=5s 415s python3 - <<'PYTHON'"
         and lines[-1] == "PYTHON"
     )
     script = "\n".join(lines[1:-1])

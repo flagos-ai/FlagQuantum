@@ -150,3 +150,24 @@ code cell parses as Python, no maintained executable reference remains at the
 retired path, and `git diff --check` passes. The rendering job itself completed
 in 346 seconds, below the 600-second shard target. This source correction
 requires a fresh exact-head CI run; the preceding run remains failed evidence.
+
+## Concurrent source-consumer recovery
+
+Runs 47090215488 and 47093215962 exposed a remaining transport bottleneck.
+Source recovery timed out before test execution when many jobs independently
+downloaded the same 17-MB artifact. The previous single-consumer probe did not
+cover that load.
+
+Self-hosted Linux recovery now shares a content-addressed source archive in
+/dev/shm using a cross-account file lock and immutable publication. Run, head,
+attempt, size, SHA-256, safe members and Git identity checks remain mandatory.
+Every consumer rehashes the bytes. The bounded self-hosted deadline is 400
+seconds, with a 415-second outer command and seven-minute step limit. Hosted
+consumers retain their 220-second internal deadline.
+
+A BW1100 probe with sixteen concurrent consumers downloaded the 17,143,694-byte
+archive once, verified every consumer and completed in 288.59 seconds. Separate
+runner accounts fqbw02 and fqbw03 also populated and reused a checksum-verified
+fixture. The source and transport regression suite passed 201 tests, including bounded network retries. These
+probes qualify the recovery mechanism only. Latest-head full CI, GPU and branch
+protection remain the merge condition.

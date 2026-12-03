@@ -74,7 +74,8 @@ inside it, so a previous job's retained source directories cannot block or
 contaminate a later job. No older directory is removed or overwritten.
 
 Source artifact recovery uses up to eight 4-MiB byte-range reads under the
-shared 220-second deadline. It reuses the first safe HTTPS redirect
+shared 400-second deadline on self-hosted runners and 220 seconds elsewhere.
+It reuses the first safe HTTPS redirect
 without API credentials, retries a failed range at most five times, and checks
 Content-Range, total length and the original whole-archive SHA256 before safe
 extraction and atomic publication. A correct whole response remains accepted
@@ -109,3 +110,10 @@ A healthy range retains its connection while reads make progress. The shared
 there is no additional 15-second wall clock that interrupts a healthy stream.
 Only actual transient transport failures resume the missing suffix, with at
 most two retries and the same exact-byte verification.
+
+Self-hosted Linux consumers coalesce identical source archives through a
+content-addressed, immutable cache in /dev/shm. A cross-account file lock
+permits one network transfer per host. Every consumer independently verifies
+archive size and SHA-256 after current run, head and attempt validation. Each
+account removes only its own cache archives older than 24 hours. The outer
+recovery timeout is 415 seconds inside a seven-minute step.
