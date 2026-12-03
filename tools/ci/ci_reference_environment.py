@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.metadata
 import json
 import os
 import platform
@@ -20,7 +21,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from http.client import HTTPMessage
 from pathlib import Path
-from typing import IO
+from typing import IO, Literal
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import Request, build_opener
@@ -30,6 +31,28 @@ from tools.ci.ci_source_archive import (
     _source_artifact_bytes,
     _SourceArtifactRedirect,
 )
+from tools.ftqc_source_inputs import read_inventory
+
+ArtifactProfile = Literal["full", "graphviz"]
+
+_GRAPHVIZ_REQUIREMENT_ROOTS = (
+    "cirq-core",
+    "graphviz",
+    "ipykernel",
+    "matplotlib",
+    "nbconvert",
+    "nbformat",
+    "numpy",
+    "packaging",
+    "pydot",
+    "pytest",
+    "pytest-cov",
+    "pytest-xdist",
+    "qualtran",
+    "sympy",
+    "torch",
+)
+_GRAPHVIZ_ASSETS = frozenset({"d3-7.9.0.min.js"})
 
 
 class _ReferenceArtifactLocation(_SourceArtifactRedirect):
@@ -142,6 +165,95 @@ def _identity() -> dict[str, str]:
     }
 
 
+def _dependency_closure(
+    roots: tuple[str, ...],
+    requirements_by_name: dict[str, tuple[str, ...]],
+) -> frozenset[str]:
+    """Resolve the installed, marker-applicable dependency closure."""
+    from packaging.requirements import InvalidRequirement, Requirement
+    from packaging.utils import canonicalize_name
+
+    pending = [canonicalize_name(root) for root in roots]
+    resolved: set[str] = set()
+    while pending:
+        name = pending.pop()
+        if name in resolved:
+            continue
+        requirements = requirements_by_name.get(name)
+        if requirements is None:
+            raise ValueError(f"Reference profile dependency is not installed: {name}")
+        resolved.add(name)
+        for raw_requirement in requirements:
+            try:
+                requirement = Requirement(raw_requirement)
+            except InvalidRequirement as error:
+                raise ValueError(
+                    f"Invalid dependency metadata for {name}: {raw_requirement}"
+                ) from error
+            if requirement.marker is not None and not requirement.marker.evaluate():
+                continue
+            pending.append(canonicalize_name(requirement.name))
+    return frozenset(resolved)
+
+
+def _installed_distribution_map() -> dict[str, importlib.metadata.Distribution]:
+    from packaging.utils import canonicalize_name
+
+    distributions: dict[str, importlib.metadata.Distribution] = {}
+    for distribution in importlib.metadata.distributions():
+        installed_name = distribution.metadata.get("Name")
+        if installed_name is None:
+            continue
+        distributions[canonicalize_name(installed_name)] = distribution
+    return distributions
+
+
+def _graphviz_requirements() -> str:
+    distributions = _installed_distribution_map()
+    closure = _dependency_closure(
+        _GRAPHVIZ_REQUIREMENT_ROOTS,
+        {
+            name: tuple(distribution.requires or ())
+            for name, distribution in distributions.items()
+        },
+    )
+    lines = []
+    for name in sorted(closure):
+        distribution = distributions[name]
+        display_name = distribution.metadata.get("Name")
+        if display_name is None:
+            raise ValueError(f"Installed dependency has no distribution name: {name}")
+        lines.append(f"{display_name}=={distribution.version}")
+    return "\n".join(lines) + "\n"
+
+
+def _profile_requirements(profile: ArtifactProfile) -> str:
+    if profile == "full":
+        return _run("-m", "pip", "freeze", "--all", "--exclude-editable")
+    return _graphviz_requirements()
+
+
+def _profile_source_paths(source: Path, profile: ArtifactProfile) -> Iterator[Path]:
+    if profile == "full":
+        yield from sorted(source.rglob("*"))
+        return
+    selected = {Path(record.path) for record in read_inventory()}
+    selected.update(Path(asset) for asset in _GRAPHVIZ_ASSETS)
+    for relative in sorted(selected):
+        path = source / relative
+        if not path.is_file():
+            raise ValueError(f"Reference profile source is missing: {relative}")
+        yield path
+
+
+def _artifact_profile(value: str) -> ArtifactProfile:
+    if value == "full":
+        return "full"
+    if value == "graphviz":
+        return "graphviz"
+    raise ValueError(f"Unknown reference artifact profile: {value}")
+
+
 def _verify_archive(stream: IO[bytes], size: int, digest: str) -> None:
     """Verify bounded archive bytes through the descriptor used for extraction."""
     metadata = os.fstat(stream.fileno())
@@ -205,7 +317,7 @@ def _reference_archive(
         yield stream
 
 
-def download(identifier: int, output: Path) -> None:
+def download(identifier: int, output: Path, profile: ArtifactProfile) -> None:
     """Stream and verify this run's reference artifact before publication."""
     if (
         type(identifier) is not int
@@ -240,7 +352,7 @@ def download(identifier: int, output: Path) -> None:
     name = metadata.get("name", "")
     if not isinstance(name, str):
         raise ValueError("Reference artifact name is not a string")
-    prefix = f"reference-environment-{identity['source_sha']}-"
+    prefix = f"reference-environment-{profile}-{identity['source_sha']}-"
     attempt = name.removeprefix(prefix)
     digest = metadata.get("digest", "")
     size = metadata.get("size_in_bytes")
@@ -303,20 +415,23 @@ def download(identifier: int, output: Path) -> None:
                     shutil.copyfileobj(source, destination)
         if time.monotonic() >= deadline:
             raise TimeoutError("Reference artifact restoration deadline exceeded")
+        manifest = json.loads((staged / "manifest.json").read_text())
+        if not isinstance(manifest, dict) or manifest.get("profile") != profile:
+            raise ValueError("Reference artifact profile differs")
         if output.exists() or output.is_symlink():
             raise ValueError("Reference artifact destination appeared during download")
         staged.rename(output)
     print("Reference artifact SHA-256 verified and restored", flush=True)
 
 
-def pack(source: Path, output: Path) -> None:
-    """Resolve the already installed versions once and seal the shared inputs."""
+def pack(source: Path, output: Path, profile: ArtifactProfile) -> None:
+    """Seal the already installed versions and sources for one consumer profile."""
     output.mkdir(parents=True, exist_ok=False)
     requirements = output / "requirements.txt"
-    requirements.write_text(_run("-m", "pip", "freeze", "--all", "--exclude-editable"))
+    requirements.write_text(_profile_requirements(profile))
     wheels = output / "wheels"
     wheels.mkdir()
-    print("Building the run's reference wheelhouse", flush=True)
+    print(f"Building the run's {profile} reference wheelhouse", flush=True)
     subprocess.run(
         [
             sys.executable,
@@ -336,7 +451,7 @@ def pack(source: Path, output: Path) -> None:
         timeout=900,
     )
     with tarfile.open(output / "sources.tar", "w") as archive:
-        for path in sorted(source.rglob("*")):
+        for path in _profile_source_paths(source, profile):
             relative = path.relative_to(source)
             if any(part in {"__pycache__", ".git"} for part in relative.parts):
                 continue
@@ -347,6 +462,7 @@ def pack(source: Path, output: Path) -> None:
             archive.add(path, arcname=str(relative), recursive=False)
     manifest = {
         **_identity(),
+        "profile": profile,
         "files": {
             str(path.relative_to(output)): _digest(path)
             for path in sorted(output.rglob("*"))
@@ -354,18 +470,28 @@ def pack(source: Path, output: Path) -> None:
         },
     }
     (output / "manifest.json").write_text(json.dumps(manifest, sort_keys=True) + "\n")
-    print("Reference wheelhouse and sources sealed", flush=True)
+    print(f"{profile.capitalize()} reference wheelhouse and sources sealed", flush=True)
 
 
-def restore(bundle: Path, source: Path, *, install: bool = True) -> None:
+def restore(
+    bundle: Path,
+    source: Path,
+    profile: ArtifactProfile,
+    *,
+    install: bool = True,
+) -> None:
     """Verify the complete handoff before installing from local wheels only."""
     manifest = json.loads((bundle / "manifest.json").read_text())
     identity = _identity()
-    if any(
-        manifest.get(key) != value
-        for key, value in identity.items()
-        if key != "run_attempt"
-    ) or not 1 <= int(manifest["run_attempt"]) <= int(identity["run_attempt"]):
+    if (
+        manifest.get("profile") != profile
+        or any(
+            manifest.get(key) != value
+            for key, value in identity.items()
+            if key != "run_attempt"
+        )
+        or not 1 <= int(manifest["run_attempt"]) <= int(identity["run_attempt"])
+    ):
         raise ValueError(
             "Reference environment belongs to another run, SHA or platform"
         )
@@ -461,17 +587,23 @@ def main() -> None:
     parser.add_argument("--bundle", type=Path, required=True)
     parser.add_argument("--sources", type=Path)
     parser.add_argument("--artifact-id", type=int)
+    parser.add_argument(
+        "--profile",
+        choices=("full", "graphviz"),
+        required=True,
+        type=_artifact_profile,
+    )
     args = parser.parse_args()
     if args.operation == "download":
         if args.artifact_id is None:
             parser.error("download requires --artifact-id")
-        download(args.artifact_id, args.bundle)
+        download(args.artifact_id, args.bundle, args.profile)
     elif args.sources is None:
         parser.error("pack and restore require --sources")
     elif args.operation == "pack":
-        pack(args.sources, args.bundle)
+        pack(args.sources, args.bundle, args.profile)
     else:
-        restore(args.bundle, args.sources)
+        restore(args.bundle, args.sources, args.profile)
 
 
 if __name__ == "__main__":

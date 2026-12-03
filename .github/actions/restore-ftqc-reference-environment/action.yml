@@ -4,6 +4,9 @@ inputs:
   artifact-id:
     description: Artifact ID returned by the current run's reference producer.
     required: true
+  profile:
+    description: Reference artifact profile, either full or graphviz.
+    required: true
   token:
     description: Read-only GitHub Actions token for the current repository.
     required: true
@@ -15,15 +18,25 @@ runs:
       env:
         GH_TOKEN: ${{ inputs.token }}
         FQ_REFERENCE_ARTIFACT_ID: ${{ inputs.artifact-id }}
+        FQ_REFERENCE_PROFILE: ${{ inputs.profile }}
       run: |
         bundle_root="$(mktemp -d "$RUNNER_TEMP/fq-reference-environment.XXXXXX")"
         trap 'rm -rf -- "$bundle_root"' EXIT
         env -u LD_LIBRARY_PATH /usr/bin/python3 -m tools.ci.ci_reference_environment download \
           --artifact-id "$FQ_REFERENCE_ARTIFACT_ID" \
-          --bundle "$bundle_root/verified"
+          --bundle "$bundle_root/verified" \
+          --profile "$FQ_REFERENCE_PROFILE"
         python -m tools.ci.ci_reference_environment restore \
           --bundle "$bundle_root/verified" \
-          --sources ../ftqc-reference-env
-        python -c "import galois, kickmix, qualtran; assert hasattr(kickmix, 'Simulator')"
+          --sources ../ftqc-reference-env \
+          --profile "$FQ_REFERENCE_PROFILE"
+        if [ "$FQ_REFERENCE_PROFILE" = full ]; then
+          python -c "import galois, kickmix, qualtran; assert hasattr(kickmix, 'Simulator')"
+        elif [ "$FQ_REFERENCE_PROFILE" = graphviz ]; then
+          python -c "import graphviz, numpy, pydot, pytest, qualtran, torch"
+        else
+          echo "Unknown reference artifact profile: $FQ_REFERENCE_PROFILE" >&2
+          exit 1
+        fi
         echo "FLAGQUANTUM_REQUIRE_FTQC_DEPENDENCIES=1" >> "$GITHUB_ENV"
         echo "PYTHONPATH=$(realpath ../ftqc-reference-env)" >> "$GITHUB_ENV"

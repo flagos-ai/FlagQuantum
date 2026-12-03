@@ -15,6 +15,7 @@ import zipfile
 from email.message import Message
 from http.client import HTTPMessage
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.error import HTTPError
 from urllib.request import Request
 
@@ -191,6 +192,8 @@ def test_reference_host_cache_coalesces_and_rejects_unverified_bytes(
         "escape",
         "symlink",
         "destination",
+        "profile-name",
+        "profile-manifest",
     ),
 )
 def test_reference_download_checks_identity_and_archive_before_publication(
@@ -212,12 +215,22 @@ def test_reference_download_checks_identity_and_archive_before_publication(
         if fault == "symlink":
             member.external_attr = (stat.S_IFLNK | 0o777) << 16
         archive.writestr(member, contents)
+        archive.writestr(
+            "manifest.json",
+            json.dumps(
+                {"profile": ("graphviz" if fault == "profile-manifest" else "full")}
+            ),
+        )
     payload = buffer.getvalue()
     metadata: dict[str, object] = {
         "id": 7,
         "expired": False,
         "workflow_run": {"id": 123},
-        "name": f"reference-environment-{'a' * 40}-1",
+        "name": (
+            f"reference-environment-graphviz-{'a' * 40}-1"
+            if fault == "profile-name"
+            else f"reference-environment-full-{'a' * 40}-1"
+        ),
         "digest": "sha256:" + hashlib.sha256(payload).hexdigest(),
         "size_in_bytes": len(payload),
     }
@@ -227,7 +240,7 @@ def test_reference_download_checks_identity_and_archive_before_publication(
         "expired": ("expired", True),
         "run": ("workflow_run", {"id": 124}),
         "name": ("name", "unrelated"),
-        "attempt": ("name", f"reference-environment-{'a' * 40}-3"),
+        "attempt": ("name", f"reference-environment-full-{'a' * 40}-3"),
         "digest": ("digest", "sha256:" + "z" * 64),
         "size": ("size_in_bytes", True),
         "checksum": ("digest", "sha256:" + "0" * 64),
@@ -253,11 +266,11 @@ def test_reference_download_checks_identity_and_archive_before_publication(
     monkeypatch.setattr(environment, "_source_artifact_bytes", read_metadata)
     monkeypatch.setattr(environment, "_download_archive", read_archive)
     if fault == "none":
-        environment.download(7, destination)
+        environment.download(7, destination, "full")
         assert (destination / "sources.tar").read_bytes() == contents
     else:
         with pytest.raises(ValueError):
-            environment.download(7, destination)
+            environment.download(7, destination, "full")
         if fault == "destination":
             assert (destination / "original").read_text() == "preserve"
         else:
@@ -267,7 +280,7 @@ def test_reference_download_checks_identity_and_archive_before_publication(
 
 
 @pytest.mark.parametrize(
-    "fault", ("none", "sha", "attempt", "content", "extra", "escape")
+    "fault", ("none", "sha", "attempt", "profile", "content", "extra", "escape")
 )
 def test_reference_restore_verifies_before_publication(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
@@ -289,6 +302,7 @@ def test_reference_restore_verifies_before_publication(
         archive.addfile(entry, io.BytesIO(data))
     manifest = {
         **environment._identity(),
+        "profile": "graphviz" if fault == "profile" else "full",
         "files": {"sources.tar": environment._digest(bundle / "sources.tar")},
     }
     if fault == "sha":
@@ -303,11 +317,11 @@ def test_reference_restore_verifies_before_publication(
         (bundle / "unexpected.whl").write_bytes(b"unexpected")
     destination = tmp_path / "reference"
     if fault == "none":
-        environment.restore(bundle, destination, install=False)
+        environment.restore(bundle, destination, "full", install=False)
         assert (destination / "qualtran/source.py").read_bytes() == data
     else:
         with pytest.raises((ValueError, tarfile.FilterError)):
-            environment.restore(bundle, destination, install=False)
+            environment.restore(bundle, destination, "full", install=False)
         assert not destination.exists()
     assert not (tmp_path / "escape").exists()
 
@@ -331,6 +345,7 @@ def test_verified_bundle_replaces_previous_job_sources(
         json.dumps(
             {
                 **environment._identity(),
+                "profile": "full",
                 "files": {"sources.tar": environment._digest(bundle / "sources.tar")},
             }
         )
@@ -339,6 +354,72 @@ def test_verified_bundle_replaces_previous_job_sources(
     destination.mkdir()
     (destination / "stale.py").write_text("old")
     monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "2")
-    environment.restore(bundle, destination, install=False)
+    environment.restore(bundle, destination, "full", install=False)
     assert (destination / "source.py").read_bytes() == b"new"
     assert not (destination / "stale.py").exists()
+
+
+def test_graphviz_sources_are_limited_to_the_frozen_inventory_and_assets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "source"
+    for relative in ("qualtran/source.py", "d3-7.9.0.min.js", "unrelated.txt"):
+        path = source / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(relative)
+    monkeypatch.setattr(
+        environment,
+        "read_inventory",
+        lambda: (SimpleNamespace(path="qualtran/source.py"),),
+    )
+
+    selected = {
+        path.relative_to(source)
+        for path in environment._profile_source_paths(source, "graphviz")
+    }
+
+    assert selected == {Path("qualtran/source.py"), Path("d3-7.9.0.min.js")}
+
+
+def test_graphviz_requirements_include_transitive_dependencies_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class Distribution:
+        def __init__(self, name: str, requirements: tuple[str, ...] = ()) -> None:
+            self.metadata = {"Name": name}
+            self.requires = requirements
+            self.version = "1.0"
+
+    distributions = {
+        "app": Distribution("app", ("direct>=1", "optional ; extra == 'docs'")),
+        "direct": Distribution("direct", ("transitive>=2",)),
+        "transitive": Distribution("transitive"),
+        "unrelated": Distribution("unrelated", ("not-needed",)),
+    }
+    monkeypatch.setattr(environment, "_GRAPHVIZ_REQUIREMENT_ROOTS", ("app",))
+    monkeypatch.setattr(
+        environment, "_installed_distribution_map", lambda: distributions
+    )
+
+    requirements = environment._graphviz_requirements()
+
+    assert requirements.splitlines() == [
+        "app==1.0",
+        "direct==1.0",
+        "transitive==1.0",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    (("full", "full"), ("graphviz", "graphviz")),
+)
+def test_artifact_profile_accepts_known_profiles(
+    value: str, expected: environment.ArtifactProfile
+) -> None:
+    assert environment._artifact_profile(value) == expected
+
+
+def test_artifact_profile_rejects_unknown_profiles() -> None:
+    with pytest.raises(ValueError, match="Unknown reference artifact profile"):
+        environment._artifact_profile("minimal")

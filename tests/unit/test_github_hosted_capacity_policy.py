@@ -357,6 +357,7 @@ def test_reference_environment_is_produced_once_and_restored_offline() -> None:
     jobs = _document("ci.yml")["jobs"]
     producer = jobs["ftqc-reference-plan"]
     assert "environment-artifact-id" in producer["outputs"]
+    assert "graphviz-artifact-id" in producer["outputs"]
     installation = next(
         step["run"]
         for step in producer["steps"]
@@ -374,12 +375,57 @@ def test_reference_environment_is_produced_once_and_restored_offline() -> None:
         )
         == 1
     )
+    uploads = {
+        step["id"]: step
+        for step in producer["steps"]
+        if step.get("uses") == "./.github/actions/upload-artifact"
+        and step.get("id")
+        in {"reference-environment", "graphviz-reference-environment"}
+    }
+    assert set(uploads) == {
+        "reference-environment",
+        "graphviz-reference-environment",
+    }
+    assert uploads["reference-environment"]["with"]["name"] == (
+        "reference-environment-full-${{ github.sha }}-${{ github.run_attempt }}"
+    )
+    assert uploads["graphviz-reference-environment"]["with"]["name"] == (
+        "reference-environment-graphviz-${{ github.sha }}-${{ github.run_attempt }}"
+    )
+    pack = next(
+        step["run"]
+        for step in producer["steps"]
+        if step.get("name") == "Seal the shared reference environment"
+    )
+    assert pack.count("python -m tools.ci.ci_reference_environment pack") == 2
+    assert "--profile full" in pack
+    assert "--profile graphviz" in pack
     consumer = jobs["ftqc-reference"]["steps"]
     assert not any("pip install" in step.get("run", "") for step in consumer)
     actions = [step.get("uses") for step in consumer]
-    assert "./.github/actions/restore-ftqc-reference-environment" in actions
+    restore = next(
+        step
+        for step in consumer
+        if step.get("uses") == "./.github/actions/restore-ftqc-reference-environment"
+    )
+    assert restore["with"] == {
+        "artifact-id": "${{ needs.ftqc-reference-plan.outputs.environment-artifact-id }}",
+        "profile": "full",
+        "token": "${{ github.token }}",
+    }
     assert "./.github/actions/prepare-ftqc-reference-inputs" not in actions
     assert "./.github/actions/install-cpu-torch" not in actions
+    graphviz_consumer = jobs["graphviz-render"]["steps"]
+    graphviz_restore = next(
+        step
+        for step in graphviz_consumer
+        if step.get("uses") == "./.github/actions/restore-ftqc-reference-environment"
+    )
+    assert graphviz_restore["with"] == {
+        "artifact-id": "${{ needs.ftqc-reference-plan.outputs.graphviz-artifact-id }}",
+        "profile": "graphviz",
+        "token": "${{ github.token }}",
+    }
     action = yaml.safe_load(
         (
             ROOT / ".github/actions/restore-ftqc-reference-environment/action.yml"
@@ -388,11 +434,16 @@ def test_reference_environment_is_produced_once_and_restored_offline() -> None:
     download = action["runs"]["steps"][0]
     assert download["env"]["GH_TOKEN"] == "${{ inputs.token }}"
     assert download["env"]["FQ_REFERENCE_ARTIFACT_ID"] == "${{ inputs.artifact-id }}"
+    assert download["env"]["FQ_REFERENCE_PROFILE"] == "${{ inputs.profile }}"
     assert (
         "env -u LD_LIBRARY_PATH /usr/bin/python3 -m tools.ci.ci_reference_environment download"
         in download["run"]
     )
     assert "python -m tools.ci.ci_reference_environment restore" in download["run"]
+    assert download["run"].count('--profile "$FQ_REFERENCE_PROFILE"') == 2
+    assert 'if [ "$FQ_REFERENCE_PROFILE" = full ]' in download["run"]
+    assert 'elif [ "$FQ_REFERENCE_PROFILE" = graphviz ]' in download["run"]
+    assert "import graphviz, numpy, pydot, pytest, qualtran, torch" in download["run"]
     bootstrap = next(
         step
         for step in consumer

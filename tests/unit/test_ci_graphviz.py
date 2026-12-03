@@ -243,6 +243,15 @@ def test_render_tests_are_split_into_parallel_subten_minute_shards() -> None:
     assert job["timeout-minutes"] <= 10
     assert "flagquantum-cpu-general" in job["runs-on"]
     assert "ubuntu-latest" in job["runs-on"]
+    restore = next(
+        step
+        for step in job["steps"]
+        if step.get("uses") == "./.github/actions/restore-ftqc-reference-environment"
+    )
+    assert restore["with"]["artifact-id"] == (
+        "${{ needs.ftqc-reference-plan.outputs.graphviz-artifact-id }}"
+    )
+    assert restore["with"]["profile"] == "graphviz"
     assert job["strategy"] == {
         "fail-fast": False,
         "matrix": {
