@@ -3858,6 +3858,7 @@ jobs:
         with:
           inherit-installed-dependencies: "false"
       - uses: ./.github/actions/restore-ftqc-reference-environment
+        timeout-minutes: 10
         with:
           artifact-id: ${{ needs.ftqc-reference-plan.outputs.environment-artifact-id }}
       - name: Verify notebook prerequisites
@@ -3985,9 +3986,11 @@ jobs:
         with:
           inherit-installed-dependencies: "false"
       - uses: ./.github/actions/restore-ftqc-reference-environment
+        timeout-minutes: 10
         with:
           artifact-id: ${{ needs.ftqc-reference-plan.outputs.environment-artifact-id }}
       - uses: ./.github/actions/prepare-graphviz
+        timeout-minutes: 9
         with:
           cache: ${{ runner.temp }}/fq-graphviz-cache
           environment: ${{ runner.temp }}/fq-graphviz

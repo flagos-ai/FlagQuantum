@@ -214,3 +214,21 @@ def test_persist_exports_dot_and_plugin_paths(
         f"GVBINDIR={environment / 'lib/graphviz'}",
         f"PATH={environment / 'bin'}:/usr/bin",
     ]
+
+
+def test_composite_action_timeouts_live_on_workflow_calls() -> None:
+    import yaml
+
+    root = Path(__file__).resolve().parents[2]
+    names = ("prepare-graphviz", "restore-ftqc-reference-environment")
+    for name in names:
+        action = yaml.safe_load(
+            (root / ".github/actions" / name / "action.yml").read_text()
+        )
+        assert all("timeout-minutes" not in step for step in action["runs"]["steps"])
+    for workflow in ("ci.yml", "cpu-nightly.yml"):
+        document = yaml.safe_load((root / ".github/workflows" / workflow).read_text())
+        for job in document["jobs"].values():
+            for step in job.get("steps", []):
+                if step.get("uses") in {f"./.github/actions/{n}" for n in names}:
+                    assert 0 < step["timeout-minutes"] <= 10

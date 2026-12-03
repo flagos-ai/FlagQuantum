@@ -9,7 +9,6 @@ runs:
   steps:
     - name: Download the exact producer artifact
       uses: actions/download-artifact@v8.0.2
-      timeout-minutes: 6
       with:
         artifact-ids: ${{ inputs.artifact-id }}
         merge-multiple: true

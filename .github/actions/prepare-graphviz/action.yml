@@ -12,7 +12,6 @@ runs:
   steps:
     - name: Install pinned Graphviz without root
       shell: bash
-      timeout-minutes: 9
       env:
         FQ_GRAPHVIZ_CACHE: ${{ inputs.cache }}
         FQ_GRAPHVIZ_ENVIRONMENT: ${{ inputs.environment }}
