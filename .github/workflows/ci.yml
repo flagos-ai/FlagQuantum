@@ -2023,10 +2023,10 @@ jobs:
   qiskit-optional:
     if: ${{ !cancelled() }}
     needs: qiskit-compat
-    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'flagquantum-cpu-general' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     concurrency:
-      group: flagquantum-${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('a100-cpu-{0}-qiskit-optional-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-1
+      group: flagquantum-gh-4
       queue: max
     steps:
       - name: Require both certified Qiskit pairs to pass
@@ -2950,10 +2950,10 @@ jobs:
   distributed-cpu:
     if: ${{ !cancelled() }}
     needs: distributed-cpu-shard
-    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'flagquantum-cpu-general' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     concurrency:
-      group: flagquantum-${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('a100-cpu-{0}-distributed-cpu-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-4
+      group: flagquantum-gh-4
       queue: max
     steps:
       - name: Require every partition and the two-rank probe to pass
@@ -3250,7 +3250,7 @@ jobs:
           export COVERAGE_FILE="$RUNNER_TEMP/fq-coverage/.coverage.${{ matrix.shard }}"
           plan="$(python -m tools.ci.ci_coverage_plan "$FQ_COVERAGE_PLAN" ${{ matrix.shard }})"
           python -m pytest "@$plan" -m "(smoke or unit or integration or jax) and not slow and not qiskit and not cudaq and not triton and not ftqc_reference" \
-            -n ${{ env.FQ_PYTEST_WORKERS }} --dist=worksteal --durations=50 \
+            -n ${{ env.FQ_PYTEST_WORKERS }} --dist=${{ matrix.xdist_distribution }} --durations=50 \
             -p tools.ci.pytest_shard --cov=flagquantum --cov-report= \
             -p tools.ci.pytest_stack_watchdog --fq-stack-dump-after=300 -o faulthandler_timeout=0
       - name: Run this exact coverage partition (integration revisions)
@@ -3262,7 +3262,7 @@ jobs:
           export COVERAGE_FILE="$RUNNER_TEMP/fq-coverage/.coverage.${{ matrix.shard }}"
           plan="$(python -m tools.ci.ci_coverage_plan "$FQ_COVERAGE_PLAN" ${{ matrix.shard }})"
           python -m pytest "@$plan" -m "(smoke or unit or integration or jax) and not qiskit and not cudaq and not triton and not ftqc_reference" \
-            -n ${{ env.FQ_PYTEST_WORKERS }} --dist=worksteal --durations=50 \
+            -n ${{ env.FQ_PYTEST_WORKERS }} --dist=${{ matrix.xdist_distribution }} --durations=50 \
             -p tools.ci.pytest_shard --cov=flagquantum --cov-report= \
             -p tools.ci.pytest_stack_watchdog --fq-stack-dump-after=300 -o faulthandler_timeout=0
       - uses: ./.github/actions/upload-artifact
@@ -3949,9 +3949,9 @@ jobs:
     # Required checks must reject cancelled/skipped dependencies, never skip.
     if: ${{ always() }}
     timeout-minutes: 2
-    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'flagquantum-cpu-general' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     concurrency:
-      group: flagquantum-${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('a100-cpu-{0}-ci-complete-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-0
+      group: flagquantum-gh-4
       queue: max
     steps:
       - name: Require every CI job to succeed before merging
