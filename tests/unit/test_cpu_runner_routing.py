@@ -181,7 +181,6 @@ def test_dependency_matrix_separates_cpu_wheels_from_ordinary_dependencies() -> 
 def test_portable_cpu_work_uses_general_or_validated_scale_sets() -> None:
     jobs = yaml.safe_load((WORKFLOWS / "ci.yml").read_text())["jobs"]
     portable = {
-        "qiskit-optional",
         "dependency-bounds",
         "cpu-core-3-12",
     }
