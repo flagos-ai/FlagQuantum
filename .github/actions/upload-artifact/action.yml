@@ -57,7 +57,7 @@ runs:
   - id: second
     env:
       ACTIONS_ARTIFACT_UPLOAD_TIMEOUT_MS: "60000"
-    if: ${{ !cancelled() && steps.first.outcome != 'success' }}
+    if: ${{ !cancelled() && (steps.first.outcome == 'failure' || steps.first.outcome == 'cancelled') }}
     uses: ./.github/actions/upload-artifact/vendor
     continue-on-error: true
     with:
@@ -71,7 +71,7 @@ runs:
   - id: third
     env:
       ACTIONS_ARTIFACT_UPLOAD_TIMEOUT_MS: "60000"
-    if: ${{ !cancelled() && steps.second.outcome != 'success' }}
+    if: ${{ !cancelled() && (steps.second.outcome == 'failure' || steps.second.outcome == 'cancelled') }}
     uses: ./.github/actions/upload-artifact/vendor
     with:
       name: ${{ inputs.name }}
