@@ -254,7 +254,7 @@ def test_portable_cpu_work_uses_general_or_validated_scale_sets() -> None:
         for step in jobs["quality"]["steps"]
     ), "Evidence provenance still needs full Git history"
 
-    for name in ("distributed-cpu", "ci-complete"):
+    for name in ("distributed-cpu", "qiskit-optional", "ci-complete"):
         assert jobs[name]["runs-on"] == "ubuntu-latest"
         assert jobs[name]["concurrency"]["group"] == "flagquantum-gh-4"
 

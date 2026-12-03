@@ -32,11 +32,12 @@ The workflow keeps its existing hosted concurrency buckets. The terminal
 or missing required acceptance path. Existing conditional platform jobs keep
 their conditions; no new optional skip replaces a required check.
 
-The `distributed-cpu` and `CI complete` aggregation jobs execute only shell
-assertions. Run them on GitHub-hosted runners in the existing hosted slot; this
-avoids consuming a research CPU runner and prevents a successful self-hosted
-post-job cleanup from timing out the job and turning a completed assertion into
-`cancelled`. Their stable check names and dependency semantics remain unchanged.
+The `distributed-cpu`, `qiskit-optional` and `CI complete` aggregation jobs
+execute only shell assertions. Run them on GitHub-hosted runners in the existing
+hosted slot; this avoids consuming a research CPU runner and prevents a
+successful self-hosted post-job cleanup from timing out the job and turning a
+completed assertion into `cancelled`. Their stable check names and dependency
+semantics remain unchanged.
 
 ## Acceptance
 
