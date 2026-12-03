@@ -19,7 +19,7 @@ runner was cancelled or administered.
 The actual consumer inventory contains 41 raw source-artifact download steps:
 35 in `ci.yml` and six in `local-gpu.yml`, all lacking individual timeouts.
 Bound incremental downloads to one minute and full-source downloads to two.
-Allow exactly one independent retry, bounded to two minutes, in a clean,
+Allow exactly one independent retry, bounded to four minutes, in a clean,
 different directory with the same exact artifact name and `digest-mismatch:
 error`. The retry must fail the job if unsuccessful. Promote only a successful
 retry to the original canonical source directory, preserving the abandoned
@@ -65,6 +65,21 @@ ranges, exact artifact identity, digest and verified source closure. This
 uses the existing recovery window without changing any test or runner.
 Run the existing source archive, transport and download policy regressions;
 then require fresh exact-head CI. Retain the original failures as failures.
+
+### PR1084 current-head recovery deadline correction
+
+Run47061264294job144097425733athead
+`d5b9ad841452787b0ce2a9a3edf923dfdf5a18aa`again hits the one-minute Node
+artifact limit. The verified HTTP/1 retry recovers every range of the
+18,642,798-byte incremental artifact except the final 161,308 observed bytes,
+then the 110-second outer deadline terminates the helper before any test runs.
+The CI workflow already uses a 235-second helper deadline inside a four-minute
+step; use the same bound for Local GPU incremental and full-source recovery.
+The helper's 220-second internal transport budget remains below the outer
+deadline. No source identity, range concurrency, digest, closure, fallback,
+checkout, cleanliness, runner or scientific-test assertion changes. Verify both
+workflow anchors and rerun source archive, transport and capacity regressions
+before publishing a new exact head. The failed run remains failed evidence.
 
 Compare parsed/expanded YAML while normalizing only declared source transport
 steps and Runtime35's recipient. Compare the complete planner AST while
