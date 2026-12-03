@@ -98,7 +98,7 @@
     "contracts/multi-level-ir-internal-v1-candidate.json": "e9ff30216707a7b64875279fd3b29dad3f759fbc3f56f40a91eab3bdf57598b4",
     "docs/public_api_v1.json": "e85c03a07c45554d87660a3ed9806be6bb1532325554e1aa21fdfe22ea4d9add",
     "flagquantum/core/ir/program/call_verifier.py": "f43d40d186cb60613d8c91d916725080994f21f6b4a9660981b948bef28b888f",
-    "flagquantum/core/ir/program/lowering.py": "81aec068e8f7e926ed9b19cae605e89ef1aa1ceaa352cf74326a604249b8639f",
+    "flagquantum/core/ir/program/lowering.py": "bae097780dea3f0fa0c3ca9aeb07fc425659b5356a9453eb2c2a8e5911258d59",
     "flagquantum/core/ir/program/model.py": "eae16277dd96e71ef48ed5c48f22fd042021a10c2dfd592c48b5e80e482c6da1",
     "flagquantum/core/ir/program/physical_codec.py": "f349c51584232aa9497f65595f9aca3c77b82ecb7e623985a3ab1b8cd564a145",
     "flagquantum/core/ir/program/register_verifier.py": "884aca2361e1f68847bd2dfca74c7592b93b9d9c6416817f99ef130b813b251d",

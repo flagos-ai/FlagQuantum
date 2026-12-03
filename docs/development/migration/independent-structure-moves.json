@@ -1816,23 +1816,6 @@
     },
     {
       "group": "dynamics",
-      "old": "flagquantum/simulation/lindblad_integrators.py",
-      "new": "flagquantum/simulation/dynamics/integrators.py",
-      "symbols": [
-        "_crank_nicolson_interval",
-        "_crank_nicolson_step",
-        "_krylov_exponential_interval",
-        "_runge_kutta_4_step",
-        "advance_interval",
-        "integrator_order",
-        "substeps_per_interval"
-      ],
-      "same_import_path": false,
-      "compatibility": "none",
-      "retirement": "internal path removed; consumers use authoritative owner"
-    },
-    {
-      "group": "dynamics",
       "old": "flagquantum/simulation/lindblad_request.py",
       "new": "flagquantum/simulation/dynamics/problem.py",
       "symbols": [
@@ -9398,7 +9381,7 @@
     {
       "group": "density-instrument-numerics",
       "old": "flagquantum/runtime/measurements.py",
-      "new": "flagquantum/simulation/density_matrix.py",
+      "new": "flagquantum/simulation/density_matrix/__init__.py",
       "symbols": [
         "_draw_probability_indices",
         "_DensityMatrixTarget"
@@ -9423,7 +9406,7 @@
     {
       "group": "density-instrument-numerics",
       "old": "flagquantum/runtime/_terminal_instruments.py",
-      "new": "flagquantum/simulation/density_matrix.py",
+      "new": "flagquantum/simulation/density_matrix/__init__.py",
       "symbols": [
         "_instrument_probabilities"
       ],
@@ -10467,7 +10450,7 @@
     {
       "group": "runtime-direct-seam-retirement",
       "old": "flagquantum/runtime/dynamic/_conditions.py",
-      "new": "flagquantum/core/classical_control.py",
+      "new": "flagquantum/core/classical/control.py",
       "symbols": [],
       "partial": true,
       "retired_private_members": [
@@ -32991,52 +32974,6 @@
         "locked_setup"
       ],
       "same_import_path": false
-    },
-    {
-      "group": "density-instrument-numerics",
-      "old": "flagquantum/runtime/measurements.py",
-      "new": "flagquantum/simulation/density_matrix/__init__.py",
-      "symbols": [
-        "_draw_probability_indices",
-        "_DensityMatrixTarget"
-      ],
-      "split_symbols": [
-        "_draw_probability_indices",
-        "_DensityMatrixTarget"
-      ],
-      "partial": true,
-      "same_import_path": false,
-      "retired_reexports": [
-        "_draw_probability_indices",
-        "_DensityMatrixTarget"
-      ],
-      "retired_private_members": [
-        "_draw_probability_indices",
-        "_DensityMatrixTarget"
-      ],
-      "remaining_imports": "module owners called directly; numerical definitions and old private bindings removed",
-      "compatibility": "internal numerical definitions removed; Runtime keeps lifecycle and results"
-    },
-    {
-      "group": "density-instrument-numerics",
-      "old": "flagquantum/runtime/_terminal_instruments.py",
-      "new": "flagquantum/simulation/density_matrix/__init__.py",
-      "symbols": [
-        "_instrument_probabilities"
-      ],
-      "split_symbols": [
-        "_instrument_probabilities"
-      ],
-      "partial": true,
-      "same_import_path": false,
-      "retired_reexports": [
-        "_instrument_probabilities"
-      ],
-      "retired_private_members": [
-        "_instrument_probabilities"
-      ],
-      "remaining_imports": "module owners called directly; numerical definitions and old private bindings removed",
-      "compatibility": "internal numerical definitions removed; Runtime keeps lifecycle and results"
     },
     {
       "group": "runtime-direct-seam-retirement",
