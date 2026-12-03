@@ -192,10 +192,9 @@ def write_plan(nodeids: tuple[str, ...], directory: Path, requested: int) -> int
             and nodes[0] not in bw_runners
         )
         if not runner and not a800:
-            # Keep ordinary work off the pool reserved for the expensive cases.
-            # Existing BW and MC slots both admit four CPUs; their online pool
-            # sizes are approximately two to one.
-            runner = "flagquantum-mc550-cpu" if i % 3 == 0 else "flagquantum-bw1100-cpu"
+            # MC550 coverage uploads repeatedly failed after successful pytest
+            # runs, so ordinary coverage work stays on the BW pool.
+            runner = "flagquantum-bw1100-cpu"
         entries.append(
             {
                 "shard": i,
