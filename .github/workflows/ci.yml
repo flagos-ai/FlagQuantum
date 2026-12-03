@@ -3378,7 +3378,7 @@ jobs:
       actions: read
     env:
       FQ_COVERAGE_SHARDS: ${{ needs.coverage-plan.outputs.count }}
-      FQ_REFERENCE_SHARDS: "34"
+      FQ_REFERENCE_SHARDS: "36"
     if: ${{ !cancelled() }}
     runs-on: ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]' || '["ubuntu-latest"]') }}
     timeout-minutes: 20
@@ -3911,12 +3911,25 @@ jobs:
   graphviz-render:
     needs: [prepare-source, coverage-plan, ftqc-reference-plan]
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: 0
+            coverage-shard: 33
+            hosted-bucket: 0
+          - shard: 1
+            coverage-shard: 34
+            hosted-bucket: 1
+          - shard: 2
+            coverage-shard: 35
+            hosted-bucket: 2
     permissions:
       actions: read
       contents: read
     concurrency:
-      group: flagquantum-gh-0
+      group: flagquantum-gh-${{ matrix.hosted-bucket }}
       queue: max
     env:
       FQ_COVERAGE_SHARDS: ${{ needs.coverage-plan.outputs.count }}
@@ -4013,14 +4026,16 @@ jobs:
           PYTEST_ADDOPTS: -n 2 --dist=worksteal --durations=50 -ra --tb=short --maxfail=1 --cov=flagquantum --cov-report=
         run: |
           mkdir -p "$RUNNER_TEMP/fq-graphviz-coverage"
-          index=$((FQ_COVERAGE_SHARDS + 33))
+          index=$((FQ_COVERAGE_SHARDS + ${{ matrix.coverage-shard }}))
           export COVERAGE_FILE="$RUNNER_TEMP/fq-graphviz-coverage/.coverage.$index"
-          timeout --kill-after=10s 540s python -m pytest -m graphviz_render
+          timeout --kill-after=10s 540s python -m pytest -m graphviz_render \
+            -p tools.ci.pytest_shard --fq-shard-count 3 \
+            --fq-shard-index ${{ matrix.shard }}
           echo "database=$COVERAGE_FILE" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/upload-artifact
         timeout-minutes: 6
         with:
-          name: coverage-reference-shard-33-${{ github.sha }}
+          name: coverage-reference-shard-${{ matrix.coverage-shard }}-${{ github.sha }}
           path: ${{ steps.graphviz-tests.outputs.database }}
           include-hidden-files: true
       - name: Retain Graphviz resource limits and test timings
@@ -4028,7 +4043,7 @@ jobs:
         uses: ./.github/actions/upload-artifact
         timeout-minutes: 6
         with:
-          name: cpu-report-graphviz-render-0
+          name: cpu-report-graphviz-render-${{ matrix.shard }}
           path: ${{ env.FQ_CI_REPORT_DIR }}
           retention-days: 7
 
