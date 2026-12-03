@@ -44,6 +44,8 @@ def test_self_hosted_cpu_capacity_groups_do_not_serialize_ready_work() -> None:
                     "github.event.pull_request.head.repo.full_name == github.repository"
                 )
                 prefix = "self-hosted"
+                if name == "graphviz-render":
+                    prefix = "a100-cpu"
             elif any(
                 label in route
                 for label in ("flagquantum-a100-cpu", "flagquantum-cpu-general")
