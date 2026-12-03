@@ -110,7 +110,13 @@ def test_workflow_uploads_have_budgets_and_unique_names_for_every_matrix_leg() -
                     assert step.get("uses") != "actions/upload-artifact@v4"
                     if step.get("uses") != "./.github/actions/upload-artifact":
                         continue
-                    assert step["timeout-minutes"] == 6
+                    expected_budget = (
+                        10
+                        if job_name == "ftqc-reference-plan"
+                        and step.get("id") == "reference-environment"
+                        else 6
+                    )
+                    assert step["timeout-minutes"] == expected_budget
                     assert not step.get("continue-on-error", False)
                     context = {
                         "github.job": job_name,
