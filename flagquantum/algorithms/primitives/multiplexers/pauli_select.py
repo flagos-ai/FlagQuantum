@@ -5,9 +5,9 @@ from __future__ import annotations
 from typing import cast
 
 from flagquantum.compiler.lowering.select_lowering import unary_select_ir
+from flagquantum.dynamic import DynamicCircuit
 
 from ....core.ir import Instruction
-from ....runtime.dynamic.circuit import DynamicCircuit
 
 
 def lower_select_pauli_lcu_to_unary_iteration(

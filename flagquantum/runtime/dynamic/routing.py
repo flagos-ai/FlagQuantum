@@ -2,8 +2,9 @@
 
 from dataclasses import replace
 
+from flagquantum.dynamic import DynamicCircuit
+
 from ...compiler import CouplingMap, route_to_topology
-from .circuit import DynamicCircuit
 
 
 def route_dynamic_circuit(

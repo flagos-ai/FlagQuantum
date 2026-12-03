@@ -5,8 +5,8 @@ share `CircuitIR` where their entry points require it.
 
 | Stage | Implementation | Output |
 | --- | --- | --- |
-| Source capture and adaptation | [`_construction/`](_construction/) and [`frontends/_structured/`](frontends/_structured/) | Internal `HybridProgram` |
-| Circuit construction and lowering | [`_construction/codegen/`](_construction/codegen/README.md) and [`frontends/_structured/`](frontends/_structured/) | `CircuitIR` or a template with bindings |
+| Source capture and adaptation | [`frontends/python/`](frontends/python/) and [`frontends/_structured/`](frontends/_structured/) | Internal `HybridProgram` |
+| Circuit construction and lowering | [`construction/codegen/`](construction/codegen/README.md) and [`frontends/_structured/`](frontends/_structured/) | `CircuitIR` or a template with bindings |
 | Circuit optimization | [`optimization/`](optimization/) | Optimized `CircuitIR` |
 | Target adaptation | [`lowering/`](lowering/) and [`topology/`](topology/) | Target-legal circuit and scheduling evidence, as required by the selected path |
 | Code generation and interchange | [`formats/`](formats/) | OpenQASM, QCIS, or QIR text |
@@ -14,12 +14,12 @@ share `CircuitIR` where their entry points require it.
 
 [`pipeline.py`](pipeline.py) exposes the native circuit entries and forwards
 orchestration to [lowering/pipeline.py](lowering/pipeline.py). `registers/`
-provides shared register decompositions. `_torch/` owns the PyTorch frontend
+provides shared register decompositions. `frontends/torch/` owns the PyTorch frontend
 capture and training compilation. Python source capture, verification, analysis,
 semantics, scheduling and gate emission are organized under
-[`_construction/`](_construction/README.md#responsibility-directories). Retired
+[`construction/`](construction/PROFILE.md#responsibility-directories). Retired
 private imports and their authoritative replacements are listed in the
-[construction migration](_construction/README.md#retired-private-imports).
+[construction migration](construction/PROFILE.md#retired-private-imports).
 Documented compiler entry modules remain
 importable at their existing paths. Deployment packaging is owned by
 [`flagquantum.deployment`](../deployment/). Bounded Pauli products and
@@ -123,7 +123,7 @@ entry-point behavior, not an old import adapter.
 | --- | --- |
 | `_arithmetic_kernels.py`, `_fourier_kernels.py` | Same filenames under `registers/` |
 | `_pauli_products.py`, `_pauli_schedule.py` | Same filenames under `lowering/` |
-| `_fixed_word.py`, `_phase_factors.py`, `_phase_polynomial.py`, `_sparse_predicate.py` | Same filenames under `_construction/semantics/` |
+| `_fixed_word.py`, `_phase_factors.py`, `_phase_polynomial.py`, `_sparse_predicate.py` | Same filenames under `construction/semantics/` |
 
 For local contributor workflows and dependency boundaries, see
 [optimization/README.md](optimization/README.md) and
@@ -1724,7 +1724,7 @@ indices; matrix operands retain their declared most-significant-first order.
 The control may be borrowed, but data must be writable. Source adapters must
 still implement their own admission and cannot infer support from this profile.
 
-`_construction/unitary.py` preserves the established one/two-qubit decomposition.
+`construction/unitary.py` preserves the established one/two-qubit decomposition.
 The three-qubit path uses complex Givens elimination, diagonal phases and Gray-path
 two-level rotations. Both paths verify matrix reconstruction at absolute error
 1e-12 and emit registered gates, including phase corrections under a control;
@@ -1808,13 +1808,13 @@ no terms, repetitions or time literals are removed.
 
 ## Shared Boolean phase factors
 
-`_construction/semantics/_phase_factors.py` owns the former Qmod cube-selection algorithm. It accepts
+`construction/semantics/_phase_factors.py` owns the former Qmod cube-selection algorithm. It accepts
 syntax access/rewrite callbacks and resolved logical locations; the Qmod adapter
 and native phase capture both reuse it. Three-to-six distinct signed bit literals
 form a cube, and at most eight unique cubes are shared. It does not own syntax,
 allocate physical storage, execute states or select Runtime backends.
 
-Native `_construction/frontend/phase_factors.py` adapts AST nodes and emits predicate graphs
+Native `frontends/python/phase_factors.py` adapts AST nodes and emits predicate graphs
 through the existing exact WordExpression compiler. Existing checked locals,
 compute, phase, uncompute and release effects own lifetime verification. Only a
 phase-expansion budget refusal admits this alternative. Small expressions retain

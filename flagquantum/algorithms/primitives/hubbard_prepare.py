@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from functools import cached_property
 from math import isfinite
 
+from flagquantum.core.classical.control import validate_classical_control
+
 from ...circuit import Circuit
 from ...compiler._component_trace.resource_classification import classify_resource_gate
 from ...compiler._component_trace.resource_generalization import RotationCall
@@ -35,7 +37,6 @@ from ...compiler.registers.preparation.uniform_preparation import (
     uniform_preparation_requirements,
 )
 from ...compiler.registers.primitives.controlled_swap import controlled_swap_ir
-from ...core.classical_control import validate_classical_control
 from ...core.ir import CircuitIR, Instruction
 from ...core.ir.program.register_types import (
     opaque_register_type,

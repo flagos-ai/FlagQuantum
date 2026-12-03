@@ -4,7 +4,7 @@ import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.circuit import Circuit
-from flagquantum.core.classical_control import instruction_condition_clauses
+from flagquantum.core.classical.control import instruction_condition_clauses
 from flagquantum.core.classical_dataflow import ClassicalXor, parse_classical_xor
 from flagquantum.core.ir import Instruction
 

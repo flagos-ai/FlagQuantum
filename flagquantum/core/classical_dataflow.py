@@ -70,7 +70,7 @@ def parse_classical_xor(instruction: Instruction) -> ClassicalXor:
     ):
         raise ValidationError("Invalid classical XOR instruction")
     if "conditions" in instruction.metadata:
-        from .classical_control import instruction_condition_clauses
+        from flagquantum.core.classical.control import instruction_condition_clauses
 
         instruction_condition_clauses(instruction)
     return ClassicalXor(

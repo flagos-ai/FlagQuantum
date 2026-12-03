@@ -10,7 +10,7 @@ import torch
 
 from flagquantum.core.operators.schema import get_operator_schema
 
-from ..core.classical_control import is_classical_control_instruction
+from ..core.classical.control import is_classical_control_instruction
 from ..core.ir import CircuitIR, MeasurementNode
 from ..errors import CapabilityError, ValidationError
 from .options import ExecutionOptions

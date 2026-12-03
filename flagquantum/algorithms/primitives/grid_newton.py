@@ -3,12 +3,13 @@
 
 from dataclasses import dataclass
 
+from flagquantum.core.classical.control import validate_classical_control
+
 from ...circuit import Circuit
 from ...compiler.registers.fixed_point.inverse_sqrt_newton import (
     inverse_sqrt_newton_requirements,
     inverse_sqrt_newton_step_ir,
 )
-from ...core.classical_control import validate_classical_control
 from ...core.ir import CircuitIR
 from ...dynamic import DynamicCircuit
 

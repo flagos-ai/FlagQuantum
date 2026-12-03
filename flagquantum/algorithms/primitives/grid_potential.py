@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from itertools import combinations
 from math import isfinite, ldexp
 
+from flagquantum.core.classical.control import validate_classical_control
+
 from ...circuit import Circuit
 from ...compiler.registers.fixed_point.inverse_sqrt import (
     _with_inverse_sqrt_estimate_ir,
@@ -15,7 +17,6 @@ from ...compiler.registers.fixed_point.squared_distance import (
     squared_distance_requirements,
 )
 from ...compiler.registers.layout.partition import unpartition_register
-from ...core.classical_control import validate_classical_control
 from ...core.ir import CircuitIR, Instruction
 from ...dynamic import DynamicCircuit
 from .grid_cubic_inverse_sqrt import (

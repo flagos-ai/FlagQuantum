@@ -2,7 +2,7 @@
 
 import pytest
 
-from flagquantum.compiler._construction.codegen.registers import (
+from flagquantum.compiler.construction.codegen.registers import (
     schedule_register_program,
 )
 from flagquantum.compiler.frontends._structured.verifier import HybridVerificationError

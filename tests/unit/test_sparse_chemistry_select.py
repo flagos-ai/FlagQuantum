@@ -15,7 +15,7 @@ from itertools import product
 import pytest
 import torch
 
-from flagquantum.algorithms.primitives.multiplexers.select_sparse import SelectSparse
+from flagquantum.algorithms.chemistry.sparse.select_sparse import SelectSparse
 from flagquantum.compiler.registers.layout.partition import partition_register
 from flagquantum.core.ir import Instruction
 from flagquantum.dynamic import DynamicCircuit

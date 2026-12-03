@@ -6,6 +6,8 @@ from typing import ClassVar
 
 from typing_extensions import Self
 
+from flagquantum.core.classical.control import validate_classical_control
+
 from ...circuit import Circuit
 from ...compiler.registers.bits.bitwise import _validate_wires
 from ...compiler.registers.comparison.less_equal import (
@@ -27,7 +29,6 @@ from ...compiler.registers.preparation.uniform_preparation import (
     uniform_preparation_requirements,
 )
 from ...compiler.registers.primitives.controlled_swap import controlled_swap_ir
-from ...core.classical_control import validate_classical_control
 from ...core.ir import CircuitIR, Instruction
 from ...dynamic import DynamicCircuit
 from .alias_sampling import alias_numerators

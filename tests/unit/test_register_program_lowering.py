@@ -285,7 +285,7 @@ def test_primitive_parameters_and_measurement_feedback_survive_packed_boundary()
 def test_existing_append_consumer_accepts_packed_rebinding_replacement(
     monkeypatch: pytest.MonkeyPatch, consumer: str, factory_created: bool
 ) -> None:
-    from flagquantum.compiler.registers.arithmetic import addition
+    from flagquantum.compiler.registers.arithmetic.addition import addition
     from flagquantum.compiler.registers.lookup.qrom_table import QromTable
     from tests.unit.test_register_bindings import (
         NativeContract,

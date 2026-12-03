@@ -8,6 +8,8 @@
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
+from flagquantum.core.classical.control import validate_classical_control
+
 from ...circuit import Circuit
 from ...compiler._component_trace.resource_model import ComponentCost, GateCost
 from ...compiler.registers.bits.bitwise import _validate_wires
@@ -19,7 +21,6 @@ from ...compiler.registers.primitives.and_compute import (
     and_compute_ir,
     and_uncompute_ir,
 )
-from ...core.classical_control import validate_classical_control
 from ...core.ir import CircuitIR, Instruction
 from ...dynamic import DynamicCircuit
 from .hubbard_qubitization_resource_model import source_hubbard_spin_up_formula

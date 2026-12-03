@@ -5,13 +5,14 @@ from dataclasses import dataclass
 
 import torch
 
+from flagquantum.core.classical.control import validate_classical_control
+
 from ...circuit import Circuit
 from ...compiler._component_trace.resource_model import ComponentCost
 from ...compiler.registers.bits.bitwise import _validate_wires
 from ...compiler.registers.control.multi_control import multi_and_ir
 from ...compiler.registers.layout.partition import RegisterLayout, unpartition_register
 from ...compiler.registers.preparation.prepare_reflection import prepare_reflection_ir
-from ...core.classical_control import validate_classical_control
 from ...core.ir import CircuitIR, Instruction
 from ...dynamic import DynamicCircuit
 from .double_factorization_angles import orbital_rotation_words

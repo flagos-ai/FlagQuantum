@@ -14,7 +14,7 @@ from dataclasses import asdict
 
 import pytest
 
-from flagquantum.algorithms.primitives.multiplexers.thc_resource_model import (
+from flagquantum.algorithms.chemistry.factorization.thc_resource_model import (
     select_thc_cost,
 )
 from flagquantum.compiler._component_trace.resource_model import (

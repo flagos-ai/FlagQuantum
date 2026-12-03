@@ -3,6 +3,8 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
+from flagquantum.core.classical.control import validate_classical_control
+
 from ....circuit import Circuit
 from ....compiler.registers.arithmetic.addition import add_adjoint_ir, add_ir
 from ....compiler.registers.bits.bitwise import _validate_wires, xor_ir
@@ -20,7 +22,6 @@ from ....compiler.registers.lookup.source_qroam_clean import (
 from ....compiler.registers.phase.phase_gradient import phase_gradient_state_ir
 from ....compiler.registers.phase.programmed_givens import programmed_givens_ir
 from ....compiler.registers.primitives.controlled_swap import controlled_swap_ir
-from ....core.classical_control import validate_classical_control
 from ....core.ir import CircuitIR, Instruction
 from ....dynamic import DynamicCircuit
 

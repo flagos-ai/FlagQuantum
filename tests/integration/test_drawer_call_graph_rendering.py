@@ -17,7 +17,7 @@ from xml.etree import ElementTree
 
 import pytest
 
-from flagquantum.algorithms.primitives.multiplexers.thc_resource_model import (
+from flagquantum.algorithms.chemistry.factorization.thc_resource_model import (
     select_thc_cost,
 )
 from flagquantum.drawer.call_graph import (

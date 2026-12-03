@@ -11,7 +11,7 @@ import argparse
 import json
 
 from flagquantum.algorithms.primitives.multiplexers import SelectTHC
-from flagquantum.algorithms.primitives.multiplexers.thc_resource_model import (
+from flagquantum.algorithms.chemistry.factorization.thc_resource_model import (
     select_thc_cost,
 )
 from flagquantum.algorithms.primitives.single_factorization_encoding_model import (

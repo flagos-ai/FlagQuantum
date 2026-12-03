@@ -110,3 +110,18 @@ G0. Exact new-head CI remains mandatory. Construction/IR/Registers, directly
 coupled Compiler/Simulation,
 native/developer distribution and repository-root G0 remain open. Rust remains
 deferred until incoming and architecture closeout. No merge or force push.
+
+## JAX executor namespace target review
+
+Before implementation: replace the eight-entry duplicate owner/symbol table
+and variable-target import with literal lazy imports from the same canonical
+owners. Keep export order, repeated-access identity, unknown-name refusal,
+uncached access and absence of optional JAX activation at namespace import.
+No executor or numerical implementation moves in this subtraction. Verify
+complete namespace/compatibility and JAX boundary consumer files.
+
+Validation:196cases pass19.22seconds;106optional JAX execution cases skip and
+remain unqualified. A clean subprocess compares all eight canonical identities
+against the pre-edit mapping and verifies JAX stays absent from sys.modules
+before and after resolving every export. Export order unchanged. Ruff/Black
+and diff checks pass. This does not establish actual JAX execution.

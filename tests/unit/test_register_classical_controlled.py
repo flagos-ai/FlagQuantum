@@ -9,7 +9,7 @@ from flagquantum.compiler.registers.control.control_predicate import ControlRegi
 from flagquantum.compiler.registers.primitives.classical_controlled import (
     classically_controlled_ir,
 )
-from flagquantum.core.classical_control import validate_classical_control
+from flagquantum.core.classical.control import validate_classical_control
 from flagquantum.core.ir import Instruction
 from tests.unit.measurement_checks import forced_branch
 

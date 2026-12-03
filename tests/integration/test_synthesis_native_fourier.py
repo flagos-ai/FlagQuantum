@@ -14,9 +14,9 @@ from examples.synthesis.functions.qft.comparisons.circuit import (
 from examples.synthesis.functions.qft.main import build_program
 from flagquantum import synth
 from flagquantum.compiler import ResourceEstimate
-from flagquantum.compiler._construction.frontend.program import capture_program
-from flagquantum.compiler._construction.frontend.python import _QuantumFunction
 from flagquantum.compiler.frontends._structured.verifier import HybridVerificationError
+from flagquantum.compiler.frontends.python.program import capture_program
+from flagquantum.compiler.frontends.python.python import _QuantumFunction
 from flagquantum.errors import PlanningError
 from tests.team.compiler.test_construction_python_program import program_definition
 

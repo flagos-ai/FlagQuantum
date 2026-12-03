@@ -8,7 +8,7 @@ from flagquantum.algorithms.primitives.multiplexers.selected_majorana_fermion im
 from flagquantum.compiler._component_trace.resource_model import (
     estimate_component_resources,
 )
-from flagquantum.drawer.text_drawer import draw_text
+from flagquantum.drawer.circuits.text_drawer import draw_text
 from flagquantum.dynamic import DynamicCircuit
 
 

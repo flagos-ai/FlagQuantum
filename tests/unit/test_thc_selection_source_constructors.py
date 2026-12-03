@@ -22,7 +22,7 @@ import pytest
 import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
-from flagquantum.algorithms.primitives.multiplexers.thc_resource_model import (
+from flagquantum.algorithms.chemistry.factorization.thc_resource_model import (
     select_thc_signature,
     thc_rotations_signature,
 )

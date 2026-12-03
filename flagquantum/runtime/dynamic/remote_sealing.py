@@ -12,8 +12,8 @@ from flagquantum.compute.remote.packages import (
     DeploymentPackage,
     validate_deployment_package,
 )
+from flagquantum.dynamic import DynamicCircuit
 from flagquantum.errors import CapabilityError
-from flagquantum.runtime.dynamic.circuit import DynamicCircuit
 from flagquantum.runtime.dynamic.deployment import create_dynamic_deployment_package
 from flagquantum.runtime.dynamic.routing_rematch import _DynamicRoutingRematchDecision
 

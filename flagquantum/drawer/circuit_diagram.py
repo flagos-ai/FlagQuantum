@@ -11,11 +11,12 @@ from collections.abc import Sequence
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from flagquantum.drawer.circuits.latex_drawer import _escape_text
+from flagquantum.drawer.circuits.latex_figure import LatexFigure, _run
+
 from ..core.ir.program.registers import Register, RegisterSide, RegisterType
 from ..core.ir.program.signatures import Signature
 from .component_score import _label
-from .latex_drawer import _escape_text
-from .latex_figure import LatexFigure, _run
 from .register_graph_table import _port_label
 from .register_score import RegisterScore, _register_groups
 from .register_score_data import (

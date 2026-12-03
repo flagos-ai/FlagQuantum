@@ -898,7 +898,7 @@ def test_queue_uses_full_integration_suites_and_preserves_required_check_names()
     )
     assert (
         full["run"]
-        == "python tools/ci/ci_tier.py pr-default --shard-count 16 --shard-index ${{ matrix.shard }}"
+        == "python tools/ci/ci_tier.py pr-default --shard-count 32 --shard-index ${{ matrix.shard }}"
     )
     assert "if" not in full
     integration_rows = jobs["cpu-core-integration-tests"]["strategy"]["matrix"][
@@ -906,10 +906,10 @@ def test_queue_uses_full_integration_suites_and_preserves_required_check_names()
     ]
     for version in ("3.10", "3.11"):
         rows = [row for row in integration_rows if row["python-version"] == version]
-        assert sorted(row["shard"] for row in rows) == list(range(16))
+        assert sorted(row["shard"] for row in rows) == list(range(32))
         recipients = [row["runner"] for row in rows]
         assert len(set(recipients)) == 4
-        assert all(recipients.count(runner) == 4 for runner in set(recipients))
+        assert all(recipients.count(runner) == 8 for runner in set(recipients))
     coverage = next(
         s
         for s in _steps("ci.yml", "coverage-shard")
@@ -1084,7 +1084,7 @@ def test_coverage_data_stays_outside_the_source_tree_copied_by_mutation_tests():
     )
 
 
-def test_dependency_bounds_uses_checked_mirror_without_changing_torch_spec() -> None:
+def test_dependency_bounds_uses_explicit_mirror_without_changing_torch_spec() -> None:
     job = _document("ci.yml")["jobs"]["dependency-bounds"]
     isolated = next(
         step
@@ -1094,7 +1094,7 @@ def test_dependency_bounds_uses_checked_mirror_without_changing_torch_spec() -> 
     assert isolated["with"] == {
         "torch-spec": "${{ matrix.torch }}",
         "inherit-installed-dependencies": "false",
-        "self-hosted-pypi-index": "https://mirrors.aliyun.com/pypi/simple",
+        "self-hosted-pypi-index": "https://pypi.tuna.tsinghua.edu.cn/simple",
         "seed-wheel-responses": "true",
     }
     assert any(

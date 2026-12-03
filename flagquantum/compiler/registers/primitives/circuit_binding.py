@@ -1,9 +1,10 @@
 """Relocate an owned primitive fragment's quantum and classical operands."""
 
-from ....core.classical_control import (
+from flagquantum.core.classical.control import (
     instruction_condition_clauses,
     validate_classical_control,
 )
+
 from ....core.classical_dataflow import ClassicalXor, parse_classical_xor
 from ....core.ir import CircuitIR, Instruction
 from .swap import swap_bit_ir

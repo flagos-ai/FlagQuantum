@@ -191,7 +191,7 @@ def test_inliner_rejects_bad_input_before_expanding_and_checks_entry() -> None:
 def test_existing_append_branch_resource_consumer_accepts_hierarchical_replacement(
     monkeypatch: pytest.MonkeyPatch, consumer: str, factory_created: bool
 ) -> None:
-    from flagquantum.compiler.registers.arithmetic import addition
+    from flagquantum.compiler.registers.arithmetic.addition import addition
     from flagquantum.compiler.registers.lookup.qrom_table import QromTable
     from tests.unit.test_register_bindings import (
         NativeContract,

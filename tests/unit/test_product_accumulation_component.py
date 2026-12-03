@@ -208,7 +208,7 @@ def test_full_coherent_occupied_accumulator_and_inverse(
 def test_normal_append_replaces_flat_accumulation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from flagquantum.compiler.registers.arithmetic import product_accumulation
+    from flagquantum.compiler.registers.arithmetic.addition import product_accumulation
 
     def refuse(*args: object, **kwargs: object) -> object:
         raise AssertionError("Flat accumulation must be replaceable")

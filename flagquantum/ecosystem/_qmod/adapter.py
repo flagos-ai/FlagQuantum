@@ -7,6 +7,9 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from types import MappingProxyType
 
+from flagquantum.compiler.construction.verification.register_profile import (
+    verify_register_program,
+)
 from flagquantum.compiler.frontends._structured.model import (
     HybridProgram,
 )
@@ -15,9 +18,6 @@ from flagquantum.compiler.frontends._structured.verifier import (
     HybridVerificationError,
 )
 
-from ...compiler._construction.verification.register_profile import (
-    verify_register_program,
-)
 from .adapter_model import (
     _INTRINSICS,
     _STATIC_GATES,

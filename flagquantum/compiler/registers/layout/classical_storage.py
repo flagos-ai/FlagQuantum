@@ -4,10 +4,11 @@ from collections import deque
 from dataclasses import replace
 from heapq import heappop, heappush
 
-from ....core.classical_control import (
+from flagquantum.core.classical.control import (
     instruction_condition_clauses,
     validate_classical_control,
 )
+
 from ....core.classical_dataflow import parse_classical_xor
 from ..register_binding import BoundRegisterProgram
 

@@ -10,6 +10,8 @@ from dataclasses import dataclass
 
 from numpy.typing import ArrayLike
 
+from flagquantum.algorithms.chemistry.sparse.select_sparse import SelectSparse
+
 from ...compiler._component_trace.resource_model import ComponentCost, CostCall
 from ...compiler.registers.bits.bitwise import _validate_wires
 from ...compiler.registers.layout.partition import RegisterLayout, unpartition_register
@@ -19,7 +21,6 @@ from ...compiler.registers.preparation.prepare_reflection import (
     source_uncontrolled_prepare_reflection_cost,
 )
 from ...core.ir.program.signatures import Signature
-from .multiplexers.select_sparse import SelectSparse
 from .qubitization_walk import _BoundQubitizationWalk
 from .sparse_chemistry_data import sparse_chemistry_data
 from .sparse_chemistry_prepare import PrepareSparseChemistry

@@ -21,7 +21,7 @@ from flagquantum.compiler._component_trace.resource_model import ComponentCost, 
 from flagquantum.compiler.registers.control.indexed_component_resource_model import (
     indexed_component_cost,
 )
-from flagquantum.core.classical_control import instruction_condition_clauses
+from flagquantum.core.classical.control import instruction_condition_clauses
 from flagquantum.core.ir import Instruction
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.qec.resources.estimation import estimate_ftqc_resources

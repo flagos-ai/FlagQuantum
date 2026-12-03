@@ -252,7 +252,7 @@ def test_emitted_stream_complete_complex_branches_spectator_and_append(
     from qualtran.resource_counting import QECGatesCost, get_cost_value
 
     from flagquantum.compiler.registers.register_binding import bind_register_program
-    from flagquantum.core.classical_control import instruction_condition_clauses
+    from flagquantum.core.classical.control import instruction_condition_clauses
     from flagquantum.dynamic import DynamicCircuit
     from flagquantum.runtime.dynamic.execution import run_dynamic
     from tests.unit.measurement_checks import forced_branch

@@ -10,6 +10,16 @@ from dataclasses import dataclass
 
 from numpy.typing import ArrayLike
 
+from flagquantum.algorithms.chemistry.factorization.select_thc import (
+    SelectTHC,
+    _Network,
+)
+from flagquantum.algorithms.chemistry.factorization.thc_resource_model import (
+    select_thc_cost,
+    select_thc_signature,
+)
+from flagquantum.core.classical.control import validate_classical_control
+
 from ...circuit import Circuit
 from ...compiler._component_trace.resource_model import (
     ComponentCost,
@@ -24,12 +34,9 @@ from ...compiler.registers.preparation.prepare_reflection import (
     prepare_reflection_requirements,
     source_uncontrolled_prepare_reflection_cost,
 )
-from ...core.classical_control import validate_classical_control
 from ...core.ir import CircuitIR, Instruction
 from ...core.ir.program.signatures import Signature
 from ...runtime.dynamic.circuit import DynamicCircuit
-from .multiplexers.select_thc import SelectTHC, _Network
-from .multiplexers.thc_resource_model import select_thc_cost, select_thc_signature
 from .thc_chemistry_data import thc_chemistry_data
 from .thc_chemistry_prepare import PrepareTHCChemistry
 

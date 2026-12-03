@@ -7,7 +7,8 @@ from typing import Literal
 
 import torch
 
-from ...core.classical_control import validate_classical_control
+from flagquantum.core.classical.control import validate_classical_control
+
 from ...core.classical_dataflow import ClassicalXor
 from ...core.ir import CircuitIR, Instruction
 from ...core.ir.program import Operation, ProgramRecord, ValueRef, verify_program_record

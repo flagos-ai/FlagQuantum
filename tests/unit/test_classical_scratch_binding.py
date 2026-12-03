@@ -11,7 +11,7 @@ from flagquantum.compiler.registers.layout.classical_storage import (
     bind_classical_scratch,
 )
 from flagquantum.compiler.registers.register_binding import BoundRegisterProgram
-from flagquantum.core.classical_control import validate_classical_control
+from flagquantum.core.classical.control import validate_classical_control
 from flagquantum.core.classical_dataflow import ClassicalXor
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.errors import ValidationError

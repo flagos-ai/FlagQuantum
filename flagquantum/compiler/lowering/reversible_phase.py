@@ -1,9 +1,10 @@
 """Legalize the restricted reversible-phase instruction set."""
 
-from ...core.classical_control import (
+from flagquantum.core.classical.control import (
     instruction_condition_clauses,
     validate_classical_control,
 )
+
 from ...core.ir import CircuitIR, Instruction
 from ...errors import CapabilityError
 from ..artifacts.reversible_phase import (

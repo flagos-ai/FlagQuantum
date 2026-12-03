@@ -26,7 +26,7 @@ from flagquantum.compiler.registers.register_binding import (
     BoundRegisterProgram,
     bind_register_program,
 )
-from flagquantum.core.classical_control import validate_classical_control
+from flagquantum.core.classical.control import validate_classical_control
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.ir.program.registers import RegisterType
 

@@ -88,8 +88,7 @@ def test_cpu_pool_routes_require_a_same_repository_pull_request() -> None:
                 if step.get("uses") == "./.github/actions/isolated-python"
             )
             assert not any(
-                "pip install" in str(step.get("run", ""))
-                for step in steps[:isolated]
+                "pip install" in str(step.get("run", "")) for step in steps[:isolated]
             )
     assert "pull_request_target" not in (document.get("on") or document.get(True, {}))
 
@@ -131,7 +130,9 @@ def test_trusted_cpu_jobs_and_matrix_legs_do_not_share_hosted_buckets() -> None:
                 else "a100-cpu"
             )
             stable_key = (
-                "matrix.shard" if name == "ftqc-reference" else "strategy.job-index || 0"
+                "matrix.shard"
+                if name == "ftqc-reference"
+                else "strategy.job-index || 0"
             )
             selector = (
                 "${{ (github.event_name != 'pull_request' || "
@@ -495,10 +496,10 @@ def test_full_older_python_selections_cover_all_sixteen_shards_on_qualified_slot
     job = jobs["cpu-core-integration-tests"]
     rows = job["strategy"]["matrix"]["include"]
     assert {(row["python-version"], row["shard"]) for row in rows} == set(
-        product(("3.10", "3.11"), range(16))
+        product(("3.10", "3.11"), range(32))
     )
     recipients = {row["runner"] for row in rows}
-    assert len(rows) == 32
+    assert len(rows) == 64
     assert len(recipients) == 8
     record = json.loads(
         (

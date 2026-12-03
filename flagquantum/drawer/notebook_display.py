@@ -9,6 +9,8 @@ from collections.abc import Callable, Mapping, Sequence
 from importlib import import_module
 from pathlib import Path
 
+from flagquantum.drawer.circuits.latex_figure import LatexFigure
+
 from ..compiler._component_trace.call_graph import Node, SymbolicCallGraph
 from ..compiler._component_trace.resource_generalization import (
     DeclaredResourceCalls,
@@ -30,7 +32,6 @@ from .flame_graph import (
     iter_resource_flame_graph_data,
     render_flame_graph_svg,
 )
-from .latex_figure import LatexFigure
 from .register_score_data import register_score_data
 
 

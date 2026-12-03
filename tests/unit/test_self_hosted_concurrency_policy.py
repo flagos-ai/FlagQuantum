@@ -63,7 +63,9 @@ def test_self_hosted_cpu_capacity_groups_do_not_serialize_ready_work() -> None:
                 continue
             found.append(name)
             stable_key = (
-                "matrix.shard" if name == "ftqc-reference" else "strategy.job-index || 0"
+                "matrix.shard"
+                if name == "ftqc-reference"
+                else "strategy.job-index || 0"
             )
             selector = (
                 "${{ ("

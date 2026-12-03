@@ -9,6 +9,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Literal
 
+from flagquantum.core.classical.control import validate_classical_control
+
 from ...circuit import Circuit
 from ...compiler._component_trace.resource_model import ComponentCost, GateCost
 from ...compiler.registers.bits.bitwise import _validate_wires
@@ -17,7 +19,6 @@ from ...compiler.registers.lookup.bounded_majorana_select import (
     bounded_majorana_ir,
     bounded_majorana_workspace,
 )
-from ...core.classical_control import validate_classical_control
 from ...core.ir import CircuitIR, Instruction
 from ...dynamic import DynamicCircuit
 from .hubbard_qubitization_resource_model import source_hubbard_majorana_formula

@@ -16,6 +16,12 @@ from tools.ci import ci_source_archive as source
 pytestmark = pytest.mark.unit
 
 
+@pytest.fixture(autouse=True)
+def _isolate_fixture_git_indexes(monkeypatch: pytest.MonkeyPatch) -> None:
+    # These repositories must never modify the CI checkout's private index.
+    monkeypatch.delenv("GIT_INDEX_FILE", raising=False)
+
+
 def _git(directory: Path, *args: str, data: bytes | None = None) -> str:
     return (
         subprocess.run(

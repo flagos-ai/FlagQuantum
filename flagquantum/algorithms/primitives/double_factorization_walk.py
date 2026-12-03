@@ -8,6 +8,8 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from flagquantum.core.classical.control import validate_classical_control
+
 from ...circuit import Circuit
 from ...compiler._component_trace.resource_model import (
     ComponentCost,
@@ -21,7 +23,6 @@ from ...compiler.registers.preparation.prepare_reflection import (
     prepare_reflection_requirements,
     source_uncontrolled_prepare_reflection_cost,
 )
-from ...core.classical_control import validate_classical_control
 from ...core.ir import CircuitIR
 from ...dynamic import DynamicCircuit
 from .double_factorization_block_encoding import DoubleFactorizationBlockEncoding

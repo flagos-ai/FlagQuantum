@@ -1,7 +1,6 @@
 """Test-only producers of the shared register profile; no native source parser."""
 
-from flagquantum.compiler._construction.frontend.python import capture
-from flagquantum.compiler._construction.verification.register_profile import (
+from flagquantum.compiler.construction.verification.register_profile import (
     register_type,
 )
 from flagquantum.compiler.frontends._structured.model import (
@@ -14,6 +13,7 @@ from flagquantum.compiler.frontends._structured.model import (
     Value,
     ValueId,
 )
+from flagquantum.compiler.frontends.python.python import capture
 
 
 class Registers:

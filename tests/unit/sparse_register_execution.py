@@ -7,7 +7,7 @@ from random import Random
 
 import pytest
 
-from flagquantum.core.classical_control import instruction_condition_clauses
+from flagquantum.core.classical.control import instruction_condition_clauses
 from flagquantum.core.ir import CircuitIR
 
 

@@ -524,9 +524,9 @@ execution dependency. Its focused contributor check is
 `python -m pytest tests/unit/test_component_wire_graph.py -q`.
 
 Compiler owns shared register-level instruction decompositions here.
-`arithmetic.py` and `_arithmetic_kernels.py` implement arithmetic circuits,
-`_fourier_kernels.py` and `phase_gradient.py` implement Fourier and phase
-primitives, and `qrom.py`, `qroam.py` and `unary_iteration.py` implement lookup
+`arithmetic/addition.py` and `arithmetic/_arithmetic_kernels.py` implement arithmetic circuits,
+`phase/_fourier_kernels.py` and `phase/phase_gradient.py` implement Fourier and phase
+primitives, and `lookup/qrom.py`, `lookup/qroam.py` and `lookup/unary_iteration.py` implement lookup
 circuits. Construction and algorithm consumers compose these instructions.
 
 Dependencies are the standard library, Core CircuitIR and Instruction, and

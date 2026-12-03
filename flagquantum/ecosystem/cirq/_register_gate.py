@@ -13,9 +13,10 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from flagquantum.core.classical.control import is_classical_control_instruction
+
 from ...compiler.registers.primitives.power import register_power_ir
 from ...compiler.registers.register_binding import BoundRegisterProgram
-from ...core.classical_control import is_classical_control_instruction
 from ...core.ir import CircuitIR, IRSerializationError
 from ...core.ir.program.registers import Register, RegisterSide
 from ...core.ir.program.signatures import Signature

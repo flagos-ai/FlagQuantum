@@ -18,10 +18,10 @@ import pytest
 
 from examples.algorithms import ftqc_resource_estimation
 from examples.algorithms.ftqc_resource_estimation import make_circuit, make_select
-from flagquantum.algorithms.primitives.multiplexers import SelectTHC
-from flagquantum.algorithms.primitives.multiplexers.thc_resource_model import (
+from flagquantum.algorithms.chemistry.factorization.thc_resource_model import (
     select_thc_cost,
 )
+from flagquantum.algorithms.primitives.multiplexers import SelectTHC
 from flagquantum.compiler._component_trace.resource_model import ComponentCost, GateCost
 from flagquantum.compiler.registers.resources.symbolic_resource_model import (
     SymbolicResourceFormula,

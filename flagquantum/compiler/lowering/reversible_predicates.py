@@ -2,7 +2,8 @@
 
 from dataclasses import dataclass
 
-from ...core.classical_control import instruction_condition_clauses
+from flagquantum.core.classical.control import instruction_condition_clauses
+
 from ...core.ir import Instruction
 from ...errors import CapabilityError
 from ..artifacts.reversible_phase import ReversiblePhaseOperation as Operation

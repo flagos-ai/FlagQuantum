@@ -5,10 +5,10 @@ from typing import NoReturn
 
 import pytest
 
-from flagquantum.compiler._construction.semantics._sparse_predicate import (
+from flagquantum.compiler.construction.semantics._sparse_predicate import (
     sparse_predicate,
 )
-from flagquantum.compiler._construction.verification.profile import uint_type
+from flagquantum.compiler.construction.verification.profile import uint_type
 from flagquantum.compiler.frontends._structured.model import Value, ValueId
 
 pytestmark = pytest.mark.unit

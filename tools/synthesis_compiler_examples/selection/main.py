@@ -3,12 +3,12 @@
 import torch
 
 import flagquantum as fq
-from flagquantum.compiler._construction.frontend.python import capture
-from flagquantum.compiler._construction.scheduling.selection import (
+from flagquantum.compiler.construction.scheduling.selection import (
     Constraints,
     select_arithmetic,
 )
-from flagquantum.compiler._construction.verification.constraints import CircuitLimits
+from flagquantum.compiler.construction.verification.constraints import CircuitLimits
+from flagquantum.compiler.frontends.python.python import capture
 from flagquantum.runtime.planner.synthesis import inspect_execution
 
 

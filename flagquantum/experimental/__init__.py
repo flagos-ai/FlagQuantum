@@ -29,7 +29,25 @@ def __getattr__(name: str) -> Any:
             "use a domain namespace such as experimental.dynamic or "
             "experimental.distributed"
         )
-    return import_module(f"flagquantum.experimental.{name}")
+    if name == "artifacts":
+        return import_module("flagquantum.experimental.artifacts")
+    if name == "distributed":
+        return import_module("flagquantum.experimental.distributed")
+    if name == "dynamic":
+        return import_module("flagquantum.experimental.dynamic")
+    if name == "execution":
+        return import_module("flagquantum.experimental.execution")
+    if name == "interop":
+        return import_module("flagquantum.experimental.interop")
+    if name == "mps":
+        return import_module("flagquantum.experimental.mps")
+    if name == "numerics":
+        return import_module("flagquantum.experimental.numerics")
+    if name == "planning":
+        return import_module("flagquantum.experimental.planning")
+    if name == "simulation":
+        return import_module("flagquantum.experimental.simulation")
+    raise AttributeError(name)
 
 
 def __dir__() -> list[str]:

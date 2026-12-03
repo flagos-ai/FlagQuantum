@@ -13,7 +13,8 @@
 
 from dataclasses import dataclass, replace
 
-from ....core.classical_control import instruction_condition_clauses
+from flagquantum.core.classical.control import instruction_condition_clauses
+
 from ....core.ir import Instruction
 
 

@@ -9,12 +9,13 @@ from collections.abc import Callable, Hashable, Mapping
 from dataclasses import dataclass
 from typing import TypeVar
 
+from flagquantum.compiler.registers.phase._fourier_kernels import qft_instructions
+
 from ...compiler._component_trace.call_graph import (
     SymbolicCallGraph,
     symbolic_call_graph,
 )
 from ...compiler._component_trace.resource_model import ComponentCost, CostCall
-from ...compiler.registers._fourier_kernels import qft_instructions
 from ...compiler.registers.layout.partition import partition_register
 from ...compiler.registers.phase.phase_estimation_component import (
     rectangular_z_phase_estimation_program,

@@ -24,7 +24,7 @@ from flagquantum.compiler.registers.component_feedback import classical_cz_word_
 from flagquantum.compiler.registers.component_graph import iter_component_calls
 from flagquantum.compiler.registers.component_measurement import measure_x_word_function
 from flagquantum.compiler.registers.primitives.and_compute import and_uncompute_ir
-from flagquantum.core.classical_control import instruction_condition_clauses
+from flagquantum.core.classical.control import instruction_condition_clauses
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
 from flagquantum.core.ir.program.register_types import quantum_bit_type

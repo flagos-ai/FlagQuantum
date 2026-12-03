@@ -158,11 +158,11 @@ def test_actual_opaque_source_child_preserves_available_calls_and_binding_refusa
 def _assert_declared_model(source: Any, record: ProgramRecord, power: int) -> None:
     from qualtran.resource_counting import QECGatesCost, QubitCount, get_cost_value
 
+    from flagquantum.algorithms.chemistry.factorization.thc_resource_model import (
+        thc_rotations_cost,
+    )
     from flagquantum.algorithms.primitives.generalized_qsp_model import (
         source_generalized_qsp_graph,
-    )
-    from flagquantum.algorithms.primitives.multiplexers.thc_resource_model import (
-        thc_rotations_cost,
     )
     from flagquantum.compiler._component_trace.compound_control_resource import (
         compound_control_key,

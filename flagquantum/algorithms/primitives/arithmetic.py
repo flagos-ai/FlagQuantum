@@ -62,7 +62,7 @@ from dataclasses import dataclass
 from typing import get_type_hints as _class_type_hints
 
 from flagquantum.circuit import Circuit
-from flagquantum.compiler.registers._arithmetic_kernels import ripple_add
+from flagquantum.compiler.registers.arithmetic._arithmetic_kernels import ripple_add
 
 __all__ = ["AdderQubits", "adder_circuit", "adder_qubits"]
 

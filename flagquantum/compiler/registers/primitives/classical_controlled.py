@@ -7,7 +7,8 @@
 
 from dataclasses import replace
 
-from ....core.classical_control import instruction_condition_clauses
+from flagquantum.core.classical.control import instruction_condition_clauses
+
 from ....core.classical_dataflow import parse_classical_xor
 from ....core.ir import Instruction
 from ..control.control_predicate import ControlRegister, bind_control_registers

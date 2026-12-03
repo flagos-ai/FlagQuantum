@@ -3,13 +3,14 @@
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
+from flagquantum.core.classical.control import validate_classical_control
+
 from ...circuit import Circuit
 from ...compiler.registers.bits.bitwise import _validate_wires
 from ...compiler.registers.control.multi_control import multi_and_ir
 from ...compiler.registers.layout.partition import RegisterLayout, unpartition_register
 from ...compiler.registers.preparation.prepare_reflection import prepare_reflection_ir
 from ...compiler.registers.primitives.controlled_swap import controlled_swap_ir
-from ...core.classical_control import validate_classical_control
 from ...core.ir import CircuitIR, Instruction
 from ...dynamic import DynamicCircuit
 from .multiplexers.select_single_factorization import SelectSingleFactorization

@@ -19,6 +19,7 @@ pytestmark = pytest.mark.unit
 
 @pytest.fixture(autouse=True)
 def isolated_git_index(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep temporary repositories independent of the runner source index."""
     # Fixture repositories must never inherit the runner checkout's private
     # index. Production restoration and helper subprocesses use the same env.
     monkeypatch.delenv("GIT_INDEX_FILE", raising=False)
@@ -403,6 +404,54 @@ def test_cleanup_only_removes_previous_container_for_this_runner_and_workspace(
         if removal in {"persistent", "timeout-persistent", "timeout-then-success"}
         else 1
     )
+
+
+@pytest.mark.parametrize("failure", ["nonzero", "timeout"])
+@pytest.mark.parametrize("recovers", [False, True])
+def test_cleanup_inventory_retries_once_and_refuses_unknown_containers(
+    tmp_path, monkeypatch, capsys, failure, recovers
+):
+    from tools.ci import ci_source_archive as archive
+
+    monkeypatch.setenv("RUNNER_ENVIRONMENT", "self-hosted")
+    monkeypatch.setenv("RUNNER_NAME", "cpu01")
+    monkeypatch.setenv("GITHUB_WORKSPACE", str(tmp_path))
+    monkeypatch.setattr(archive.shutil, "which", lambda _: "/usr/bin/docker")
+    monkeypatch.setattr(archive.time, "sleep", lambda _: None)
+    calls = []
+
+    def command(arguments, **kwargs):
+        calls.append(arguments)
+        assert arguments[1:] == [
+            "ps",
+            "--all",
+            "--no-trunc",
+            "--format",
+            "{{.ID}} {{.Image}}",
+        ]
+        assert kwargs["timeout"] == 20
+        assert kwargs["check"] is False
+        if recovers and len(calls) == 2:
+            return subprocess.CompletedProcess(arguments, 0, "", "")
+        if failure == "timeout":
+            raise subprocess.TimeoutExpired(arguments, 20)
+        return subprocess.CompletedProcess(
+            arguments, 1, "", "Cannot connect to the Docker daemon"
+        )
+
+    monkeypatch.setattr(archive.subprocess, "run", command)
+    if recovers:
+        archive.cleanup_runner_containers()
+    else:
+        with pytest.raises(
+            RuntimeError, match="Cannot inventory previous CI containers"
+        ) as error:
+            archive.cleanup_runner_containers()
+        assert ("timed out" if failure == "timeout" else "Cannot connect") in str(
+            error.value
+        )
+    assert len(calls) == 2
+    assert "retrying inventory once" in capsys.readouterr().out
 
 
 def test_cleanup_does_not_access_docker_on_hosted_or_non_docker_runners(monkeypatch):

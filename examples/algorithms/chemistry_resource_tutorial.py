@@ -20,7 +20,7 @@ from flagquantum.algorithms.first_quantization_resource_model import (
 from flagquantum.algorithms.primitives.double_factorization_encoding_model import (
     source_double_factorization_block_encoding_cost,
 )
-from flagquantum.algorithms.primitives.multiplexers.thc_resource_model import (
+from flagquantum.algorithms.chemistry.factorization.thc_resource_model import (
     select_thc_cost,
     thc_rotations_cost,
 )

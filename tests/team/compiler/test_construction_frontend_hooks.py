@@ -8,11 +8,11 @@ import pytest
 
 from examples.synthesis.synthesis_offline_deployment import bell
 from flagquantum import synth
-from flagquantum.compiler._construction.frontend.python import _QuantumFunction
 from flagquantum.compiler.frontends._structured.model import HybridProgram
+from flagquantum.compiler.frontends.python.python import _QuantumFunction
 
 pytestmark = pytest.mark.unit
-CONSTRUCTION = "flagquantum.compiler._construction"
+CONSTRUCTION = "flagquantum.compiler.construction"
 
 
 def test_source_capture_observes_the_implementation_hook(
@@ -25,7 +25,7 @@ def test_source_capture_observes_the_implementation_hook(
         assert definition is bell
         raise CaptureStoppedError("replacement reached before lowering")
 
-    module = import_module(f"{CONSTRUCTION}.frontend.quantized")
+    module = import_module("flagquantum.compiler.frontends.python.quantized")
     with monkeypatch.context() as patched:
         patched.setattr(module, "try_capture_quantized", stop_capture)
         with pytest.raises(CaptureStoppedError, match="replacement reached"):
@@ -41,12 +41,13 @@ def test_construction_modules_import_in_a_fresh_interpreter(reverse: bool) -> No
 from importlib import import_module
 from pathlib import Path
 
-root = Path("flagquantum/compiler/_construction")
+roots = (Path("flagquantum/compiler/construction"), Path("flagquantum/compiler/frontends/python"))
 modules = sorted(
     ".".join(path.with_suffix("").parts)
-    for path in root.rglob("*.py")
+    for root in roots for path in root.rglob("*.py")
     if path.name != "__init__.py"
 )
+assert len(modules) >= 60, modules
 if {reverse!r}:
     modules.reverse()
 for module in modules:

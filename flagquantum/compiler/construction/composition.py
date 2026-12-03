@@ -36,11 +36,12 @@ runs are the same instructions.
 
 from __future__ import annotations
 
+from collections.abc import Iterator, Sequence
 from typing import Any
 
 import torch
 
-from flagquantum.core.classical_control import is_classical_control_instruction
+from flagquantum.core.classical.control import is_classical_control_instruction
 from flagquantum.core.controlled import controlled_instructions
 from flagquantum.core.ir import Instruction
 from flagquantum.core.operators.schema import (
@@ -329,3 +330,16 @@ def controlled_instruction(
         f"Cannot control instruction {instruction.name!r} on qubits "
         f"{instruction.wires}: {reason}."
     )
+
+
+def adjoint_instructions(instructions: Sequence[Instruction]) -> Iterator[Instruction]:
+    """Invert instructions in reverse order without executing their program."""
+    return (inverted_instruction(instruction) for instruction in reversed(instructions))
+
+
+def controlled_program(
+    instructions: Sequence[Instruction], controls: tuple[int, ...]
+) -> Iterator[Instruction]:
+    """Yield each instruction's exact controlled expansion in program order."""
+    for instruction in instructions:
+        yield from controlled_instruction(instruction, controls)

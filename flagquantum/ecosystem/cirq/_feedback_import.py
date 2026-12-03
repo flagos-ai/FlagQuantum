@@ -10,10 +10,11 @@ from collections.abc import Iterable, Iterator, Sequence
 from math import pi
 from typing import Any
 
+from flagquantum.core.classical.control import validate_classical_control
+
 from ...compiler.registers.primitives.global_phase import (
     scalar_phase_ir,
 )
-from ...core.classical_control import validate_classical_control
 from ...core.classical_dataflow import ClassicalXor
 from ...core.ir import CircuitIR, Instruction
 from ._channel import _channel_instruction

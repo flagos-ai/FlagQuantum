@@ -4,7 +4,8 @@ from collections import Counter
 from dataclasses import asdict, dataclass
 from typing import Any
 
-from ...core.classical_control import instruction_condition_clauses
+from flagquantum.core.classical.control import instruction_condition_clauses
+
 from ...core.ir import CircuitIR
 from .resource_model import (
     ComponentCost,

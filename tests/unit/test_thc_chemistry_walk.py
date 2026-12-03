@@ -22,7 +22,7 @@ from flagquantum.compiler._component_trace.resource_comparison import (
     count_emitted_instructions,
 )
 from flagquantum.compiler.registers.layout.partition import partition_register
-from flagquantum.core.classical_control import validate_classical_control
+from flagquantum.core.classical.control import validate_classical_control
 from flagquantum.dynamic import DynamicCircuit
 from tests.unit.test_first_quantization_resource_model import assert_source_model
 from tests.unit.test_sparse_chemistry_prepare import _assert_sparse_signature, _branch

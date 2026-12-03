@@ -48,8 +48,8 @@ from flagquantum.algorithms.primitives.ising_evolution import (
     IsingXUnitary,
     IsingZZUnitary,
 )
-from flagquantum.algorithms.primitives.multiplexers.select_sparse import SelectSparse
-from flagquantum.algorithms.primitives.multiplexers.thc_resource_model import (
+from flagquantum.algorithms.chemistry.sparse.select_sparse import SelectSparse
+from flagquantum.algorithms.chemistry.factorization.thc_resource_model import (
     select_thc_signature,
 )
 from flagquantum.algorithms.primitives.single_factorization_encoding_model import (
@@ -114,7 +114,7 @@ def _sparse_instances() -> dict[str, _Interface]:
             "SelectSparse",
             SelectSparse.source_signature(4),
             {"num_spin_orb": 4, "control_val": None},
-            _ROOT + "multiplexers.select_sparse",
+            "flagquantum.algorithms.chemistry.sparse.select_sparse",
         ),
     }
 
@@ -196,7 +196,7 @@ def _thc_instances() -> dict[str, _Interface]:
                 "kr2": 1,
                 "control_val": None,
             },
-            _ROOT + "multiplexers.thc_resource_model",
+            "flagquantum.algorithms.chemistry.factorization.thc_resource_model",
         ),
     }
 

@@ -10,7 +10,7 @@ from dataclasses import replace
 import numpy as np
 from numpy.typing import NDArray
 
-from flagquantum.algorithms.primitives.multiplexers.select_sparse import SelectSparse
+from flagquantum.algorithms.chemistry.sparse.select_sparse import SelectSparse
 from flagquantum.algorithms.primitives.sparse_chemistry_prepare import (
     PrepareSparseChemistry,
 )

@@ -164,7 +164,7 @@ def test_density_branches_and_guard_sources_are_retained() -> None:
 
 
 def test_conditional_def_use_and_parser_rejections() -> None:
-    from flagquantum.core.classical_control import validate_classical_control
+    from flagquantum.core.classical.control import validate_classical_control
     from flagquantum.core.ir import Instruction
     from flagquantum.errors import ValidationError
 

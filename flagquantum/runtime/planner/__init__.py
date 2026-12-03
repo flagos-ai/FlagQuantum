@@ -16,7 +16,7 @@ from flagquantum.compiler.lowering.select_lowering import (
 from ...compiler import compile as compile_program
 from ...compiler import lower_noise_model as lower_noise_model
 from ...compiler import schedule_layers as schedule_layers
-from ...core.classical_control import (
+from ...core.classical.control import (
     is_classical_control_instruction,
     validate_classical_control,
 )

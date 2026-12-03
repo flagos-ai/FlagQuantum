@@ -2,8 +2,8 @@
 
 import pytest
 
-from flagquantum.compiler._construction.frontend.python import capture
 from flagquantum.compiler.frontends._structured.verifier import HybridVerificationError
+from flagquantum.compiler.frontends.python.python import capture
 from flagquantum.drawer.register_score import (
     RegisterLine,
     RegisterStep,

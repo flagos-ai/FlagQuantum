@@ -60,8 +60,8 @@ def __getattr__(name: str) -> Any:
         value = getattr(_import_module("flagquantum.core.operators.fermion"), name)
         globals()[name] = value
         return value
-    if name in _SUBMODULES:
-        value = _import_module(f"{__name__}.{name}")
+    if name == "boson":
+        value = _import_module("flagquantum.observables.boson")
         globals()[name] = value
         return value
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -1,6 +1,7 @@
 """Experimental dynamic-circuit runtime exports."""
 
-from .circuit import DynamicCircuit
+from flagquantum.dynamic import DynamicCircuit
+
 from .deployment import (
     DynamicBackendCompatibility,
     assess_dynamic_backend,

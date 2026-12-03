@@ -26,7 +26,7 @@ from examples.algorithms.thc_chemistry_resources import (
     uniform_register_score,
     uniform_t_breakdown,
 )
-from flagquantum.algorithms.primitives.multiplexers.thc_resource_model import (
+from flagquantum.algorithms.chemistry.factorization.thc_resource_model import (
     select_thc_cost,
 )
 from flagquantum.algorithms.primitives.thc_chemistry_data import thc_chemistry_data

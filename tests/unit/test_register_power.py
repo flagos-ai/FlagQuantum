@@ -23,7 +23,7 @@ from flagquantum.compiler.registers.primitives.controlled_rotation import (
     controlled_z_power_ir,
 )
 from flagquantum.compiler.registers.primitives.power import register_power_ir
-from flagquantum.core.classical_control import validate_classical_control
+from flagquantum.core.classical.control import validate_classical_control
 from flagquantum.core.ir import CircuitIR, Instruction, MeasurementNode
 from flagquantum.core.operator_schema import MAX_POWER_REPEATS
 from flagquantum.dynamic import DynamicCircuit

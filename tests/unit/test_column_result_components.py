@@ -211,7 +211,7 @@ def test_complete_complex_images_and_inverse_work_zero(
 
 @pytest.mark.parametrize("kind", ("product", "squares"))
 def test_append_replaces_flat_root(kind: Kind, monkeypatch: pytest.MonkeyPatch) -> None:
-    from flagquantum.compiler.registers.arithmetic import (
+    from flagquantum.compiler.registers.arithmetic.addition import (
         integer_product,
         integer_square,
     )

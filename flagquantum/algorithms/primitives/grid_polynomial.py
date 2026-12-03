@@ -3,12 +3,13 @@
 
 from dataclasses import dataclass
 
+from flagquantum.core.classical.control import validate_classical_control
+
 from ...circuit import Circuit
 from ...compiler.registers.fixed_point.register_polynomial import (
     register_polynomial_ir,
     register_polynomial_requirements,
 )
-from ...core.classical_control import validate_classical_control
 from ...core.ir import CircuitIR
 from ...dynamic import DynamicCircuit
 

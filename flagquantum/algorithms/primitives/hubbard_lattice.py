@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from math import isfinite, pi
 
 from flagquantum.compiler.construction.composition import inverted_instruction
+from flagquantum.core.classical.control import validate_classical_control
 
 from ...circuit import Circuit
 from ...compiler._component_trace.resource_model import ComponentCost
@@ -12,7 +13,6 @@ from ...compiler.registers.bits.hamming_weight import hamming_weight_requirement
 from ...compiler.registers.layout.partition import unpartition_register
 from ...compiler.registers.phase.hamming_weight_phasing import hamming_weight_phasing_ir
 from ...compiler.registers.primitives.global_phase import scalar_phase_ir
-from ...core.classical_control import validate_classical_control
 from ...core.ir import CircuitIR, Instruction
 from ...dynamic import DynamicCircuit
 from .hubbard_plaquette import _plaquette_basis

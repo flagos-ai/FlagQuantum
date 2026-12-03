@@ -27,8 +27,8 @@ import torch
 
 import flagquantum as fq
 from flagquantum.core.operators.schema import OPERATOR_SCHEMAS, canonical_opcode
+from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic import run_dynamic
-from flagquantum.runtime.dynamic.circuit import DynamicCircuit
 
 pytestmark = pytest.mark.unit
 

@@ -9,6 +9,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from math import pi
 
+from flagquantum.core.classical.control import validate_classical_control
+
 from ...circuit import Circuit
 from ...compiler._component_trace.resource_model import (
     ComponentCost,
@@ -19,7 +21,6 @@ from ...compiler.registers.bits.bitwise import _validate_wires
 from ...compiler.registers.layout.partition import RegisterLayout, unpartition_register
 from ...compiler.registers.primitives.controlled_swap import controlled_swap_ir
 from ...compiler.registers.primitives.global_phase import scalar_phase_ir
-from ...core.classical_control import validate_classical_control
 from ...core.ir import CircuitIR, Instruction
 from ...dynamic import DynamicCircuit
 from .hubbard_majorana import HubbardMajorana

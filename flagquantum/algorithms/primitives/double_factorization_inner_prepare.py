@@ -4,6 +4,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from math import isfinite
 
+from flagquantum.core.classical.control import validate_classical_control
+
 from ...circuit import Circuit
 from ...compiler.registers.arithmetic.addition import add_adjoint_ir, add_ir
 from ...compiler.registers.bits.bitwise import _validate_wires, xor_ir
@@ -30,7 +32,6 @@ from ...compiler.registers.preparation.rank_uniform_preparation import (
 from ...compiler.registers.primitives.controlled_swap import (
     controlled_swap_with_predicate_ir,
 )
-from ...core.classical_control import validate_classical_control
 from ...core.ir import CircuitIR, Instruction
 from ...dynamic import DynamicCircuit
 from .alias_sampling import alias_numerators

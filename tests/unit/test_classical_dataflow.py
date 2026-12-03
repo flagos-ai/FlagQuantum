@@ -157,7 +157,7 @@ def test_xor_program_ssa_round_trip_and_type_checks() -> None:
 
 
 def test_validation_rejects_undefined_sources_and_invalid_instruction_shapes() -> None:
-    from flagquantum.core.classical_control import validate_classical_control
+    from flagquantum.core.classical.control import validate_classical_control
 
     for sources in ((0,), (0, 0)):
         with pytest.raises(ValidationError, match="before definition"):

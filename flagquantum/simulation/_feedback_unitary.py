@@ -7,10 +7,11 @@ from dataclasses import dataclass
 
 import torch
 
-from ..core.classical_control import (
+from flagquantum.core.classical.control import (
     instruction_condition_clauses,
     validate_classical_control,
 )
+
 from ..core.classical_dataflow import parse_classical_xor
 from ..core.ir import CircuitIR, Instruction
 from .gate_matrix import gate_matrix

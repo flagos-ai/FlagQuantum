@@ -12,7 +12,8 @@ from dataclasses import replace
 from itertools import count, product
 from math import prod
 
-from ...core.classical_control import is_classical_control_instruction
+from flagquantum.core.classical.control import is_classical_control_instruction
+
 from ...core.ir import CircuitIR, Instruction
 from ...core.ir.program import ConditionRef, FunctionRecord, Operation, ValueRef
 from ...core.ir.program.register_types import classical_bit_type, quantum_bit_type

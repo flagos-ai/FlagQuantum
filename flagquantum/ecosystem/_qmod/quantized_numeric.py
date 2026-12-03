@@ -9,16 +9,17 @@ from fractions import Fraction
 from functools import partial
 from typing import TYPE_CHECKING
 
-from ...compiler._construction.semantics.fixed_point import (
+from flagquantum.compiler.construction.semantics.fixed_point import (
     LITERAL_BITS,
     FixedPointBranches,
     FixedPointExpression,
     FixedPointScalar,
 )
-from ...compiler._construction.semantics.fixed_point_program import (
+from flagquantum.compiler.construction.semantics.fixed_point_program import (
     FixedPointScope,
     emit_fixed_point_tables,
 )
+
 from .angles import REAL_LITERAL
 from .syntax import Expression, Function, Parameter, Statement, Token, reject
 

@@ -18,7 +18,7 @@ from examples.algorithms.sparse_chemistry_resources import (
     sparse_prepare_graph,
     sparse_select_graph,
 )
-from flagquantum.algorithms.primitives.multiplexers.select_sparse import SelectSparse
+from flagquantum.algorithms.chemistry.sparse.select_sparse import SelectSparse
 from flagquantum.algorithms.primitives.sparse_chemistry_walk import SparseChemistryWalk
 from flagquantum.compiler._component_trace.resource_model import (
     estimate_component_resources,

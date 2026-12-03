@@ -83,7 +83,7 @@ from flagquantum.algorithms.primitives.luis_perina_state import (
     LuisPerinaInterim,
     LuisPerinaState,
 )
-from flagquantum.algorithms.primitives.multiplexers.thc_resource_model import (
+from flagquantum.algorithms.chemistry.factorization.thc_resource_model import (
     select_thc_signature,
 )
 from flagquantum.algorithms.primitives.pauli_hamiltonian_walk import (

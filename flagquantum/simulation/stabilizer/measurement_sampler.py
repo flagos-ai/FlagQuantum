@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Literal, NoReturn, Protocol, SupportsIndex, ca
 
 import torch
 
-from ...core.classical_control import (
+from ...core.classical.control import (
     instruction_condition_clauses,
     is_classical_control_instruction,
     validate_classical_control,

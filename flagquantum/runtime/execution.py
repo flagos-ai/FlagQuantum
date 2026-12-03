@@ -12,7 +12,7 @@ import torch
 
 from ..compiler import compile as compile_program
 from ..compiler import lower_noise_model
-from ..core.classical_control import is_classical_control_instruction
+from ..core.classical.control import is_classical_control_instruction
 from ..core.ir import CircuitIR, MeasurementNode, ensure_circuit_ir
 from ..core.numerics import coerce_accuracy_requirement, coerce_precision_plan
 from ..core.runtime_config import (

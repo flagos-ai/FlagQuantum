@@ -10,7 +10,8 @@ from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Generic, TypeAlias, TypeVar, cast
 
-from ...core.classical_control import instruction_condition_clauses
+from flagquantum.core.classical.control import instruction_condition_clauses
+
 from ...core.ir import CircuitIR
 from ...errors import CapabilityError
 from .resource_model import ComponentCost

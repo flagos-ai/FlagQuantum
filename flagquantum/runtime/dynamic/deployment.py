@@ -12,6 +12,7 @@ from flagquantum.compiler.artifacts.routing_evidence import (
     stable_payload_sha256,
 )
 from flagquantum.compute.remote.packages import DeploymentPackage
+from flagquantum.dynamic import DynamicCircuit
 
 from ...core.ir.levels import (
     SUPPORTED_EXACT,
@@ -20,7 +21,6 @@ from ...core.ir.levels import (
 )
 from ...errors import CapabilityError
 from ._conditions import classical_width, instruction_condition_clauses
-from .circuit import DynamicCircuit
 from .dialects.openqasm3 import export_dynamic_qasm3_for_backend
 from .routing import route_dynamic_circuit
 
