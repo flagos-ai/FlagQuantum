@@ -241,7 +241,16 @@ def test_render_tests_are_split_into_parallel_subten_minute_shards() -> None:
     document = yaml.safe_load((root / ".github/workflows/ci.yml").read_text())
     job = document["jobs"]["graphviz-render"]
     assert job["timeout-minutes"] <= 10
-    assert "flagquantum-cpu-general" in job["runs-on"]
+    assert all(
+        label in job["runs-on"]
+        for label in (
+            '"self-hosted"',
+            '"linux"',
+            '"x64"',
+            '"flagquantum-cpu"',
+            '"flagquantum-a800-cpu"',
+        )
+    )
     assert "ubuntu-latest" in job["runs-on"]
     restore = next(
         step

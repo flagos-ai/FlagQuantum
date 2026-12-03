@@ -129,6 +129,8 @@ def test_trusted_cpu_jobs_and_matrix_legs_do_not_share_hosted_buckets() -> None:
                 if ("flagcicd-r300-" in job["runs-on"] or "fromJSON(" in job["runs-on"])
                 else "a100-cpu"
             )
+            if name == "graphviz-render":
+                prefix = "a100-cpu"
             stable_key = (
                 "matrix.shard"
                 if name == "ftqc-reference"
