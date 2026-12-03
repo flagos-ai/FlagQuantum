@@ -42,9 +42,9 @@ runs:
   steps:
   - id: first
     env:
-      ACTIONS_ARTIFACT_UPLOAD_TIMEOUT_MS: "60000"
+      FQ_ARTIFACT_ATTEMPT_TIMEOUT_MS: "100000"
     if: ${{ !cancelled() }}
-    uses: ./.github/actions/upload-artifact/vendor
+    uses: ./.github/actions/upload-artifact/with-timeout
     continue-on-error: true
     with:
       name: ${{ inputs.name }}
@@ -56,9 +56,9 @@ runs:
       include-hidden-files: ${{ inputs.include-hidden-files }}
   - id: second
     env:
-      ACTIONS_ARTIFACT_UPLOAD_TIMEOUT_MS: "60000"
+      FQ_ARTIFACT_ATTEMPT_TIMEOUT_MS: "100000"
     if: ${{ !cancelled() && (steps.first.outcome == 'failure' || steps.first.outcome == 'cancelled') }}
-    uses: ./.github/actions/upload-artifact/vendor
+    uses: ./.github/actions/upload-artifact/with-timeout
     continue-on-error: true
     with:
       name: ${{ inputs.name }}
@@ -70,9 +70,9 @@ runs:
       include-hidden-files: ${{ inputs.include-hidden-files }}
   - id: third
     env:
-      ACTIONS_ARTIFACT_UPLOAD_TIMEOUT_MS: "60000"
+      FQ_ARTIFACT_ATTEMPT_TIMEOUT_MS: "100000"
     if: ${{ !cancelled() && (steps.second.outcome == 'failure' || steps.second.outcome == 'cancelled') }}
-    uses: ./.github/actions/upload-artifact/vendor
+    uses: ./.github/actions/upload-artifact/with-timeout
     with:
       name: ${{ inputs.name }}
       path: ${{ inputs.path }}

@@ -1,0 +1,34 @@
+name: Upload artifact with a hard attempt deadline
+description: Run the exact vendored uploader once with a wall-clock timeout.
+inputs:
+  name:
+    description: Job-unique artifact name.
+    required: true
+  path:
+    description: Files to upload.
+    required: true
+  if-no-files-found:
+    description: Behavior when no files match.
+    default: warn
+  retention-days:
+    description: Retention in days; zero uses the repository default.
+    default: '0'
+  compression-level:
+    description: Compression level.
+    default: '6'
+  overwrite:
+    description: Replace an existing artifact.
+    default: 'false'
+  include-hidden-files:
+    description: Include hidden files.
+    default: 'false'
+outputs:
+  artifact-id:
+    description: Successful upload artifact-id.
+  artifact-url:
+    description: Successful upload artifact-url.
+  artifact-digest:
+    description: Successful upload artifact-digest.
+runs:
+  using: node20
+  main: main.mjs

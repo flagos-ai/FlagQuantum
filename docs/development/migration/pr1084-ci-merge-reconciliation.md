@@ -268,3 +268,32 @@ offline and Graphviz suite passed locally (185 tests across the focused runs).
 The fixed remote Linux candidate passed 275 tests including the complete CPU
 routing policy. Additional MC550 failures in this run stopped during plan
 artifact download and fallback API transport, before executing tests.
+
+## Bounded artifact-upload attempts
+
+Run 47143549834 at `73ba0dcb025a6c50f6985126ee4e73b6bf94a6d0` exposed the
+remaining failure after successful test execution. Coverage job
+`144389780860` passed 1,510 tests with 16 skips in 231.35 seconds. Its upload
+attempts took 121.803, 192.911 and 45.281 seconds, then failed on
+`CreateArtifact ECONNRESET`, `Upload progress stalled`, and the action timeout.
+Coverage job `144389784204` passed its single test in 74.19 seconds; its upload
+attempts took 276.131, 83.851 and 0.009 seconds and failed with the same
+transport sequence. Neither job provides a test failure.
+
+The vendored uploader's `ACTIONS_ARTIFACT_UPLOAD_TIMEOUT_MS` bounds an
+individual chunk transfer rather than the whole action. Its internal retries
+can therefore consume several minutes in one outer attempt. The composite
+action now invokes the byte-for-byte pinned vendored uploader through
+`.github/actions/upload-artifact/with-timeout`. Each attempt has a 100-second
+wall-clock deadline, terminates the uploader process tree with a five-second
+grace period, and reports exit code 124 when the deadline wins. The existing
+three attempts remain: the first two may retry and the third remains required.
+Successful uploader output fields are inherited unchanged, and later attempts
+continue to replace a partially created artifact.
+
+The focused regression exercises YAML input/output contracts, retry
+conditions and real POSIX parent/child process-tree termination. It passed all
+10 tests in 0.60 seconds at local source
+`e92b85bbd4eca5e0108e50817ed4ba3a62288ac6`; Ruff, Black, `node --check` and
+`git diff --check` also passed. This new revision requires its own exact-head CI
+and real upload/download acceptance before merge.

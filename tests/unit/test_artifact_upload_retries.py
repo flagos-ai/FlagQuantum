@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
+import shutil
+import subprocess
+import textwrap
 from itertools import pairwise, product
 from pathlib import Path
 
@@ -14,6 +18,8 @@ import yaml
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
 ACTION = ROOT / ".github/actions/upload-artifact/action.yml"
+ATTEMPT_ACTION = ACTION.parent / "with-timeout/action.yml"
+ATTEMPT_MAIN = ATTEMPT_ACTION.parent / "main.mjs"
 
 
 def _steps() -> list[dict[str, object]]:
@@ -50,7 +56,8 @@ def test_only_uploads_are_retried_and_the_last_attempt_is_required() -> None:
     steps = _steps()
     assert len(steps) == 3
     assert all(
-        step["uses"] == "./.github/actions/upload-artifact/vendor" for step in steps
+        step["uses"] == "./.github/actions/upload-artifact/with-timeout"
+        for step in steps
     )
     assert steps[0]["if"] == "${{ !cancelled() }}"
     for previous, following in pairwise(steps):
@@ -68,9 +75,10 @@ def test_only_uploads_are_retried_and_the_last_attempt_is_required() -> None:
         False,
     ]
     for index, step in enumerate(steps):
-        # A stalled first upload must leave time for both retries within the
-        # caller's six-minute budget. This is a no-progress timeout.
-        assert step["env"]["ACTIONS_ARTIFACT_UPLOAD_TIMEOUT_MS"] == "60000"
+        # The vendored uploader's per-chunk timeout does not bound the action.
+        # Three 100-second wall-clock attempts fit in the callers' six minutes.
+        assert step["env"]["FQ_ARTIFACT_ATTEMPT_TIMEOUT_MS"] == "100000"
+        assert "ACTIONS_ARTIFACT_UPLOAD_TIMEOUT_MS" not in step["env"]
         for key in (
             "name",
             "path",
@@ -87,6 +95,65 @@ def test_only_uploads_are_retried_and_the_last_attempt_is_required() -> None:
         yaml.safe_load(ACTION.read_text())["inputs"]["include-hidden-files"]["default"]
         == "false"
     )
+    attempt = yaml.safe_load(ATTEMPT_ACTION.read_text())
+    assert attempt["runs"] == {"using": "node20", "main": "main.mjs"}
+    assert (ATTEMPT_ACTION.parent / attempt["runs"]["main"]).is_file()
+    assert set(attempt["inputs"]) == {
+        "name",
+        "path",
+        "retention-days",
+        "compression-level",
+        "overwrite",
+        "include-hidden-files",
+        "if-no-files-found",
+    }
+    assert set(attempt["outputs"]) == {
+        "artifact-id",
+        "artifact-url",
+        "artifact-digest",
+    }
+
+
+def test_hard_timeout_kills_the_uploader_process_tree(tmp_path: Path) -> None:
+    node = shutil.which("node")
+    if node is None or os.name == "nt":
+        pytest.skip("POSIX Node.js is required for the process-tree regression")
+    uploader = tmp_path / "uploader.mjs"
+    parent_marker = tmp_path / "parent.pid"
+    child_marker = tmp_path / "child.pid"
+    uploader.write_text(textwrap.dedent(f"""\
+            import {{ spawn }} from "node:child_process";
+            import {{ writeFileSync }} from "node:fs";
+            writeFileSync({json.dumps(str(parent_marker))}, String(process.pid));
+            const child = spawn(process.execPath, ["-e", "setInterval(() => {{}}, 1000)"], {{
+              stdio: "ignore",
+            }});
+            writeFileSync({json.dumps(str(child_marker))}, String(child.pid));
+            setInterval(() => {{}}, 1000);
+            """))
+    output = tmp_path / "github-output"
+    output.write_text("stale=true\n")
+    result = subprocess.run(
+        [node, str(ATTEMPT_MAIN)],
+        check=False,
+        env={
+            **os.environ,
+            "FQ_ARTIFACT_ATTEMPT_TIMEOUT_MS": "200",
+            "FQ_ARTIFACT_UPLOAD_ENTRYPOINT": str(uploader),
+            "GITHUB_OUTPUT": str(output),
+        },
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode == 124, result.stderr
+    assert "exceeded 200 ms" in result.stderr
+    assert output.read_text() == ""
+    for marker in (parent_marker, child_marker):
+        assert marker.is_file()
+        pid = int(marker.read_text())
+        with pytest.raises(ProcessLookupError):
+            os.kill(pid, 0)
 
 
 def test_cancelled_upload_attempt_does_not_suppress_the_final_retry() -> None:
