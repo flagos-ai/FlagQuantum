@@ -258,8 +258,9 @@ Black passes all 14 changed Python files. Full published CI remains required.
 
 ## Exact-head reconciliation checkpoint
 
-PR #1084 is open and no longer a draft. At head
-`7e96ed89cb908b23a96c6d1b79376dc9be11fb5a`, all 19 destination files that the
+PR #1084 is open and no longer a draft. At the last audited head before the
+Graphviz notebook-import repair,
+`a7384dcb55482b00741f8c1fbeceafd917677170`, all 19 destination files that the
 incoming inventory previously marked as absent from main exist under the final
 developer distribution paths. Their Git object IDs equal the recorded incoming
 blobs: four Benchmarking timing/physical workload modules and fifteen

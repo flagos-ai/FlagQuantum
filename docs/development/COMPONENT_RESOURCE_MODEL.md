@@ -2040,7 +2040,7 @@ Bind the locked SelectSparse stream with named ports and a reusable
 accumulator and traversal workspace.
 
 ```python
-from flagquantum.algorithms.primitives.multiplexers.select_sparse import SelectSparse
+from flagquantum.algorithms.chemistry.sparse.select_sparse import SelectSparse
 from flagquantum.compiler.registers.partition import partition_register
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.qec.resources.estimation import estimate_ftqc_resources

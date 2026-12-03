@@ -130,3 +130,23 @@ artifact and verified its SHA-256 and source identity in 169.6 seconds. Range
 resume, credential isolation, concurrency bounds and cold-Git corruption
 fixtures exercise the changed block size. Full latest-head CI and GPU remain
 required before merging.
+
+## Graphviz notebook import repair
+
+Run 47085177997 at `a7384dcb55482b00741f8c1fbeceafd917677170` isolated the
+next independent prerequisite. Five `ftqc-reference` jobs failed before test
+selection when the GitHub artifact service returned `ECONNRESET` and the
+backup recovery ended with `URLError`; these failures provide no evidence that
+their tests ran. The `graphviz-render` job reached the maintained notebook
+catalog and exposed a real stale import in `register_sparse_chemistry`: it used
+the retired internal
+`flagquantum.algorithms.primitives.multiplexers.select_sparse` locator after
+the implementation had moved to
+`flagquantum.algorithms.chemistry.sparse.select_sparse`.
+
+The executable notebook and the two maintained documentation examples now
+import the canonical chemistry module. The notebook remains valid JSON, every
+code cell parses as Python, no maintained executable reference remains at the
+retired path, and `git diff --check` passes. The rendering job itself completed
+in 346 seconds, below the 600-second shard target. This source correction
+requires a fresh exact-head CI run; the preceding run remains failed evidence.
