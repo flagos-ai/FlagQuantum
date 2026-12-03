@@ -3674,7 +3674,7 @@ jobs:
         timeout-minutes: 7
       - name: Seal the shared reference environment
         run: |
-          python tools/ci/ci_reference_environment.py pack \
+          python -m tools.ci.ci_reference_environment pack \
             --bundle "$RUNNER_TEMP/fq-reference-environment" \
             --sources ../ftqc-reference-env
       - uses: ./.github/actions/upload-artifact
@@ -3852,6 +3852,8 @@ jobs:
           test "$(GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git rev-parse HEAD)" = "$GITHUB_SHA"
           echo "GIT_INDEX_FILE=$FQ_CI_INDEX_FILE" >> "$GITHUB_ENV"
       - uses: actions/setup-python@v6
+        env:
+          PIP_REQUIRE_VIRTUALENV: "false"
         with:
           python-version: "3.12"
       - uses: ./.github/actions/isolated-python
@@ -3861,6 +3863,7 @@ jobs:
         timeout-minutes: 10
         with:
           artifact-id: ${{ needs.ftqc-reference-plan.outputs.environment-artifact-id }}
+          token: ${{ github.token }}
       - name: Verify notebook prerequisites
         run: |
           python -m ipykernel install --user --name python3
@@ -3989,6 +3992,7 @@ jobs:
         timeout-minutes: 10
         with:
           artifact-id: ${{ needs.ftqc-reference-plan.outputs.environment-artifact-id }}
+          token: ${{ github.token }}
       - uses: ./.github/actions/prepare-graphviz
         timeout-minutes: 9
         with:

@@ -97,3 +97,36 @@ skipped; the two failures were these aggregation and documentation policy
 assertions. The failed run remains failed evidence. The corrected tree retains
 all source identity, coverage-count, Graphviz-rendering and external-binary
 requirements and requires a fresh exact-head CI run.
+
+## Reference consumer transport recovery
+
+Run 47071081094 exposed three separate prerequisites. Reference consumers
+timed out while downloading the 732,316,725-byte shared environment, several
+runner toolcaches failed Python bootstrap because pip inherited a virtualenv
+requirement, and the rendering lane reached a stale notebook drawer import.
+The notebook imports were published separately in 7e96ed89c and all four
+affected notebook kernels executed successfully in the local regression.
+
+The shared environment now streams through bounded resumable curl transport
+with TLS 1.2, certificate verification, safe HTTPS redirects and no API token
+forwarded to blob storage. The exact artifact ID, current run/source/attempt,
+full SHA-256 and safe archive members gate publication. Download uses a fresh
+temporary destination and installation remains offline in the isolated Python
+3.12 environment. The bootstrap-only pip override permits setup-python to
+initialize an uncached interpreter before that isolation step.
+
+An H800 probe downloaded and SHA-256 verified the complete environment using
+curl in 189.23 seconds. Earlier Python range probes succeeded once in 158.06
+seconds but failed subsequent TLS handshakes, including a reproduced failure
+with curl on the same endpoint. The implemented resumable curl consumer then
+completed download, checksum verification, offline installation, dependency
+validation and native Qualtran/Kickmix imports in a clean Python 3.12 virtual
+environment on H800 in 288.08 seconds. These probes
+are transport evidence and do not qualify the PR's complete CI.
+
+Source recovery now uses eight 4-MiB ranges under the existing 220-second
+deadline. An A800 probe restored the exact 17,121,247-byte incremental source
+artifact and verified its SHA-256 and source identity in 169.6 seconds. Range
+resume, credential isolation, concurrency bounds and cold-Git corruption
+fixtures exercise the changed block size. Full latest-head CI and GPU remain
+required before merging.

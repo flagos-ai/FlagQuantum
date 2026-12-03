@@ -546,7 +546,7 @@ def _source_artifact_zip(url: str, token: str, deadline: float, size: int) -> by
     """Bound parallel range reads and verify the assembled archive downstream."""
     if not 0 < size <= 128 * 1024 * 1024:
         raise ValueError("Source artifact size exceeds its byte limit")
-    block = 256 * 1024
+    block = 4 * 1024 * 1024
     first, location = _source_artifact_range(url, token, deadline, 0, 0, size)
     print(f"Recovered first {len(first)} source artifact bytes", flush=True)
     if len(first) == size:
@@ -561,7 +561,7 @@ def _source_artifact_zip(url: str, token: str, deadline: float, size: int) -> by
         print(f"Recovered source artifact bytes {start}-{end}", flush=True)
         return data
 
-    with ThreadPoolExecutor(max_workers=16) as executor:
+    with ThreadPoolExecutor(max_workers=8) as executor:
         return first + b"".join(executor.map(fetch, ranges))
 
 

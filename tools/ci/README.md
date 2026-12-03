@@ -73,9 +73,9 @@ input. Retries, abandoned partial data and full-source fallback remain isolated
 inside it, so a previous job's retained source directories cannot block or
 contaminate a later job. No older directory is removed or overwritten.
 
-Source artifact recovery uses up to four 256-KiB byte-range reads under the
-existing shared 75-second deadline. It reuses the first safe HTTPS redirect
-without API credentials, retries a failed range at most twice, and checks
+Source artifact recovery uses up to eight 4-MiB byte-range reads under the
+shared 220-second deadline. It reuses the first safe HTTPS redirect
+without API credentials, retries a failed range at most five times, and checks
 Content-Range, total length and the original whole-archive SHA256 before safe
 extraction and atomic publication. A correct whole response remains accepted
 when a server ignores Range. Fixed phase and byte-count messages identify
@@ -86,13 +86,23 @@ A transiently broken range resumes from its first missing byte, retaining
 already received prefixes instead of downloading them again. Partial bytes
 reported by `IncompleteRead` also advance that offset. Prefixes are not
 trusted independently: the original complete SHA256, source identity and
-Git checks still gate publication. Resume uses the same four-connection
-ceiling, two retries and shared deadline; progress logs contain offsets only.
+Git checks still gate publication. Resume uses the same eight-connection
+ceiling, five retries and shared deadline; progress logs contain offsets only.
 
 A one-byte request resolves the safe redirect before payload transfer. Its
 byte is retained; the rest of the first block and every later block enter
-the same four-worker pool. A slow first payload block therefore cannot
+the same eight-worker pool. A slow first payload block therefore cannot
 consume the deadline before the other blocks begin.
+
+Reference-environment consumers use the exact producer artifact ID, verify its
+run, source SHA, attempt and complete SHA-256, then restore the sealed wheelhouse
+offline in the job-local Python environment. The large artifact uses resumable
+curl transport with HTTPS certificate validation and TLS 1.2 through runner
+proxies, with at most two retries under a shared 540-second deadline. Signed
+URLs pass through standard input and never appear in command arguments or logs.
+The system interpreter owns network transport. Python 3.12 owns installation
+and reference execution. Invoke the command as a module from the verified
+repository root to inspect its download, restore and pack operations.
 
 A healthy range retains its connection while reads make progress. The shared
 75-second deadline and at-most-10-second socket timeout bound every attempt;

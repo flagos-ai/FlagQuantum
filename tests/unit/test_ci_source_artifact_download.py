@@ -470,7 +470,7 @@ class _RangeResponse(io.BytesIO):
 def test_ranges_keep_completed_bytes_retry_only_a_broken_range_and_strip_credentials(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    block = 256 * 1024
+    block = 4 * 1024 * 1024
     original = b"".join(bytes([i]) * block for i in range(9)) + b"original tail"
     calls: list[tuple[int, int]] = []
     lock = threading.Lock()
@@ -518,12 +518,12 @@ def test_ranges_keep_completed_bytes_retry_only_a_broken_range_and_strip_credent
     assert set(attempts) == set(range(0, len(original), block)) | {1, block * 2 + 1024}
 
 
-def test_range_requests_never_exceed_sixteen_in_flight(
+def test_range_requests_never_exceed_eight_in_flight(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    block = 256 * 1024
-    original = b"".join(bytes([i]) * block for i in range(32))
-    barrier = threading.Barrier(16)
+    block = 4 * 1024 * 1024
+    original = b"".join(bytes([i]) * block for i in range(16))
+    barrier = threading.Barrier(8)
     lock = threading.Lock()
     active = 0
     peak = 0
@@ -568,7 +568,7 @@ def test_range_requests_never_exceed_sixteen_in_flight(
         )
         == original
     )
-    assert peak == 16 and active == 0
+    assert peak == 8 and active == 0
 
 
 @pytest.mark.parametrize(
@@ -749,7 +749,7 @@ def test_large_range_archive_preserves_real_cold_git_or_refuses_mixed_bytes(
     bundle: dict[str, Any],
     corrupt: bool,
 ) -> None:
-    original = b"".join(hashlib.sha256(str(i).encode()).digest() for i in range(80000))
+    original = b"".join(hashlib.sha256(str(i).encode()).digest() for i in range(180000))
     repository = tmp_path / "original repo"
     (repository / "range-payload.bin").write_bytes(original)
     _git(repository, "add", "range-payload.bin")
@@ -778,7 +778,7 @@ def test_large_range_archive_preserves_real_cold_git_or_refuses_mixed_bytes(
     name = "ci-source-incremental-17-2"
     raw = _zip(bundle["members"])
     replies = _responses(bundle, name, raw)
-    assert len(raw) > 8 * 256 * 1024
+    assert len(raw) > 4 * 1024 * 1024
 
     def metadata(url: str, token: str, deadline: float, maximum: int) -> bytes:
         assert not url.endswith("/zip")
@@ -790,7 +790,7 @@ def test_large_range_archive_preserves_real_cold_git_or_refuses_mixed_bytes(
                 int, request.get_header("Range").removeprefix("bytes=").split("-")
             )
             data = raw[start : end + 1]
-            if corrupt and start == 256 * 1024:
+            if corrupt and start == 4 * 1024 * 1024:
                 data = bytes([data[0] ^ 1]) + data[1:]
             return _RangeResponse(
                 data,
@@ -924,7 +924,7 @@ def test_incomplete_redirect_bytes_do_not_advance_the_archive_offset(
 def test_slow_first_payload_does_not_serialize_other_ranges(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    block = 256 * 1024
+    block = 4 * 1024 * 1024
     original = b"".join(bytes([i]) * block for i in range(4))
     another_payload_started = threading.Event()
     lock = threading.Lock()

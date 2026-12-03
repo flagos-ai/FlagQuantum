@@ -7,12 +7,104 @@ import hashlib
 import json
 import os
 import platform
+import re
 import shutil
+import stat
 import subprocess
 import sys
 import tarfile
 import tempfile
+import time
+import zipfile
+from http.client import HTTPMessage
 from pathlib import Path
+from typing import IO
+from urllib.error import HTTPError
+from urllib.parse import urlsplit
+from urllib.request import Request, build_opener
+
+from tools.ci.ci_source_archive import _source_artifact_bytes, _SourceArtifactRedirect
+
+
+class _ReferenceArtifactLocation(_SourceArtifactRedirect):
+    def redirect_request(
+        self,
+        req: Request,
+        fp: IO[bytes],
+        code: int,
+        msg: str,
+        headers: HTTPMessage,
+        newurl: str,
+    ) -> Request | None:
+        super().redirect_request(req, fp, code, msg, headers, newurl)
+        return None
+
+
+def _download_archive(url: str, token: str, deadline: float, output: Path) -> None:
+    """Resume bounded curl transfers without exposing signed URLs or credentials."""
+    for attempt in range(3):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("Reference artifact transport deadline exceeded")
+        request = Request(url, headers={"Authorization": f"Bearer {token}"})
+        try:
+            with build_opener(_ReferenceArtifactLocation()).open(
+                request, timeout=min(10.0, remaining)
+            ):
+                raise ValueError("Reference artifact API did not redirect")
+        except HTTPError as error:
+            try:
+                if error.code != 302:
+                    raise
+                location = error.headers["Location"]
+            finally:
+                error.close()
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("Reference artifact transport deadline exceeded")
+        result = subprocess.run(
+            [
+                "curl",
+                "--config",
+                "-",
+                "--fail",
+                "--silent",
+                "--show-error",
+                "--proto",
+                "=https",
+                "--tls-max",
+                "1.2",
+                "--connect-timeout",
+                "10",
+                "--max-time",
+                str(max(1, int(remaining))),
+                "--speed-limit",
+                "1024",
+                "--speed-time",
+                "20",
+                "--continue-at",
+                "-",
+                "--max-filesize",
+                str(1024**3),
+                "--output",
+                str(output),
+            ],
+            input="url = " + json.dumps(location),
+            text=True,
+            capture_output=True,
+            timeout=remaining + 1,
+        )
+        if result.returncode == 0:
+            return
+        if (
+            result.returncode not in {5, 6, 7, 18, 28, 35, 52, 55, 56, 92}
+            or attempt == 2
+        ):
+            raise RuntimeError(
+                f"Reference artifact curl transfer failed (exit {result.returncode})"
+            )
+        print(f"Resuming reference artifact transport ({attempt + 1}/2)", flush=True)
+        time.sleep(min(attempt + 1, max(0.0, deadline - time.monotonic())))
 
 
 def _run(*arguments: str) -> str:
@@ -42,6 +134,111 @@ def _identity() -> dict[str, str]:
         "platform": sys.platform,
         "machine": platform.machine(),
     }
+
+
+def download(identifier: int, output: Path) -> None:
+    """Stream and verify this run's reference artifact before publication."""
+    if (
+        type(identifier) is not int
+        or identifier <= 0
+        or output.exists()
+        or output.is_symlink()
+    ):
+        raise ValueError("Invalid reference artifact ID or existing destination")
+    token = os.environ["GH_TOKEN"]
+    base = (
+        f"{os.environ['GITHUB_API_URL']}/repos/"
+        f"{os.environ['GITHUB_REPOSITORY']}/actions/artifacts/{identifier}"
+    )
+    address = urlsplit(base)
+    if (
+        address.scheme != "https"
+        or not address.netloc
+        or address.username
+        or address.password
+        or address.query
+        or address.fragment
+        or not token
+    ):
+        raise ValueError("Reference artifact API must use safe authenticated HTTPS")
+    deadline = time.monotonic() + 540
+    metadata = json.loads(_source_artifact_bytes(base, token, deadline, 1048576))
+    if not isinstance(metadata, dict) or not isinstance(
+        metadata.get("workflow_run"), dict
+    ):
+        raise ValueError("Reference artifact metadata is not an artifact record")
+    identity = _identity()
+    name = metadata.get("name", "")
+    if not isinstance(name, str):
+        raise ValueError("Reference artifact name is not a string")
+    prefix = f"reference-environment-{identity['source_sha']}-"
+    attempt = name.removeprefix(prefix)
+    digest = metadata.get("digest", "")
+    size = metadata.get("size_in_bytes")
+    if (
+        metadata.get("id") != identifier
+        or metadata.get("expired") is not False
+        or metadata.get("workflow_run", {}).get("id") != int(identity["run_id"])
+        or not name.startswith(prefix)
+        or not attempt.isdecimal()
+        or not 1 <= int(attempt) <= int(identity["run_attempt"])
+        or not isinstance(digest, str)
+        or re.fullmatch(r"sha256:[0-9a-f]{64}", digest) is None
+        or type(size) is not int
+        or not 0 < size <= 1024 * 1024 * 1024
+    ):
+        raise ValueError("Reference artifact identity or integrity metadata differs")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(
+        prefix=".reference-download-", dir=output.parent
+    ) as temporary:
+        root = Path(temporary)
+        archive_path = root / "reference.zip"
+        print(f"Downloading {size} reference artifact bytes", flush=True)
+        _download_archive(base + "/zip", token, deadline, archive_path)
+        if (
+            archive_path.stat().st_size != size
+            or "sha256:" + _digest(archive_path) != digest
+        ):
+            raise ValueError("Reference artifact size or SHA-256 differs")
+        staged = root / "verified"
+        staged.mkdir()
+        with zipfile.ZipFile(archive_path) as archive:
+            entries = archive.infolist()
+            names = [entry.filename for entry in entries]
+            if (
+                len(entries) > 10000
+                or len(names) != len(set(names))
+                or sum(e.file_size for e in entries) > 2 * 1024**3
+            ):
+                raise ValueError("Reference artifact members exceed their limits")
+            for entry in entries:
+                path = Path(entry.filename)
+                mode = stat.S_IFMT(entry.external_attr >> 16)
+                if (
+                    not path.parts
+                    or path.is_absolute()
+                    or ".." in path.parts
+                    or "\\" in entry.filename
+                    or mode not in (0, stat.S_IFREG, stat.S_IFDIR)
+                    or bool(entry.flag_bits & 1)
+                    or entry.file_size > 1024**3
+                ):
+                    raise ValueError(
+                        "Reference artifact member escapes its destination"
+                    )
+                if entry.is_dir():
+                    continue
+                target = staged / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with archive.open(entry) as source, target.open("wb") as destination:
+                    shutil.copyfileobj(source, destination)
+        if time.monotonic() >= deadline:
+            raise TimeoutError("Reference artifact restoration deadline exceeded")
+        if output.exists() or output.is_symlink():
+            raise ValueError("Reference artifact destination appeared during download")
+        staged.rename(output)
+    print("Reference artifact SHA-256 verified and restored", flush=True)
 
 
 def pack(source: Path, output: Path) -> None:
@@ -192,11 +389,18 @@ def restore(bundle: Path, source: Path, *, install: bool = True) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("pack", "restore"))
+    parser.add_argument("operation", choices=("pack", "restore", "download"))
     parser.add_argument("--bundle", type=Path, required=True)
-    parser.add_argument("--sources", type=Path, required=True)
+    parser.add_argument("--sources", type=Path)
+    parser.add_argument("--artifact-id", type=int)
     args = parser.parse_args()
-    if args.operation == "pack":
+    if args.operation == "download":
+        if args.artifact_id is None:
+            parser.error("download requires --artifact-id")
+        download(args.artifact_id, args.bundle)
+    elif args.sources is None:
+        parser.error("pack and restore require --sources")
+    elif args.operation == "pack":
         pack(args.sources, args.bundle)
     else:
         restore(args.bundle, args.sources)

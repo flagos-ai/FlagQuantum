@@ -385,8 +385,25 @@ def test_reference_environment_is_produced_once_and_restored_offline() -> None:
         ).read_text()
     )
     download = action["runs"]["steps"][0]
-    assert download["with"]["digest-mismatch"] == "error"
-    assert "artifact-ids" in download["with"]
+    assert download["env"]["GH_TOKEN"] == "${{ inputs.token }}"
+    assert download["env"]["FQ_REFERENCE_ARTIFACT_ID"] == "${{ inputs.artifact-id }}"
+    assert (
+        "env -u LD_LIBRARY_PATH /usr/bin/python3 -m tools.ci.ci_reference_environment download"
+        in download["run"]
+    )
+    assert "python -m tools.ci.ci_reference_environment restore" in download["run"]
+    bootstrap = next(
+        step
+        for step in consumer
+        if step.get("uses", "").startswith("actions/setup-python@")
+    )
+    assert bootstrap["env"]["PIP_REQUIRE_VIRTUALENV"] == "false"
+    isolation = next(
+        step
+        for step in consumer
+        if step.get("uses") == "./.github/actions/isolated-python"
+    )
+    assert isolation["with"]["inherit-installed-dependencies"] == "false"
 
 
 def test_browser_tests_fetch_only_their_frozen_assets() -> None:

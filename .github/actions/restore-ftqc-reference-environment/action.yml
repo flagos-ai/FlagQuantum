@@ -4,21 +4,25 @@ inputs:
   artifact-id:
     description: Artifact ID returned by the current run's reference producer.
     required: true
+  token:
+    description: Read-only GitHub Actions token for the current repository.
+    required: true
 runs:
   using: composite
   steps:
-    - name: Download the exact producer artifact
-      uses: actions/download-artifact@v8.0.2
-      with:
-        artifact-ids: ${{ inputs.artifact-id }}
-        merge-multiple: true
-        digest-mismatch: error
-        path: ${{ runner.temp }}/fq-reference-environment
-    - name: Verify and restore offline reference inputs
+    - name: Download, verify and restore the exact producer artifact
       shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        FQ_REFERENCE_ARTIFACT_ID: ${{ inputs.artifact-id }}
       run: |
-        python tools/ci/ci_reference_environment.py restore \
-          --bundle "$RUNNER_TEMP/fq-reference-environment" \
+        bundle_root="$(mktemp -d "$RUNNER_TEMP/fq-reference-environment.XXXXXX")"
+        trap 'rm -rf -- "$bundle_root"' EXIT
+        env -u LD_LIBRARY_PATH /usr/bin/python3 -m tools.ci.ci_reference_environment download \
+          --artifact-id "$FQ_REFERENCE_ARTIFACT_ID" \
+          --bundle "$bundle_root/verified"
+        python -m tools.ci.ci_reference_environment restore \
+          --bundle "$bundle_root/verified" \
           --sources ../ftqc-reference-env
         python -c "import galois, kickmix, qualtran; assert hasattr(kickmix, 'Simulator')"
         echo "FLAGQUANTUM_REQUIRE_FTQC_DEPENDENCIES=1" >> "$GITHUB_ENV"
