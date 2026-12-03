@@ -1,5 +1,20 @@
 # FlagQuantum Testing Manual
 
+The single `ftqc-reference-plan` job prepares the reference environment and
+collects the 32 exact test partitions. It publishes a wheelhouse and frozen
+source inputs bound to the source SHA, workflow run and attempt. Each reference
+job downloads the producer artifact by ID with digest mismatch treated as an
+error, verifies the manifest and file checksums, then installs its wheels with
+`--no-index --no-deps` into a fresh environment. Project editables come from the
+consumer checkout. Missing or changed inputs fail the job before pytest.
+
+Generated Python entry points in the source-tool targets are rebound to the
+consumer interpreter. Frozen reference sources remain byte-identical. The six
+browser drawing files run in `browser-tests`, with coverage included in the
+final coverage gate. Source preparation and wheel resolution happen once per
+run. The new runner path needs measured durations before any wall-clock
+improvement can be claimed.
+
 This is the human-facing testing entry point for FlagQuantum. It explains which
 tests to run for daily development, local runtime work, distributed CPU
 semantics, real accelerator work, multi-node work, and benchmark release
@@ -556,7 +571,7 @@ pushes run the installed-wheel acceptance job instead of another full matrix;
 manual full validation remains available. See [the PR and main policy](CI_MERGE_QUEUE.md).
 
 GPU and multi-node tiers must run on explicitly provisioned environments.
-The checked-in `ci.yml` defines thirty-six jobs:
+The checked-in `ci.yml` defines thirty-seven jobs:
 
 - `pre-commit`: source-file hygiene hooks, using the same action as the manual
   diagnostics workflow;
@@ -646,12 +661,19 @@ The checked-in `ci.yml` defines thirty-six jobs:
 - `distributed-cpu-shard`: partitions of the `pr-distributed` tier — CPU
   distributed semantics and release-contract checks — run separately from the core matrix;
 - `coverage-plan`: one complete collection of the maintained coverage selection,
-  partitioned in bounded file batches into at most 256 nonempty shards, with hosted fork jobs retaining their existing admission buckets;
+  partitioned in bounded file batches into at most 128 nonempty shards, with
+  hosted fork jobs retaining their existing admission buckets;
 - `coverage-shard`: execute the explicit node list for each planned partition
   under the unchanged marker expression on separate runners;
+- `browser-tests`: the complete drawer browser comparison in a minimal
+  environment containing the project, CPU PyTorch, pytest, NumPy, locked
+  Qualtran, Graphviz and the browser. This producer fetches only the three
+  frozen Qualtran drawing assets and pinned D3 library instead of preparing the
+  complete reference-source and source-tool profile;
 - `coverage`: the required aggregation gate, which combines all raw coverage
-  data files before enforcing the floors in `contracts/coverage-policy.toml`
-  with `tools/ci/check_coverage.py`;
+  data files from native, browser and reference producers before enforcing the
+  floors in `contracts/coverage-policy.toml` with
+  `tools/ci/check_coverage.py`;
 - `supply-chain`: `pip-audit`, `bandit`, and a validated CycloneDX SBOM;
 - `ci-complete`: the single required CI complete gate, which requires every other
   CI job to succeed, including source hygiene, optional SDK matrices, wheel builds
@@ -688,7 +710,7 @@ Trusted core and runtime suites use the qualified A800 image caches. The
 locked core images still prove the absence of NumPy and optional frameworks.
 Quality and online SDK downloads use hosted runners. Coverage and distributed
 CPU work use the locked coverage image on the generic CPU pool.
-Trusted manual CI runs use the same qualified CPU pool and 256-partition coverage
+Trusted manual CI runs use the same qualified CPU pool and 128-partition coverage
 plan as same-repository pull requests. Fork pull requests retain hosted runners
 and 16 partitions. Manual runs continue to include slow tests; the runner choice
 does not change the collected selection, time limits, or coverage thresholds.
@@ -1149,8 +1171,9 @@ from replacing another job artifact.
 
 ### Filling the existing CPU allocation
 
-The `coverage-plan` job collects the original marker selection once, then assigns
-file batches of at most 16 tests by estimated duration to at most 256 nonempty shards.
+The `coverage-plan` job collects the original marker selection once on the large
+qualified BW1100 pool, then assigns file batches of at most 16 tests by estimated
+duration to at most 128 nonempty shards.
 Trusted PRs and manual runs use the admitted self-hosted pools; fork jobs use the
 existing bounded hosted buckets. Each selected node appears exactly once in the
 plan. Coverage data stays under the runner temporary directory, outside the
@@ -1278,7 +1301,7 @@ test workflows, and fork PRs cannot reach qualification on a self-hosted runner.
 
 ### Avoiding idle Runtime capacity and audit setup exhaustion
 
-Coverage has a collection dependency: its 256 matrix jobs are created only after
+Coverage has a collection dependency: its 128 matrix jobs are created only after
 the complete source-bound plan is published. A measured snapshot grew from about
 35 active jobs to 208 after this dependency completed; 35 is not a repository-wide
 self-hosted concurrency limit. Runtime previously queued all 128 partitions on
@@ -1340,19 +1363,20 @@ Locked CPU image reuse compares installation requirements and build settings.
 License metadata and package resource declarations come from the checkout's
 editable installation and do not require a new dependency image.
 
-The `ftqc-reference` matrix runs all tests carrying `ftqc_reference`, including
-integration examples, across 32 deterministic partitions with at most seven
-concurrent jobs. Each partition has a 90-minute limit and records line coverage.
+The `ftqc-reference` matrix runs the remaining tests carrying `ftqc_reference`
+across 32 deterministic partitions on the trusted CPU pool. Each partition has
+a 90-minute limit and records line coverage. The six drawer browser files run
+as one separate minimal-environment producer, so their Chrome and rendering
+assets do not delay or expand every reference partition.
 Reference jobs cache pip/npm download bytes by dependency configuration and
 frozen source archives by source inventory. Isolated source-tool installations
 also reuse pip download bytes with pinned requirements and separate target
 directories. They still create private Python
 environments, install dependencies, run pip consistency checks, and verify
 source contents. Resource and per-test timing reports are retained for seven
-days, including failed runs. These caches reduce repeated setup work but do
-not remove hosted scheduling limits. Increasing shard
-count requires measuring those overheads and qualifying additional execution
-capacity first.
+days, including failed runs. These caches reduce repeated setup work while the
+trusted CPU pool determines reference concurrency. Increasing the shard count
+still requires measuring the added setup overhead before changing capacity.
 Reference coverage also uses the Python 3.12 sysmon core. A Linux distillation
 reference witness recorded identical executed-line sets under ctrace and
 sysmon, across 2,413 measured files and 8,547 executed lines. Its pytest

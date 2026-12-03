@@ -61,6 +61,9 @@ def test_cpu_pool_routes_require_a_same_repository_pull_request() -> None:
                 '"flagquantum-cpu"]', '"flagquantum-cpu","flagquantum-a800-cpu"]'
             ),
             FULL_CPU_ROUTE.replace(
+                '"flagquantum-cpu"]', '"flagquantum-cpu","flagquantum-bw1100-cpu"]'
+            ),
+            FULL_CPU_ROUTE.replace(
                 '"flagquantum-cpu"]', '"flagquantum-cpu","flagquantum-mc550-cpu"]'
             ),
             FULL_CPU_ROUTE.replace("!= 'pull_request' ||", "== 'pull_request' &&"),
@@ -72,12 +75,22 @@ def test_cpu_pool_routes_require_a_same_repository_pull_request() -> None:
             ),
         )
         steps = job["steps"]
-        for index, step in enumerate(steps):
+        for step in steps:
             if str(step.get("uses", "")).startswith("actions/setup-python@"):
                 assert "cache" not in step.get("with", {})
-                assert steps[index + 1].get("uses") == (
-                    "./.github/actions/isolated-python"
-                )
+        if any(
+            str(step.get("uses", "")).startswith("actions/setup-python@")
+            for step in steps
+        ):
+            isolated = next(
+                index
+                for index, step in enumerate(steps)
+                if step.get("uses") == "./.github/actions/isolated-python"
+            )
+            assert not any(
+                "pip install" in str(step.get("run", ""))
+                for step in steps[:isolated]
+            )
     assert "pull_request_target" not in (document.get("on") or document.get(True, {}))
 
 
@@ -117,11 +130,14 @@ def test_trusted_cpu_jobs_and_matrix_legs_do_not_share_hosted_buckets() -> None:
                 if ("flagcicd-r300-" in job["runs-on"] or "fromJSON(" in job["runs-on"])
                 else "a100-cpu"
             )
+            stable_key = (
+                "matrix.shard" if name == "ftqc-reference" else "strategy.job-index || 0"
+            )
             selector = (
                 "${{ (github.event_name != 'pull_request' || "
                 "github.event.pull_request.head.repo.full_name == github.repository) "
                 f"&& format('{prefix}-{{0}}-{name}-{{1}}', "
-                "github.run_id, strategy.job-index || 0) || 'gh' }}"
+                f"github.run_id, {stable_key}) || 'gh' }}"
             )
             template = job["concurrency"]["group"]
             assert selector in template
@@ -139,8 +155,9 @@ def test_trusted_cpu_jobs_and_matrix_legs_do_not_share_hosted_buckets() -> None:
             # GitHub run IDs are globally unique, including across workflows.
             for run_id in (100 + 2 * workflow_index, 101 + 2 * workflow_index):
                 for index, row in enumerate(rows):
+                    stable_value = row["shard"] if name == "ftqc-reference" else index
                     group = template.replace(
-                        selector, f"a100-cpu-{run_id}-{name}-{index}"
+                        selector, f"a100-cpu-{run_id}-{name}-{stable_value}"
                     )
                     group = group.replace(
                         "${{ github.event.pull_request.number || github.ref_name }}",

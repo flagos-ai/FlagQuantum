@@ -1,0 +1,26 @@
+name: Restore verified reference environment
+description: Restore this run's sealed wheelhouse and reference sources without network installation.
+inputs:
+  artifact-id:
+    description: Artifact ID returned by the current run's reference producer.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Download the exact producer artifact
+      uses: actions/download-artifact@v8.0.2
+      timeout-minutes: 6
+      with:
+        artifact-ids: ${{ inputs.artifact-id }}
+        merge-multiple: true
+        digest-mismatch: error
+        path: ${{ runner.temp }}/fq-reference-environment
+    - name: Verify and restore offline reference inputs
+      shell: bash
+      run: |
+        python tools/ci/ci_reference_environment.py restore \
+          --bundle "$RUNNER_TEMP/fq-reference-environment" \
+          --sources ../ftqc-reference-env
+        python -c "import galois, kickmix, qualtran; assert hasattr(kickmix, 'Simulator')"
+        echo "FLAGQUANTUM_REQUIRE_FTQC_DEPENDENCIES=1" >> "$GITHUB_ENV"
+        echo "PYTHONPATH=$(realpath ../ftqc-reference-env)" >> "$GITHUB_ENV"

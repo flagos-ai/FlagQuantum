@@ -66,7 +66,7 @@ def test_actual_pytest_configuration_consumption(
     tmp_path: Path, profile: str, unknown_marker: bool
 ) -> None:
     source = (
-        REFERENCE / "pyproject.toml" if profile == "source" else ROOT / "pytest.ini"
+        REFERENCE / "pyproject.toml" if profile == "source" else ROOT / "pyproject.toml"
     )
     (tmp_path / source.name).write_bytes(source.read_bytes())
     fixture = tmp_path / "test_probe.py"
