@@ -255,3 +255,22 @@ rejection and cleanup. Isolate the fixture coverage data file as well.
 All 294 complete reference, classical comparison and development command tests
 pass locally, including real subprocess coverage and injected failure cases.
 Black passes all 14 changed Python files. Full published CI remains required.
+
+## Exact-head reconciliation checkpoint
+
+PR #1084 is open and no longer a draft. At head
+`7e96ed89cb908b23a96c6d1b79376dc9be11fb5a`, all 19 destination files that the
+incoming inventory previously marked as absent from main exist under the final
+developer distribution paths. Their Git object IDs equal the recorded incoming
+blobs: four Benchmarking timing/physical workload modules and fifteen
+Validation component, physical-fuzz, example and notebook modules. None of
+these files remains under a production `flagquantum/benchmarking` or retired
+`flagquantum/testing` implementation path.
+
+The maintained development and Ecosystem documentation now imports these
+capabilities from `flagquantum_validation`; repository-wide searches find no
+maintained executable example under the retired namespaces. The frozen public
+bindings remain unchanged: Runtime owns the watchdog implementations behind
+their released serialization locators, and the exact-byte MPS capacity workload
+keeps only its approved lazy compatibility access. Exact-head CI is pending and
+must pass before this checkpoint is described as published qualification.

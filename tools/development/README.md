@@ -88,7 +88,7 @@ A small model-only library query can reuse the existing resource example.
 
 ```python
 from examples.algorithms.resource_call_graphs import declared_example
-from flagquantum.testing.component_examples import ComponentExample
+from flagquantum_validation.component_examples import ComponentExample
 from tools.development.library_call_graph import library_call_graph
 
 root, declarations = declared_example()
@@ -111,8 +111,8 @@ For a runnable register-program report, use the existing three-X fixture.
 
 ```python
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.testing.component_examples import ComponentExample
-from flagquantum.testing.example_checks import RegisterExample, check_example
+from flagquantum_validation.component_examples import ComponentExample
+from flagquantum_validation.example_checks import RegisterExample, check_example
 from tests.unit.test_reference_testing_file import lower_fixture, parallel_example
 from tools.development.component_report import get_report, summarize_results
 

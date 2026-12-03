@@ -194,7 +194,7 @@ binding, while the source resource models remain independent.
 
 The existing Cirq notebook helper retains caller-relative file resolution and
 its execution defaults. It delegates optional Jupyter execution to
-`flagquantum.testing.notebook_execution`, imported only when executing a
+`flagquantum_validation.notebook_execution`, imported only when executing a
 notebook. The adapter owns external file selection and conversion, while the
 shared Testing helper owns kernel lifecycle. Run
 `tests/unit/test_cirq_notebook_resources_file.py` after changing that delegation.
