@@ -49,6 +49,7 @@ _GRAPHVIZ_REQUIREMENT_ROOTS = (
     "pytest-cov",
     "pytest-xdist",
     "qualtran",
+    "sphinx",
     "sympy",
     "torch",
 )

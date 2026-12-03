@@ -410,6 +410,10 @@ def test_graphviz_requirements_include_transitive_dependencies_only(
     ]
 
 
+def test_graphviz_requirements_include_sphinx() -> None:
+    assert "sphinx" in environment._GRAPHVIZ_REQUIREMENT_ROOTS
+
+
 @pytest.mark.parametrize(
     ("value", "expected"),
     (("full", "full"), ("graphviz", "graphviz")),
