@@ -100,12 +100,19 @@ migration work packages or change the approved final scope.
 The remaining scope is the integrated #1084 Core/Compiler/Simulation/Drawer
 families, the complete main/incoming developer-distribution union,
 and final all-domain G0 acceptance. At incoming head
-`e413fc1bd22f4ffd77cbb1f7eb66973a7c58733c`, the union contains 65 Python
-modules: 38 Benchmarking and 27 Testing modules, including 19 absent from main.
-The earlier 56-module inventory is historical. The current 46-module subset is
-not an acceptable replacement for this union. Incoming product dependencies
-must be integrated before extraction. The exact source/blob and destination
-inventory is [recorded separately](migration/developer-distribution-incoming-inventory.json);
+`0f813d6f25940a2c301d4e1468c1d34579a223cb`, the destination-aware union still
+contains 65 Python modules: 38 Benchmarking and 27 Testing modules. All 65
+current standalone destinations exist in #1084; 46 are present in main and 19
+remain incoming-only. The earlier 56-module inventory is historical. The
+current 46-module subset is not an acceptable replacement for this union.
+Comparison of the 46 overlapping destination blobs finds one incoming change:
+`benchmarks/src/flagquantum_benchmarks/dynamic_remote_preflight.py` imports the
+canonical `flagquantum.runtime.dynamic.circuit` locator when classifying a
+static circuit. The other 45 blobs are byte-identical to main; the 19
+incoming-only blobs remain distinct integration inputs. Incoming product
+dependencies must be integrated before extraction. The exact legacy source,
+current destination and blob inventory is
+[recorded separately](migration/developer-distribution-incoming-inventory.json);
 it is planning evidence, not a claim that those paths have moved. The existing
 Runtime watchdog implementation and justified public facades remain exceptions
 to ordinary developer-tool extraction. Rust
