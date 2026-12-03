@@ -3378,7 +3378,7 @@ jobs:
       actions: read
     env:
       FQ_COVERAGE_SHARDS: ${{ needs.coverage-plan.outputs.count }}
-      FQ_REFERENCE_SHARDS: "36"
+      FQ_REFERENCE_SHARDS: "39"
     if: ${{ !cancelled() }}
     runs-on: ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]' || '["ubuntu-latest"]') }}
     timeout-minutes: 20
@@ -3925,6 +3925,15 @@ jobs:
           - shard: 2
             coverage-shard: 35
             hosted-bucket: 2
+          - shard: 3
+            coverage-shard: 36
+            hosted-bucket: 3
+          - shard: 4
+            coverage-shard: 37
+            hosted-bucket: 4
+          - shard: 5
+            coverage-shard: 38
+            hosted-bucket: 0
     permissions:
       actions: read
       contents: read
@@ -4029,7 +4038,7 @@ jobs:
           index=$((FQ_COVERAGE_SHARDS + ${{ matrix.coverage-shard }}))
           export COVERAGE_FILE="$RUNNER_TEMP/fq-graphviz-coverage/.coverage.$index"
           timeout --kill-after=10s 540s python -m pytest -m graphviz_render \
-            -p tools.ci.pytest_shard --fq-shard-count 3 \
+            -p tools.ci.pytest_shard --fq-shard-count 6 \
             --fq-shard-index ${{ matrix.shard }}
           echo "database=$COVERAGE_FILE" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/upload-artifact

@@ -680,8 +680,9 @@ The checked-in `ci.yml` defines thirty-eight jobs:
 - `graphviz-render`: the isolated renderer for tests carrying
   `graphviz_render`. It installs the pinned external Graphviz 14.1.2 binary
   without root, verifies both `dot -V` and an SVG smoke render, then runs the
-  marked SVG and notebook rendering checks. The install and test steps are each
-  bounded below ten minutes;
+  marked SVG and notebook rendering checks across six hosted-runner shards. The
+  shard count includes time for the shared environment restore and coverage
+  publication so that each job remains below the ten-minute job boundary;
 - `coverage`: the required aggregation gate, which combines all raw coverage
   data files from native, browser, reference and Graphviz-render producers
   before enforcing the floors in `contracts/coverage-policy.toml` with
@@ -1388,9 +1389,9 @@ The `ftqc-reference` matrix runs the tests carrying `ftqc_reference` that do not
 also require external Graphviz across 32 deterministic partitions on the
 trusted CPU pool. Each partition has a 90-minute limit and records line
 coverage. The six drawer browser files run as one separate minimal-environment
-producer, and `graphviz_render` runs in one further producer with the pinned
+producer, and `graphviz_render` runs in six further shards with the pinned
 external binary. This keeps Chrome, SVG rendering and their assets out of every
-reference partition.
+reference partition while bounding each renderer job below ten minutes.
 Reference jobs cache pip/npm download bytes by dependency configuration and
 frozen source archives by source inventory. Isolated source-tool installations
 also reuse pip download bytes with pinned requirements and separate target

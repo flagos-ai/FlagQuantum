@@ -250,6 +250,9 @@ def test_render_tests_are_split_into_parallel_subten_minute_shards() -> None:
                 {"shard": 0, "coverage-shard": 33, "hosted-bucket": 0},
                 {"shard": 1, "coverage-shard": 34, "hosted-bucket": 1},
                 {"shard": 2, "coverage-shard": 35, "hosted-bucket": 2},
+                {"shard": 3, "coverage-shard": 36, "hosted-bucket": 3},
+                {"shard": 4, "coverage-shard": 37, "hosted-bucket": 4},
+                {"shard": 5, "coverage-shard": 38, "hosted-bucket": 0},
             ]
         },
     }
@@ -263,9 +266,9 @@ def test_render_tests_are_split_into_parallel_subten_minute_shards() -> None:
     assert (
         "timeout --kill-after=10s 540s python -m pytest -m graphviz_render" in command
     )
-    assert "-p tools.ci.pytest_shard --fq-shard-count 3" in command
+    assert "-p tools.ci.pytest_shard --fq-shard-count 6" in command
     assert "--fq-shard-index ${{ matrix.shard }}" in command
     assert "FQ_COVERAGE_SHARDS + ${{ matrix.coverage-shard }}" in command
 
     coverage = document["jobs"]["coverage"]
-    assert coverage["env"]["FQ_REFERENCE_SHARDS"] == "36"
+    assert coverage["env"]["FQ_REFERENCE_SHARDS"] == "39"
