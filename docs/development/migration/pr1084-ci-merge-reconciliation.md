@@ -210,3 +210,14 @@ installation and reference tests. The focused source, reference and retry suites
 passed 190 tests. Ruff, Black, strict typing of the three changed Python files,
 architecture and dependency checks passed. The resulting revision still needs
 its own complete CI and GPU checks before merge.
+
+## Concurrent native source-package tests
+
+The Python 3.11 core job in run 47103026462 exposed a race between native sdist
+construction and the documentation vocabulary census. Setuptools temporarily
+created flagquantum-0.4.0 in the checked-out source tree while another worker
+listed its README and attempted to read it after the directory was removed.
+Both native sdist consumers now build from separate temporary project copies.
+Their actual archive, metadata and source-byte comparisons remain active.
+Two concurrent workers passed the real manifest and vocabulary reproducer.
+The separate Twine consumer passed using the existing packaging reference path.

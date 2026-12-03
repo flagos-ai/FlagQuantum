@@ -37,10 +37,10 @@ def test_complete_source_manifest_dependency_inclusion() -> None:
 
 
 def test_native_sdist_retains_authoritative_build_inputs(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, native_sdist_project: Path
 ) -> None:
     """Read the actual native sdist produced by the existing setuptools entry."""
-    monkeypatch.chdir(ROOT)
+    monkeypatch.chdir(native_sdist_project)
     name = build_sdist(
         str(tmp_path),
         config_settings={"--global-option": ["egg_info", "--egg-base", str(tmp_path)]},

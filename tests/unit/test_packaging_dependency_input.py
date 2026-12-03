@@ -154,9 +154,9 @@ def test_actual_wheel_container_and_offline_validation(tmp_path: Path) -> None:
 
 
 def test_real_native_sdist_passes_offline_package_check(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, native_sdist_project: Path
 ) -> None:
-    monkeypatch.chdir(ROOT)
+    monkeypatch.chdir(native_sdist_project)
     name = import_module("setuptools.build_meta").build_sdist(
         str(tmp_path),
         config_settings={"--global-option": ["egg_info", "--egg-base", str(tmp_path)]},

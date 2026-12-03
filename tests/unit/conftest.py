@@ -1,6 +1,7 @@
 """Scoped dependencies for independently pinned source comparisons."""
 
 import importlib
+import shutil
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -32,6 +33,7 @@ def tensor_reference() -> Iterator[None]:
         try:
             reference = importlib.import_module("quimb")
             assert reference.__version__ == "1.15.0"
+            assert reference.__file__ is not None
             assert Path(reference.__file__).resolve().is_relative_to(target.resolve())
             yield
         finally:
@@ -39,3 +41,28 @@ def tensor_reference() -> Iterator[None]:
                 if name == "quimb" or name.startswith("quimb."):
                     del sys.modules[name]
             sys.modules.update(saved)
+
+
+@pytest.fixture
+def native_sdist_project(tmp_path: Path) -> Path:
+    """Build native sdists outside the source tree scanned by parallel tests."""
+    root = Path(__file__).resolve().parents[2]
+    project = tmp_path / "native-sdist-project"
+    project.mkdir()
+    for name in (
+        "setup.py",
+        "pyproject.toml",
+        "MANIFEST.in",
+        "README.md",
+        "LICENSE",
+        "NOTICE",
+        "CITATION.cff",
+    ):
+        shutil.copyfile(root / name, project / name)
+    for name in ("flagquantum", "third_party"):
+        shutil.copytree(
+            root / name,
+            project / name,
+            ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.so", "*.dylib"),
+        )
+    return project
