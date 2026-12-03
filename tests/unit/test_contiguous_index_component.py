@@ -161,7 +161,7 @@ def test_contiguous_full_complex_occupied_results_and_clean_work(
 
 
 def test_normal_append_replaces_flat_roots(monkeypatch: pytest.MonkeyPatch) -> None:
-    from flagquantum.compiler.registers.arithmetic.addition import integer_square
+    from flagquantum.compiler.registers.arithmetic import integer_square
     from flagquantum.compiler.registers.sorting import contiguous_index
 
     def refuse(*args: Any, **kwargs: Any) -> Any:
