@@ -356,6 +356,15 @@ def test_reference_environment_is_produced_once_and_restored_offline() -> None:
     jobs = _document("ci.yml")["jobs"]
     producer = jobs["ftqc-reference-plan"]
     assert "environment-artifact-id" in producer["outputs"]
+    installation = next(
+        step["run"]
+        for step in producer["steps"]
+        if step.get("name") == "Install independent FTQC references for collection"
+    )
+    assert installation.count("python -m pip install") == 1
+    assert "--print-test-environment ftqc-reference)" in installation
+    assert "--print-test-environment ftqc-reference-packaging)" in installation
+    assert "python -m pip check" in installation
     assert (
         sum(
             step.get("uses") == "./.github/actions/prepare-ftqc-reference-inputs"

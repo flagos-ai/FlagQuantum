@@ -35,3 +35,21 @@ Parallel consumers verify and restore that exact artifact offline. Packaging
 tools and the independently pinned tensor reference are included. Browser tests
 run in their own minimal hosted job. Runner throughput, complete CI and GPU
 results must be measured on the resulting remote revision before merge.
+
+## Follow-up from the first merged CI run
+
+The merged relocation ledger contained both intermediate and current owners for
+density-matrix helpers, integrators and classical conditions. The ledger now
+records the current destinations once, and a repository-level regression checks
+all recorded owners. The Program scope audit was rerun after its lowering module
+changed its classical-control import. Only that module's content hash changed.
+
+The reference producer now resolves the project, reference libraries and locked
+packaging tools in one pip invocation. Separate installations had downgraded
+typing-extensions after installing newer Pydantic and AnyIO releases, causing
+pip check to fail before reference collection. Existing package pins and the
+dependency consistency check remain in force.
+
+The follow-up passed 125 relocation/vocabulary tests, 85 CI policy and reference
+handoff tests, and both native Program scope audit tests. Architecture, Ruff and
+Black checks passed for the change.

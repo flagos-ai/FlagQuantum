@@ -3669,9 +3669,9 @@ jobs:
         timeout-minutes: 8
       - name: Install independent FTQC references for collection
         run: |
-          python -m pip install --no-build-isolation -e '.[dev]' -e tools/validation -e benchmarks
-          python -m pip install -r <(python tools/architecture/check_dependency_policy.py --print-test-environment ftqc-reference)
-          python -m pip install -r <(python tools/architecture/check_dependency_policy.py --print-test-environment ftqc-reference-packaging)
+          python -m pip install --no-build-isolation -e '.[dev]' -e tools/validation -e benchmarks \
+            -r <(python tools/architecture/check_dependency_policy.py --print-test-environment ftqc-reference) \
+            -r <(python tools/architecture/check_dependency_policy.py --print-test-environment ftqc-reference-packaging)
           python -m pip check
       - uses: ./.github/actions/prepare-ftqc-reference-inputs
         timeout-minutes: 7
