@@ -111,6 +111,15 @@ Runtime watchdog implementation and justified public facades remain exceptions
 to ordinary developer-tool extraction. Rust
 continues to wait for #1084 closeout and architecture acceptance.
 
+The new [Core type ownership evidence](migration/core-types-ownership.md)
+records the complete direct-consumer replay for the eight shared register and
+type source relocations: all 422 files completed in 27 isolated groups, with
+group 25 replayed in a fresh Python 3.12 dependency stack. Zero bindings remain
+unresolved. The source rows deliberately retain `planned` and `unclassified`
+status until final package/publication acceptance. This evidence does not
+resolve #1084's dirty merge state or authorize the coupled
+Core/Compiler/Simulation/Drawer migration.
+
 Execution priority remains completion of the approved structure. CI correctness,
 packaging and required checks remain acceptance gates. The 600-second shard
 target remains an unresolved performance objective, but further performance-only
