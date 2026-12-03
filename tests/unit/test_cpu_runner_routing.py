@@ -183,9 +183,7 @@ def test_portable_cpu_work_uses_general_or_validated_scale_sets() -> None:
     portable = {
         "qiskit-optional",
         "dependency-bounds",
-        "distributed-cpu",
         "cpu-core-3-12",
-        "ci-complete",
     }
     for name in portable:
         job = jobs[name]
@@ -255,6 +253,10 @@ def test_portable_cpu_work_uses_general_or_validated_scale_sets() -> None:
         step.get("with", {}).get("fetch-depth") == 0
         for step in jobs["quality"]["steps"]
     ), "Evidence provenance still needs full Git history"
+
+    for name in ("distributed-cpu", "ci-complete"):
+        assert jobs[name]["runs-on"] == "ubuntu-latest"
+        assert jobs[name]["concurrency"]["group"] == "flagquantum-gh-4"
 
     assert jobs["supply-chain"]["runs-on"] == "ubuntu-latest"
     assert jobs["supply-chain"]["concurrency"] == {
