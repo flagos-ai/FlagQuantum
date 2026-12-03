@@ -15,13 +15,13 @@ import zipfile
 from email.message import Message
 from http.client import HTTPMessage
 from pathlib import Path
-from types import SimpleNamespace
 from urllib.error import HTTPError
 from urllib.request import Request
 
 import pytest
 
 from tools.ci import ci_reference_environment as environment
+from tools.ftqc_source_inputs import read_inventory
 
 pytestmark = pytest.mark.unit
 
@@ -359,26 +359,70 @@ def test_verified_bundle_replaces_previous_job_sources(
     assert not (destination / "stale.py").exists()
 
 
-def test_graphviz_sources_are_limited_to_the_frozen_inventory_and_assets(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_graphviz_sources_are_the_exact_frozen_profile_and_assets(
+    tmp_path: Path,
 ) -> None:
     source = tmp_path / "source"
-    for relative in ("qualtran/source.py", "d3-7.9.0.min.js", "unrelated.txt"):
+    expected = {
+        *(Path(path) for path in environment._GRAPHVIZ_SOURCE_PATHS),
+        *(Path(asset) for asset in environment._GRAPHVIZ_ASSETS),
+    }
+    for relative in (*expected, Path("unrelated.txt")):
         path = source / relative
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(relative)
-    monkeypatch.setattr(
-        environment,
-        "read_inventory",
-        lambda: (SimpleNamespace(path="qualtran/source.py"),),
-    )
+        path.write_text(str(relative))
 
     selected = {
         path.relative_to(source)
         for path in environment._profile_source_paths(source, "graphviz")
     }
 
-    assert selected == {Path("qualtran/source.py"), Path("d3-7.9.0.min.js")}
+    frozen_paths = {Path(record.path) for record in read_inventory()}
+    assert len(environment._GRAPHVIZ_SOURCE_PATHS) == 22
+    assert {Path(path) for path in environment._GRAPHVIZ_SOURCE_PATHS} <= frozen_paths
+    assert selected == expected
+
+
+@pytest.mark.parametrize(
+    ("profile", "message"),
+    (
+        (
+            (
+                *environment._GRAPHVIZ_SOURCE_PATHS,
+                environment._GRAPHVIZ_SOURCE_PATHS[0],
+            ),
+            "duplicate sources",
+        ),
+        (
+            (*environment._GRAPHVIZ_SOURCE_PATHS, "qualtran/not-in-inventory.py"),
+            "not in the frozen inventory",
+        ),
+    ),
+)
+def test_graphviz_source_profile_rejects_invalid_inventory_paths(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    profile: tuple[str, ...],
+    message: str,
+) -> None:
+    monkeypatch.setattr(environment, "_GRAPHVIZ_SOURCE_PATHS", profile)
+    with pytest.raises(ValueError, match=message):
+        tuple(environment._profile_source_paths(tmp_path / "source", "graphviz"))
+
+
+def test_graphviz_source_profile_rejects_a_missing_required_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "source"
+    for path in environment._GRAPHVIZ_SOURCE_PATHS[:-1]:
+        target = source / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(path)
+    for asset in environment._GRAPHVIZ_ASSETS:
+        (source / asset).write_text(asset)
+
+    with pytest.raises(ValueError, match="source is missing"):
+        tuple(environment._profile_source_paths(source, "graphviz"))
 
 
 def test_graphviz_requirements_include_transitive_dependencies_only(
@@ -412,6 +456,14 @@ def test_graphviz_requirements_include_transitive_dependencies_only(
 
 def test_graphviz_requirements_include_sphinx() -> None:
     assert "sphinx" in environment._GRAPHVIZ_REQUIREMENT_ROOTS
+
+
+def test_graphviz_profile_retains_the_frozen_notebook_wrapper() -> None:
+    assert "graphviz" in environment._GRAPHVIZ_REQUIREMENT_ROOTS
+    policy = (
+        Path(__file__).resolve().parents[2] / "config/dependency-policy.toml"
+    ).read_text()
+    assert "graphviz==0.20.3" in policy
 
 
 @pytest.mark.parametrize(

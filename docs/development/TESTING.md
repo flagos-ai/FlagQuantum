@@ -681,8 +681,12 @@ The checked-in `ci.yml` defines thirty-eight jobs:
   `graphviz_render`. It installs the pinned external Graphviz 14.1.2 binary
   without root, verifies both `dot -V` and an SVG smoke render, then runs the
   marked SVG and notebook rendering checks across six hosted-runner shards. The
-  shard count includes time for the shared environment restore and coverage
-  publication so that each job remains below the ten-minute job boundary;
+  profile installs the Python `graphviz` wrapper required by the frozen
+  notebooks and restores only the 22 frozen sources that reference drawing.
+  The native production renderers continue to use `pydot` for DOT construction
+  and the external `dot` executable for SVG output. The shard count includes
+  time for the shared environment restore and coverage publication so that each
+  job remains below the ten-minute job boundary;
 - `coverage`: the required aggregation gate, which combines all raw coverage
   data files from native, browser, reference and Graphviz-render producers
   before enforcing the floors in `contracts/coverage-policy.toml` with
