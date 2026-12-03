@@ -257,8 +257,8 @@ def test_render_tests_are_split_into_parallel_subten_minute_shards() -> None:
         },
     }
     assert "matrix.hosted-bucket" in job["concurrency"]["group"]
-    assert "matrix.shard" in job["concurrency"]["group"]
-    assert "self-hosted-{0}-graphviz-render-{1}" in job["concurrency"]["group"]
+    assert "a100-cpu-{0}-graphviz-render-{1}" in job["concurrency"]["group"]
+    assert "strategy.job-index || 0" in job["concurrency"]["group"]
     assert "|| 'gh'" in job["concurrency"]["group"]
     command = next(
         step["run"] for step in job["steps"] if step.get("id") == "graphviz-tests"
