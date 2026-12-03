@@ -192,3 +192,21 @@ Run 47096593820 also exposed four cold setup-python downloads rejected by
 the runner proxy with status 503. These environment failures remain separate
 from executed tests. The stale coverage retry timeout assertion was already
 published independently in 0396af5b5 and is included in this baseline.
+
+## Reference environment fanout recovery
+
+Run 47103026462 on head 6db13b21d passed 363 jobs while reference consumers
+repeatedly exhausted their 540-second transport deadline downloading the same
+732,312,094-byte producer archive independently. The verified archive now uses
+the existing cross-account artifact lock and an immutable per-host Linux cache.
+Each consumer still checks current-run identity, archive length, SHA-256 and
+safe ZIP members before independent offline installation. A failed first writer
+publishes no archive, and every cache hit is independently verified.
+
+A real H800 probe using artifact 15719530251 completed 32 concurrent consumers
+with one network transfer, 261 restored entries per consumer and 504.46 seconds
+total. This measures download, verification and extraction, excluding offline
+installation and reference tests. The focused source, reference and retry suites
+passed 190 tests. Ruff, Black, strict typing of the three changed Python files,
+architecture and dependency checks passed. The resulting revision still needs
+its own complete CI and GPU checks before merge.

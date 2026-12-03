@@ -123,3 +123,12 @@ recent eight PR revisions. A short history uses its merge base. Source
 completeness checks, verified missing-object repair and full-source fallback
 handle recipients with older caches. This prevents every CI repair from
 republishing the complete integration difference from main.
+
+Reference-environment archives also use a content-addressed host cache in
+/dev/shm/flagquantum-reference-artifacts on self-hosted Linux. The existing
+cross-account artifact lock permits one transfer of the exact producer ZIP.
+Every consumer validates current-run metadata and streams size/SHA-256 checks
+through the same descriptor used for safe extraction. Partial downloads remain
+private and only verified read-only files are published atomically. Consumers
+retain independent job-local wheel installation and source restoration. Each
+account removes only its own archives older than 24 hours.

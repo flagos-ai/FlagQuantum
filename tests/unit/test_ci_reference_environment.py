@@ -7,12 +7,16 @@ import io
 import json
 import stat
 import subprocess
+import sys
 import tarfile
+import threading
 import time
 import zipfile
 from email.message import Message
+from http.client import HTTPMessage
 from pathlib import Path
 from urllib.error import HTTPError
+from urllib.request import Request
 
 import pytest
 
@@ -32,7 +36,7 @@ def test_reference_transfer_resumes_without_exposing_credentials(
     signed_url = "https://blob.example/archive?secret=signed"
 
     class Opener:
-        def open(self, request: environment.Request, timeout: float) -> None:
+        def open(self, request: Request, timeout: float) -> None:
             assert request.get_header("Authorization") == "Bearer private-token"
             headers = Message()
             headers["Location"] = signed_url
@@ -58,13 +62,18 @@ def test_reference_transfer_resumes_without_exposing_credentials(
         return subprocess.CompletedProcess(arguments, status, "", signed_url)
 
     monkeypatch.setattr(environment, "build_opener", lambda *args: Opener())
-    monkeypatch.setattr(environment.subprocess, "run", run)
-    monkeypatch.setattr(environment.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(time, "sleep", lambda seconds: None)
     if fault == "unsafe":
-        request = environment.Request("https://api.example/archive")
+        request = Request("https://api.example/archive")
         with pytest.raises(ValueError, match="safe HTTPS"):
             environment._ReferenceArtifactLocation().redirect_request(
-                request, io.BytesIO(), 302, "Found", Message(), "http://unsafe.example"
+                request,
+                io.BytesIO(),
+                302,
+                "Found",
+                HTTPMessage(),
+                "http://unsafe.example",
             )
         assert calls == 0
     elif fault == "permanent":
@@ -86,6 +95,76 @@ def test_reference_transfer_resumes_without_exposing_credentials(
         )
         assert calls == (2 if fault == "tls" else 1)
         assert output.read_bytes() == (b"first last" if fault == "tls" else b"first ")
+
+
+@pytest.mark.parametrize("fault", ("none", "checksum", "symlink", "interrupted"))
+def test_reference_host_cache_coalesces_and_rejects_unverified_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    monkeypatch.setenv("RUNNER_ENVIRONMENT", "self-hosted")
+    monkeypatch.setattr(sys, "platform", "linux")
+    data = b"sealed reference artifact" * 1024
+    digest = "sha256:" + hashlib.sha256(data).hexdigest()
+    cache = tmp_path / "cache"
+    calls = 0
+    entered = threading.Event()
+    release = threading.Event()
+
+    def fetch(url: str, token: str, deadline: float, output: Path) -> None:
+        nonlocal calls
+        calls += 1
+        output.write_bytes(data)
+        entered.set()
+        assert release.wait(timeout=5)
+        if fault == "interrupted" and calls == 1:
+            raise TimeoutError("interrupted transfer")
+
+    monkeypatch.setattr(environment, "_download_archive", fetch)
+
+    def consume() -> bytes:
+        with environment._reference_archive(
+            "https://api.example/archive",
+            "token",
+            time.monotonic() + 10,
+            tmp_path / "unused.zip",
+            len(data),
+            digest,
+            cache=cache,
+        ) as stream:
+            return stream.read()
+
+    if fault == "interrupted":
+        release.set()
+        with pytest.raises(TimeoutError, match="interrupted"):
+            consume()
+        assert not list(cache.glob("*.zip"))
+        assert not list(cache.glob(".reference-*"))
+        assert consume() == data
+        assert calls == 2
+        return
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        futures = [executor.submit(consume) for _ in range(8)]
+        assert entered.wait(timeout=5)
+        release.set()
+        assert [future.result(timeout=10) for future in futures] == [data] * 8
+    assert calls == 1
+    target = cache / (digest.removeprefix("sha256:") + ".zip")
+    assert target.stat().st_mode & 0o777 == 0o444
+    if fault == "checksum":
+        target.chmod(0o644)
+        target.write_bytes(b"x" * len(data))
+        with pytest.raises(ValueError, match="SHA-256"):
+            consume()
+    elif fault == "symlink":
+        target.unlink()
+        target.symlink_to(tmp_path / "missing")
+        with pytest.raises(OSError):
+            consume()
+    else:
+        assert consume() == data
+    assert calls == 1
 
 
 @pytest.mark.parametrize(
@@ -148,8 +227,8 @@ def test_reference_download_checks_identity_and_archive_before_publication(
         "checksum": ("digest", "sha256:" + "0" * 64),
     }
     if fault in invalid:
-        key, value = invalid[fault]
-        metadata[key] = value
+        invalid_key, invalid_value = invalid[fault]
+        metadata[invalid_key] = invalid_value
     destination = tmp_path / "bundle"
 
     def read_metadata(url: str, token: str, deadline: float, maximum: int) -> bytes:

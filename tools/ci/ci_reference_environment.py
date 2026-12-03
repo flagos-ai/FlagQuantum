@@ -16,6 +16,8 @@ import tarfile
 import tempfile
 import time
 import zipfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from http.client import HTTPMessage
 from pathlib import Path
 from typing import IO
@@ -23,7 +25,11 @@ from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import Request, build_opener
 
-from tools.ci.ci_source_archive import _source_artifact_bytes, _SourceArtifactRedirect
+from tools.ci.ci_source_archive import (
+    _artifact_cache_lock,
+    _source_artifact_bytes,
+    _SourceArtifactRedirect,
+)
 
 
 class _ReferenceArtifactLocation(_SourceArtifactRedirect):
@@ -136,6 +142,69 @@ def _identity() -> dict[str, str]:
     }
 
 
+def _verify_archive(stream: IO[bytes], size: int, digest: str) -> None:
+    """Verify bounded archive bytes through the descriptor used for extraction."""
+    metadata = os.fstat(stream.fileno())
+    if not stat.S_ISREG(metadata.st_mode) or metadata.st_size != size:
+        raise ValueError("Reference artifact size or SHA-256 differs")
+    checksum = hashlib.sha256()
+    while chunk := stream.read(1024 * 1024):
+        checksum.update(chunk)
+    if "sha256:" + checksum.hexdigest() != digest:
+        raise ValueError("Reference artifact size or SHA-256 differs")
+    stream.seek(0)
+
+
+@contextmanager
+def _reference_archive(
+    url: str,
+    token: str,
+    deadline: float,
+    output: Path,
+    size: int,
+    digest: str,
+    *,
+    cache: Path = Path("/dev/shm/flagquantum-reference-artifacts"),
+) -> Iterator[IO[bytes]]:
+    """Stream a verified archive and coalesce self-hosted Linux downloads."""
+    if os.environ.get("RUNNER_ENVIRONMENT") != "self-hosted" or sys.platform != "linux":
+        _download_archive(url, token, deadline, output)
+        with output.open("rb") as stream:
+            _verify_archive(stream, size, digest)
+            yield stream
+        return
+    with _artifact_cache_lock(cache, digest, deadline) as target:
+        if not target.exists() and not target.is_symlink():
+            with tempfile.TemporaryDirectory(
+                prefix=".reference-", dir=cache
+            ) as temporary:
+                staged = Path(temporary) / "archive.zip"
+                _download_archive(url, token, deadline, staged)
+                with staged.open("rb") as stream:
+                    _verify_archive(stream, size, digest)
+                staged.chmod(0o444)
+                os.link(staged, target)
+        cutoff = time.time() - 86400
+        for path in cache.glob("*.zip"):
+            try:
+                metadata = path.lstat()
+            except FileNotFoundError:
+                continue
+            if metadata.st_uid == os.getuid() and metadata.st_mtime < cutoff:
+                path.unlink(missing_ok=True)
+        stream = os.fdopen(
+            os.open(target, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb"
+        )
+        try:
+            _verify_archive(stream, size, digest)
+        except BaseException:
+            stream.close()
+            raise
+    with stream:
+        print("Using SHA-256 verified host reference artifact", flush=True)
+        yield stream
+
+
 def download(identifier: int, output: Path) -> None:
     """Stream and verify this run's reference artifact before publication."""
     if (
@@ -195,15 +264,14 @@ def download(identifier: int, output: Path) -> None:
         root = Path(temporary)
         archive_path = root / "reference.zip"
         print(f"Downloading {size} reference artifact bytes", flush=True)
-        _download_archive(base + "/zip", token, deadline, archive_path)
-        if (
-            archive_path.stat().st_size != size
-            or "sha256:" + _digest(archive_path) != digest
-        ):
-            raise ValueError("Reference artifact size or SHA-256 differs")
         staged = root / "verified"
         staged.mkdir()
-        with zipfile.ZipFile(archive_path) as archive:
+        with (
+            _reference_archive(
+                base + "/zip", token, deadline, archive_path, size, digest
+            ) as stream,
+            zipfile.ZipFile(stream) as archive,
+        ):
             entries = archive.infolist()
             names = [entry.filename for entry in entries]
             if (

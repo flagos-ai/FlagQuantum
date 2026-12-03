@@ -19,8 +19,9 @@ import tarfile
 import tempfile
 import time
 import zipfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from http.client import HTTPMessage, IncompleteRead, RemoteDisconnected
@@ -566,18 +567,9 @@ def _source_artifact_zip(url: str, token: str, deadline: float, size: int) -> by
         return first + b"".join(executor.map(fetch, ranges))
 
 
-def _shared_source_artifact_zip(
-    url: str,
-    token: str,
-    deadline: float,
-    size: int,
-    digest: str,
-    *,
-    cache: Path = Path("/dev/shm/flagquantum-source-artifacts"),
-) -> bytes:
-    """Coalesce identical Linux runner downloads and reverify every cache hit."""
-    if os.environ.get("RUNNER_ENVIRONMENT") != "self-hosted" or sys.platform != "linux":
-        return _source_artifact_zip(url, token, deadline, size)
+@contextmanager
+def _artifact_cache_lock(cache: Path, digest: str, deadline: float) -> Iterator[Path]:
+    """Serialize same-host transfers using a cross-account immutable lock."""
     import fcntl
 
     try:
@@ -585,9 +577,7 @@ def _shared_source_artifact_zip(
         cache.chmod(0o1777)
     except FileExistsError as error:
         if cache.is_symlink() or not cache.is_dir():
-            raise ValueError(
-                "Shared source artifact cache is not a directory"
-            ) from error
+            raise ValueError("Shared artifact cache is not a directory") from error
     key = digest.removeprefix("sha256:")
     target = cache / (key + ".zip")
     # Sticky-directory entries cannot be replaced by another runner account.
@@ -607,7 +597,7 @@ def _shared_source_artifact_zip(
             descriptor = os.open(lock_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(descriptor, "rb") as lock:
         if not stat.S_ISREG(os.fstat(lock.fileno()).st_mode):
-            raise ValueError("Source artifact cache lock is not a regular file")
+            raise ValueError("Artifact cache lock is not a regular file")
         waiting = False
         while True:
             try:
@@ -616,15 +606,31 @@ def _shared_source_artifact_zip(
             except BlockingIOError as error:
                 if time.monotonic() >= deadline:
                     raise TimeoutError(
-                        "Shared source artifact wait deadline exceeded"
+                        "Shared artifact wait deadline exceeded"
                     ) from error
                 if not waiting:
                     print(
-                        "Waiting for this host's identical source artifact transfer",
+                        "Waiting for this host's identical artifact transfer",
                         flush=True,
                     )
                     waiting = True
                 time.sleep(min(0.25, max(0.0, deadline - time.monotonic())))
+        yield target
+
+
+def _shared_source_artifact_zip(
+    url: str,
+    token: str,
+    deadline: float,
+    size: int,
+    digest: str,
+    *,
+    cache: Path = Path("/dev/shm/flagquantum-source-artifacts"),
+) -> bytes:
+    """Coalesce identical Linux runner downloads and reverify every cache hit."""
+    if os.environ.get("RUNNER_ENVIRONMENT") != "self-hosted" or sys.platform != "linux":
+        return _source_artifact_zip(url, token, deadline, size)
+    with _artifact_cache_lock(cache, digest, deadline) as target:
         if target.exists() or target.is_symlink():
             with os.fdopen(
                 os.open(target, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb"
