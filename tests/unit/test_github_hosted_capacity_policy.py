@@ -86,9 +86,9 @@ def _groups(job: dict[str, object]) -> set[str]:
     values = matrix.get(reference.group(1))
     if values is None and isinstance(matrix.get("include"), list):
         values = [row[reference.group(1)] for row in matrix["include"]]
-    assert isinstance(
-        values, list
-    ), f"{group}: matrix {reference.group(1)} is not a list"
+    assert isinstance(values, list), (
+        f"{group}: matrix {reference.group(1)} is not a list"
+    )
     return {_MATRIX_REFERENCE.sub(str(value), group) for value in values}
 
 
@@ -395,9 +395,10 @@ def test_expensive_cpu_runtime_proofs_run_once_on_the_newest_python() -> None:
         "coverage-py3.12",
     }
     lock = (ROOT / "docker/ci/images.lock").read_bytes()
-    assert hashlib.sha1(
-        b"blob " + str(len(lock)).encode() + b"\0" + lock
-    ).hexdigest() == (record["image_lock_git_blob"])
+    assert (
+        hashlib.sha1(b"blob " + str(len(lock)).encode() + b"\0" + lock).hexdigest()
+        == (record["image_lock_git_blob"])
+    )
     assert all(
         row["run"] in {46010078828, 46010700562} and row["job"] > 0
         for row in record["qualified_slots"]
@@ -449,7 +450,7 @@ def test_launched_distributed_steps_never_inherit_xdist_workers() -> None:
         assert not isinstance(env, dict) or "PYTEST_ADDOPTS" not in env
 
 
-def test_coverage_uses_the_same_bounded_work_stealing_policy() -> None:
+def test_coverage_uses_the_planned_bounded_xdist_policy() -> None:
     steps = [
         step
         for step in _steps("ci.yml", "coverage-shard")
@@ -460,7 +461,7 @@ def test_coverage_uses_the_same_bounded_work_stealing_policy() -> None:
         command = str(step.get("run", ""))
         for token in (
             "-n ${{ env.FQ_PYTEST_WORKERS }}",
-            "--dist=worksteal",
+            "--dist=${{ matrix.xdist_distribution }}",
             "--durations=50",
         ):
             assert token in command
@@ -634,9 +635,9 @@ def test_container_builds_cannot_hold_a_trusted_pull_request_ci_capacity_lock() 
         # policy; their hosted fallback is only used by fork pull requests.
         if "flagquantum-cpu" in str(job["runs-on"]):
             continue
-        assert not (
-            _groups(job) & build_groups
-        ), f"CI job {name} waits behind a development container build"
+        assert not (_groups(job) & build_groups), (
+            f"CI job {name} waits behind a development container build"
+        )
 
 
 def test_openfermion_validation_does_not_wait_for_container_builds() -> None:

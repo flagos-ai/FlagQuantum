@@ -168,6 +168,37 @@ def test_large_untimed_file_is_spread_instead_of_forming_one_long_tail(
     assert sorted(n for shard in shards for n in shard) == sorted(nodes)
 
 
+def test_resource_sensitive_module_is_atomic_and_uses_one_xdist_worker(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("GITHUB_SHA", "d" * 40)
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "output"))
+    module = "tests/benchmark_contract/test_mps_training_recovery.py"
+    sensitive = tuple(f"{module}::test_case[{i}]" for i in range(17))
+    ordinary = tuple(f"tests/test_new_sweep.py::test_case[{i}]" for i in range(48))
+    directory = tmp_path / "plan"
+    count = write_plan((*ordinary, *sensitive), directory, 4)
+    shards = [verify_plan(directory, i).read_text().splitlines() for i in range(count)]
+    owning_shards = [
+        shard for shard in shards if any(node in shard for node in sensitive)
+    ]
+    assert len(owning_shards) == 1
+    assert all(node in owning_shards[0] for node in sensitive)
+    assert sorted(node for shard in shards for node in shard) == sorted(
+        (*ordinary, *sensitive)
+    )
+    rows = json.loads((tmp_path / "output").read_text().split("matrix=", 1)[1])[
+        "include"
+    ]
+    owner_index = shards.index(owning_shards[0])
+    assert rows[owner_index]["xdist_distribution"] == "loadscope"
+    assert all(
+        row["xdist_distribution"] == "worksteal"
+        for index, row in enumerate(rows)
+        if index != owner_index
+    )
+
+
 def test_measured_heavy_cases_in_one_file_can_use_separate_slots(tmp_path, monkeypatch):
     from tools.ci import ci_coverage_plan
 

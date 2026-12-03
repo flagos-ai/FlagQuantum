@@ -3233,7 +3233,7 @@ jobs:
           export COVERAGE_FILE="$RUNNER_TEMP/fq-coverage/.coverage.${{ matrix.shard }}"
           plan="$(python -m tools.ci.ci_coverage_plan "$FQ_COVERAGE_PLAN" ${{ matrix.shard }})"
           python -m pytest "@$plan" -m "(smoke or unit or integration or jax) and not slow and not qiskit and not cudaq and not triton" \
-            -n ${{ env.FQ_PYTEST_WORKERS }} --dist=worksteal --durations=50 \
+            -n ${{ env.FQ_PYTEST_WORKERS }} --dist=${{ matrix.xdist_distribution }} --durations=50 \
             -p tools.ci.pytest_shard --cov=flagquantum --cov-report= \
             -p tools.ci.pytest_stack_watchdog --fq-stack-dump-after=300 -o faulthandler_timeout=0
       - name: Run this exact coverage partition (integration revisions)
@@ -3245,7 +3245,7 @@ jobs:
           export COVERAGE_FILE="$RUNNER_TEMP/fq-coverage/.coverage.${{ matrix.shard }}"
           plan="$(python -m tools.ci.ci_coverage_plan "$FQ_COVERAGE_PLAN" ${{ matrix.shard }})"
           python -m pytest "@$plan" -m "(smoke or unit or integration or jax) and not qiskit and not cudaq and not triton" \
-            -n ${{ env.FQ_PYTEST_WORKERS }} --dist=worksteal --durations=50 \
+            -n ${{ env.FQ_PYTEST_WORKERS }} --dist=${{ matrix.xdist_distribution }} --durations=50 \
             -p tools.ci.pytest_shard --cov=flagquantum --cov-report= \
             -p tools.ci.pytest_stack_watchdog --fq-stack-dump-after=300 -o faulthandler_timeout=0
       - uses: ./.github/actions/upload-artifact
