@@ -9,6 +9,7 @@ import sqlite3
 import stat
 import threading
 from collections.abc import Callable
+from contextlib import closing
 from email.message import Message
 from pathlib import Path
 from typing import Any
@@ -112,7 +113,7 @@ def test_roundtrip_preserves_original_sqlite_bytes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     database = tmp_path / "original.db"
-    with sqlite3.connect(database) as connection:
+    with closing(sqlite3.connect(database)) as connection:
         connection.execute("CREATE TABLE evidence (value TEXT)")
         connection.execute("INSERT INTO evidence VALUES ('original lines')")
     original = database.read_bytes()
@@ -124,8 +125,8 @@ def test_roundtrip_preserves_original_sqlite_bytes(
     for name, digest in hashes.items():
         assert (output / name).read_bytes() == original
         assert digest == hashlib.sha256(original).hexdigest()
-        with sqlite3.connect(
-            (output / name).as_uri() + "?mode=ro", uri=True
+        with closing(
+            sqlite3.connect((output / name).as_uri() + "?mode=ro", uri=True)
         ) as connection:
             assert connection.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
 

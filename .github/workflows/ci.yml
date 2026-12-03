@@ -3472,6 +3472,7 @@ jobs:
         run: |
           python - <<'PY'
           from pathlib import Path
+          from contextlib import closing
           import os
           import sqlite3
 
@@ -3490,7 +3491,9 @@ jobs:
           for name in sorted(expected):
               path = directory / name
               try:
-                  with sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True) as connection:
+                  with closing(
+                      sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
+                  ) as connection:
                       result = connection.execute("PRAGMA integrity_check").fetchall()
                       if result != [("ok",)]:
                           raise ValueError(result)
