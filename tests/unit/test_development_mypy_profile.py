@@ -121,6 +121,7 @@ def invoke(
     )
 
 
+@pytest.mark.usefixtures("isolated_git_repository")
 @pytest.mark.parametrize("name", CASES)
 def test_real_source_native_and_policy_control(tmp_path: Path, name: str) -> None:
     subprocess.run(
@@ -201,6 +202,7 @@ def test_import_suppression_scope(tmp_path: Path, module: str) -> None:
     assert ("[import-not-found]" in result.stdout) == module.startswith("unlisted")
 
 
+@pytest.mark.usefixtures("isolated_git_repository")
 def test_missing_plugin_is_visible(tmp_path: Path) -> None:
     subprocess.run(
         ["git", "init", "-b", "main"],

@@ -3684,6 +3684,18 @@ jobs:
           python -m pip check
       - uses: ./.github/actions/prepare-ftqc-reference-inputs
         timeout-minutes: 7
+      - name: Download and verify pinned micromamba once
+        run: >-
+          python tools/ci/ci_graphviz.py
+          --cache "$RUNNER_TEMP/fq-micromamba"
+          --download-only
+      - uses: ./.github/actions/upload-artifact
+        timeout-minutes: 6
+        with:
+          name: micromamba-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/fq-micromamba/micromamba
+          compression-level: 0
+          if-no-files-found: error
       - name: Seal the shared reference environment
         run: |
           python -m tools.ci.ci_reference_environment pack \
@@ -3881,6 +3893,9 @@ jobs:
           PIP_REQUIRE_VIRTUALENV: "false"
         with:
           python-version: "3.12"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
       - uses: ./.github/actions/isolated-python
         with:
           inherit-installed-dependencies: "false"
@@ -4045,11 +4060,17 @@ jobs:
           artifact-id: ${{ needs.ftqc-reference-plan.outputs.graphviz-artifact-id }}
           profile: graphviz
           token: ${{ github.token }}
+      - uses: ./.github/actions/download-artifact
+        id: graphviz-micromamba
+        timeout-minutes: 6
+        with:
+          name: micromamba-${{ github.sha }}-${{ github.run_attempt }}
       - uses: ./.github/actions/prepare-graphviz
         timeout-minutes: 9
         with:
           cache: ${{ runner.temp }}/fq-graphviz-cache
           environment: ${{ runner.temp }}/fq-graphviz
+          micromamba: ${{ steps.graphviz-micromamba.outputs.path }}/micromamba
       - name: Verify Graphviz and notebook prerequisites
         run: |
           dot -V

@@ -203,6 +203,7 @@ def test_reference_roots_defaults_and_failure_propagation(
             entry()
 
 
+@pytest.mark.usefixtures("isolated_git_repository")
 def test_real_module_cleanup_and_empty_execution(tmp_path: Path) -> None:
     nbformat = importlib.import_module("nbformat")
     subprocess.run(
@@ -261,6 +262,7 @@ def test_real_module_cleanup_and_empty_execution(tmp_path: Path) -> None:
         assert result.returncode == 0 and "usage:" in result.stdout
 
 
+@pytest.mark.usefixtures("isolated_git_repository")
 def test_actual_execution_command_complex_state(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

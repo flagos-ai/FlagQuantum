@@ -562,6 +562,7 @@ def test_unchanged_stale_closure_and_empty_parallel_boundary(
     )
 
 
+@pytest.mark.usefixtures("isolated_git_repository")
 def test_tracked_notebook_discovery_matches_original(
     original: Any, tmp_path: Path
 ) -> None:
@@ -586,6 +587,7 @@ def test_tracked_notebook_discovery_matches_original(
     )
 
 
+@pytest.mark.usefixtures("isolated_git_repository")
 @pytest.mark.parametrize("bad", [False, True])
 def test_real_spawn_batch_exports_and_aggregates_failures(
     tmp_path: Path, kernel_environment: Path, bad: bool
