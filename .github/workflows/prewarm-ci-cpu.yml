@@ -172,7 +172,10 @@ jobs:
                   "application/vnd.oci.image.index.v1+json",
                   "application/vnd.docker.distribution.manifest.list.v2+json",
               }:
-                  raise SystemExit(f"Exported image index has an unsupported media type for {profile}")
+                  raise SystemExit(
+                      f"Exported image index has unsupported media type "
+                      f"{image_index.get('mediaType')!r} for {profile}"
+                  )
               platform_descriptors = [
                   candidate
                   for candidate in image_index.get("manifests", [])
