@@ -3289,7 +3289,7 @@ jobs:
           retention-days: 7
 
   browser-tests:
-    needs: [prepare-source, coverage-plan]
+    needs: [prepare-source]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -3299,7 +3299,6 @@ jobs:
       group: flagquantum-gh-1
       queue: max
     env:
-      FQ_COVERAGE_SHARDS: ${{ needs.coverage-plan.outputs.count }}
       COVERAGE_CORE: sysmon
       OMP_NUM_THREADS: "1"
       MKL_NUM_THREADS: "1"
@@ -3341,8 +3340,7 @@ jobs:
           PYTEST_ADDOPTS: -n 2 --dist=worksteal --durations=50 -ra --tb=short --maxfail=1 --cov=flagquantum --cov-report=
         run: |
           mkdir -p "$RUNNER_TEMP/fq-browser-coverage"
-          index=$((FQ_COVERAGE_SHARDS + 32))
-          export COVERAGE_FILE="$RUNNER_TEMP/fq-browser-coverage/.coverage.$index"
+          export COVERAGE_FILE="$RUNNER_TEMP/fq-browser-coverage/.coverage.reference.32"
           python -m pytest \
             tests/integration/test_drawer_score_animation.py \
             tests/integration/test_drawer_score_axes.py \
@@ -3384,7 +3382,7 @@ jobs:
       FQ_COVERAGE_SHARDS: ${{ needs.coverage-plan.outputs.count }}
       FQ_REFERENCE_SHARDS: "39"
     if: ${{ !cancelled() }}
-    runs-on: ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]' || '["ubuntu-latest"]') }}
+    runs-on: ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-bw1100-cpu"]' || '["ubuntu-latest"]') }}
     timeout-minutes: 20
     concurrency:
       group: flagquantum-${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('self-hosted-{0}-coverage-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-0
@@ -3451,6 +3449,9 @@ jobs:
           GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git clean -ffdx
           test "$(GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git rev-parse HEAD)" = "$GITHUB_SHA"
           echo "GIT_INDEX_FILE=$FQ_CI_INDEX_FILE" >> "$GITHUB_ENV"
+      - name: Verify the selected BW pool recipient qualification
+        if: runner.environment == 'self-hosted'
+        run: python3 -I tools/ci/ci_cpu_cache_qualification.py --profile coverage-py3.12
       - uses: ./.github/actions/offline-cpu
         with:
           profile: coverage-py3.12
@@ -3742,7 +3743,7 @@ jobs:
           if-no-files-found: error
 
   ftqc-reference:
-    needs: [prepare-source, coverage-plan, ftqc-reference-plan]
+    needs: [prepare-source, ftqc-reference-plan]
     runs-on: >-
       ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
       && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]' || '["ubuntu-latest"]') }}
@@ -3822,7 +3823,6 @@ jobs:
       group: flagquantum-${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('self-hosted-{0}-ftqc-reference-{1}', github.run_id, matrix.shard) || 'gh' }}-${{ matrix.hosted-bucket }}
       queue: max
     env:
-      FQ_COVERAGE_SHARDS: ${{ needs.coverage-plan.outputs.count }}
       COVERAGE_CORE: sysmon
       OMP_NUM_THREADS: "1"
       MKL_NUM_THREADS: "1"
@@ -3924,8 +3924,7 @@ jobs:
           PYTEST_ADDOPTS: -n 2 --dist=worksteal --durations=50 -ra --tb=short --maxfail=1 --cov=flagquantum --cov-report=
         run: |
           mkdir -p "$RUNNER_TEMP/fq-reference-coverage"
-          index=$((FQ_COVERAGE_SHARDS + ${{ matrix.shard }}))
-          export COVERAGE_FILE="$RUNNER_TEMP/fq-reference-coverage/.coverage.$index"
+          export COVERAGE_FILE="$RUNNER_TEMP/fq-reference-coverage/.coverage.reference.${{ matrix.shard }}"
           python tools/ci/ci_tier.py pr-ftqc-reference --plan-shard \
             --shard-count 32 --shard-index ${{ matrix.shard }}
           echo "database=$COVERAGE_FILE" >> "$GITHUB_OUTPUT"
@@ -3946,7 +3945,7 @@ jobs:
           retention-days: 7
 
   graphviz-render:
-    needs: [prepare-source, coverage-plan, ftqc-reference-plan]
+    needs: [prepare-source, ftqc-reference-plan]
     runs-on: >-
       ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
       && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]'
@@ -3981,7 +3980,6 @@ jobs:
       group: flagquantum-${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('a100-cpu-{0}-graphviz-render-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-${{ matrix.hosted-bucket }}
       queue: max
     env:
-      FQ_COVERAGE_SHARDS: ${{ needs.coverage-plan.outputs.count }}
       COVERAGE_CORE: sysmon
       OMP_NUM_THREADS: "1"
       MKL_NUM_THREADS: "1"
@@ -4082,8 +4080,7 @@ jobs:
           PYTEST_ADDOPTS: -n 2 --dist=worksteal --durations=50 -ra --tb=short --maxfail=1 --cov=flagquantum --cov-report=
         run: |
           mkdir -p "$RUNNER_TEMP/fq-graphviz-coverage"
-          index=$((FQ_COVERAGE_SHARDS + ${{ matrix.coverage-shard }}))
-          export COVERAGE_FILE="$RUNNER_TEMP/fq-graphviz-coverage/.coverage.$index"
+          export COVERAGE_FILE="$RUNNER_TEMP/fq-graphviz-coverage/.coverage.reference.${{ matrix.coverage-shard }}"
           timeout --kill-after=10s 540s python -m pytest -m graphviz_render \
             -p tools.ci.pytest_shard --fq-shard-count 6 \
             --fq-shard-index ${{ matrix.shard }}

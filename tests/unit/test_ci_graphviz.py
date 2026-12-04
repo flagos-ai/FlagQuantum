@@ -344,7 +344,7 @@ def test_render_tests_are_split_into_parallel_subten_minute_shards() -> None:
     )
     assert "-p tools.ci.pytest_shard --fq-shard-count 6" in command
     assert "--fq-shard-index ${{ matrix.shard }}" in command
-    assert "FQ_COVERAGE_SHARDS + ${{ matrix.coverage-shard }}" in command
+    assert ".coverage.reference.${{ matrix.coverage-shard }}" in command
 
     coverage = document["jobs"]["coverage"]
     assert coverage["env"]["FQ_REFERENCE_SHARDS"] == "39"

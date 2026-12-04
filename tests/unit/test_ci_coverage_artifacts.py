@@ -81,10 +81,12 @@ def _download(output: Path, count: int) -> dict[str, str]:
     )
 
 
+@pytest.mark.parametrize("reference_name", [".coverage.reference.0", ".coverage.2"])
 def test_reference_partitions_restore_after_native_partitions(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reference_name: str
 ) -> None:
-    payloads = [_zip(f".coverage.{i}", b"measured lines") for i in range(3)]
+    payloads = [_zip(f".coverage.{i}", b"native lines") for i in range(2)]
+    payloads.append(_zip(reference_name, b"reference lines"))
     records = _records(payloads)
     records[2]["name"] = f"coverage-reference-shard-0-{SOURCE}"
     monkeypatch.setattr(transport, "_fetch", _api(records, payloads))
@@ -102,11 +104,22 @@ def test_reference_partitions_restore_after_native_partitions(
         reference_count=1,
     )
     assert set(hashes) == {".coverage.0", ".coverage.1", ".coverage.2"}
-    assert all((output / name).read_bytes() == b"measured lines" for name in hashes)
+    assert (output / ".coverage.0").read_bytes() == b"native lines"
+    assert (output / ".coverage.2").read_bytes() == b"reference lines"
     with pytest.raises(ValueError, match="incomplete"):
         transport._select(records[:2], 2, RUN, HEAD, SOURCE, reference_count=1)
     with pytest.raises(ValueError, match="identity"):
         transport._select(records, 2, RUN, HEAD, SOURCE)
+
+
+def test_reference_archive_refuses_another_shards_member(tmp_path: Path) -> None:
+    raw = _zip(".coverage.reference.1", b"reference lines")
+    records = _records([_zip(".coverage.0", b"native lines"), raw])
+    records[1]["name"] = f"coverage-reference-shard-0-{SOURCE}"
+    artifact = transport._select(records, 1, RUN, HEAD, SOURCE, reference_count=1)[1]
+    with pytest.raises(ValueError, match="database identity"):
+        transport._restore(raw, artifact, tmp_path)
+    assert not list(tmp_path.iterdir())
 
 
 def test_roundtrip_preserves_original_sqlite_bytes(

@@ -32,6 +32,7 @@ class _Artifact:
     identifier: int
     index: int
     digest: str
+    reference_index: int | None = None
 
 
 class _Redirect(HTTPRedirectHandler):
@@ -113,12 +114,14 @@ def _select(
 ) -> list[_Artifact]:
     if type(count) is not int or not 1 <= count <= 256:
         raise ValueError("Invalid coverage shard count")
-    expected = {f"coverage-shard-{i}-{source_sha}": i for i in range(count)}
+    expected: dict[str, tuple[int, int | None]] = {
+        f"coverage-shard-{i}-{source_sha}": (i, None) for i in range(count)
+    }
     if type(reference_count) is not int or not 0 <= reference_count <= 64:
         raise ValueError("Invalid reference coverage shard count")
     expected.update(
         {
-            f"coverage-reference-shard-{i}-{source_sha}": count + i
+            f"coverage-reference-shard-{i}-{source_sha}": (count + i, i)
             for i in range(reference_count)
         }
     )
@@ -151,7 +154,8 @@ def _select(
                 "Coverage artifact identity, uniqueness or integrity metadata differs"
             )
         identifiers.add(identifier)
-        found[name] = _Artifact(identifier, expected[name], digest)
+        index, reference_index = expected[name]
+        found[name] = _Artifact(identifier, index, digest, reference_index)
     if set(found) != set(expected):
         raise ValueError("Coverage artifact set is incomplete")
     return sorted(found.values(), key=lambda artifact: artifact.index)
@@ -161,6 +165,9 @@ def _restore(raw: bytes, artifact: _Artifact, directory: Path) -> str:
     if "sha256:" + hashlib.sha256(raw).hexdigest() != artifact.digest:
         raise ValueError("Coverage artifact SHA-256 differs")
     name = f".coverage.{artifact.index}"
+    member_names = {name}
+    if artifact.reference_index is not None:
+        member_names.add(f".coverage.reference.{artifact.reference_index}")
     with zipfile.ZipFile(io.BytesIO(raw)) as archive:
         entries = archive.infolist()
         if len(entries) != 1:
@@ -168,7 +175,7 @@ def _restore(raw: bytes, artifact: _Artifact, directory: Path) -> str:
         entry = entries[0]
         mode = entry.external_attr >> 16
         if (
-            entry.filename != name
+            entry.filename not in member_names
             or entry.is_dir()
             or (stat.S_IFMT(mode) not in (0, stat.S_IFREG))
             or not 0 < entry.file_size <= _MAX_DATABASE_BYTES

@@ -473,7 +473,7 @@ def test_reference_environment_is_produced_once_and_restored_offline() -> None:
 
 def test_browser_tests_fetch_only_their_frozen_assets() -> None:
     job = _document("ci.yml")["jobs"]["browser-tests"]
-    assert job["needs"] == ["prepare-source", "coverage-plan"]
+    assert job["needs"] == ["prepare-source"]
     steps = _steps("ci.yml", "browser-tests")
     actions = [step.get("uses") for step in steps]
     assert "./.github/actions/prepare-browser-test-inputs" in actions
@@ -688,7 +688,7 @@ def test_coverage_shards_are_combined_before_the_policy_is_enforced() -> None:
         "ftqc-reference",
         "graphviz-render",
     ]
-    assert final["runs-on"] == A800_CPU_ROUTE
+    assert final["runs-on"] == A800_CPU_ROUTE.replace("a800-cpu", "bw1100-cpu")
     assert final["timeout-minutes"] == 20
     source_steps = final["steps"]
     full_source = next(
@@ -724,6 +724,25 @@ def test_coverage_shards_are_combined_before_the_policy_is_enforced() -> None:
     assert commands.index('coverage combine "$FQ_COVERAGE_INPUTS"') < commands.index(
         "tools/ci/check_coverage.py"
     )
+
+
+def test_reference_coverage_can_start_before_the_native_plan() -> None:
+    jobs = _document("ci.yml")["jobs"]
+    for name in ("ftqc-reference", "graphviz-render"):
+        assert set(jobs[name]["needs"]) == {"prepare-source", "ftqc-reference-plan"}
+    coverage = jobs["coverage"]
+    guard = next(
+        i
+        for i, step in enumerate(coverage["steps"])
+        if step.get("name") == "Verify the selected BW pool recipient qualification"
+    )
+    environment = next(
+        i
+        for i, step in enumerate(coverage["steps"])
+        if step.get("uses") == "./.github/actions/offline-cpu"
+    )
+    assert "--profile coverage-py3.12" in coverage["steps"][guard]["run"]
+    assert guard < environment
 
 
 @pytest.mark.parametrize("case", ["complete", "missing", "corrupt", "unexpected"])

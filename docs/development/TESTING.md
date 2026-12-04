@@ -1369,6 +1369,13 @@ scientific case or failed outcome is filtered out.
 
 ## Coverage input transport
 
+Browser, FTQC, and Graphviz suites publish reference-local coverage database
+names. They can start as soon as their own inputs are ready. Coverage aggregation
+still waits for every ordinary and reference shard, and the downloader maps
+each verified reference database to its final index after the ordinary shards.
+Trusted aggregation uses the qualified BW1100 coverage image. Its recipient
+check runs before the offline image is attached.
+
 Coverage aggregation downloads all original shard databases with host
 `python3 -I tools/ci/ci_coverage_artifacts.py`. The host performs network I/O;
 the locked offline Python environment still runs SQLite checks, coverage combine,
