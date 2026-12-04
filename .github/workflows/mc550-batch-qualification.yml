@@ -1,4 +1,4 @@
-name: Qualify the remaining slots on MC550 122
+name: Qualify the second batch across MC550 hosts
 
 on:
   push:
@@ -13,8 +13,8 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        host: [mc550-122]
-        slot: [cpu07, cpu08, cpu09, cpu10, cpu11, cpu12, cpu13, cpu14, cpu15, cpu16]
+        host: [mc550-111, mc550-112, mc550-121]
+        slot: [cpu03, cpu04, cpu05, cpu06, cpu07, cpu08]
     runs-on: [self-hosted, linux, x64, flagquantum-cpu, "${{ matrix.host }}", "${{ matrix.slot }}"]
     timeout-minutes: 5
     steps:
