@@ -126,22 +126,32 @@ def test_actual_autobuild_serves_rebuilt_native_documentation(tmp_path: Path) ->
         )
         try:
             for expected in ("Initial native document", "Rebuilt native document"):
-                deadline = time.monotonic() + 45
+                deadline = time.monotonic() + 90
+                refresh_at = time.monotonic() + 2
                 while time.monotonic() < deadline:
                     assert process.poll() is None, log_path.read_text()
+                    # HTTP can be ready before the file watcher is listening.
+                    if (
+                        expected == "Rebuilt native document"
+                        and time.monotonic() >= refresh_at
+                    ):
+                        os.utime(page)
+                        refresh_at = time.monotonic() + 2
                     try:
                         with opener.open(
                             f"http://127.0.0.1:{port}/index.html", timeout=1
                         ) as response:
                             html = response.read().decode()
                     except (urllib.error.URLError, TimeoutError):
-                        time.sleep(0.1)
-                        continue
-                    if expected in html:
-                        break
+                        pass
+                    else:
+                        if expected in html:
+                            break
                     time.sleep(0.1)
                 else:
-                    pytest.fail(log_path.read_text())
+                    pytest.fail(
+                        f"Timed out waiting for {expected!r}\n{log_path.read_text()}"
+                    )
                 if expected == "Initial native document":
                     page.write_text("# Rebuilt native document\n\nChanged content.\n")
             assert "Changed content." in html

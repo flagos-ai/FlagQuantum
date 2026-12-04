@@ -350,7 +350,7 @@ def test_reference_shards_use_independent_trusted_capacity() -> None:
     )
     assert "|| 'gh'" in concurrency
     assert "-${{ matrix.hosted-bucket }}" in concurrency
-    assert job["timeout-minutes"] == 90
+    assert job["timeout-minutes"] == 150
     assert job["env"]["COVERAGE_CORE"] == "sysmon"
 
 

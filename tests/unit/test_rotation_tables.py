@@ -31,9 +31,11 @@ def test_original_rotation_words(width: int) -> None:
             if norm:
                 vectors.append(tuple(value / norm for value in values))
 
-    for word in range(1 << (width - 1)):
-        half_angle = pi * (word + 0.5) / (1 << width)
-        vectors.append((cos(half_angle), sin(half_angle)))
+    modulus = 1 << width
+    for word in range(modulus // 2):
+        for adjustment in (-1 / 1024, 1 / 1024):
+            half_angle = pi * (word + 0.5 + adjustment) / modulus
+            vectors.append((cos(half_angle), sin(half_angle)))
 
     for values, uncompute in product(vectors, (False, True)):
         rows, phases = RotationTree(np.asarray(values), width, uncompute).get_rom_vals()
@@ -41,6 +43,26 @@ def test_original_rotation_words(width: int) -> None:
             tuple(map(tuple, rows)),
             tuple(phases),
         )
+
+    # At a mathematically exact half-integer, NumPy and the system libm
+    # can round in opposite directions. Each result must use one of the
+    # two nearest amplitude words and compensate for the word it chose.
+    for word, uncompute in product(range(modulus // 2), (False, True)):
+        half_angle = pi * (word + 0.5) / modulus
+        values = (cos(half_angle), sin(half_angle))
+        expected = {word, word + 1}
+        if uncompute:
+            expected = {-value % modulus for value in expected}
+        native = rotation_tables(values, width, uncompute=uncompute)
+        reference = RotationTree(np.asarray(values), width, uncompute).get_rom_vals()
+        for rows, phases in (native, reference):
+            assert len(rows) == len(rows[0]) == 1
+            amplitude = int(rows[0][0])
+            assert amplitude in expected
+            forward = -amplitude % modulus if uncompute else amplitude
+            offset = pi * forward / modulus
+            angle = offset if uncompute else -offset
+            assert tuple(phases) == (round(modulus * angle / (2 * pi)) % modulus,) * 2
 
 
 @pytest.mark.parametrize(
