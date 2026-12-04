@@ -276,13 +276,14 @@ def test_composite_action_timeouts_live_on_workflow_calls() -> None:
                     assert 0 < step["timeout-minutes"] <= 10
 
 
-def test_render_tests_are_split_into_parallel_subten_minute_shards() -> None:
+def test_render_shards_bound_setup_test_and_total_runtime() -> None:
     import yaml
 
     root = Path(__file__).resolve().parents[2]
     document = yaml.safe_load((root / ".github/workflows/ci.yml").read_text())
     job = document["jobs"]["graphviz-render"]
-    assert job["timeout-minutes"] <= 10
+    # Each shard also restores the sealed environment and uploads coverage.
+    assert job["timeout-minutes"] == 30
     assert all(
         label in job["runs-on"]
         for label in (
@@ -303,6 +304,7 @@ def test_render_tests_are_split_into_parallel_subten_minute_shards() -> None:
         "${{ needs.ftqc-reference-plan.outputs.environment-artifact-id }}"
     )
     assert restore["with"]["profile"] == "full"
+    assert restore["timeout-minutes"] == 10
     assert all(
         step.get("uses") != "./.github/actions/prepare-graphviz"
         for step in job["steps"]
@@ -334,9 +336,9 @@ def test_render_tests_are_split_into_parallel_subten_minute_shards() -> None:
     assert "a100-cpu-{0}-graphviz-render-{1}" in job["concurrency"]["group"]
     assert "strategy.job-index || 0" in job["concurrency"]["group"]
     assert "|| 'gh'" in job["concurrency"]["group"]
-    command = next(
-        step["run"] for step in job["steps"] if step.get("id") == "graphviz-tests"
-    )
+    tests = next(step for step in job["steps"] if step.get("id") == "graphviz-tests")
+    assert tests["timeout-minutes"] == 9
+    command = tests["run"]
     assert (
         "timeout --kill-after=10s 540s python -m pytest -m graphviz_render" in command
     )

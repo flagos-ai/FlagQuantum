@@ -24,7 +24,11 @@ from tools.development import (
 )
 from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 
-pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
+pytestmark = [
+    pytest.mark.unit,
+    pytest.mark.ftqc_reference,
+    pytest.mark.usefixtures("independent_git_index"),
+]
 ROOT = Path(__file__).resolve().parents[2]
 
 

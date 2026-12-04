@@ -9,7 +9,11 @@ import pytest
 
 from tests.unit.test_development_tools import REFERENCE
 
-pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
+pytestmark = [
+    pytest.mark.unit,
+    pytest.mark.ftqc_reference,
+    pytest.mark.usefixtures("independent_git_index"),
+]
 ROOT = Path(__file__).resolve().parents[2]
 FILES = (
     "docs/_build/html/index.html",

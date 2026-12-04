@@ -16,7 +16,11 @@ from tools.development import notebook_publication_check as native
 from tools.development.notebook_catalog import notebook_sections
 from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 
-pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
+pytestmark = [
+    pytest.mark.unit,
+    pytest.mark.ftqc_reference,
+    pytest.mark.usefixtures("independent_git_index"),
+]
 
 
 def git(root: Path, *args: str) -> str:
@@ -88,11 +92,7 @@ def test_status_failure_and_literal_output(
     assert capsys.readouterr().out == 'M "path with spaces" ?? *.txt\n'
 
 
-def test_actual_original_and_native_full_publication_check(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # The CI checkout's index belongs to a different repository.
-    monkeypatch.delenv("GIT_INDEX_FILE", raising=False)
+def test_actual_original_and_native_full_publication_check(tmp_path: Path) -> None:
     env = dict(
         os.environ,
         PATH=str(Path(sys.executable).parent) + ":" + os.environ["PATH"],
