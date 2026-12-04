@@ -454,8 +454,10 @@ def test_graphviz_requirements_include_transitive_dependencies_only(
     ]
 
 
-def test_graphviz_requirements_include_sphinx() -> None:
-    assert "sphinx" in environment._GRAPHVIZ_REQUIREMENT_ROOTS
+def test_graphviz_requirements_include_reference_tool_roots() -> None:
+    assert {"black", "sphinx", "tinycss2"} <= set(
+        environment._GRAPHVIZ_REQUIREMENT_ROOTS
+    )
 
 
 def test_graphviz_profile_retains_the_frozen_notebook_wrapper() -> None:

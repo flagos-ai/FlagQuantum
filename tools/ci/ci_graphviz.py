@@ -111,14 +111,47 @@ def _download(url: str, destination: Path, expected_digest: str) -> None:
             temporary.unlink(missing_ok=True)
 
 
-def _ensure_micromamba(cache: Path) -> Path:
+def _install_supplied_micromamba(
+    source: Path,
+    destination: Path,
+    expected_digest: str,
+) -> None:
+    if source.is_symlink() or not source.is_file():
+        raise ValueError(f"Supplied micromamba is not a regular file: {source}")
+    if source.stat().st_size > MAX_MICROMAMBA_BYTES:
+        raise ValueError("Supplied micromamba exceeds its size limit")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        prefix=f".{destination.name}-", dir=destination.parent, delete=False
+    ) as stream:
+        temporary = Path(stream.name)
+        try:
+            with source.open("rb") as incoming:
+                shutil.copyfileobj(incoming, stream)
+            stream.flush()
+            os.fsync(stream.fileno())
+            actual = _digest(temporary)
+            if actual != expected_digest:
+                raise ValueError(
+                    f"Supplied micromamba SHA-256 mismatch: expected "
+                    f"{expected_digest}, received {actual}"
+                )
+            temporary.replace(destination)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def _ensure_micromamba(cache: Path, supplied: Path | None = None) -> Path:
     platform_name, expected_digest = _distribution()
     binary = cache / "micromamba"
     if not binary.exists() or _digest(binary) != expected_digest:
         binary.unlink(missing_ok=True)
-        url = MICROMAMBA_URL.format(platform=platform_name)
-        print(f"Downloading pinned micromamba from {url}", flush=True)
-        _download(url, binary, expected_digest)
+        if supplied is None:
+            url = MICROMAMBA_URL.format(platform=platform_name)
+            print(f"Downloading pinned micromamba from {url}", flush=True)
+            _download(url, binary, expected_digest)
+        else:
+            _install_supplied_micromamba(supplied, binary, expected_digest)
     binary.chmod(0o755)
     return binary
 
@@ -181,12 +214,17 @@ def _persist(environment: Path) -> None:
             stream.write(f"{name}={text}\n")
 
 
-def install(cache: Path, environment: Path) -> None:
+def install(
+    cache: Path,
+    environment: Path,
+    *,
+    micromamba: Path | None = None,
+) -> None:
     """Install the pinned Graphviz build from conda-forge without root."""
     cache.mkdir(parents=True, exist_ok=True)
     packages = cache / "pkgs"
     packages.mkdir(exist_ok=True)
-    binary = _ensure_micromamba(cache)
+    binary = _ensure_micromamba(cache, micromamba)
     _replace_directory(environment)
     _run(
         (
@@ -211,9 +249,24 @@ def install(cache: Path, environment: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cache", type=Path, required=True)
-    parser.add_argument("--environment", type=Path, required=True)
+    parser.add_argument("--environment", type=Path)
+    parser.add_argument("--micromamba", type=Path)
+    parser.add_argument(
+        "--download-only",
+        action="store_true",
+        help="Download the pinned micromamba binary without installing Graphviz.",
+    )
     args = parser.parse_args()
-    install(args.cache, args.environment)
+    if args.download_only:
+        if args.environment is not None or args.micromamba is not None:
+            parser.error("--download-only cannot be combined with installation inputs")
+        args.cache.mkdir(parents=True, exist_ok=True)
+        binary = _ensure_micromamba(args.cache)
+        print(f"Verified pinned micromamba at {binary}", flush=True)
+        return
+    if args.environment is None:
+        parser.error("--environment is required unless --download-only is used")
+    install(args.cache, args.environment, micromamba=args.micromamba)
 
 
 if __name__ == "__main__":
