@@ -87,9 +87,9 @@ def _groups(job: dict[str, object]) -> set[str]:
     values = matrix.get(reference.group(1))
     if values is None and isinstance(matrix.get("include"), list):
         values = [row[reference.group(1)] for row in matrix["include"]]
-    assert isinstance(values, list), (
-        f"{group}: matrix {reference.group(1)} is not a list"
-    )
+    assert isinstance(
+        values, list
+    ), f"{group}: matrix {reference.group(1)} is not a list"
     return {_MATRIX_REFERENCE.sub(str(value), group) for value in values}
 
 
@@ -580,10 +580,9 @@ def test_expensive_cpu_runtime_proofs_run_once_on_the_newest_python() -> None:
         "coverage-py3.12",
     }
     lock = (ROOT / "docker/ci/images.lock").read_bytes()
-    assert (
-        hashlib.sha1(b"blob " + str(len(lock)).encode() + b"\0" + lock).hexdigest()
-        == (record["image_lock_git_blob"])
-    )
+    assert hashlib.sha1(
+        b"blob " + str(len(lock)).encode() + b"\0" + lock
+    ).hexdigest() == (record["image_lock_git_blob"])
     assert all(
         row["run"] in {46010078828, 46010700562} and row["job"] > 0
         for row in record["qualified_slots"]
@@ -839,9 +838,9 @@ def test_container_builds_share_capacity_only_with_reference_shards() -> None:
         # policy; their hosted fallback is only used by fork pull requests.
         if "flagquantum-cpu" in str(job["runs-on"]):
             continue
-        assert not (_groups(job) & build_groups), (
-            f"CI job {name} waits behind a development container build"
-        )
+        assert not (
+            _groups(job) & build_groups
+        ), f"CI job {name} waits behind a development container build"
 
 
 def test_openfermion_validation_does_not_wait_for_container_builds() -> None:

@@ -268,9 +268,8 @@ def test_portable_cpu_work_uses_general_or_validated_scale_sets() -> None:
             labels = '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-mc550-cpu"]'
         assert f"'{labels}'" in job["runs-on"]
         assert "github.event_name != 'pull_request'" in job["runs-on"]
-        assert (
-            "github.event.pull_request.head.repo.full_name == github.repository"
-            in (job["runs-on"])
+        assert "github.event.pull_request.head.repo.full_name == github.repository" in (
+            job["runs-on"]
         )
         assert "'[\"ubuntu-latest\"]'" in job["runs-on"]
         assert not any(

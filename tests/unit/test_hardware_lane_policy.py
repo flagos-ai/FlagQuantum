@@ -312,9 +312,9 @@ def test_accelerator_matrix_uses_the_device_lock_instead_of_a_runner_cap() -> No
             continue
         assert "max-parallel" not in strategy, key
         group = job["concurrency"]["group"]
-        assert "matrix." not in group, (
-            f"{key}: matrix legs sharing devices must share the same device lock"
-        )
+        assert (
+            "matrix." not in group
+        ), f"{key}: matrix legs sharing devices must share the same device lock"
 
 
 def _device_query(path: Path) -> str:
@@ -379,9 +379,10 @@ def test_every_workflow_event_is_attributed() -> None:
         for event in sorted(_triggers(path)):
             if event not in UNTRUSTED_EVENTS and event not in TRUSTED_EVENTS:
                 unattributed.append(f"{path.name}: {event}")
-    assert not unattributed, (
-        "classify each event as reaching contributor code or not:\n"
-        + "\n".join(unattributed)
+    assert (
+        not unattributed
+    ), "classify each event as reaching contributor code or not:\n" + "\n".join(
+        unattributed
     )
 
 
