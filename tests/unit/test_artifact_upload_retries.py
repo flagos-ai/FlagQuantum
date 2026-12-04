@@ -217,8 +217,7 @@ def test_workflow_uploads_have_budgets_and_unique_names_for_every_matrix_leg() -
                     expected_budget = (
                         10
                         if job_name == "ftqc-reference-plan"
-                        and step.get("id")
-                        in {"reference-environment", "graphviz-reference-environment"}
+                        and step.get("id") == "reference-environment"
                         else 6
                     )
                     assert step["timeout-minutes"] == expected_budget

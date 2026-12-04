@@ -3644,7 +3644,6 @@ jobs:
     timeout-minutes: 45
     outputs:
       environment-artifact-id: ${{ steps.reference-environment.outputs.artifact-id }}
-      graphviz-artifact-id: ${{ steps.graphviz-reference-environment.outputs.artifact-id }}
     permissions:
       contents: read
     concurrency:
@@ -3680,27 +3679,11 @@ jobs:
           python -m pip check
       - uses: ./.github/actions/prepare-ftqc-reference-inputs
         timeout-minutes: 7
-      - name: Download and verify pinned micromamba once
-        run: >-
-          python tools/ci/ci_graphviz.py
-          --cache "$RUNNER_TEMP/fq-micromamba"
-          --download-only
-      - uses: ./.github/actions/upload-artifact
-        timeout-minutes: 6
-        with:
-          name: micromamba-${{ github.sha }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/fq-micromamba/micromamba
-          compression-level: 0
-          if-no-files-found: error
       - name: Seal the shared reference environment
         run: |
           python -m tools.ci.ci_reference_environment pack \
             --profile full \
             --bundle "$RUNNER_TEMP/fq-reference-environment" \
-            --sources ../ftqc-reference-env
-          python -m tools.ci.ci_reference_environment pack \
-            --profile graphviz \
-            --bundle "$RUNNER_TEMP/fq-graphviz-reference-environment" \
             --sources ../ftqc-reference-env
       - uses: ./.github/actions/upload-artifact
         id: reference-environment
@@ -3708,14 +3691,6 @@ jobs:
         with:
           name: reference-environment-full-${{ github.sha }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/fq-reference-environment/
-          compression-level: 1
-          if-no-files-found: error
-      - uses: ./.github/actions/upload-artifact
-        id: graphviz-reference-environment
-        timeout-minutes: 10
-        with:
-          name: reference-environment-graphviz-${{ github.sha }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/fq-graphviz-reference-environment/
           compression-level: 1
           if-no-files-found: error
       - name: Collect and bind all reference partitions once
@@ -4053,20 +4028,16 @@ jobs:
       - uses: ./.github/actions/restore-ftqc-reference-environment
         timeout-minutes: 10
         with:
-          artifact-id: ${{ needs.ftqc-reference-plan.outputs.graphviz-artifact-id }}
-          profile: graphviz
+          artifact-id: ${{ needs.ftqc-reference-plan.outputs.environment-artifact-id }}
+          profile: full
           token: ${{ github.token }}
-      - uses: ./.github/actions/download-artifact
-        id: graphviz-micromamba
-        timeout-minutes: 6
-        with:
-          name: micromamba-${{ github.sha }}-${{ github.run_attempt }}
-      - uses: ./.github/actions/prepare-graphviz
-        timeout-minutes: 9
-        with:
-          cache: ${{ runner.temp }}/fq-graphviz-cache
-          environment: ${{ runner.temp }}/fq-graphviz
-          micromamba: ${{ steps.graphviz-micromamba.outputs.path }}/micromamba
+      - name: Expose the sealed Graphviz renderer as dot
+        run: |
+          renderer="$(command -v graphviz-pure)"
+          bin_dir="$(mktemp -d "$RUNNER_TEMP/fq-dot.XXXXXX")"
+          ln -s "$renderer" "$bin_dir/dot"
+          "$bin_dir/dot" -V
+          printf '%s\n' "$bin_dir" >> "$GITHUB_PATH"
       - name: Verify Graphviz and notebook prerequisites
         run: |
           dot -V
