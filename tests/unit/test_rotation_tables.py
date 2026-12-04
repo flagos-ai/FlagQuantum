@@ -31,9 +31,11 @@ def test_original_rotation_words(width: int) -> None:
             if norm:
                 vectors.append(tuple(value / norm for value in values))
 
-    for word in range(1 << (width - 1)):
-        half_angle = pi * (word + 0.5) / (1 << width)
-        vectors.append((cos(half_angle), sin(half_angle)))
+    modulus = 1 << width
+    for word in range(modulus // 2):
+        for fraction in (0.4999, 0.5001):
+            half_angle = pi * (word + fraction) / modulus
+            vectors.append((cos(half_angle), sin(half_angle)))
 
     for values, uncompute in product(vectors, (False, True)):
         rows, phases = RotationTree(np.asarray(values), width, uncompute).get_rom_vals()
@@ -41,6 +43,25 @@ def test_original_rotation_words(width: int) -> None:
             tuple(map(tuple, rows)),
             tuple(phases),
         )
+
+    # libm and NumPy can round acos to opposite sides of a midpoint.
+    # Check both neighboring encodings and their phase correction explicitly.
+    for word, uncompute in product(range(modulus // 2), (False, True)):
+        half_angle = pi * (word + 0.5) / modulus
+        values = (cos(half_angle), sin(half_angle))
+        source = RotationTree(np.asarray(values), width, uncompute).get_rom_vals()
+        native = rotation_tables(values, width, uncompute=uncompute)
+        sign = -1 if uncompute else 1
+        for rows, phases in (source, native):
+            (row,) = rows
+            (amplitude,) = row
+            assert amplitude in {sign * word % modulus, sign * (word + 1) % modulus}
+            forward_amplitude = sign * amplitude % modulus
+            doubled_phase = -sign * forward_amplitude
+            assert len(phases) == 2
+            for phase_word in phases:
+                error = (2 * phase_word - doubled_phase) % (2 * modulus)
+                assert min(error, 2 * modulus - error) <= 1
 
 
 @pytest.mark.parametrize(
