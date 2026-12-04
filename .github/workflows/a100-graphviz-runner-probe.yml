@@ -1,0 +1,76 @@
+name: A100 Graphviz runner probe
+
+on:
+  push:
+    branches: [ci/a100-graphviz-runner-probe]
+    paths: [.github/workflows/a100-graphviz-runner-probe.yml]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  graphviz-reference:
+    runs-on: [self-hosted, linux, x64, flagquantum-a100-cpu]
+    timeout-minutes: 10
+    env:
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      CUDA_VISIBLE_DEVICES: ""
+      JAX_PLATFORMS: cpu
+      REFERENCE_SHA: 0b9858a3df4e403115fc99c5cb98da1eb4ac4109
+      REFERENCE_RUN: "47292000404"
+      REFERENCE_ATTEMPT: "1"
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.REFERENCE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: ./.github/actions/isolated-python
+        with:
+          inherit-installed-dependencies: "false"
+      - name: Replay the verified Graphviz artifact on A100
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$REFERENCE_SHA"
+          bundle="$(mktemp -d "$RUNNER_TEMP/fq-graphviz-probe.XXXXXXXX")"
+          trap 'rm -rf -- "$bundle"' EXIT
+          (
+            export GITHUB_SHA="$REFERENCE_SHA" GITHUB_RUN_ID="$REFERENCE_RUN"
+            export GITHUB_RUN_ATTEMPT="$REFERENCE_ATTEMPT"
+            env -u LD_LIBRARY_PATH /usr/bin/python3 -m tools.ci.ci_reference_environment download \
+              --artifact-id 15821433987 --profile graphviz --bundle "$bundle/verified"
+            python -m tools.ci.ci_reference_environment restore \
+              --profile graphviz --bundle "$bundle/verified" --sources ../ftqc-reference-env
+          )
+          echo "PYTHONPATH=$(realpath ../ftqc-reference-env)" >> "$GITHUB_ENV"
+          echo "FLAGQUANTUM_REQUIRE_FTQC_DEPENDENCIES=0" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.REFERENCE_RUN }}
+          name: micromamba-${{ env.REFERENCE_SHA }}-${{ env.REFERENCE_ATTEMPT }}
+          path: ${{ runner.temp }}/fq-graphviz-probe-${{ github.run_id }}
+          digest-mismatch: error
+      - uses: ./.github/actions/prepare-graphviz
+        with:
+          cache: ${{ runner.temp }}/fq-graphviz-cache
+          environment: ${{ runner.temp }}/fq-graphviz
+          micromamba: ${{ runner.temp }}/fq-graphviz-probe-${{ github.run_id }}/micromamba
+      - name: Verify pinned dot and run one Graphviz shard
+        env:
+          COVERAGE_CORE: sysmon
+          PYTEST_ADDOPTS: -n 2 --dist=worksteal --durations=50 -ra --tb=short --maxfail=1 --cov=flagquantum --cov-report=
+        run: |
+          set -euo pipefail
+          dot -V
+          python -m ipykernel install --user --name python3
+          timeout --kill-after=10s 540s python -m pytest -m graphviz_render \
+            -p tools.ci.pytest_shard --fq-shard-count 6 --fq-shard-index 0
