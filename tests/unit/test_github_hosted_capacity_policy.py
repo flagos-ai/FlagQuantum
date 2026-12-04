@@ -575,10 +575,9 @@ def test_expensive_cpu_runtime_proofs_run_once_on_the_newest_python() -> None:
         "coverage-py3.12",
     }
     lock = (ROOT / "docker/ci/images.lock").read_bytes()
-    assert (
-        hashlib.sha1(b"blob " + str(len(lock)).encode() + b"\0" + lock).hexdigest()
-        == (record["image_lock_git_blob"])
-    )
+    assert hashlib.sha1(
+        b"blob " + str(len(lock)).encode() + b"\0" + lock
+    ).hexdigest() == (record["image_lock_git_blob"])
     assert all(
         row["run"] in {46010078828, 46010700562} and row["job"] > 0 for row in bw_slots
     )
