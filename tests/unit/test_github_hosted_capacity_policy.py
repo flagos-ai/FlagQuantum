@@ -356,8 +356,9 @@ def test_reference_shards_use_independent_trusted_capacity() -> None:
 def test_reference_environment_is_produced_once_and_restored_offline() -> None:
     jobs = _document("ci.yml")["jobs"]
     producer = jobs["ftqc-reference-plan"]
-    assert "environment-artifact-id" in producer["outputs"]
-    assert "graphviz-artifact-id" in producer["outputs"]
+    assert producer["outputs"] == {
+        "environment-artifact-id": "${{ steps.reference-environment.outputs.artifact-id }}",
+    }
     installation = next(
         step["run"]
         for step in producer["steps"]
@@ -379,27 +380,19 @@ def test_reference_environment_is_produced_once_and_restored_offline() -> None:
         step["id"]: step
         for step in producer["steps"]
         if step.get("uses") == "./.github/actions/upload-artifact"
-        and step.get("id")
-        in {"reference-environment", "graphviz-reference-environment"}
+        and step["with"]["name"].startswith("reference-environment-")
     }
-    assert set(uploads) == {
-        "reference-environment",
-        "graphviz-reference-environment",
-    }
+    assert set(uploads) == {"reference-environment"}
     assert uploads["reference-environment"]["with"]["name"] == (
         "reference-environment-full-${{ github.sha }}-${{ github.run_attempt }}"
-    )
-    assert uploads["graphviz-reference-environment"]["with"]["name"] == (
-        "reference-environment-graphviz-${{ github.sha }}-${{ github.run_attempt }}"
     )
     pack = next(
         step["run"]
         for step in producer["steps"]
         if step.get("name") == "Seal the shared reference environment"
     )
-    assert pack.count("python -m tools.ci.ci_reference_environment pack") == 2
+    assert pack.count("python -m tools.ci.ci_reference_environment pack") == 1
     assert "--profile full" in pack
-    assert "--profile graphviz" in pack
     consumer = jobs["ftqc-reference"]["steps"]
     assert not any("pip install" in step.get("run", "") for step in consumer)
     actions = [step.get("uses") for step in consumer]
@@ -421,11 +414,7 @@ def test_reference_environment_is_produced_once_and_restored_offline() -> None:
         for step in graphviz_consumer
         if step.get("uses") == "./.github/actions/restore-ftqc-reference-environment"
     )
-    assert graphviz_restore["with"] == {
-        "artifact-id": "${{ needs.ftqc-reference-plan.outputs.graphviz-artifact-id }}",
-        "profile": "graphviz",
-        "token": "${{ github.token }}",
-    }
+    assert graphviz_restore["with"] == restore["with"]
     action = yaml.safe_load(
         (
             ROOT / ".github/actions/restore-ftqc-reference-environment/action.yml"
