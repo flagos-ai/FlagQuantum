@@ -40,13 +40,10 @@ PREINSTALLED_A800_CPU_ROUTE = A800_CPU_ROUTE.replace(
     '"flagquantum-cpu"]', '"flagquantum-cpu","flagquantum-a800-cpu"]'
 )
 
-QUALIFIED_RUNTIME_CPU_ROUTE = A800_CPU_ROUTE.replace(
-    '\'["self-hosted","linux","x64","flagquantum-cpu"]\'',
-    'format(\'["self-hosted","linux","x64","flagquantum-cpu","{0}"]\', matrix.runner)',
-)
+QUALIFIED_RUNTIME_CPU_ROUTE = '${{ fromJSON((github.event_name != \'pull_request\' || github.event.pull_request.head.repo.full_name == github.repository) && (matrix.runner == \'flagquantum-a800-cpu\' && \'["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]\' || \'["self-hosted","linux","x64","flagquantum-cpu","flagquantum-bw1100-cpu"]\') || \'["ubuntu-latest"]\') }}'
 
-QUALIFIED_CORE_CPU_ROUTE = '${{ fromJSON((github.event_name != \'pull_request\' || github.event.pull_request.head.repo.full_name == github.repository) && format(\'["self-hosted","linux","x64","flagquantum-cpu","{0}"]\', fromJSON(\'{"3.10":"fq-bw1100-11-cpu14-validation","3.11":"fq-bw1100-12-cpu13-validation"}\')[matrix.python-version]) || \'["ubuntu-latest"]\') }}'
-QUALIFIED_CORE_312_CPU_ROUTE = '${{ fromJSON((github.event_name != \'pull_request\' || github.event.pull_request.head.repo.full_name == github.repository) && format(\'["self-hosted","linux","x64","flagquantum-cpu","{0}"]\', fromJSON(\'{"0":"fq-bw1100-14-cpu13-validation","1":"fq-bw1100-15-cpu14-validation","2":"fq-bw1100-16-cpu13-validation","3":"fq-bw1100-17-cpu14-validation","4":"fq-bw1100-14-cpu13-validation","5":"fq-bw1100-15-cpu14-validation","6":"fq-bw1100-17-cpu16-validation","7":"fq-bw1100-17-cpu14-validation"}\')[format(\'{0}\', matrix.shard)]) || \'["ubuntu-latest"]\') }}'
+QUALIFIED_CORE_CPU_ROUTE = '${{ fromJSON((github.event_name != \'pull_request\' || github.event.pull_request.head.repo.full_name == github.repository) && \'["self-hosted","linux","x64","flagquantum-cpu","flagquantum-bw1100-cpu"]\' || \'["ubuntu-latest"]\') }}'
+QUALIFIED_CORE_312_CPU_ROUTE = QUALIFIED_CORE_CPU_ROUTE
 
 PREWARM_CPU_LABELS = [
     "self-hosted",
@@ -315,9 +312,9 @@ def test_accelerator_matrix_uses_the_device_lock_instead_of_a_runner_cap() -> No
             continue
         assert "max-parallel" not in strategy, key
         group = job["concurrency"]["group"]
-        assert (
-            "matrix." not in group
-        ), f"{key}: matrix legs sharing devices must share the same device lock"
+        assert "matrix." not in group, (
+            f"{key}: matrix legs sharing devices must share the same device lock"
+        )
 
 
 def _device_query(path: Path) -> str:
@@ -382,10 +379,9 @@ def test_every_workflow_event_is_attributed() -> None:
         for event in sorted(_triggers(path)):
             if event not in UNTRUSTED_EVENTS and event not in TRUSTED_EVENTS:
                 unattributed.append(f"{path.name}: {event}")
-    assert (
-        not unattributed
-    ), "classify each event as reaching contributor code or not:\n" + "\n".join(
-        unattributed
+    assert not unattributed, (
+        "classify each event as reaching contributor code or not:\n"
+        + "\n".join(unattributed)
     )
 
 

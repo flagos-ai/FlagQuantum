@@ -41,6 +41,17 @@ def test_cpu_pool_routes_require_a_same_repository_pull_request() -> None:
         "github.event.pull_request.head.repo.full_name == github.repository) "
         "&& 'flagquantum-a100-cpu' || 'ubuntu-latest' }}"
     )
+    bw_pool_route = FULL_CPU_ROUTE.replace(
+        '"flagquantum-cpu"]', '"flagquantum-cpu","flagquantum-bw1100-cpu"]'
+    )
+    runtime_pool_route = (
+        "${{ fromJSON((github.event_name != 'pull_request' || "
+        "github.event.pull_request.head.repo.full_name == github.repository) "
+        "&& (matrix.runner == 'flagquantum-a800-cpu' && "
+        '\'["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]\' '
+        '|| \'["self-hosted","linux","x64","flagquantum-cpu","flagquantum-bw1100-cpu"]\') '
+        "|| '[\"ubuntu-latest\"]') }}"
+    )
     for job in routed:
         route = job["runs-on"]
         if "fromJSON('{" in route:
@@ -52,6 +63,8 @@ def test_cpu_pool_routes_require_a_same_repository_pull_request() -> None:
         ) in (
             expected,
             FULL_CPU_ROUTE,
+            bw_pool_route,
+            runtime_pool_route,
             FULL_CPU_ROUTE.replace(
                 '\'["self-hosted","linux","x64","flagquantum-cpu"]\'',
                 'format(\'["self-hosted","linux","x64","flagquantum-cpu","{0}"]\', matrix.runner)',
@@ -247,8 +260,7 @@ def test_portable_cpu_work_uses_general_or_validated_scale_sets() -> None:
         labels = '["self-hosted","linux","x64","flagquantum-cpu"]'
         if name == "distributed-cpu-shard":
             labels = (
-                '["self-hosted","linux","x64","flagquantum-cpu",'
-                '"flagquantum-a800-cpu"]'
+                '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]'
             )
         if name == "triton-optional":
             # The generic CPU label also exists on legacy A800 hosts without
@@ -256,8 +268,9 @@ def test_portable_cpu_work_uses_general_or_validated_scale_sets() -> None:
             labels = '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-mc550-cpu"]'
         assert f"'{labels}'" in job["runs-on"]
         assert "github.event_name != 'pull_request'" in job["runs-on"]
-        assert "github.event.pull_request.head.repo.full_name == github.repository" in (
-            job["runs-on"]
+        assert (
+            "github.event.pull_request.head.repo.full_name == github.repository"
+            in (job["runs-on"])
         )
         assert "'[\"ubuntu-latest\"]'" in job["runs-on"]
         assert not any(
@@ -421,41 +434,61 @@ def test_cpu_suites_attach_the_locked_image(job: str, profile: str) -> None:
     )
 
 
-def test_core_recipients_are_qualified_and_do_not_share_fixed_workloads() -> None:
+def test_core_routes_verify_their_actual_bw_recipient_before_image_attach() -> None:
     jobs = yaml.safe_load((WORKFLOWS / "ci.yml").read_text())["jobs"]
     record = json.loads(
         (
             ROOT / "docs/development/migration/ci-cpu-cache-qualification.json"
         ).read_text()
     )
-    qualified = {row["selector"] for row in record["qualified_slots"]}
-    runtime = {
-        row["runner"] for row in jobs["cpu-runtime"]["strategy"]["matrix"]["include"]
-    }
-    recipients: list[str] = []
-    for name, key, values in (
-        ("cpu-core", "python-version", ["3.10", "3.11"]),
-        ("cpu-core-3-12-tests", "shard", list(range(8))),
+    bw_route = FULL_CPU_ROUTE.replace(
+        '"flagquantum-cpu"]', '"flagquantum-cpu","flagquantum-bw1100-cpu"]'
+    )
+    for name, key, values, profile in (
+        (
+            "cpu-core",
+            "python-version",
+            ["3.10", "3.11"],
+            "core-py${{ matrix.python-version }}",
+        ),
+        ("cpu-core-3-12-tests", "shard", list(range(8)), "core-py3.12"),
     ):
         job = jobs[name]
         assert job["strategy"]["matrix"] == {key: values}
         assert "name" not in job
-        _, marker, rest = job["runs-on"].partition("fromJSON('")
-        # The outer fromJSON receives an expression; only the inner call is literal.
-        assert marker
-        literal, _, _ = rest.partition("')")
-        mapping = json.loads(literal)
-        assert set(mapping) == {str(value) for value in values}
-        recipients.extend(mapping[str(value)] for value in values)
-    assert len(set(recipients)) == 7
-    assert set(recipients) <= qualified
-    assert not set(recipients) & runtime
-    assert len({recipient.split("-cpu")[0] for recipient in recipients}) == 6
-    coverage_source = (ROOT / "tools/ci/ci_coverage_plan.py").read_text()
-    assert all(recipient not in coverage_source for recipient in recipients)
+        assert " ".join(job["runs-on"].split()) == bw_route
+        steps = job["steps"]
+        qualification_index = next(
+            index
+            for index, step in enumerate(steps)
+            if step.get("name") == "Verify the selected BW pool recipient qualification"
+        )
+        attach_index = next(
+            index
+            for index, step in enumerate(steps)
+            if step.get("uses") == "./.github/actions/offline-cpu"
+        )
+        assert qualification_index < attach_index
+        qualification = steps[qualification_index]
+        if name == "cpu-core":
+            assert qualification["env"]["FQ_CPU_PROFILE"] == profile
+            assert qualification["run"] == (
+                "python3 -I tools/ci/ci_cpu_cache_qualification.py "
+                '--profile "$FQ_CPU_PROFILE"'
+            )
+        else:
+            assert "env" not in qualification
+            assert qualification["run"] == (
+                "python3 -I tools/ci/ci_cpu_cache_qualification.py "
+                "--profile core-py3.12"
+            )
+    assert len(record["qualified_slots"]) == 126
+    assert all(
+        row["selector"].startswith("fq-bw1100-") for row in record["qualified_slots"]
+    )
 
 
-def test_mixed_runtime_partitions_use_distinct_qualified_bw_recipients() -> None:
+def test_mixed_runtime_partitions_use_pool_routes_and_verified_bw_recipients() -> None:
     jobs = yaml.safe_load((WORKFLOWS / "ci.yml").read_text())["jobs"]
     rows = jobs["cpu-runtime"]["strategy"]["matrix"]["include"]
     assert [row["shard"] for row in rows] == list(range(128))
@@ -464,35 +497,27 @@ def test_mixed_runtime_partitions_use_distinct_qualified_bw_recipients() -> None
         for row in rows
     )
     assert all(row["hosted-bucket"] != 5 for row in rows)
-    expected = {
-        30: "fq-bw1100-16-cpu15-validation",
-        31: "fq-bw1100-2-cpu14-validation",
-    }
-    assert {index: rows[index]["runner"] for index in expected} == expected
     pooled = set(range(30)) | {47, 68, 69, 85, 96, 124}
     assert {
         row["shard"] for row in rows if row["runner"] == "flagquantum-a800-cpu"
     } == pooled
     recipients = [row["runner"] for row in rows if row["shard"] not in pooled]
-    assert len(set(recipients)) == 92
-    record = json.loads(
-        (
-            ROOT / "docs/development/migration/ci-cpu-cache-qualification.json"
-        ).read_text()
+    assert recipients == ["flagquantum-bw1100-cpu"] * 92
+    qualification = next(
+        step
+        for step in jobs["cpu-runtime"]["steps"]
+        if step.get("name") == "Verify the selected BW pool recipient qualification"
     )
-    assert set(recipients) <= {row["selector"] for row in record["qualified_slots"]}
-    for name in ("cpu-core", "cpu-core-3-12-tests"):
-        assert all(value not in jobs[name]["runs-on"] for value in expected.values())
-    core_recipients = {
-        row["runner"]
-        for row in jobs["cpu-core-integration-tests"]["strategy"]["matrix"]["include"]
-    }
-    assert not set(expected.values()) & core_recipients
-    coverage = (ROOT / "tools/ci/ci_coverage_plan.py").read_text()
-    assert all(value not in coverage for value in expected.values())
+    assert qualification["if"] == (
+        "runner.environment == 'self-hosted' && "
+        "matrix.runner == 'flagquantum-bw1100-cpu'"
+    )
+    assert qualification["run"] == (
+        "python3 -I tools/ci/ci_cpu_cache_qualification.py --profile core-py3.12"
+    )
 
 
-def test_full_older_python_selections_cover_all_sixteen_shards_on_qualified_slots() -> (
+def test_full_older_python_selections_cover_all_sixteen_shards_on_qualified_pool() -> (
     None
 ):
     jobs = yaml.safe_load((WORKFLOWS / "ci.yml").read_text())["jobs"]
@@ -501,24 +526,10 @@ def test_full_older_python_selections_cover_all_sixteen_shards_on_qualified_slot
     assert {(row["python-version"], row["shard"]) for row in rows} == set(
         product(("3.10", "3.11"), range(32))
     )
-    recipients = {row["runner"] for row in rows}
     assert len(rows) == 64
-    assert len(recipients) == 8
-    record = json.loads(
-        (
-            ROOT / "docs/development/migration/ci-cpu-cache-qualification.json"
-        ).read_text()
-    )
-    assert recipients <= {row["selector"] for row in record["qualified_slots"]}
-    fixed_runtime = {
-        row["runner"] for row in jobs["cpu-runtime"]["strategy"]["matrix"]["include"]
-    }
-    assert not recipients & fixed_runtime
-    source = (ROOT / "tools/ci/ci_coverage_plan.py").read_text()
-    assert all(recipient not in source for recipient in recipients)
-    assert all(
-        recipient not in jobs["cpu-core-3-12-tests"]["runs-on"]
-        for recipient in recipients
+    assert not any("runner" in row for row in rows)
+    assert job["runs-on"] == FULL_CPU_ROUTE.replace(
+        '"flagquantum-cpu"]', '"flagquantum-cpu","flagquantum-bw1100-cpu"]'
     )
     assert "cpu-core-integration-tests" in jobs["ci-complete"]["needs"]
     assert "if" not in job
@@ -527,10 +538,41 @@ def test_full_older_python_selections_cover_all_sixteen_shards_on_qualified_slot
         for step in job["steps"]
         if step.get("uses") == "./.github/actions/offline-cpu"
     )
+    qualification = next(
+        step
+        for step in job["steps"]
+        if step.get("name") == "Verify the selected BW pool recipient qualification"
+    )
     assert attach["with"]["profile"] == "core-py${{ matrix.python-version }}"
     assert (
         attach["with"]["require-cached"] == "${{ runner.environment == 'self-hosted' }}"
     )
+    assert qualification["env"]["FQ_CPU_PROFILE"] == (
+        "core-py${{ matrix.python-version }}"
+    )
+
+
+def test_h800_h100_and_mc550_are_inventoried_but_not_locked_image_qualified() -> None:
+    record = json.loads(
+        (
+            ROOT / "docs/development/migration/ci-cpu-cache-qualification.json"
+        ).read_text()
+    )
+    inventory = (
+        ROOT / "docs/development/migration/ci-cpu-pool-utilization.md"
+    ).read_text()
+    for row in (
+        "| `flagquantum-h800-cpu` | 48 | 3 | 48 | 48 | none |",
+        "| `flagquantum-h100-cpu` | 32 | 2 | 32 | 32 | none |",
+        "| `flagquantum-mc550-cpu` | 64 | 4 | 64 | 64 | none; representative checks failed |",
+    ):
+        assert row in inventory
+    assert not any(
+        pool in row["runner"]
+        for row in record["qualified_slots"]
+        for pool in ("h800", "h100", "mc550", "a100")
+    )
+    assert "verified offline bundle" in inventory
 
 
 @pytest.mark.parametrize(

@@ -509,6 +509,7 @@ def test_bw_pool_execution_refuses_an_unqualified_actual_recipient(
     tmp_path: Path, qualified: bool
 ) -> None:
     import os
+    import shutil
     import subprocess
 
     import yaml
@@ -525,6 +526,9 @@ def test_bw_pool_execution_refuses_an_unqualified_actual_recipient(
     target = tmp_path / proof_path
     target.parent.mkdir(parents=True)
     target.write_text(json.dumps(proof))
+    script = tmp_path / "tools/ci/ci_cpu_cache_qualification.py"
+    script.parent.mkdir(parents=True)
+    shutil.copy2(root / "tools/ci/ci_cpu_cache_qualification.py", script)
     recipient = proof["qualified_slots"][0]["runner"] if qualified else "unqualified-bw"
     result = subprocess.run(
         ["bash", "-e", "-c", step["run"]],

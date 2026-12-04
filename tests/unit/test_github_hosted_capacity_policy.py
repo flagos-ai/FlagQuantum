@@ -87,9 +87,9 @@ def _groups(job: dict[str, object]) -> set[str]:
     values = matrix.get(reference.group(1))
     if values is None and isinstance(matrix.get("include"), list):
         values = [row[reference.group(1)] for row in matrix["include"]]
-    assert isinstance(
-        values, list
-    ), f"{group}: matrix {reference.group(1)} is not a list"
+    assert isinstance(values, list), (
+        f"{group}: matrix {reference.group(1)} is not a list"
+    )
     return {_MATRIX_REFERENCE.sub(str(value), group) for value in values}
 
 
@@ -555,23 +555,24 @@ def test_expensive_cpu_runtime_proofs_run_once_on_the_newest_python() -> None:
         for row in rows
     )
     assert all(row["runner"] == "flagquantum-a800-cpu" for row in rows[:30])
-    assert rows[30]["runner"] == "fq-bw1100-16-cpu15-validation"
-    assert rows[31]["runner"] == "fq-bw1100-2-cpu14-validation"
     recipients = [
         row["runner"] for row in rows if row["runner"] != "flagquantum-a800-cpu"
     ]
-    assert len(recipients) == len(set(recipients)) == 92
+    assert recipients == ["flagquantum-bw1100-cpu"] * 92
     record = json.loads(
         (
             ROOT / "docs/development/migration/ci-cpu-cache-qualification.json"
         ).read_text()
     )
-    qualified = {row["selector"] for row in record["qualified_slots"]}
-    assert set(recipients) <= qualified
     assert all(
-        re.fullmatch(r"fq-bw1100-\d+-cpu\d+-validation", name) for name in recipients
+        re.fullmatch(r"fq-bw1100-\d+-cpu\d+-validation", row["selector"])
+        for row in record["qualified_slots"]
     )
-    assert not any("mc550" in name for name in recipients)
+    assert not any(
+        pool in row["selector"]
+        for row in record["qualified_slots"]
+        for pool in ("h800", "h100", "mc550", "a100")
+    )
     assert set(record["profiles"]) == {
         "core-py3.10",
         "core-py3.11",
@@ -579,9 +580,10 @@ def test_expensive_cpu_runtime_proofs_run_once_on_the_newest_python() -> None:
         "coverage-py3.12",
     }
     lock = (ROOT / "docker/ci/images.lock").read_bytes()
-    assert hashlib.sha1(
-        b"blob " + str(len(lock)).encode() + b"\0" + lock
-    ).hexdigest() == (record["image_lock_git_blob"])
+    assert (
+        hashlib.sha1(b"blob " + str(len(lock)).encode() + b"\0" + lock).hexdigest()
+        == (record["image_lock_git_blob"])
+    )
     assert all(
         row["run"] in {46010078828, 46010700562} and row["job"] > 0
         for row in record["qualified_slots"]
@@ -837,9 +839,9 @@ def test_container_builds_share_capacity_only_with_reference_shards() -> None:
         # policy; their hosted fallback is only used by fork pull requests.
         if "flagquantum-cpu" in str(job["runs-on"]):
             continue
-        assert not (
-            _groups(job) & build_groups
-        ), f"CI job {name} waits behind a development container build"
+        assert not (_groups(job) & build_groups), (
+            f"CI job {name} waits behind a development container build"
+        )
 
 
 def test_openfermion_validation_does_not_wait_for_container_builds() -> None:
@@ -1001,9 +1003,15 @@ def test_queue_uses_full_integration_suites_and_preserves_required_check_names()
     for version in ("3.10", "3.11"):
         rows = [row for row in integration_rows if row["python-version"] == version]
         assert sorted(row["shard"] for row in rows) == list(range(32))
-        recipients = [row["runner"] for row in rows]
-        assert len(set(recipients)) == 4
-        assert all(recipients.count(runner) == 8 for runner in set(recipients))
+        assert not any("runner" in row for row in rows)
+    core_integration = jobs["cpu-core-integration-tests"]
+    assert "flagquantum-bw1100-cpu" in core_integration["runs-on"]
+    assert any(
+        step.get("name") == "Verify the selected BW pool recipient qualification"
+        and step.get("env", {}).get("FQ_CPU_PROFILE")
+        == "core-py${{ matrix.python-version }}"
+        for step in core_integration["steps"]
+    )
     coverage = next(
         s
         for s in _steps("ci.yml", "coverage-shard")
