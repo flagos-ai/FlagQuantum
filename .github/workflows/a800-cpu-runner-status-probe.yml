@@ -49,5 +49,13 @@ jobs:
                 continue
               fi
               tail -n 400 "$log" | awk '{n++; line=tolower($0)} line ~ /proxy|407/ {proxy++} line ~ /timeout|timed out|connection refused/ {timeout++} line ~ /name resolution|could not resolve|no such host/ {dns++} line ~ /unauthorized|forbidden|401 unauthorized|403 forbidden/ {auth++} line ~ /certificate|ssl|tls/ {tls++} line ~ /listening for jobs|session created/ {connected++} line ~ /session conflict|already has an active session/ {conflict++} line ~ /registration has been deleted|runner not found/ {unregistered++} END {printf "listener_lines=%d proxy=%d timeout=%d dns=%d auth=%d tls=%d connected=%d conflict=%d unregistered=%d\n", n,proxy,timeout,dns,auth,tls,connected,conflict,unregistered}'
+              tail -n 400 "$log" | awk '
+                { line=tolower($0) }
+                line ~ /certificate.*(invalid|untrusted)|remotecertificate|partialchain|untrustedroot/ { certificate++ }
+                line ~ /unexpected eof|zero bytes|connection reset|broken pipe/ { interrupted++ }
+                line ~ /proxy tunnel|proxy authentication required/ { tunnel++ }
+                line ~ /http2|http\/2/ { http2++ }
+                line ~ /503 service unavailable|502 bad gateway|504 gateway timeout/ { gateway++ }
+                END {printf "certificate_errors=%d interrupted=%d proxy_tunnel=%d http2=%d gateway=%d\n", certificate,interrupted,tunnel,http2,gateway}'
             done
           fi
