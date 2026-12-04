@@ -11,7 +11,7 @@ job states, not independent runner or host counts.
 
 The same-day runner inventory contains the following CPU pools:
 
-| Pool selector | Slots | Hosts | Online | Idle in first snapshot | Current locked-image qualification |
+| Pool selector | Slots | Hosts | Online | Idle in first snapshot | Locked-image qualification in first snapshot |
 | --- | ---: | ---: | ---: | ---: | --- |
 | `flagquantum-bw1100-cpu` | 128 | 8 | 113 | 102 | 126 recorded recipients |
 | `flagquantum-h800-cpu` | 48 | 3 | 48 | 48 | none |
@@ -50,7 +50,7 @@ Removing the pool label and using only `flagquantum-cpu` would expose
 unqualified A800 and A100 registrations as well.
 
 Idle status does not prove that a runner has the four immutable offline image
-profiles used by Core and Runtime. The existing qualification record lists 126
+profiles used by Core and Runtime. The initial qualification record listed 126
 BW1100 actual recipients and no H800, H100, MC550 or A100 recipient.
 
 Qualification run
@@ -66,8 +66,8 @@ missing. The actual sampled recipients were:
 - `fq-h100-1-75-cpu14`.
 
 Earlier representative MC550 checks also failed `core-py3.10`, and MC550
-coverage uploads have failed. MC550 remains available to jobs that explicitly
-choose its existing pool, such as the Triton lane. H800 and H100 remain
+coverage uploads had failed. At that stage, MC550 was available to jobs that
+explicitly chose its existing pool, such as the Triton lane. H800 and H100 remain
 available to workloads that explicitly choose their labels and provision their
 own dependencies; they are not yet eligible for the locked-image Core jobs.
 
@@ -144,9 +144,12 @@ eligible BW1100 or MC550 slot. The workflow checks the actual recipient again
 before using a cached image. Trusted same-repository routing and the hosted
 route for forks remain the same.
 
-The first MC550 slot passed [run 47317449787][mc550-pilot]. Five more slots
-passed [run 47320068885][mc550-first-batch]. Each slot has a separate
-rootless Docker store. Transfer one checksummed archive per host over the
+The qualification record now includes all 64 MC550 slots, with links to the
+individual qualification runs and jobs. Production Core canaries passed for
+Python 3.10, 3.11 and 3.12. [Qualification record][cpu-proof]
+[Older Python canaries][mc550-older-core] [Python 3.12 canary][mc550-core-312].
+
+Each slot has a separate rootless Docker store. Transfer one checksummed archive per host over the
 management connection and load it into the independent stores for idle slots.
 Requalify the actual registrations after import and after any image lock
 change before assigning the shared label.
@@ -155,5 +158,6 @@ Runtime and Coverage continue using their existing selectors and resource
 budgets. On a new workflow run, the changed Core route takes effect as soon as
 source preparation succeeds.
 
-[mc550-pilot]: https://github.com/flagos-ai/FlagQuantum/actions/runs/47317449787
-[mc550-first-batch]: https://github.com/flagos-ai/FlagQuantum/actions/runs/47320068885
+[cpu-proof]: ci-cpu-cache-qualification.json
+[mc550-older-core]: https://github.com/flagos-ai/FlagQuantum/actions/runs/47320756329
+[mc550-core-312]: https://github.com/flagos-ai/FlagQuantum/actions/runs/47318778197
