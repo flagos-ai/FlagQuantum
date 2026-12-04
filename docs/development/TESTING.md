@@ -1376,6 +1376,13 @@ each verified reference database to its final index after the ordinary shards.
 Trusted aggregation uses the qualified BW1100 coverage image. Its recipient
 check runs before the offline image is attached.
 
+Six previously A800-routed sole-test coverage partitions passed on BW1100 in
+[run 47303191917](https://github.com/flagos-ai/FlagQuantum/actions/runs/47303191917).
+The replay used the original source-bound test plan, the locked coverage image,
+the measured BW1100 resource budget, and required one passing test and its
+coverage database for each shard. The planner routes those exact complete test
+IDs to the qualified BW1100 pool whenever each test occupies its own shard.
+
 Coverage aggregation downloads all original shard databases with host
 `python3 -I tools/ci/ci_coverage_artifacts.py`. The host performs network I/O;
 the locked offline Python environment still runs SQLite checks, coverage combine,

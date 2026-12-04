@@ -376,12 +376,13 @@ def test_only_indivisible_measured_heavy_cases_use_qualified_cpu_pool(
     assert mixed["include"][0]["a800"] is False
 
 
-def test_serial_embedding_cases_keep_complete_sole_workloads_on_qualified_slots(
+def test_serial_coverage_cases_keep_complete_sole_workloads_on_qualified_slots(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from tools.ci import ci_coverage_plan
 
-    targets = ci_coverage_plan._SERIAL_BW_RUNNERS
+    original_targets = ci_coverage_plan._SERIAL_BW_RUNNERS
+    targets = original_targets | ci_coverage_plan._SERIAL_BW_COVERAGE_REPLAY_RUNNERS
     maxwell = (
         "tests/integration/test_synthesis_maxwell_notebook.py::"
         "test_fresh_original_degree_and_original_size_workflow"
@@ -409,8 +410,10 @@ def test_serial_embedding_cases_keep_complete_sole_workloads_on_qualified_slots(
     assert set(targets.values()) <= {
         r["selector"] for r in qualified["qualified_slots"]
     }
-    assert len({runner.split("-cpu")[0] for runner in targets.values()}) == len(targets)
-    for node, runner in targets.items():
+    assert len(
+        {runner.split("-cpu")[0] for runner in original_targets.values()}
+    ) == len(original_targets)
+    for node in targets:
         assert selected[node]["runner"] == "flagquantum-bw1100-cpu"
         assert selected[node]["exclusive"] is True
         assert selected[node]["a800"] is False

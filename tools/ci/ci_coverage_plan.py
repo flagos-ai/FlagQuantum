@@ -49,6 +49,26 @@ _SERIAL_BW_RUNNERS: dict[str, str] = {
     "tests/integration/test_synthesis_native_autocallable.py::"
     "test_complete_native_source_and_circuit[2-0.1274075]": "fq-bw1100-16-cpu16-validation",
 }
+# Complete coverage replays under BW1100 admission in run 47303191917.
+_SERIAL_BW_COVERAGE_REPLAY_RUNNERS: dict[str, str] = {
+    "tests/integration/test_synthesis_native_catalog.py::"
+    "test_original_source_reference_remains_a_test_only_check["
+    "tests/fixtures/classiq_qmod/example_references/applications/finance/autocallable_options/quantum_autocallable_option_pricing/comparisons/circuit.py]": "fq-bw1100-10-cpu08-validation",
+    "tests/integration/test_synthesis_logical_cat_notebook.py::"
+    "test_source_rx_study_reports_actual_improvement": "fq-bw1100-2-cpu16-validation",
+    "tests/integration/test_synthesis_native_catalog.py::"
+    "test_native_and_independent_circuit["
+    "examples/synthesis/applications/telecom/network_traffic_optimization/comparisons/circuit.py]": "fq-bw1100-2-cpu12-validation",
+    "tests/integration/test_synthesis_native_thermal.py::"
+    "test_complete_channel_and_all_reset_environment["
+    "1-0.1-amplitudes2-0.37]": "fq-bw1100-16-cpu08-validation",
+    "tests/integration/test_synthesis_native_thermal.py::"
+    "test_complete_channel_and_all_reset_environment["
+    "1-0.2-amplitudes3--0.61]": "fq-bw1100-12-cpu16-validation",
+    "tests/integration/test_synthesis_native_catalog.py::"
+    "test_original_source_reference_remains_a_test_only_check["
+    "tests/fixtures/classiq_qmod/example_references/applications/plasma/vlasov_ampere/vlasov_ampere/comparisons/circuit.py]": "fq-bw1100-14-cpu02-validation",
+}
 _WIDE_STATE_ORACLE = (
     "tests/integration/test_synthesis_glued_trees_notebook.py::"
     "test_wide_full_state_at_original_first_time"
@@ -162,7 +182,9 @@ def write_plan(nodeids: tuple[str, ...], directory: Path, requested: int) -> int
     sole_nodes = {nodes[0] for nodes in shards if len(nodes) == 1}
     bw_runners = {
         node: runner
-        for node, runner in _SERIAL_BW_RUNNERS.items()
+        for node, runner in (
+            _SERIAL_BW_RUNNERS | _SERIAL_BW_COVERAGE_REPLAY_RUNNERS
+        ).items()
         if node in sole_nodes
     }
     if bw_runners:
