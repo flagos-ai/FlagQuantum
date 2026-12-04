@@ -445,6 +445,14 @@ def test_reference_environment_is_produced_once_and_restored_offline() -> None:
     assert 'if [ "$FQ_REFERENCE_PROFILE" = full ]' in download["run"]
     assert 'elif [ "$FQ_REFERENCE_PROFILE" = graphviz ]' in download["run"]
     assert "import graphviz, numpy, pydot, pytest, qualtran, torch" in download["run"]
+    full_branch = download["run"].split(
+        'if [ "$FQ_REFERENCE_PROFILE" = full ]', maxsplit=1
+    )[1].split('elif [ "$FQ_REFERENCE_PROFILE" = graphviz ]', maxsplit=1)[0]
+    graphviz_branch = download["run"].split(
+        'elif [ "$FQ_REFERENCE_PROFILE" = graphviz ]', maxsplit=1
+    )[1].split("else", maxsplit=1)[0]
+    assert "FLAGQUANTUM_REQUIRE_FTQC_DEPENDENCIES=1" in full_branch
+    assert "FLAGQUANTUM_REQUIRE_FTQC_DEPENDENCIES=0" in graphviz_branch
     bootstrap = next(
         step
         for step in consumer
