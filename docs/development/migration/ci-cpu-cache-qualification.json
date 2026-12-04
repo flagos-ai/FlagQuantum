@@ -898,6 +898,114 @@
       "runner": "fq-mc550-122-cpu16",
       "run": 47322262169,
       "job": 145004450650
+    },
+    {
+      "selector": "mc550-111,cpu03",
+      "runner": "fq-mc550-111-cpu03",
+      "run": 47323085448,
+      "job": 145007258727
+    },
+    {
+      "selector": "mc550-111,cpu04",
+      "runner": "fq-mc550-111-cpu04",
+      "run": 47323085448,
+      "job": 145007259309
+    },
+    {
+      "selector": "mc550-111,cpu05",
+      "runner": "fq-mc550-111-cpu05",
+      "run": 47323085448,
+      "job": 145007259297
+    },
+    {
+      "selector": "mc550-111,cpu06",
+      "runner": "fq-mc550-111-cpu06",
+      "run": 47323085448,
+      "job": 145007259116
+    },
+    {
+      "selector": "mc550-111,cpu07",
+      "runner": "fq-mc550-111-cpu07",
+      "run": 47323085448,
+      "job": 145007259150
+    },
+    {
+      "selector": "mc550-111,cpu08",
+      "runner": "fq-mc550-111-cpu08",
+      "run": 47323085448,
+      "job": 145007259024
+    },
+    {
+      "selector": "mc550-112,cpu03",
+      "runner": "fq-mc550-112-cpu03",
+      "run": 47323085448,
+      "job": 145007259196
+    },
+    {
+      "selector": "mc550-112,cpu04",
+      "runner": "fq-mc550-112-cpu04",
+      "run": 47323085448,
+      "job": 145007259146
+    },
+    {
+      "selector": "mc550-112,cpu05",
+      "runner": "fq-mc550-112-cpu05",
+      "run": 47323085448,
+      "job": 145007259077
+    },
+    {
+      "selector": "mc550-112,cpu06",
+      "runner": "fq-mc550-112-cpu06",
+      "run": 47323085448,
+      "job": 145007259220
+    },
+    {
+      "selector": "mc550-112,cpu07",
+      "runner": "fq-mc550-112-cpu07",
+      "run": 47323085448,
+      "job": 145007259371
+    },
+    {
+      "selector": "mc550-112,cpu08",
+      "runner": "fq-mc550-112-cpu08",
+      "run": 47323085448,
+      "job": 145007259117
+    },
+    {
+      "selector": "mc550-121,cpu03",
+      "runner": "fq-mc550-121-cpu03",
+      "run": 47323085448,
+      "job": 145007259217
+    },
+    {
+      "selector": "mc550-121,cpu04",
+      "runner": "fq-mc550-121-cpu04",
+      "run": 47323085448,
+      "job": 145007259292
+    },
+    {
+      "selector": "mc550-121,cpu05",
+      "runner": "fq-mc550-121-cpu05",
+      "run": 47323085448,
+      "job": 145007259392
+    },
+    {
+      "selector": "mc550-121,cpu06",
+      "runner": "fq-mc550-121-cpu06",
+      "run": 47323085448,
+      "job": 145007259258
+    },
+    {
+      "selector": "mc550-121,cpu07",
+      "runner": "fq-mc550-121-cpu07",
+      "run": 47323085448,
+      "job": 145007259141
+    },
+    {
+      "selector": "mc550-121,cpu08",
+      "runner": "fq-mc550-121-cpu08",
+      "run": 47323085448,
+      "job": 145007259135
     }
   ]
 }
