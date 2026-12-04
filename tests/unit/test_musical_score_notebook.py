@@ -107,6 +107,10 @@ def test_complete_score_notebook_and_exports(
             assert len(renders) == 2
             ElementTree.fromstring(renders[0].data)
             (tmp_path / "native-graph.svg").write_text(renders[0].data)
+            # The interactive backend can apply a device-pixel ratio before
+            # these figures are handed to Agg. Compare both at the test DPI.
+            expected["fig"].set_dpi(plt.rcParams["figure.dpi"])
+            actual["fig"].set_dpi(plt.rcParams["figure.dpi"])
             expected_canvas = agg.FigureCanvasAgg(expected["fig"])
             actual_canvas = agg.FigureCanvasAgg(actual["fig"])
             expected_canvas.draw()
