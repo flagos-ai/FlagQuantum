@@ -67,6 +67,7 @@ ftqc-reference-lock = ["build==1.3.0", "click==8.3.1", "packaging==25.0", "pip-t
 # Tensor reduction algorithms were ported from this release, independently of
 # Qualtran's dependency lock. Load it only inside those source comparisons.
 ftqc-reference-tensor = ["quimb==1.15.0"]
+ftqc-reference-width = ["quimb==1.15.0", "cotengra==0.8.3"]
 
 ftqc-reference-packaging = [
     "Pygments==2.19.2",

@@ -70,6 +70,9 @@ runs:
         python -m pip install --disable-pip-version-check --no-deps --only-binary=:all: --retries 0 --timeout 30 \
           --target ../ftqc-reference-env/tensor-reference-deps \
           -r <(python tools/architecture/check_dependency_policy.py --print-test-environment ftqc-reference-tensor)
+        python -m pip install --disable-pip-version-check --no-deps --only-binary=:all: --retries 0 --timeout 30 \
+          --target ../ftqc-reference-env/tensor-width-deps \
+          -r <(python tools/architecture/check_dependency_policy.py --print-test-environment ftqc-reference-width)
         python -m pip download --disable-pip-version-check --no-deps --only-binary=:all: --retries 0 --timeout 30 \
           --dest ../ftqc-reference-env/requirement-lock-wheels packaging==25.0
     - name: Install pinned source context packer

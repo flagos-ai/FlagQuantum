@@ -499,6 +499,7 @@ def test_real_wide_bell_output_hyperedge_keeps_precomputed_groups(
     np.testing.assert_allclose(actual.numpy(), expected, rtol=0, atol=2e-12)
 
 
+@pytest.mark.usefixtures("tensor_width_reference")
 def test_locked_source_chain_hashes_and_example(
     capsys: pytest.CaptureFixture[str],
 ) -> None:

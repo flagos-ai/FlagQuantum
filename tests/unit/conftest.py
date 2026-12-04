@@ -23,6 +23,46 @@ def isolated_git_repository(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("GIT_INDEX_FILE", raising=False)
 
 
+@pytest.fixture
+def tensor_width_reference() -> Iterator[None]:
+    """Load the exact Quimb and Cotengra sources verified by the width test."""
+    target = (
+        Path(__file__).resolve().parents[3] / "ftqc-reference-env/tensor-width-deps"
+    )
+    versions = {"quimb": "1.15.0", "cotengra": "0.8.3"}
+    for package in versions:
+        if not (target / package).is_dir():
+            unavailable_reference(
+                ModuleNotFoundError(
+                    f"Tensor width reference {package} is missing: {target}"
+                )
+            )
+    prefixes = tuple(f"{package}." for package in versions)
+    saved = {
+        name: module
+        for name, module in sys.modules.items()
+        if name in versions or name.startswith(prefixes)
+    }
+    for name in saved:
+        del sys.modules[name]
+    with pytest.MonkeyPatch.context() as patch:
+        patch.syspath_prepend(str(target))
+        try:
+            for package, version in versions.items():
+                reference = importlib.import_module(package)
+                assert reference.__version__ == version
+                assert reference.__file__ is not None
+                assert (
+                    Path(reference.__file__).resolve().is_relative_to(target.resolve())
+                )
+            yield
+        finally:
+            for name in tuple(sys.modules):
+                if name in versions or name.startswith(prefixes):
+                    del sys.modules[name]
+            sys.modules.update(saved)
+
+
 @pytest.fixture(scope="module")
 def tensor_reference() -> Iterator[None]:
     """Keep the tensor source release separate from Qualtran's Quimb release."""
