@@ -18,6 +18,8 @@ jobs:
     steps:
       - name: Report runner service and listener state
         shell: bash
+        env:
+          PROBE_HOST: ${{ matrix.host }}
         run: |
           set -euo pipefail
           printf 'Observed from %s\n' "$RUNNER_NAME"
@@ -29,3 +31,12 @@ jobs:
           fi
           printf '\nRunner listener process counts by owner\n'
           ps -eo user=,comm= | awk '$2 == "Runner.Listener" { count[$1]++ } END { for (owner in count) print owner, count[owner] }' | sort
+          if command -v journalctl >/dev/null; then
+            for slot in 1 2 3 4 5 6 7 8; do
+              service="actions.runner.flagos-ai-FlagQuantum.$PROBE_HOST-flagquantum-cpu-$slot.service"
+              printf '\nCPU slot %s\n' "$slot"
+              systemctl show "$service" --property=ActiveState,SubState,Result,NRestarts,ExecMainStatus
+              journalctl --quiet --unit "$service" --since '30 minutes ago' --lines 120 --output cat |
+                awk 'BEGIN {IGNORECASE=1} {n++; line=tolower($0)} line ~ /proxy|407/ {proxy++} line ~ /timeout|timed out/ {timeout++} line ~ /resolve|name resolution/ {dns++} line ~ /unauthorized|forbidden|401|403|credential/ {auth++} line ~ /connected to github|listening for jobs/ {connected++} line ~ /certificate|ssl|tls/ {tls++} END {printf "journal_lines=%d proxy=%d timeout=%d dns=%d auth=%d tls=%d connected=%d\n", n,proxy,timeout,dns,auth,tls,connected}'
+            done
+          fi
