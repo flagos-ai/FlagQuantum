@@ -110,6 +110,7 @@ def test_actual_autobuild_serves_rebuilt_native_documentation(tmp_path: Path) ->
         process = subprocess.Popen(
             [
                 sys.executable,
+                "-u",
                 "-m",
                 "sphinx_autobuild",
                 "--host",
@@ -119,16 +120,29 @@ def test_actual_autobuild_serves_rebuilt_native_documentation(tmp_path: Path) ->
                 str(source),
                 str(tmp_path / "html"),
             ],
-            env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)},
+            env={
+                **os.environ,
+                "PYTHONPATH": os.pathsep.join(sys.path),
+                "WATCHFILES_FORCE_POLLING": "true",
+            },
             start_new_session=os.name == "posix",
             stdout=log,
             stderr=subprocess.STDOUT,
         )
         try:
             for expected in ("Initial native document", "Rebuilt native document"):
-                deadline = time.monotonic() + 45
+                deadline = time.monotonic() + 90
+                next_touch = time.monotonic() + 1
                 while time.monotonic() < deadline:
                     assert process.poll() is None, log_path.read_text()
+                    # The first request can succeed before the watcher snapshots
+                    # the source tree. Keep notifying it until it serves the edit.
+                    if (
+                        expected == "Rebuilt native document"
+                        and time.monotonic() >= next_touch
+                    ):
+                        page.touch()
+                        next_touch = time.monotonic() + 1
                     try:
                         with opener.open(
                             f"http://127.0.0.1:{port}/index.html", timeout=1
@@ -141,7 +155,9 @@ def test_actual_autobuild_serves_rebuilt_native_documentation(tmp_path: Path) ->
                         break
                     time.sleep(0.1)
                 else:
-                    pytest.fail(log_path.read_text())
+                    pytest.fail(
+                        f"Timed out waiting for {expected!r}\n{log_path.read_text()}"
+                    )
                 if expected == "Initial native document":
                     page.write_text("# Rebuilt native document\n\nChanged content.\n")
             assert "Changed content." in html
