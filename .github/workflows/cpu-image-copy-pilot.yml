@@ -1,0 +1,392 @@
+name: Provision locked CPU images on MC550 pilot
+
+on:
+  push:
+    branches: [ci/cpu-profile-capacity-probe]
+    paths: [.github/workflows/cpu-image-copy-pilot.yml]
+
+permissions: {}
+
+jobs:
+  export:
+    outputs:
+      archive-sha: ${{ steps.archive.outputs.sha }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    concurrency:
+      group: flagquantum-gh-6
+      queue: max
+    timeout-minutes: 45
+    steps:
+      - name: Read the lock from the exact workflow revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ci-image-bundle"
+          gh api "repos/$GITHUB_REPOSITORY/contents/docker/ci/images.lock?ref=$GITHUB_SHA" --jq .content |
+            base64 -d > "$RUNNER_TEMP/ci-image-bundle/source.lock"
+      - name: Export the pinned images and their content identities
+        env:
+          FQ_REGISTRY_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          export DOCKER_CONFIG
+          DOCKER_CONFIG="$(mktemp -d "$RUNNER_TEMP/fq-export-registry.XXXXXXXX")"
+          trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+          printf '%s' "$FQ_REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          unset FQ_REGISTRY_TOKEN
+          cd "$RUNNER_TEMP/ci-image-bundle"
+          test "$(git hash-object source.lock)" = 5d3148ea37cc4eb4817753e9cb72755ba69cbfd9
+          images=()
+          : > export.map
+          while read -r profile image expected_archive; do
+            [[ "$profile" =~ ^(core-py3\.(10|11|12)|coverage-py3\.12)$ ]]
+            [[ "$image" =~ ^ghcr\.io/flagos-ai/flagquantum-ci@sha256:[a-f0-9]{64}$ ]]
+            [[ "$expected_archive" =~ ^sha256:[a-f0-9]{64}$ ]]
+            timeout --kill-after=15s 450s docker pull "$image"
+            cache="flagquantum-ci-cache:${image##*:}"
+            docker tag "$image" "$cache"
+            if ! docker image inspect "$cache" \
+              --format '{{range .RepoDigests}}{{println .}}{{end}}' |
+              grep -Fxq "$image"; then
+              echo "::error::$profile does not retain the registry digest from source.lock"
+              exit 1
+            fi
+            printf '%s\t%s\t%s\n' "$profile" "$image" "$cache" >> export.map
+            images+=("$cache")
+          done < source.lock
+          test "${#images[@]}" -eq 4
+          timeout --kill-after=15s 300s docker save "${images[@]}" | gzip -1 > images.tar.gz
+          python3 - <<'PYTHON'
+          import hashlib
+          import json
+          import re
+          import sys
+          import tarfile
+          from pathlib import Path
+
+          digest_pattern = re.compile(r"sha256:([a-f0-9]{64})")
+          source = {}
+          for line in Path("source.lock").read_text().splitlines():
+              fields = line.split()
+              if len(fields) != 3:
+                  raise SystemExit("source.lock must contain profile, image and archive digest")
+              profile, image, archive_digest = fields
+              image_match = re.fullmatch(
+                  r"ghcr\.io/flagos-ai/flagquantum-ci@(sha256:[a-f0-9]{64})",
+                  image,
+              )
+              archive_match = digest_pattern.fullmatch(archive_digest)
+              if image_match is None or archive_match is None:
+                  raise SystemExit(f"Invalid source lock identity for {profile}")
+              if profile in source:
+                  raise SystemExit(f"Duplicate source lock profile {profile}")
+              source[profile] = {
+                  "image": image,
+                  "registry_digest": image_match.group(1),
+                  "archive_digest": archive_digest,
+              }
+          if set(source) != {
+              "core-py3.10",
+              "core-py3.11",
+              "core-py3.12",
+              "coverage-py3.12",
+          }:
+              raise SystemExit("source.lock must contain exactly the four CPU profiles")
+
+          mapped = {}
+          for line in Path("export.map").read_text().splitlines():
+              profile, image, cache_tag = line.split("\t")
+              if profile in mapped:
+                  raise SystemExit(f"Duplicate export mapping for {profile}")
+              if profile not in source or source[profile]["image"] != image:
+                  raise SystemExit(f"Export mapping does not match source.lock for {profile}")
+              expected_tag = "flagquantum-ci-cache:" + source[profile]["registry_digest"][7:]
+              if cache_tag != expected_tag:
+                  raise SystemExit(f"Unexpected cache tag for {profile}")
+              mapped[profile] = {"image": image, "cache_tag": cache_tag}
+          if set(mapped) != set(source):
+              raise SystemExit("export.map must contain every locked CPU profile")
+
+          blobs = {}
+          with tarfile.open("images.tar.gz", "r|gz") as archive:
+              for entry in archive:
+                  if entry.isfile() and entry.size <= 1024 * 1024:
+                      stream = archive.extractfile(entry)
+                      if stream is not None:
+                          blobs[entry.name] = stream.read()
+          index = json.loads(blobs["index.json"])
+          if index["mediaType"] != "application/vnd.oci.image.index.v1+json":
+              raise SystemExit("The offline export must use an OCI image index")
+          manifests = {}
+          references = set()
+          for descriptor in index["manifests"]:
+              digest = descriptor["digest"]
+              if not isinstance(digest, str) or digest_pattern.fullmatch(digest) is None:
+                  raise SystemExit("Invalid exported manifest digest")
+              payload = blobs.get("blobs/sha256/" + digest.split(":")[1])
+              if payload is None:
+                  raise SystemExit(f"Missing exported manifest payload {digest}")
+              if hashlib.sha256(payload).hexdigest() != digest.split(":")[1]:
+                  raise SystemExit("Exported manifest does not match its digest")
+              annotation = descriptor.get("annotations", {})
+              reference = annotation.get("org.opencontainers.image.ref.name")
+              if not isinstance(reference, str) or not reference:
+                  raise SystemExit("Exported manifest lacks a reference name")
+              if reference in references:
+                  raise SystemExit(f"Duplicate exported reference {reference}")
+              references.add(reference)
+              matches = [
+                  profile
+                  for profile, mapping in mapped.items()
+                  if reference
+                  in {
+                      mapping["cache_tag"],
+                      mapping["cache_tag"].rsplit(":", 1)[1],
+                  }
+              ]
+              if len(matches) != 1:
+                  raise SystemExit(f"Unknown or ambiguous exported reference {reference}")
+              profile = matches[0]
+              if profile in manifests:
+                  raise SystemExit(f"Duplicate exported profile {profile}")
+              if digest != source[profile]["registry_digest"]:
+                  raise SystemExit(f"Exported index identity changed for {profile}")
+              try:
+                  image_index = json.loads(payload)
+              except (UnicodeDecodeError, json.JSONDecodeError) as error:
+                  raise SystemExit(
+                      f"Invalid exported manifest JSON for {profile}"
+                  ) from error
+              if not isinstance(image_index, dict):
+                  raise SystemExit(f"Exported manifest is not an object for {profile}")
+              image_media_type = image_index.get("mediaType")
+              direct_manifest_media_types = {
+                  "application/vnd.docker.distribution.manifest.v2+json",
+              }
+              index_media_types = {
+                  "application/vnd.oci.image.index.v1+json",
+                  "application/vnd.docker.distribution.manifest.list.v2+json",
+              }
+              if image_media_type in direct_manifest_media_types:
+                  platform_digest = digest
+                  platform = {"os": "linux", "architecture": "amd64"}
+              elif image_media_type in index_media_types:
+                  platform_descriptors = [
+                      candidate
+                      for candidate in image_index.get("manifests", [])
+                      if candidate.get("platform", {}).get("os") == "linux"
+                      and candidate.get("platform", {}).get("architecture") == "amd64"
+                  ]
+                  if not platform_descriptors:
+                      raise SystemExit(
+                          f"Missing linux/amd64 platform manifest for {profile}"
+                      )
+                  if len(platform_descriptors) != 1:
+                      raise SystemExit(
+                          f"Ambiguous linux/amd64 platform manifests for {profile}"
+                      )
+                  platform_descriptor = platform_descriptors[0]
+                  platform_digest = platform_descriptor.get("digest")
+                  platform = platform_descriptor.get("platform", {})
+              else:
+                  raise SystemExit(
+                      f"Exported image index has unsupported media type "
+                      f"{image_media_type!r} for {profile}"
+                  )
+              if (
+                  not isinstance(platform_digest, str)
+                  or digest_pattern.fullmatch(platform_digest) is None
+              ):
+                  raise SystemExit(f"Invalid linux/amd64 platform manifest digest for {profile}")
+              platform_payload = blobs.get(
+                  "blobs/sha256/" + platform_digest.split(":")[1]
+              )
+              if platform_payload is None:
+                  raise SystemExit(
+                      f"Missing linux/amd64 platform manifest payload for {profile}"
+                  )
+              if (
+                  hashlib.sha256(platform_payload).hexdigest()
+                  != platform_digest.split(":")[1]
+              ):
+                  raise SystemExit(
+                      f"Exported platform manifest does not match its digest for {profile}"
+                  )
+              try:
+                  platform_manifest = json.loads(platform_payload)
+              except (UnicodeDecodeError, json.JSONDecodeError) as error:
+                  raise SystemExit(
+                      f"Invalid linux/amd64 platform manifest JSON for {profile}"
+                  ) from error
+              if not isinstance(platform_manifest, dict):
+                  raise SystemExit(
+                      f"Linux/amd64 platform manifest is not an object for {profile}"
+                  )
+              platform_media_type = platform_manifest.get("mediaType")
+              if platform_media_type not in {
+                  "application/vnd.oci.image.manifest.v1+json",
+                  "application/vnd.docker.distribution.manifest.v2+json",
+              }:
+                  raise SystemExit(
+                      f"Platform manifest has unsupported media type "
+                      f"{platform_media_type!r} for {profile}"
+                  )
+              if image_media_type in direct_manifest_media_types:
+                  expected_platform_media_type = image_media_type
+              else:
+                  expected_platform_media_type = platform_descriptor.get("mediaType")
+              if platform_media_type != expected_platform_media_type:
+                  raise SystemExit(
+                      f"Platform manifest media type disagrees with its descriptor "
+                      f"for {profile}"
+                  )
+              if platform_manifest.get("schemaVersion") != 2:
+                  raise SystemExit(
+                      f"Platform manifest has unsupported schema version for {profile}"
+                  )
+              config = platform_manifest.get("config")
+              if not isinstance(config, dict):
+                  raise SystemExit(f"Platform manifest lacks image config for {profile}")
+              config_digest = config.get("digest")
+              if (
+                  not isinstance(config_digest, str)
+                  or digest_pattern.fullmatch(config_digest) is None
+              ):
+                  raise SystemExit(f"Invalid image config digest for {profile}")
+              config_payload = blobs.get(
+                  "blobs/sha256/" + config_digest.split(":")[1]
+              )
+              if config_payload is None:
+                  raise SystemExit(f"Missing image config payload for {profile}")
+              if (
+                  hashlib.sha256(config_payload).hexdigest()
+                  != config_digest.split(":")[1]
+              ):
+                  raise SystemExit(f"Image config does not match its digest for {profile}")
+              try:
+                  image_config = json.loads(config_payload)
+              except (UnicodeDecodeError, json.JSONDecodeError) as error:
+                  raise SystemExit(f"Invalid image config JSON for {profile}") from error
+              if not isinstance(image_config, dict):
+                  raise SystemExit(f"Image config is not an object for {profile}")
+              if (
+                  image_config.get("os") != platform["os"]
+                  or image_config.get("architecture") != platform["architecture"]
+              ):
+                  raise SystemExit(
+                      f"Platform metadata disagrees with image config for {profile}"
+                  )
+              if not isinstance(platform_manifest.get("layers"), list):
+                  raise SystemExit(f"Platform manifest lacks image layers for {profile}")
+              manifests[profile] = platform_digest
+              print(
+                  "Exported image index: "
+                  f"profile={profile} reference={reference} "
+                  f"registry_index_digest={digest} platform={platform} "
+                  f"platform_manifest_digest={platform_digest}",
+                  file=sys.stderr,
+              )
+
+          rows = []
+          for profile, identity in source.items():
+              if profile not in manifests:
+                  raise SystemExit(f"Missing exported profile {profile}")
+              digest = manifests[profile]
+              if identity["archive_digest"] != digest:
+                  raise SystemExit(f"Export identity changed for {profile}; qualify a new lock")
+              rows.append(f"{profile} {identity['image']} {digest}\n")
+          Path("images.lock").write_text("".join(rows))
+          PYTHON
+          sha256sum images.tar.gz images.lock source.lock > SHA256SUMS
+          cat images.lock | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Record the verified archive digest
+        id: archive
+        run: sha256sum "$RUNNER_TEMP/ci-image-bundle/images.tar.gz" | awk '{print "sha=" $1}' >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        timeout-minutes: 6
+        with:
+          name: locked-cpu-images
+          path: ${{ runner.temp }}/ci-image-bundle/
+          retention-days: 2
+          compression-level: 0
+          if-no-files-found: error
+
+
+  provision:
+    needs: export
+    runs-on: [self-hosted, linux, x64, flagquantum-cpu, mc550-122, cpu01]
+    timeout-minutes: 22
+    steps:
+      - name: Verify recipient and free disk
+        id: disk
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_NAME" = fq-mc550-122-cpu01
+          test "$(uname -m)" = x86_64
+          test "$(docker info --format '{{.OSType}}/{{.Architecture}}')" = linux/x86_64
+          store=$(docker info --format '{{.DockerRootDir}}')
+          df -Pk "$RUNNER_TEMP" "$store"
+          minimum_kib=$((12 * 1024 * 1024))
+          for mount in "$RUNNER_TEMP" "$store"; do
+            available_kib=$(df -Pk -- "$mount" | awk 'NR == 2 {print $4}')
+            if [[ ! "$available_kib" =~ ^[0-9]+$ ]] || (( available_kib < minimum_kib )); then
+              echo "::error::The receiving filesystem needs at least 12 GiB free"
+              exit 1
+            fi
+          done
+          destination=$(mktemp -d "$RUNNER_TEMP/fq-copy-pilot.XXXXXXXX")
+          printf 'destination=%s\n' "$destination" >> "$GITHUB_OUTPUT"
+      - name: Receive the archive exported by this workflow run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        timeout-minutes: 9
+        with:
+          name: locked-cpu-images
+          path: ${{ steps.disk.outputs.destination }}
+      - name: Verify, import, and qualify the four profiles offline
+        env:
+          BUNDLE: ${{ steps.disk.outputs.destination }}
+          ARCHIVE_SHA: ${{ needs.export.outputs.archive-sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$BUNDLE"
+          [[ "$ARCHIVE_SHA" =~ ^[a-f0-9]{64}$ ]]
+          printf '%s  images.tar.gz\n' "$ARCHIVE_SHA" | sha256sum --check --strict
+          test "$(git hash-object source.lock)" = 5d3148ea37cc4eb4817753e9cb72755ba69cbfd9
+          cmp source.lock images.lock
+          timeout --kill-after=15s 300s docker load --input images.tar.gz
+          while read -r profile image archive_digest; do
+            docker image inspect "$archive_digest" >/dev/null
+            timeout --kill-after=5s 45s docker run --rm --pull never --network none \
+              "$archive_digest" python -m pip check
+            timeout --kill-after=5s 45s docker run --rm --pull never --network none \
+              "$archive_digest" python -c 'import torch; assert torch.version.cuda is None'
+            if [ "$profile" = coverage-py3.12 ]; then
+              timeout --kill-after=5s 45s docker run --rm --pull never --network none \
+                -e JAX_PLATFORMS=cpu "$archive_digest" python -c \
+                'import jax; from pyscf import ao2mo, gto, scf; assert jax.default_backend() == "cpu"'
+            else
+              timeout --kill-after=5s 45s docker run --rm --pull never --network none \
+                "$archive_digest" python -c \
+                'import importlib.util as u; assert all(u.find_spec(name) is None for name in ("numpy", "jax", "cirq", "qiskit", "pennylane", "braket", "cudaq"))'
+            fi
+            printf 'Qualified %s %s on %s\n' "$profile" "$archive_digest" "$RUNNER_NAME" | tee -a "$GITHUB_STEP_SUMMARY"
+          done < source.lock
+      - name: Remove the pilot transfer directory
+        if: always() && steps.disk.outputs.destination != ''
+        env:
+          BUNDLE: ${{ steps.disk.outputs.destination }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$BUNDLE" in
+            "$RUNNER_TEMP"/fq-copy-pilot.*) rm -rf -- "$BUNDLE" ;;
+            *) exit 1 ;;
+          esac
