@@ -1,0 +1,31 @@
+name: A800 CPU runner service status
+
+on:
+  push:
+    branches: [ci/a100-graphviz-runner-probe]
+    paths: [.github/workflows/a800-cpu-runner-status-probe.yml]
+
+permissions: {}
+
+jobs:
+  check-cpu-services:
+    strategy:
+      fail-fast: false
+      matrix:
+        host: [a800-171, a800-172]
+    runs-on: [self-hosted, linux, x64, flagquantum-local, "${{ matrix.host }}"]
+    timeout-minutes: 3
+    steps:
+      - name: Report runner service and listener state
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf 'Observed from %s\n' "$RUNNER_NAME"
+          if command -v systemctl >/dev/null; then
+            systemctl list-units --all --no-legend --no-pager --type=service \
+              'actions.runner.*' 'flagquantum*runner*'
+            systemctl list-unit-files --no-legend --no-pager --type=service \
+              'actions.runner.*' 'flagquantum*runner*'
+          fi
+          printf '\nRunner listener process counts by owner\n'
+          ps -eo user=,comm= | awk '$2 == "Runner.Listener" { count[$1]++ } END { for (owner in count) print owner, count[owner] }' | sort
