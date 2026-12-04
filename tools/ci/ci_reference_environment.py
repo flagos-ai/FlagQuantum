@@ -37,6 +37,7 @@ ArtifactProfile = Literal["full", "graphviz"]
 
 _GRAPHVIZ_REQUIREMENT_ROOTS = (
     "cirq-core",
+    # QREF's experimental rendering API returns graphviz.Digraph.
     "graphviz",
     "ipykernel",
     "matplotlib",

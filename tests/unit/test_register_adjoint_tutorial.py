@@ -7,6 +7,7 @@ from hashlib import sha1
 from pathlib import Path
 from types import ModuleType
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 import torch
@@ -28,6 +29,7 @@ from flagquantum.compiler.registers.component_tensor_expansion import (
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
 from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.drawer import call_graph
 from flagquantum.simulation.tensor_network.component_dense import (
     contract_component_tensors,
 )
@@ -47,7 +49,6 @@ from tests.unit.test_register_wiring_notebook import execute
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 pytest.importorskip("qualtran")
 pytest.importorskip("IPython")
-pytest.importorskip("graphviz")
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT.parent / "ftqc-reference-env/qualtran/Adjoint.ipynb"
 NATIVE = ROOT / "examples/notebooks/register_adjoints.ipynb"
@@ -65,7 +66,12 @@ def original() -> dict[str, Any]:
 
 @pytest.fixture(scope="module")
 def native() -> dict[str, Any]:
-    return execute(NATIVE)
+    with patch.object(
+        call_graph,
+        "render_call_graph_svg",
+        return_value=b"<svg>native</svg>",
+    ):
+        return execute(NATIVE)
 
 
 def test_all_source_cells_mapped_and_native_optional_sdk_replacement(
@@ -89,12 +95,19 @@ def test_all_source_cells_mapped_and_native_optional_sdk_replacement(
         fromlist: Sequence[str] | None = (),
         level: int = 0,
     ) -> ModuleType:
-        if name.split(".")[0] in {"qualtran", "cirq", "kickmix"}:
+        if name.split(".")[0] in {"graphviz", "qualtran", "cirq", "kickmix"}:
             raise AssertionError("Native adjoint tutorial must use native owners")
         return original_import(name, globals, locals, fromlist, level)
 
-    with monkeypatch.context() as patch:
-        patch.setattr(builtins, "__import__", native_import)
+    with (
+        patch.object(
+            call_graph,
+            "render_call_graph_svg",
+            return_value=b"<svg>native</svg>",
+        ),
+        monkeypatch.context() as context,
+    ):
+        context.setattr(builtins, "__import__", native_import)
         actual = execute(NATIVE)
     assert actual["phase_counts"] == {"h": 1, "t": 1}
     assert actual["phase_adjoint_counts"] == {"tdg": 1, "h": 1}
@@ -273,17 +286,21 @@ def test_and_exact_stream_models_and_both_measurement_branches(
 def test_graph_outputs_render_without_changing_execution(
     native: dict[str, Any], tmp_path: Path
 ) -> None:
-    for name in (
-        "zero_graph",
-        "zero_effect_graph",
-        "bell_graph",
-        "bell_adjoint_graph",
-        "serial_graph",
-        "serial_adjoint_graph",
-        "phase_graph",
-        "phase_adjoint_graph",
-    ):
-        svg = native[name].pipe(format="svg")
+    from flagquantum.drawer.call_graph import render_call_graph_svg
+    from flagquantum.drawer.component_graph import export_component_graph_dot
+
+    graphs = {
+        "zero_graph": (native["zero_program"], "tensor_root"),
+        "zero_effect_graph": (native["zero_effect_program"], "tensor_root"),
+        "bell_graph": (native["bell"], "main"),
+        "bell_adjoint_graph": (native["bell_adjoint"], "main"),
+        "serial_graph": (native["serial"], "main"),
+        "serial_adjoint_graph": (native["serial_adjoint"], "main"),
+        "phase_graph": (native["phase"], "main"),
+        "phase_adjoint_graph": (native["phase_adjoint"], "main"),
+    }
+    for name, (record, entry) in graphs.items():
+        svg = render_call_graph_svg(export_component_graph_dot(record, entry))
         assert b"<svg" in svg
         (tmp_path / f"{name}.svg").write_bytes(svg)
     assert native["phase_counts"] == {"h": 1, "t": 1}

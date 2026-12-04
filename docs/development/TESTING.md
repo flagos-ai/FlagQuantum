@@ -672,21 +672,22 @@ The checked-in `ci.yml` defines thirty-eight jobs:
 - `browser-tests`: the complete drawer browser comparison in a minimal
   environment containing the project, CPU PyTorch, pytest, NumPy, locked
   Qualtran and the browser. Tests that invoke the external `dot` executable
-  belong to the separate rendering lane, while the frozen reference environment
-  retains the Python `graphviz` package because its upstream notebooks import
-  it. This producer fetches only the three frozen Qualtran drawing assets and
-  pinned D3 library instead of preparing the complete reference-source and
-  source-tool profile;
+  belong to the separate rendering lane. FlagQuantum's native notebooks render
+  SVG through `flagquantum.drawer.call_graph`; the frozen reference environment
+  retains the Python `graphviz` wrapper only because QREF's resource-interchange
+  tutorial uses `to_graphviz()` and receives a `graphviz.Digraph`. This producer
+  fetches only the three frozen Qualtran drawing assets and pinned D3 library
+  instead of preparing the complete reference-source and source-tool profile;
 - `graphviz-render`: the isolated renderer for tests carrying
   `graphviz_render`. It installs the pinned external Graphviz 14.1.2 binary
   without root, verifies both `dot -V` and an SVG smoke render, then runs the
   marked SVG and notebook rendering checks across six hosted-runner shards. The
-  profile installs the Python `graphviz` wrapper required by the frozen
-  notebooks and restores only the 22 frozen sources that reference drawing.
-  The native production renderers continue to use `pydot` for DOT construction
-  and the external `dot` executable for SVG output. The shard count includes
-  time for the shared environment restore and coverage publication so that each
-  job remains below the ten-minute job boundary;
+  profile installs the Python `graphviz` wrapper required by QREF's
+  resource-interchange tutorial and restores only the 22 frozen sources that
+  reference drawing. The native production renderers continue to use `pydot`
+  for DOT construction and the external `dot` executable for SVG output. The
+  shard count includes time for the shared environment restore and coverage
+  publication so that each job remains below the ten-minute job boundary;
 - `coverage`: the required aggregation gate, which combines all raw coverage
   data files from native, browser, reference and Graphviz-render producers
   before enforcing the floors in `contracts/coverage-policy.toml` with
