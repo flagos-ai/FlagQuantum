@@ -183,16 +183,20 @@ def _file_batch_assignments(
     default_seconds: float,
     durations: dict[str, float],
 ) -> dict[str, int]:
+    from tools.ci.ci_coverage_plan import EXCLUSIVE_TEST_SECONDS
+
     # Leave enough batches to fill every requested shard even in small selections.
     batch_size = min(batch_size, len(nodeids) // count)
     files: dict[str, list[str]] = defaultdict(list)
+    batches: dict[str, list[str]] = {}
     for nodeid in nodeids:
-        files[nodeid.split("::", 1)[0]].append(nodeid)
-    batches = {
-        f"{filename}::{start}": nodes[start : start + batch_size]
-        for filename, nodes in files.items()
-        for start in range(0, len(nodes), batch_size)
-    }
+        if durations.get(nodeid, default_seconds) >= EXCLUSIVE_TEST_SECONDS:
+            batches[f"test:{nodeid}"] = [nodeid]
+        else:
+            files[nodeid.split("::", 1)[0]].append(nodeid)
+    for filename, nodes in files.items():
+        for start in range(0, len(nodes), batch_size):
+            batches[f"file:{filename}::{start}"] = nodes[start : start + batch_size]
     weights = {
         batch: sum(durations.get(node, default_seconds) for node in nodes)
         for batch, nodes in batches.items()

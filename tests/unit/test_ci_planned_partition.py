@@ -103,6 +103,28 @@ def test_file_batches_keep_small_files_together_and_split_large_files(
     )
 
 
+def test_long_tests_from_one_file_can_run_in_different_shards(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tools.ci import pytest_shard
+
+    nodes = tuple(f"tests/test_long.py::test_case[{index}]" for index in range(8))
+    monkeypatch.setattr(
+        pytest_shard,
+        "load_duration_hints",
+        lambda: (0.05, dict.fromkeys(nodes[:2], 600)),
+    )
+    plan = tmp_path / "plan"
+    pytest_shard._write_shard_plan(plan, nodes, count=4, file_batch_size=8)
+    shards = [
+        (plan / f"shard-{index}" / "nodes.txt").read_text().splitlines()
+        for index in range(4)
+    ]
+    assert sorted(node for shard in shards for node in shard) == sorted(nodes)
+    assert [nodes[0]] in shards
+    assert [nodes[1]] in shards
+
+
 def environment(root: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.delenv("FQ_PYTEST_SHARD_PLAN", raising=False)
     (root / "tests").mkdir()
