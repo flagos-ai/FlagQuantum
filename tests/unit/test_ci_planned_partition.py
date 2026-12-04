@@ -67,6 +67,42 @@ def test_shared_plan_preserves_selection_without_global_recollection(
         )
 
 
+def test_file_batches_keep_small_files_together_and_split_large_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tools.ci.pytest_shard import _write_shard_plan
+
+    monkeypatch.setenv("GITHUB_SHA", "file-batch-source")
+    nodes = tuple(
+        f"tests/test_{name}.py::test_case[{index}]"
+        for name, size in (("first", 4), ("second", 4), ("large", 24))
+        for index in range(size)
+    )
+    plan = tmp_path / "plan"
+    _write_shard_plan(plan, nodes, count=4, file_batch_size=4)
+    shards = [
+        (plan / f"shard-{index}" / "nodes.txt").read_text().splitlines()
+        for index in range(4)
+    ]
+    assert sorted(node for shard in shards for node in shard) == sorted(nodes)
+    assert {len(shard) for shard in shards} == {8}
+    for name in ("first", "second"):
+        assert (
+            sum(
+                any(node.startswith(f"tests/test_{name}.py::") for node in shard)
+                for shard in shards
+            )
+            == 1
+        )
+    assert (
+        sum(
+            any(node.startswith("tests/test_large.py::") for node in shard)
+            for shard in shards
+        )
+        > 1
+    )
+
+
 def environment(root: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.delenv("FQ_PYTEST_SHARD_PLAN", raising=False)
     (root / "tests").mkdir()

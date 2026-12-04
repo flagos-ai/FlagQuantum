@@ -3694,6 +3694,7 @@ jobs:
         run: |
           python -m pytest --collect-only -n 0 -q -m "ftqc_reference and not graphviz_render" \
             -p tools.ci.pytest_shard --fq-shard-count 32 \
+            --fq-shard-file-batch-size 128 \
             --fq-write-shard-plan "$RUNNER_TEMP/fq-reference-plan" \
             --junitxml "$RUNNER_TEMP/fq-reference-collection.xml" \
             --ignore=tests/integration/test_drawer_score_animation.py \

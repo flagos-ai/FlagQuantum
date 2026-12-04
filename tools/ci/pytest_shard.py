@@ -21,6 +21,7 @@ import os
 import subprocess
 import sys
 import time
+from collections import defaultdict
 from collections.abc import Generator
 from pathlib import Path
 from typing import Any
@@ -100,6 +101,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     group.addoption("--fq-write-coverage-plan", type=Path)
     group.addoption("--fq-coverage-plan-count", type=int, default=16)
     group.addoption("--fq-write-shard-plan", type=Path)
+    group.addoption("--fq-shard-file-batch-size", type=int)
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -112,6 +114,13 @@ def pytest_configure(config: pytest.Config) -> None:
     if not 0 <= index < count:
         raise pytest.UsageError(
             f"--fq-shard-index must be between 0 and {count - 1}, got {index}"
+        )
+    file_batch_size = config.getoption("--fq-shard-file-batch-size")
+    if file_batch_size is not None and (
+        file_batch_size < 1 or not config.getoption("--fq-write-shard-plan")
+    ):
+        raise pytest.UsageError(
+            "File batch size must be positive and requires --fq-write-shard-plan"
         )
 
 
@@ -137,6 +146,7 @@ def pytest_collection_modifyitems(
             directory,
             collected,
             count=int(config.getoption("--fq-shard-count")),
+            file_batch_size=config.getoption("--fq-shard-file-batch-size"),
         )
     count = int(config.getoption("--fq-shard-count"))
     if count > 1:
@@ -165,16 +175,63 @@ def pytest_collection_modifyitems(
             )
 
 
-def _write_shard_plan(directory: Path, nodeids: tuple[str, ...], *, count: int) -> None:
+def _file_batch_assignments(
+    nodeids: tuple[str, ...],
+    count: int,
+    *,
+    batch_size: int,
+    default_seconds: float,
+    durations: dict[str, float],
+) -> dict[str, int]:
+    # Leave enough batches to fill every requested shard even in small selections.
+    batch_size = min(batch_size, len(nodeids) // count)
+    files: dict[str, list[str]] = defaultdict(list)
+    for nodeid in nodeids:
+        files[nodeid.split("::", 1)[0]].append(nodeid)
+    batches = {
+        f"{filename}::{start}": nodes[start : start + batch_size]
+        for filename, nodes in files.items()
+        for start in range(0, len(nodes), batch_size)
+    }
+    weights = {
+        batch: sum(durations.get(node, default_seconds) for node in nodes)
+        for batch, nodes in batches.items()
+    }
+    assignments = balanced_assignments(
+        tuple(batches), count, default_seconds=default_seconds, durations=weights
+    )
+    return {
+        node: assignments[batch] for batch, nodes in batches.items() for node in nodes
+    }
+
+
+def _write_shard_plan(
+    directory: Path,
+    nodeids: tuple[str, ...],
+    *,
+    count: int,
+    file_batch_size: int | None = None,
+) -> None:
     """Persist one deterministic, source-bound plan for later CI workers."""
     if not nodeids or len(nodeids) != len(set(nodeids)):
         raise ValueError("Shard planning requires nonempty unique node IDs")
     if not 1 <= count <= len(nodeids):
         raise ValueError("Shard planning count must not exceed collected tests")
     default, durations = load_duration_hints()
-    assignments = balanced_assignments(
-        nodeids, count, default_seconds=default, durations=durations
-    )
+    if file_batch_size is None:
+        assignments = balanced_assignments(
+            nodeids, count, default_seconds=default, durations=durations
+        )
+    else:
+        if file_batch_size < 1:
+            raise ValueError("File batch size must be positive")
+        assignments = _file_batch_assignments(
+            nodeids,
+            count,
+            batch_size=file_batch_size,
+            default_seconds=default,
+            durations=durations,
+        )
     directory.mkdir(parents=True, exist_ok=False)
     for index in range(count):
         selected = tuple(node for node in nodeids if assignments[node] == index)
