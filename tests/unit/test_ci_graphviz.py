@@ -300,25 +300,23 @@ def test_render_tests_are_split_into_parallel_subten_minute_shards() -> None:
         if step.get("uses") == "./.github/actions/restore-ftqc-reference-environment"
     )
     assert restore["with"]["artifact-id"] == (
-        "${{ needs.ftqc-reference-plan.outputs.graphviz-artifact-id }}"
+        "${{ needs.ftqc-reference-plan.outputs.environment-artifact-id }}"
     )
-    assert restore["with"]["profile"] == "graphviz"
-    micromamba = next(
-        step
+    assert restore["with"]["profile"] == "full"
+    assert all(
+        step.get("uses") != "./.github/actions/prepare-graphviz"
         for step in job["steps"]
-        if step.get("uses") == "./.github/actions/download-artifact"
     )
-    assert micromamba["with"]["name"] == (
-        "micromamba-${{ github.sha }}-${{ github.run_attempt }}"
-    )
-    prepare = next(
-        step
+    renderer = next(
+        step["run"]
         for step in job["steps"]
-        if step.get("uses") == "./.github/actions/prepare-graphviz"
+        if step.get("name") == "Expose the sealed Graphviz renderer as dot"
     )
-    assert prepare["with"]["micromamba"] == (
-        "${{ steps.graphviz-micromamba.outputs.path }}/micromamba"
-    )
+    assert "command -v graphviz-pure" in renderer
+    assert 'ln -s "$renderer" "$bin_dir/dot"' in renderer
+    assert '"$bin_dir/dot" -V' in renderer
+    assert '>> "$GITHUB_PATH"' in renderer
+    assert all("pip install" not in step.get("run", "") for step in job["steps"])
     assert job["strategy"] == {
         "fail-fast": False,
         "matrix": {
@@ -350,30 +348,21 @@ def test_render_tests_are_split_into_parallel_subten_minute_shards() -> None:
     assert coverage["env"]["FQ_REFERENCE_SHARDS"] == "39"
 
 
-def test_graphviz_setup_shares_one_pinned_micromamba_producer() -> None:
+def test_graphviz_wheel_is_pinned_in_the_shared_reference_environment() -> None:
     import yaml
+
+    from tools.architecture.check_dependency_policy import load_toml
 
     root = Path(__file__).resolve().parents[2]
     document = yaml.safe_load((root / ".github/workflows/ci.yml").read_text())
+    policy = load_toml(root / "config/dependency-policy.toml")
+    assert "graphviz-pure==1.2.0" in policy["test_environments"]["ftqc-reference"]
     plan = document["jobs"]["ftqc-reference-plan"]
-    producer = next(
-        step
+    assert all("ci_graphviz.py" not in step.get("run", "") for step in plan["steps"])
+    assert all(
+        not step.get("with", {}).get("name", "").startswith("micromamba-")
         for step in plan["steps"]
-        if step.get("name") == ("Download and verify pinned micromamba once")
     )
-    assert "--download-only" in producer["run"]
-    upload = next(
-        step
-        for step in plan["steps"]
-        if step.get("uses") == "./.github/actions/upload-artifact"
-        and step.get("with", {}).get("name", "").startswith("micromamba-")
-    )
-    assert upload["with"] == {
-        "name": "micromamba-${{ github.sha }}-${{ github.run_attempt }}",
-        "path": "${{ runner.temp }}/fq-micromamba/micromamba",
-        "compression-level": 0,
-        "if-no-files-found": "error",
-    }
     ftqc_reference = document["jobs"]["ftqc-reference"]
     node = next(
         step
