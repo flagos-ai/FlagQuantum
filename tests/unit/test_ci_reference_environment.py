@@ -455,9 +455,13 @@ def test_graphviz_requirements_include_transitive_dependencies_only(
 
 
 def test_graphviz_requirements_include_reference_tool_roots() -> None:
-    assert {"graphviz", "sphinx"} <= set(environment._GRAPHVIZ_REQUIREMENT_ROOTS)
-    # QREF's rendering tutorial returns graphviz.Digraph even though
-    # FlagQuantum's own renderer calls the external dot executable directly.
+    assert {"black", "sphinx", "tinycss2"} <= set(
+        environment._GRAPHVIZ_REQUIREMENT_ROOTS
+    )
+
+
+def test_graphviz_profile_retains_the_frozen_notebook_wrapper() -> None:
+    # QREF returns graphviz.Digraph while the native renderer calls dot directly.
     assert "graphviz" in environment._GRAPHVIZ_REQUIREMENT_ROOTS
     policy = (
         Path(__file__).resolve().parents[2] / "config/dependency-policy.toml"

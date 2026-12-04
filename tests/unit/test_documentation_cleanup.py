@@ -100,6 +100,7 @@ def test_invalid_checkpoint_preserves_later_files_and_source_failure(
     assert (tmp_path / "native/docs/later.md").exists()
 
 
+@pytest.mark.usefixtures("isolated_git_repository")
 def test_actual_native_library_publication_cleanup_and_cli_ownership(
     tmp_path: Path,
 ) -> None:

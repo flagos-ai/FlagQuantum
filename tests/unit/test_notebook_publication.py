@@ -270,6 +270,7 @@ def test_existing_notebook_renderer_and_original_unlisted_report(
     assert captured.getvalue().count("unlisted.ipynb") == 1
 
 
+@pytest.mark.usefixtures("isolated_git_repository")
 def test_actual_publication_module_command(tmp_path: Path) -> None:
     source = tmp_path / "examples/notebooks"
     source.mkdir(parents=True)

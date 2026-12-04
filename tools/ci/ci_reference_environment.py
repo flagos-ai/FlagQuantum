@@ -36,6 +36,7 @@ from tools.ftqc_source_inputs import read_inventory
 ArtifactProfile = Literal["full", "graphviz"]
 
 _GRAPHVIZ_REQUIREMENT_ROOTS = (
+    "black",
     "cirq-core",
     # QREF's experimental rendering API returns graphviz.Digraph.
     "graphviz",
@@ -52,6 +53,7 @@ _GRAPHVIZ_REQUIREMENT_ROOTS = (
     "qualtran",
     "sphinx",
     "sympy",
+    "tinycss2",
     "torch",
 )
 _GRAPHVIZ_ASSETS = frozenset({"d3-7.9.0.min.js"})

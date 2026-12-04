@@ -48,7 +48,10 @@ def bounded_processes(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
 @pytest.fixture
 def catalog(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: types.ModuleType
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    source: types.ModuleType,
+    isolated_git_repository: None,
 ) -> tuple[Path, types.ModuleType]:
     root = tmp_path / "qualtran" / "bloqs"
     root.mkdir(parents=True)

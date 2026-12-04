@@ -182,6 +182,7 @@ def test_file_lifecycle(module: str, tmp_path: Path) -> None:
     assert absent.closed
 
 
+@pytest.mark.usefixtures("isolated_git_repository")
 def test_repository_root_and_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

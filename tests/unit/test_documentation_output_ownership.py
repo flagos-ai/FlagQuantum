@@ -37,6 +37,7 @@ def test_complete_source_output_policy_blob() -> None:
     ] == ["_build/", "reference/autotoc.rst.inc", "**/*.md", "**/*.ipynb"]
 
 
+@pytest.mark.usefixtures("isolated_git_repository")
 @pytest.mark.parametrize("profile", ["source", "native"])
 def test_actual_git_generated_selection_and_explicit_publication(
     profile: str, tmp_path: Path

@@ -70,7 +70,7 @@ def test_source_script_and_all_eight_schema_blobs() -> None:
 
 
 @pytest.fixture
-def schema_checkout(tmp_path: Path) -> Path:
+def schema_checkout(tmp_path: Path, isolated_git_repository: None) -> Path:
     root = tmp_path / "source with spaces"
     (root / "dev_tools").mkdir(parents=True)
     shutil.copyfile(SOURCE, root / "dev_tools/build-protos.sh")
