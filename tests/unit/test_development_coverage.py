@@ -173,7 +173,9 @@ def git(root: Path, *arguments: str) -> str:
 
 
 @pytest.fixture
-def checkout(tmp_path: Path) -> tuple[Path, str, str]:
+def checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, str, str]:
+    # The CI checkout index belongs to a different object database.
+    monkeypatch.delenv("GIT_INDEX_FILE", raising=False)
     git(tmp_path, "init", "-q")
     git(tmp_path, "config", "user.name", "FlagQuantum")
     git(tmp_path, "config", "user.email", "liuwei.chem.phys@gmail.com")
