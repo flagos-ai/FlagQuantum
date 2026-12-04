@@ -38,5 +38,16 @@ jobs:
               systemctl show "$service" --property=ActiveState,SubState,Result,NRestarts,ExecMainStatus
               journalctl --quiet --unit "$service" --since '30 minutes ago' --lines 120 --output cat |
                 awk 'BEGIN {IGNORECASE=1} {n++; line=tolower($0)} line ~ /proxy|407/ {proxy++} line ~ /timeout|timed out/ {timeout++} line ~ /resolve|name resolution/ {dns++} line ~ /unauthorized|forbidden|401|403|credential/ {auth++} line ~ /connected to github|listening for jobs/ {connected++} line ~ /certificate|ssl|tls/ {tls++} END {printf "journal_lines=%d proxy=%d timeout=%d dns=%d auth=%d tls=%d connected=%d\n", n,proxy,timeout,dns,auth,tls,connected}'
+              directory=$(systemctl show "$service" --property=WorkingDirectory --value)
+              if [ -z "$directory" ] || [ ! -r "$directory/_diag" ]; then
+                printf 'Listener diagnostic directory unavailable\n'
+                continue
+              fi
+              log=$(find "$directory/_diag" -maxdepth 1 -type f -name 'Runner_*.log' -printf '%T@ %p\n' | sort -nr | sed -n '1s/^[^ ]* //p')
+              if [ -z "$log" ] || [ ! -r "$log" ]; then
+                printf 'Listener diagnostic log unavailable\n'
+                continue
+              fi
+              tail -n 400 "$log" | awk '{n++; line=tolower($0)} line ~ /proxy|407/ {proxy++} line ~ /timeout|timed out|connection refused/ {timeout++} line ~ /name resolution|could not resolve|no such host/ {dns++} line ~ /unauthorized|forbidden|401 unauthorized|403 forbidden/ {auth++} line ~ /certificate|ssl|tls/ {tls++} line ~ /listening for jobs|session created/ {connected++} line ~ /session conflict|already has an active session/ {conflict++} line ~ /registration has been deleted|runner not found/ {unregistered++} END {printf "listener_lines=%d proxy=%d timeout=%d dns=%d auth=%d tls=%d connected=%d conflict=%d unregistered=%d\n", n,proxy,timeout,dns,auth,tls,connected,conflict,unregistered}'
             done
           fi
