@@ -52,6 +52,7 @@ _GRAPHVIZ_REQUIREMENT_ROOTS = (
     "qualtran",
     "sphinx",
     "sympy",
+    "tinycss2",
     "torch",
 )
 _GRAPHVIZ_ASSETS = frozenset({"d3-7.9.0.min.js"})
