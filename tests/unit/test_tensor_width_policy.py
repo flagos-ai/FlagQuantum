@@ -30,7 +30,11 @@ from flagquantum.simulation.tensor_network.register_tensor_binding import (
     contract_register_tensors,
 )
 
-pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
+pytestmark = [
+    pytest.mark.unit,
+    pytest.mark.ftqc_reference,
+    pytest.mark.usefixtures("tensor_reference"),
+]
 
 
 @pytest.mark.parametrize(
