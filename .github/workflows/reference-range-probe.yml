@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   graphviz-reference:
-    runs-on: [self-hosted, linux, x64, flagquantum-cpu, flagquantum-bw1100-cpu, fq-bw1100-14-cpu05-validation]
+    runs-on: [self-hosted, linux, x64, flagquantum-cpu, flagquantum-bw1100-cpu, fq-bw1100-2-cpu16-validation]
     timeout-minutes: 10
     env:
       OMP_NUM_THREADS: "1"
