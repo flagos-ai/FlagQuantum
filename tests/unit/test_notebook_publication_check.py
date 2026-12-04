@@ -88,7 +88,11 @@ def test_status_failure_and_literal_output(
     assert capsys.readouterr().out == 'M "path with spaces" ?? *.txt\n'
 
 
-def test_actual_original_and_native_full_publication_check(tmp_path: Path) -> None:
+def test_actual_original_and_native_full_publication_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The CI checkout's index belongs to a different repository.
+    monkeypatch.delenv("GIT_INDEX_FILE", raising=False)
     env = dict(
         os.environ,
         PATH=str(Path(sys.executable).parent) + ":" + os.environ["PATH"],
