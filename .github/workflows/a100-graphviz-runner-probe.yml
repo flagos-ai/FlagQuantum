@@ -20,16 +20,36 @@ jobs:
       CUDA_VISIBLE_DEVICES: ""
       JAX_PLATFORMS: cpu
       REFERENCE_SHA: 0b9858a3df4e403115fc99c5cb98da1eb4ac4109
+      REFERENCE_HEAD: 44bb5e8d8e4d256910641464270c3d29d87129bb
       REFERENCE_RUN: "47292000404"
       REFERENCE_ATTEMPT: "1"
     steps:
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          github-token: ${{ github.token }}
-          run-id: ${{ env.REFERENCE_RUN }}
-          name: ci-source-${{ env.REFERENCE_RUN }}-${{ env.REFERENCE_ATTEMPT }}
-          path: ${{ runner.temp }}/fq-graphviz-source-${{ github.run_id }}
-          digest-mismatch: error
+      - name: Download the verified source package over HTTP/1.1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bundle="$RUNNER_TEMP/fq-graphviz-source-$GITHUB_RUN_ID"
+          loader="$bundle.py"
+          python3 - "$loader" <<'PY'
+          import hashlib
+          import os
+          import sys
+          from pathlib import Path
+          from urllib.request import Request, urlopen
+
+          oid = "e4ce2cb2b2f29268e02d08d911321139b40e2efb"
+          url = f"{os.environ['GITHUB_API_URL']}/repos/{os.environ['GITHUB_REPOSITORY']}/git/blobs/{oid}"
+          with urlopen(Request(url, headers={"Accept": "application/vnd.github.raw+json"}), timeout=30) as response:
+              source = response.read(256 * 1024 + 1)
+          if len(source) > 256 * 1024 or hashlib.sha1(f"blob {len(source)}\0".encode() + source).hexdigest() != oid:
+              raise ValueError("Pinned source downloader blob differs")
+          Path(sys.argv[1]).write_bytes(source)
+          PY
+          GITHUB_SHA="$REFERENCE_SHA" GITHUB_RUN_ID="$REFERENCE_RUN" \
+            GITHUB_RUN_ATTEMPT="$REFERENCE_ATTEMPT" FQ_CI_HEAD_SHA="$REFERENCE_HEAD" \
+            python3 "$loader" --download-artifact "ci-source-$REFERENCE_RUN-$REFERENCE_ATTEMPT" \
+              --artifact-output "$bundle"
       - name: Restore the verified checkout from the source package
         run: |
           set -euo pipefail
