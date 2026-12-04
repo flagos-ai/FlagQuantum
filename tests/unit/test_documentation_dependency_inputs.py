@@ -110,8 +110,14 @@ def test_actual_autobuild_serves_rebuilt_native_documentation(tmp_path: Path) ->
         process = subprocess.Popen(
             [
                 sys.executable,
-                "-m",
-                "sphinx_autobuild",
+                "-u",
+                "-c",
+                # Spawn only the rebuild worker. The default Linux fork pool
+                # starts one process per host CPU even for a single rebuild.
+                "import multiprocessing, sys; "
+                "from sphinx_autobuild.__main__ import main; "
+                "multiprocessing.set_start_method('spawn'); "
+                "main(sys.argv[1:])",
                 "--host",
                 "127.0.0.1",
                 "--port",

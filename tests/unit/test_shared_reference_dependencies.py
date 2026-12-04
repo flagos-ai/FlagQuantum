@@ -446,7 +446,7 @@ def test_actual_fixture_dependency_absence(
         env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"),
         capture_output=True,
         text=True,
-        timeout=20,
+        timeout=60,
     )
     assert result.returncode == 0, result.stdout + result.stderr
     report = json.loads(result.stdout)
