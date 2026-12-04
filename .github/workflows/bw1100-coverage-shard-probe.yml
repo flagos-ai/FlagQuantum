@@ -1,0 +1,97 @@
+name: BW1100 coverage shard qualification
+
+on:
+  push:
+    branches: [ci/bw1100-coverage-shard-probe]
+    paths: [.github/workflows/bw1100-coverage-shard-probe.yml]
+
+permissions:
+  actions: read
+  contents: read
+  packages: read
+
+jobs:
+  qualify:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {shard: 20, runner: fq-bw1100-2-cpu16-validation}
+          - {shard: 24, runner: fq-bw1100-16-cpu08-validation}
+          - {shard: 17, runner: fq-bw1100-10-cpu08-validation}
+          - {shard: 25, runner: fq-bw1100-12-cpu16-validation}
+          - {shard: 26, runner: fq-bw1100-14-cpu02-validation}
+          - {shard: 23, runner: fq-bw1100-2-cpu12-validation}
+    runs-on: [self-hosted, linux, x64, flagquantum-cpu, flagquantum-bw1100-cpu, "${{ matrix.runner }}"]
+    timeout-minutes: 10
+    env:
+      REFERENCE_SHA: 0b9858a3df4e403115fc99c5cb98da1eb4ac4109
+      REFERENCE_RUN: "47292000404"
+      SHARD: ${{ matrix.shard }}
+      COVERAGE_CORE: sysmon
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      CUDA_VISIBLE_DEVICES: ""
+      JAX_PLATFORMS: cpu
+    steps:
+      - uses: actions/download-artifact@v8.0.2
+        timeout-minutes: 2
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.REFERENCE_RUN }}
+          name: coverage-plan-${{ env.REFERENCE_SHA }}
+          path: ${{ runner.temp }}/fq-coverage-probe-${{ github.run_id }}
+          digest-mismatch: error
+      - name: Restore the exact coverage plan source tree from the runner cache
+        shell: bash
+        run: |
+          set -euo pipefail
+          plan="$RUNNER_TEMP/fq-coverage-probe-$GITHUB_RUN_ID"
+          test "$(cat "$plan/source.sha")" = "$REFERENCE_SHA"
+          objects=$(git rev-list --objects --missing=print --no-walk "$REFERENCE_SHA")
+          if grep -q '^?' <<< "$objects"; then
+            echo 'The runner cache lacks the exact coverage plan source tree'
+            exit 1
+          fi
+          index=$(mktemp -d "$RUNNER_TEMP/fq-coverage-index.XXXXXXXX")/index
+          GIT_INDEX_FILE="$index" git read-tree --empty
+          GIT_INDEX_FILE="$index" git checkout --force --detach "$REFERENCE_SHA"
+          GIT_INDEX_FILE="$index" git clean -ffdx
+          echo "GIT_INDEX_FILE=$index" >> "$GITHUB_ENV"
+          echo "FQ_COVERAGE_PLAN=$plan" >> "$GITHUB_ENV"
+      - name: Verify the actual recipient and apply the locked coverage profile
+        run: python3 -I tools/ci/ci_cpu_cache_qualification.py --profile coverage-py3.12
+      - uses: ./.github/actions/offline-cpu
+        with:
+          profile: coverage-py3.12
+          registry-token: ${{ github.token }}
+          require-cached: "true"
+      - name: Measure the admitted CPU and memory limits
+        run: python -I tools/ci/ci_cpu_budget.py --exclusive-test
+      - name: Run the exact A800 coverage shard under BW1100 admission
+        shell: bash
+        run: |
+          set -euo pipefail
+          plan=$(GITHUB_SHA="$REFERENCE_SHA" python -m tools.ci.ci_coverage_plan "$FQ_COVERAGE_PLAN" "$SHARD")
+          test "$(wc -l < "$plan")" -eq 1
+          cat "$plan"
+          export COVERAGE_FILE="$FQ_COVERAGE_PLAN/.coverage.$SHARD"
+          python -m pytest "@$plan" -m '(smoke or unit or integration or jax) and not slow and not qiskit and not cudaq and not triton and not ftqc_reference and not graphviz_render' \
+            -n "$FQ_PYTEST_WORKERS" --dist=worksteal --durations=50 \
+            -p tools.ci.pytest_shard --cov=flagquantum --cov-report= \
+            -p tools.ci.pytest_stack_watchdog --fq-stack-dump-after=300 -o faulthandler_timeout=0 \
+            --junitxml="$FQ_COVERAGE_PLAN/probe.xml"
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          from xml.etree import ElementTree
+
+          root = ElementTree.parse(Path(os.environ['FQ_COVERAGE_PLAN']) / 'probe.xml')
+          cases = root.findall('.//testcase')
+          if len(cases) != 1 or len(cases[0]):
+              elements = [child.tag for case in cases for child in case]
+              if len(cases) != 1 or set(elements) & {'skip', 'skipped', 'failure', 'error'}:
+                  raise SystemExit('The selected original test did not pass exactly once')
+          PY
+          test -s "$COVERAGE_FILE"
