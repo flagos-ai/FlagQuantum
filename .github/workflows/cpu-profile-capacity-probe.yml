@@ -1,0 +1,67 @@
+name: Idle CPU pool profile qualification
+
+on:
+  push:
+    branches: [ci/cpu-profile-capacity-probe]
+    paths: [.github/workflows/cpu-profile-capacity-probe.yml]
+
+permissions: {}
+
+jobs:
+  inspect-profiles:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {host: h100-1-75, slot: cpu01}
+          - {host: h100-2-1, slot: cpu01}
+          - {host: h800-26-202, slot: cpu01}
+          - {host: h800-27-10, slot: cpu01}
+          - {host: h800-27-1, slot: cpu01}
+          - {host: mc550-111, slot: cpu01}
+          - {host: mc550-112, slot: cpu01}
+          - {host: mc550-121, slot: cpu01}
+          - {host: mc550-122, slot: cpu01}
+          - {host: a100-cpu, slot: cpu05}
+    runs-on: [self-hosted, linux, x64, "${{ matrix.host }}", "${{ matrix.slot }}"]
+    timeout-minutes: 5
+    steps:
+      - name: Test each locked profile without provisioning or pulling images
+        shell: bash
+        run: |
+          set -euo pipefail
+          lock_blob=5d3148ea37cc4eb4817753e9cb72755ba69cbfd9
+          lock=$(mktemp "$RUNNER_TEMP/fq-profile-lock.XXXXXXXX")
+          trap 'rm -f -- "$lock"' EXIT
+          curl --silent --show-error --fail --max-time 30 \
+            -H 'Accept: application/vnd.github.raw+json' \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/git/blobs/$lock_blob" > "$lock"
+          test "$(git hash-object "$lock")" = "$lock_blob"
+          printf 'Recipient: %s\nLock: %s\n' "$RUNNER_NAME" "$lock_blob"
+          while read -r profile image archive_digest; do
+            if ! docker image inspect "$archive_digest" >/dev/null 2>&1; then
+              printf '%s missing\n' "$profile"
+              continue
+            fi
+            if timeout --kill-after=5s 45s docker run --rm --pull never --network none \
+              "$archive_digest" python -m pip check && \
+              timeout --kill-after=5s 45s docker run --rm --pull never --network none \
+              "$archive_digest" python -c 'import torch; assert torch.version.cuda is None'; then
+              if [ "$profile" = coverage-py3.12 ]; then
+                if ! timeout --kill-after=5s 45s docker run --rm --pull never --network none \
+                  -e JAX_PLATFORMS=cpu "$archive_digest" python -c \
+                  'import jax; from pyscf import ao2mo, gto, scf; assert jax.default_backend() == "cpu"'; then
+                  printf '%s failed\n' "$profile"
+                  continue
+                fi
+              elif ! timeout --kill-after=5s 45s docker run --rm --pull never --network none \
+                "$archive_digest" python -c \
+                'import importlib.util as u; assert all(u.find_spec(name) is None for name in ("numpy", "jax", "cirq", "qiskit", "pennylane", "braket", "cudaq"))'; then
+                printf '%s failed\n' "$profile"
+                continue
+              fi
+              printf '%s qualified\n' "$profile"
+            else
+              printf '%s failed\n' "$profile"
+            fi
+          done < "$lock"
