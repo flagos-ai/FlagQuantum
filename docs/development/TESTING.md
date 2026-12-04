@@ -724,10 +724,13 @@ checks are owned by `quality`, `quality-style`, `quality-provenance`, and
 `ci-complete`. Each job prepares its own environment. The local pre-commit configuration remains broader so a
 developer still gets those checks before pushing.
 
-Trusted core and runtime suites use the qualified A800 image caches. The
-locked core images still prove the absence of NumPy and optional frameworks.
-Quality and online SDK downloads use hosted runners. Coverage and distributed
-CPU work use the locked coverage image on the generic CPU pool.
+Trusted Core and Runtime suites use only pools whose actual recipient slots
+carry all four immutable locked-image profiles. Core compatibility, Python 3.12
+Core and 92 Runtime shards use positively qualified BW1100 registrations; the
+36 Runtime shards with a demonstrated 12-CPU and 64-GiB admission retain A800.
+The locked core images still prove the absence of NumPy and optional
+frameworks. Quality and online SDK downloads use hosted runners. Coverage and
+distributed CPU work use the locked coverage image on the generic CPU pool.
 Trusted manual CI runs use the same qualified CPU pool and 128-partition coverage
 plan as same-repository pull requests. Fork pull requests retain hosted runners
 and 16 partitions. Manual runs continue to include slow tests; the runner choice
@@ -737,14 +740,18 @@ runner to download its pre-commit hooks.
 Dependency-bound and supply-chain checks retain the general CPU pool.
 Fork PRs use hosted runners.
 
-The generic CPU pool includes isolated MC550, BW1100, and A800 services.
-MC550 services use four CPU time units and 16 GiB per slot, with a 64-CPU parent
-ceiling. BW1100 slots use four CPU time units and 24 GiB. Each A800 host has
-eight CPU services capped at 12 CPU time units and 64 GiB each. Worker selection
-uses the measured service quota without reserving half of an isolated slot again:
-four workers on the verified MC550/BW1100 slots, twelve on A800, and at most two
-on hosted runners. These ceilings are limits, not reservations. Existing service
-allocations and GPU services are unchanged.
+The organization inventory also contains H800, H100, MC550, BW1100, A100 and
+A800 CPU registrations. Pool membership and idle capacity do not establish that
+a recipient has the immutable offline images required by a suite. H800, H100
+and MC550 registrations remain available to lanes that explicitly provision
+their own dependencies, while the locked-image Core route remains limited to
+the recorded BW1100 recipients. MC550 retains the Triton lane. BW1100 slots use
+four CPU time units and 24 GiB. Each A800 host has eight CPU services capped at
+12 CPU time units and 64 GiB each. Worker selection uses the measured service
+quota without reserving half of an isolated slot again: four workers on the
+verified BW1100 slots, twelve on A800, and at most two on hosted runners. These
+ceilings are limits, not reservations. Existing service allocations and GPU
+services are unchanged.
 
 The distributed selector clears inherited platform rank variables before running
 and separately budgets launchers that may spawn eight ranks. An explicit two-rank
@@ -1080,13 +1087,19 @@ checks with an independent oracle.
 ## CPU runner routing and reliability
 
 Trusted same-repository PRs run distributed and coverage suites on the
-self-hosted CPU pool. Core compatibility and Python 3.12 unit tests retain the
-existing A800 CPU pool. Runtime keeps its first 32 heavier LPT partitions on
-that pool and assigns the remaining 96 to distinct, positively qualified BW1100
-registrations, twelve per host. The recorded 126 successful slot qualifications
+self-hosted CPU pool. Core compatibility, Python 3.12 Core and 92 Runtime
+partitions use distinct, positively qualified BW1100 registrations, twelve per
+host. Runtime shards 0-29 and 47, 68, 69, 85, 96 and 124 retain A800 because
+their 12-CPU and 64-GiB admission has not been shown to fit BW1100's
+four-CPU and 24-GiB admission. The recorded 126 successful slot qualifications
 bind all four locked profiles; newly returning or unqualified slots are not
-added by a broad pool label. Each matrix leg has a run-specific concurrency group. Source preparation uses the
-generic CPU pool. Pre-commit and fork PRs use GitHub-hosted runners.
+added by a broad pool label. In particular, H800, H100 and MC550 capacity has
+been inventoried, but their sampled recipients still fail closed because the
+locked profiles are missing. They are not part of the locked-image Core route
+until the offline bundle is imported and each actual recipient passes the
+no-network qualification check. Each matrix leg has a run-specific concurrency
+group. Source preparation uses the generic CPU pool. Pre-commit and fork PRs use
+GitHub-hosted runners.
 
 The images in `docker/ci/images.lock` pin both the registry manifest digest and
 the OCI manifest digest in its offline archive. **Prewarm locked CPU environments** verifies both A800
