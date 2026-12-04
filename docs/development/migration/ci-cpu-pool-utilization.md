@@ -134,3 +134,26 @@ and finish below 600 seconds. Historical jobs keep their original outcomes.
 
 This change does not qualify A800 workloads on BW, edit runner labels or
 registration, change product behavior, or authorize a merge or force push.
+
+## Shared Core admission
+
+Use `flagquantum-core-qualified` for the three Core jobs. Assign it only to a
+current registration whose runner name and four locked-image checks appear in
+the qualification record. GitHub can then give the next Core job to any
+eligible BW1100 or MC550 slot. The workflow checks the actual recipient again
+before using a cached image. Trusted same-repository routing and the hosted
+route for forks remain the same.
+
+The first MC550 slot passed [run 47317449787][mc550-pilot]. Five more slots
+passed [run 47320068885][mc550-first-batch]. Each slot has a separate
+rootless Docker store. Transfer one checksummed archive per host over the
+management connection and load it into the independent stores for idle slots.
+Requalify the actual registrations after import and after any image lock
+change before assigning the shared label.
+
+Runtime and Coverage continue using their existing selectors and resource
+budgets. On a new workflow run, the changed Core route takes effect as soon as
+source preparation succeeds.
+
+[mc550-pilot]: https://github.com/flagos-ai/FlagQuantum/actions/runs/47317449787
+[mc550-first-batch]: https://github.com/flagos-ai/FlagQuantum/actions/runs/47320068885

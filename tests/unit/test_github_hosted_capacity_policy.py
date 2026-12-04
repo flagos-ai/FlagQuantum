@@ -553,14 +553,20 @@ def test_expensive_cpu_runtime_proofs_run_once_on_the_newest_python() -> None:
             ROOT / "docs/development/migration/ci-cpu-cache-qualification.json"
         ).read_text()
     )
+    bw_slots = [
+        row
+        for row in record["qualified_slots"]
+        if row["runner"].startswith("fq-bw1100-")
+    ]
+    assert len(bw_slots) == 126
     assert all(
         re.fullmatch(r"fq-bw1100-\d+-cpu\d+-validation", row["selector"])
-        for row in record["qualified_slots"]
+        for row in bw_slots
     )
     assert not any(
         pool in row["selector"]
         for row in record["qualified_slots"]
-        for pool in ("h800", "h100", "mc550", "a100")
+        for pool in ("h800", "h100", "a100")
     )
     assert set(record["profiles"]) == {
         "core-py3.10",
@@ -569,12 +575,12 @@ def test_expensive_cpu_runtime_proofs_run_once_on_the_newest_python() -> None:
         "coverage-py3.12",
     }
     lock = (ROOT / "docker/ci/images.lock").read_bytes()
-    assert hashlib.sha1(
-        b"blob " + str(len(lock)).encode() + b"\0" + lock
-    ).hexdigest() == (record["image_lock_git_blob"])
+    assert (
+        hashlib.sha1(b"blob " + str(len(lock)).encode() + b"\0" + lock).hexdigest()
+        == (record["image_lock_git_blob"])
+    )
     assert all(
-        row["run"] in {46010078828, 46010700562} and row["job"] > 0
-        for row in record["qualified_slots"]
+        row["run"] in {46010078828, 46010700562} and row["job"] > 0 for row in bw_slots
     )
 
     budget = next(
@@ -1012,9 +1018,9 @@ def test_queue_uses_full_integration_suites_and_preserves_required_check_names()
         assert sorted(row["shard"] for row in rows) == list(range(32))
         assert not any("runner" in row for row in rows)
     core_integration = jobs["cpu-core-integration-tests"]
-    assert "flagquantum-bw1100-cpu" in core_integration["runs-on"]
+    assert "flagquantum-core-qualified" in core_integration["runs-on"]
     assert any(
-        step.get("name") == "Verify the selected BW pool recipient qualification"
+        step.get("name") == "Verify the selected Core pool recipient qualification"
         and step.get("env", {}).get("FQ_CPU_PROFILE")
         == "core-py${{ matrix.python-version }}"
         for step in core_integration["steps"]

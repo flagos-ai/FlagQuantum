@@ -42,8 +42,11 @@ PREINSTALLED_A800_CPU_ROUTE = A800_CPU_ROUTE.replace(
 
 QUALIFIED_RUNTIME_CPU_ROUTE = '${{ fromJSON((github.event_name != \'pull_request\' || github.event.pull_request.head.repo.full_name == github.repository) && (matrix.runner == \'flagquantum-a800-cpu\' && \'["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]\' || \'["self-hosted","linux","x64","flagquantum-cpu","flagquantum-bw1100-cpu"]\') || \'["ubuntu-latest"]\') }}'
 
-QUALIFIED_CORE_CPU_ROUTE = '${{ fromJSON((github.event_name != \'pull_request\' || github.event.pull_request.head.repo.full_name == github.repository) && \'["self-hosted","linux","x64","flagquantum-cpu","flagquantum-bw1100-cpu"]\' || \'["ubuntu-latest"]\') }}'
+QUALIFIED_CORE_CPU_ROUTE = '${{ fromJSON((github.event_name != \'pull_request\' || github.event.pull_request.head.repo.full_name == github.repository) && \'["self-hosted","linux","x64","flagquantum-cpu","flagquantum-core-qualified"]\' || \'["ubuntu-latest"]\') }}'
 QUALIFIED_CORE_312_CPU_ROUTE = QUALIFIED_CORE_CPU_ROUTE
+BW1100_CPU_ROUTE = A800_CPU_ROUTE.replace(
+    '"flagquantum-cpu"]', '"flagquantum-cpu","flagquantum-bw1100-cpu"]'
+)
 
 PREWARM_CPU_LABELS = [
     "self-hosted",
@@ -238,6 +241,7 @@ def _allows_untrusted_code(job: dict[str, object], reaching: frozenset[str]) -> 
             COVERAGE_CPU_ROUTE,
             PROVISIONED_COVERAGE_CPU_ROUTE,
             PROVISIONED_BW1100_CPU_ROUTE,
+            BW1100_CPU_ROUTE,
             HEAVY_COVERAGE_CPU_ROUTE,
             QUALIFIED_RUNTIME_CPU_ROUTE,
             QUALIFIED_CORE_CPU_ROUTE,

@@ -9,7 +9,7 @@
     "coverage-py3.12"
   ],
   "mode": "Existing locked images only; export-bundle=false; no image download/import or runner configuration mutation. Every listed actual registration passed all four offline profile checks.",
-  "excluded": "MC550 representatives failed core-py3.10 qualification; offline BW slots are not certified or selected.",
+  "excluded": "Other MC550 recipients await qualification after locked-image provisioning; offline BW slots are not selected.",
   "qualified_slots": [
     {
       "selector": "fq-bw1100-10-cpu01-validation",
@@ -766,6 +766,42 @@
       "runner": "fq-bw1100-2-cpu16",
       "run": 46010700562,
       "job": 140546768384
+    },
+    {
+      "selector": "mc550-122,cpu01",
+      "runner": "fq-mc550-122-cpu01",
+      "run": 47317449787,
+      "job": 144987997601
+    },
+    {
+      "selector": "mc550-122,cpu02",
+      "runner": "fq-mc550-122-cpu02",
+      "run": 47320068885,
+      "job": 144996989585
+    },
+    {
+      "selector": "mc550-122,cpu03",
+      "runner": "fq-mc550-122-cpu03",
+      "run": 47320068885,
+      "job": 144996989504
+    },
+    {
+      "selector": "mc550-122,cpu04",
+      "runner": "fq-mc550-122-cpu04",
+      "run": 47320068885,
+      "job": 144996989723
+    },
+    {
+      "selector": "mc550-122,cpu05",
+      "runner": "fq-mc550-122-cpu05",
+      "run": 47320068885,
+      "job": 144996989752
+    },
+    {
+      "selector": "mc550-122,cpu06",
+      "runner": "fq-mc550-122-cpu06",
+      "run": 47320068885,
+      "job": 144996989098
     }
   ]
 }

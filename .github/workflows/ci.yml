@@ -8,7 +8,7 @@ on:
 # Hosted jobs share eight repository-wide concurrency groups across workflows.
 # Development image builds and reference tests share slots 6 and 7.
 # Trusted coverage uses prewarmed locked images on the CPU pool.
-# Core suites use qualified BW1100 caches; SDK downloads stay hosted.
+# Core uses one queue across qualified CPU pools; SDK downloads stay hosted.
 # Hosted slot 5 is reserved for source publication and pre-commit entry checks.
 # queue: max keeps waiting jobs in the queue instead of replacing them.
 # Self-hosted CPU jobs keep independent groups keyed by run and matrix index.
@@ -827,7 +827,7 @@ jobs:
 
   cpu-core:
     needs: prepare-source
-    runs-on: ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-bw1100-cpu"]' || '["ubuntu-latest"]') }}
+    runs-on: ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-core-qualified"]' || '["ubuntu-latest"]') }}
     permissions:
       actions: read
       contents: read
@@ -905,7 +905,7 @@ jobs:
           GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git clean -ffdx
           test "$(GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git rev-parse HEAD)" = "$GITHUB_SHA"
           echo "GIT_INDEX_FILE=$FQ_CI_INDEX_FILE" >> "$GITHUB_ENV"
-      - name: Verify the selected BW pool recipient qualification
+      - name: Verify the selected Core pool recipient qualification
         if: runner.environment == 'self-hosted'
         env:
           FQ_CPU_PROFILE: core-py${{ matrix.python-version }}
@@ -973,7 +973,7 @@ jobs:
 
   cpu-core-integration-tests:
     needs: prepare-source
-    runs-on: ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-bw1100-cpu"]' || '["ubuntu-latest"]') }}
+    runs-on: ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-core-qualified"]' || '["ubuntu-latest"]') }}
     permissions:
       actions: read
       contents: read
@@ -1115,7 +1115,7 @@ jobs:
           GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git clean -ffdx
           test "$(GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git rev-parse HEAD)" = "$GITHUB_SHA"
           echo "GIT_INDEX_FILE=$FQ_CI_INDEX_FILE" >> "$GITHUB_ENV"
-      - name: Verify the selected BW pool recipient qualification
+      - name: Verify the selected Core pool recipient qualification
         if: runner.environment == 'self-hosted'
         env:
           FQ_CPU_PROFILE: core-py${{ matrix.python-version }}
@@ -1183,7 +1183,7 @@ jobs:
 
   cpu-core-3-12-tests:
     needs: prepare-source
-    runs-on: ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-bw1100-cpu"]' || '["ubuntu-latest"]') }}
+    runs-on: ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-core-qualified"]' || '["ubuntu-latest"]') }}
     permissions:
       actions: read
       contents: read
@@ -1261,7 +1261,7 @@ jobs:
           GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git clean -ffdx
           test "$(GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git rev-parse HEAD)" = "$GITHUB_SHA"
           echo "GIT_INDEX_FILE=$FQ_CI_INDEX_FILE" >> "$GITHUB_ENV"
-      - name: Verify the selected BW pool recipient qualification
+      - name: Verify the selected Core pool recipient qualification
         if: runner.environment == 'self-hosted'
         run: python3 -I tools/ci/ci_cpu_cache_qualification.py --profile core-py3.12
       - uses: ./.github/actions/offline-cpu
