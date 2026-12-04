@@ -1,0 +1,439 @@
+name: MC550 production Core canary
+'on':
+  push:
+    branches:
+    - ci/cpu-profile-capacity-probe
+    paths:
+    - .github/workflows/mc550-core-canary.yml
+permissions: {}
+jobs:
+  prepare-source:
+    outputs:
+      artifact-key: ${{ steps.pack-source.outputs.artifact-key }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GIT_CONFIG_COUNT: '1'
+      GIT_CONFIG_KEY_0: http.version
+      GIT_CONFIG_VALUE_0: HTTP/1.1
+    permissions:
+      contents: read
+    concurrency:
+      group: flagquantum-gh-5
+      queue: max
+    steps:
+    - name: Restore verified source through the GitHub API
+      id: archive-source
+      if: runner.environment == 'self-hosted'
+      continue-on-error: true
+      timeout-minutes: 20
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        python3 - <<'PYTHON'
+        import hashlib
+        import json
+        import os
+        import runpy
+        from pathlib import Path
+        from urllib.request import Request, urlopen
+
+        repo = os.environ["GITHUB_REPOSITORY"]
+        sha = os.environ["GITHUB_SHA"]
+        owner, name = repo.split("/", 1)
+        query = """query($owner:String!,$name:String!,$expression:String!){
+          repository(owner:$owner,name:$name){object(expression:$expression){
+            ... on Blob{oid byteSize isBinary isTruncated text}
+          }}
+        }"""
+        request = Request(
+            os.environ["GITHUB_GRAPHQL_URL"],
+            data=json.dumps({"query": query, "variables": {
+                "owner": owner, "name": name,
+                "expression": f"{sha}:tools/ci/ci_source_archive.py",
+            }}).encode(),
+            headers={
+                "Authorization": f"Bearer {os.environ['GH_TOKEN']}",
+                "Content-Type": "application/json",
+            },
+        )
+        with urlopen(request, timeout=30) as response:
+            result = json.load(response)
+        if result.get("errors"):
+            raise ValueError("GitHub rejected the source helper query")
+        metadata = result["data"]["repository"]["object"]
+        if metadata["isBinary"] or metadata["isTruncated"]:
+            raise ValueError("The source helper text is incomplete")
+        code = metadata["text"].encode()
+        digest = hashlib.sha1(b"blob " + str(len(code)).encode() + b"\0" + code)
+        if len(code) != metadata["byteSize"] or digest.hexdigest() != metadata["oid"]:
+            raise ValueError("The source helper does not match its Git blob SHA")
+        helper = Path(os.environ["RUNNER_TEMP"]) / "ci_source_archive.py"
+        helper.write_bytes(code)
+        runpy.run_path(str(helper), run_name="__main__")
+        PYTHON
+    - name: Clear sparse checkout state from a previous job
+      if: steps.archive-source.outcome != 'success'
+      run: |
+        if [ -d .git ]; then
+          git sparse-checkout disable
+          rm -f .git/info/sparse-checkout
+          git config --local --unset core.sparseCheckout || true
+          git config --local remote.origin.url "https://github.com/${{ github.repository }}"
+        fi
+    - uses: actions/checkout@v4
+      if: steps.archive-source.outcome != 'success'
+      with:
+        persist-credentials: false
+        fetch-depth: 16
+    - name: Pack the exact commit and its complete tree for the A800 runners
+      id: pack-source
+      run: |
+        set -o pipefail
+        echo "artifact-key=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
+        staging="$(mktemp -d "$RUNNER_TEMP/ci-source-producer.XXXXXXXX")"
+        echo "staging-root=$staging" >> "$GITHUB_OUTPUT"
+        echo "full-path=$staging/full" >> "$GITHUB_OUTPUT"
+        echo "incremental-path=$staging/incremental" >> "$GITHUB_OUTPUT"
+        mkdir "$staging/full" "$staging/incremental"
+        test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+        git rev-parse HEAD > "$staging/full/source.sha"
+        git rev-list --objects --no-walk HEAD | git pack-objects --stdout > "$staging/full/source.pack"
+        cp "$staging/full/source.sha" "$staging/incremental/source.sha"
+        base="${FQ_CI_SOURCE_BASE:-}"
+        # PR consumers already cache earlier PR trees, rather than just main.
+        if [ -z "$base" ] && [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then
+          base="$(git rev-parse --verify 'HEAD^2~8' 2>/dev/null || git merge-base HEAD^1 HEAD^2 2>/dev/null || true)"
+        fi
+        if [ -z "$base" ]; then
+          base="$(git rev-list --first-parent --max-count=9 HEAD | tail -n 1)"
+        fi
+        {
+          git rev-parse HEAD
+          git rev-list --objects 'HEAD^{tree}' "^${base}^{tree}"
+          # Carry recent PR revisions, including unpublished intermediate changes.
+          # Older missing objects still use the verified repair/full fallback.
+          if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && git rev-parse --verify 'HEAD^2' >/dev/null 2>&1; then
+            recent_base="$(git rev-parse --verify 'HEAD^2~8' 2>/dev/null || git merge-base HEAD^1 HEAD^2 2>/dev/null || true)"
+            if [ -n "$recent_base" ]; then
+              git rev-list --objects 'HEAD^{tree}' "^${recent_base}^{tree}"
+            fi
+          fi
+          # Carry the Git path proof for bounded API repair of cache misses.
+          git rev-parse 'HEAD^{tree}' 'HEAD:tools' 'HEAD:tools/ci' 'HEAD:tools/ci/ci_source_archive.py'
+        } | git pack-objects --stdout > "$staging/incremental/source.pack"
+    - uses: ./.github/actions/upload-artifact
+      timeout-minutes: 6
+      with:
+        name: ci-source-incremental-${{ github.run_id }}-${{ github.run_attempt }}
+        path: ${{ steps.pack-source.outputs.incremental-path }}
+        retention-days: 1
+        compression-level: 0
+    - uses: ./.github/actions/upload-artifact
+      timeout-minutes: 6
+      with:
+        name: ci-source-${{ github.run_id }}-${{ github.run_attempt }}
+        path: ${{ steps.pack-source.outputs.full-path }}
+        retention-days: 1
+        compression-level: 0
+    - name: Remove this producer's temporary source packs
+      if: ${{ always() && steps.pack-source.outputs.staging-root != '' }}
+      env:
+        FQ_SOURCE_STAGING: ${{ steps.pack-source.outputs.staging-root }}
+      run: rm -rf -- "$FQ_SOURCE_STAGING"
+  cpu-core-3-12-tests:
+    needs: prepare-source
+    runs-on:
+    - self-hosted
+    - linux
+    - x64
+    - flagquantum-cpu
+    - mc550-122
+    - cpu01
+    permissions:
+      actions: read
+      contents: read
+      packages: read
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+        - 0
+    env:
+      OMP_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      CUDA_VISIBLE_DEVICES: ''
+    concurrency:
+      group: flagquantum-mc550-core-canary-${{ github.run_id }}
+      queue: max
+    steps:
+    - name: Allocate an isolated source area for this job
+      id: source-stage
+      run: |
+        root="$(mktemp -d "$RUNNER_TEMP/fq-source.XXXXXXXX")"
+        echo "path=$root/input" >> "$GITHUB_OUTPUT"
+        echo "FQ_CI_SOURCE_DIR=$root/input" >> "$GITHUB_ENV"
+        echo "FQ_CI_INDEX_FILE=$root/runner.index" >> "$GITHUB_ENV"
+    - uses: actions/download-artifact@v8.0.2
+      id: source-incremental-download
+      timeout-minutes: 1
+      continue-on-error: true
+      with:
+        digest-mismatch: error
+        name: ci-source-incremental-${{ needs.prepare-source.outputs.artifact-key }}
+        path: ${{ steps.source-stage.outputs.path }}
+    - name: Recover source artifact using verified HTTP/1 transport
+      id: source-incremental-retry
+      if: ${{ !cancelled() && steps.source-incremental-download.outcome == 'failure' }}
+      timeout-minutes: 7
+      env:
+        GH_TOKEN: ${{ github.token }}
+        FQ_CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        FQ_CI_SOURCE_ARTIFACT: ci-source-incremental-${{ needs.prepare-source.outputs.artifact-key }}
+        FQ_CI_SOURCE_OUTPUT: ${{ steps.source-stage.outputs.path }}-incremental-retry
+      run: |
+        timeout --kill-after=5s 415s python3 - <<'PYTHON'
+        import hashlib
+        import json
+        import os
+        import runpy
+        import sys
+        import tempfile
+        from pathlib import Path
+        from http.client import IncompleteRead, RemoteDisconnected
+        from urllib.error import HTTPError, URLError
+        from urllib.request import Request, urlopen
+
+        owner, repository = os.environ["GITHUB_REPOSITORY"].split("/", 1)
+        query = """query($owner:String!,$name:String!,$expression:String!){
+          repository(owner:$owner,name:$name){object(expression:$expression){
+            ... on Blob{oid byteSize isBinary isTruncated text}
+          }}
+        }"""
+        request = Request(
+            os.environ["GITHUB_GRAPHQL_URL"],
+            data=json.dumps({"query": query, "variables": {
+                "owner": owner, "name": repository,
+                "expression": os.environ["GITHUB_SHA"] + ":tools/ci/ci_source_archive.py",
+            }}).encode(),
+            headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                     "Content-Type": "application/json"},
+        )
+        for attempt in range(3):
+            try:
+                with urlopen(request, timeout=10) as response:
+                    result = json.load(response)
+                break
+            except HTTPError as error:
+                if error.code not in (408, 429) and not 500 <= error.code <= 599:
+                    raise
+                if attempt == 2:
+                    raise
+            except (URLError, RemoteDisconnected, IncompleteRead, TimeoutError):
+                if attempt == 2:
+                    raise
+        if result.get("errors"):
+            raise ValueError("GitHub rejected the source retry helper query")
+        metadata = result["data"]["repository"]["object"]
+        if metadata["isBinary"] or metadata["isTruncated"]:
+            raise ValueError("The source retry helper text is incomplete")
+        code = metadata["text"].encode()
+        digest = hashlib.sha1(b"blob " + str(len(code)).encode() + b"\0" + code)
+        if len(code) != metadata["byteSize"] or digest.hexdigest() != metadata["oid"]:
+            raise ValueError("The source retry helper does not match its Git blob SHA")
+        with tempfile.TemporaryDirectory(prefix="ci-source-retry-helper-", dir=os.environ["RUNNER_TEMP"]) as temporary:
+            helper = Path(temporary) / "ci_source_archive.py"
+            helper.write_bytes(code)
+            sys.argv = [str(helper), "--download-artifact", os.environ["FQ_CI_SOURCE_ARTIFACT"],
+                        "--artifact-output", os.environ["FQ_CI_SOURCE_OUTPUT"]]
+            runpy.run_path(str(helper), run_name="__main__")
+        PYTHON
+    - name: Use the successful incremental source retry
+      id: source-incremental-promote
+      if: ${{ steps.source-incremental-retry.outcome == 'success' }}
+      env:
+        FQ_CI_SOURCE_DIR: ${{ steps.source-stage.outputs.path }}
+      run: |
+        previous="$FQ_CI_SOURCE_DIR-incremental-abandoned"
+        retry="$FQ_CI_SOURCE_DIR-incremental-retry"
+        test ! -e "$previous"
+        if [ -e "$FQ_CI_SOURCE_DIR" ]; then
+          mv "$FQ_CI_SOURCE_DIR" "$previous"
+        fi
+        mv "$retry" "$FQ_CI_SOURCE_DIR"
+    - name: Check whether cached Git objects complete the source tree
+      id: source-cache
+      run: |
+        sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
+        test "$sha" = "$GITHUB_SHA"
+        if [ ! -d .git ]; then
+          git init .
+        fi
+        git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
+        if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
+          git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/cleanup-source.py"
+          python3 "$FQ_CI_SOURCE_DIR/cleanup-source.py" --cleanup-containers
+        fi
+        complete=false
+        if objects="$(git rev-list --objects --missing=print --no-walk "$sha")"; then
+          if ! printf '%s\n' "$objects" | grep -q '^?'; then
+            complete=true
+          fi
+        fi
+        echo "complete=$complete" >> "$GITHUB_OUTPUT"
+    - name: Repair missing cached source objects through the GitHub API
+      id: source-repair
+      if: runner.environment == 'self-hosted' && steps.source-cache.outputs.complete != 'true'
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
+        test "$sha" = "$GITHUB_SHA"
+        git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/repair-source.py"
+        if timeout --kill-after=15s 120s python3 "$FQ_CI_SOURCE_DIR/repair-source.py"; then
+          echo "complete=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "complete=false" >> "$GITHUB_OUTPUT"
+        fi
+    - uses: actions/download-artifact@v8.0.2
+      id: source-full-download
+      timeout-minutes: 2
+      continue-on-error: true
+      if: steps.source-cache.outputs.complete != 'true' && steps.source-repair.outputs.complete != 'true'
+      with:
+        digest-mismatch: error
+        name: ci-source-${{ needs.prepare-source.outputs.artifact-key }}
+        path: ${{ steps.source-stage.outputs.path }}
+    - name: Recover source artifact using verified HTTP/1 transport
+      id: source-full-retry
+      if: ${{ !cancelled() && steps.source-full-download.outcome == 'failure' }}
+      timeout-minutes: 7
+      env:
+        GH_TOKEN: ${{ github.token }}
+        FQ_CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        FQ_CI_SOURCE_ARTIFACT: ci-source-${{ needs.prepare-source.outputs.artifact-key }}
+        FQ_CI_SOURCE_OUTPUT: ${{ steps.source-stage.outputs.path }}-full-retry
+      run: |
+        timeout --kill-after=5s 415s python3 - <<'PYTHON'
+        import hashlib
+        import json
+        import os
+        import runpy
+        import sys
+        import tempfile
+        from pathlib import Path
+        from http.client import IncompleteRead, RemoteDisconnected
+        from urllib.error import HTTPError, URLError
+        from urllib.request import Request, urlopen
+
+        owner, repository = os.environ["GITHUB_REPOSITORY"].split("/", 1)
+        query = """query($owner:String!,$name:String!,$expression:String!){
+          repository(owner:$owner,name:$name){object(expression:$expression){
+            ... on Blob{oid byteSize isBinary isTruncated text}
+          }}
+        }"""
+        request = Request(
+            os.environ["GITHUB_GRAPHQL_URL"],
+            data=json.dumps({"query": query, "variables": {
+                "owner": owner, "name": repository,
+                "expression": os.environ["GITHUB_SHA"] + ":tools/ci/ci_source_archive.py",
+            }}).encode(),
+            headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                     "Content-Type": "application/json"},
+        )
+        for attempt in range(3):
+            try:
+                with urlopen(request, timeout=10) as response:
+                    result = json.load(response)
+                break
+            except HTTPError as error:
+                if error.code not in (408, 429) and not 500 <= error.code <= 599:
+                    raise
+                if attempt == 2:
+                    raise
+            except (URLError, RemoteDisconnected, IncompleteRead, TimeoutError):
+                if attempt == 2:
+                    raise
+        if result.get("errors"):
+            raise ValueError("GitHub rejected the source retry helper query")
+        metadata = result["data"]["repository"]["object"]
+        if metadata["isBinary"] or metadata["isTruncated"]:
+            raise ValueError("The source retry helper text is incomplete")
+        code = metadata["text"].encode()
+        digest = hashlib.sha1(b"blob " + str(len(code)).encode() + b"\0" + code)
+        if len(code) != metadata["byteSize"] or digest.hexdigest() != metadata["oid"]:
+            raise ValueError("The source retry helper does not match its Git blob SHA")
+        with tempfile.TemporaryDirectory(prefix="ci-source-retry-helper-", dir=os.environ["RUNNER_TEMP"]) as temporary:
+            helper = Path(temporary) / "ci_source_archive.py"
+            helper.write_bytes(code)
+            sys.argv = [str(helper), "--download-artifact", os.environ["FQ_CI_SOURCE_ARTIFACT"],
+                        "--artifact-output", os.environ["FQ_CI_SOURCE_OUTPUT"]]
+            runpy.run_path(str(helper), run_name="__main__")
+        PYTHON
+    - name: Use the successful full source retry
+      id: source-full-promote
+      if: ${{ steps.source-full-retry.outcome == 'success' }}
+      env:
+        FQ_CI_SOURCE_DIR: ${{ steps.source-stage.outputs.path }}
+      run: |
+        previous="$FQ_CI_SOURCE_DIR-full-abandoned"
+        retry="$FQ_CI_SOURCE_DIR-full-retry"
+        test ! -e "$previous"
+        if [ -e "$FQ_CI_SOURCE_DIR" ]; then
+          mv "$FQ_CI_SOURCE_DIR" "$previous"
+        fi
+        mv "$retry" "$FQ_CI_SOURCE_DIR"
+    - name: Restore and verify this run's exact source commit
+      run: |
+        sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
+        test "$sha" = "$GITHUB_SHA"
+        if [ ! -d .git ]; then
+          git init .
+        fi
+        git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
+        printf '%s\n' "$sha" >> .git/shallow
+        sort -u .git/shallow -o .git/shallow
+        git config --worktree core.sparseCheckout false
+        git config --worktree core.sparseCheckoutCone false
+        rm -f .git/info/sparse-checkout
+        GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git read-tree --empty
+        GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git checkout --force --detach "$sha"
+        GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git clean -ffdx
+        test "$(GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git rev-parse HEAD)" = "$GITHUB_SHA"
+        echo "GIT_INDEX_FILE=$FQ_CI_INDEX_FILE" >> "$GITHUB_ENV"
+    - name: Verify the selected CPU pool recipient qualification
+      if: runner.environment == 'self-hosted'
+      run: python3 -I tools/ci/ci_cpu_cache_qualification.py --profile core-py3.12
+    - uses: ./.github/actions/offline-cpu
+      with:
+        profile: core-py3.12
+        registry-token: ${{ github.token }}
+        require-cached: ${{ runner.environment == 'self-hosted' }}
+    - name: Measure CPU and memory limits
+      run: python -I tools/ci/ci_cpu_budget.py
+    - name: Verify dependency consistency and the CPU-only PyTorch build
+      run: |
+        python -m pip check
+        python -c "import torch; assert torch.version.cuda is None"
+    - name: Run smoke and unit tests with bounded workers
+      env:
+        PYTEST_ADDOPTS: -n ${{ env.FQ_PYTEST_WORKERS }} --dist=worksteal --durations=50 --junitxml=${{ env.FQ_CI_REPORT_DIR }}/pytest.xml
+      run: python tools/ci/ci_tier.py pr-default --shard-count 8 --shard-index ${{ matrix.shard }}
+    - name: Prove JAX is absent from the PyTorch-only environment
+      run: python -c "import importlib.util; assert importlib.util.find_spec('jax') is None"
+    - name: Prove NumPy is absent from the PyTorch-only environment
+      run: python -c "import importlib.util; assert importlib.util.find_spec('numpy') is None"
+    - name: Prove external quantum frameworks are absent from core
+      run: python -c "import importlib.util; assert all(importlib.util.find_spec(name) is None for name in ('cirq', 'cudaq', 'pennylane', 'qiskit', 'qiskit_aer', 'braket', 'quark'))"
+    - name: Prove core import does not load JAX
+      run: python -m pytest tests/smoke/test_no_jax_core.py -q
+    - name: Retain resource limits and pytest timing reports
+      if: ${{ always() && env.FQ_CI_REPORT_DIR != '' }}
+      uses: ./.github/actions/upload-artifact
+      timeout-minutes: 6
+      with:
+        name: cpu-report-${{ github.job }}-${{ strategy.job-index || '0' }}
+        path: ${{ env.FQ_CI_REPORT_DIR }}
+        retention-days: 7
