@@ -206,7 +206,10 @@ jobs:
           if descriptor["annotations"]["org.opencontainers.image.ref.name"] != image.rsplit(":", 1)[1]:
               raise SystemExit("Exported reference does not match the published image")
           image_index = json.loads(payload)
-          if image_index.get("mediaType") != "application/vnd.oci.image.index.v1+json":
+          if image_index.get("mediaType") not in {
+              "application/vnd.oci.image.index.v1+json",
+              "application/vnd.docker.distribution.manifest.list.v2+json",
+          }:
               raise SystemExit("Exported image index has an unsupported media type")
           platform_descriptors = [
               candidate

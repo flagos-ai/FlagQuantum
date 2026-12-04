@@ -327,7 +327,9 @@ def test_export_pins_oci_manifests_instead_of_local_docker_ids(
         index_payload = json.dumps(
             {
                 "schemaVersion": 2,
-                "mediaType": "application/vnd.oci.image.index.v1+json",
+                "mediaType": (
+                    "application/vnd.docker.distribution.manifest.list.v2+json"
+                ),
                 "manifests": platform_descriptors,
             }
         ).encode()

@@ -168,7 +168,10 @@ jobs:
               if digest != source[profile]["registry_digest"]:
                   raise SystemExit(f"Exported index identity changed for {profile}")
               image_index = json.loads(payload)
-              if image_index.get("mediaType") != "application/vnd.oci.image.index.v1+json":
+              if image_index.get("mediaType") not in {
+                  "application/vnd.oci.image.index.v1+json",
+                  "application/vnd.docker.distribution.manifest.list.v2+json",
+              }:
                   raise SystemExit(f"Exported image index has an unsupported media type for {profile}")
               platform_descriptors = [
                   candidate
