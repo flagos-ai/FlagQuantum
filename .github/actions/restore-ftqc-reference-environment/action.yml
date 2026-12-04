@@ -32,11 +32,12 @@ runs:
           --profile "$FQ_REFERENCE_PROFILE"
         if [ "$FQ_REFERENCE_PROFILE" = full ]; then
           python -c "import galois, kickmix, qualtran; assert hasattr(kickmix, 'Simulator')"
+          echo "FLAGQUANTUM_REQUIRE_FTQC_DEPENDENCIES=1" >> "$GITHUB_ENV"
         elif [ "$FQ_REFERENCE_PROFILE" = graphviz ]; then
           python -c "import graphviz, numpy, pydot, pytest, qualtran, torch"
+          echo "FLAGQUANTUM_REQUIRE_FTQC_DEPENDENCIES=0" >> "$GITHUB_ENV"
         else
           echo "Unknown reference artifact profile: $FQ_REFERENCE_PROFILE" >&2
           exit 1
         fi
-        echo "FLAGQUANTUM_REQUIRE_FTQC_DEPENDENCIES=1" >> "$GITHUB_ENV"
         echo "PYTHONPATH=$(realpath ../ftqc-reference-env)" >> "$GITHUB_ENV"
