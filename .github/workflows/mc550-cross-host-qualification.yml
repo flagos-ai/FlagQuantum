@@ -1,0 +1,65 @@
+name: Qualify the first MC550 slots across all hosts
+
+on:
+  push:
+    branches: [ci/cpu-profile-capacity-probe]
+    paths: [.github/workflows/mc550-cross-host-qualification.yml]
+
+permissions: {}
+
+jobs:
+  inspect-profiles:
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        host: [mc550-111, mc550-112, mc550-121]
+        slot: [cpu01, cpu02]
+    runs-on: [self-hosted, linux, x64, flagquantum-cpu, "${{ matrix.host }}", "${{ matrix.slot }}"]
+    timeout-minutes: 5
+    steps:
+      - name: Test each locked profile without provisioning or pulling images
+        env:
+          EXPECTED_RUNNER: fq-${{ matrix.host }}-${{ matrix.slot }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          lock_blob=5d3148ea37cc4eb4817753e9cb72755ba69cbfd9
+          lock=$(mktemp "$RUNNER_TEMP/fq-profile-lock.XXXXXXXX")
+          trap 'rm -f -- "$lock"' EXIT
+          curl --silent --show-error --fail --max-time 30 \
+            -H 'Accept: application/vnd.github.raw+json' \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/git/blobs/$lock_blob" > "$lock"
+          test "$(git hash-object "$lock")" = "$lock_blob"
+          test "$RUNNER_NAME" = "$EXPECTED_RUNNER"
+          qualified=0
+          printf 'Recipient: %s\nLock: %s\n' "$RUNNER_NAME" "$lock_blob"
+          while read -r profile image archive_digest; do
+            if ! docker image inspect "$archive_digest" >/dev/null 2>&1; then
+              printf '%s missing\n' "$profile"
+              continue
+            fi
+            if timeout --kill-after=5s 45s docker run --rm --pull never --network none \
+              "$archive_digest" python -m pip check && \
+              timeout --kill-after=5s 45s docker run --rm --pull never --network none \
+              "$archive_digest" python -c 'import torch; assert torch.version.cuda is None'; then
+              if [ "$profile" = coverage-py3.12 ]; then
+                if ! timeout --kill-after=5s 45s docker run --rm --pull never --network none \
+                  -e JAX_PLATFORMS=cpu "$archive_digest" python -c \
+                  'import jax; from pyscf import ao2mo, gto, scf; assert jax.default_backend() == "cpu"'; then
+                  printf '%s failed\n' "$profile"
+                  continue
+                fi
+              elif ! timeout --kill-after=5s 45s docker run --rm --pull never --network none \
+                "$archive_digest" python -c \
+                'import importlib.util as u; assert all(u.find_spec(name) is None for name in ("numpy", "jax", "cirq", "qiskit", "pennylane", "braket", "cudaq"))'; then
+                printf '%s failed\n' "$profile"
+                continue
+              fi
+              qualified=$((qualified + 1))
+              printf '%s qualified\n' "$profile"
+            else
+              printf '%s failed\n' "$profile"
+            fi
+          done < "$lock"
+          test "$qualified" -eq 4
