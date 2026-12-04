@@ -16,7 +16,11 @@ from tools.development import notebook_publication_check as native
 from tools.development.notebook_catalog import notebook_sections
 from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 
-pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
+pytestmark = [
+    pytest.mark.unit,
+    pytest.mark.ftqc_reference,
+    pytest.mark.usefixtures("independent_git_index"),
+]
 
 
 def git(root: Path, *args: str) -> str:

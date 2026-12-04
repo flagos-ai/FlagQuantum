@@ -15,7 +15,11 @@ from tools.development import process
 from tools.development.environment import PreparedEnvironment
 from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 
-pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
+pytestmark = [
+    pytest.mark.unit,
+    pytest.mark.ftqc_reference,
+    pytest.mark.usefixtures("independent_git_index"),
+]
 
 
 @pytest.fixture
@@ -173,9 +177,7 @@ def git(root: Path, *arguments: str) -> str:
 
 
 @pytest.fixture
-def checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, str, str]:
-    # The CI checkout index belongs to a different object database.
-    monkeypatch.delenv("GIT_INDEX_FILE", raising=False)
+def checkout(tmp_path: Path) -> tuple[Path, str, str]:
     git(tmp_path, "init", "-q")
     git(tmp_path, "config", "user.name", "FlagQuantum")
     git(tmp_path, "config", "user.email", "liuwei.chem.phys@gmail.com")

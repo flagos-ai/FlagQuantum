@@ -14,7 +14,11 @@ import yaml
 from tests.unit.test_development_tools import REFERENCE
 from tools.docs.check_docs_links import violations
 
-pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
+pytestmark = [
+    pytest.mark.unit,
+    pytest.mark.ftqc_reference,
+    pytest.mark.usefixtures("independent_git_index"),
+]
 ROOT = Path(__file__).resolve().parents[2]
 
 

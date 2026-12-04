@@ -20,7 +20,11 @@ from tools.development import context_bundle as native
 from tools.development import process
 from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 
-pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
+pytestmark = [
+    pytest.mark.unit,
+    pytest.mark.ftqc_reference,
+    pytest.mark.usefixtures("independent_git_index"),
+]
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = REFERENCE / "dev_tools/repomix/repomix-driver.py"
 PACKER = REFERENCE / "repomix-deps/node_modules/.bin/repomix"

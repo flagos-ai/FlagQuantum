@@ -16,7 +16,11 @@ from tools.development import process
 from tools.development.environment import PreparedEnvironment
 from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 
-pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
+pytestmark = [
+    pytest.mark.unit,
+    pytest.mark.ftqc_reference,
+    pytest.mark.usefixtures("independent_git_index"),
+]
 
 
 def test_source_command_arguments_output_and_errors(

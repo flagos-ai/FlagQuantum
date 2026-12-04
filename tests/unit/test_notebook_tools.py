@@ -37,7 +37,11 @@ from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 # nbformat exposes untyped optional I/O; validate nodes at this boundary.
 nbformat = import_module("nbformat")
 
-pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
+pytestmark = [
+    pytest.mark.unit,
+    pytest.mark.ftqc_reference,
+    pytest.mark.usefixtures("independent_git_index"),
+]
 
 
 @pytest.fixture

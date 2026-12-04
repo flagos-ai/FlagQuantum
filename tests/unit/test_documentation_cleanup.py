@@ -17,7 +17,11 @@ from tools.development import documentation_cleanup as native
 from tools.development.notebook_publication import publish_notebooks
 from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 
-pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
+pytestmark = [
+    pytest.mark.unit,
+    pytest.mark.ftqc_reference,
+    pytest.mark.usefixtures("independent_git_index"),
+]
 ROOT = Path(__file__).resolve().parents[2]
 
 

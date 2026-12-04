@@ -17,7 +17,11 @@ from tests.unit.test_development_tools import REFERENCE
 from tools.development import process, typecheck_command
 from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 
-pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
+pytestmark = [
+    pytest.mark.unit,
+    pytest.mark.ftqc_reference,
+    pytest.mark.usefixtures("independent_git_index"),
+]
 
 
 def test_frozen_complete_typing_sources() -> None:

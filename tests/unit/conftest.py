@@ -11,6 +11,12 @@ import pytest
 from tests._reference_dependencies import unavailable_reference
 
 
+@pytest.fixture
+def independent_git_index(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let temporary repositories use their own index under CI."""
+    monkeypatch.delenv("GIT_INDEX_FILE", raising=False)
+
+
 @pytest.fixture(scope="module")
 def tensor_reference() -> Iterator[None]:
     """Keep the tensor source release separate from Qualtran's Quimb release."""

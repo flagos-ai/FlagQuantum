@@ -17,7 +17,11 @@ from tools.development import process, pytest_command
 from tools.development.changed_tests import changed_test_paths, comparison_revision
 from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 
-pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
+pytestmark = [
+    pytest.mark.unit,
+    pytest.mark.ftqc_reference,
+    pytest.mark.usefixtures("independent_git_index"),
+]
 
 
 def git(root: Path, *arguments: str) -> str:

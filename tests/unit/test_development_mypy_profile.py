@@ -17,7 +17,11 @@ from tests.unit.test_development_tools import REFERENCE
 from tools.development import process, typecheck_command
 from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 
-pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
+pytestmark = [
+    pytest.mark.unit,
+    pytest.mark.ftqc_reference,
+    pytest.mark.usefixtures("independent_git_index"),
+]
 ROOT = Path(__file__).resolve().parents[2]
 DEPENDENCIES = REFERENCE / "mypy-profile-deps"
 SOURCE = REFERENCE / "dev_tools/conf/mypy.ini"
