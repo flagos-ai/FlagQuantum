@@ -259,11 +259,26 @@ def test_provisioned_environment_never_logs_in_or_pulls(
         assert not any(call[0] == "run" for call in calls)
 
 
-@pytest.mark.parametrize("fault", ["none", "changed_identity", "corrupt_manifest"])
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "none",
+        "changed_identity",
+        "corrupt_manifest",
+        "unknown_reference",
+        "duplicate_reference",
+    ],
+)
+@pytest.mark.parametrize("reference_form", ["digest", "cache_tag"])
 @pytest.mark.parametrize("producer", ["export", "publish"])
 def test_export_pins_oci_manifests_instead_of_local_docker_ids(
-    tmp_path: Path, fault: str, producer: str
+    tmp_path: Path, fault: str, reference_form: str, producer: str
 ) -> None:
+    if producer == "publish" and (
+        reference_form == "cache_tag"
+        or fault in {"unknown_reference", "duplicate_reference"}
+    ):
+        pytest.skip("These export-only cases are covered by the export producer")
     workflow = yaml.safe_load(
         (
             ROOT
@@ -286,11 +301,24 @@ def test_export_pins_oci_manifests_instead_of_local_docker_ids(
     files: dict[str, bytes] = {}
     descriptors = []
     rows = []
+    mappings = []
+    first_reference = ""
     profiles = ("core-py3.10", "core-py3.11", "core-py3.12", "coverage-py3.12")
     for index, profile in enumerate(profiles if producer == "export" else profiles[:1]):
-        reference = str(index + 1) * 64
+        reference_digest = str(index + 1) * 64
+        reference = (
+            f"flagquantum-ci-cache:{reference_digest}"
+            if reference_form == "cache_tag"
+            else reference_digest
+        )
+        if index == 0 and fault == "unknown_reference":
+            reference = "unmapped-reference"
+        elif index == 1 and fault == "duplicate_reference":
+            reference = first_reference
+        if index == 0:
+            first_reference = reference
         payload = json.dumps(
-            {"schemaVersion": 2, "config": {"digest": reference}}
+            {"schemaVersion": 2, "config": {"digest": reference_digest}}
         ).encode()
         digest = hashlib.sha256(payload).hexdigest()
         files[f"blobs/sha256/{digest}"] = (
@@ -312,7 +340,11 @@ def test_export_pins_oci_manifests_instead_of_local_docker_ids(
         )
         expected = "0" * 64 if fault == "changed_identity" and index == 0 else digest
         rows.append(
-            f"{profile} ghcr.io/flagos-ai/flagquantum-ci@sha256:{reference} sha256:{expected}\n"
+            f"{profile} ghcr.io/flagos-ai/flagquantum-ci@sha256:{reference_digest} sha256:{expected}\n"
+        )
+        mappings.append(
+            f"{profile}\tghcr.io/flagos-ai/flagquantum-ci@sha256:"
+            f"{reference_digest}\tflagquantum-ci-cache:{reference_digest}\n"
         )
     files["index.json"] = json.dumps(
         {
@@ -326,6 +358,8 @@ def test_export_pins_oci_manifests_instead_of_local_docker_ids(
             entry.size = len(payload)
             archive.addfile(entry, io.BytesIO(payload))
     (tmp_path / "source.lock").write_text("".join(rows))
+    if producer == "export":
+        (tmp_path / "export.map").write_text("".join(mappings))
     published_archive = io.BytesIO()
     with tarfile.open(fileobj=published_archive, mode="w") as archive:
         for name, payload in files.items():
@@ -357,16 +391,19 @@ def test_export_pins_oci_manifests_instead_of_local_docker_ids(
     else:
         assert result.returncode != 0
         assert not (tmp_path / "images.lock").exists()
-        assert (
-            (
+        if fault == "changed_identity":
+            message = (
                 "Export identity changed"
                 if producer == "export"
                 else "Exported reference does not match"
             )
-            in result.stderr.decode()
-            if fault == "changed_identity"
-            else "Exported manifest does not match its digest" in result.stderr.decode()
-        )
+        elif fault == "corrupt_manifest":
+            message = "Exported manifest does not match its digest"
+        elif fault == "unknown_reference":
+            message = "Unknown or ambiguous exported reference"
+        else:
+            message = "Duplicate exported reference"
+        assert message in result.stderr.decode()
 
 
 @pytest.mark.parametrize(

@@ -53,12 +53,21 @@ jobs:
           unset FQ_REGISTRY_TOKEN
           cd "$RUNNER_TEMP/ci-image-bundle"
           images=()
+          : > export.map
           while read -r profile image expected_archive; do
             [[ "$profile" =~ ^(core-py3\.(10|11|12)|coverage-py3\.12)$ ]]
             [[ "$image" =~ ^ghcr\.io/flagos-ai/flagquantum-ci@sha256:[a-f0-9]{64}$ ]]
+            [[ "$expected_archive" =~ ^sha256:[a-f0-9]{64}$ ]]
             timeout --kill-after=15s 450s docker pull "$image"
             cache="flagquantum-ci-cache:${image##*:}"
             docker tag "$image" "$cache"
+            if ! docker image inspect "$cache" \
+              --format '{{range .RepoDigests}}{{println .}}{{end}}' |
+              grep -Fxq "$image"; then
+              echo "::error::$profile does not retain the registry digest from source.lock"
+              exit 1
+            fi
+            printf '%s\t%s\t%s\n' "$profile" "$image" "$cache" >> export.map
             images+=("$cache")
           done < source.lock
           test "${#images[@]}" -eq 4
@@ -67,8 +76,52 @@ jobs:
           import hashlib
           import json
           import re
+          import sys
           import tarfile
           from pathlib import Path
+
+          digest_pattern = re.compile(r"sha256:([a-f0-9]{64})")
+          source = {}
+          for line in Path("source.lock").read_text().splitlines():
+              fields = line.split()
+              if len(fields) != 3:
+                  raise SystemExit("source.lock must contain profile, image and archive digest")
+              profile, image, archive_digest = fields
+              image_match = re.fullmatch(
+                  r"ghcr\.io/flagos-ai/flagquantum-ci@(sha256:[a-f0-9]{64})",
+                  image,
+              )
+              archive_match = digest_pattern.fullmatch(archive_digest)
+              if image_match is None or archive_match is None:
+                  raise SystemExit(f"Invalid source lock identity for {profile}")
+              if profile in source:
+                  raise SystemExit(f"Duplicate source lock profile {profile}")
+              source[profile] = {
+                  "image": image,
+                  "registry_digest": image_match.group(1),
+                  "archive_digest": archive_digest,
+              }
+          if set(source) != {
+              "core-py3.10",
+              "core-py3.11",
+              "core-py3.12",
+              "coverage-py3.12",
+          }:
+              raise SystemExit("source.lock must contain exactly the four CPU profiles")
+
+          mapped = {}
+          for line in Path("export.map").read_text().splitlines():
+              profile, image, cache_tag = line.split("\t")
+              if profile in mapped:
+                  raise SystemExit(f"Duplicate export mapping for {profile}")
+              if profile not in source or source[profile]["image"] != image:
+                  raise SystemExit(f"Export mapping does not match source.lock for {profile}")
+              expected_tag = "flagquantum-ci-cache:" + source[profile]["registry_digest"][7:]
+              if cache_tag != expected_tag:
+                  raise SystemExit(f"Unexpected cache tag for {profile}")
+              mapped[profile] = {"image": image, "cache_tag": cache_tag}
+          if set(mapped) != set(source):
+              raise SystemExit("export.map must contain every locked CPU profile")
 
           blobs = {}
           with tarfile.open("images.tar.gz", "r|gz") as archive:
@@ -81,26 +134,54 @@ jobs:
           if index["mediaType"] != "application/vnd.oci.image.index.v1+json":
               raise SystemExit("The offline export must use an OCI image index")
           manifests = {}
+          references = set()
           for descriptor in index["manifests"]:
               digest = descriptor["digest"]
-              if not isinstance(digest, str) or not re.fullmatch(r"sha256:[a-f0-9]{64}", digest):
+              if not isinstance(digest, str) or digest_pattern.fullmatch(digest) is None:
                   raise SystemExit("Invalid exported manifest digest")
-              payload = blobs["blobs/sha256/" + digest.split(":")[1]]
+              payload = blobs.get("blobs/sha256/" + digest.split(":")[1])
+              if payload is None:
+                  raise SystemExit(f"Missing exported manifest payload {digest}")
               if hashlib.sha256(payload).hexdigest() != digest.split(":")[1]:
                   raise SystemExit("Exported manifest does not match its digest")
-              reference = descriptor["annotations"]["org.opencontainers.image.ref.name"]
-              if reference in manifests:
-                  raise SystemExit("Duplicate exported profile reference")
-              manifests[reference] = digest
+              annotation = descriptor.get("annotations", {})
+              reference = annotation.get("org.opencontainers.image.ref.name")
+              if not isinstance(reference, str) or not reference:
+                  raise SystemExit("Exported manifest lacks a reference name")
+              if reference in references:
+                  raise SystemExit(f"Duplicate exported reference {reference}")
+              references.add(reference)
+              matches = [
+                  profile
+                  for profile, mapping in mapped.items()
+                  if reference
+                  in {
+                      mapping["cache_tag"],
+                      mapping["cache_tag"].rsplit(":", 1)[1],
+                  }
+              ]
+              if len(matches) != 1:
+                  raise SystemExit(f"Unknown or ambiguous exported reference {reference}")
+              profile = matches[0]
+              if profile in manifests:
+                  raise SystemExit(f"Duplicate exported profile {profile}")
+              manifests[profile] = digest
+              platform = descriptor.get("platform", {})
+              print(
+                  "Exported descriptor: "
+                  f"profile={profile} reference={reference} digest={digest} "
+                  f"platform={platform}",
+                  file=sys.stderr,
+              )
+
           rows = []
-          for line in Path("source.lock").read_text().splitlines():
-              profile, image, *expected = line.split()
-              digest = manifests[image.rsplit(":", 1)[1]]
-              if expected and expected != [digest]:
+          for profile, identity in source.items():
+              if profile not in manifests:
+                  raise SystemExit(f"Missing exported profile {profile}")
+              digest = manifests[profile]
+              if identity["archive_digest"] != digest:
                   raise SystemExit(f"Export identity changed for {profile}; qualify a new lock")
-              rows.append(f"{profile} {image} {digest}\n")
-          if len(rows) != 4:
-              raise SystemExit("The offline bundle must contain every locked CPU profile")
+              rows.append(f"{profile} {identity['image']} {digest}\n")
           Path("images.lock").write_text("".join(rows))
           PYTHON
           sha256sum images.tar.gz images.lock source.lock > SHA256SUMS
