@@ -1,0 +1,39 @@
+name: Check MC550 image transfer
+
+on:
+  push:
+    branches: [ci/cpu-profile-capacity-probe]
+    paths: [.github/workflows/mc550-image-transfer-check.yml]
+
+permissions:
+  actions: read
+
+jobs:
+  check:
+    runs-on: [self-hosted, linux, x64, flagquantum-cpu, mc550-122, cpu02]
+    timeout-minutes: 3
+    steps:
+      - name: Verify a bounded range read from the approved image artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_NAME" = fq-mc550-122-cpu02
+          url=$(curl --silent --show-error --fail --connect-timeout 8 --max-time 18 \
+            --header "Authorization: Bearer $GH_TOKEN" --output /dev/null \
+            --write-out '%{redirect_url}' \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts/15830338315/zip")
+          unset GH_TOKEN
+          case "$url" in
+            https://*.blob.core.windows.net/*|https://*.actions.githubusercontent.com/*) ;;
+            *) echo "::error::Unexpected image artifact download host"; exit 1 ;;
+          esac
+          if ! metrics=$(curl --silent --fail --http1.1 --connect-timeout 8 --max-time 22 \
+            --range 0-1048575 --max-filesize 1048576 --output /dev/null \
+            --write-out '%{http_code} %{size_download} %{speed_download}' "$url"); then
+            printf 'HTTP status, received bytes, bytes/second: %s\n' "$metrics"
+            exit 1
+          fi
+          printf 'HTTP status, received bytes, bytes/second: %s\n' "$metrics"
+          [[ "$metrics" == "206 1048576 "* ]]
