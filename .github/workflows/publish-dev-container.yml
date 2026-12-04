@@ -205,7 +205,40 @@ jobs:
           image = os.environ["FQ_CI_REGISTRY_IMAGE"]
           if descriptor["annotations"]["org.opencontainers.image.ref.name"] != image.rsplit(":", 1)[1]:
               raise SystemExit("Exported reference does not match the published image")
-          print(f"{os.environ['PROFILE']}-py{os.environ['PYTHON_VERSION']} {image} {digest}")
+          image_index = json.loads(payload)
+          if image_index.get("mediaType") != "application/vnd.oci.image.index.v1+json":
+              raise SystemExit("Exported image index has an unsupported media type")
+          platform_descriptors = [
+              candidate
+              for candidate in image_index.get("manifests", [])
+              if candidate.get("platform", {}).get("os") == "linux"
+              and candidate.get("platform", {}).get("architecture") == "amd64"
+          ]
+          if not platform_descriptors:
+              raise SystemExit("Missing linux/amd64 platform manifest")
+          if len(platform_descriptors) != 1:
+              raise SystemExit("Ambiguous linux/amd64 platform manifests")
+          platform_descriptor = platform_descriptors[0]
+          platform_digest = platform_descriptor.get("digest")
+          if not isinstance(platform_digest, str) or not re.fullmatch(
+              r"sha256:[a-f0-9]{64}", platform_digest
+          ):
+              raise SystemExit("Invalid linux/amd64 platform manifest digest")
+          platform_payload = blobs.get(
+              "blobs/sha256/" + platform_digest.split(":")[1]
+          )
+          if platform_payload is None:
+              raise SystemExit("Missing linux/amd64 platform manifest payload")
+          if hashlib.sha256(platform_payload).hexdigest() != platform_digest.split(":")[1]:
+              raise SystemExit("Exported platform manifest does not match its digest")
+          print(
+              "Exported image index: "
+              f"registry_index_digest={digest} "
+              f"platform={platform_descriptor['platform']} "
+              f"platform_manifest_digest={platform_digest}",
+              file=sys.stderr,
+          )
+          print(f"{os.environ['PROFILE']}-py{os.environ['PYTHON_VERSION']} {image} {platform_digest}")
           PYTHON
           timeout --kill-after=15s 300s docker save "$cache" |
             python3 "$RUNNER_TEMP/read-ci-identity.py" | tee image.lock

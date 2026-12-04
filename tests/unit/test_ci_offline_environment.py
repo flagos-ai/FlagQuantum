@@ -265,6 +265,9 @@ def test_provisioned_environment_never_logs_in_or_pulls(
         "none",
         "changed_identity",
         "corrupt_manifest",
+        "corrupt_platform_manifest",
+        "missing_platform_manifest",
+        "ambiguous_platform_manifest",
         "unknown_reference",
         "duplicate_reference",
     ],
@@ -303,13 +306,36 @@ def test_export_pins_oci_manifests_instead_of_local_docker_ids(
     rows = []
     mappings = []
     first_reference = ""
+    registry_image = ""
     profiles = ("core-py3.10", "core-py3.11", "core-py3.12", "coverage-py3.12")
     for index, profile in enumerate(profiles if producer == "export" else profiles[:1]):
-        reference_digest = str(index + 1) * 64
+        platform_payload = json.dumps(
+            {"schemaVersion": 2, "config": {"digest": str(index + 1) * 64}}
+        ).encode()
+        platform_digest = hashlib.sha256(platform_payload).hexdigest()
+        platform_descriptor = {
+            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "digest": f"sha256:{platform_digest}",
+            "size": len(platform_payload),
+            "platform": {"os": "linux", "architecture": "amd64"},
+        }
+        platform_descriptors = [platform_descriptor]
+        if index == 0 and fault == "missing_platform_manifest":
+            platform_descriptors = []
+        elif index == 0 and fault == "ambiguous_platform_manifest":
+            platform_descriptors.append(dict(platform_descriptor))
+        index_payload = json.dumps(
+            {
+                "schemaVersion": 2,
+                "mediaType": "application/vnd.oci.image.index.v1+json",
+                "manifests": platform_descriptors,
+            }
+        ).encode()
+        registry_digest = hashlib.sha256(index_payload).hexdigest()
         reference = (
-            f"flagquantum-ci-cache:{reference_digest}"
+            f"flagquantum-ci-cache:{registry_digest}"
             if reference_form == "cache_tag"
-            else reference_digest
+            else registry_digest
         )
         if index == 0 and fault == "unknown_reference":
             reference = "unmapped-reference"
@@ -317,18 +343,25 @@ def test_export_pins_oci_manifests_instead_of_local_docker_ids(
             reference = first_reference
         if index == 0:
             first_reference = reference
-        payload = json.dumps(
-            {"schemaVersion": 2, "config": {"digest": reference_digest}}
-        ).encode()
-        digest = hashlib.sha256(payload).hexdigest()
-        files[f"blobs/sha256/{digest}"] = (
-            payload + b"corrupt"
+            registry_image = (
+                f"ghcr.io/flagos-ai/flagquantum-ci@sha256:{registry_digest}"
+            )
+        files[f"blobs/sha256/{platform_digest}"] = (
+            platform_payload + b"corrupt"
+            if fault == "corrupt_platform_manifest" and index == 0
+            else platform_payload
+        )
+        files[f"blobs/sha256/{registry_digest}"] = (
+            index_payload + b"corrupt"
             if fault == "corrupt_manifest" and index == 0
-            else payload
+            else index_payload
         )
         descriptors.append(
             {
-                "digest": f"sha256:{digest}",
+                "mediaType": "application/vnd.oci.image.index.v1+json",
+                "digest": f"sha256:{registry_digest}",
+                "size": len(index_payload),
+                "platform": {},
                 "annotations": {
                     "org.opencontainers.image.ref.name": (
                         "0" * 64
@@ -338,13 +371,15 @@ def test_export_pins_oci_manifests_instead_of_local_docker_ids(
                 },
             }
         )
-        expected = "0" * 64 if fault == "changed_identity" and index == 0 else digest
+        expected = (
+            "0" * 64 if fault == "changed_identity" and index == 0 else platform_digest
+        )
         rows.append(
-            f"{profile} ghcr.io/flagos-ai/flagquantum-ci@sha256:{reference_digest} sha256:{expected}\n"
+            f"{profile} ghcr.io/flagos-ai/flagquantum-ci@sha256:{registry_digest} sha256:{expected}\n"
         )
         mappings.append(
             f"{profile}\tghcr.io/flagos-ai/flagquantum-ci@sha256:"
-            f"{reference_digest}\tflagquantum-ci-cache:{reference_digest}\n"
+            f"{registry_digest}\tflagquantum-ci-cache:{registry_digest}\n"
         )
     files["index.json"] = json.dumps(
         {
@@ -373,8 +408,7 @@ def test_export_pins_oci_manifests_instead_of_local_docker_ids(
             **os.environ,
             "PROFILE": "core",
             "PYTHON_VERSION": "3.10",
-            "FQ_CI_REGISTRY_IMAGE": "ghcr.io/flagos-ai/flagquantum-ci@sha256:"
-            + "1" * 64,
+            "FQ_CI_REGISTRY_IMAGE": registry_image,
         },
         input=published_archive.getvalue() if producer == "publish" else None,
         capture_output=True,
@@ -399,6 +433,12 @@ def test_export_pins_oci_manifests_instead_of_local_docker_ids(
             )
         elif fault == "corrupt_manifest":
             message = "Exported manifest does not match its digest"
+        elif fault == "corrupt_platform_manifest":
+            message = "Exported platform manifest does not match its digest"
+        elif fault == "missing_platform_manifest":
+            message = "Missing linux/amd64 platform manifest"
+        elif fault == "ambiguous_platform_manifest":
+            message = "Ambiguous linux/amd64 platform manifests"
         elif fault == "unknown_reference":
             message = "Unknown or ambiguous exported reference"
         else:

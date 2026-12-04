@@ -165,12 +165,49 @@ jobs:
               profile = matches[0]
               if profile in manifests:
                   raise SystemExit(f"Duplicate exported profile {profile}")
-              manifests[profile] = digest
-              platform = descriptor.get("platform", {})
+              if digest != source[profile]["registry_digest"]:
+                  raise SystemExit(f"Exported index identity changed for {profile}")
+              image_index = json.loads(payload)
+              if image_index.get("mediaType") != "application/vnd.oci.image.index.v1+json":
+                  raise SystemExit(f"Exported image index has an unsupported media type for {profile}")
+              platform_descriptors = [
+                  candidate
+                  for candidate in image_index.get("manifests", [])
+                  if candidate.get("platform", {}).get("os") == "linux"
+                  and candidate.get("platform", {}).get("architecture") == "amd64"
+              ]
+              if not platform_descriptors:
+                  raise SystemExit(f"Missing linux/amd64 platform manifest for {profile}")
+              if len(platform_descriptors) != 1:
+                  raise SystemExit(f"Ambiguous linux/amd64 platform manifests for {profile}")
+              platform_descriptor = platform_descriptors[0]
+              platform_digest = platform_descriptor.get("digest")
+              if (
+                  not isinstance(platform_digest, str)
+                  or digest_pattern.fullmatch(platform_digest) is None
+              ):
+                  raise SystemExit(f"Invalid linux/amd64 platform manifest digest for {profile}")
+              platform_payload = blobs.get(
+                  "blobs/sha256/" + platform_digest.split(":")[1]
+              )
+              if platform_payload is None:
+                  raise SystemExit(
+                      f"Missing linux/amd64 platform manifest payload for {profile}"
+                  )
+              if (
+                  hashlib.sha256(platform_payload).hexdigest()
+                  != platform_digest.split(":")[1]
+              ):
+                  raise SystemExit(
+                      f"Exported platform manifest does not match its digest for {profile}"
+                  )
+              manifests[profile] = platform_digest
+              platform = platform_descriptor.get("platform", {})
               print(
-                  "Exported descriptor: "
-                  f"profile={profile} reference={reference} digest={digest} "
-                  f"platform={platform}",
+                  "Exported image index: "
+                  f"profile={profile} reference={reference} "
+                  f"registry_index_digest={digest} platform={platform} "
+                  f"platform_manifest_digest={platform_digest}",
                   file=sys.stderr,
               )
 
