@@ -309,8 +309,26 @@ def test_export_pins_oci_manifests_instead_of_local_docker_ids(
     registry_image = ""
     profiles = ("core-py3.10", "core-py3.11", "core-py3.12", "coverage-py3.12")
     for index, profile in enumerate(profiles if producer == "export" else profiles[:1]):
+        config_payload = json.dumps(
+            {
+                "schemaVersion": 1,
+                "os": "linux",
+                "architecture": "amd64",
+                "variation": profile,
+            }
+        ).encode()
+        config_digest = hashlib.sha256(config_payload).hexdigest()
         platform_payload = json.dumps(
-            {"schemaVersion": 2, "config": {"digest": str(index + 1) * 64}}
+            {
+                "schemaVersion": 2,
+                "mediaType": "application/vnd.oci.image.manifest.v1+json",
+                "config": {
+                    "mediaType": "application/vnd.oci.image.config.v1+json",
+                    "digest": f"sha256:{config_digest}",
+                    "size": len(config_payload),
+                },
+                "layers": [],
+            }
         ).encode()
         platform_digest = hashlib.sha256(platform_payload).hexdigest()
         platform_descriptor = {
@@ -348,6 +366,7 @@ def test_export_pins_oci_manifests_instead_of_local_docker_ids(
             registry_image = (
                 f"ghcr.io/flagos-ai/flagquantum-ci@sha256:{registry_digest}"
             )
+        files[f"blobs/sha256/{config_digest}"] = config_payload
         files[f"blobs/sha256/{platform_digest}"] = (
             platform_payload + b"corrupt"
             if fault == "corrupt_platform_manifest" and index == 0
@@ -446,6 +465,122 @@ def test_export_pins_oci_manifests_instead_of_local_docker_ids(
         else:
             message = "Duplicate exported reference"
         assert message in result.stderr.decode()
+
+
+@pytest.mark.parametrize(
+    ("fault", "expected_exit", "message"),
+    [
+        ("none", 0, "Exported image index:"),
+        ("wrong_platform", 1, "Platform metadata disagrees with image config"),
+        ("missing_config", 1, "Missing image config payload"),
+        ("malformed_config", 1, "Invalid image config JSON"),
+        ("malformed_manifest", 1, "Invalid exported manifest JSON"),
+        ("digest_mismatch", 1, "Exported manifest does not match its digest"),
+        (
+            "unsupported_media_type",
+            1,
+            "Exported image index has unsupported media type",
+        ),
+    ],
+)
+def test_export_accepts_direct_docker_schema2_manifest_with_platform_config(
+    tmp_path: Path, fault: str, expected_exit: int, message: str
+) -> None:
+    workflow = yaml.safe_load(
+        (ROOT / ".github/workflows/prewarm-ci-cpu.yml").read_text()
+    )
+    command = next(
+        step["run"]
+        for step in workflow["jobs"]["export"]["steps"]
+        if "<<'PYTHON'" in step.get("run", "")
+    )
+    script = command.split("<<'PYTHON'\n", 1)[1].split("\nPYTHON", 1)[0]
+    profiles = ("core-py3.10", "core-py3.11", "core-py3.12", "coverage-py3.12")
+    files: dict[str, bytes] = {}
+    descriptors = []
+    rows = []
+    mappings = []
+    for index, profile in enumerate(profiles):
+        image_config = {
+            "architecture": (
+                "arm64" if fault == "wrong_platform" and index == 0 else "amd64"
+            ),
+            "os": "linux",
+            "variation": profile,
+            "rootfs": {"type": "layers", "diff_ids": []},
+        }
+        config_payload = json.dumps(image_config).encode()
+        if fault == "malformed_config" and index == 0:
+            config_payload = b"{"
+        config_digest = hashlib.sha256(config_payload).hexdigest()
+        platform_manifest = {
+            "schemaVersion": 2,
+            "mediaType": (
+                "application/octet-stream"
+                if fault == "unsupported_media_type" and index == 0
+                else "application/vnd.docker.distribution.manifest.v2+json"
+            ),
+            "config": {
+                "mediaType": "application/vnd.docker.container.image.v1+json",
+                "digest": f"sha256:{config_digest}",
+                "size": len(config_payload),
+            },
+            "layers": [],
+        }
+        platform_payload = json.dumps(platform_manifest).encode()
+        if fault == "malformed_manifest" and index == 0:
+            platform_payload = b"{"
+        platform_digest = hashlib.sha256(platform_payload).hexdigest()
+        stored_platform_payload = (
+            platform_payload + b"corrupt"
+            if fault == "digest_mismatch" and index == 0
+            else platform_payload
+        )
+        files[f"blobs/sha256/{platform_digest}"] = stored_platform_payload
+        if not (fault == "missing_config" and index == 0):
+            files[f"blobs/sha256/{config_digest}"] = config_payload
+        image = f"ghcr.io/flagos-ai/flagquantum-ci@sha256:{platform_digest}"
+        descriptors.append(
+            {
+                "mediaType": "application/vnd.docker.distribution.manifest.v2+json",
+                "digest": f"sha256:{platform_digest}",
+                "size": len(stored_platform_payload),
+                "annotations": {
+                    "org.opencontainers.image.ref.name": platform_digest,
+                },
+            }
+        )
+        rows.append(f"{profile} {image} sha256:{platform_digest}\n")
+        mappings.append(f"{profile}\t{image}\tflagquantum-ci-cache:{platform_digest}\n")
+    files["index.json"] = json.dumps(
+        {
+            "mediaType": "application/vnd.oci.image.index.v1+json",
+            "manifests": descriptors,
+        }
+    ).encode()
+    with tarfile.open(tmp_path / "images.tar.gz", "w:gz") as archive:
+        for name, payload in files.items():
+            entry = tarfile.TarInfo(name)
+            entry.size = len(payload)
+            archive.addfile(entry, io.BytesIO(payload))
+    (tmp_path / "source.lock").write_text("".join(rows))
+    (tmp_path / "export.map").write_text("".join(mappings))
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=tmp_path,
+        env={**os.environ, "PROFILE": "core", "PYTHON_VERSION": "3.10"},
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode == expected_exit, result.stderr
+    if expected_exit == 0:
+        assert (tmp_path / "images.lock").read_text() == "".join(rows)
+        assert "platform_manifest_digest=sha256:" in result.stderr
+    else:
+        assert message in result.stderr
+        assert not (tmp_path / "images.lock").exists()
 
 
 @pytest.mark.parametrize(

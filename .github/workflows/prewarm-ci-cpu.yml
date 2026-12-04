@@ -167,27 +167,48 @@ jobs:
                   raise SystemExit(f"Duplicate exported profile {profile}")
               if digest != source[profile]["registry_digest"]:
                   raise SystemExit(f"Exported index identity changed for {profile}")
-              image_index = json.loads(payload)
-              if image_index.get("mediaType") not in {
+              try:
+                  image_index = json.loads(payload)
+              except (UnicodeDecodeError, json.JSONDecodeError) as error:
+                  raise SystemExit(
+                      f"Invalid exported manifest JSON for {profile}"
+                  ) from error
+              if not isinstance(image_index, dict):
+                  raise SystemExit(f"Exported manifest is not an object for {profile}")
+              image_media_type = image_index.get("mediaType")
+              direct_manifest_media_types = {
+                  "application/vnd.docker.distribution.manifest.v2+json",
+              }
+              index_media_types = {
                   "application/vnd.oci.image.index.v1+json",
                   "application/vnd.docker.distribution.manifest.list.v2+json",
-              }:
+              }
+              if image_media_type in direct_manifest_media_types:
+                  platform_digest = digest
+                  platform = {"os": "linux", "architecture": "amd64"}
+              elif image_media_type in index_media_types:
+                  platform_descriptors = [
+                      candidate
+                      for candidate in image_index.get("manifests", [])
+                      if candidate.get("platform", {}).get("os") == "linux"
+                      and candidate.get("platform", {}).get("architecture") == "amd64"
+                  ]
+                  if not platform_descriptors:
+                      raise SystemExit(
+                          f"Missing linux/amd64 platform manifest for {profile}"
+                      )
+                  if len(platform_descriptors) != 1:
+                      raise SystemExit(
+                          f"Ambiguous linux/amd64 platform manifests for {profile}"
+                      )
+                  platform_descriptor = platform_descriptors[0]
+                  platform_digest = platform_descriptor.get("digest")
+                  platform = platform_descriptor.get("platform", {})
+              else:
                   raise SystemExit(
                       f"Exported image index has unsupported media type "
-                      f"{image_index.get('mediaType')!r} for {profile}"
+                      f"{image_media_type!r} for {profile}"
                   )
-              platform_descriptors = [
-                  candidate
-                  for candidate in image_index.get("manifests", [])
-                  if candidate.get("platform", {}).get("os") == "linux"
-                  and candidate.get("platform", {}).get("architecture") == "amd64"
-              ]
-              if not platform_descriptors:
-                  raise SystemExit(f"Missing linux/amd64 platform manifest for {profile}")
-              if len(platform_descriptors) != 1:
-                  raise SystemExit(f"Ambiguous linux/amd64 platform manifests for {profile}")
-              platform_descriptor = platform_descriptors[0]
-              platform_digest = platform_descriptor.get("digest")
               if (
                   not isinstance(platform_digest, str)
                   or digest_pattern.fullmatch(platform_digest) is None
@@ -207,8 +228,73 @@ jobs:
                   raise SystemExit(
                       f"Exported platform manifest does not match its digest for {profile}"
                   )
+              try:
+                  platform_manifest = json.loads(platform_payload)
+              except (UnicodeDecodeError, json.JSONDecodeError) as error:
+                  raise SystemExit(
+                      f"Invalid linux/amd64 platform manifest JSON for {profile}"
+                  ) from error
+              if not isinstance(platform_manifest, dict):
+                  raise SystemExit(
+                      f"Linux/amd64 platform manifest is not an object for {profile}"
+                  )
+              platform_media_type = platform_manifest.get("mediaType")
+              if platform_media_type not in {
+                  "application/vnd.oci.image.manifest.v1+json",
+                  "application/vnd.docker.distribution.manifest.v2+json",
+              }:
+                  raise SystemExit(
+                      f"Platform manifest has unsupported media type "
+                      f"{platform_media_type!r} for {profile}"
+                  )
+              if image_media_type in direct_manifest_media_types:
+                  expected_platform_media_type = image_media_type
+              else:
+                  expected_platform_media_type = platform_descriptor.get("mediaType")
+              if platform_media_type != expected_platform_media_type:
+                  raise SystemExit(
+                      f"Platform manifest media type disagrees with its descriptor "
+                      f"for {profile}"
+                  )
+              if platform_manifest.get("schemaVersion") != 2:
+                  raise SystemExit(
+                      f"Platform manifest has unsupported schema version for {profile}"
+                  )
+              config = platform_manifest.get("config")
+              if not isinstance(config, dict):
+                  raise SystemExit(f"Platform manifest lacks image config for {profile}")
+              config_digest = config.get("digest")
+              if (
+                  not isinstance(config_digest, str)
+                  or digest_pattern.fullmatch(config_digest) is None
+              ):
+                  raise SystemExit(f"Invalid image config digest for {profile}")
+              config_payload = blobs.get(
+                  "blobs/sha256/" + config_digest.split(":")[1]
+              )
+              if config_payload is None:
+                  raise SystemExit(f"Missing image config payload for {profile}")
+              if (
+                  hashlib.sha256(config_payload).hexdigest()
+                  != config_digest.split(":")[1]
+              ):
+                  raise SystemExit(f"Image config does not match its digest for {profile}")
+              try:
+                  image_config = json.loads(config_payload)
+              except (UnicodeDecodeError, json.JSONDecodeError) as error:
+                  raise SystemExit(f"Invalid image config JSON for {profile}") from error
+              if not isinstance(image_config, dict):
+                  raise SystemExit(f"Image config is not an object for {profile}")
+              if (
+                  image_config.get("os") != platform["os"]
+                  or image_config.get("architecture") != platform["architecture"]
+              ):
+                  raise SystemExit(
+                      f"Platform metadata disagrees with image config for {profile}"
+                  )
+              if not isinstance(platform_manifest.get("layers"), list):
+                  raise SystemExit(f"Platform manifest lacks image layers for {profile}")
               manifests[profile] = platform_digest
-              platform = platform_descriptor.get("platform", {})
               print(
                   "Exported image index: "
                   f"profile={profile} reference={reference} "
