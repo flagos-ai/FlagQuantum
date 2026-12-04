@@ -104,6 +104,66 @@ def test_reference_transfer_resumes_without_exposing_credentials(
         assert output.read_bytes() == (b"first last" if fault == "tls" else b"first ")
 
 
+@pytest.mark.parametrize("fault", ("none", "interrupted", "ignored", "wrong-range"))
+def test_large_reference_download_validates_disjoint_ranges(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    data = b"this is an exact reference archive"
+    destination = tmp_path / "reference.zip"
+    attempts: dict[str, int] = {}
+    refreshed = []
+
+    def sign(url: str, token: str, deadline: float) -> str:
+        assert token == "fixture-token"
+        refreshed.append(url)
+        return "https://blob.example/archive?sig=private"
+
+    class Response(io.BytesIO):
+        status: int
+        headers: Message
+
+    class Opener:
+        def open(self, request: Request, timeout: float) -> Response:
+            header = request.get_header("Range")
+            assert header is not None
+            assert request.get_header("Authorization") is None
+            start, end = (
+                int(part) for part in header.removeprefix("bytes=").split("-")
+            )
+            attempts[header] = attempts.get(header, 0) + 1
+            content = data[start : end + 1]
+            if fault == "interrupted" and start == 8 and attempts[header] == 1:
+                content = content[:2]
+            response = Response(content)
+            response.status = 200 if fault == "ignored" else 206
+            response.headers = Message()
+            total = len(data) + (fault == "wrong-range" and end > 0)
+            response.headers["Content-Range"] = f"bytes {start}-{end}/{total}"
+            return response
+
+    monkeypatch.setattr(environment, "_signed_location", sign)
+    monkeypatch.setattr(environment, "build_opener", lambda *args: Opener())
+    monkeypatch.setattr(environment, "_RANGE_SIZE", 8)
+    arguments = (
+        "https://api.example/archive",
+        "fixture-token",
+        time.monotonic() + 10,
+        destination,
+        len(data),
+    )
+    if fault == "ignored":
+        assert not environment._download_ranges(*arguments)
+        assert not destination.exists()
+    elif fault == "wrong-range":
+        with pytest.raises(ValueError, match="byte range differs"):
+            environment._download_ranges(*arguments)
+    else:
+        assert environment._download_ranges(*arguments)
+        assert destination.read_bytes() == data
+        assert attempts["bytes=8-15"] == (2 if fault == "interrupted" else 1)
+    assert refreshed == ["https://api.example/archive"]
+
+
 @pytest.mark.parametrize("fault", ("none", "checksum", "symlink", "interrupted"))
 def test_reference_host_cache_coalesces_and_rejects_unverified_bytes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str

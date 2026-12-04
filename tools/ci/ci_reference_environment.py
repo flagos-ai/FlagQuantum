@@ -10,6 +10,7 @@ import os
 import platform
 import re
 import shutil
+import ssl
 import stat
 import subprocess
 import sys
@@ -18,13 +19,15 @@ import tempfile
 import time
 import zipfile
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from http.client import HTTPMessage
+from http.client import HTTPMessage, IncompleteRead
 from pathlib import Path
+from threading import Event, Lock
 from typing import IO, Literal
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import Request, build_opener
+from urllib.request import HTTPSHandler, Request, build_opener
 
 from tools.ci.ci_source_archive import (
     _artifact_cache_lock,
@@ -34,6 +37,10 @@ from tools.ci.ci_source_archive import (
 from tools.ftqc_source_inputs import read_inventory
 
 ArtifactProfile = Literal["full", "graphviz"]
+_RANGE_THRESHOLD = 128 * 1024 * 1024
+_RANGE_SIZE = 16 * 1024 * 1024
+_RANGE_WORKERS = 4
+_TRANSIENT_RANGE_STATUS = {401, 403, 408, 429, 500, 502, 503, 504}
 
 _GRAPHVIZ_REQUIREMENT_ROOTS = (
     "black",
@@ -97,25 +104,29 @@ class _ReferenceArtifactLocation(_SourceArtifactRedirect):
         return None
 
 
+def _signed_location(url: str, token: str, deadline: float) -> str:
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError("Reference artifact transport deadline exceeded")
+    request = Request(url, headers={"Authorization": f"Bearer {token}"})
+    try:
+        with build_opener(_ReferenceArtifactLocation()).open(
+            request, timeout=min(10.0, remaining)
+        ):
+            raise ValueError("Reference artifact API did not redirect")
+    except HTTPError as error:
+        try:
+            if error.code != 302:
+                raise
+            return error.headers["Location"]
+        finally:
+            error.close()
+
+
 def _download_archive(url: str, token: str, deadline: float, output: Path) -> None:
     """Resume bounded curl transfers without exposing signed URLs or credentials."""
     for attempt in range(3):
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            raise TimeoutError("Reference artifact transport deadline exceeded")
-        request = Request(url, headers={"Authorization": f"Bearer {token}"})
-        try:
-            with build_opener(_ReferenceArtifactLocation()).open(
-                request, timeout=min(10.0, remaining)
-            ):
-                raise ValueError("Reference artifact API did not redirect")
-        except HTTPError as error:
-            try:
-                if error.code != 302:
-                    raise
-                location = error.headers["Location"]
-            finally:
-                error.close()
+        location = _signed_location(url, token, deadline)
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise TimeoutError("Reference artifact transport deadline exceeded")
@@ -162,6 +173,110 @@ def _download_archive(url: str, token: str, deadline: float, output: Path) -> No
             )
         print(f"Resuming reference artifact transport ({attempt + 1}/2)", flush=True)
         time.sleep(min(attempt + 1, max(0.0, deadline - time.monotonic())))
+
+
+def _download_ranges(
+    url: str, token: str, deadline: float, output: Path, size: int
+) -> bool:
+    """Download bounded disjoint ranges into one file, or report no range support."""
+    signing_lock = Lock()
+    stop = Event()
+    location = ""
+    refresh_at = 0.0
+    tls = ssl.create_default_context()
+    tls.maximum_version = ssl.TLSVersion.TLSv1_2
+
+    def signed_url(failed_url: str = "") -> str:
+        nonlocal location, refresh_at
+        with signing_lock:
+            if time.monotonic() >= refresh_at or location == failed_url:
+                location = _signed_location(url, token, deadline)
+                refresh_at = time.monotonic() + 30
+            return location
+
+    def transfer(start: int, end: int, *, probe: bool = False) -> bool:
+        expired = ""
+        for attempt in range(3):
+            if stop.is_set():
+                return False
+            signed = signed_url(expired)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError(
+                    "Reference artifact range transport deadline exceeded"
+                )
+            request = Request(signed, headers={"Range": f"bytes={start}-{end}"})
+            try:
+                with build_opener(
+                    HTTPSHandler(context=tls), _ReferenceArtifactLocation()
+                ).open(request, timeout=min(15.0, remaining)) as response:
+                    if probe and response.status == 200:
+                        return False
+                    if (
+                        response.status != 206
+                        or response.headers.get("Content-Range")
+                        != f"bytes {start}-{end}/{size}"
+                    ):
+                        raise ValueError("Reference artifact byte range differs")
+                    if probe:
+                        return True
+                    with output.open("r+b") as destination:
+                        destination.seek(start)
+                        unread = end - start + 1
+                        while unread:
+                            if stop.is_set():
+                                return False
+                            if time.monotonic() >= deadline:
+                                raise TimeoutError(
+                                    "Reference artifact range deadline exceeded"
+                                )
+                            block = response.read1(min(1024 * 1024, unread))
+                            if not block:
+                                raise IncompleteRead(b"", unread)
+                            destination.write(block)
+                            unread -= len(block)
+                    return True
+            except HTTPError as error:
+                status = error.code
+                error.close()
+                if status not in _TRANSIENT_RANGE_STATUS:
+                    raise RuntimeError(
+                        f"Reference artifact range HTTP {status}"
+                    ) from None
+                if status in {401, 403}:
+                    expired = signed
+            except (
+                URLError,
+                ConnectionError,
+                IncompleteRead,
+                TimeoutError,
+                ssl.SSLError,
+            ):
+                pass
+            if attempt < 2:
+                stop.wait(min(attempt + 1, max(0.0, deadline - time.monotonic())))
+        raise TimeoutError(f"Reference artifact range {start}-{end} could not be read")
+
+    if not transfer(0, 0, probe=True):
+        return False
+    with output.open("xb") as stream:
+        stream.truncate(size)
+    offsets = range(0, size, _RANGE_SIZE)
+    print(
+        f"Downloading reference artifact with {_RANGE_WORKERS} byte-range workers",
+        flush=True,
+    )
+    with ThreadPoolExecutor(max_workers=_RANGE_WORKERS) as pool:
+        try:
+            for transferred in pool.map(
+                lambda start: transfer(start, min(start + _RANGE_SIZE, size) - 1),
+                offsets,
+            ):
+                if not transferred:
+                    raise RuntimeError("Reference artifact range transfer stopped")
+        finally:
+            stop.set()
+    return True
 
 
 def _run(*arguments: str) -> str:
@@ -328,7 +443,10 @@ def _reference_archive(
                 prefix=".reference-", dir=cache
             ) as temporary:
                 staged = Path(temporary) / "archive.zip"
-                _download_archive(url, token, deadline, staged)
+                if size < _RANGE_THRESHOLD or not _download_ranges(
+                    url, token, deadline, staged, size
+                ):
+                    _download_archive(url, token, deadline, staged)
                 with staged.open("rb") as stream:
                     _verify_archive(stream, size, digest)
                 staged.chmod(0o444)

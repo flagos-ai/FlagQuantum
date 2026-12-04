@@ -133,6 +133,13 @@ private and only verified read-only files are published atomically. Consumers
 retain independent job-local wheel installation and source restoration. Each
 account removes only its own archives older than 24 hours.
 
+The cache writer probes for byte-range support on Linux when the archive is at
+least 128 MiB. A compatible endpoint serves disjoint 16 MiB ranges through at
+most four concurrent connections, within the same overall transport deadline.
+Each response must identify the requested range and total size. The complete
+archive still passes the same size and SHA-256 checks before publication. An
+endpoint that ignores the range probe uses the existing resumable stream.
+
 The FTQC and Graphviz reference consumers use the existing A800 CPU runner pool
 for trusted jobs. Current-run measurements on the generic pool showed proxy
 failures before actions started and first-writer reference downloads exceeding
