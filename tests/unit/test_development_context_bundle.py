@@ -116,6 +116,7 @@ def test_original_entire_command_and_failure_edges(
             runpy.run_path(str(SOURCE))
 
 
+@pytest.mark.usefixtures("isolated_git_repository")
 def test_actual_source_and_native_pack_ignored_docs_and_mapping(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -228,6 +229,7 @@ def test_native_import_has_no_packing_side_effect(
     assert callable(loaded["pack_context"])
 
 
+@pytest.mark.usefixtures("isolated_git_repository")
 def test_real_native_module_cli_and_default_destination(tmp_path: Path) -> None:
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True, timeout=15)
     for path in native.source_paths():
