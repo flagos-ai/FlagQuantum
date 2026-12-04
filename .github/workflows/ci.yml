@@ -3890,8 +3890,13 @@ jobs:
         id: reference-tests
         env:
           FQ_PYTEST_SHARD_PLAN: ${{ runner.temp }}/fq-reference-plan
-          PYTEST_ADDOPTS: -n 2 --dist=worksteal --durations=50 -ra --tb=short --maxfail=1 --cov=flagquantum --cov-report=
+          PYTEST_ADDOPTS: --dist=worksteal --durations=50 -ra --tb=short --maxfail=1 --cov=flagquantum --cov-report=
         run: |
+          workers="${FQ_PYTEST_WORKERS:?Missing FTQC CPU admission}"
+          if (( workers > 4 )); then
+            workers=4
+          fi
+          export PYTEST_ADDOPTS="-n $workers $PYTEST_ADDOPTS"
           mkdir -p "$RUNNER_TEMP/fq-reference-coverage"
           index=$((FQ_COVERAGE_SHARDS + ${{ matrix.shard }}))
           export COVERAGE_FILE="$RUNNER_TEMP/fq-reference-coverage/.coverage.$index"
