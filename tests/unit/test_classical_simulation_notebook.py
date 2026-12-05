@@ -185,7 +185,9 @@ def test_notebook_add_consumer_exact_gates_complex_branches_and_clean_work() -> 
     from flagquantum.compiler.registers.arithmetic.addition_component import (
         addition_component_program,
     )
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from tests.unit.measurement_checks import forced_branch
     from tests.unit.test_register_constant_addition import reference_arithmetic_gates
 

@@ -19,7 +19,7 @@ from flagquantum.compiler.registers.component_tensor_expansion import (
     expand_component_root_for_tensor,
     expand_components_for_tensor,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.simulation.matrices import H_MATRIX
 from flagquantum.simulation.tensor_network.component_dense import (
     contract_component_superoperator,

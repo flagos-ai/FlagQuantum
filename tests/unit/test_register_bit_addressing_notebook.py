@@ -92,7 +92,9 @@ def test_exact_primitive_stream_and_separate_model(
     import numpy as np
     from qualtran.resource_counting import QECGatesCost, QubitCount, get_cost_value
 
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from tests.unit.test_register_constant_addition import reference_arithmetic_gates
 
     gates = native["circuit"].to_ir().instructions

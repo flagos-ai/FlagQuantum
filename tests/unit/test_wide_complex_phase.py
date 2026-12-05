@@ -17,13 +17,13 @@ from math import pi, sqrt
 
 import pytest
 
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.lookup.arctan_lookup import (
     _arctan_magnitude_word,
     _arctan_magnitude_words,
     arctan_lookup_ir,
     arctan_lookup_requirements,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
 from tests.unit.measurement_certificate import certify_erasure_histories
 from tests.unit.measurement_checks import certified_and_channel_map

@@ -26,17 +26,17 @@ from flagquantum.compiler.registers.component_builder import (
 )
 from flagquantum.compiler.registers.component_control import control_component_program
 from flagquantum.compiler.registers.component_expansion import expand_component_calls
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.primitives.controlled_rotation import (
     controlled_z_power_ir,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import (
     FunctionRecord,
     ProgramRecord,
     verify_program_record,
 )
-from flagquantum.core.ir.program.register_bindings import RegisterBinding
+from flagquantum.core.types.bindings import RegisterBinding
 from flagquantum.core.types.register_types import quantum_bit_type
 from flagquantum.core.types.registers import Register, RegisterSide
 from flagquantum.core.types.signatures import Signature

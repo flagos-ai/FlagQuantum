@@ -19,7 +19,7 @@ from flagquantum.circuit import Circuit
 from flagquantum.compiler.lowering.register_program import lower_register_program
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.component_classical import parity_word_function
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.classical.dataflow import parse_classical_xor
 from flagquantum.core.ir.program import (
     BlockRecord,

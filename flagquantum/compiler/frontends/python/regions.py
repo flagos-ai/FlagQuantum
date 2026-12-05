@@ -7,14 +7,14 @@ from collections.abc import Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from flagquantum.compiler.frontends._structured.model import Operation, Value, ValueId
-from flagquantum.compiler.frontends._structured.unitary_effects import (
-    inverse_effects,
-    unitary_regions,
-)
 from flagquantum.compiler.frontends.python.evolution import flush_evolutions
 from flagquantum.compiler.frontends.python.ports import program_ports
 from flagquantum.compiler.frontends.python.python import _error, _QuantumFunction
+from flagquantum.compiler.frontends.structured.model import Operation, Value, ValueId
+from flagquantum.compiler.frontends.structured.unitary_effects import (
+    inverse_effects,
+    unitary_regions,
+)
 
 if TYPE_CHECKING:
     from flagquantum.compiler.frontends.python.program import _Body

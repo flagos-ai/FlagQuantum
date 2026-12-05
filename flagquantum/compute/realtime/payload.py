@@ -408,8 +408,7 @@ def _encode_array(descriptor: TypeDescriptor, value: Any, *, owner: str) -> byte
         ) from None
 
 
-# Preserve historical import identities for pickles and public introspection.
-# Resolve field types before preserving historical public class module names.
+# Resolve field types for public dataclass introspection.
 # Dataclass constructor/field contracts stay unchanged; introspection needs no facade import.
 for _public_hint_class in (
     HandlerSchema,
@@ -420,15 +419,3 @@ for _public_hint_class in (
         name: _public_field_hints[name] for name in _public_hint_class.__annotations__
     }
 del _public_hint_class, _public_field_hints
-
-for _identity_export in (
-    PayloadType,
-    TypeDescriptor,
-    HandlerSchema,
-    encode_arguments,
-    encode_results,
-    decode_arguments,
-    decode_results,
-):
-    _identity_export.__module__ = "flagquantum.realtime.payload"
-del _identity_export

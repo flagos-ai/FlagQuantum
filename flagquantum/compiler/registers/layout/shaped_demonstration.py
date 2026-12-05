@@ -11,10 +11,10 @@ from flagquantum.compiler.registers.component_builder import ComponentProgramBui
 from flagquantum.compiler.registers.component_gate_function import bit_gate_function
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.register_bindings import RegisterBinding
+from flagquantum.core.types.bindings import RegisterBinding
+from flagquantum.core.types.fixed_point import fixed_point_register_type
 from flagquantum.core.types.register_types import (
     bounded_unsigned_register_type,
-    fixed_point_register_type,
     opaque_register_type,
     quantum_bit_type,
     unsigned_register_type,

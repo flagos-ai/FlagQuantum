@@ -108,9 +108,3 @@ class RealtimeSession:
         traceback: TracebackType | None,
     ) -> None:
         self.close()
-
-
-# Preserve historical import identities for pickles and public introspection.
-for _identity_export in (RealtimeSession,):
-    _identity_export.__module__ = "flagquantum.realtime.session"
-del _identity_export

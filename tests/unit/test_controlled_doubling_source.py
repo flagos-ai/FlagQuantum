@@ -84,7 +84,9 @@ def test_literal_primitives_feedback_and_coherent_clean_sector(adjoint: bool) ->
 
     from qualtran.resource_counting import QECGatesCost, get_cost_value
 
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from tests.unit.sparse_register_execution import execute_sparse_register
     from tests.unit.test_multi_control_component import MeasurementSlots
     from tests.unit.test_register_constant_addition import reference_arithmetic_gates

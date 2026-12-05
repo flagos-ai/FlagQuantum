@@ -25,7 +25,7 @@ from flagquantum.compiler.registers.layout.auto_partition import AutoPartition
 from flagquantum.compiler.registers.layout.component_auto_partition import (
     auto_partition_component_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import Instruction
 from flagquantum.core.ir.program import verify_program_record
 from flagquantum.core.types.signatures import Signature
@@ -469,7 +469,7 @@ def test_left_only_consumes_original_left_port_and_retains_output_owner() -> Non
 
     from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
     from flagquantum.core.ir import CircuitIR, Instruction
-    from flagquantum.core.ir.program.register_bindings import RegisterBinding
+    from flagquantum.core.types.bindings import RegisterBinding
     from flagquantum.core.types.registers import (
         Register,
         RegisterSide,
@@ -546,7 +546,7 @@ def test_repacked_directional_children_reject_at_admission(direction: str) -> No
     from qualtran.bloqs.bookkeeping.auto_partition import AutoPartition as Original
 
     from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
-    from flagquantum.core.ir.program.register_bindings import RegisterBinding
+    from flagquantum.core.types.bindings import RegisterBinding
     from flagquantum.core.types.registers import (
         Register,
         RegisterSide,

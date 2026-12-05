@@ -24,7 +24,7 @@ from flagquantum.compiler.registers.layout.component_workspace import (
     allocate_word_function,
     free_word_function,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import BlockRecord, FunctionRecord
 from flagquantum.core.types.register_types import quantum_bit_type
 from flagquantum.core.types.registers import Register, RegisterSide

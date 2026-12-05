@@ -17,7 +17,7 @@ from typing import Any
 import pytest
 import torch
 
-from flagquantum.compiler.registers.register_binding import (
+from flagquantum.compiler.registers.layout.register_binding import (
     BoundRegisterProgram,
     bind_register_program,
 )

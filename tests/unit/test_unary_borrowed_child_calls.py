@@ -28,10 +28,10 @@ from flagquantum.compiler.registers.layout.component_workspace import (
     allocate_word_function,
     free_word_function,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.register_bindings import RegisterBinding
+from flagquantum.core.types.bindings import RegisterBinding
 from flagquantum.core.types.register_types import quantum_bit_type
 from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature

@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from typing import get_type_hints as _class_type_hints
 
-from flagquantum.compute.remote.packages import (
+from flagquantum.compute.remote.package import (
     CloudBackendProfile,
     DeploymentPackage,
     DeploymentPackageIdentityError,
@@ -218,8 +218,7 @@ __all__ = (
 )
 
 
-# Preserve historical import identities for pickles and public introspection.
-# Resolve field types before preserving historical public class module names.
+# Resolve field types for public dataclass introspection.
 # Dataclass constructor/field contracts stay unchanged; introspection needs no facade import.
 for _public_hint_class in (
     DeploymentResult,
@@ -232,16 +231,3 @@ for _public_hint_class in (
         name: _public_field_hints[name] for name in _public_hint_class.__annotations__
     }
 del _public_hint_class, _public_field_hints
-
-for _identity_export in (
-    ProviderTaskHandle,
-    DeploymentResult,
-    ProviderSubmissionPreview,
-    preflight_submission,
-    build_submission_receipt,
-    build_result_metadata,
-    validate_deployment_result,
-    QuantumProvider,
-):
-    _identity_export.__module__ = "flagquantum.remote.qpu.contracts"
-del _identity_export

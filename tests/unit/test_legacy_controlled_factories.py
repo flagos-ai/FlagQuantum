@@ -28,7 +28,7 @@ from flagquantum.compiler.registers.component_control import (
     _stored_control_adder,
     control_component_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import Instruction
 from flagquantum.core.ir.program import (
     FunctionRecord,

@@ -12,10 +12,8 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
     ResolvedArgument,
 )
 from flagquantum.core.ir.program import FunctionRecord
-from flagquantum.core.types.register_types import (
-    fixed_point_register_type,
-    unsigned_register_type,
-)
+from flagquantum.core.types.fixed_point import fixed_point_register_type
+from flagquantum.core.types.register_types import unsigned_register_type
 from flagquantum.core.types.registers import Register, RegisterSide
 from flagquantum.ecosystem.legacy.modular_addition_factories import _integer
 from flagquantum.errors import SerializationError

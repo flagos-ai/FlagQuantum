@@ -5,7 +5,7 @@ import torch
 from flagquantum_validation import InMemoryRemoteTarget
 
 import flagquantum as fq
-import flagquantum.deployment as fqd
+import flagquantum.runtime.planner.deployment as fqd_deployment
 
 pytestmark = pytest.mark.integration
 
@@ -80,7 +80,7 @@ def test_local_deployment_package_executes() -> None:
     provider = InMemoryRemoteTarget()
     backend = provider.list_devices(n_qubits=2)[0]
 
-    result = fqd.deploy_circuit(circuit, provider, backend=backend, shots=16)
+    result = fqd_deployment.deploy_circuit(circuit, provider, backend=backend, shots=16)
 
     assert result.handle.provider == "local"
     assert result.counts == {"11": 16}

@@ -29,7 +29,7 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
     ResolvedArgument,
 )
 from flagquantum.compiler.formats.legacy_registers import deserialize_registers
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.ir.program import (
     FunctionRecord,

@@ -8,8 +8,9 @@ from math import prod
 
 import numpy as np
 
+from flagquantum.core.types.bindings import RegisterBinding
+
 from ....core.ir.program import ProgramRecord
-from ....core.ir.program.register_bindings import RegisterBinding
 from ..component_builder import ComponentProgramBuilder
 from ..primitives.relative_swap_component import relative_swap_program
 from .swap_with_zero import _swap_sequence, swap_with_zero_signature

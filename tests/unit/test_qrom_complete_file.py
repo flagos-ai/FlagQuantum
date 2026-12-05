@@ -171,7 +171,9 @@ def test_multiaxis_pruning_uses_original_prefix_and_each_dataset() -> None:
 
 @pytest.mark.parametrize("name", ("_qrom_small", "_qrom_multi_data", "_qrom_multi_dim"))
 def test_actual_factory_primitive_stream_and_typed_ownership(name: str) -> None:
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from flagquantum.core.ir import CircuitIR
     from tests.unit.test_qrom_base_foreign_file import table_program
     from tests.unit.test_register_constant_addition import reference_arithmetic_gates

@@ -66,7 +66,7 @@ Jiuding development environment:
 
 ```python
 from jiuding_paths import personal_directory, stage_job
-from flagquantum.remote.compute.jiuding import JiudingClient
+from flagquantum.compute.remote.compute.jiuding import JiudingClient
 
 client = JiudingClient()
 directory = personal_directory(client)

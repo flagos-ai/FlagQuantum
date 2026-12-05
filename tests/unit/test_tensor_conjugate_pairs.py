@@ -118,7 +118,9 @@ def test_complete_original_superquimb_channel_and_joint_density(
     import flagquantum as fq
     from examples.algorithms.binary_field_arithmetic import FieldOperation
     from flagquantum.compiler.registers.component_graph import iter_component_calls
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from flagquantum.simulation.tensor_network.component_tensor_nodes import (
         component_tensor_nodes,
     )
@@ -259,7 +261,9 @@ def test_complex_autograd_density_and_no_transposition() -> None:
 
 
 def test_measured_branch_density_is_unnormalized_until_branch_sum() -> None:
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from tests.unit.measurement_checks import forced_branch
     from tests.unit.test_component_hierarchy_adjoint import wrapped_add
     from tests.unit.test_component_tensor_expansion import (

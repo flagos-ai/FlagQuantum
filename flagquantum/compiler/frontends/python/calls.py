@@ -6,7 +6,6 @@ import ast
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from flagquantum.compiler.frontends._structured.model import Value
 from flagquantum.compiler.frontends.python.numeric import has_numeric, has_numeric_reads
 from flagquantum.compiler.frontends.python.ports import (
     classical_parameters,
@@ -14,6 +13,7 @@ from flagquantum.compiler.frontends.python.ports import (
 )
 from flagquantum.compiler.frontends.python.python import _error, _QuantumFunction
 from flagquantum.compiler.frontends.python.views import inline_mutable
+from flagquantum.compiler.frontends.structured.model import Value
 
 if TYPE_CHECKING:
     from flagquantum.compiler.frontends.python.program import _Body

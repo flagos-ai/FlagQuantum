@@ -12,9 +12,9 @@ from flagquantum.compiler.construction.codegen.arithmetic import (
     schedule_arithmetic,
 )
 from flagquantum.compiler.construction.verification.bindings import OutputMode
-from flagquantum.compiler.frontends._structured.model import HybridProgram, ValueId
-from flagquantum.compiler.frontends._structured.verifier import HybridVerificationError
 from flagquantum.compiler.frontends.python.python import Definition, capture
+from flagquantum.compiler.frontends.structured.model import HybridProgram, ValueId
+from flagquantum.compiler.frontends.structured.verifier import HybridVerificationError
 from flagquantum.core.ir import CircuitIR, Instruction
 
 pytestmark = pytest.mark.unit

@@ -9,7 +9,8 @@ from flagquantum.compiler.construction.verification.profile import (
     uint_type,
     verify_construction,
 )
-from flagquantum.compiler.frontends._structured.model import (
+from flagquantum.compiler.frontends.python.python import capture
+from flagquantum.compiler.frontends.structured.model import (
     INDEX,
     Block,
     HybridProgram,
@@ -17,8 +18,7 @@ from flagquantum.compiler.frontends._structured.model import (
     Region,
     Value,
 )
-from flagquantum.compiler.frontends._structured.verifier import HybridVerificationError
-from flagquantum.compiler.frontends.python.python import capture
+from flagquantum.compiler.frontends.structured.verifier import HybridVerificationError
 from tests.team.compiler.test_construction_python import _cell
 
 pytestmark = pytest.mark.unit

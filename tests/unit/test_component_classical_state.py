@@ -228,7 +228,9 @@ def test_all_measurement_branches_and_occurrence_ids_match_source(
     )
     import torch
 
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from tests.unit.measurement_checks import forced_branch
 
     bound = bind_register_program(record, ((0,),), clean=(1,))
@@ -443,7 +445,9 @@ def test_phased_graph_reconstructs_full_complex_matrix_and_append() -> None:
 
     import flagquantum as fq
     from examples.algorithms.binary_field_arithmetic import FieldOperation
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from tests.unit.test_component_expansion import _hierarchy
 
     base, _ = _hierarchy(1, 1)

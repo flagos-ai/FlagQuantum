@@ -10,8 +10,8 @@ from flagquantum.compiler.construction.scheduling.selection import (
     select_arithmetic,
 )
 from flagquantum.compiler.construction.verification.bindings import verify_bindings
-from flagquantum.compiler.frontends._structured.verifier import HybridVerificationError
 from flagquantum.compiler.frontends.python.python import capture
+from flagquantum.compiler.frontends.structured.verifier import HybridVerificationError
 from flagquantum.core.ir import CircuitIR, Instruction
 
 pytestmark = pytest.mark.unit

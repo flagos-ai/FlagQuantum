@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from flagquantum.compiler.frontends._structured.verifier import Diagnostic
+from flagquantum.compiler.frontends.structured.verifier import Diagnostic
 from flagquantum.compiler.optimization.resource_estimation import ResourceEstimate
 
 

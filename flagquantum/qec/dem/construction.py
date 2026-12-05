@@ -24,7 +24,7 @@ the caller states is what selects it. A
 :class:`~flagquantum.qec.PhenomenologicalNoise` names round boundaries and check
 readouts, so its faults are forced into the experiment's own source -- at the
 loop for a data fault, before a measurement for a readout fault.
-A :class:`~flagquantum.noise.NoiseModel` names gates, so its faults are spliced
+A :class:`~flagquantum.core.noise.NoiseModel` names gates, so its faults are spliced
 into the lowered program immediately after the instruction each rule matched,
 and its rate is read off the channel the rule carries. The second is upstream's
 placement, where a channel bound to a named gate acts on the state that gate
@@ -79,9 +79,9 @@ from typing import Literal
 
 import torch
 
-from flagquantum.compiler.frontends._structured import INDEX as INDEX
-from flagquantum.compiler.frontends._structured import capture_source as capture_source
-from flagquantum.compiler.frontends._structured import (
+from flagquantum.compiler.frontends.structured import INDEX as INDEX
+from flagquantum.compiler.frontends.structured import capture_source as capture_source
+from flagquantum.compiler.frontends.structured import (
     lower_dynamic_program as lower_dynamic_program,
 )
 from flagquantum.core.ir.circuit import CircuitIR, Instruction

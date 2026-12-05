@@ -16,7 +16,7 @@ mixture and the generic route agreeing, and on this box the two routes return
 bit-identical states at the same seeds.
 
 **What is not here.** This module reads the classification and does not define
-it: :attr:`flagquantum.noise.KrausChannel.unitary_mixture` owns the verdict, and
+it: :attr:`flagquantum.core.operators.channels.KrausChannel.unitary_mixture` owns the verdict, and
 the same answer decides what the stabilizer engine can track. A channel that is
 not a mixture is not thereby refused -- it reaches the generic route, or the
 amplitude-damping kernel when it is that channel at one qubit. Amplitude damping

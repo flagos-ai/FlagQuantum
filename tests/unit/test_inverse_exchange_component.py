@@ -17,10 +17,10 @@ import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.circuit import Circuit
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.modular.inversion.inverse_exchange_component import (
     inverse_exchange_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import verify_program_record
 from tests.unit.test_inverse_exchange import words
 from tests.unit.test_register_constant_addition import reference_arithmetic_gates

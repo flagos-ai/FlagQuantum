@@ -77,7 +77,7 @@ from flagquantum.compiler.construction.verification.register_profile import (
     unitary_matrix,
     verify_register_program,
 )
-from flagquantum.compiler.frontends._structured.model import (
+from flagquantum.compiler.frontends.structured.model import (
     Block,
     HybridProgram,
     Operation,
@@ -85,7 +85,7 @@ from flagquantum.compiler.frontends._structured.model import (
     Value,
     ValueId,
 )
-from flagquantum.compiler.frontends._structured.verifier import Diagnostic
+from flagquantum.compiler.frontends.structured.verifier import Diagnostic
 from flagquantum.compiler.lowering.noise import _encode_channel_instruction
 from flagquantum.compiler.optimization.canonicalization import merge_self_inverse
 from flagquantum.compiler.optimization.commutation_cancellation import (

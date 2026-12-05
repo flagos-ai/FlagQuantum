@@ -26,8 +26,8 @@ from flagquantum.compiler._component_trace.qec_gate_cost import QECGateCost
 from flagquantum.compiler.registers.sorting.symmetric_difference_declaration import (
     source_symmetric_difference_resource_formula,
 )
+from flagquantum.core.types.fixed_point import fixed_point_register_type
 from flagquantum.core.types.register_types import (
-    fixed_point_register_type,
     opaque_register_type,
     quantum_bit_type,
     unsigned_register_type,

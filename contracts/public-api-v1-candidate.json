@@ -83,19 +83,29 @@
       ]
     },
     {
-      "namespace": "flagquantum.deployment",
+      "namespace": "flagquantum.runtime.results.counts",
       "symbols": [
         "PauliMeasurementPlan",
-        "create_deployment_package",
-        "create_pauli_measurement_plan",
-        "deploy_circuit",
         "hamiltonian_expectation_from_grouped_counts"
       ]
     },
     {
-      "namespace": "flagquantum.noise",
+      "namespace": "flagquantum.runtime.planner.deployment",
       "symbols": [
-        "NoiseModel",
+        "create_deployment_package",
+        "create_pauli_measurement_plan",
+        "deploy_circuit"
+      ]
+    },
+    {
+      "namespace": "flagquantum.core.noise",
+      "symbols": [
+        "NoiseModel"
+      ]
+    },
+    {
+      "namespace": "flagquantum.runtime.noise_registry",
+      "symbols": [
         "noisy_density_matrix"
       ]
     },
@@ -158,11 +168,21 @@
       ]
     },
     {
-      "namespace": "flagquantum.operators",
+      "namespace": "flagquantum.core.operators.schema",
       "symbols": [
         "GateInfo",
-        "OperatorRegistry",
-        "gate_info",
+        "gate_info"
+      ]
+    },
+    {
+      "namespace": "flagquantum.core.operators.registry",
+      "symbols": [
+        "OperatorRegistry"
+      ]
+    },
+    {
+      "namespace": "flagquantum.compiler.construction.operator_registration",
+      "symbols": [
         "register_operator"
       ]
     }

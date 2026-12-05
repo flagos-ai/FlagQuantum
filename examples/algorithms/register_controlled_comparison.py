@@ -17,7 +17,7 @@ from flagquantum.compiler.registers.comparison.controlled_comparison import (
 from flagquantum.compiler.registers.comparison.controlled_component import (
     controlled_greater_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.types.register_types import (
     signed_register_type,

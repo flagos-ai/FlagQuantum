@@ -43,13 +43,8 @@ from flagquantum.compiler.registers.layout.component_partition import (
 from flagquantum.compiler.registers.layout.partition import partition_width
 from flagquantum.compiler.registers.layout.register_cast import cast_signature
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.types.register_types import (
-    fixed_point_register_type,
-    opaque_register_type,
-    quantum_bit_type,
-    signed_register_type,
-    unsigned_register_type,
-)
+from flagquantum.core.types.fixed_point import fixed_point_register_type
+from flagquantum.core.types.register_types import opaque_register_type, quantum_bit_type, signed_register_type, unsigned_register_type
 from flagquantum.core.types.registers import Register, RegisterSide
 from flagquantum.core.types.signatures import Signature
 from tools.development.component_ui_export import (

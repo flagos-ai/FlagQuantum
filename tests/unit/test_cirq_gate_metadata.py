@@ -8,7 +8,7 @@ except ModuleNotFoundError as error:
     unavailable_reference(error)
 import pytest
 
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.types.register_types import (
     opaque_register_type,
     quantum_bit_type,

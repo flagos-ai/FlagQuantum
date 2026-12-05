@@ -11,7 +11,7 @@ from flagquantum.compiler.artifacts.routing_evidence import (
     same_undirected_device,
     stable_payload_sha256,
 )
-from flagquantum.compute.remote.packages import DeploymentPackage
+from flagquantum.compute.remote.package import DeploymentPackage
 from flagquantum.dynamic import DynamicCircuit
 
 from ...core.ir.levels import (

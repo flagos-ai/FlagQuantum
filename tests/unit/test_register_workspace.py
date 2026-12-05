@@ -213,7 +213,9 @@ def test_original_ten_wire_split_join_free_is_gate_free() -> None:
 
     from examples.algorithms.binary_field_arithmetic import FieldOperation
     from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from flagquantum.core.types.signatures import Signature
 
     wire_count = 10

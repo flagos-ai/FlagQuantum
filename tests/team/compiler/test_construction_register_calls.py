@@ -14,7 +14,8 @@ from flagquantum.compiler.construction.verification.register_profile import (
     register_type,
     verify_register_program,
 )
-from flagquantum.compiler.frontends._structured.model import (
+from flagquantum.compiler.frontends.python.python import capture
+from flagquantum.compiler.frontends.structured.model import (
     QUANTUM_EFFECT,
     Block,
     HybridProgram,
@@ -23,8 +24,7 @@ from flagquantum.compiler.frontends._structured.model import (
     Value,
     ValueId,
 )
-from flagquantum.compiler.frontends._structured.verifier import HybridVerificationError
-from flagquantum.compiler.frontends.python.python import capture
+from flagquantum.compiler.frontends.structured.verifier import HybridVerificationError
 from tests.register_program_cases import Registers
 from tools.synthesis_compiler_examples.const_calls.main import const_composition
 

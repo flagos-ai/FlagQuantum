@@ -24,7 +24,7 @@ from flagquantum.compiler.registers.component_gate_function import bit_gate_func
 from flagquantum.compiler.registers.control.multi_control_component import (
     multi_control_x_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import (
     FunctionRecord,

@@ -12,6 +12,7 @@ except ModuleNotFoundError as _reference_import_error:
 import pytest
 import sympy
 
+from flagquantum.core.types import fixed_point
 from flagquantum.core.types import register_types as types
 from flagquantum.core.types.registers import Register, RegisterType
 from flagquantum.simulation.classical.components.domains import (
@@ -42,7 +43,7 @@ def pair(kind: str, mode: str, classical: bool) -> tuple[RegisterType, Any]:
         "signed": lambda: types.signed_register_type(width),
         "bounded": lambda: types.bounded_unsigned_register_type(width, bound),
         "ones": lambda: types.ones_complement_register_type(width),
-        "fxp": lambda: types.fixed_point_register_type(width, fractional, True),
+        "fxp": lambda: fixed_point.fixed_point_register_type(width, fractional, True),
         "mont": lambda: types.montgomery_register_type(width, bound),
     }
     source: dict[str, Any] = {

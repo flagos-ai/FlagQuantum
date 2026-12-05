@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 import torch
 
-import flagquantum.lindblad as fql
+import flagquantum.runtime.evolution as fql
 from examples.simulation.neutral_atom_pair_reference import reference_plan
 
 pytestmark = pytest.mark.integration

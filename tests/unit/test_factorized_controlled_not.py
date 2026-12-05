@@ -20,7 +20,7 @@ from examples.algorithms.factorized_controlled_not import (
     main,
 )
 from flagquantum.compiler.registers.component_graph import iter_component_calls
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import Instruction
 from flagquantum.core.types.signatures import Signature
 from flagquantum.simulation.tensor_network.component_superoperator_nodes import (

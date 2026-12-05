@@ -58,16 +58,16 @@ from flagquantum.compiler.construction.verification.profile import uint_type
 from flagquantum.compiler.construction.verification.register_profile import (
     register_ports,
 )
-from flagquantum.compiler.frontends._structured.verifier import (
-    Diagnostic,
-    HybridVerificationError,
-)
 from flagquantum.compiler.frontends.python.python import (
     Definition,
     _QuantumFunction,
     capture_named,
 )
 from flagquantum.compiler.frontends.python.python import qfunc as qfunc
+from flagquantum.compiler.frontends.structured.verifier import (
+    Diagnostic,
+    HybridVerificationError,
+)
 from flagquantum.compiler.lowering.basis_conversion import require_basis
 from flagquantum.compiler.synthesis.programs.preparation import (
     prepare_inputs as _prepare_inputs,
@@ -84,6 +84,7 @@ from flagquantum.runtime.planner.synthesis import (
 from flagquantum.runtime.results import ExecutionResult
 from flagquantum.runtime.results.readout import Distribution
 from flagquantum.runtime.results.readout import probabilities as _probabilities
+from flagquantum.synth._numeric_readout import decode_numeric_distribution
 
 # Preserve the Qmod spelling for the captured Python operations.
 qft = program_types.qft
@@ -391,18 +392,7 @@ class Program:
             max_amplitudes=max_amplitudes,
             threshold=threshold,
         )
-        values = {}
-        for key, probability in raw.items():
-            decoded = []
-            for name, word in zip(registers, key, strict=True):
-                signed, fraction = formats[name]
-                width = len(self.registers[name])
-                integer = (
-                    word - (1 << width) if signed and word >> (width - 1) else word
-                )
-                decoded.append(Fraction(integer, 1 << fraction))
-            values[tuple(decoded)] = probability
-        return MappingProxyType(values)
+        return decode_numeric_distribution(raw, registers, formats, self.registers)
 
 
 _DEFAULT_BUDGET = ConstructionBudget()
@@ -980,8 +970,7 @@ def _complete(
     return program
 
 
-# Preserve historical import identities for pickles and public introspection.
-# Resolve field types before preserving historical public class module names.
+# Resolve field types for public dataclass introspection.
 # Dataclass constructor/field contracts stay unchanged; introspection needs no facade import.
 for _public_hint_class in (
     InputState,
@@ -993,7 +982,3 @@ for _public_hint_class in (
         name: _public_field_hints[name] for name in _public_hint_class.__annotations__
     }
 del _public_hint_class, _public_field_hints
-
-for _identity_export in (UInt, InputState, SynthesisError, Program, synthesize):
-    _identity_export.__module__ = "flagquantum.services.synthesis"
-del _identity_export

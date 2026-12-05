@@ -119,9 +119,11 @@ def test_supplied_coefficient_table_append_matches_source_gates_all_complex_bran
     from qualtran.bloqs.data_loading import QROM
 
     from examples.algorithms.binary_field_arithmetic import FieldOperation
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from flagquantum.compiler.registers.lookup.qrom_component import qrom_program
     from flagquantum.compiler.registers.lookup.qrom_table import QromTable
-    from flagquantum.compiler.registers.register_binding import bind_register_program
     from flagquantum.dynamic import DynamicCircuit
     from tests.unit.measurement_checks import forced_branch
     from tests.unit.test_multi_control_component import MeasurementSlots

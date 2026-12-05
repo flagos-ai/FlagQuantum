@@ -26,6 +26,7 @@ from flagquantum.compiler.registers.arithmetic.integer_square_component import (
     integer_square_program,
 )
 from flagquantum.compiler.registers.component_graph import copy_component_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.phase.cost_function_component import (
     cost_function_phase_program,
 )
@@ -34,9 +35,8 @@ from flagquantum.compiler.registers.phase.qvr_component import (
     qvr_zpow_program,
 )
 from flagquantum.compiler.registers.phase.qvr_phase_gradient import qvr_phase_format
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
-from flagquantum.core.types.register_types import fixed_point_register_type
+from flagquantum.core.types.fixed_point import fixed_point_register_type
 from flagquantum.core.types.registers import Register
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic.execution import run_dynamic

@@ -311,7 +311,9 @@ def test_table_evaluator_uses_native_graph_and_complete_measured_branches() -> N
     from qualtran.resource_counting._bloq_counts import QECGatesCost
     from qualtran.resource_counting._costing import get_cost_value
 
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from flagquantum.simulation.classical.components.state import (
         ComponentClassicalState,
     )

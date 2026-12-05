@@ -22,6 +22,7 @@ from flagquantum import Circuit
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.phase.phase_addition import phase_add_workspace_size
 from flagquantum.compiler.registers.phase.phase_gradient_component import (
     phase_gradient_state_program,
@@ -30,7 +31,6 @@ from flagquantum.compiler.registers.phase.phase_gradient_component import (
 from flagquantum.compiler.registers.phase.scaled_phase_component import (
     phase_add_component_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import FunctionRecord, verify_program_record
 from flagquantum.core.value_math import SymbolicInt
 from flagquantum.ecosystem.legacy.phase_gradient_factories import (

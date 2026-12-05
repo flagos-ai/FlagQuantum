@@ -4,13 +4,12 @@ from collections import deque
 from dataclasses import replace
 from heapq import heappop, heappush
 
+from flagquantum.compiler.registers.layout.register_binding import BoundRegisterProgram
 from flagquantum.core.classical.control import (
     instruction_condition_clauses,
     validate_classical_control,
 )
 from flagquantum.core.classical.dataflow import parse_classical_xor
-
-from ..register_binding import BoundRegisterProgram
 
 
 def bind_classical_scratch(

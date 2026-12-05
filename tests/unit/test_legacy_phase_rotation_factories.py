@@ -22,20 +22,20 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
     ResolvedArgument,
     resolve_component_program,
 )
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.phase.rz_phase_gradient_component import (
     rz_via_phase_gradient_program,
 )
 from flagquantum.compiler.registers.phase.zpow_phase_gradient_component import (
     zpow_via_phase_gradient_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.ir.program import (
     FunctionRecord,
     ProgramRecord,
     verify_program_record,
 )
-from flagquantum.core.types.register_types import fixed_point_register_type
+from flagquantum.core.types.fixed_point import fixed_point_register_type
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.ecosystem.legacy.phase_rotation_factories import (
     phase_rotation_factories,

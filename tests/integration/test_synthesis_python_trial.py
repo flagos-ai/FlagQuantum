@@ -11,7 +11,7 @@ import torch
 import flagquantum as fq
 from flagquantum import synth
 from flagquantum.compiler import compile as compile_program
-from flagquantum.compiler.frontends._structured.verifier import HybridVerificationError
+from flagquantum.compiler.frontends.structured.verifier import HybridVerificationError
 from flagquantum.core.ir import CircuitIR, Instruction, MeasurementNode
 from flagquantum.core.parameters import Parameter
 from flagquantum.runtime.results import readout

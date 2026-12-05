@@ -8,7 +8,7 @@ and numerical post-processing remain in their owning domains.
 Use the categorized public entry point:
 
 ```python
-from flagquantum.remote.qpu import QuafuProvider
+from flagquantum.compute.remote.qpu import QuafuProvider
 
 provider = QuafuProvider()
 devices = provider.list_devices()
@@ -101,8 +101,8 @@ adapter never supplies a default width, gate set or topology.
 
 ```python
 import flagquantum as fq
-import flagquantum.deployment as fqd
-from flagquantum.remote.qpu import IQMProvider, iqm_backend_profile
+from flagquantum.runtime import create_deployment_package
+from flagquantum.compute.remote.qpu import IQMProvider, iqm_backend_profile
 
 profile = iqm_backend_profile(
     {
@@ -113,7 +113,7 @@ profile = iqm_backend_profile(
     }
 )
 circuit = fq.Circuit(2).h(0).cx(0, 1)
-package = fqd.create_deployment_package(
+package = create_deployment_package(
     circuit, backend=profile, shots=100, qasm_version=3.0
 )
 preview = IQMProvider().dry_run(package)  # validates locally, creates no job

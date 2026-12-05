@@ -21,7 +21,7 @@ from flagquantum.compiler.registers.component_basis_vectors import (
     integer_basis_program,
 )
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
 from flagquantum.core.types.registers import RegisterType
 from flagquantum.core.types.signatures import Signature

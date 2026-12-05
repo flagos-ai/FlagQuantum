@@ -8,11 +8,11 @@
 import numpy as np
 
 from flagquantum.core.ir.circuit import CircuitIR
+from flagquantum.core.types.bindings import RegisterBinding
 from flagquantum.core.types.register_types import quantum_bit_type
 from flagquantum.core.types.registers import Register
 
 from ....core.ir.program import ProgramRecord
-from ....core.ir.program.register_bindings import RegisterBinding
 from ..component_builder import ComponentProgramBuilder
 from ..component_gate_function import bit_gate_function
 from .qroam_clean_erasure import qroam_clean_measurement_erase_ir

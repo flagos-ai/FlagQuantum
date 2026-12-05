@@ -22,7 +22,7 @@ from flagquantum.compiler.registers.arithmetic.constant_addition_component impor
 from flagquantum.compiler.registers.arithmetic.negation_component import (
     negation_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.types.registers import RegisterType
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.experimental.dynamic import run_dynamic

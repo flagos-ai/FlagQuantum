@@ -12,7 +12,7 @@ from typing import get_type_hints as _class_type_hints
 import torch
 
 from flagquantum.algorithms.primitives.hamiltonian import Hamiltonian
-from flagquantum.compute.remote.packages import DeploymentPackage
+from flagquantum.compute.remote.package import DeploymentPackage
 from flagquantum.runtime.parallel import ObservableGroup
 
 
@@ -230,7 +230,7 @@ def _grouped_hamiltonian_statistics(
     return total, math.sqrt(total_variance)
 
 
-# Resolve field types before preserving historical public class module names.
+# Resolve field types for public dataclass introspection.
 # Dataclass constructor/field contracts stay unchanged; introspection needs no facade import.
 for _public_hint_class in (PauliMeasurementPlan,):
     _public_field_hints = _class_type_hints(_public_hint_class, include_extras=True)
@@ -238,12 +238,3 @@ for _public_hint_class in (PauliMeasurementPlan,):
         name: _public_field_hints[name] for name in _public_hint_class.__annotations__
     }
 del _public_hint_class, _public_field_hints
-
-for _identity in (
-    PauliMeasurementPlan,
-    expectation_z_from_counts,
-    hamiltonian_expectation_from_counts,
-    hamiltonian_expectation_from_grouped_counts,
-):
-    _identity.__module__ = "flagquantum.deployment.cloud"
-del _identity

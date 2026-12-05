@@ -32,7 +32,7 @@ from flagquantum.compiler.registers.bits.bitwise import bitwise_not_ir, on_each_
 from flagquantum.compiler.registers.bits.on_each import on_each_word_program
 from flagquantum.compiler.registers.component_gate_function import bit_gate_function
 from flagquantum.compiler.registers.component_graph import iter_component_calls
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import FunctionRecord, verify_program_record
 from flagquantum.core.types.register_types import unsigned_register_type
@@ -289,8 +289,8 @@ def test_concrete_dtypes_and_actual_phase_adjoint(
     from qualtran.resource_counting._qubit_counts import QubitCount
 
     from flagquantum.compiler._component_trace.resource_generalization import PhaseCall
+    from flagquantum.core.types.fixed_point import fixed_point_register_type
     from flagquantum.core.types.register_types import (
-        fixed_point_register_type,
         ones_complement_register_type,
         opaque_register_type,
         signed_register_type,

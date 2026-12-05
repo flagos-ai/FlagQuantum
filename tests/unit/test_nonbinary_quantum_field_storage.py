@@ -32,7 +32,7 @@ from flagquantum.compiler.registers.finite_field.field_polynomial_component impo
 from flagquantum.compiler.registers.finite_field.field_polynomial_layout import (
     FieldPolynomialLayout,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
 from flagquantum.core.ir.program.register_verifier import executable_register_width

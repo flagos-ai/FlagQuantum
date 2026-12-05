@@ -23,7 +23,7 @@ from flagquantum.compiler.registers.component_tensor_expansion import (
 from flagquantum.compiler.registers.component_zero_initialization import (
     initialize_component_from_zero,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
 from flagquantum.core.types.register_types import (
     classical_bit_type,

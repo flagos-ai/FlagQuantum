@@ -39,7 +39,9 @@ def test_source_call_chain_and_physical_stream(
     from qualtran.bloqs.basic_gates import Hadamard
 
     from flagquantum.compiler.registers.component_graph import iter_component_calls
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from tests.unit.test_register_constant_addition import reference_arithmetic_gates
 
     builder = BloqBuilder()

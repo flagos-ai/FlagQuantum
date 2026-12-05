@@ -6,9 +6,9 @@ from collections.abc import Callable
 
 import pytest
 
-from flagquantum.compiler.frontends._structured.model import HybridProgram
-from flagquantum.compiler.frontends._structured.verifier import HybridVerificationError
 from flagquantum.compiler.frontends.python.python import capture, qfunc
+from flagquantum.compiler.frontends.structured.model import HybridProgram
+from flagquantum.compiler.frontends.structured.verifier import HybridVerificationError
 
 pytestmark = pytest.mark.unit
 

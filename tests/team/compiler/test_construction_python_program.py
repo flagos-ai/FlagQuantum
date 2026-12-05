@@ -9,9 +9,9 @@ import pytest
 from flagquantum.compiler.construction.verification.register_profile import (
     verify_register_program,
 )
-from flagquantum.compiler.frontends._structured.verifier import HybridVerificationError
 from flagquantum.compiler.frontends.python.program import capture_program
 from flagquantum.compiler.frontends.python.python import _QuantumFunction
+from flagquantum.compiler.frontends.structured.verifier import HybridVerificationError
 
 pytestmark = pytest.mark.unit
 PREFIX = """from __future__ import annotations

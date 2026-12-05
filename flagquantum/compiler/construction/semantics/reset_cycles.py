@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 
-from flagquantum.compiler.frontends._structured.model import (
+from flagquantum.compiler.frontends.structured.model import (
     Block,
     HybridProgram,
     Operation,

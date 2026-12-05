@@ -864,11 +864,13 @@ def test_admission_errors_are_both_extension_and_capability_errors():
 
 
 def test_an_admitted_capability_record_is_serializable_without_the_route(admitted):
-    from flagquantum.services import preflight
+    from flagquantum.runtime import (
+        describe_runtime_capabilities as describe_capabilities,
+    )
 
     handle, capabilities = admitted(REFERENCE.ReferenceStatevectorBackend())
     try:
-        summary = preflight.capabilities()
+        summary = describe_capabilities()
         record = summary["backends"][capabilities.name]
         assert record["distribution_semantics"] == "single_device_fast_path"
         assert record["scalability_claim_allowed"] is False

@@ -19,6 +19,7 @@ from pathlib import Path
 import pytest
 from sympy import Symbol
 
+from flagquantum.core.types import fixed_point
 from flagquantum.core.types import register_types as types
 from flagquantum.core.types.registers import RegisterType
 from flagquantum.core.value_math import SymbolicInt as RegisterWidth
@@ -68,11 +69,11 @@ CASES: dict[
     "BQUInt": (types.bounded_unsigned_register_type, lambda width: (width,)),
     "BCUInt": (types.classical_bounded_unsigned_register_type, lambda width: (width,)),
     "QFxp": (
-        lambda width: types.fixed_point_register_type(width, 1),
+        lambda width: fixed_point.fixed_point_register_type(width, 1),
         lambda width: (width, 1),
     ),
     "CFxp": (
-        lambda width: types.classical_fixed_point_register_type(width, 1),
+        lambda width: fixed_point.classical_fixed_point_register_type(width, 1),
         lambda width: (width, 1),
     ),
     "QMontgomeryUInt": (types.montgomery_register_type, lambda width: (width,)),

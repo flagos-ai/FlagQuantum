@@ -651,8 +651,7 @@ __all__ = (
 )
 
 
-# Preserve historical import identities for pickles and public introspection.
-# Resolve field types before preserving historical public class module names.
+# Resolve field types for public dataclass introspection.
 # Dataclass constructor/field contracts stay unchanged; introspection needs no facade import.
 for _public_hint_class in (
     KrausChannel,
@@ -663,21 +662,3 @@ for _public_hint_class in (
         name: _public_field_hints[name] for name in _public_hint_class.__annotations__
     }
 del _public_hint_class, _public_field_hints
-
-for _identity_export in (
-    UnitaryMixture,
-    KrausChannel,
-    bit_flip_channel,
-    phase_flip_channel,
-    y_flip_channel,
-    depolarizing_channel,
-    two_qubit_depolarizing_channel,
-    amplitude_damping_channel,
-    phase_damping_channel,
-    reset_error_channel,
-    coherent_overrotation_channel,
-    thermal_relaxation_channel,
-    channel_from_parameters,
-):
-    _identity_export.__module__ = "flagquantum.noise.channels"
-del _identity_export

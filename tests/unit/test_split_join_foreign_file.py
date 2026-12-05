@@ -30,7 +30,7 @@ from flagquantum.compiler.registers.component_rebindings import (
     join_word_function,
     split_word_function,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
 from flagquantum.core.types.registers import Register, RegisterType
 from tests.unit.test_subtraction_foreign_file import native_signature

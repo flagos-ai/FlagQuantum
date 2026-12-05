@@ -31,7 +31,7 @@ from flagquantum.compiler.registers.control.component_extension import (
     StructuredControlAdder,
 )
 from flagquantum.compiler.registers.control.control_predicate import ControlRegister
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
 from flagquantum.core.types.register_types import (

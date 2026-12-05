@@ -134,8 +134,8 @@ scheduler has selected the physical qubits for the submitted circuit:
 ```python
 from quark.circuit import Backend
 
-from flagquantum.remote import quafu_noise_model_from_chip_info
-from flagquantum.services import (
+from flagquantum.compute.remote import quafu_noise_model_from_chip_info
+from flagquantum.runtime.managed_simulator import (
     managed_quafu_simulator_device,
     run_managed_quafu_simulator,
 )
@@ -216,7 +216,7 @@ Inspect the current device list before choosing a target. Python discovery uses
 the official SDK and returns FlagQuantum-owned `CloudBackendProfile` objects:
 
 ```python
-from flagquantum.remote import QuafuProvider
+from flagquantum.compute.remote import QuafuProvider
 
 provider = QuafuProvider()
 for device in provider.list_devices():
@@ -238,7 +238,7 @@ result, then restore that exact snapshot later instead of silently substituting
 the newest calibration:
 
 ```python
-from flagquantum.remote import QuafuProvider
+from flagquantum.compute.remote import QuafuProvider
 
 provider = QuafuProvider()
 current = provider.fetch_calibration("Baihua")
@@ -472,10 +472,10 @@ noise model for the physical qubits used by the transpiled circuit:
 
 ```python
 from quark.circuit import Backend
-import flagquantum.deployment as fqd
+from flagquantum.compute.remote import quafu_noise_model_from_chip_info
 
 chip_info = Backend("Baihua").chip_info
-noise_model = fqd.quafu_noise_model_from_chip_info(
+noise_model = quafu_noise_model_from_chip_info(
     chip_info,
     physical_qubits=(123, 124),
     readout_confusion_matrices=(

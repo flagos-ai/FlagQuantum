@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 import torch
 
-import flagquantum.lindblad as fql
+import flagquantum.runtime.evolution as fql
 from examples.simulation.rydberg_native_dynamics import native_pair_plan
 from examples.simulation.terminal_instrument_reference import presence_reference
 from examples.simulation.terminal_instrument_sampling import main

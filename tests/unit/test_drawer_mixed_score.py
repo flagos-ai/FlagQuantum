@@ -268,7 +268,9 @@ def test_measured_parity_and_discard_preserve_storage_flavor_on_reused_lane(
     from flagquantum.compiler.registers.component_measurement import (
         measure_x_word_function,
     )
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
 
     signature = Signature(
         (

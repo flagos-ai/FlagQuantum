@@ -25,15 +25,15 @@ from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.phase.rz_phase_gradient_component import (
     rz_via_phase_gradient_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
+from flagquantum.core.types.fixed_point import fixed_point_register_type
 from flagquantum.core.types.register_types import (
     bounded_unsigned_register_type,
-    fixed_point_register_type,
     montgomery_register_type,
     unsigned_register_type,
 )

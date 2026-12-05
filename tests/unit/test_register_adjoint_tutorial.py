@@ -26,7 +26,7 @@ from flagquantum.compiler.registers.component_graph import iter_component_calls
 from flagquantum.compiler.registers.component_tensor_expansion import (
     expand_components_for_tensor,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
 from flagquantum.core.types.signatures import Signature
 from flagquantum.drawer.resources import call_graph

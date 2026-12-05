@@ -7,7 +7,7 @@ import math
 import torch
 
 import flagquantum as fq
-import flagquantum.lindblad as fql
+import flagquantum.runtime.evolution as fql
 from flagquantum.experimental.simulation import RydbergProgram
 
 

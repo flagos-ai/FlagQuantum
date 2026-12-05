@@ -16,7 +16,7 @@ from flagquantum.compiler.registers.component_builder import ComponentProgramBui
 from flagquantum.compiler.registers.component_tensor_expansion import (
     expand_components_for_tensor,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
 from flagquantum.core.types.signatures import Signature
 from flagquantum.simulation.tensor_network.register_tensor_binding import (

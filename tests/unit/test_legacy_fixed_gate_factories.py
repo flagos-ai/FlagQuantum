@@ -46,7 +46,7 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
 from flagquantum.core.types.register_types import quantum_bit_type
 from flagquantum.core.types.registers import Register

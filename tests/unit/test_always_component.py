@@ -36,11 +36,11 @@ from flagquantum.compiler.registers.control.component_bookkeeping import (
 from flagquantum.compiler.registers.layout.component_workspace import (
     allocate_word_function,
 )
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.primitives.always import always_component_cost
 from flagquantum.compiler.registers.primitives.always_component import (
     always_component_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.core.types.register_types import (
     opaque_register_type,

@@ -6,8 +6,8 @@ Allowed dependencies: Core contracts and optional vendor SDKs inside their ownin
 
 Published entry points: `flagquantum.compute` for device lookup and `fq.submit`
 for remote jobs. Implementations live in `local/`, `remote/`, and `realtime/`.
-`flagquantum.compute.contracts`, `flagquantum.remote`, and
-`flagquantum.realtime` retain their published imports and serialized identities;
+`flagquantum.compute.contracts`, `flagquantum.compute.remote`, and
+`flagquantum.compute.realtime` retain their published imports and serialized identities;
 change behavior in the owning implementation, rather than these facades.
 Importing Compute alone does not load Torch or provider SDKs. See the
 [relocation ledger](../../docs/development/INDEPENDENT_STRUCTURE_MIGRATION.md)

@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, cast
 import numpy as np
 from numpy.typing import NDArray
 
-from flagquantum.core.types.register_types import validate_fixed_point_parameters
+from flagquantum.core.types.fixed_point import validate_fixed_point_parameters
 from flagquantum.simulation.classical.arithmetic.integer_values import (
     validate_integer_word_value,
 )

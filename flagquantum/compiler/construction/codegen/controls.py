@@ -9,7 +9,7 @@ from flagquantum.compiler.construction.semantics._phase_polynomial import (
     MAX_PHASE_DEGREE,
 )
 from flagquantum.compiler.construction.verification.profile import _fail
-from flagquantum.compiler.frontends._structured.model import Operation
+from flagquantum.compiler.frontends.structured.model import Operation
 from flagquantum.core.controlled import _clean_mcx_instructions
 from flagquantum.core.ir.circuit import Instruction
 

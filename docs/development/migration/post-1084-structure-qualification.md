@@ -20,6 +20,37 @@ This migration starts at merge commit `97eb9e9a27353f94da9806b2e31ef775b86c36ea`
 | [Physical relocation manifest](independent-structure-moves.json) | Whole-file and split ownership records used by the architecture and vocabulary checks. |
 | [Developer compatibility ledger](developer-distribution-public-compatibility.csv) | Historical developer entry points and their installed implementation owners. |
 
+## Layout comparison with the plan
+
+The tree at `a3cecfe774ba02aa0fb653ab36014c8b543ca91a` contained 223 of the 238 literal paths listed under `flagquantum/` in the plan. The follow-up now matches 234 paths and retains all twelve planned capability directories.
+
+The follow-up places logical bindings, integers, fixed-point metadata and finite fields in Core Types. Compiler Registers separates component port binding from physical layout, and the structured frontend uses its own `structured/` package. Simulation owns the shared random streams and packed words, Clifford propagation, and numerical Rydberg trajectories. Remote deployment packages live under `compute/remote/package.py`, QEC rotation costs under `qec/resources/rotation_cost.py`, and the synthesis workflow's numeric decoding under `synth/_numeric_readout.py`. The former `synth/_readout.py` remains retired, and generic distributions stay under `runtime/results/readout.py`. The superseded private files and imports are recorded in the relocation manifest.
+
+Two planned frontend files are packages (`compiler/frontends/python/` and `compiler/frontends/structured/`), as the plan allows for multi-module families. Provider submission and execution live under `compute/remote/`. Runtime owns remote preflight and package sealing under `runtime/dynamic/`. The current routing has no separate generic `runtime/executors/remote.py`.
+
+## Direct namespace cutover
+
+PR #1384 removes the nine historical top-level packages `deployment`, `lindblad`, `noise`, `observables`, `operators`, `realtime`, `remote`, `services`, and `testing`. The user explicitly authorized a direct cutover on 2026-12-05. The [cutover contract](../../../contracts/post-1084-namespace-cutover.json) lists the replacement modules and the six root API qualified names that change. Root export names, signatures, numerical behavior and versioned wire schema identifiers retain their existing contracts.
+
+| Old import family | Replacement |
+| --- | --- |
+| `deployment` | `compute.remote.package`, `runtime.planner.deployment`, `runtime.results.counts` |
+| `lindblad` | `runtime.evolution` |
+| `noise` | `core.noise`, `core.noise_profile`, `core.operators.channels`, `runtime.noise_registry` |
+| `observables` and `operators` | `core.measurement`, `core.operators` submodules and `compiler.construction.operator_registration` |
+| `realtime` and `remote.realtime` | `compute.realtime` |
+| `remote` providers and jobs | `compute.remote` |
+| `services` | Workflow owners in `algorithms.optimization`, `runtime` and `synth` |
+| `testing` | `runtime.observability.watchdog` and the optional Validation distribution |
+
+The MPS release manifest binds the old and new workload digests. Its gate verifies
+their bytes differ only in the import of the existing Validation function.
+Previously signed measurements retain their original source digest.
+
+New pickles use the defining modules. Python pickle payloads that name a deleted module cannot be read directly after the cutover. Use the previous release to load affected payloads before moving their data to a supported interchange format where available.
+
+`Circuit.compose` and `Circuit.power` use the same Compiler Construction helper to create fresh instructions. The public wrappers still check their construction contracts, including the frozen composition refusal messages and qubit relabelling ownership.
+
 ## Local qualification
 
 - An implementation comparison verified the main baseline syntax trees outside imports, module paths and the Drawer docstring example for all 379 moved product modules. Circuit IR qualified names have an additional installed pickle round trip.

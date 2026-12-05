@@ -27,7 +27,7 @@ from flagquantum.compiler.registers.fixed_point.fixed_point_square import (
 from flagquantum.compiler.registers.fixed_point.fixed_point_square_component import (
     fixed_point_square_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.ir.program import verify_program_record
 from flagquantum.dynamic import DynamicCircuit

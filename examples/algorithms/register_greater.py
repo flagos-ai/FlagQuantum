@@ -22,7 +22,7 @@ from flagquantum.compiler.registers.comparison.linear_component import (
 from flagquantum.compiler.registers.comparison.ordering_component import (
     greater_than_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.experimental.dynamic import run_dynamic

@@ -38,7 +38,9 @@ def test_original_notebook_shaped_partition_and_join_keep_port_order() -> None:
         partition_component_program,
         partition_signature,
     )
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from flagquantum.core.types.register_types import opaque_register_type
     from flagquantum.core.types.registers import Register as NativeRegister
 
@@ -93,7 +95,9 @@ def test_original_twelve_wire_wrapper_preserves_the_complex_tensor_map() -> None
     from flagquantum.compiler.registers.layout.component_partition import (
         partition_component_program,
     )
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from flagquantum.core.ir import Instruction
     from flagquantum.core.types.register_types import opaque_register_type
     from flagquantum.core.types.registers import Register
@@ -349,7 +353,9 @@ def test_admitted_mixed_partition_preserves_word_types_and_physical_bindings() -
         partition_component_program,
         partition_signature,
     )
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from flagquantum.core.types.register_types import (
         quantum_bit_type,
         unsigned_register_type,
@@ -413,9 +419,9 @@ def test_partition_retains_signed_and_fixed_point_metadata_at_execution_boundary
         partition_component_program,
         partition_signature,
     )
+    from flagquantum.core.types.fixed_point import fixed_point_register_type
     from flagquantum.core.types.register_types import (
         bounded_unsigned_register_type,
-        fixed_point_register_type,
         signed_register_type,
     )
     from flagquantum.core.types.registers import Register
@@ -440,7 +446,7 @@ def test_partition_retains_signed_and_fixed_point_metadata_at_execution_boundary
         ) == tuple((p.name, p.shape, p.bitsize, p.side.value) for p in locked.signature)
         assert tuple(p.dtype for p in declared[1:]) == tuple(p.dtype for p in native)
         program = partition_component_program(native, "admitted", reverse)
-        from flagquantum.compiler.registers.register_binding import (
+        from flagquantum.compiler.registers.layout.register_binding import (
             bind_register_program,
         )
 

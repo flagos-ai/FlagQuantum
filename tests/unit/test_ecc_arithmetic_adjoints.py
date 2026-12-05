@@ -19,13 +19,13 @@ import pytest
 from flagquantum.compiler.registers.comparison.linear_component import (
     linear_greater_program,
 )
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.modular.modular_addition_component import (
     modular_addition_program,
 )
 from flagquantum.compiler.registers.modular.modular_doubling_component import (
     modular_doubling_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.types.register_types import montgomery_register_type
 from tests.unit.measurement_checks import certified_and_channel_map
 from tests.unit.sparse_register_execution import execute_sparse_register

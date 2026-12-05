@@ -130,7 +130,9 @@ def test_directional_array_leaf_source_quantum_composition_codecs_and_append(
 
     import flagquantum as fq
     from examples.algorithms.binary_field_arithmetic import FieldOperation
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from tests.unit.test_register_tensor_binding import source_bindings
 
     record, source, sig = fixtures(shape)

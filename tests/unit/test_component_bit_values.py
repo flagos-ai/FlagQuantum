@@ -260,7 +260,9 @@ def test_measurement_float_equivalent_fixed_values_keep_phase_and_complex_branch
     from qualtran.resource_counting import QECGatesCost, get_cost_value
     from qualtran.simulation.classical_sim import PhasedClassicalSimState
 
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from tests.unit.measurement_checks import forced_branch
     from tests.unit.test_component_classical_state import (
         measurement_record,

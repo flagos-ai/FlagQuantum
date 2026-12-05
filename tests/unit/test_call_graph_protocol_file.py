@@ -48,7 +48,7 @@ from flagquantum.compiler._component_trace.resource_generalization import (
     generalize_rotation,
 )
 from flagquantum.compiler._component_trace.symbolic_math import asymptotic_order
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.value_math import SymbolicInt
 from flagquantum.drawer.resources.call_graph import format_call_graph_debug_text
 from flagquantum.errors import CapabilityError

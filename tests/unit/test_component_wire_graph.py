@@ -19,7 +19,7 @@ from flagquantum.compiler.registers.component_wire_graph import (
     qubit_component_program,
 )
 from flagquantum.compiler.registers.layout.component_cast import cast_word_function
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
 from flagquantum.core.types.register_types import (
     opaque_register_type,

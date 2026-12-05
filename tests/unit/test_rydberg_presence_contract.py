@@ -688,7 +688,7 @@ def test_gradients_are_refused_before_native_capture(
     presence_plan: Callable[..., Any],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import flagquantum.lindblad as fql
+    import flagquantum.runtime.evolution as fql
 
     source = _program(presence_source, False).measure_presence(
         "a", at=0.5, efficiency=0.8
@@ -713,10 +713,10 @@ def test_ordinary_cpu_circuit_keeps_its_lazy_fast_path() -> None:
     code = """import sys
 import torch
 import flagquantum as fq
-assert 'flagquantum.lindblad' not in sys.modules
+assert 'flagquantum.runtime.evolution' not in sys.modules
 result = fq.run(fq.Circuit(1).h(0))
 assert result.state is not None
-assert 'flagquantum.lindblad' not in sys.modules
+assert 'flagquantum.runtime.evolution' not in sys.modules
 assert not torch.distributed.is_initialized()
 """
     completed = subprocess.run(
@@ -789,7 +789,7 @@ def test_device_and_batch_fail_before_capture(
     field: str,
     value: Any,
 ) -> None:
-    import flagquantum.lindblad as fql
+    import flagquantum.runtime.evolution as fql
 
     source = _program(presence_source, False).measure_presence(
         "a", at=0.5, efficiency=0.8

@@ -9,7 +9,7 @@ from typing import Any, Protocol, cast
 from typing import get_type_hints as _class_type_hints
 from urllib import parse, request
 
-from flagquantum.compute.remote.packages import (
+from flagquantum.compute.remote.package import (
     CloudBackendProfile,
     DeploymentPackage,
     validate_deployment_package,
@@ -305,8 +305,7 @@ __all__ = [
 ]
 
 
-# Preserve historical import identities for pickles and public introspection.
-# Resolve field types before preserving historical public class module names.
+# Resolve field types for public dataclass introspection.
 # Dataclass constructor/field contracts stay unchanged; introspection needs no facade import.
 for _public_hint_class in (
     ProviderCredentials,
@@ -317,13 +316,3 @@ for _public_hint_class in (
         name: _public_field_hints[name] for name in _public_hint_class.__annotations__
     }
 del _public_hint_class, _public_field_hints
-
-for _identity_export in (
-    QuantumCloudTransport,
-    UrllibTransport,
-    ProviderEndpoints,
-    ProviderCredentials,
-    HttpQuantumProvider,
-):
-    _identity_export.__module__ = "flagquantum.remote.qpu.http"
-del _identity_export

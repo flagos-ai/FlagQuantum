@@ -29,7 +29,7 @@ from flagquantum.compiler.registers.layout.auto_partition import AutoPartition
 from flagquantum.compiler.registers.layout.component_auto_partition import (
     auto_partition_component_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import Instruction
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
 from flagquantum.core.types.register_types import quantum_bit_type

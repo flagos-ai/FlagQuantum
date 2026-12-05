@@ -23,7 +23,7 @@ from flagquantum.compiler.registers.comparison.controlled_linear_component impor
     controlled_linear_greater_program,
     nested_controlled_greater_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.core.types.register_types import (
     montgomery_register_type,

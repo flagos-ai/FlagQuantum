@@ -8,7 +8,8 @@ import flagquantum as fq
 from flagquantum.compiler.construction.verification.register_profile import (
     register_type,
 )
-from flagquantum.compiler.frontends._structured.model import (
+from flagquantum.compiler.frontends.python.python import capture
+from flagquantum.compiler.frontends.structured.model import (
     QUANTUM_EFFECT,
     Block,
     HybridProgram,
@@ -17,7 +18,6 @@ from flagquantum.compiler.frontends._structured.model import (
     Value,
     ValueId,
 )
-from flagquantum.compiler.frontends.python.python import capture
 from flagquantum.synth._program import synthesize_registers
 
 

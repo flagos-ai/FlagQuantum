@@ -1,4 +1,4 @@
-"""Root objects preserve historical identities while binding owners directly."""
+"""Root exports resolve directly to their domain owners."""
 
 from importlib import import_module
 
@@ -37,6 +37,7 @@ def test_root_objects_are_identical(
     import flagquantum as fq
 
     current = import_module("flagquantum." + owner)
-    previous = import_module("flagquantum." + historical)
     for name in names:
-        assert getattr(fq, name) is getattr(current, name) is getattr(previous, name)
+        assert getattr(fq, name) is getattr(current, name)
+    with pytest.raises(ModuleNotFoundError):
+        import_module("flagquantum." + historical)

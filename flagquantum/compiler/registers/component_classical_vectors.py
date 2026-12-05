@@ -11,11 +11,11 @@ from dataclasses import replace
 import numpy as np
 import sympy
 
+from flagquantum.core.types.bindings import RegisterBinding
 from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature
 
 from ...core.ir.program import ProgramRecord, verify_program_record
-from ...core.ir.program.register_bindings import RegisterBinding
 from ...core.value_math import SymbolicReal
 from .component_basis_vectors import integer_basis_function
 from .component_builder import BindingCollection, ComponentProgramBuilder

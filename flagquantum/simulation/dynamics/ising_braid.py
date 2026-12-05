@@ -19,8 +19,8 @@ from flagquantum.core.ir.program.physical import (
     check_ising_exchange,
 )
 from flagquantum.core.ir.program.verifier import verify_program_record
+from flagquantum.core.operators.superoperator import SuperOperator
 from flagquantum.errors import CapabilityError, ExecutionError, ValidationError
-from flagquantum.operators import SuperOperator
 from flagquantum.simulation.dynamics.problem import _require_density_matrices
 
 

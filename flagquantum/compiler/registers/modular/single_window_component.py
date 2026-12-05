@@ -7,6 +7,7 @@
 
 import numpy as np
 
+from flagquantum.core.types.bindings import RegisterBinding
 from flagquantum.core.types.register_types import (
     montgomery_register_type,
     quantum_bit_type,
@@ -15,7 +16,6 @@ from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature
 
 from ....core.ir.program import ProgramRecord
-from ....core.ir.program.register_bindings import RegisterBinding
 from ..arithmetic.addition_component import addition_component_program
 from ..arithmetic.controlled_addition_component import controlled_addition_program
 from ..bits.bitwise_component import bitwise_word_program

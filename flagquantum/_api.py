@@ -300,7 +300,9 @@ def run(
             ir = import_module(".core.ir.circuit", __package__).ensure_circuit_ir(
                 program_or_plan
             )
-            measurements = import_module(".observables", __package__).lower_outputs(
+            measurements = import_module(
+                ".core.measurement", __package__
+            ).lower_outputs(
                 outputs,
                 # ``lower_outputs`` took the qubit spelling; ``CircuitIR.n_wires``
                 # keeps the old one because it is a frozen payload key.
@@ -731,7 +733,7 @@ def plan(
 
         return plan_ising(program, options=options, outputs=outputs)
     ir = import_module(".core.ir.circuit", __package__).ensure_circuit_ir(program)
-    measurements = import_module(".observables", __package__).lower_outputs(
+    measurements = import_module(".core.measurement", __package__).lower_outputs(
         outputs,
         n_qubits=ir.n_wires,
         shots=getattr(options, "shots", None),
@@ -782,36 +784,3 @@ def from_openqasm(source: str) -> Any:
 
 
 __all__: tuple[str, ...] = ()
-
-
-def capabilities(*, refresh: bool = False) -> dict[str, Any]:
-    """Return the installed runtime capabilities in a machine-readable shape."""
-
-    from flagquantum.algorithms.optimization.ground_state import (
-        ground_state_vqe_capability,
-    )
-    from flagquantum.runtime.backend_registry import capability_summary, list_backends
-    from flagquantum.version import __version__
-
-    backends = {}
-    for name in list_backends(refresh=refresh):
-        try:
-            backends[name] = capability_summary(name, refresh=refresh)
-        except (RuntimeError, ValueError, ImportError) as exc:
-            backends[name] = {"name": name, "available": False, "reason": str(exc)}
-    return {
-        "schema": "flagquantum_service_capabilities_v1",
-        "version": __version__,
-        "backends": backends,
-        "contracts": {
-            "ir_validation": True,
-            "execution_planning": True,
-            "deployment_preflight": True,
-            "deployment_identity_validation": True,
-            "ground_state_vqe_v1": True,
-        },
-        "ground_state_vqe": ground_state_vqe_capability(),
-    }
-
-
-capabilities.__module__ = "flagquantum.services.preflight"

@@ -5,7 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, cast
 
-from ...compiler.registers.register_binding import WorkspaceEvent
+from flagquantum.compiler.registers.layout.register_binding import WorkspaceEvent
+
 from ._qubit_manager import InteropQubitManager
 from .conversion import _cirq
 

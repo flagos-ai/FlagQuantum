@@ -24,10 +24,10 @@ from flagquantum.compiler._component_trace.program_logical_width import (
     query_program_logical_width,
 )
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.primitives.global_phase_component import (
     scalar_phase_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.ir.program import (
     Operation,

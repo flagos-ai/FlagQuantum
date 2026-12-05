@@ -4,6 +4,7 @@ from collections.abc import Iterator
 from typing import Any
 
 from flagquantum.compiler.lowering.program_calls import _expand
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.types.registers import RegisterSide
 from flagquantum.core.types.signatures import Signature
@@ -28,7 +29,6 @@ from ...compiler.registers.fixed_point.fixed_point_square_component import (
 )
 from ...compiler.registers.fixed_point.reciprocal_component import reciprocal_program
 from ...compiler.registers.primitives.circuit_binding import restore_output_order_ir
-from ...compiler.registers.register_binding import bind_register_program
 from ...core.ir.program import ProgramRecord
 from ...core.ir.program.register_verifier import executable_register_width
 from ._register_export import export_register_cirq

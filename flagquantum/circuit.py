@@ -598,14 +598,11 @@ class Circuit(_BuiltinGateMethods):
             )
         for instruction in instructions:
             self._instructions.append(
-                Instruction(
-                    name=instruction.name,
-                    wires=remap_qubits(
+                copy_instruction(
+                    instruction,
+                    qubits=remap_qubits(
                         instruction.wires, target, owner="Circuit.compose"
                     ),
-                    params=dict(instruction.params),
-                    matrix=instruction.matrix,
-                    metadata=dict(instruction.metadata),
                 )
             )
         if instructions:

@@ -1277,7 +1277,8 @@ import torch
 import flagquantum as fq
 
 from flagquantum.algorithms import Hamiltonian, HamiltonianTerm, run_zne
-from flagquantum.noise import NoiseModel, depolarizing_channel
+from flagquantum.core.noise import NoiseModel
+from flagquantum.core.operators.channels import depolarizing_channel
 
 circuit = fq.Circuit(2).h(0).cx(0, 1)
 observable = Hamiltonian([HamiltonianTerm(1.0, "zz", (0, 1))])
@@ -1400,7 +1401,8 @@ import torch
 import flagquantum as fq
 
 from flagquantum.algorithms import Hamiltonian, HamiltonianTerm, run_pec
-from flagquantum.noise import NoiseModel, bit_flip_channel
+from flagquantum.core.noise import NoiseModel
+from flagquantum.core.operators.channels import bit_flip_channel
 
 circuit = fq.Circuit(2).h(0).cx(0, 1)
 observable = Hamiltonian([HamiltonianTerm(1.0, "zz", (0, 1))])
@@ -1515,7 +1517,8 @@ import flagquantum as fq
 
 from flagquantum.algorithms import Hamiltonian, HamiltonianTerm, run_cdr
 from flagquantum.algorithms.cdr import clifford_variants
-from flagquantum.noise import NoiseModel, two_qubit_depolarizing_channel
+from flagquantum.core.noise import NoiseModel
+from flagquantum.core.operators.channels import two_qubit_depolarizing_channel
 
 circuit = fq.Circuit(2, dtype=torch.complex128).h(0).ry(0, 0.6).cx(0, 1)
 observable = Hamiltonian([HamiltonianTerm(1.0, "z", (0,))])
@@ -1634,7 +1637,7 @@ in gates, and a device confused on many qubits pays the product of its blocks' a
 import torch
 
 from flagquantum.algorithms import plan_readout_mitigation, run_readout_mitigation
-from flagquantum.noise import NoiseModel, ReadoutError, ReadoutRule
+from flagquantum.core.noise import NoiseModel, ReadoutError, ReadoutRule
 
 model = NoiseModel(
     readout_rules=[ReadoutRule((1,), ReadoutError(((0.92, 0.08), (0.08, 0.92))))]
@@ -1725,7 +1728,8 @@ from flagquantum.algorithms import fold_program
 from flagquantum.circuit import Circuit
 from flagquantum.compiler.noise import lower_noise_model
 from flagquantum.core.ir import CircuitIR, ensure_circuit_ir
-from flagquantum.noise import NoiseModel, depolarizing_channel
+from flagquantum.core.noise import NoiseModel
+from flagquantum.core.operators.channels import depolarizing_channel
 
 
 def exact_state(program: Circuit) -> torch.Tensor:
@@ -1794,7 +1798,8 @@ import torch
 
 from flagquantum.algorithms import fold_noise_amplification, fold_program
 from flagquantum.circuit import Circuit
-from flagquantum.noise import NoiseModel, depolarizing_channel
+from flagquantum.core.noise import NoiseModel
+from flagquantum.core.operators.channels import depolarizing_channel
 
 model = NoiseModel().add(
     ("h", "cx", "rz", "ry", "t"), depolarizing_channel(0.03, dtype=torch.complex128)
@@ -1856,7 +1861,8 @@ from flagquantum.algorithms import (
 )
 from flagquantum.circuit import Circuit
 from flagquantum.core.ir import ensure_circuit_ir
-from flagquantum.noise import NoiseModel, depolarizing_channel
+from flagquantum.core.noise import NoiseModel
+from flagquantum.core.operators.channels import depolarizing_channel
 
 body = Circuit(2).h(0).cx(0, 1).rz(0, 0.4).ry(1, 0.6).t(0)
 observable = Hamiltonian([HamiltonianTerm(1.0, "xx", (0, 1))])
@@ -2675,7 +2681,7 @@ name, because an expectation reads a bare tensor as a statevector or as a densit
 matrix by its shape rather than on the caller's word.
 
 `Hamiltonian.from_observable` is the conversion that makes a molecule reachable at
-all: `flagquantum.observables.Observable` is what a circuit *requests* and
+all: `flagquantum.core.operators.observable.Observable` is what a circuit *requests* and
 `flagquantum.algorithms.core.Hamiltonian` is what these loops *evaluate*, and the
 two are different types with different term shapes. The conversion is total,
 including the constant shift a Jordan-Wigner mapping adds, which lands as a term

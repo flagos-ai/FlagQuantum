@@ -16,7 +16,7 @@ from flagquantum.algorithms.many_body.hubbard.prepare import PrepareHubbard
 from flagquantum.algorithms.many_body.hubbard.prepare_component import (
     hubbard_prepare_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_component_hierarchy_control import compare_layers

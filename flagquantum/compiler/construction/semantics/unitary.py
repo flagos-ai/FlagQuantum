@@ -8,7 +8,7 @@ import torch
 from flagquantum.compiler.construction.composition import controlled_instruction
 from flagquantum.compiler.construction.mcx import one_clean_mcx
 from flagquantum.compiler.construction.verification.profile import _fail
-from flagquantum.compiler.frontends._structured.model import Operation
+from flagquantum.compiler.frontends.structured.model import Operation
 from flagquantum.compiler.optimization.one_qubit_optimization import (
     _instruction_matrix as _one_qubit_matrix,
 )

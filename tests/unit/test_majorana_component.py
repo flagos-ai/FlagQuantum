@@ -21,8 +21,8 @@ from flagquantum.algorithms.many_body.hubbard.majorana import HubbardMajorana
 from flagquantum.algorithms.many_body.hubbard.majorana_component import (
     hubbard_majorana_program,
 )
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.lookup.majorana_component import majorana_program
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.ir.program import verify_program_record
 from flagquantum.core.types.register_types import (

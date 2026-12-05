@@ -126,7 +126,7 @@ def test_unsupported_clauses_shapes_widths_and_symbolic_metadata() -> None:
     unknown = Register("q", type(dtype)("unknown", 1))
     with pytest.raises(ValueError, match="scalar bit codec"):
         export_control_values((unknown,), (np.array(0),))
-    from flagquantum.core.types.register_types import fixed_point_register_type
+    from flagquantum.core.types.fixed_point import fixed_point_register_type
 
     fixed = Register("q", fixed_point_register_type(2, 1))
     _, fixed_values = import_control_values(
@@ -147,7 +147,9 @@ def test_transported_values_control_actual_appended_program() -> None:
     from examples.algorithms.binary_field_arithmetic import FieldOperation
     from examples.algorithms.controlled_programs import controlled_x_program
     from flagquantum.compiler.registers.control.control_predicate import ControlRegister
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from flagquantum.dynamic import DynamicCircuit
     from flagquantum.runtime.dynamic.execution import run_dynamic
     from tests.unit.measurement_checks import forced_branch

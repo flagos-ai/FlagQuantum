@@ -13,7 +13,7 @@ import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.circuit import Circuit
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.ecosystem.cirq import from_cirq, to_cirq
 from flagquantum.ecosystem.cirq._feedback_import import import_cirq_feedback
 from flagquantum.ecosystem.cirq._register_import import import_cirq_register_optree

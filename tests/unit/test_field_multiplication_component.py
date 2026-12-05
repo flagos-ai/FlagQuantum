@@ -33,7 +33,7 @@ from flagquantum.compiler.registers.finite_field.multiplication_component import
 from flagquantum.compiler.registers.finite_field.product_erasure_program import (
     product_erasure_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.types.signatures import Signature
 from tests.unit.field_product_checks import bind_product, product_source_stream
 from tests.unit.measurement_checks import forced_branch

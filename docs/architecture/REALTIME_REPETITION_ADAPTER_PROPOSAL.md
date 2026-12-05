@@ -26,9 +26,9 @@ Existing authoritative interfaces are:
   detection events. Neither is a stateful incremental decoder.
 - [`SyndromeRound` and `Correction`](../../flagquantum/qec/types.py) own QEC record
   meaning. Reuse them; add no alternative decoder protocol or correction class.
-- [`HandlerSchema`](../../flagquantum/realtime/payload.py),
-  [`FunctionTableService`](../../flagquantum/realtime/service.py) and
-  [`RealtimeSession`](../../flagquantum/realtime/session.py) already own payload
+- [`HandlerSchema`](../../flagquantum/compute/realtime/payload.py),
+  [`FunctionTableService`](../../flagquantum/compute/realtime/service.py) and
+  [`RealtimeSession`](../../flagquantum/compute/realtime/session.py) already own payload
   encoding, handler dispatch and device-call correlation.
 
 The existing sliding-window decoder accepts detector-model-specific round data

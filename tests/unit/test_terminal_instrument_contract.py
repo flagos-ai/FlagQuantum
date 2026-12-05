@@ -17,7 +17,7 @@ import torch
 
 from examples.simulation.terminal_instrument_reference import fock_reference
 from flagquantum.core.ir.circuit import _decode_value
-from flagquantum.operators import SuperOperator
+from flagquantum.core.operators.superoperator import SuperOperator
 from flagquantum.runtime.results import MeasurementResult
 from flagquantum.simulation.density_matrix import _DensityMatrixTarget
 

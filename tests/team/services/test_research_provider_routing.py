@@ -7,19 +7,19 @@ import pytest
 from flagquantum.algorithms.optimization import (
     _research_execution as research_execution,
 )
+from flagquantum.algorithms.optimization._research_execution import (
+    execute_research_capability,
+    validate_research_evidence,
+)
 from flagquantum.algorithms.optimization._research_providers import (
     ResearchProviderAvailability,
 )
 from flagquantum.algorithms.optimization.ground_state import (
-    GroundStateVQEResult,
-    run_ground_state_vqe,
-)
-from flagquantum.services import (
     GroundStateVQERequest,
+    GroundStateVQEResult,
     PauliSum,
     PauliSumTerm,
-    execute_research_capability,
-    validate_research_evidence,
+    run_ground_state_vqe,
 )
 
 pytestmark = pytest.mark.unit

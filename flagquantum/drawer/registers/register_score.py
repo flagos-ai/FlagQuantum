@@ -20,7 +20,7 @@ from flagquantum.compiler.construction.verification.register_profile import (
     register_width,
     verify_register_program,
 )
-from flagquantum.compiler.frontends._structured.model import HybridProgram, ValueId
+from flagquantum.compiler.frontends.structured.model import HybridProgram, ValueId
 from flagquantum.compiler.registers.control.multi_control import multi_and_stages
 from flagquantum.core.types.register_types import opaque_register_type
 from flagquantum.core.types.registers import Register, RegisterSide

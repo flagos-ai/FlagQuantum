@@ -190,11 +190,11 @@ def test_measurement_result_answers_the_wire_alias_with_a_warning():
 def test_a_qubit_named_measurement_signature_refuses_the_wire_spelling():
     """The runtime helpers are not exported, so they are renamed, not shimmed."""
 
-    from flagquantum import observables
+    import flagquantum.core.measurement as observables_measurement
     from flagquantum.runtime import measurements
 
-    requests = observables.lower_outputs(
-        observables.probabilities(), n_qubits=2, shots=None
+    requests = observables_measurement.lower_outputs(
+        observables_measurement.probabilities(), n_qubits=2, shots=None
     )
     measurements.validate_measurements(requests, n_qubits=2)
     with pytest.raises(TypeError, match="n_wires"):

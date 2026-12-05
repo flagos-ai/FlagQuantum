@@ -9,7 +9,7 @@ from flagquantum.compiler.construction.scheduling.selection import (
     select_register_program,
 )
 from flagquantum.compiler.construction.scheduling.target import Target
-from flagquantum.compiler.frontends._structured.model import HybridProgram
+from flagquantum.compiler.frontends.structured.model import HybridProgram
 from flagquantum.runtime.options import ExecutionOptions
 from flagquantum.runtime.planner.estimates import (
     exact_basis_mps_bond,

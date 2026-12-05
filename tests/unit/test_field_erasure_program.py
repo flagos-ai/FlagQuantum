@@ -26,7 +26,7 @@ from flagquantum.compiler.registers.component_graph import copy_component_progra
 from flagquantum.compiler.registers.finite_field.product_erasure_program import (
     product_erasure_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.types.registers import RegisterType
 from flagquantum.core.types.signatures import Signature
 from flagquantum.dynamic import DynamicCircuit

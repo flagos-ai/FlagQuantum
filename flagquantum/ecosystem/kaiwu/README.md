@@ -6,7 +6,7 @@ QBoson Kaiwu SDK. Its first contract is the symmetric Ising matrix evaluated as
 
 It must not own credentials, quotas, project selection, task submission,
 polling, cancellation, retries, or remote result retrieval. Those operations
-belong under `flagquantum.remote.kaiwu`. It must also not select a FlagQuantum
+belong under `flagquantum.compute.remote.kaiwu`. It must also not select a FlagQuantum
 runtime or silently replace unavailable Kaiwu execution with a local solver.
 
 The package may depend on FlagQuantum Core, Python's standard library, and
@@ -22,7 +22,7 @@ Public entry points currently live in `flagquantum.ecosystem.kaiwu`:
 - `prepare_integer_precision` provides explicit, auditable lossy scaling.
 - `KaiwuSampler` implements the synchronous `solve(ising_matrix)` surface used
   by Kaiwu PyTorch Plugin while delegating task ownership to
-  `flagquantum.remote.kaiwu`. It deduplicates identical matrices and enforces an
+  `flagquantum.compute.remote.kaiwu`. It deduplicates identical matrices and enforces an
   explicit remote-call budget and timeout. Its `precision_reports` retain one
   report per distinct original matrix, including separate reports when multiple
   inputs quantize to one shared remote matrix. `precision_evidence` additionally

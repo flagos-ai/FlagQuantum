@@ -24,7 +24,7 @@ from flagquantum.compiler.registers.sorting.network_graph import (
     parallel_comparison_graph,
 )
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.register_bindings import RegisterBinding
+from flagquantum.core.types.bindings import RegisterBinding
 from flagquantum.drawer.registers.register_score_data import RegisterWireSymbolSupplier
 
 

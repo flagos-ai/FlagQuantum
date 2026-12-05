@@ -32,8 +32,8 @@ from flagquantum.compiler.registers.control.multi_control import (
     multi_and_ir,
     multi_and_stages,
 )
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.primitives.and_compute import and_compute_ir
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.core.types.register_types import quantum_bit_type

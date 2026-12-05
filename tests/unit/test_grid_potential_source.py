@@ -399,7 +399,9 @@ def test_symbolic_target_keeps_full_logical_source_recipe_and_width_poly_codec_f
     import sympy
     from qualtran.bloqs.chemistry.trotter.grid_ham.potential import PairPotential
 
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from flagquantum.core.ir.program import FunctionRecord
     from flagquantum.ecosystem.legacy.grid_potential_factories import (
         grid_potential_factories,

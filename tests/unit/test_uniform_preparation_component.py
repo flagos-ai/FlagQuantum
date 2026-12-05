@@ -13,13 +13,13 @@ except ModuleNotFoundError as _dependency_error:
 import pytest
 import torch
 
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.preparation.uniform_preparation import (
     uniform_preparation_requirements,
 )
 from flagquantum.compiler.registers.preparation.uniform_preparation_component import (
     uniform_preparation_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import verify_program_record
 from tests.unit.test_component_hierarchy_control import compare_layers
 from tests.unit.test_multi_control_component import atomic_leaves

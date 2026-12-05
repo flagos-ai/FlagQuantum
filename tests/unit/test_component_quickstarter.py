@@ -28,7 +28,7 @@ from flagquantum.compiler._component_trace.resource_model import ComponentCost, 
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.component_gate_function import bit_gate_function
 from flagquantum.core.ir import CircuitIR, Instruction
-from flagquantum.core.ir.program.register_bindings import RegisterBinding
+from flagquantum.core.types.bindings import RegisterBinding
 from flagquantum.core.types.register_types import quantum_bit_type
 from flagquantum.core.types.registers import Register
 from flagquantum.simulation.unitary import get_unitary

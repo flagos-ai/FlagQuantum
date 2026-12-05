@@ -41,7 +41,7 @@ from flagquantum.compiler.registers.arithmetic.out_of_place_addition import (
 from flagquantum.compiler.registers.arithmetic.out_of_place_addition_component import (
     out_of_place_addition_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
 from flagquantum.core.types.registers import Register

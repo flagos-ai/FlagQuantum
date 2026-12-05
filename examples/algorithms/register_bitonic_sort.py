@@ -11,7 +11,7 @@ from typing import Literal
 import torch
 
 import flagquantum as fq
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.sorting.bitonic_merge_component import (
     bitonic_merge_program,
 )

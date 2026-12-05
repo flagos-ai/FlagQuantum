@@ -16,11 +16,11 @@ import pytest
 import torch
 
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.lookup.clean_lookup_component import (
     clean_lookup_program,
 )
 from flagquantum.compiler.registers.lookup.source_qroam_clean import QroamCleanTable
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import Instruction
 from flagquantum.core.types.register_types import unsigned_register_type
 from flagquantum.core.types.signatures import Signature

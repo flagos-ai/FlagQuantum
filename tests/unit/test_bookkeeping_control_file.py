@@ -28,18 +28,20 @@ from flagquantum.compiler.registers.control.component_bookkeeping import (
     bookkeeping_component_control_system,
     call_with_unchanged_controls,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import (
     FunctionRecord,
     ProgramRecord,
     verify_program_record,
 )
+from flagquantum.core.types.fixed_point import (
+    classical_fixed_point_register_type,
+    fixed_point_register_type,
+)
 from flagquantum.core.types.register_types import (
     classical_bit_type,
-    classical_fixed_point_register_type,
     classical_signed_register_type,
     classical_unsigned_register_type,
-    fixed_point_register_type,
     opaque_register_type,
     quantum_bit_type,
     signed_register_type,

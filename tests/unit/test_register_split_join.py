@@ -28,7 +28,9 @@ def test_original_ten_wire_allocate_split_join_transfers_the_zero_word() -> None
 
     from examples.algorithms.binary_field_arithmetic import FieldOperation
     from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from flagquantum.core.types.register_types import opaque_register_type
     from flagquantum.core.types.registers import Register, RegisterSide
     from flagquantum.core.types.signatures import Signature

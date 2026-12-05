@@ -13,7 +13,7 @@ from .callback_arrays import capture_effects
 from .syntax import Statement, Token, reject
 
 if TYPE_CHECKING:
-    from flagquantum.compiler.frontends._structured.model import Operation
+    from flagquantum.compiler.frontends.structured.model import Operation
 
     from .context import _Adapt
     from .phase import Location

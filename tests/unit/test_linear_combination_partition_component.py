@@ -21,11 +21,11 @@ from flagquantum.compiler.registers.component_builder import ComponentProgramBui
 from flagquantum.compiler.registers.layout.packed_oracle_component import (
     packed_oracle_component_program,
 )
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.preparation.linear_combination_component import (
     linear_combination_component_program,
     linear_combination_signature,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
 from flagquantum.core.types.register_types import (
     opaque_register_type,

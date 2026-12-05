@@ -6,7 +6,7 @@ import math
 from collections.abc import Iterable
 
 from flagquantum.compiler.construction.verification.profile import _fail
-from flagquantum.compiler.frontends._structured.model import Operation
+from flagquantum.compiler.frontends.structured.model import Operation
 from flagquantum.core.ir.circuit import Instruction
 
 _MAX_OPERATIONS = 100_000

@@ -8,7 +8,7 @@ from dataclasses import replace
 from typing import Any
 
 from flagquantum.compiler.artifacts.routing_evidence import stable_payload_sha256
-from flagquantum.compute.remote.packages import (
+from flagquantum.compute.remote.package import (
     DeploymentPackage,
     validate_deployment_package,
 )

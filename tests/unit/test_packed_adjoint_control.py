@@ -20,7 +20,7 @@ import torch
 from flagquantum.compiler._component_trace.program_call_graph import (
     program_component_call_graph,
 )
-from flagquantum.compiler.registers.component_bindings import RegisterBindingError
+from flagquantum.compiler.registers.bindings import RegisterBindingError
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.component_expansion import (
     expand_component_calls,
@@ -36,7 +36,7 @@ from flagquantum.compiler.registers.control.component_extension import (
     StructuredControlAdder,
 )
 from flagquantum.compiler.registers.control.control_predicate import ControlRegister
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import Instruction
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
 from flagquantum.core.types.register_types import quantum_bit_type

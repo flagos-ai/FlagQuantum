@@ -22,9 +22,9 @@ import torch
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.lookup.qrom_component import qrom_program
 from flagquantum.compiler.registers.lookup.qrom_table import QromTable
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import verify_program_record
 from flagquantum.ecosystem.legacy.qrom_factories import qrom_factories
 from flagquantum.errors import SerializationError

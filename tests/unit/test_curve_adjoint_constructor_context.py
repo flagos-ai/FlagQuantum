@@ -231,7 +231,9 @@ def test_symbolic_width_root_retains_named_source_refused_inverse_stages() -> No
 def test_bound_inverse_complex_image_all_histories_and_work_zero(kind: str) -> None:
     from itertools import product
 
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from tests.unit.measurement_checks import certified_and_channel_map
     from tests.unit.sparse_register_execution import execute_sparse_register
 
@@ -368,7 +370,9 @@ def test_symbolic_modulus_inverse_constructor_and_exact_declared_roles(
         previous = record
     assert len(record.functions[0].blocks[0].operations) == calls
     assert_curve_inverse(record, source)
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
 
     with pytest.raises(ValueError, match="component bodies"):
         bind_register_program(_reachable(record, record.functions[0].name), ())

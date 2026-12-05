@@ -33,10 +33,8 @@ from flagquantum.compiler.registers.phase.square_cost_phasing import (
     square_cost_zpow_ir,
 )
 from flagquantum.core.ir import CircuitIR
-from flagquantum.core.types.register_types import (
-    fixed_point_register_type,
-    unsigned_register_type,
-)
+from flagquantum.core.types.fixed_point import fixed_point_register_type
+from flagquantum.core.types.register_types import unsigned_register_type
 from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature
 

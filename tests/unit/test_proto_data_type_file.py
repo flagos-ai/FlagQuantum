@@ -31,6 +31,7 @@ from flagquantum.compiler.formats.legacy_register_types import (
     serialize_register_type,
 )
 from flagquantum.compiler.registers.lookup import qrom_declaration, qrom_table
+from flagquantum.core.types import fixed_point
 from flagquantum.core.types import register_types as types
 from flagquantum.core.types.registers import RegisterType
 from flagquantum.errors import SerializationError
@@ -122,7 +123,7 @@ CASES = [
         (
             "QFxp",
             (width, frac, signed),
-            types.fixed_point_register_type(width, frac, signed),
+            fixed_point.fixed_point_register_type(width, frac, signed),
         )
         for width, frac, signed in (
             (10, 5, True),
@@ -170,7 +171,7 @@ def test_absent_and_explicit_false_preserve_default_or_presence() -> None:
     message.qfxp.num_frac.int_val = 2
     assert not message.qfxp.HasField("signed")
     dtype = deserialize_register_type(message.SerializeToString())
-    assert dtype == types.fixed_point_register_type(4, 2, False)
+    assert dtype == fixed_point.fixed_point_register_type(4, 2, False)
     encoded = type(message).FromString(serialize_register_type(dtype))
     assert encoded.qfxp.HasField("signed") and encoded.qfxp.signed is False
     message.qfxp.ClearField("num_frac")

@@ -19,7 +19,7 @@ from flagquantum.compiler.registers.comparison.half_component import (
 from flagquantum.compiler.registers.comparison.half_ordering import (
     half_compare_outputs,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.types.register_types import (
     signed_register_type,

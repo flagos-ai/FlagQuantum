@@ -20,7 +20,7 @@ from flagquantum.circuit import Circuit
 from flagquantum.compiler.lowering.register_program import lower_register_program
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.layout.component_cast import cast_word_function
-from flagquantum.compiler.registers.register_binding import (
+from flagquantum.compiler.registers.layout.register_binding import (
     BoundRegisterProgram,
     bind_register_program,
 )

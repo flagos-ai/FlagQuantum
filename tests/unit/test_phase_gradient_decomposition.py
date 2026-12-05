@@ -23,6 +23,7 @@ from examples.algorithms.binary_field_arithmetic import FieldOperation
 from examples.algorithms.phase_gradient_decomposition import gradient_child
 from flagquantum import Circuit
 from flagquantum.compiler.registers.component_graph import copy_component_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.phase.phase_addition import (
     phase_add_ir,
     phase_add_workspace_size,
@@ -41,7 +42,6 @@ from flagquantum.compiler.registers.phase.scaled_phase_component import (
     phase_add_component_program,
     scaled_phase_add_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_field_product_decomposition import source_walk

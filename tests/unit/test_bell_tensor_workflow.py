@@ -32,7 +32,7 @@ from flagquantum.compiler.registers.component_tensor_expansion import (
 from flagquantum.compiler.registers.component_zero_initialization import (
     initialize_component_from_zero,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.types.signatures import Signature
 from flagquantum.simulation.tensor_network.component_tensor_nodes import (
     component_tensor_nodes_with_labels,

@@ -17,7 +17,7 @@ import pytest
 from flagquantum.compiler.registers.finite_field.linear_component import (
     binary_linear_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from tests.unit.test_field_multiplication import reference_gates
 
 np = pytest.importorskip("numpy")

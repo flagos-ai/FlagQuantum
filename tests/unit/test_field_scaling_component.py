@@ -26,7 +26,7 @@ from flagquantum.compiler.registers.finite_field.field_linear import (
 from flagquantum.compiler.registers.finite_field.monomial_component import (
     monomial_multiplication_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
 from tests.unit.field_product_checks import product_source_stream
 from tests.unit.register_source_graph import assert_source_wire_streams

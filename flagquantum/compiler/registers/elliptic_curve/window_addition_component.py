@@ -4,12 +4,12 @@
 
 """Compose point-table lookup, owned curve addition and explicit bank erasure."""
 
+from flagquantum.core.types.bindings import RegisterBinding
 from flagquantum.core.types.register_types import quantum_bit_type
 from flagquantum.core.types.registers import RegisterSide
 from flagquantum.core.types.signatures import Signature
 
 from ....core.ir.program import ProgramRecord
-from ....core.ir.program.register_bindings import RegisterBinding
 from ..component_builder import BindingCollection, ComponentProgramBuilder
 
 

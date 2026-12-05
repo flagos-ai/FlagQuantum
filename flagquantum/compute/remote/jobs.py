@@ -28,7 +28,7 @@ from .qpu.quafu import QuafuProvider
 
 if TYPE_CHECKING:
     from flagquantum.circuit import Circuit
-    from flagquantum.compute.remote.packages import DeploymentPackage
+    from flagquantum.compute.remote.package import DeploymentPackage
     from flagquantum.core.ir.circuit import CircuitIR
     from flagquantum.core.measurement import OutputRequest
 
@@ -467,7 +467,7 @@ def _prepare_quafu_package(
     name: str | None,
     collection: bool = False,
 ) -> tuple[DeploymentPackage, tuple[int, ...], str | None]:
-    from flagquantum.compute.remote.packages import CloudBackendProfile
+    from flagquantum.compute.remote.package import CloudBackendProfile
     from flagquantum.runtime.planner.deployment import create_deployment_package
 
     from .qpu.execution import validate_quafu_output
@@ -674,7 +674,7 @@ def submit_to_targets(
     This is fan-out, not one partitioned workload. See
     :class:`MultiTargetSubmission` for what may not be claimed about it, and
     reach for it by module path: it is not re-exported from
-    ``flagquantum.remote``.
+    ``flagquantum.compute.remote``.
     """
     from concurrent.futures import ThreadPoolExecutor
 
@@ -824,8 +824,7 @@ __all__ = (
 )
 
 
-# Preserve historical import identities for pickles and public introspection.
-# Resolve field types before preserving historical public class module names.
+# Resolve field types for public dataclass introspection.
 # Dataclass constructor/field contracts stay unchanged; introspection needs no facade import.
 for _public_hint_class in (
     MultiTargetSubmission,
@@ -836,14 +835,3 @@ for _public_hint_class in (
         name: _public_field_hints[name] for name in _public_hint_class.__annotations__
     }
 del _public_hint_class, _public_field_hints
-
-for _identity_export in (
-    RemoteJob,
-    submit,
-    TargetSubmission,
-    MultiTargetSubmission,
-    submit_to_targets,
-    restore_job,
-):
-    _identity_export.__module__ = "flagquantum.remote.jobs"
-del _identity_export

@@ -628,14 +628,3 @@ def new_receipt(
         provider_task_id=provider_task_id,
         provider_target=provider_target,
     )
-
-
-# Preserve historical import identities for pickles and public introspection.
-for _identity_export in (
-    KaiwuRemoteJob,
-    submit_kaiwu_task,
-    restore_kaiwu_job,
-    new_receipt,
-):
-    _identity_export.__module__ = "flagquantum.remote.kaiwu.jobs"
-del _identity_export

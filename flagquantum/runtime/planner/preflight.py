@@ -215,7 +215,7 @@ def preflight_deployment(
 ) -> DeploymentPreflightReport:
     """Build and identity-check a deployment package without submitting it."""
 
-    from flagquantum.compute.remote.packages import validate_deployment_package
+    from flagquantum.compute.remote.package import validate_deployment_package
     from flagquantum.runtime.planner.deployment import create_deployment_package
 
     validation = _validate(circuit_or_ir, backend=backend)
@@ -263,8 +263,7 @@ __all__ = [
 ]
 
 
-# Preserve historical import identities for pickles and public introspection.
-# Resolve field types before preserving historical public class module names.
+# Resolve field types for public dataclass introspection.
 # Dataclass constructor/field contracts stay unchanged; introspection needs no facade import.
 for _public_hint_class in (
     DeploymentPreflightReport,
@@ -277,14 +276,3 @@ for _public_hint_class in (
         name: _public_field_hints[name] for name in _public_hint_class.__annotations__
     }
 del _public_hint_class, _public_field_hints
-
-for _identity_export in (
-    ValidationIssue,
-    ValidationReport,
-    ExecutionPreflightReport,
-    DeploymentPreflightReport,
-    preflight_execution,
-    preflight_deployment,
-):
-    _identity_export.__module__ = "flagquantum.services.preflight"
-del _identity_export

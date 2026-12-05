@@ -309,7 +309,9 @@ def test_typed_left_quadratic_inverse_releases_matching_source_result(
     from qualtran._infra.data_types import QGF
     from qualtran.bloqs.gf_arithmetic.gf2_multiplication import GF2Multiplication
 
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
 
     encoding = FiniteFieldEncoding(characteristic, degree)
     dtype, modulus = encoding.register_type(), int(encoding.gf_type.irreducible_poly)

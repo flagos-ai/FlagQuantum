@@ -413,7 +413,7 @@ def program_to_circuit(record: Any) -> LevelConversion:
                     (
                         "native Ising braids cannot lower to CircuitIR"
                         if isinstance(record.physical_context, IsingContext)
-                        else "native Rydberg timelines cannot lower to CircuitIR; use flagquantum.lindblad"
+                        else "native Rydberg timelines cannot lower to CircuitIR; use flagquantum.runtime.evolution"
                     ),
                 ),
             ),

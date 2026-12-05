@@ -9,15 +9,13 @@
 import numpy as np
 
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
-from flagquantum.core.types.register_types import (
-    fixed_point_register_type,
-    quantum_bit_type,
-)
+from flagquantum.core.types.bindings import RegisterBinding
+from flagquantum.core.types.fixed_point import fixed_point_register_type
+from flagquantum.core.types.register_types import quantum_bit_type
 from flagquantum.core.types.registers import Register, RegisterSide
 from flagquantum.core.types.signatures import Signature
 
 from ....core.ir.program import ProgramRecord
-from ....core.ir.program.register_bindings import RegisterBinding
 from ..component_builder import ComponentProgramBuilder
 from ..component_gate_function import bit_gate_function
 from ..control.multi_control_component import multi_control_x_program

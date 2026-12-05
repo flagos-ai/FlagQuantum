@@ -13,7 +13,7 @@ except ModuleNotFoundError:
     )
 
 from flagquantum.compiler.registers.control.control_predicate import ControlRegister
-from flagquantum.core.types.register_types import fixed_point_register_type
+from flagquantum.core.types.fixed_point import fixed_point_register_type
 from flagquantum.core.types.registers import Register
 from tests.unit import test_component_structured_control as structured
 from tests.unit import test_field_control_component as field

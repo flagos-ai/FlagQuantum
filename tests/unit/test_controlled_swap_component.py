@@ -15,10 +15,10 @@ from collections import Counter
 import pytest
 import torch
 
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.primitives.controlled_swap_component import (
     controlled_swap_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_component_hierarchy_control import compare_layers
 from tests.unit.test_multi_control_component import atomic_leaves

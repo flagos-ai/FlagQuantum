@@ -6,7 +6,6 @@ from typing import Literal
 
 import pytest
 
-from flagquantum.core.types._fixed_width_integer import FixedWidthInteger as F
 from flagquantum.core.types._fixed_width_modular import (
     add_modulo,
     double_modulo,
@@ -16,7 +15,8 @@ from flagquantum.core.types._fixed_width_modular import (
     negate_modulo,
     remainder_into,
 )
-from flagquantum.simulation.basis.physical_basis_rng import _mt19937_64
+from flagquantum.core.types.integers import FixedWidthInteger as F
+from flagquantum.simulation._rng import _mt19937_64
 from flagquantum.simulation.numerics.fixed_width_sampling import (
     sample_fixed_width,
     sample_fixed_width_modulo,

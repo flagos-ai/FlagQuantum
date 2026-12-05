@@ -23,7 +23,7 @@ from flagquantum.compiler.registers.component_expansion import expand_component_
 from flagquantum.compiler.registers.component_gate_function import bit_gate_function
 from flagquantum.compiler.registers.component_graph import iter_component_calls
 from flagquantum.compiler.registers.layout.auto_partition import AutoPartition
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import (
     BlockRecord,

@@ -17,6 +17,10 @@ from typing import Any
 import pytest
 import torch
 
+from flagquantum.compiler.registers.layout.register_binding import (
+    BoundRegisterProgram,
+    bind_register_program,
+)
 from flagquantum.compiler.registers.modular.controlled_modular_addition_component import (
     controlled_modular_addition_program,
 )
@@ -28,10 +32,6 @@ from flagquantum.compiler.registers.modular.modular_constant_component import (
 )
 from flagquantum.compiler.registers.modular.scaled_modular_addition_component import (
     scaled_modular_addition_program,
-)
-from flagquantum.compiler.registers.register_binding import (
-    BoundRegisterProgram,
-    bind_register_program,
 )
 from flagquantum.core.ir import Instruction
 from flagquantum.core.ir.program import ProgramRecord

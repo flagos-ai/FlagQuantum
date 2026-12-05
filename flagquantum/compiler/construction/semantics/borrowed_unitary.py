@@ -4,12 +4,12 @@ from flagquantum.compiler.construction.verification.profile import _fail
 from flagquantum.compiler.construction.verification.register_profile import (
     _borrowed_program,
 )
-from flagquantum.compiler.frontends._structured.model import (
+from flagquantum.compiler.frontends.structured.model import (
     HybridProgram,
     Operation,
     Value,
 )
-from flagquantum.compiler.frontends._structured.unitary_effects import unitary_regions
+from flagquantum.compiler.frontends.structured.unitary_effects import unitary_regions
 
 
 def unitary_template_parts(

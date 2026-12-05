@@ -20,7 +20,7 @@ from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.compiler.registers.arithmetic.subtraction_control import (
     controlled_subtraction_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.types.register_types import unsigned_register_type
 from flagquantum.dynamic import DynamicCircuit
 from tests.unit.measurement_checks import forced_branch

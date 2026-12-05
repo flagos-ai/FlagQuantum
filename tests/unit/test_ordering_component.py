@@ -19,7 +19,7 @@ except ModuleNotFoundError as _reference_import_error:
 from flagquantum.compiler.registers.comparison.ordering_component import (
     greater_than_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import Instruction
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_component_hierarchy_control import compare_layers

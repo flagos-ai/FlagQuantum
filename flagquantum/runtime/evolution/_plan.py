@@ -794,7 +794,7 @@ def _decode_request(
 __all__ = ("LindbladPlan",)
 
 # Published class module names remain readable by historical pickle payloads.
-# Resolve field types before preserving historical public class module names.
+# Resolve field types for public dataclass introspection.
 # Dataclass constructor/field contracts stay unchanged; introspection needs no facade import.
 for _public_hint_class in (LindbladPlan,):
     _public_field_hints = _class_type_hints(_public_hint_class, include_extras=True)
@@ -802,5 +802,3 @@ for _public_hint_class in (LindbladPlan,):
         name: _public_field_hints[name] for name in _public_hint_class.__annotations__
     }
 del _public_hint_class, _public_field_hints
-
-LindbladPlan.__module__ = "flagquantum.lindblad._plan"

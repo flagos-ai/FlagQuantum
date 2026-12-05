@@ -15,7 +15,7 @@ from flagquantum.compiler.registers.finite_field.inverse_component import (
 from flagquantum.compiler.registers.finite_field.inverse_decomposition import (
     field_inverse_decomposition_program,
 )
-from flagquantum.compiler.registers.register_binding import (
+from flagquantum.compiler.registers.layout.register_binding import (
     BoundRegisterProgram,
     bind_register_program,
 )

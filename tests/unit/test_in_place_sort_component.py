@@ -18,7 +18,7 @@ import pytest
 import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.sorting.in_place_sort import in_place_sort_ir
 from flagquantum.compiler.registers.sorting.in_place_sort_component import (
     in_place_sort_program,

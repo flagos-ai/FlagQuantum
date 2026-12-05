@@ -14,10 +14,8 @@ from flagquantum.compiler.registers.phase.approximate_qft_component import (
     approximate_qft_program,
 )
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
-from flagquantum.core.types.register_types import (
-    fixed_point_register_type,
-    unsigned_register_type,
-)
+from flagquantum.core.types.fixed_point import fixed_point_register_type
+from flagquantum.core.types.register_types import unsigned_register_type
 from flagquantum.core.types.registers import Register
 from flagquantum.core.value_math import ceil, log2
 from flagquantum.ecosystem.legacy.modular_addition_factories import _integer

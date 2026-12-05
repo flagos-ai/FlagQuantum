@@ -1,7 +1,7 @@
 """Pin the general Kraus channel surface the parity contract claims.
 
 `contracts/cudaq-parity-matrix.toml` states five things about
-`flagquantum.noise.KrausChannel`: it accepts an arbitrary operator list, refuses
+`flagquantum.core.operators.channels.KrausChannel`: it accepts an arbitrary operator list, refuses
 a set that is not trace-preserving with completeness compared at
 ``atol = rtol = 1e-6``, refuses a dimension that is not a positive power of two,
 serializes through the ``flagquantum.kraus_channel.v1`` schema, and reaches

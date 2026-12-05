@@ -26,7 +26,7 @@ form; commutation with ``T`` alone would be false, since a generator with a real
 Hamiltonian satisfies ``T L T = -L``.
 
 The generator is assembled from the pieces as a
-:class:`flagquantum.operators.SuperOperator`, which is the sum of left and right
+:class:`flagquantum.core.operators.superoperator.SuperOperator`, which is the sum of left and right
 multiplication actions this equation is written in. Both the matrix-free action
 and the dense reference are then one call on that sum, so the two cannot drift
 apart: the Hamiltonian is a superoperator factor instead of a matrix, and only
@@ -39,7 +39,7 @@ from collections.abc import Sequence
 
 import torch
 
-from flagquantum.operators import SuperOperator
+from flagquantum.core.operators.superoperator import SuperOperator
 from flagquantum.simulation.numerics.matrix_free.hamiltonian import PauliSum
 
 __all__ = ("DEFAULT_DENSE_GENERATOR_BYTES", "Liouvillian")
@@ -55,10 +55,10 @@ class Liouvillian:
     or a dense matrix. Collapse operators are the already-normalized
     ``sqrt(rate) * operator`` factors; the constructor assembles the Hamiltonian
     commutator and every dissipator term into one
-    :class:`~flagquantum.operators.SuperOperator`, and the derived products
+    :class:`~flagquantum.core.operators.superoperator.SuperOperator`, and the derived products
     ``L^dag L`` appear once as shared factors of the two one-sided terms. The
     Hilbert--Schmidt adjoint is then that sum's own
-    :meth:`~flagquantum.operators.SuperOperator.adjoint`, so the forward and
+    :meth:`~flagquantum.core.operators.superoperator.SuperOperator.adjoint`, so the forward and
     reverse maps cannot disagree about what the generator is.
     """
 
@@ -120,7 +120,7 @@ class Liouvillian:
         ``<sigma, L rho> = trace(sigma^dag L rho)``, which is the inner product a
         real cost over density matrices differentiates through. Applying it is
         what propagates a cost gradient backwards across one output interval;
-        it is :meth:`~flagquantum.operators.SuperOperator.adjoint` of the same
+        it is :meth:`~flagquantum.core.operators.superoperator.SuperOperator.adjoint` of the same
         generator :meth:`derivative` applies, so the two maps are the same term
         list read in two directions.
         """

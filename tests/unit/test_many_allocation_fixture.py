@@ -18,7 +18,7 @@ import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum import Circuit
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import Instruction
 from tests.unit.many_allocation_fixture import AllocationMode, many_allocation_fixture
 from tests.unit.register_source_graph import SourcePorts, SourceResult

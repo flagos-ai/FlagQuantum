@@ -19,15 +19,15 @@ from flagquantum.compiler.construction.verification.constraints import CircuitLi
 from flagquantum.compiler.construction.verification.register_profile import (
     verify_register_program,
 )
-from flagquantum.compiler.frontends._structured.model import (
+from flagquantum.compiler.frontends.python.python import capture
+from flagquantum.compiler.frontends.structured.model import (
     Block,
     HybridProgram,
     IRType,
     Operation,
     Region,
 )
-from flagquantum.compiler.frontends._structured.verifier import HybridVerificationError
-from flagquantum.compiler.frontends.python.python import capture
+from flagquantum.compiler.frontends.structured.verifier import HybridVerificationError
 from flagquantum.compiler.resource_estimation import estimate_resources
 from tests.register_program_cases import (
     Registers,

@@ -17,10 +17,10 @@ import pytest
 
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.component_gate_function import bit_gate_function
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.register_bindings import RegisterBinding
+from flagquantum.core.types.bindings import RegisterBinding
 from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
 from flagquantum.core.types.signatures import Signature
 from flagquantum.ecosystem.cirq._register_program_export import (
@@ -462,7 +462,7 @@ def test_failed_replay_returns_allocated_work_to_manager() -> None:
 
     import cirq
 
-    from flagquantum.compiler.registers.register_binding import WorkspaceEvent
+    from flagquantum.compiler.registers.layout.register_binding import WorkspaceEvent
 
     record, _ = workspace_fixture(False)
     signature = Signature(record.functions[0].registers or ())

@@ -28,10 +28,10 @@ except ModuleNotFoundError as _reference_import_error:
 import pytest
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.phase.phase_gradient import (
     source_symbolic_phase_gradient_cost,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import (
     FunctionRecord,

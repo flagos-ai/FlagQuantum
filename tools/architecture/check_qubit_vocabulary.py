@@ -52,7 +52,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from tools.architecture.source_relocations import source_path
+from tools.architecture.source_relocations import source_path, source_paths
 
 try:
     import tomllib
@@ -368,7 +368,7 @@ def contract_errors(
                     f"qubit vocabulary path {path} is owned by {owner} and {slice_id}"
                 )
             owned[path] = slice_id
-            if not source_path(ROOT, path).is_file():
+            if not all(owner.is_file() for owner in source_paths(ROOT, path)):
                 errors.append(f"qubit vocabulary slice {slice_id} names missing {path}")
         for name in ("title", "owner_team"):
             if not entry.get(name):

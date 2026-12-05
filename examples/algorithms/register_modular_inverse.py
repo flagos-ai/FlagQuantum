@@ -18,7 +18,7 @@ from flagquantum.compiler.registers.modular.modular_inverse import (
 from flagquantum.compiler.registers.modular.modular_inverse_component import (
     modular_inverse_program,
 )
-from flagquantum.compiler.registers.register_binding import (
+from flagquantum.compiler.registers.layout.register_binding import (
     BoundRegisterProgram,
     bind_register_program,
 )

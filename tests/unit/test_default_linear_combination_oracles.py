@@ -17,7 +17,7 @@ from typing import Any
 import pytest
 import torch
 
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
 from flagquantum.ecosystem._default_linear_combination_oracles import (
     default_linear_combination_prepare_pair,

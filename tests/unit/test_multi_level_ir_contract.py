@@ -955,7 +955,7 @@ def test_register_workspace_requires_explicit_dirty_flags() -> None:
 
 
 def _fixed_point_identity_program() -> level_boundary.ProgramRecord:
-    from flagquantum.core.types.register_types import fixed_point_register_type
+    from flagquantum.core.types.fixed_point import fixed_point_register_type
     from flagquantum.core.types.registers import Register
 
     dtype = fixed_point_register_type(8, 6, signed=True)
@@ -980,7 +980,9 @@ def test_logical_register_calls_keep_fixed_point_metadata() -> None:
 
 def test_approved_signed_fixed_storage_authorizes_physical_lowering() -> None:
     from flagquantum.compiler.lowering.register_program import lower_register_program
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
 
     record = _fixed_point_identity_program()
     assert level_boundary.verify_program_record(record) == ()
@@ -992,8 +994,10 @@ def test_approved_signed_fixed_storage_authorizes_physical_lowering() -> None:
 
 def test_approved_known_size_symbolic_fraction_retains_raw_physical_storage() -> None:
     from flagquantum.compiler.lowering.register_program import lower_register_program
-    from flagquantum.compiler.registers.register_binding import bind_register_program
-    from flagquantum.core.types.register_types import fixed_point_register_type
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
+    from flagquantum.core.types.fixed_point import fixed_point_register_type
 
     sympy = pytest.importorskip("sympy")
     record = _fixed_point_identity_program()

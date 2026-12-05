@@ -9,10 +9,10 @@ from typing import TYPE_CHECKING
 from flagquantum.compiler.construction.semantics.rotation_table import (
     emit_rotation_table,
 )
-from flagquantum.compiler.frontends._structured.model import Value
 from flagquantum.compiler.frontends.python.ports import _resolve
 from flagquantum.compiler.frontends.python.python import _error
 from flagquantum.compiler.frontends.python.views import gate_target, locations
+from flagquantum.compiler.frontends.structured.model import Value
 
 if TYPE_CHECKING:
     from flagquantum.compiler.frontends.python.program import _Body

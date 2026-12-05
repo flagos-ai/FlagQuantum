@@ -26,12 +26,12 @@ from flagquantum.compiler.registers.component_classical_control import (
     classical_control_component_program,
 )
 from flagquantum.compiler.registers.control.control_predicate import ControlRegister
-from flagquantum.compiler.registers.primitives.classical_controlled import (
-    classically_controlled_ir,
-)
-from flagquantum.compiler.registers.register_binding import (
+from flagquantum.compiler.registers.layout.register_binding import (
     BoundRegisterProgram,
     bind_register_program,
+)
+from flagquantum.compiler.registers.primitives.classical_controlled import (
+    classically_controlled_ir,
 )
 from flagquantum.core.classical.dataflow import ClassicalXor
 from flagquantum.core.ir import CircuitIR, Instruction

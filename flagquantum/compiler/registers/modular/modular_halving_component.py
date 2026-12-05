@@ -5,6 +5,7 @@
 
 """Compose the exact doubling adjoint and restore its original word roles."""
 
+from flagquantum.core.types.bindings import RegisterBinding
 from flagquantum.core.types.register_types import (
     signed_register_type,
     unsigned_register_type,
@@ -13,7 +14,6 @@ from flagquantum.core.types.registers import RegisterType
 from flagquantum.core.types.signatures import Signature
 
 from ....core.ir.program import ProgramRecord
-from ....core.ir.program.register_bindings import RegisterBinding
 from ..arithmetic.constant_addition_component import constant_addition_program
 from ..comparison._component_gates import comparison_bit_functions
 from ..component_builder import ComponentProgramBuilder

@@ -19,10 +19,8 @@ from flagquantum.compiler.registers.phase.zpow_phase_gradient_component import (
     zpow_via_phase_gradient_program,
 )
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
-from flagquantum.core.types.register_types import (
-    fixed_point_register_type,
-    quantum_bit_type,
-)
+from flagquantum.core.types.fixed_point import fixed_point_register_type
+from flagquantum.core.types.register_types import quantum_bit_type
 from flagquantum.core.types.registers import Register, RegisterType
 from flagquantum.core.types.signatures import Signature
 from flagquantum.ecosystem.legacy.modular_addition_factories import _integer

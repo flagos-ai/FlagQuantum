@@ -13,7 +13,7 @@ import pytest
 import torch
 
 import flagquantum as fq
-import flagquantum.lindblad as fql
+import flagquantum.runtime.evolution as fql
 from flagquantum.core.operators.boson import annihilate, create
 from flagquantum.errors import CapabilityError, SerializationError
 from flagquantum.runtime.evolution._plan import _complex_tensor_payload, _identity

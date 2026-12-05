@@ -4,7 +4,7 @@ import pytest
 from flagquantum_validation import InMemoryRemoteTarget
 
 import flagquantum as fq
-from flagquantum.compute.remote.packages import CloudBackendProfile
+from flagquantum.compute.remote.package import CloudBackendProfile
 
 pytestmark = pytest.mark.unit
 

@@ -28,7 +28,7 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
 from flagquantum.compiler.registers.layout.component_cast import cast_word_function
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import FunctionRecord
 from flagquantum.core.types.registers import Register, RegisterType
 
@@ -161,8 +161,8 @@ def test_classical_source_callbacks_keep_slots_and_zero_model_cost(
     from qualtran.resource_counting._qubit_counts import QubitCount
 
     from flagquantum.core.ir.program import ProgramRecord
+    from flagquantum.core.types.fixed_point import classical_fixed_point_register_type
     from flagquantum.core.types.register_types import (
-        classical_fixed_point_register_type,
         classical_montgomery_register_type,
         classical_ones_complement_register_type,
         classical_signed_register_type,

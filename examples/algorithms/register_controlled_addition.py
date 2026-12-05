@@ -21,7 +21,7 @@ from flagquantum.compiler.registers.arithmetic.controlled_addition import (
 from flagquantum.compiler.registers.arithmetic.controlled_addition_component import (
     controlled_addition_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.types.registers import RegisterType
 from flagquantum.dynamic import DynamicCircuit

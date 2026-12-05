@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from flagquantum.core.types._fixed_width_integer import FixedWidthInteger
 from flagquantum.core.types._modular_integer import ModularInteger
-from flagquantum.simulation.basis.physical_basis_rng import _mt19937_64
+from flagquantum.core.types.integers import FixedWidthInteger
+from flagquantum.simulation._rng import _mt19937_64
 from flagquantum.simulation.numerics.fixed_width_sampling import sample_modular_integer
 
 from .fixtures.modular_integer_reference import ModularCase, read_cases

@@ -30,7 +30,7 @@ from flagquantum.compiler.registers.comparison.comparison_resource_model import 
     source_less_than_constant_qec_cost,
 )
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
 from flagquantum.core.types.register_types import quantum_bit_type
 from flagquantum.core.types.registers import Register

@@ -176,9 +176,3 @@ def quafu_noise_model_from_chip_info(
 
 
 __all__ = ("quafu_noise_model_from_chip_info",)
-
-
-# Preserve historical import identities for pickles and public introspection.
-for _identity_export in (quafu_noise_model_from_chip_info,):
-    _identity_export.__module__ = "flagquantum.remote.qpu.calibration"
-del _identity_export

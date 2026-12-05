@@ -29,10 +29,10 @@ from flagquantum.compiler.registers.component_control import (
 )
 from flagquantum.compiler.registers.component_expansion import expand_component_calls
 from flagquantum.compiler.registers.component_gate_function import bit_gate_function
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.primitives.controlled_rotation import (
     controlled_z_power_ir,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
 from flagquantum.core.types.register_types import quantum_bit_type
@@ -434,7 +434,7 @@ def test_empty_shared_children_keep_control_and_shaped_ports(
 def test_adders_retain_new_split_join_and_lifetime_helper_definitions(
     hierarchical: bool,
 ) -> None:
-    from flagquantum.core.ir.program.register_bindings import RegisterBinding
+    from flagquantum.core.types.bindings import RegisterBinding
 
     record, _ = hierarchy(2 if hierarchical else 1, 1)
 
@@ -465,7 +465,7 @@ def test_adders_retain_new_split_join_and_lifetime_helper_definitions(
 
 
 def test_shared_child_work_and_rebinding_helpers_are_generated_once() -> None:
-    from flagquantum.core.ir.program.register_bindings import RegisterBinding
+    from flagquantum.core.types.bindings import RegisterBinding
 
     record, _ = hierarchy(3, 2)
     seen = []

@@ -185,7 +185,9 @@ def test_parallel_true_body_complete_complex_matrix_work_and_append() -> None:
     from qualtran.resource_counting import QECGatesCost, get_cost_value
 
     from examples.algorithms.binary_field_arithmetic import FieldOperation
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from flagquantum.dynamic import DynamicCircuit
     from flagquantum.runtime.dynamic.execution import run_dynamic
     from tests.unit.measurement_checks import forced_branch

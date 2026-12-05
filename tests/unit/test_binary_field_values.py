@@ -14,7 +14,6 @@ from flagquantum.compiler.registers.finite_field.binary_linear_map import (
     field_constant_scale_ir,
     field_frobenius_ir,
 )
-from flagquantum.core.types._binary_field import BinaryField
 from flagquantum.core.types._binary_field_modulus import (
     PolynomialModulus,
     default_polynomial,
@@ -23,6 +22,7 @@ from flagquantum.core.types._binary_field_modulus import (
 )
 from flagquantum.core.types._binary_matrix import BinaryMatrix
 from flagquantum.core.types._binary_polynomial import multiply, parse
+from flagquantum.core.types.finite_field import BinaryField
 
 pytestmark = pytest.mark.unit
 _FIXTURE = Path(__file__).with_name("fixtures") / "binary_field_values.json"

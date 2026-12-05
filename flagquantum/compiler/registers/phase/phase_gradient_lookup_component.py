@@ -4,8 +4,9 @@
 
 """Compose angle-word loading, phase addition and exact XOR erasure."""
 
+from flagquantum.core.types.bindings import RegisterBinding
+
 from ....core.ir.program import ProgramRecord
-from ....core.ir.program.register_bindings import RegisterBinding
 from ..component_builder import ComponentProgramBuilder
 from ..lookup.qrom_component import qrom_program
 from ..lookup.qrom_table import QromTable

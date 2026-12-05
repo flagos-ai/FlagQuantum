@@ -225,7 +225,9 @@ def test_valid_factory_still_uses_the_existing_executable_component() -> None:
 def test_raw_uint64_factory_retains_high_bit_calls_and_complex_sparse_state() -> None:
     from examples.algorithms.binary_field_arithmetic import FieldOperation
     from flagquantum import Circuit
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from flagquantum.ecosystem.cirq._register_emitter import import_register_emitter
     from tests.unit.sparse_register_execution import execute_sparse_register
 
@@ -280,11 +282,13 @@ def test_raw_pruning_precedes_integer_loads_in_calls_channels_and_models(
     from flagquantum.compiler.formats.legacy_component_resolution import (
         resolve_component_program,
     )
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from flagquantum.compiler.registers.lookup.qrom_declaration_resources import (
         declaration_qrom_calls,
         declaration_qrom_gate_cost,
     )
-    from flagquantum.compiler.registers.register_binding import bind_register_program
     from tests.unit.measurement_checks import forced_branch
     from tests.unit.test_component_hierarchy_control import compare_layers
     from tests.unit.test_legacy_arithmetic_factories import _library
@@ -458,7 +462,9 @@ def test_actual_wrong_suffix_library_roundtrip_and_physical_refusal() -> None:
     from flagquantum.compiler.formats.legacy_component_resolution import (
         resolve_component_program,
     )
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from tests.unit.test_legacy_arithmetic_factories import _library
 
     source = source_module.QROM.build_from_data(
@@ -490,7 +496,9 @@ def test_actual_wrong_suffix_library_roundtrip_and_physical_refusal() -> None:
 def test_boolean_source_index_metadata_uses_the_existing_bit_storage(
     field: str,
 ) -> None:
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from flagquantum.core.ir.program import ProgramRecord
     from flagquantum.ecosystem.cirq._register_emitter import import_register_emitter
     from tests.unit.test_register_subtraction import assert_source
@@ -598,7 +606,9 @@ def test_source_lazy_loads_only_visited_declared_target_cells(
     import torch
 
     from flagquantum import Circuit
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from flagquantum.core.ir.program import ProgramRecord, verify_program_record
     from flagquantum.core.ir.program.register_verifier import executable_register_width
     from tests.unit.measurement_checks import forced_branch
@@ -818,7 +828,9 @@ def test_declaration_resource_queries_do_not_require_physical_integer_tables(
 def test_exact_symbolic_integer_index_metadata_remains_executable(
     field: str, value: Any
 ) -> None:
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from flagquantum.core.ir.program import ProgramRecord
     from flagquantum.ecosystem.legacy.word_factories import _rename_program
     from tests.unit.test_multi_control_component import MeasurementSlots

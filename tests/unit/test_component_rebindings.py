@@ -11,7 +11,7 @@ except ModuleNotFoundError as error:
 import pytest
 
 from flagquantum.compiler.lowering.register_program import lower_register_program
-from flagquantum.compiler.registers.component_bindings import RegisterBindingError
+from flagquantum.compiler.registers.bindings import RegisterBindingError
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.core.ir.program import verify_program_record
 from flagquantum.core.types.registers import Register, RegisterType
@@ -58,7 +58,7 @@ class NativeRebindings:
     def _known_bindings(self):
         # Recover port metadata from definitions and results, using the original
         # register shapes. The adapter never assigns or stores value identities.
-        from flagquantum.compiler.registers.component_bindings import (
+        from flagquantum.compiler.registers.bindings import (
             create_register_bindings,
         )
 

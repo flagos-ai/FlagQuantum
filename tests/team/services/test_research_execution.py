@@ -4,18 +4,24 @@ import json
 
 import pytest
 
-from flagquantum.services import (
-    ComplexAmplitude,
+from flagquantum.algorithms.optimization._research_capabilities import (
     EnergyVarianceRequest,
     ExactGroundStateRequest,
+)
+from flagquantum.algorithms.optimization._research_execution import (
+    execute_research_capability,
+    validate_research_evidence,
+)
+from flagquantum.algorithms.optimization._research_options import (
+    ResearchExecutionOptions,
+)
+from flagquantum.algorithms.optimization.ground_state import (
+    ComplexAmplitude,
     GroundStateOptimizer,
     GroundStateVQERequest,
     PauliSum,
     PauliSumTerm,
-    ResearchExecutionOptions,
     StatevectorEvidence,
-    execute_research_capability,
-    validate_research_evidence,
 )
 
 pytestmark = pytest.mark.unit

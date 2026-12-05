@@ -22,7 +22,7 @@ from flagquantum.algorithms.primitives.modular_exponentiation import (
 from flagquantum.compiler.registers.layout.classical_storage import (
     bind_classical_scratch,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import Instruction
 from flagquantum.dynamic import DynamicCircuit
 from tests.unit.measurement_checks import certified_and_channel_map

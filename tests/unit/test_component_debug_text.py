@@ -21,7 +21,7 @@ from flagquantum.compiler.registers.component_builder import ComponentProgramBui
 from flagquantum.compiler.registers.component_gate_function import bit_gate_function
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.register_bindings import RegisterBinding
+from flagquantum.core.types.bindings import RegisterBinding
 from flagquantum.core.types.registers import Register, RegisterType
 from flagquantum.core.types.signatures import Signature
 from flagquantum.drawer.components.component_debug_text import (
@@ -139,7 +139,9 @@ def test_text_projection_preserves_program_and_appended_circuit() -> None:
     from examples.algorithms.component_construction_tutorial import (
         BoundComponentExample,
     )
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
 
     signature = Signature.build(q=1)
     leaf = bit_gate_function(

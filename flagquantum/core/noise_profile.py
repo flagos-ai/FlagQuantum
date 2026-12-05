@@ -204,8 +204,7 @@ __all__ = (
 )
 
 
-# Preserve historical import identities for pickles and public introspection.
-# Resolve field types before preserving historical public class module names.
+# Resolve field types for public dataclass introspection.
 # Dataclass constructor/field contracts stay unchanged; introspection needs no facade import.
 for _public_hint_class in (
     DeviceNoiseProfile,
@@ -217,11 +216,3 @@ for _public_hint_class in (
         name: _public_field_hints[name] for name in _public_hint_class.__annotations__
     }
 del _public_hint_class, _public_field_hints
-
-for _identity_export in (
-    QubitNoiseCalibration,
-    GateDuration,
-    DeviceNoiseProfile,
-):
-    _identity_export.__module__ = "flagquantum.noise.device_profile"
-del _identity_export

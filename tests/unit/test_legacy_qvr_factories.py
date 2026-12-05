@@ -23,15 +23,15 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
     ResolvedArgument,
     resolve_component_program,
 )
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.phase.qvr_component import (
     qvr_phase_gradient_program,
     qvr_zpow_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import (
     verify_program_record,
 )
-from flagquantum.core.types.register_types import fixed_point_register_type
+from flagquantum.core.types.fixed_point import fixed_point_register_type
 from flagquantum.core.types.registers import Register
 from flagquantum.ecosystem.legacy.qvr_factories import qvr_factories
 from flagquantum.errors import SerializationError

@@ -10,8 +10,7 @@ from pathlib import Path
 import pytest
 
 from flagquantum.compiler.formats.kmx.kmx_circuit import read_kmx_circuit
-from flagquantum.simulation.basis._packed_chacha import PackedChaCha
-from flagquantum.simulation.basis._packed_word import (
+from flagquantum.simulation._bit_packing import (
     add_lanes,
     broadcast_u32,
     equal_u32,
@@ -23,7 +22,9 @@ from flagquantum.simulation.basis._packed_word import (
     unpack_lanes,
     word_mask,
 )
-from flagquantum.simulation.basis.physical_basis_rng import _mt19937_64, packed_words
+from flagquantum.simulation._rng import _mt19937_64
+from flagquantum.simulation.basis._packed_chacha import PackedChaCha
+from flagquantum.simulation.basis.physical_basis_rng import packed_words
 from flagquantum.simulation.basis.physical_basis_shots import (
     BasisRecord,
     PackedBasisState,

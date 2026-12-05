@@ -113,7 +113,7 @@ def normalized_pauli_basis(
     :func:`pauli_words`, where ``d = 2 ** n_qubits`` is the Hilbert-space
     dimension. The ``1 / sqrt(d)`` is what makes the family orthonormal under the
     Hilbert--Schmidt inner product ``trace(B_i^dag B_j) == delta_ij``, which is
-    the property :meth:`flagquantum.operators.SuperOperator.matrix_in_basis`
+    the property :meth:`flagquantum.core.operators.superoperator.SuperOperator.matrix_in_basis`
     requires: read a map in this basis and the result is its Pauli transfer
     matrix, ``trace(P_i E(P_j)) / d``, with the identity at index zero.
 

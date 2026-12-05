@@ -1,7 +1,7 @@
 """Pure-data interoperability helpers for the QBoson Kaiwu SDK.
 
 This package deliberately excludes authentication, task submission, polling,
-and result retrieval.  Those responsibilities belong to ``flagquantum.remote``.
+and result retrieval.  Those responsibilities belong to ``flagquantum.compute.remote``.
 """
 
 from .matrix import (

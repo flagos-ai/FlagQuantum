@@ -21,7 +21,7 @@ except ModuleNotFoundError as error:
     unavailable_reference(error)
 
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import (
     BlockRecord,
     FunctionRecord,
@@ -327,6 +327,7 @@ def test_original_multidimensional_assertions_with_native_numerical_codecs(
 ) -> None:
     import qualtran.simulation.classical_sim_test as source
 
+    from flagquantum.core.types import fixed_point
     from flagquantum.core.types import register_types as types
     from tests.unit.test_finite_field_metadata import field_pair
 
@@ -348,7 +349,7 @@ def test_original_multidimensional_assertions_with_native_numerical_codecs(
             source_types.BQUInt(5, 20),
         ),
         "sfxp": (
-            types.fixed_point_register_type(5, 3, True),
+            fixed_point.fixed_point_register_type(5, 3, True),
             source_types.QFxp(5, 3, True),
         ),
         "large": (types.signed_register_type(100), source_types.QInt(100)),

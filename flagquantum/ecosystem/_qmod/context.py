@@ -14,7 +14,7 @@ from types import MappingProxyType
 from flagquantum.compiler.construction.verification.register_profile import (
     register_type,
 )
-from flagquantum.compiler.frontends._structured.model import (
+from flagquantum.compiler.frontends.structured.model import (
     QUANTUM_EFFECT,
     Block,
     HybridProgram,

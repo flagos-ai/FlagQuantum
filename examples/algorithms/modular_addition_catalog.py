@@ -48,7 +48,7 @@ from flagquantum.compiler.registers.modular.modular_scaled_addition import (
 from flagquantum.compiler.registers.modular.scaled_modular_addition_component import (
     scaled_modular_addition_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.types.register_types import (
     montgomery_register_type,

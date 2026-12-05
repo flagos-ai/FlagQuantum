@@ -10,7 +10,7 @@ from flagquantum.compiler.construction.analysis.ranges import unsigned_width
 from flagquantum.compiler.construction.verification.register_profile import (
     register_type,
 )
-from flagquantum.compiler.frontends._structured.model import (
+from flagquantum.compiler.frontends.structured.model import (
     Operation,
     Value,
     ValueId,

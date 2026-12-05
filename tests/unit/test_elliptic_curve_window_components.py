@@ -41,15 +41,15 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
 from flagquantum.compiler.registers.component_definition_match import _named_definitions
+from flagquantum.compiler.registers.layout.register_binding import (
+    BoundRegisterProgram,
+    bind_register_program,
+)
 from flagquantum.compiler.registers.lookup.qroam_clean_component import (
     qroam_clean_program,
 )
 from flagquantum.compiler.registers.lookup.qroam_erasure_component import (
     qroam_measurement_erasure_program,
-)
-from flagquantum.compiler.registers.register_binding import (
-    BoundRegisterProgram,
-    bind_register_program,
 )
 from flagquantum.core.ir.program import (
     FunctionRecord,

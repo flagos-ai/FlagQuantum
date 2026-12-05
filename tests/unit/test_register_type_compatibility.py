@@ -25,6 +25,7 @@ class Severity(Enum):
 def register_cases():
     import qualtran as source
 
+    from flagquantum.core.types import fixed_point
     from flagquantum.core.types import register_types as native
     from flagquantum.simulation.encoding.finite_field_encoding import (
         FiniteFieldEncoding,
@@ -79,11 +80,13 @@ def register_cases():
                 [
                     (
                         source.QFxp(width, fractional),
-                        native.fixed_point_register_type(width, fractional),
+                        fixed_point.fixed_point_register_type(width, fractional),
                     ),
                     (
                         source.CFxp(width, fractional),
-                        native.classical_fixed_point_register_type(width, fractional),
+                        fixed_point.classical_fixed_point_register_type(
+                            width, fractional
+                        ),
                     ),
                 ]
             )
@@ -93,11 +96,13 @@ def register_cases():
                 [
                     (
                         source.QFxp(width, 1, signed),
-                        native.fixed_point_register_type(width, 1, signed),
+                        fixed_point.fixed_point_register_type(width, 1, signed),
                     ),
                     (
                         source.CFxp(width, 1, signed),
-                        native.classical_fixed_point_register_type(width, 1, signed),
+                        fixed_point.classical_fixed_point_register_type(
+                            width, 1, signed
+                        ),
                     ),
                 ]
             )
@@ -124,13 +129,16 @@ def register_cases():
                 (source.CUInt(width), native.classical_unsigned_register_type(width)),
                 (
                     source.QFxp(width, width),
-                    native.fixed_point_register_type(width, width),
+                    fixed_point.fixed_point_register_type(width, width),
                 ),
             ]
         )
     for signed in (None, np.bool_(False), np.bool_(True)):
         cases.append(
-            (source.QFxp(3, 0, signed), native.fixed_point_register_type(3, 0, signed))
+            (
+                source.QFxp(3, 0, signed),
+                fixed_point.fixed_point_register_type(3, 0, signed),
+            )
         )
     return cases
 
@@ -243,7 +251,7 @@ def test_source_native_consistency_replacement_in_append_consumer(check, severit
         bind_field_outputs,
         gf2_multiplication,
     )
-    from flagquantum.core.types.register_types import fixed_point_register_type
+    from flagquantum.core.types.fixed_point import fixed_point_register_type
     from flagquantum.core.types.registers import Register
     from flagquantum.core.types.signatures import Signature
     from flagquantum.simulation.encoding.finite_field_encoding import (
@@ -302,10 +310,10 @@ def test_source_native_consistency_replacement_in_append_consumer(check, severit
 def test_neutral_consistency_has_no_galois_dependency(monkeypatch):
     import sys
 
+    from flagquantum.core.types.fixed_point import fixed_point_register_type
     from flagquantum.core.types.register_compatibility import (
         check_register_types_consistent,
     )
-    from flagquantum.core.types.register_types import fixed_point_register_type
     from flagquantum.core.types.registers import RegisterType
 
     monkeypatch.setitem(sys.modules, "galois", None)

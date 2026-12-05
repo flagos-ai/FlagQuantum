@@ -1,7 +1,7 @@
 """The bound gate methods a circuit spelling is made of.
 
 `flagquantum.Circuit` installs one method per built-in opcode and alias when this
-package is imported, and :func:`flagquantum.operators.register_operator` installs
+package is imported, and :func:`flagquantum.compiler.construction.operator_registration.register_operator` installs
 one per declared operator and alias when the declaration is made. The machinery
 lives here rather than beside the loop so that a class carrying a hundred and
 sixty attributes does not also carry the argument binder for them, and so that both

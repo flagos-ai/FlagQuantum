@@ -2,7 +2,7 @@
 
 The premise this file rests on is that the correction and the forward path are
 the same statement read in two directions. The forward path is the repository's
-own :meth:`~flagquantum.noise.model.NoiseModel.apply_readout_probabilities`, and
+own :meth:`~flagquantum.core.noise.NoiseModel.apply_readout_probabilities`, and
 every exactness assertion here is taken against *that* method rather than
 against a second formula written into the test: the whole ``2**n`` map is built
 by asking the forward path what it does to each computational basis state, the

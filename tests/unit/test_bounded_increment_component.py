@@ -18,7 +18,7 @@ import torch
 from flagquantum.compiler.registers.arithmetic.bounded_increment_component import (
     bounded_increment_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from tests.unit.test_multiplexed_source_binding import logical_operator
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

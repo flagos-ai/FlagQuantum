@@ -24,7 +24,7 @@ from flagquantum.compiler.registers.component_classical import (
     parity_word_function,
 )
 from flagquantum.compiler.registers.entry_bindings import entry_input_layout
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.classical.dataflow import parse_classical_xor
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.ir.program import Operation, ProgramRecord

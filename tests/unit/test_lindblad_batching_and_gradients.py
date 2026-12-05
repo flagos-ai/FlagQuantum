@@ -16,7 +16,7 @@ import pytest
 import torch
 
 import flagquantum as fq
-import flagquantum.lindblad as fql
+import flagquantum.runtime.evolution as fql
 from flagquantum.simulation import (
     EvolutionValidationError,
     evolve_density_matrix,

@@ -200,7 +200,7 @@ The minimal SDK call is:
 ```python
 import torch
 import flagquantum as fq
-import flagquantum.lindblad as fql
+import flagquantum.runtime.evolution as fql
 
 result = fql.run(
     0.5 * fq.X(0) + 0.1 * fq.Z(0),
@@ -242,7 +242,7 @@ example, a three-level leakage model uses a three-component vector directly:
 
 ```python
 import torch
-import flagquantum.lindblad as fql
+import flagquantum.runtime.evolution as fql
 
 transition = torch.zeros((3, 3), dtype=torch.complex128)
 transition[1, 2] = transition[2, 1] = 0.7
@@ -303,7 +303,7 @@ beside ProductStateSpace in Core and adds no program IR, registry or solver.
 
 ```python
 import torch
-import flagquantum.lindblad as fql
+import flagquantum.runtime.evolution as fql
 
 labels = ((0, 1), (1, 0))
 exchange = torch.tensor([[0., 1.], [1., 0.]], dtype=torch.complex128)
@@ -364,8 +364,8 @@ before integration.
 ```python
 import math
 import torch
-import flagquantum.lindblad as fql
-from flagquantum.observables.boson import annihilate, create
+import flagquantum.runtime.evolution as fql
+from flagquantum.core.operators.boson import annihilate, create
 
 hamiltonian = 0.7 * (create(0) * annihilate(1) + create(1) * annihilate(0))
 initial = torch.zeros(9, dtype=torch.complex128)
@@ -426,8 +426,8 @@ coefficient pairs, and unsupported inputs before integration.
 ```python
 import torch
 import flagquantum as fq
-import flagquantum.lindblad as fql
-from flagquantum.observables.boson import annihilate, create
+import flagquantum.runtime.evolution as fql
+from flagquantum.core.operators.boson import annihilate, create
 
 symbol = fq.Parameter("coupling")
 coupling = torch.tensor(0.7, dtype=torch.float64, requires_grad=True)
@@ -461,7 +461,7 @@ All three integrators use the same trajectory loop and frozen interval generator
 ```python
 import torch
 import flagquantum as fq
-import flagquantum.lindblad as fql
+import flagquantum.runtime.evolution as fql
 
 drive = fq.Parameter("drive")
 omega = torch.tensor([1., 3., 7.], dtype=torch.float64, requires_grad=True)
@@ -532,7 +532,7 @@ to use when the gradient is with respect to the Hamiltonian or a gate parameter.
 ```python
 import torch
 import flagquantum as fq
-import flagquantum.lindblad as fql
+import flagquantum.runtime.evolution as fql
 
 gradient = fql.adjoint_gradient(
     0.5 * fq.X(0) + 0.1 * fq.Z(0),

@@ -33,7 +33,7 @@ from flagquantum.compiler.registers.arithmetic.specialized_controlled_addition_c
 from flagquantum.compiler.registers.component_definition_match import (
     matches_component_definition,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.types.register_types import unsigned_register_type
 from tests.unit.test_component_hierarchy_control import compare_layers
 from tests.unit.test_ecc_addition_model import frozen_source as frozen_source

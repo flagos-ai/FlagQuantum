@@ -113,7 +113,9 @@ def test_factory_and_ising_exact_primitive_operands_feedback_and_separate_models
         source_dense_alias_preparation_cost,
         source_sparse_alias_preparation_cost,
     )
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from tests.unit.test_first_quantization_resource_model import assert_source_model
     from tests.unit.test_multi_control_component import MeasurementSlots
     from tests.unit.test_register_constant_addition import reference_arithmetic_gates
@@ -196,7 +198,9 @@ def test_complete_small_operators_every_raw_history_inverse_and_append(
         alias_preparation_requirements,
     )
     from flagquantum.compiler.registers.component_graph import copy_component_program
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from tests.unit.measurement_checks import forced_branch
     from tests.unit.test_multiplexed_source_binding import logical_operator
 

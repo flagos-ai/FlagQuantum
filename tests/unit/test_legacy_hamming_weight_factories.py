@@ -26,7 +26,7 @@ from flagquantum.compiler.registers.bits.hamming_weight import (
 from flagquantum.compiler.registers.bits.hamming_weight_component import (
     hamming_weight_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import (
     FunctionRecord,
     ProgramRecord,

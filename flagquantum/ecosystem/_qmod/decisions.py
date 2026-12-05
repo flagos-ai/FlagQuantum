@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 from flagquantum.compiler.construction.verification.register_profile import (
     register_type,
 )
-from flagquantum.compiler.frontends._structured.model import Value, ValueId
+from flagquantum.compiler.frontends.structured.model import Value, ValueId
 
 from .phase import Location, expand_phase
 from .phase_factors import Cube

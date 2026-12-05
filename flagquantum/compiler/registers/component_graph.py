@@ -12,6 +12,8 @@ from dataclasses import replace
 
 import numpy as np
 
+from flagquantum.compiler.registers.bindings import create_register_bindings
+from flagquantum.core.types.bindings import RegisterBinding
 from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature
 
@@ -21,8 +23,6 @@ from ...core.ir.program import (
     ValueRef,
     verify_program_record,
 )
-from ...core.ir.program.register_bindings import RegisterBinding
-from .component_bindings import create_register_bindings
 from .component_builder import BindingCollection, ComponentProgramBuilder
 from .component_schedule import local_operation_order
 

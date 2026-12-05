@@ -8,14 +8,14 @@ from typing import TYPE_CHECKING
 from flagquantum.compiler.construction.verification.register_profile import (
     register_width,
 )
-from flagquantum.compiler.frontends._structured.model import Operation
+from flagquantum.compiler.frontends.structured.model import Operation
 
 from .quantum_callbacks import MAX_CALLBACK_STATEMENTS, Lambda
 from .syntax import Expression, Function, Statement, Token, reject
 from .unitary_effects import PURE_EFFECTS
 
 if TYPE_CHECKING:
-    from flagquantum.compiler.frontends._structured.model import Value
+    from flagquantum.compiler.frontends.structured.model import Value
 
     from .context import _Adapt
 

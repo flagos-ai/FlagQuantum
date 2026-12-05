@@ -15,15 +15,15 @@ from typing import Any
 
 import pytest
 
+from flagquantum.compiler.registers.layout.register_binding import (
+    BoundRegisterProgram,
+    bind_register_program,
+)
 from flagquantum.compiler.registers.modular.modular_doubling_component import (
     modular_doubling_program,
 )
 from flagquantum.compiler.registers.modular.modular_multiplication_component import (
     modular_multiplication_program,
-)
-from flagquantum.compiler.registers.register_binding import (
-    BoundRegisterProgram,
-    bind_register_program,
 )
 from flagquantum.core.ir import Instruction
 from flagquantum.core.types.register_types import (

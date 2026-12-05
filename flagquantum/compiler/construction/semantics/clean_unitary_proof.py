@@ -8,7 +8,7 @@ from flagquantum.compiler.construction.codegen.registers import (
     schedule_register_program,
 )
 from flagquantum.compiler.construction.verification.profile import _fail
-from flagquantum.compiler.frontends._structured.model import HybridProgram
+from flagquantum.compiler.frontends.structured.model import HybridProgram
 from flagquantum.compiler.optimization.one_qubit_optimization import (
     _instruction_matrix as one_qubit_matrix,
 )

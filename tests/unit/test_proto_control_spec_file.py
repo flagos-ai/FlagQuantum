@@ -27,6 +27,7 @@ from flagquantum.compiler.formats.legacy_control_specs import (
     deserialize_control_spec,
     serialize_control_spec,
 )
+from flagquantum.core.types import fixed_point
 from flagquantum.core.types import register_types as types
 from flagquantum.core.types.registers import Register
 from flagquantum.errors import SerializationError
@@ -179,7 +180,7 @@ def test_decoded_spec_drives_source_exact_append_operands_and_all_branches(
 def test_signed_and_fixed_point_keep_raw_integer_activation() -> None:
     clauses = (
         (types.ones_complement_register_type(3), np.array([-1, 2])),
-        (types.fixed_point_register_type(3, 1, signed=True), np.array(-2)),
+        (fixed_point.fixed_point_register_type(3, 1, signed=True), np.array(-2)),
         (types.bounded_unsigned_register_type(3, 5), np.array(4)),
     )
     controls = control_registers_from_spec(

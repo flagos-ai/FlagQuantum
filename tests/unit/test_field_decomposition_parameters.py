@@ -100,7 +100,9 @@ def test_projected_alias_reaches_original_complete_quantum_decomposition(
         FieldDecomposition,
         bind_field_outputs,
     )
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from flagquantum.core.types.signatures import Signature
     from flagquantum.simulation.unitary import get_unitary
 

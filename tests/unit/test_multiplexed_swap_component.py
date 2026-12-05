@@ -17,11 +17,11 @@ from math import prod
 import pytest
 import torch
 
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.lookup.multiplexed_swap import MultiplexedSwapLayout
 from flagquantum.compiler.registers.lookup.multiplexed_swap_component import (
     multiplexed_swap_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.types.register_types import (
     bounded_unsigned_register_type,
     quantum_bit_type,

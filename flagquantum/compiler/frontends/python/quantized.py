@@ -28,8 +28,6 @@ from flagquantum.compiler.construction.semantics.fixed_point_program import (
     FixedPointScope,
     emit_fixed_point_tables,
 )
-from flagquantum.compiler.frontends._structured.model import HybridProgram, Value
-from flagquantum.compiler.frontends._structured.verifier import HybridVerificationError
 from flagquantum.compiler.frontends.python.ports import (
     _annotation_node,
     _Port,
@@ -39,6 +37,8 @@ from flagquantum.compiler.frontends.python.ports import (
     quantum_port,
 )
 from flagquantum.compiler.frontends.python.python import _error, _QuantumFunction
+from flagquantum.compiler.frontends.structured.model import HybridProgram, Value
+from flagquantum.compiler.frontends.structured.verifier import HybridVerificationError
 
 
 def _reachable_marker(definition: _QuantumFunction) -> bool:

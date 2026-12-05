@@ -21,11 +21,11 @@
     "pass_manager": "flagquantum.compiler.pass_manager.PassManager",
     "request_validation": "flagquantum.simulation.lindblad_request",
     "generator": "flagquantum.simulation.lindblad_generator.Liouvillian",
-    "operator_algebra": "flagquantum.operators.SuperOperator",
+    "operator_algebra": "flagquantum.core.operators.superoperator.SuperOperator",
     "integration": "flagquantum.simulation.lindblad_integrators.advance_interval",
-    "plan": "flagquantum.lindblad.LindbladPlan",
+    "plan": "flagquantum.runtime.evolution.LindbladPlan",
     "result": "flagquantum.simulation.lindblad.EvolutionResult",
-    "boson_matrices": "flagquantum.observables.boson.BosonOperator.to_matrix"
+    "boson_matrices": "flagquantum.core.operators.boson.BosonOperator.to_matrix"
   },
   "implementation_order": [
     "approve and merge this contract with its test-only fake and conformance tests",
@@ -41,7 +41,7 @@
     "qubit-specific operator descriptors interpreted in a non-qubit space"
   ],
   "proposed_api_delta": {
-    "namespace": "flagquantum.lindblad",
+    "namespace": "flagquantum.runtime.evolution",
     "entry_points": ["plan", "run", "adjoint_gradient"],
     "optional_keyword": "dimensions",
     "default": null,

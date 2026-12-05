@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 import torch
 
+from flagquantum.compiler.registers.layout.register_binding import BoundRegisterProgram
 from flagquantum.compiler.registers.modular.controlled_modular_negation_component import (
     controlled_modular_negation_program,
 )
@@ -29,7 +30,6 @@ from flagquantum.compiler.registers.modular.modular_negation_component import (
 from flagquantum.compiler.registers.modular.modular_subtraction_component import (
     modular_subtraction_program,
 )
-from flagquantum.compiler.registers.register_binding import BoundRegisterProgram
 from flagquantum.core.ir import Instruction
 from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.core.types.register_types import (

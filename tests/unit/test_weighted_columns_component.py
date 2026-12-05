@@ -20,7 +20,7 @@ from flagquantum.compiler.registers.bits.weighted_columns_component import (
     weighted_columns_xor_program,
 )
 from flagquantum.compiler.registers.component_expansion import expand_component_calls
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import Instruction
 from flagquantum.core.ir.program import verify_program_record
 from tests.unit.test_register_subtraction import assert_source

@@ -146,10 +146,11 @@ def test_a_channel_the_engine_cannot_frame_is_refused_while_planning() -> None:
     caller learns before a plan exists rather than after sampling.
     """
 
-    import flagquantum.noise as noise
+    import flagquantum.core.noise as noise_noise
+    import flagquantum.core.operators.channels as noise_channels
 
-    model = noise.NoiseModel()
-    model.add(("h",), noise.amplitude_damping_channel(0.05))
+    model = noise_noise.NoiseModel()
+    model.add(("h",), noise_channels.amplitude_damping_channel(0.05))
 
     with pytest.raises(
         CapabilityError, match=r"outside that set: instruction 1 'amplitude_damping"
@@ -188,10 +189,11 @@ def test_the_planning_refusal_is_the_engine_refusal() -> None:
 def test_a_noisy_program_is_still_refused_by_the_stable_noise_rule(mode: str) -> None:
     """The stabilizer route is the second route a channel has, not a third rule."""
 
-    import flagquantum.noise as noise
+    import flagquantum.core.noise as noise_noise
+    import flagquantum.core.operators.channels as noise_channels
 
-    model = noise.NoiseModel()
-    model.add(("h",), noise.depolarizing_channel(0.01))
+    model = noise_noise.NoiseModel()
+    model.add(("h",), noise_channels.depolarizing_channel(0.01))
 
     with pytest.raises(
         ValidationError,

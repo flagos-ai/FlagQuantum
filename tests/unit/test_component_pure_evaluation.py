@@ -13,7 +13,7 @@ except ModuleNotFoundError as error:
 import pytest
 import torch
 
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import FunctionRecord
 from flagquantum.simulation.classical.components import pure_evaluation as native
 from flagquantum.simulation.classical.components.distributions import (

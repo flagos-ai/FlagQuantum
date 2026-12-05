@@ -17,7 +17,7 @@ from flagquantum.compiler.registers.classical_word_storage import classical_word
 from flagquantum.compiler.registers.component_classical_control import (
     classical_control_component_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic.execution import run_dynamic
 from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding

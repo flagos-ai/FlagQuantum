@@ -361,7 +361,7 @@ The existing native example can be used through the normal append workflow.
 from examples.algorithms.controlled_programs import controlled_serial_program
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum import Circuit
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 
 bound = bind_register_program(controlled_serial_program(), ((0,), (1,)))
 circuit = Circuit(2)

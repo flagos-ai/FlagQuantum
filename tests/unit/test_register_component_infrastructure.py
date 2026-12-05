@@ -26,10 +26,10 @@ from flagquantum.algorithms.primitives.modular_exponentiation import (
     ModularExponentiation,
 )
 from flagquantum.compiler.registers.component_graph import iter_component_calls
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import Instruction
 from flagquantum.core.ir.program import verify_program_record
-from flagquantum.core.ir.program.register_bindings import RegisterBinding
+from flagquantum.core.types.bindings import RegisterBinding
 from tests.unit.test_register_wiring_notebook import execute
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

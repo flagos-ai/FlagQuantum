@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 from examples.algorithms.register_graphs import parallel_program
-from flagquantum.compiler.registers.component_bindings import RegisterBindingError
+from flagquantum.compiler.registers.bindings import RegisterBindingError
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.component_expansion import (
     NoComponentExpansionError,

@@ -34,7 +34,7 @@ from collections.abc import Callable
 import pytest
 import torch
 
-import flagquantum.lindblad as fql
+import flagquantum.runtime.evolution as fql
 from flagquantum import ExecutionOptions
 from flagquantum.simulation import (
     EvolutionValidationError,

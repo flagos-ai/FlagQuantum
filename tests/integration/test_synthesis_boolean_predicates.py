@@ -17,8 +17,8 @@ from flagquantum.compiler.construction.codegen.arithmetic import (
     ArithmeticCandidate,
     schedule_arithmetic,
 )
-from flagquantum.compiler.frontends._structured.verifier import HybridVerificationError
 from flagquantum.compiler.frontends.python.python import Definition, capture
+from flagquantum.compiler.frontends.structured.verifier import HybridVerificationError
 from flagquantum.errors import PlanningError
 from tests.synthesis_workflow_helpers import check_state
 from tests.team.compiler.test_construction_python import _cell

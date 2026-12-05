@@ -28,7 +28,7 @@ from flagquantum.compiler.registers.component_definition_match import (
     _named_definitions,
     matches_component_definition,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
 from flagquantum.ecosystem._rsa_component_library import rsa_component_factories
 from flagquantum.ecosystem.legacy.modular_multiplication_factories import (

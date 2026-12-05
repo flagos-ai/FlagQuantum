@@ -282,7 +282,9 @@ def test_automatic_field_graph_matches_source_full_matrix_gate_stream_and_append
 
     from examples.algorithms.binary_field_arithmetic import FieldOperation
     from flagquantum.circuit import Circuit
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from flagquantum.simulation.classical.components.truth_table import (
         classical_truth_table,
     )

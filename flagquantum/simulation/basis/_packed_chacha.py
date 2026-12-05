@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from dataclasses import dataclass
 
-from flagquantum.simulation.basis._packed_word import broadcast_u32, pack_lanes
+from flagquantum.simulation._bit_packing import broadcast_u32, pack_lanes
 
 _U32 = (1 << 32) - 1
 _I32_MAX = (1 << 31) - 1

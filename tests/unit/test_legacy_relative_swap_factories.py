@@ -29,7 +29,7 @@ from flagquantum.compiler.registers.bits.fanout_component import (
 from flagquantum.compiler.registers.component_definition_match import (
     matches_component_definition,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import verify_program_record
 from flagquantum.ecosystem.legacy.relative_swap_factories import (
     relative_swap_factories,

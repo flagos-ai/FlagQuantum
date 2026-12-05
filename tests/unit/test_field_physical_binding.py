@@ -31,7 +31,7 @@ from flagquantum.compiler.registers.finite_field.inverse_binding import (
 from flagquantum.compiler.registers.finite_field.product_binding import (
     field_product_binding,
 )
-from flagquantum.core.types._binary_field import BinaryField
+from flagquantum.core.types.finite_field import BinaryField
 from tests.unit.fixtures.generate_field_physical_binding import Case, work_size
 
 pytestmark = pytest.mark.unit

@@ -24,7 +24,7 @@ from flagquantum.compiler.registers.arithmetic.subtraction_component import (
     subtract_from_program,
     subtraction_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import verify_program_record
 from tests.unit.test_arithmetic_ui_export import originals as originals
 from tests.unit.test_component_graph import _native_trace, _source, _source_trace

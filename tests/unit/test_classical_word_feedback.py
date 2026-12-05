@@ -23,12 +23,12 @@ from flagquantum.compiler.registers.component_feedback import (
     classical_bit_feedback_function,
 )
 from flagquantum.compiler.registers.component_measurement import measure_x_word_function
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.classical.dataflow import ClassicalXor
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
+from flagquantum.core.types.fixed_point import classical_fixed_point_register_type
 from flagquantum.core.types.register_types import (
-    classical_fixed_point_register_type,
     classical_montgomery_register_type,
     classical_ones_complement_register_type,
     classical_signed_register_type,

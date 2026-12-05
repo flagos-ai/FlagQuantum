@@ -8,8 +8,8 @@ import torch
 
 import flagquantum as fq
 from flagquantum.compiler.construction.semantics.unitary import unitary_instructions
-from flagquantum.compiler.frontends._structured.model import Operation
-from flagquantum.compiler.frontends._structured.verifier import HybridVerificationError
+from flagquantum.compiler.frontends.structured.model import Operation
+from flagquantum.compiler.frontends.structured.verifier import HybridVerificationError
 from flagquantum.core.ir import CircuitIR, Instruction
 
 pytestmark = pytest.mark.unit

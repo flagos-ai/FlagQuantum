@@ -16,10 +16,10 @@ from math import sqrt
 import pytest
 import torch
 
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.modular.single_window_component import (
     single_window_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.sparse_register_execution import execute_sparse_register

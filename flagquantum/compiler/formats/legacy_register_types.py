@@ -9,6 +9,7 @@ from collections.abc import Callable
 from functools import cache
 from typing import Any, cast
 
+from flagquantum.core.types import fixed_point
 from flagquantum.core.types import register_types as types
 from flagquantum.core.types.registers import RegisterType
 
@@ -137,7 +138,7 @@ def _read_register_type(message: Any) -> RegisterType:
                 width, _read_integer_argument(child.iteration_length)
             )
         if arm == "qfxp":
-            return types.fixed_point_register_type(
+            return fixed_point.fixed_point_register_type(
                 width, _read_integer_argument(child.num_frac), signed=bool(child.signed)
             )
         return _SIMPLE_FACTORIES[arm](width)

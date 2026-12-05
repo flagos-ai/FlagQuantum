@@ -105,7 +105,7 @@ def execute_certification_case(case: CertificationCase) -> CertificationResult:
     import torch
 
     import flagquantum as fq
-    import flagquantum.deployment as fqd
+    import flagquantum.runtime.planner.deployment as fqd_deployment
     import flagquantum.simulation.mps as fqmps
     import flagquantum.simulation.tensor_network as fqtn
 
@@ -167,7 +167,7 @@ def execute_certification_case(case: CertificationCase) -> CertificationResult:
             passed = bool(text.strip())
             return CertificationResult(case, True, passed, "qir_serialization")
         elif case.backend == "provider":
-            package = fqd.create_deployment_package(ir, optimize=False)
+            package = fqd_deployment.create_deployment_package(ir, optimize=False)
             from .remote import InMemoryRemoteTarget
 
             result = InMemoryRemoteTarget().run(package)

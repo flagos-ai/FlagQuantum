@@ -130,7 +130,7 @@ def test_complete_instrument_and_all_complex_scalar_blocks(
     cutoff: int, efficiency: float, mode: int
 ) -> None:
     from examples.simulation.absorptive_photon_counting import absorptive_instrument
-    from flagquantum.operators import SuperOperator
+    from flagquantum.core.operators.superoperator import SuperOperator
 
     instrument = absorptive_instrument(cutoff, efficiency, mode=mode)
     assert list(instrument) == [str(n) for n in range(cutoff)]
@@ -170,7 +170,7 @@ def test_absorption_differs_from_qnd_and_unresolved_alternatives_are_incoherent(
 ):
     from examples.simulation.absorptive_photon_counting import absorptive_instrument
     from examples.simulation.boson_interference import counting_instrument
-    from flagquantum.operators import SuperOperator
+    from flagquantum.core.operators.superoperator import SuperOperator
 
     density = torch.zeros((9, 9), dtype=torch.complex128)
     density[6, 6] = 1
@@ -206,10 +206,10 @@ def test_absorption_differs_from_qnd_and_unresolved_alternatives_are_incoherent(
 def test_evolved_hom_sampling_full_branches_and_same_environment_replay(
     cutoff: int, rate: float, efficiency: float
 ) -> None:
-    import flagquantum.lindblad as fql
+    import flagquantum.runtime.evolution as fql
     from examples.simulation.absorptive_photon_counting import absorptive_instrument
     from examples.simulation.boson_interference import interference_plan
-    from flagquantum.operators import SuperOperator
+    from flagquantum.core.operators.superoperator import SuperOperator
     from flagquantum.runtime import sample_terminal
 
     plan = interference_plan(rate, cutoff=cutoff)
@@ -293,10 +293,10 @@ def test_evolved_hom_sampling_full_branches_and_same_environment_replay(
 
 @pytest.mark.parametrize("efficiency", [0.0, 0.65, 1.0])
 def test_sector_closed_embedding_with_no_infinite_fock_claim(efficiency: float) -> None:
-    import flagquantum.lindblad as fql
+    import flagquantum.runtime.evolution as fql
     from examples.simulation.absorptive_photon_counting import absorptive_instrument
     from examples.simulation.boson_interference import interference_plan
-    from flagquantum.operators import SuperOperator
+    from flagquantum.core.operators.superoperator import SuperOperator
 
     embedding = torch.tensor([4 * a + b for a in range(3) for b in range(3)])
     inputs3 = reference_inputs(3)

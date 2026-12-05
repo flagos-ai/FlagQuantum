@@ -5,11 +5,11 @@
 
 """Typed occupied-accumulator products over live compressed column storage."""
 
+from flagquantum.core.types.bindings import RegisterBinding
 from flagquantum.core.types.registers import RegisterType
 from flagquantum.core.types.signatures import Signature
 
 from ....core.ir.program import ProgramRecord
-from ....core.ir.program.register_bindings import RegisterBinding
 from ..bits.bit_compression import weighted_column_components
 from ..bits.column_steps_component import append_column_steps, column_bit_functions
 from ..component_builder import ComponentProgramBuilder

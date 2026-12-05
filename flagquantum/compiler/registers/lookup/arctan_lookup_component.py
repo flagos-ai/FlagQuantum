@@ -4,10 +4,10 @@
 
 """Store the existing bounded arctangent lookup as a composable native Program."""
 
+from flagquantum.core.types.bindings import RegisterBinding
 from flagquantum.core.types.register_types import opaque_register_type
 
 from ....core.ir.program import ProgramRecord
-from ....core.ir.program.register_bindings import RegisterBinding
 from ..component_builder import ComponentProgramBuilder
 from ..component_control import positive_control_signature
 from .arctan_lookup import _arctan_magnitude_words, arctan_lookup_requirements

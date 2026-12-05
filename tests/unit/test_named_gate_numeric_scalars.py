@@ -13,7 +13,7 @@ except ModuleNotFoundError as _dependency_error:
 import pytest
 import torch
 
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import verify_program_record
 from flagquantum.ecosystem.cirq._named_gate_definitions import _NamedGateDefinitions
 from tests.unit.test_multiplexed_source_binding import logical_operator

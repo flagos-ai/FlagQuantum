@@ -13,8 +13,8 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, replace
 from typing import Literal, NoReturn
 
-from flagquantum.compiler.frontends._structured.model import SourceLocation
-from flagquantum.compiler.frontends._structured.verifier import (
+from flagquantum.compiler.frontends.structured.model import SourceLocation
+from flagquantum.compiler.frontends.structured.verifier import (
     Diagnostic,
     HybridVerificationError,
 )

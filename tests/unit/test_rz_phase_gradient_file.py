@@ -236,15 +236,15 @@ def test_original_tensor_fixture_all_branches(
 def test_logical_root_retains_symbolic_calls_and_binds_approved_signed_views(
     signed: bool,
 ) -> None:
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from flagquantum.compiler.registers.phase.rz_phase_gradient_component import (
         rz_via_phase_gradient_program,
     )
-    from flagquantum.compiler.registers.register_binding import bind_register_program
     from flagquantum.core.ir.program import verify_program_record
-    from flagquantum.core.types.register_types import (
-        fixed_point_register_type,
-        unsigned_register_type,
-    )
+    from flagquantum.core.types.fixed_point import fixed_point_register_type
+    from flagquantum.core.types.register_types import unsigned_register_type
 
     dtype = (
         fixed_point_register_type(3, 2, signed=True)

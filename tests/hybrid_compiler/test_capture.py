@@ -4,7 +4,7 @@ from collections.abc import Callable, Iterator
 
 import pytest
 
-from flagquantum.compiler.frontends._structured import (
+from flagquantum.compiler.frontends.structured import (
     HybridCaptureError,
     HybridProgram,
     Operation,
@@ -14,13 +14,13 @@ from flagquantum.compiler.frontends._structured import (
     tensor_type,
     verify_program,
 )
-from flagquantum.compiler.frontends._structured.capture import (
+from flagquantum.compiler.frontends.structured.capture import (
     HybridCaptureError as RetainedHybridCaptureError,
 )
-from flagquantum.compiler.frontends._structured.capture import (
+from flagquantum.compiler.frontends.structured.capture import (
     capture_function as retained_capture_function,
 )
-from flagquantum.compiler.frontends._structured.capture import (
+from flagquantum.compiler.frontends.structured.capture import (
     capture_source as retained_capture_source,
 )
 

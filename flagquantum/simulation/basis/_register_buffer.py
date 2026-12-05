@@ -7,7 +7,7 @@
 from collections.abc import Sequence
 from typing import Protocol
 
-from flagquantum.core.types._fixed_width_integer import FixedWidthInteger
+from flagquantum.core.types.integers import FixedWidthInteger
 from flagquantum.simulation.basis.physical_basis_shots import PackedBasisState
 
 

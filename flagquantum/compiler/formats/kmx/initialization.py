@@ -7,7 +7,7 @@
 import re
 from dataclasses import dataclass
 
-from flagquantum.core.types._fixed_width_integer import FixedWidthInteger
+from flagquantum.core.types.integers import FixedWidthInteger
 
 _EXAMPLES = "\n    Examples of valid init strings: r0=5, r1<0x500, r2=*"
 

@@ -16,7 +16,7 @@ except ModuleNotFoundError:
     )
 
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program.register_verifier import executable_register_width
 from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature

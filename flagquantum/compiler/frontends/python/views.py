@@ -12,10 +12,10 @@ from flagquantum.compiler.construction.verification.register_profile import (
     _verify_borrowed_effects,
     register_width,
 )
-from flagquantum.compiler.frontends._structured.model import Value
 from flagquantum.compiler.frontends.python.classical import bind_helper
 from flagquantum.compiler.frontends.python.ports import _Port, _resolve
 from flagquantum.compiler.frontends.python.python import _error, _QuantumFunction
+from flagquantum.compiler.frontends.structured.model import Value
 
 if TYPE_CHECKING:
     from flagquantum.compiler.frontends.python.program import _Body
@@ -567,7 +567,7 @@ def inline_mutable(
             from flagquantum.compiler.construction.verification.register_profile import (
                 _borrowed_program,
             )
-            from flagquantum.compiler.frontends._structured.unitary_effects import (
+            from flagquantum.compiler.frontends.structured.unitary_effects import (
                 unitary_regions,
             )
 

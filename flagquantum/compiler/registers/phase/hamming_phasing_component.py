@@ -4,12 +4,12 @@
 
 """Compose count, weighted phase and exact count erasure as stored calls."""
 
-from flagquantum.core.types.register_types import fixed_point_register_type
+from flagquantum.core.types.bindings import RegisterBinding
+from flagquantum.core.types.fixed_point import fixed_point_register_type
 from flagquantum.core.types.registers import Register, RegisterType
 from flagquantum.core.types.signatures import Signature
 
 from ....core.ir.program import ProgramRecord
-from ....core.ir.program.register_bindings import RegisterBinding
 from ..bits.hamming_weight import hamming_weight_requirements
 from ..bits.hamming_weight_component import hamming_weight_program
 from ..component_builder import ComponentProgramBuilder

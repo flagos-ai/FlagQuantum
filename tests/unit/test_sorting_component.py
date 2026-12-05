@@ -26,7 +26,7 @@ from flagquantum.compiler.registers.comparison.parallel_comparison import (
 from flagquantum.compiler.registers.comparison.parallel_comparison_component import (
     parallel_comparison_program,
 )
-from flagquantum.compiler.registers.register_binding import (
+from flagquantum.compiler.registers.layout.register_binding import (
     BoundRegisterProgram,
     bind_register_program,
 )

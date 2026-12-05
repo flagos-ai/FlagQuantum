@@ -8,11 +8,15 @@
 from dataclasses import dataclass, replace
 from math import ceil, isfinite
 
+from flagquantum.qec.resources.rotation_cost import (
+    BEVERLAND_ROTATION_COST,
+    RotationCostModel,
+)
+
 from ...compiler._component_trace.gate_budget import beverland_gate_budget
 from ...compiler._component_trace.resource_model import GateCost, ModeledResources
 from .data_block import fast_data_block_tiles
 from .error_model import SurfaceCodeScheme
-from .rotation_synthesis import BEVERLAND_ROTATION_COST, RotationCostModel
 
 _SCHEME = SurfaceCodeScheme.beverland()
 

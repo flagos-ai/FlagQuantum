@@ -22,7 +22,7 @@ from flagquantum.compiler.registers.component_builder import (
     ComponentProgramBuilder,
 )
 from flagquantum.compiler.registers.component_gate_function import bit_gate_function
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.sorting.network_graph import (
     bitonic_merge_graph,
     bitonic_sort_graph,

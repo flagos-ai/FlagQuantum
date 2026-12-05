@@ -20,7 +20,7 @@ from flagquantum.compiler.construction.analysis.lifetimes import (
 )
 from flagquantum.compiler.construction.verification.bindings import verify_bindings
 from flagquantum.compiler.construction.verification.profile import _positive_integer
-from flagquantum.compiler.frontends._structured.model import HybridProgram, ValueId
+from flagquantum.compiler.frontends.structured.model import HybridProgram, ValueId
 from flagquantum.core.controlled import _clean_mcx_instructions
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 

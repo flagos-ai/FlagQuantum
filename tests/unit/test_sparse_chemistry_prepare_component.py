@@ -18,6 +18,7 @@ from typing import Any
 import pytest
 
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.lookup.qroam_clean_component import (
     qroam_clean_program,
 )
@@ -28,7 +29,6 @@ from flagquantum.compiler.registers.lookup.source_qroam_clean import QroamCleanT
 from flagquantum.compiler.registers.preparation.sparse_chemistry_prepare_component import (
     sparse_prepare_component_pair,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
 from flagquantum.core.types.registers import RegisterSide
 from flagquantum.core.types.signatures import Signature

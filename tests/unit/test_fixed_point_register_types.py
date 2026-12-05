@@ -68,7 +68,7 @@ def source_contract(classical, width, fractional_width, signed=OMITTED):
 
 
 def native_factory(classical, width, fractional_width, signed=OMITTED):
-    from flagquantum.core.types.register_types import (
+    from flagquantum.core.types.fixed_point import (
         classical_fixed_point_register_type,
         fixed_point_register_type,
     )

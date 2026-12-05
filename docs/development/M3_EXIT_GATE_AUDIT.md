@@ -163,7 +163,7 @@ path, rather than mirroring a helper's implementation. No such tests or library
 changes are made by this audit.
 
 Majorana parity readout stays a later candidate until its distinction is clear.
-The [existing fermion algebra](../../flagquantum/observables/fermion.py) already
+The [existing fermion algebra](../../flagquantum/core/operators/fermion.py) already
 provides Jordan-Wigner and parity-encoding images. Its
 [independent consumers](../../tests/unit/test_observables_fermion.py) compare
 canonical anticommutation, finite Fock matrices and expectations in both bases.
