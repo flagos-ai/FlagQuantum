@@ -6,7 +6,8 @@
 
 """Append controls to CNOT and Toffoli in their original operand order."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..bits.bitwise import _validate_wires
 from ..control.multi_control import _controlled_target_ir, multi_control_x_ir
 

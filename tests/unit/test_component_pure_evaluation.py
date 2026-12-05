@@ -15,8 +15,10 @@ import torch
 
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import FunctionRecord
-from flagquantum.simulation import component_pure_evaluation as native
-from flagquantum.simulation.classical_distributions import ClassicalDistribution
+from flagquantum.simulation.classical.components import pure_evaluation as native
+from flagquantum.simulation.classical.components.distributions import (
+    ClassicalDistribution,
+)
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_component_bit_values import identity_record
 from tests.unit.test_component_classical_recursion import failure_chain, source_leaf

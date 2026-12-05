@@ -7,13 +7,14 @@
 
 from dataclasses import replace
 
-from ....core.ir.program import ProgramRecord
-from ....core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     signed_register_type,
     unsigned_register_type,
 )
+from flagquantum.core.types.registers import RegisterType
+
+from ....core.ir.program import ProgramRecord
 from ....core.ir.program.register_verifier import executable_register_width
-from ....core.ir.program.registers import RegisterType
 from ..arithmetic.constant_addition_component import constant_addition_program
 from ..arithmetic.nested_controlled_constant_component import (
     nested_controlled_constant_addition_program,

@@ -15,7 +15,8 @@ from typing import cast
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-from ....core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
+
 from ....core.value_math import prod, ssum
 from ....core.value_parameters import is_symbolic_value
 from ..._component_trace.qec_gate_cost import QECGateCost, query_qec_gate_cost

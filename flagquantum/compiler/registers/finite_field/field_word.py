@@ -1,7 +1,8 @@
 """Validate concrete binary-field words for field-specific stored components."""
 
+from flagquantum.core.types.registers import RegisterType
+
 from ....core.ir.program.register_verifier import executable_register_width
-from ....core.ir.program.registers import RegisterType
 from .field_multiplication import _validate_field
 
 

@@ -17,9 +17,9 @@ may inspect the pool and must leave its allocation and reservation state to the
 manager. Hooks can reserve lanes. Each independent layout owns its manager.
 
 ```python
-from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.register_lanes import LaneLocation, RegisterLaneManager
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.drawer.components.component_score import component_register_score
+from flagquantum.drawer.registers.register_lanes import LaneLocation, RegisterLaneManager
+from flagquantum.core.types.registers import Register
 
 
 class SpacedInputs(RegisterLaneManager):
@@ -152,9 +152,9 @@ for a reservation. This extension is owned by Drawer and uses Core metadata.
 A minimal context-sensitive policy can reserve spacing before the first input.
 
 ```python
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.drawer.register_lanes import LaneLocation, RegisterLaneManager
-from flagquantum.drawer.register_score import layout_register_score
+from flagquantum.core.types.registers import Register
+from flagquantum.drawer.registers.register_lanes import LaneLocation, RegisterLaneManager
+from flagquantum.drawer.registers.register_score import layout_register_score
 
 
 class SpacedCoordinates(RegisterLaneManager):
@@ -229,13 +229,13 @@ membership. Callbacks preserve those ownership boundaries. Each independent
 layout owns a fresh manager.
 
 ```python
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.drawer.register_lanes import (
+from flagquantum.core.types.registers import Register
+from flagquantum.drawer.registers.register_lanes import (
     LaneLocation,
     LaneSegment,
     RegisterLaneManager,
 )
-from flagquantum.drawer.register_score import layout_register_score
+from flagquantum.drawer.registers.register_score import layout_register_score
 
 
 class ObservedIntervals(RegisterLaneManager):
@@ -313,9 +313,9 @@ immutable geometric record and later manager state.
 ```python
 import json
 
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.register_types import quantum_bit_type
-from flagquantum.drawer.register_lanes import RegisterLaneManager
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.drawer.registers.register_lanes import RegisterLaneManager
 
 manager = RegisterLaneManager()
 manager.seq_x = -1

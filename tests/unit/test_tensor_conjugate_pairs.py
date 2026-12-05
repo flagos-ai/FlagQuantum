@@ -14,7 +14,7 @@ from typing import Any
 import numpy as np
 import torch
 
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from flagquantum.simulation.tensor_network.conjugate_pairs import (
     conjugate_pair_labels,
     tensor_conjugate_pairs,
@@ -288,7 +288,7 @@ def test_measured_branch_density_is_unnormalized_until_branch_sum() -> None:
         nodes = tensor_conjugate_pairs(
             (TensorNetworkNode(branch.reshape((2,) * 8), labels),)
         )
-        from flagquantum.core.ir.program.registers import (
+        from flagquantum.core.types.registers import (
             Register,
             RegisterSide,
             RegisterType,

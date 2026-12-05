@@ -27,7 +27,7 @@ from flagquantum.compiler.registers.register_binding import (
 )
 from flagquantum.core.ir import Instruction
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.register_source_workspace import LifetimeEvent, source_workspace_gates
 from tests.unit.test_component_control_selection import assert_gate_parameters

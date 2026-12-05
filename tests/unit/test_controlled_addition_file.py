@@ -27,16 +27,19 @@ from flagquantum.compiler.registers.arithmetic.controlled_addition import (
     controlled_add_ir,
 )
 from flagquantum.core.ir import CircuitIR
-from flagquantum.drawer.addition_symbols import addition_qubit_symbol
-from flagquantum.drawer.register_score import RegisterStep, layout_register_score
-from flagquantum.drawer.register_score_data import register_score_data
+from flagquantum.drawer.registers.register_score import (
+    RegisterStep,
+    layout_register_score,
+)
+from flagquantum.drawer.registers.register_score_data import register_score_data
+from flagquantum.drawer.symbols.addition_symbols import addition_qubit_symbol
 from flagquantum.ecosystem.cirq._register_emitter import import_register_emitter
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_register_constant_addition import reference_arithmetic_gates
 from tests.unit.test_register_controlled_addition import layout
 from tests.unit.test_register_subtraction import assert_source
 from tests.unit.test_register_tensor import native_signature
-from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
+from tools.ci.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 

@@ -14,7 +14,7 @@ from flagquantum.compiler.registers.primitives.pauli_gate import (
     pauli_gate_ir,
 )
 from flagquantum.core.ir import Instruction
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 
 DiagonalExample = tuple[str, Signature, FieldOperation, CliffordCall | PhaseCall]
 

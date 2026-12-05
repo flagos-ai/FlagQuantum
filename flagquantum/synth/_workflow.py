@@ -73,7 +73,7 @@ from flagquantum.compiler.synthesis.programs.preparation import (
     prepare_inputs as _prepare_inputs,
 )
 from flagquantum.compiler.topology.coupling import CouplingMap
-from flagquantum.core.ir import CircuitIR
+from flagquantum.core.ir.circuit import CircuitIR
 from flagquantum.errors import PlanningError
 from flagquantum.runtime.execution_plan import ExecutionPlan
 from flagquantum.runtime.options import ExecutionOptions

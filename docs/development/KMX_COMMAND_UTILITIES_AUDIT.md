@@ -42,14 +42,14 @@ the output.
 
 | Locked declaration | Native module and arguments |
 | --- | --- |
-| `main_generate_circuit` | `flagquantum.drawer.kmx_generate_command` |
-| `main_count_operations` | `flagquantum.compiler.formats.kmx_operation_counts` |
+| `main_generate_circuit` | `flagquantum.drawer.reversible_phase.generate_command` |
+| `main_count_operations` | `flagquantum.compiler.formats.kmx.kmx_operation_counts` |
 | `main_count_operations_sampled` | `flagquantum.ecosystem.kmx_sampled_counts` |
 | `main_sample` | `flagquantum.ecosystem.kmx_sample` |
 | `main_spin` | `flagquantum.ecosystem.kmx_spin` |
-| `main_diagram` | `flagquantum.drawer.kmx_diagram_command` |
-| `main_kmb2kmx` | `flagquantum.compiler.formats.kmb_convert kmb2kmx` |
-| `main_kmx2kmb` | `flagquantum.compiler.formats.kmb_convert kmx2kmb` |
+| `main_diagram` | `flagquantum.drawer.reversible_phase.diagram_command` |
+| `main_kmb2kmx` | `flagquantum.compiler.formats.kmb.convert kmb2kmx` |
+| `main_kmx2kmb` | `flagquantum.compiler.formats.kmb.convert kmx2kmb` |
 
 Each native module can be invoked with `python -m`. The two conversion
 directions share one module. The existing command regressions cover

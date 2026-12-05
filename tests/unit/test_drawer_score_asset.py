@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from flagquantum.drawer.register_score_data import export_register_score_json
-from flagquantum.drawer.register_score_html import export_register_score_html
+from flagquantum.drawer.registers.register_score_data import export_register_score_json
+from flagquantum.drawer.registers.register_score_html import export_register_score_html
 
 pytestmark = pytest.mark.unit
 ASSET = Path(__file__).resolve().parents[1] / "fixtures/register_score/example.json"

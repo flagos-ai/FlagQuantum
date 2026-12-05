@@ -14,7 +14,7 @@ try:
 except ModuleNotFoundError as _reference_import_error:
     unavailable_reference(_reference_import_error)
 
-from flagquantum.simulation.classical_modular_addition import (
+from flagquantum.simulation.classical.arithmetic.modular_addition import (
     controlled_modular_add_classical_values,
     modular_add_classical_values,
 )

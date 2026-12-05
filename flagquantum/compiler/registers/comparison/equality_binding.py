@@ -2,7 +2,8 @@
 
 from collections.abc import Sequence
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ...artifacts.operand_identity import OperandIdentity
 from ..layout.operand_word import (
     bind_operand_word_or_integer,

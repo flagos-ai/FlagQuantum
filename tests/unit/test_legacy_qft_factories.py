@@ -21,13 +21,13 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
     ResolvedArgument,
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_qft_factories import qft_factories
 from flagquantum.compiler.registers.phase.textbook_qft_component import (
     textbook_qft_program,
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import FunctionRecord, verify_program_record
 from flagquantum.core.value_math import SymbolicInt
+from flagquantum.ecosystem.legacy.qft_factories import qft_factories
 from flagquantum.errors import SerializationError
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_component_graph import _native_trace, _source_trace

@@ -39,7 +39,7 @@ from flagquantum.compiler.registers.finite_field.monomial_component import (
     monomial_multiplication_program,
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program
-from flagquantum.core._binary_matrix import BinaryMatrix
+from flagquantum.core.types._binary_matrix import BinaryMatrix
 from flagquantum.simulation.unitary import get_unitary
 from tests.unit.test_binary_linear_component import SourceCalls
 from tests.unit.test_field_frobenius_component import dtype
@@ -241,7 +241,7 @@ def test_catalog_constructor_selects_literal_zero_and_negative_source_paths(
     from examples.algorithms.field_product_definitions import (
         field_product_catalog_program,
     )
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.signatures import Signature
 
     expected = (
         constant_multiplication_decomposition_program(dtype(3, 11), 0, modulus=11)

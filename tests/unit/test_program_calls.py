@@ -22,7 +22,7 @@ pytestmark = pytest.mark.unit
 
 
 def test_call_expansion_releases_consumed_quantum_mappings() -> None:
-    from flagquantum.compiler.registers.program_calls import _iter_expand
+    from flagquantum.compiler.lowering.program_calls import _iter_expand
 
     circuit = CircuitIR(1, (Instruction("x", (0,)),) * 4096)
     record = wrap_circuit(circuit, 3)

@@ -25,11 +25,11 @@ from flagquantum.compiler.registers.control.control_predicate_resource_model imp
     control_predicate_resource_formula,
 )
 from flagquantum.core.ir import Instruction
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     quantum_bit_type,
     unsigned_register_type,
 )
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.core.types.registers import Register
 from flagquantum.dynamic import DynamicCircuit
 from tests.unit.test_register_constant_addition import reference_arithmetic_gates
 from tests.unit.test_register_subtraction import assert_source

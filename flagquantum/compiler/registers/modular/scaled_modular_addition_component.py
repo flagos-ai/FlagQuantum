@@ -7,10 +7,14 @@
 
 import numpy as np
 
+from flagquantum.core.types.register_types import (
+    quantum_bit_type,
+    unsigned_register_type,
+)
+from flagquantum.core.types.signatures import Signature
+
 from ....core.ir.program import ProgramRecord
 from ....core.ir.program.register_bindings import RegisterBinding
-from ....core.ir.program.register_types import quantum_bit_type, unsigned_register_type
-from ....core.ir.program.signatures import Signature
 from ..component_adjoint import adjoint_component_calls
 from ..component_builder import ComponentProgramBuilder
 from ..control.conjunction_program import and_component_program

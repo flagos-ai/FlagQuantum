@@ -16,11 +16,11 @@ try:
 except ModuleNotFoundError as error:
     unavailable_reference(error)
 
-from flagquantum.algorithms.primitives.elliptic_curve_addition import (
+from flagquantum.algorithms.cryptography.elliptic_curve_addition import (
     EllipticCurveAddition,
 )
-from flagquantum.algorithms.primitives.elliptic_curve_point import ECPoint
-from flagquantum.simulation.elliptic_curve_values import (
+from flagquantum.algorithms.cryptography.elliptic_curve_point import ECPoint
+from flagquantum.simulation.classical.arithmetic.elliptic_curve_values import (
     addition_cleanup_values,
     addition_coordinates_values,
     addition_finish_values,

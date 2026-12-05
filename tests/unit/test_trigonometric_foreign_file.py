@@ -39,7 +39,7 @@ from flagquantum.compiler.registers.lookup.arctangent_declaration import (
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import FunctionRecord
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.core.types.registers import Register
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.ecosystem.cirq._register_import import (
     import_cirq_register_gate,
@@ -117,7 +117,9 @@ def test_arcsine_preserves_original_missing_physical_body_and_scalar_overflow(
     from qualtran import DecomposeNotImplementedError
     from qualtran.bloqs.arithmetic.trigonometric import ArcSin
 
-    from flagquantum.simulation.classical_arcsine import source_arcsine_classical_values
+    from flagquantum.simulation.classical.arithmetic.arcsine import (
+        source_arcsine_classical_values,
+    )
 
     source = ArcSin(4, fraction)
     with pytest.raises(DecomposeNotImplementedError):

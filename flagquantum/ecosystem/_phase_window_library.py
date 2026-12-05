@@ -8,6 +8,14 @@ from collections.abc import Mapping
 from functools import partial
 from typing import Literal
 
+from flagquantum.core.types.registers import Register
+from flagquantum.ecosystem.legacy.modular_addition_factories import _integer
+from flagquantum.ecosystem.legacy.phase_window_factories import (
+    phase_window_library_factories,
+)
+from flagquantum.ecosystem.legacy.rotation_factories import _real_argument
+from flagquantum.ecosystem.legacy.word_factories import _rename_program
+
 from ..algorithms.primitives.luis_perina_state import (
     LuisPerinaInterim,
     LuisPerinaState,
@@ -18,14 +26,7 @@ from ..compiler.formats.legacy_component_resolution import (
     ComponentFactory,
     ResolvedArgument,
 )
-from ..compiler.formats.legacy_modular_addition_factories import _integer
-from ..compiler.formats.legacy_phase_window_factories import (
-    phase_window_library_factories,
-)
-from ..compiler.formats.legacy_rotation_factories import _real_argument
-from ..compiler.formats.legacy_word_factories import _rename_program
 from ..core.ir.program import FunctionRecord, ProgramRecord
-from ..core.ir.program.registers import Register
 from ..errors import SerializationError
 
 

@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 import torch
 
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from flagquantum.simulation.tensor_network.classical_action_tensor import (
     classical_action_tensor,
     classical_action_tensor_node,

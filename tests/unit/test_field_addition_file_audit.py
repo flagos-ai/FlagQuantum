@@ -38,12 +38,12 @@ from flagquantum.compiler.registers.finite_field.coefficients import (
     gf2_add_constant_ir,
     gf2_add_ir,
 )
-from flagquantum.simulation.finite_field_addition import (
+from flagquantum.simulation.classical.finite_field.addition import (
     binary_field_encoding,
     field_add_classical_values,
     field_add_constant_classical_value,
 )
-from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
+from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
 from tests.unit.source_example_protocols import source_example_protocols
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

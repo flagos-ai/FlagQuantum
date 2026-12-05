@@ -683,6 +683,7 @@ def test_offline_manifest_separates_static_tools_from_test_dependencies(
     "target, accepted",
     [
         ("flagquantum.benchmarking.__main__:main", True),
+        ("flagquantum._benchmark_cli:main", True),
         ("unreviewed.module:main", False),
     ],
 )

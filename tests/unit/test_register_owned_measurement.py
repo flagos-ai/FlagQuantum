@@ -17,21 +17,21 @@ import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.circuit import Circuit
+from flagquantum.compiler.lowering.register_program import lower_register_program
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.layout.component_cast import cast_word_function
 from flagquantum.compiler.registers.register_binding import (
     BoundRegisterProgram,
     bind_register_program,
 )
-from flagquantum.compiler.registers.register_programs import lower_register_program
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     classical_bit_type,
     quantum_bit_type,
 )
-from flagquantum.core.ir.program.registers import Register, RegisterSide
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
 from tests.unit.classical_source_callbacks import source_measurement_tensors
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_program_classical_registers import identity

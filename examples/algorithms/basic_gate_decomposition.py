@@ -41,16 +41,16 @@ from flagquantum.compiler.registers.primitives.relative_swap_component import (
 )
 from flagquantum.compiler.registers.primitives.swap_component import SwapDeclaration
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
-from flagquantum.core.ir.program.registers import Register, RegisterSide
-from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.control_symbols import control_predicate_qubit_symbol
-from flagquantum.drawer.register_score import RegisterStep
-from flagquantum.drawer.register_score_data import (
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.drawer.components.component_score import component_register_score
+from flagquantum.drawer.registers.register_score import RegisterStep
+from flagquantum.drawer.registers.register_score_data import (
     MusicalScoreData,
     RegisterWireSymbolSupplier,
     SymbolClass,
     register_score_data,
 )
+from flagquantum.drawer.symbols.control_symbols import control_predicate_qubit_symbol
 
 
 def decomposition_program(component: object) -> ProgramRecord | None:

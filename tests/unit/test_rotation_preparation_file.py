@@ -339,7 +339,7 @@ def test_rotation_and_prga_typed_direct_declarations(
     from flagquantum.compiler.registers.phase.phase_gradient_lookup import (
         PhaseGradientLookupCall,
     )
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.signatures import Signature
 
     source_module, _ = locked_rotation
     n, p = (Symbol(name, positive=True, integer=True) for name in ("n", "p"))

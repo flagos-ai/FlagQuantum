@@ -17,8 +17,8 @@ import pytest
 
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.core.ir.program import FunctionRecord
-from flagquantum.simulation.classical_measurement import MeasurementOutcomePhase
-from flagquantum.simulation.component_classical_state import ComponentClassicalState
+from flagquantum.simulation.classical.components.state import ComponentClassicalState
+from flagquantum.simulation.classical.control.measurement import MeasurementOutcomePhase
 from tests.unit.test_component_bit_values import identity_record
 from tests.unit.test_component_classical_state import order
 
@@ -182,7 +182,7 @@ def test_nested_real_graphs_preserve_each_cause_and_uncommitted_parent(
     definitions: tuple[FunctionRecord, ...] = (leaf,)
     previous = leaf.name
     assert leaf.registers is not None
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.signatures import Signature
 
     for level in range(depth):
         name = "main" if level == depth - 1 else f"layer{level}"

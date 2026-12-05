@@ -19,7 +19,7 @@ from flagquantum.compiler.topology.layout import (
     final_layout,
     remove_layout_restore,
 )
-from flagquantum.core.ir import CircuitIR
+from flagquantum.core.ir.circuit import CircuitIR
 from flagquantum.core.runtime_config import RuntimeConfig
 from flagquantum.errors import CompilationError
 

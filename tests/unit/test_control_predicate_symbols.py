@@ -14,9 +14,9 @@ from functools import partial
 
 import pytest
 
-from flagquantum.core.ir.program.registers import Register, RegisterSide, RegisterType
-from flagquantum.drawer.control_symbols import control_predicate_qubit_symbol
-from flagquantum.drawer.register_score import RegisterStep
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
+from flagquantum.drawer.registers.register_score import RegisterStep
+from flagquantum.drawer.symbols.control_symbols import control_predicate_qubit_symbol
 from tests.unit.test_register_control_predicate import (
     CASES,
     ControlCase,

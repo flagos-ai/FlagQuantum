@@ -6,7 +6,8 @@
 
 """Retain a difference and comparison flag for zero-T measured uncomputation."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..arithmetic.out_of_place_addition import out_of_place_add_ir
 from ..bits.bitwise import bitwise_not_ir, xor_ir
 from ..bits.sign_extension import sign_extend_ir

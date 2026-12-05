@@ -80,7 +80,7 @@ the linked audits; no new full-parent acceptance is inferred.
 
 | Source group | Keys | Existing implementation and evidence |
 | --- | ---: | --- |
-| X-basis states and effects | 4 | [Constructor audit](X_BASIS_CONSTRUCTOR_AUDIT.md); [shared basis factory](../../flagquantum/compiler/formats/legacy_basis_vector_factories.py) |
+| X-basis states and effects | 4 | [Constructor audit](X_BASIS_CONSTRUCTOR_AUDIT.md); [shared basis factory](../../flagquantum/ecosystem/legacy/basis_vector_factories.py) |
 | Computational-basis vectors | 6 | [Constructor audit](Z_BASIS_CONSTRUCTOR_AUDIT.md); same shared factory |
 | Rectangular and Kaiser windows | 2 | [Constructor disposition](RESOLVER_PHASE_WINDOW_AUDIT.md), [shared-owner evidence](PHASE_WINDOW_SHARED_OWNER.md) |
 | Textbook QPE | 1 | [Constructor disposition](RESOLVER_TEXTBOOK_QPE_AUDIT.md), [shared-owner evidence](TEXTBOOK_QPE_SHARED_OWNER.md) |

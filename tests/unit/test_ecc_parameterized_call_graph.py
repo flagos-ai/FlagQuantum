@@ -17,13 +17,13 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from flagquantum.algorithms.primitives.elliptic_curve_double_phase import (
+from flagquantum.algorithms.cryptography.elliptic_curve_double_phase import (
     EllipticCurveDoublePhase,
 )
-from flagquantum.algorithms.primitives.elliptic_curve_phase_estimation import (
+from flagquantum.algorithms.cryptography.elliptic_curve_phase_estimation import (
     EllipticCurvePhaseEstimation,
 )
-from flagquantum.algorithms.primitives.elliptic_curve_point import ECPoint
+from flagquantum.algorithms.cryptography.elliptic_curve_point import ECPoint
 from flagquantum.compiler._component_trace.call_graph import SymbolAllocator
 
 if TYPE_CHECKING:

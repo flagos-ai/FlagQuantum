@@ -11,6 +11,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import cast
 
+from flagquantum.core.types.register_types import bounded_unsigned_register_type
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+
 from ...compiler._component_trace.symbolic_math import (
     SymbolicInt,
     SymbolicReal,
@@ -30,9 +34,6 @@ from ...compiler.registers.resources.symbolic_resource_model import (
     SymbolicResourceFormula,
     source_qrom_resource_formula,
 )
-from ...core.ir.program.register_types import bounded_unsigned_register_type
-from ...core.ir.program.registers import Register
-from ...core.ir.program.signatures import Signature
 from .alias_discretization import alias_precision_bits
 from .alias_sampling import AliasSamplingTable
 from .prepare_oracle import PrepareOracle

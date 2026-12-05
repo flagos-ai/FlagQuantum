@@ -9,7 +9,7 @@ from typing import TypeVar
 
 from flagquantum.compiler.registers.component_expansion import NoComponentExpansionError
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.core.types.registers import Register
 
 from ._component_graph_checks import assert_component_decomposition
 from ._component_type_checks import check_component_types

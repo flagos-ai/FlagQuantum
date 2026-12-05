@@ -344,7 +344,7 @@ def test_bell_composition_all_passes_same_consumer_phase_and_gradient(
     from flagquantum.compiler.registers.component_tensor_expansion import (
         expand_component_root_for_tensor,
     )
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.signatures import Signature
     from flagquantum.simulation.tensor_network.column_reduction import (
         reduce_tensor_columns,
     )
@@ -460,12 +460,12 @@ def test_example_entry(capsys: pytest.CaptureFixture[str]) -> None:
 
 @pytest.mark.parametrize("mixed", [False, True])
 def test_captured_register_outputs_survive_diagonal_hyperedges(mixed: bool) -> None:
-    from flagquantum.core.ir.program.registers import (
+    from flagquantum.core.types.registers import (
         Register,
         RegisterSide,
         RegisterType,
     )
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.signatures import Signature
     from flagquantum.simulation.tensor_network.register_superoperator_binding import (
         contract_register_superoperator,
     )

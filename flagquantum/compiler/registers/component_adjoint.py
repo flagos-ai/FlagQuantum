@@ -10,8 +10,9 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 
+from flagquantum.core.types.signatures import Signature
+
 from ...core.ir.program import FunctionRecord, ProgramRecord, verify_program_record
-from ...core.ir.program.signatures import Signature
 from .component_builder import ComponentProgramBuilder
 from .component_expansion import _has_call_decomposition
 from .component_graph import _call_entry, _collections, _elements

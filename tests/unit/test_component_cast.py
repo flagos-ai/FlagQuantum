@@ -24,8 +24,8 @@ from flagquantum.compiler.registers.layout.component_workspace import (
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
-from flagquantum.core.ir.program.registers import Register, RegisterSide, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
+from flagquantum.core.types.signatures import Signature
 from tests.unit.test_component_graph import _native_trace, _source, _source_trace
 from tests.unit.test_component_structured_control import normalize_trace
 

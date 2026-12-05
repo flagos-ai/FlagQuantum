@@ -9,7 +9,7 @@ pytest.importorskip("numpy")
 import numpy as np
 import sympy
 
-from flagquantum.simulation.montgomery_values import (
+from flagquantum.simulation.classical.arithmetic.montgomery_values import (
     integer_to_montgomery_value,
     montgomery_inverse_value,
     montgomery_product_values,
@@ -127,7 +127,7 @@ def test_complete_small_residue_conversion_product_and_inverse_laws(width, modul
 
 
 def test_inverse_width_cast_policy_and_root_fermat_discrepancy_remain_distinct():
-    from flagquantum.simulation.classical_montgomery_multiplication import (
+    from flagquantum.simulation.classical.arithmetic.montgomery_multiplication import (
         montgomery_multiply_classical_values,
     )
 

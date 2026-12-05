@@ -8,8 +8,8 @@ from flagquantum.core.classical.control import (
     instruction_condition_clauses,
     validate_classical_control,
 )
+from flagquantum.core.classical.dataflow import parse_classical_xor
 
-from ....core.classical_dataflow import parse_classical_xor
 from ..register_binding import BoundRegisterProgram
 
 

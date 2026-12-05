@@ -11,6 +11,14 @@ from collections.abc import Iterable
 from dataclasses import replace
 from typing import Any
 
+from flagquantum.compiler.formats.qref import (
+    QrefComponent,
+    _schema_module,
+    qref_call_graph,
+    qref_component_graph,
+)
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
+
 from ..compiler._component_trace.call_graph import SymbolicCallGraph
 from ..compiler.formats.legacy_component_library import (
     ComponentConnection,
@@ -21,13 +29,6 @@ from ..compiler.formats.legacy_component_library import (
     ComponentPort,
     LibraryBoundary,
 )
-from ..compiler.formats.qref_resources import (
-    QrefComponent,
-    _schema_module,
-    qref_call_graph,
-    qref_component_graph,
-)
-from ..core.ir.program.registers import Register, RegisterSide, RegisterType
 from ..core.value_math import SymbolicReal
 
 

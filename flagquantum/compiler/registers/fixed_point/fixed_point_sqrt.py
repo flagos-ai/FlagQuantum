@@ -3,7 +3,8 @@
 
 """Fixed-point square root from the live C1 inverse-square-root estimate."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..arithmetic.integer_product import _product_terms, integer_product_requirements
 from ..bits.bit_compression import with_weighted_columns_ir
 from ..bits.bitwise import _validate_wires

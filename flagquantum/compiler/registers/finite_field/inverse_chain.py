@@ -4,7 +4,8 @@
 
 """Itoh–Tsujii field inverse and measured cleanup on fixed qubits."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..._component_trace.trace import ComponentCall
 from ...artifacts.reversible_phase import ReversiblePhaseProgram
 from ..primitives.measurement import delete_zero_register_ir, reset_x_register_ir

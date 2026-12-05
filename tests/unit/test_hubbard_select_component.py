@@ -15,12 +15,12 @@ from itertools import product
 
 import pytest
 
-from flagquantum.algorithms.primitives.hubbard_select import SelectHubbard
-from flagquantum.algorithms.primitives.hubbard_select_component import (
+from flagquantum.algorithms.many_body.hubbard.select import SelectHubbard
+from flagquantum.algorithms.many_body.hubbard.select_component import (
     hubbard_select_program,
 )
-from flagquantum.algorithms.primitives.hubbard_spin_up import HubbardSpinUpZ
-from flagquantum.algorithms.primitives.hubbard_spin_up_component import (
+from flagquantum.algorithms.many_body.hubbard.spin_up import HubbardSpinUpZ
+from flagquantum.algorithms.many_body.hubbard.spin_up_component import (
     hubbard_spin_up_program,
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program

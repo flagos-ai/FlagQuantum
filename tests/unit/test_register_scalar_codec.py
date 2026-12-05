@@ -12,8 +12,10 @@ except ModuleNotFoundError as _dependency_error:
 
 import pytest
 
-from flagquantum.core.ir.program.registers import Register, RegisterType
-from flagquantum.simulation.classical_register_codec import encode_register_value
+from flagquantum.core.types.registers import Register, RegisterType
+from flagquantum.simulation.classical.components.register_codec import (
+    encode_register_value,
+)
 
 try:
     from tests.unit.test_classical_register_codec import KINDS, pair
@@ -61,8 +63,10 @@ def test_field_and_polynomial_scalar_composition(
 ) -> None:
     from qualtran import CGF, QGF, CGFPoly, QGFPoly
 
-    from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
-    from flagquantum.simulation.finite_field_polynomial_encoding import (
+    from flagquantum.simulation.encoding.finite_field_encoding import (
+        FiniteFieldEncoding,
+    )
+    from flagquantum.simulation.encoding.finite_field_polynomial_encoding import (
         FiniteFieldPolynomialEncoding,
     )
 

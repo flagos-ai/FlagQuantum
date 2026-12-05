@@ -13,7 +13,7 @@ from flagquantum.compiler.registers.component_tensor_expansion import (
 )
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import FunctionRecord
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from flagquantum.simulation.tensor_network.component_dense import (
     contract_component_tensors,
 )

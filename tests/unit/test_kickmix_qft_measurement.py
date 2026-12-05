@@ -17,7 +17,7 @@ from flagquantum.compiler.registers.phase.qft_measurement import (
     qft_measurement_operations,
     qft_measurement_program,
 )
-from flagquantum.core.classical_dataflow import ClassicalXor
+from flagquantum.core.classical.dataflow import ClassicalXor
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic.execution import run_dynamic
 from tests.unit.measurement_checks import forced_branch

@@ -27,14 +27,14 @@ from flagquantum.compiler.registers.control.controlled_component_resource_model 
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import Instruction
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     classical_bit_type,
     quantum_bit_type,
     signed_register_type,
     unsigned_register_type,
 )
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.simulation.tensor_network.controlled_tensor import (
     controlled_register_tensor,

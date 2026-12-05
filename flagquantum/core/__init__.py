@@ -1,5 +1,18 @@
 """Core circuit and IR primitives."""
 
+from flagquantum.core.ir.circuit import (
+    IR_VERSION,
+    OPCODE_SCHEMAS,
+    CircuitIR,
+    Instruction,
+    IRSerializationError,
+    IRValidationError,
+    MeasurementNode,
+    ObservableNode,
+    OpcodeSchema,
+    ensure_circuit_ir,
+    from_engine_qir,
+)
 from flagquantum.core.operators.schema import (
     ADJOINT_RULES,
     CONTROL_PARTNERS,
@@ -42,19 +55,6 @@ from .contracts import (
     UnknownContractFieldError,
 )
 from .controlled import controlled_instructions
-from .ir import (
-    IR_VERSION,
-    OPCODE_SCHEMAS,
-    CircuitIR,
-    Instruction,
-    IRSerializationError,
-    IRValidationError,
-    MeasurementNode,
-    ObservableNode,
-    OpcodeSchema,
-    ensure_circuit_ir,
-    from_engine_qir,
-)
 from .numerics import (
     NUMERICAL_CONTRACT_VERSION,
     AccuracyMode,

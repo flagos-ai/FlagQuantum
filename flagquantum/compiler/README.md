@@ -1335,8 +1335,8 @@ It retains conditional opcode identity and all 129 exact rotation levels.
 These counts remain separate from analytical resource estimates.
 
 ```python
-from flagquantum.compiler.formats.kmx_circuit import read_kmx_circuit
-from flagquantum.compiler.formats._physical_operation_statistics import PhysicalOperationStatistics
+from flagquantum.compiler.formats.kmx.kmx_circuit import read_kmx_circuit
+from flagquantum.compiler.formats.kmx.operation_statistics import PhysicalOperationStatistics
 
 counts = PhysicalOperationStatistics.from_circuit(
     read_kmx_circuit("CCX q0 q1 q2\nZ_POW q0 0.25\n")

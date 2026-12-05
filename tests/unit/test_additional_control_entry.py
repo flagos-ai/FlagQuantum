@@ -22,7 +22,7 @@ from flagquantum.compiler.registers.modular.additional_control_component import 
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import Instruction
 from flagquantum.core.ir.program import verify_program_record
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 
 pytestmark = pytest.mark.unit
 

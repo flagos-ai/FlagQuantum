@@ -12,8 +12,10 @@ from html import escape
 import numpy as np
 from numpy.typing import NDArray
 
-from flagquantum.algorithms.primitives.thc_chemistry_prepare import PrepareTHCChemistry
-from flagquantum.algorithms.primitives.thc_uniform_preparation import (
+from flagquantum.algorithms.chemistry.factorization.thc_chemistry_prepare import (
+    PrepareTHCChemistry,
+)
+from flagquantum.algorithms.chemistry.factorization.thc_uniform_preparation import (
     THCUniformPreparation,
 )
 from flagquantum.compiler._component_trace.call_graph import modeled_call_graph
@@ -33,12 +35,12 @@ from flagquantum.compiler._component_trace.resource_model import (
     GateCost,
     estimate_component_resources,
 )
-from flagquantum.drawer.flame_graph import iter_flame_graph_data
-from flagquantum.drawer.register_score import (
+from flagquantum.drawer.registers.register_score import (
     RegisterScore,
     RegisterStep,
     layout_register_score,
 )
+from flagquantum.drawer.resources.flame_graph import iter_flame_graph_data
 
 
 def generalize_thc_resource_call(call: ResourceCall) -> ResourceCall | None:

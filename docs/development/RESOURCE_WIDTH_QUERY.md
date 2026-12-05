@@ -12,7 +12,7 @@ for live bystanders. Drawer now uses these bindings when its optional
 from flagquantum.compiler._component_trace.resource_generalization import (
     OnEachCall, PhaseCall, PowerCall,
 )
-from flagquantum.drawer.call_graph import export_resource_call_graph_dot
+from flagquantum.drawer.resources.call_graph import export_resource_call_graph_dot
 
 root = PowerCall(OnEachCall(PhaseCall("t"), 4), 3)
 dot = export_resource_call_graph_dot(root)

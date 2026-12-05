@@ -12,7 +12,7 @@ try:
 except ModuleNotFoundError as _reference_import_error:
     unavailable_reference(_reference_import_error)
 
-from flagquantum.simulation.classical_modular_scaled_addition import (
+from flagquantum.simulation.classical.arithmetic.modular_scaled_addition import (
     controlled_modular_scaled_add_classical_values,
 )
 from tests.unit.test_classical_modular_addition import compare_value_calls

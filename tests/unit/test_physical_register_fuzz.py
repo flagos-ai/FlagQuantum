@@ -21,7 +21,7 @@ from flagquantum_validation._physical_register_fuzz import (
     indentation_fix,
 )
 
-from flagquantum.compiler.formats.kmx_circuit import read_kmx_circuit
+from flagquantum.compiler.formats.kmx.kmx_circuit import read_kmx_circuit
 
 pytestmark = pytest.mark.unit
 _CASES = json.loads(

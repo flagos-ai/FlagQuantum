@@ -9,10 +9,11 @@ from collections.abc import Callable
 
 import numpy as np
 
+from flagquantum.core.types.register_types import opaque_register_type
+from flagquantum.core.types.registers import Register, RegisterType
+from flagquantum.core.types.signatures import Signature
+
 from ....core.ir.program import FunctionRecord, ProgramRecord
-from ....core.ir.program.register_types import opaque_register_type
-from ....core.ir.program.registers import Register, RegisterType
-from ....core.ir.program.signatures import Signature
 from ..component_builder import ComponentProgramBuilder
 from .addition_component import field_addition_program
 from .field_polynomial_addition import _constant_coefficients

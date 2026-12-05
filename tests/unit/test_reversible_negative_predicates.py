@@ -16,7 +16,7 @@ from flagquantum.compiler.registers.primitives.global_phase import (
     ccz_ir,
     scalar_sign_ir,
 )
-from flagquantum.core.classical_dataflow import ClassicalXor
+from flagquantum.core.classical.dataflow import ClassicalXor
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic.execution import run_dynamic

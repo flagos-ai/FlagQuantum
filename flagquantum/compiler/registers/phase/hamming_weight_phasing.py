@@ -9,7 +9,8 @@ from math import isfinite, pi
 
 from sympy import Expr
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ....core.value_parameters import is_symbolic_value
 from ..._component_trace.resource_classification import classify_resource_gate
 from ..._component_trace.resource_generalization import RotationCall

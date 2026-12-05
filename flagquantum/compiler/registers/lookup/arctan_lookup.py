@@ -7,7 +7,8 @@
 
 import numpy as np
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from .source_qrom import source_qrom_ir
 
 

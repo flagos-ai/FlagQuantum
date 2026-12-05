@@ -13,13 +13,15 @@ from flagquantum.compiler.registers.layout.auto_partition import AutoPartition
 from flagquantum.core.ir import CircuitIR
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.experimental.dynamic import run_dynamic
-from flagquantum.simulation.classical_addition import register_add_classical_values
-from flagquantum.simulation.classical_auto_partition import (
+from flagquantum.simulation.classical.arithmetic.addition import (
+    register_add_classical_values,
+)
+from flagquantum.simulation.classical.components.auto_partition import (
     PackedValueBinding,
     auto_partition_classical_values,
 )
-from flagquantum.simulation.classical_partition import PartitionValuePort
-from flagquantum.simulation.integer_encoding import (
+from flagquantum.simulation.classical.components.partition import PartitionValuePort
+from flagquantum.simulation.encoding.integer_encoding import (
     integer_array_from_bits,
     integer_array_to_bits,
     integer_from_bits,

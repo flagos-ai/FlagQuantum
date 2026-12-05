@@ -44,7 +44,7 @@ def test_stored_window_exact_inverse_returns_phase_and_private_work_to_zero(
     )
     from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
     from flagquantum.core.ir.program import verify_program_record
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.signatures import Signature
     from tests.unit.test_sparse_chemistry_prepare import _branch
     from tests.unit.test_sparse_chemistry_prepare_component import bind_used_workspace
 

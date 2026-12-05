@@ -12,7 +12,7 @@ import torch
 
 from flagquantum.compiler._component_trace.resource_model import ComponentCost, GateCost
 from flagquantum.core.ir import Instruction
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from flagquantum.simulation.gate_matrix import gate_matrix
 from flagquantum.simulation.tensor_network.register_tensor import (
     register_tensor_from_unitary,

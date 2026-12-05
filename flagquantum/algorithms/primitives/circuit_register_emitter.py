@@ -3,12 +3,13 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
+
 from ...compiler.registers.layout.partition import (
     RegisterLayout,
     partition_width,
     unpartition_register,
 )
-from ...core.ir import CircuitIR, Instruction
 from ._circuit_snapshot import _emit, _storage
 
 

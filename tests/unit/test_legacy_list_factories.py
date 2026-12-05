@@ -19,25 +19,25 @@ import sympy
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_in_place_sort_factories import (
-    in_place_sort_factories,
-)
-from flagquantum.compiler.formats.legacy_sorted_duplicates_factories import (
-    sorted_duplicates_factories,
-)
-from flagquantum.compiler.formats.legacy_symmetric_difference_factories import (
-    symmetric_difference_factories,
-)
-from flagquantum.compiler.formats.legacy_word_factories import _rename_program
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.compiler.registers.sorting.sorted_duplicates_component import (
     sorted_duplicates_program,
 )
 from flagquantum.core.ir.program import verify_program_record
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     signed_register_type,
     unsigned_register_type,
 )
+from flagquantum.ecosystem.legacy.in_place_sort_factories import (
+    in_place_sort_factories,
+)
+from flagquantum.ecosystem.legacy.sorted_duplicates_factories import (
+    sorted_duplicates_factories,
+)
+from flagquantum.ecosystem.legacy.symmetric_difference_factories import (
+    symmetric_difference_factories,
+)
+from flagquantum.ecosystem.legacy.word_factories import _rename_program
 from flagquantum.errors import SerializationError
 from tests.unit.test_legacy_arithmetic_factories import _library
 from tests.unit.test_sorted_duplicates_component import bind_case

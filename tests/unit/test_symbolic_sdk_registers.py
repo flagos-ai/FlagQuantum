@@ -23,9 +23,9 @@ from flagquantum.circuit import Circuit
 from flagquantum.compiler import estimate_resources
 from flagquantum.compiler.registers.component_graph import copy_component_program
 from flagquantum.compiler.registers.register_binding import bind_register_program
-from flagquantum.core.ir.program.register_types import quantum_bit_type
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
 from flagquantum.ecosystem.cirq._register_gate import RegisterCirqGate
 from flagquantum.ecosystem.cirq._register_import import import_cirq_register_optree
 from flagquantum.ecosystem.cirq.conversion import _flagquantum_parameter_value

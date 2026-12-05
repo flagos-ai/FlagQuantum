@@ -14,7 +14,7 @@ import torch
 
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
-from flagquantum.drawer import call_graph
+from flagquantum.drawer.resources import call_graph
 from flagquantum.simulation.unitary import get_unitary
 from tests.unit.test_component_graph import _native_trace, _source_trace
 from tests.unit.test_register_component_calls import SourceCalls
@@ -215,9 +215,9 @@ def test_expansion_stages_and_separate_synthetic_resource_model(
 @pytest.mark.graphviz_render
 def test_copy_presentation_labels_and_diagrams(native: dict[str, Any]) -> None:
     from examples.algorithms.component_construction_tutorial import labelled_connections
-    from flagquantum.drawer.call_graph import render_call_graph_svg
-    from flagquantum.drawer.component_score import component_register_score
-    from flagquantum.drawer.register_graph import export_register_graph_dot
+    from flagquantum.drawer.components.component_score import component_register_score
+    from flagquantum.drawer.registers.register_graph import export_register_graph_dot
+    from flagquantum.drawer.resources.call_graph import render_call_graph_svg
 
     assert labelled_connections(native["parallel"]) == labelled_connections(
         native["copied"]

@@ -20,15 +20,19 @@ from flagquantum.core.ir.program import (
     ProgramRecord,
     ValueRef,
 )
-from flagquantum.core.ir.program.register_types import quantum_bit_type
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.simulation.classical_addition import register_add_classical_values
-from flagquantum.simulation.classical_distributions import ClassicalDistribution
-from flagquantum.simulation.classical_measurement import (
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.signatures import Signature
+from flagquantum.simulation.classical.arithmetic.addition import (
+    register_add_classical_values,
+)
+from flagquantum.simulation.classical.components.distributions import (
+    ClassicalDistribution,
+)
+from flagquantum.simulation.classical.components.state import ComponentClassicalState
+from flagquantum.simulation.classical.control.measurement import (
     measure_x_basis_phase,
     measure_x_classical_values,
 )
-from flagquantum.simulation.component_classical_state import ComponentClassicalState
 from tests.unit.test_component_hierarchy_adjoint import wrapped_add
 from tests.unit.test_program_owned_measurement import measured_function
 
@@ -528,7 +532,7 @@ def test_invalid_phase_configuration_is_refused(phased: bool, phase: complex) ->
 
 
 def test_resolved_field_metadata_is_not_treated_as_integer_values() -> None:
-    from flagquantum.core.ir.program.registers import Register, RegisterType
+    from flagquantum.core.types.registers import Register, RegisterType
 
     dtype = RegisterType(
         "finite_field",

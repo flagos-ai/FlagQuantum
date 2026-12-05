@@ -15,6 +15,7 @@ import pytest
 
 from tests.unit.test_development_pytest_commands import git
 from tests.unit.test_development_tools import REFERENCE
+from tools.ci.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 from tools.development import (
     check_command,
     coverage_command,
@@ -22,7 +23,6 @@ from tools.development import (
     lint_command,
     typecheck_command,
 )
-from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 
 pytestmark = [
     pytest.mark.unit,

@@ -14,17 +14,17 @@ from dataclasses import replace
 
 import pytest
 
-from flagquantum.compiler.formats.legacy_atomic_fixture_factories import (
-    atomic_fixture_factories,
-)
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_composition_fixture_factories import (
+from flagquantum.core.ir.program import verify_program_record
+from flagquantum.ecosystem.legacy.atomic_fixture_factories import (
+    atomic_fixture_factories,
+)
+from flagquantum.ecosystem.legacy.composition_fixture_factories import (
     composition_fixture_factories,
 )
-from flagquantum.compiler.formats.legacy_word_factories import _rename_program
-from flagquantum.core.ir.program import verify_program_record
+from flagquantum.ecosystem.legacy.word_factories import _rename_program
 from flagquantum.errors import SerializationError
 from tests.unit.composition_fixtures import Mode
 from tests.unit.test_composition_fixtures import (

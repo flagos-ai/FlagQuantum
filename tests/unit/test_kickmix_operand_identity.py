@@ -6,7 +6,7 @@ import torch
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.compiler.artifacts.operand_identity import OperandIdentity, OperandKind
 from flagquantum.compiler.formats.kmx import decode_kmx, encode_kmx
-from flagquantum.compiler.formats.kmx_registers import (
+from flagquantum.compiler.formats.kmx.kmx_registers import (
     KmxRegister,
     decode_kmx_registers,
     encode_kmx_registers,
@@ -28,7 +28,7 @@ from flagquantum.compiler.registers.primitives.control_binding import (
     bind_z_enable,
 )
 from flagquantum.compiler.registers.primitives.operand_binding import bind_operand
-from flagquantum.core.classical_dataflow import ClassicalXor
+from flagquantum.core.classical.dataflow import ClassicalXor
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic.execution import run_dynamic
 

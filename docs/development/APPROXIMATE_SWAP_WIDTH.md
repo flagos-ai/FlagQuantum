@@ -23,7 +23,7 @@ from flagquantum.compiler._component_trace.resource_generalization import (
 from flagquantum.compiler._component_trace.resource_width import (
     query_resource_logical_width,
 )
-from flagquantum.drawer.call_graph import export_resource_call_graph_dot
+from flagquantum.drawer.resources.call_graph import export_resource_call_graph_dot
 
 swap = ControlledSwapCall(3, approximate=True, adjoint=True)
 assert query_resource_logical_width(swap) == 7

@@ -19,28 +19,28 @@ from flagquantum.compiler.registers.arithmetic.subtraction_component import (
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.layout.register_cast import cast_signature
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     opaque_register_type,
     unsigned_register_type,
 )
-from flagquantum.core.ir.program.registers import Register, RegisterSide
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.drawer.addition_symbols import addition_qubit_symbol
-from flagquantum.drawer.basis_symbols import pauli_basis_qubit_symbol
-from flagquantum.drawer.bitwise_symbols import bitwise_qubit_symbol
-from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.on_each_symbols import on_each_qubit_symbol
-from flagquantum.drawer.partition_symbols import (
-    partition_qubit_symbol,
-    split_join_qubit_symbol,
-)
-from flagquantum.drawer.register_score import RegisterStep
-from flagquantum.drawer.register_score_data import (
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
+from flagquantum.drawer.components.component_score import component_register_score
+from flagquantum.drawer.registers.register_score import RegisterStep
+from flagquantum.drawer.registers.register_score_data import (
     MusicalScoreData,
     PortSide,
     RegisterWireSymbolSupplier,
     SymbolClass,
     register_score_data,
+)
+from flagquantum.drawer.symbols.addition_symbols import addition_qubit_symbol
+from flagquantum.drawer.symbols.basis_symbols import pauli_basis_qubit_symbol
+from flagquantum.drawer.symbols.bitwise_symbols import bitwise_qubit_symbol
+from flagquantum.drawer.symbols.on_each_symbols import on_each_qubit_symbol
+from flagquantum.drawer.symbols.partition_symbols import (
+    partition_qubit_symbol,
+    split_join_qubit_symbol,
 )
 
 

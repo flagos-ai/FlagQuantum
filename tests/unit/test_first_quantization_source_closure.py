@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 import sympy
 
-from flagquantum.algorithms.first_quantization_preparation_formula import (
+from flagquantum.algorithms.chemistry.first_quantization.preparation_formula import (
     source_first_quantization_prepare_formula,
     source_first_quantization_prepare_gate_cost,
 )

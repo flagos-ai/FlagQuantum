@@ -16,10 +16,10 @@ from flagquantum.compiler.registers.component_definition_match import (
 from flagquantum.compiler.registers.component_gate_function import bit_gate_function
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.register_types import quantum_bit_type
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.drawer.register_score_data import RegisterWireSymbolSupplier
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+from flagquantum.drawer.registers.register_score_data import RegisterWireSymbolSupplier
 
 
 def word_child_decomposition(

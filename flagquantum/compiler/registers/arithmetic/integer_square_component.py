@@ -4,8 +4,9 @@
 
 """Typed integer square with shared measured column-compression calls."""
 
+from flagquantum.core.types.registers import Register, RegisterType
+
 from ....core.ir.program import ProgramRecord
-from ....core.ir.program.registers import Register, RegisterType
 from .column_result_component import column_result_program
 from .integer_square import _square_terms, integer_square_workspace_size
 

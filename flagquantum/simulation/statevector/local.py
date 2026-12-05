@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, cast
 
 import torch
 
+from flagquantum.core.ir.circuit import CircuitIR
 from flagquantum.simulation.statevector.dense_fusion_cpu import (
     _cpu_cx_rzz_swap_fusion_enabled,
 )
@@ -22,7 +23,6 @@ from flagquantum.simulation.statevector.program import (
     _StatevectorSwapSequenceStep,
 )
 
-from ...core.ir import CircuitIR
 from ...core.operators.schema import canonical_opcode
 from ...core.runtime_config import runtime_config
 from ..gate_matrix import gate_matrix as _gate_matrix

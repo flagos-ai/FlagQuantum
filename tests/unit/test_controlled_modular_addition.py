@@ -27,10 +27,10 @@ from flagquantum.compiler.registers.primitives.and_compute import (
     and_compute_ir,
     and_uncompute_ir,
 )
-from flagquantum.simulation.classical_modular_addition import (
+from flagquantum.simulation.classical.arithmetic.modular_addition import (
     controlled_modular_add_classical_values,
 )
-from flagquantum.simulation.classical_modular_subtraction import (
+from flagquantum.simulation.classical.arithmetic.modular_subtraction import (
     controlled_modular_subtract_classical_values,
 )
 from tests.unit.measurement_checks import certified_and_channel_map, forced_branch

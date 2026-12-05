@@ -17,16 +17,16 @@ except ModuleNotFoundError as _reference_import_error:
     unavailable_reference(_reference_import_error)
 import pytest
 
-from flagquantum.algorithms.primitives.sparse_chemistry_data import (
+from flagquantum.algorithms.chemistry.sparse.data import (
     SparseChemistryData,
     sparse_chemistry_data,
 )
-from flagquantum.algorithms.primitives.sparse_chemistry_prepare import (
+from flagquantum.algorithms.chemistry.sparse.prepare import (
     PrepareSparseChemistry,
 )
 from flagquantum.compiler.registers.layout.partition import partition_register
 from flagquantum.core.ir import Instruction
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.core.types.registers import Register
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.qec.resources.estimation import estimate_ftqc_resources
 from tests.unit.register_source_graph import (

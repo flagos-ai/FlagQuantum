@@ -9,8 +9,9 @@ from __future__ import annotations
 
 from typing import Protocol, TypeVar
 
+from flagquantum.core.types.signatures import Signature
+
 from ...compiler.registers.layout.packed_block_component import packed_block_signature
-from ...core.ir.program.signatures import Signature
 from ...core.value_math import SymbolicInt, SymbolicReal
 from .black_box_prepare import BlackBoxPrepare
 

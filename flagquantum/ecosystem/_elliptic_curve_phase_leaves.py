@@ -8,29 +8,33 @@ from collections.abc import Mapping
 
 import numpy as np
 
-from ..algorithms.primitives.elliptic_curve_phase_estimation import (
+from flagquantum.algorithms.cryptography.elliptic_curve_phase_estimation import (
     phase_addition_points,
 )
-from ..algorithms.primitives.elliptic_curve_point import ECPoint
-from ..compiler.formats.legacy_basis_vector_factories import (
+from flagquantum.algorithms.cryptography.elliptic_curve_point import ECPoint
+from flagquantum.core.types.register_types import (
+    quantum_bit_type,
+    unsigned_register_type,
+)
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+from flagquantum.ecosystem.legacy.basis_vector_factories import (
     basis_vector_factories,
     x_basis_vector_factories,
 )
+from flagquantum.ecosystem.legacy.word_factories import _rename_program
+
 from ..compiler.formats.legacy_component_arguments import ControlSpecification
 from ..compiler.formats.legacy_component_resolution import (
     ComponentFactory,
     ResolvedArgument,
 )
-from ..compiler.formats.legacy_word_factories import _rename_program
 from ..compiler.registers.component_graph import _reachable_component_program
 from ..compiler.registers.layout.component_workspace import (
     allocate_word_function,
     free_word_function,
 )
 from ..core.ir.program import FunctionRecord, ProgramRecord
-from ..core.ir.program.register_types import quantum_bit_type, unsigned_register_type
-from ..core.ir.program.registers import Register
-from ..core.ir.program.signatures import Signature
 from ..core.value_math import SymbolicInt
 from ._elliptic_curve_adjoint_library import _window_constructor_inverse
 from ._elliptic_curve_phase_context import PhaseContext

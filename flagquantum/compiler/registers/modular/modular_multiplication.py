@@ -8,7 +8,8 @@
 
 from math import gcd
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..bits.bitwise import _validate_wires
 from ..primitives.controlled_swap import controlled_swap_ir
 from .modular_scaled_addition import (

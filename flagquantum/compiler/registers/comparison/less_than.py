@@ -6,7 +6,8 @@
 
 """Unsigned constant comparison through clean prefix flags."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..._component_trace.resource_model import ComponentCost, GateCost
 from ..primitives.and_compute import and_compute_ir, and_uncompute_ir
 

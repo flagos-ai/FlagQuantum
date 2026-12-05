@@ -150,12 +150,13 @@ jobs:
           {
             git rev-parse HEAD
             git rev-list --objects 'HEAD^{tree}' "^${base}^{tree}"
-            # Carry recent PR revisions, including unpublished intermediate changes.
-            # Older missing objects still use the verified repair/full fallback.
+            # A runner that has only the target history also needs changes from
+            # the oldest PR revisions. Include their complete delta when the
+            # merge base is available in the checkout.
             if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && git rev-parse --verify 'HEAD^2' >/dev/null 2>&1; then
-              recent_base="$(git rev-parse --verify 'HEAD^2~8' 2>/dev/null || git merge-base HEAD^1 HEAD^2 2>/dev/null || true)"
-              if [ -n "$recent_base" ]; then
-                git rev-list --objects 'HEAD^{tree}' "^${recent_base}^{tree}"
+              pr_base="$(git merge-base HEAD^1 HEAD^2 2>/dev/null || git rev-parse --verify 'HEAD^1' 2>/dev/null || true)"
+              if [ -n "$pr_base" ] && [ "$pr_base" != "$base" ]; then
+                git rev-list --objects 'HEAD^{tree}' "^${pr_base}^{tree}"
               fi
             fi
             # Carry the Git path proof for bounded API repair of cache misses.
@@ -3484,6 +3485,7 @@ jobs:
           FQ_COVERAGE_INPUTS: ${{ steps.coverage-data.outputs.path }}
         run: |
           python - <<'PY'
+          from contextlib import closing
           from pathlib import Path
           import os
           import sqlite3
@@ -3503,7 +3505,8 @@ jobs:
           for name in sorted(expected):
               path = directory / name
               try:
-                  with sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True) as connection:
+                  uri = path.resolve().as_uri() + "?mode=ro"
+                  with closing(sqlite3.connect(uri, uri=True)) as connection:
                       result = connection.execute("PRAGMA integrity_check").fetchall()
                       if result != [("ok",)]:
                           raise ValueError(result)

@@ -29,12 +29,12 @@ from flagquantum.compiler.registers.layout.partition import (
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     classical_unsigned_register_type,
     quantum_bit_type,
 )
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
 from tests.unit.test_program_classical_registers import identity
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
@@ -261,7 +261,7 @@ def test_auto_partition_signed_empty_storage_full_phase_and_owned_outputs(
     from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
     from flagquantum.compiler.registers.component_gate_function import bit_gate_function
     from flagquantum.core.ir import CircuitIR, Instruction
-    from flagquantum.core.ir.program.register_types import fixed_point_register_type
+    from flagquantum.core.types.register_types import fixed_point_register_type
     from flagquantum.simulation.unitary import get_unitary
     from tests.unit.test_subtraction_foreign_file import native_signature
 

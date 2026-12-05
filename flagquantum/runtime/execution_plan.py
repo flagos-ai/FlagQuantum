@@ -6,8 +6,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, cast
 
+from flagquantum.core.ir.circuit import Instruction
+
 from ..core.contracts import RuntimePlanContract
-from ..core.ir import Instruction
 
 if TYPE_CHECKING:
     from .performance_calibration import CalibratedPlanCost

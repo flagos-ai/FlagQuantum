@@ -19,12 +19,9 @@ from typing import Any
 import pytest
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
-from flagquantum.algorithms.primitives.hubbard_select import SelectHubbard
+from flagquantum.algorithms.many_body.hubbard.select import SelectHubbard
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
-)
-from flagquantum.compiler.formats.legacy_hubbard_selection_factories import (
-    hubbard_selection_factories,
 )
 from flagquantum.compiler.registers.register_binding import (
     BoundRegisterProgram,
@@ -32,6 +29,9 @@ from flagquantum.compiler.registers.register_binding import (
 )
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
 from flagquantum.dynamic import DynamicCircuit
+from flagquantum.ecosystem.legacy.hubbard_selection_factories import (
+    hubbard_selection_factories,
+)
 from tests.unit.measurement_certificate import certify_erasure_histories
 from tests.unit.test_component_hierarchy_control import compare_layers
 from tests.unit.test_hubbard_select_component import assert_sparse_equal
@@ -343,8 +343,8 @@ def test_unowned_children_refuse_and_symbolic_controls_stay_declarations() -> No
         ControlSpecification,
     )
     from flagquantum.core.ir.program import FunctionRecord
-    from flagquantum.core.ir.program.register_types import quantum_bit_type
-    from flagquantum.core.ir.program.registers import Register
+    from flagquantum.core.types.register_types import quantum_bit_type
+    from flagquantum.core.types.registers import Register
     from flagquantum.errors import SerializationError
 
     factory = hubbard_selection_factories()[

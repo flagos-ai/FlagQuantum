@@ -6,8 +6,8 @@
 """Literal repetition of an already bound, in-place register operation."""
 
 from flagquantum.core.classical.control import validate_classical_control
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 
-from ....core.ir import CircuitIR, Instruction
 from ....core.operators.schema import MAX_POWER_REPEATS
 from ...construction.composition import copy_instruction, inverted_instruction
 

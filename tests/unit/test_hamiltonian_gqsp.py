@@ -31,7 +31,7 @@ from flagquantum.circuit import Circuit
 from flagquantum.compiler.registers.control.control_predicate import ControlRegister
 from flagquantum.compiler.registers.phase.su2_rotation import su2_rotation_ir
 from flagquantum.core.ir import Instruction
-from flagquantum.simulation.value_dimensions import SymbolicArrayShape
+from flagquantum.simulation.numerics.value_dimensions import SymbolicArrayShape
 
 if TYPE_CHECKING:
     from qualtran.bloqs.hamiltonian_simulation.hamiltonian_simulation_by_gqsp import (

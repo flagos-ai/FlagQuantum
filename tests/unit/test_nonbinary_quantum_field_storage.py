@@ -35,12 +35,12 @@ from flagquantum.compiler.registers.finite_field.field_polynomial_layout import 
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
-from flagquantum.core.ir.program.register_types import quantum_bit_type
 from flagquantum.core.ir.program.register_verifier import executable_register_width
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
-from flagquantum.simulation.finite_field_polynomial_encoding import (
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
+from flagquantum.simulation.encoding.finite_field_polynomial_encoding import (
     FiniteFieldPolynomialEncoding,
 )
 from tools.architecture.check_dependency_policy import load_toml

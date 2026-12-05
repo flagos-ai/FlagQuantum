@@ -23,17 +23,17 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
     ResolvedArgument,
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_fanout_factories import fanout_factories
-from flagquantum.compiler.formats.legacy_sign_extension_factories import (
-    sign_extension_factories,
-)
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import (
     FunctionRecord,
     ProgramRecord,
     verify_program_record,
 )
-from flagquantum.core.ir.program.registers import RegisterType
+from flagquantum.core.types.registers import RegisterType
+from flagquantum.ecosystem.legacy.fanout_factories import fanout_factories
+from flagquantum.ecosystem.legacy.sign_extension_factories import (
+    sign_extension_factories,
+)
 from flagquantum.errors import SerializationError
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_legacy_arithmetic_factories import _factories, _library

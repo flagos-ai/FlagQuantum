@@ -15,7 +15,7 @@ from flagquantum.compiler.artifacts.reversible_phase import ReversiblePhaseProgr
 from flagquantum.compiler.lowering.reversible_phase_execution import (
     bind_reversible_phase_execution,
 )
-from flagquantum.core.classical_dataflow import ClassicalXor
+from flagquantum.core.classical.dataflow import ClassicalXor
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.experimental.dynamic import run_dynamic
 

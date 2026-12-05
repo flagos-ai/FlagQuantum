@@ -8,7 +8,8 @@
 from dataclasses import dataclass, fields
 from math import isfinite
 
-from ....core.ir.program.register_types import quantum_bit_type
+from flagquantum.core.types.register_types import quantum_bit_type
+
 from ..._component_trace.call_graph import SymbolAllocator
 from ..._component_trace.qec_gate_cost import query_qec_gate_cost
 from ..._component_trace.resource_generalization import (

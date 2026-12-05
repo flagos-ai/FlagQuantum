@@ -241,7 +241,7 @@ def test_logical_root_retains_symbolic_calls_and_binds_approved_signed_views(
     )
     from flagquantum.compiler.registers.register_binding import bind_register_program
     from flagquantum.core.ir.program import verify_program_record
-    from flagquantum.core.ir.program.register_types import (
+    from flagquantum.core.types.register_types import (
         fixed_point_register_type,
         unsigned_register_type,
     )

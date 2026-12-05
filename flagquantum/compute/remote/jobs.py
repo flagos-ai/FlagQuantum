@@ -29,7 +29,7 @@ from .qpu.quafu import QuafuProvider
 if TYPE_CHECKING:
     from flagquantum.circuit import Circuit
     from flagquantum.compute.remote.packages import DeploymentPackage
-    from flagquantum.core.ir import CircuitIR
+    from flagquantum.core.ir.circuit import CircuitIR
     from flagquantum.core.measurement import OutputRequest
 
 JobStatus = Literal["queued", "running", "succeeded", "failed", "cancelled", "unknown"]
@@ -287,7 +287,7 @@ def submit(
                             outputs=fq.counts(), receipt="experiment.receipt.json")
             result = job.wait(timeout=300)
     """
-    from flagquantum.core.ir import ensure_circuit_ir
+    from flagquantum.core.ir.circuit import ensure_circuit_ir
 
     if receipt is not None:
         from ._job_receipts import (
@@ -678,7 +678,7 @@ def submit_to_targets(
     """
     from concurrent.futures import ThreadPoolExecutor
 
-    from flagquantum.core.ir import ensure_circuit_ir
+    from flagquantum.core.ir.circuit import ensure_circuit_ir
 
     if isinstance(targets, str) or not isinstance(targets, Sequence):
         raise ValueError("targets must be a non-empty sequence of target strings")

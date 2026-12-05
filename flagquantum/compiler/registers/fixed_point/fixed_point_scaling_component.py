@@ -4,9 +4,10 @@
 
 """Typed real-times-integer scaling with an owned mixed fixed-point result."""
 
+from flagquantum.core.types.register_types import fixed_point_register_type
+from flagquantum.core.types.registers import Register, RegisterType
+
 from ....core.ir.program import ProgramRecord
-from ....core.ir.program.register_types import fixed_point_register_type
-from ....core.ir.program.registers import Register, RegisterType
 from .truncated_product_component import truncated_product_program
 
 

@@ -44,7 +44,7 @@ from flagquantum.compiler.optimization.resource_estimation import (
     estimate_resources,
 )
 from flagquantum.core.classical.control import is_classical_control_instruction
-from flagquantum.core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.operators.schema import get_operator_schema
 from flagquantum.core.parameters import parameter_names_in_value
 

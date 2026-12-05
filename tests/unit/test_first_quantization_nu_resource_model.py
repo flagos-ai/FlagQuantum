@@ -19,12 +19,12 @@ from typing import Any
 import pytest
 import torch
 
-from flagquantum.algorithms.first_quantization_nu import (
+from flagquantum.algorithms.chemistry.first_quantization.nu import (
     prepare_nu_leaf_signatures,
     prepare_nu_m_on,
     prepare_nu_signature,
 )
-from flagquantum.algorithms.first_quantization_nu_resource_model import (
+from flagquantum.algorithms.chemistry.first_quantization.nu_resource_model import (
     source_prepare_nu_cost,
 )
 from flagquantum.compiler.registers.arithmetic.arithmetic_resource_model import (
@@ -36,7 +36,7 @@ from flagquantum.compiler.registers.preparation.uniform_preparation import (
     source_uniform_preparation_cost,
     uniform_preparation_requirements,
 )
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from flagquantum.dynamic import DynamicCircuit
 from tests._reference_dependencies import unavailable_reference
 from tests.unit.measurement_checks import forced_branch

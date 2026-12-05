@@ -6,10 +6,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import Any
 
+from flagquantum.core.ir.circuit import CircuitIR
 from flagquantum.runtime.distributed import placement as _placement
 from flagquantum.simulation.statevector.jax.kernels import jax_initial_statevector_shard
 
-from .....core.ir import CircuitIR
 from ....distributed.backend_policy import DistributedBackendPolicy
 from ..planning_core import JAXDistributedQuantumPlan
 from ..release_policy import (

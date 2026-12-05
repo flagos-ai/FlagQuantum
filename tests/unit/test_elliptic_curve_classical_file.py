@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from flagquantum.algorithms.primitives.elliptic_curve_addition import (
+from flagquantum.algorithms.cryptography.elliptic_curve_addition import (
     EllipticCurveAddition,
 )
 

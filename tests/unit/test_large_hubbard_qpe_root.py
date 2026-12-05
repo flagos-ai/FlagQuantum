@@ -23,9 +23,9 @@ from flagquantum.compiler.registers.phase.textbook_qft_component import (
 )
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import verify_program_record
-from flagquantum.core.ir.program.register_types import quantum_bit_type
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
 from flagquantum.ecosystem._hubbard_walk_component_library import (
     capture_hubbard_walk_context,
 )

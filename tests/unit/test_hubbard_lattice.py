@@ -15,7 +15,7 @@ from itertools import product
 import pytest
 import torch
 
-from flagquantum.algorithms.primitives.hubbard_lattice import (
+from flagquantum.algorithms.many_body.hubbard.lattice import (
     HubbardHoppingTile,
     HubbardInteraction,
     HubbardSuzukiStep,
@@ -150,7 +150,7 @@ def test_measured_step_all_layer_histories_and_cleanup(strip, adjoint):
 def test_larger_square_has_two_disjoint_tilings_with_unique_edges():
     from collections import Counter
 
-    from flagquantum.algorithms.primitives.hubbard_lattice import _plaquettes
+    from flagquantum.algorithms.many_body.hubbard.lattice import _plaquettes
 
     length = 4
     edges = Counter()

@@ -16,10 +16,13 @@ from collections.abc import Callable, Iterable, Mapping
 import numpy as np
 from numpy.typing import NDArray
 
+from flagquantum.core.types.register_compatibility import (
+    check_register_types_consistent,
+)
+from flagquantum.core.types.registers import Register
+
 from ...core.ir.program.model import ValueRef
 from ...core.ir.program.register_bindings import RegisterBinding
-from ...core.ir.program.register_compatibility import check_register_types_consistent
-from ...core.ir.program.registers import Register
 
 
 class RegisterBindingError(ValueError):

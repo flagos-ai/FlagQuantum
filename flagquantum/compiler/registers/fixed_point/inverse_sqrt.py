@@ -6,7 +6,8 @@
 
 from collections.abc import Callable
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..bits.bitwise import _validate_wires, xor_ir
 from .inverse_sqrt_newton import (
     inverse_sqrt_newton_requirements,

@@ -12,10 +12,6 @@ from typing import Any
 import numpy as np
 import sympy
 
-from flagquantum.compiler.formats.grid_potential_graph import (
-    bind_grid_pair_potential_library,
-    grid_pair_potential_library,
-)
 from flagquantum.compiler.formats.legacy_component_library import (
     ComponentLibrary,
     ComponentOccurrence,
@@ -29,6 +25,10 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
 from flagquantum.core.ir.program import verify_program_record
 from flagquantum.ecosystem._grid_potential_component_library import (
     grid_potential_library_factories,
+)
+from flagquantum.ecosystem.legacy.grid_potential_graph import (
+    bind_grid_pair_potential_library,
+    grid_pair_potential_library,
 )
 from flagquantum.errors import SerializationError
 from tests.unit.test_grid_potential_source import _children, _fingerprint, _pair

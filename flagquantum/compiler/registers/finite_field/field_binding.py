@@ -5,7 +5,8 @@
 
 """Bind field addition, constant scaling and classical product phases."""
 
-from ....core._binary_field import BinaryField
+from flagquantum.core.types._binary_field import BinaryField
+
 from ..._component_trace.trace import ComponentCall
 from ...artifacts.reversible_phase import ReversiblePhaseProgram
 from ..layout.operand_word import (

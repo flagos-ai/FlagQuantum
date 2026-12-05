@@ -27,18 +27,20 @@ from flagquantum.compiler.registers.primitives.and_compute import and_uncompute_
 from flagquantum.core.classical.control import instruction_condition_clauses
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
-from flagquantum.core.ir.program.register_types import quantum_bit_type
-from flagquantum.core.ir.program.registers import Register, RegisterSide
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.simulation.classical_and import and_classical_values
-from flagquantum.simulation.classical_controlled_values import controlled_basis_phase
-from flagquantum.simulation.classical_measurement import (
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
+from flagquantum.simulation.classical.arithmetic.conjunction import and_classical_values
+from flagquantum.simulation.classical.components.state import ComponentClassicalState
+from flagquantum.simulation.classical.control.controlled_values import (
+    controlled_basis_phase,
+)
+from flagquantum.simulation.classical.control.measurement import (
     MeasurementOutcomePhase,
     measure_x_basis_phase,
     measure_x_classical_values,
 )
-from flagquantum.simulation.classical_pauli_values import cz_basis_phase
-from flagquantum.simulation.component_classical_state import ComponentClassicalState
+from flagquantum.simulation.classical.control.pauli_values import cz_basis_phase
 
 if TYPE_CHECKING:
     from matplotlib.figure import Figure

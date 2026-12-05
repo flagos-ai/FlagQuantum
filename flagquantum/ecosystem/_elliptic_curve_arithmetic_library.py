@@ -6,18 +6,21 @@
 
 from typing import Literal
 
-from ..compiler.formats.legacy_component_resolution import ResolvedArgument
-from ..compiler.formats.legacy_modular_addition_factories import _symbolic_addition
-from ..compiler.formats.legacy_modular_inverse_factories import (
+from flagquantum.core.types.register_types import montgomery_register_type
+from flagquantum.core.types.registers import Register, RegisterType
+from flagquantum.ecosystem.legacy.modular_addition_factories import _symbolic_addition
+from flagquantum.ecosystem.legacy.modular_inverse_factories import (
     _symbolic_inverse_program,
 )
-from ..compiler.formats.legacy_modular_multiplication_factories import (
+from flagquantum.ecosystem.legacy.modular_multiplication_factories import (
     modular_multiplication_factories,
     symbolic_modular_doubling_program,
 )
-from ..compiler.formats.legacy_modular_subtraction_factories import (
+from flagquantum.ecosystem.legacy.modular_subtraction_factories import (
     modular_subtraction_factories,
 )
+
+from ..compiler.formats.legacy_component_resolution import ResolvedArgument
 from ..compiler.formats.montgomery_port_views import restore_montgomery_ports
 from ..compiler.registers.modular.controlled_modular_addition_component import (
     controlled_modular_addition_program,
@@ -44,8 +47,6 @@ from ..compiler.registers.modular.montgomery_multiplication_component import (
     montgomery_multiplication_program,
 )
 from ..core.ir.program import FunctionRecord, ProgramRecord
-from ..core.ir.program.register_types import montgomery_register_type
-from ..core.ir.program.registers import Register, RegisterType
 from ..core.value_math import SymbolicInt
 from ..errors import SerializationError
 

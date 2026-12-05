@@ -15,7 +15,7 @@ from itertools import product
 
 import pytest
 
-from flagquantum.algorithms.primitives import hubbard_prepare as algorithm
+from flagquantum.algorithms.many_body.hubbard import prepare as algorithm
 from flagquantum.simulation.numerics import hubbard_coefficients as numeric
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

@@ -6,7 +6,8 @@ from typing import Any
 
 import torch
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ....simulation.kernels.native_cpu import (
     fused_rotation_block_forward_,
     fused_rzz_segment_forward_,

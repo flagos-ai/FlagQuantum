@@ -22,9 +22,6 @@ from flagquantum.compiler.formats.legacy_component_arguments import ComponentRef
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_matrix_factories import matrix_factories
-from flagquantum.compiler.formats.legacy_rotation_factories import rotation_factories
-from flagquantum.compiler.formats.legacy_scalar_factories import scalar_phase_factories
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.ir.program import (
@@ -36,6 +33,9 @@ from flagquantum.ecosystem._generalized_qsp_component_library import (
     generalized_qsp_library_factories,
 )
 from flagquantum.ecosystem.cirq._register_graph import _leaf_program
+from flagquantum.ecosystem.legacy.matrix_factories import matrix_factories
+from flagquantum.ecosystem.legacy.rotation_factories import rotation_factories
+from flagquantum.ecosystem.legacy.scalar_factories import scalar_phase_factories
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_cirq_decomposition_file import locked_source as locked_source
 from tests.unit.test_legacy_arithmetic_factories import _factories, _library
@@ -123,7 +123,7 @@ def _resolve(
         assert function == child
         return positive
 
-    owner_module = import_module("flagquantum.compiler.formats.legacy_gqsp_factories")
+    owner_module = import_module("flagquantum.ecosystem.legacy.gqsp_factories")
     actual_su2 = owner_module._su2_factory
     observed = []
 
@@ -167,7 +167,7 @@ def _assert_source_call_operands(source: Any, program: ProgramRecord) -> None:
         _elements,
         iter_component_calls,
     )
-    from flagquantum.core.ir.program.registers import RegisterSide
+    from flagquantum.core.types.registers import RegisterSide
 
     graph = source.decompose_bloq()
     _, source_inputs = import_module("qualtran").BloqBuilder.from_signature(
@@ -407,11 +407,11 @@ def test_shaped_stored_unitary_reuses_exact_helper_and_measured_owners(
     locked_source: Any,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from flagquantum.compiler.formats.legacy_su2_factories import _su2_factory
-    from flagquantum.compiler.formats.legacy_word_factories import _rename_program
     from flagquantum.compiler.registers.phase.generalized_qsp_component import (
         generalized_qsp_component_program,
     )
+    from flagquantum.ecosystem.legacy.su2_factories import _su2_factory
+    from flagquantum.ecosystem.legacy.word_factories import _rename_program
     from tests.unit.test_generalized_qsp_shaped_unitary import shaped_unitary
 
     programs, child = shaped_unitary(width, shape)
@@ -455,7 +455,7 @@ def test_phase_owner_replacement_retains_complete_program_and_bound_ir(
     locked_source: Any,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from flagquantum.compiler.formats.legacy_gqsp_factories import (
+    from flagquantum.ecosystem.legacy.gqsp_factories import (
         generalized_qsp_factories,
     )
 
@@ -511,10 +511,10 @@ def test_invalid_or_missing_phase_and_exact_child_ownership_fails_explicitly(
 ) -> None:
     from dataclasses import replace
 
-    from flagquantum.compiler.formats.legacy_fixed_gate_factories import (
+    from flagquantum.ecosystem.legacy.fixed_gate_factories import (
         fixed_gate_factories,
     )
-    from flagquantum.compiler.formats.legacy_gqsp_factories import (
+    from flagquantum.ecosystem.legacy.gqsp_factories import (
         generalized_qsp_factories,
     )
     from flagquantum.errors import SerializationError

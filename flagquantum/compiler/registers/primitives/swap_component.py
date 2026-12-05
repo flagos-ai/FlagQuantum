@@ -8,10 +8,11 @@
 from collections.abc import Hashable
 from dataclasses import dataclass
 
-from ....core.ir import CircuitIR
+from flagquantum.core.ir.circuit import CircuitIR
+from flagquantum.core.types.signatures import Signature
+
 from ....core.ir.program import ProgramRecord
 from ....core.ir.program.register_bindings import RegisterBinding
-from ....core.ir.program.signatures import Signature
 from ....core.value_math import SymbolicInt
 from ..._component_trace.resource_generalization import CliffordCall, ControlledSwapCall
 from ..component_builder import ComponentProgramBuilder

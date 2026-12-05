@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
+from flagquantum.core.ir.circuit import CircuitIR
+
 from ...compiler._component_trace.gate_budget import t_and_ccz_budget
 from ...compiler._component_trace.resource_comparison import (
     EmittedInstructionCounts,
@@ -19,7 +21,6 @@ from ...compiler._component_trace.symbolic_math import SymbolicInt
 from ...compiler.registers.resources.symbolic_resource_model import (
     SymbolicResourceFormula,
 )
-from ...core.ir import CircuitIR
 from .beverland import BeverlandEstimate, estimate_beverland_resources
 
 

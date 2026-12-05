@@ -26,9 +26,9 @@ from flagquantum.compiler.registers.finite_field.polynomial_addition_component i
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import verify_program_record
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
-from flagquantum.simulation.finite_field_polynomial_encoding import (
+from flagquantum.core.types.signatures import Signature
+from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
+from flagquantum.simulation.encoding.finite_field_polynomial_encoding import (
     FiniteFieldPolynomialEncoding,
 )
 from tests.unit.test_component_graph import _native_trace, _source_trace

@@ -10,7 +10,8 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from ...core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
+
 from ..lowering.operand_semantics import _operand_symmetry
 from ..optimization.ordering_barrier import is_ordering_barrier
 from .coupling import CouplingMap

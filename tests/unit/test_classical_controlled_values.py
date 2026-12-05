@@ -12,11 +12,11 @@ try:
 except ModuleNotFoundError as error:
     unavailable_reference(error)
 
-from flagquantum.simulation.classical_controlled_values import (
+from flagquantum.simulation.classical.control.controlled_values import (
     controlled_basis_phase,
     controlled_classical_values,
 )
-from flagquantum.simulation.classical_pauli_values import (
+from flagquantum.simulation.classical.control.pauli_values import (
     diagonal_classical_values,
     x_classical_value,
     z_basis_phase,
@@ -186,7 +186,7 @@ def test_non_thru_guard_precedes_reads_but_phase_has_no_such_guard():
 
 
 def test_shared_activation_replacement_reaches_both_consumers(monkeypatch):
-    import flagquantum.simulation.classical_controlled_values as module
+    import flagquantum.simulation.classical.control.controlled_values as module
 
     calls = []
 

@@ -46,7 +46,7 @@ covers shared and distinct selection words, logical junk, forward/adjoint order,
 positive/open/multiple controls, all small measurement histories and feedback.
 
 ```python
-from flagquantum.algorithms.primitives.ising_walk import ising_walk
+from flagquantum.algorithms.many_body.ising.walk import ising_walk
 
 walk, hamiltonian = ising_walk(4, 0.2)
 assert walk.walk.alpha == 8

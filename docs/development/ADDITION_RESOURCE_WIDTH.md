@@ -45,7 +45,7 @@ from flagquantum.compiler._component_trace.resource_width import (
 from flagquantum.compiler.registers.arithmetic.arithmetic_declarations import (
     arithmetic_call_graph,
 )
-from flagquantum.drawer.call_graph import export_resource_call_graph_dot
+from flagquantum.drawer.resources.call_graph import export_resource_call_graph_dot
 
 root = ArithmeticCall("add", (2, 3))
 assert query_resource_logical_width(root) == 7

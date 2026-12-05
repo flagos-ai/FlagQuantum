@@ -4,7 +4,8 @@
 
 """Accumulate a live unsigned product with shared reversible arithmetic."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..bits.bit_compression import with_weighted_columns_ir
 from ..bits.bitwise import _validate_wires
 from .addition import add_adjoint_ir, add_ir

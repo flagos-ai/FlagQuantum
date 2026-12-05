@@ -32,7 +32,7 @@ from flagquantum.compiler.registers.component_rebindings import (
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
-from flagquantum.core.ir.program.registers import Register, RegisterType
+from flagquantum.core.types.registers import Register, RegisterType
 from tests.unit.test_subtraction_foreign_file import native_signature
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
@@ -199,10 +199,10 @@ def test_empty_fixed_split_join_in_an_actual_foreign_phase_context(
     from qualtran.resource_counting._costing import get_cost_value
     from qualtran.serialization.bloq import bloqs_to_proto
 
-    from flagquantum.compiler.formats.legacy_bookkeeping_factories import (
+    from flagquantum.ecosystem.legacy.bookkeeping_factories import (
         bookkeeping_factories,
     )
-    from flagquantum.compiler.formats.legacy_fixed_gate_factories import (
+    from flagquantum.ecosystem.legacy.fixed_gate_factories import (
         fixed_gate_factories,
     )
     from flagquantum.simulation.unitary import get_unitary
@@ -280,8 +280,10 @@ def test_binary_field_source_sdk_and_native_bodies_preserve_original_wire_refusa
     from qualtran.bloqs.bookkeeping.split import Split
     from qualtran.serialization.bloq import bloqs_to_proto
 
-    from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
-    from flagquantum.simulation.finite_field_polynomial_encoding import (
+    from flagquantum.simulation.encoding.finite_field_encoding import (
+        FiniteFieldEncoding,
+    )
+    from flagquantum.simulation.encoding.finite_field_polynomial_encoding import (
         FiniteFieldPolynomialEncoding,
     )
 

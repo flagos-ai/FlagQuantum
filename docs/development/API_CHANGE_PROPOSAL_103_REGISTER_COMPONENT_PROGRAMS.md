@@ -27,7 +27,7 @@ Resource estimates alone cannot implement the required execution graph.
 Run:
 
 ```sh
-python -m tools.audit_register_component_scope
+python -m tools.validation.audit_register_component_scope
 ```
 
 The checked-in [audit evidence](../../artifacts/validation/register_component_scope_audit.json)

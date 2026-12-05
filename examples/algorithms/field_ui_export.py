@@ -17,6 +17,10 @@ from functools import partial
 from pathlib import Path
 from typing import TypeAlias
 
+from flagquantum_validation.component_examples import (
+    ComponentDocumentation,
+    ComponentExample,
+)
 from sympy import Symbol, symbols
 
 from examples.algorithms.component_ui_dependencies import (
@@ -54,16 +58,12 @@ from examples.algorithms.field_product_decomposition import (
 from examples.algorithms.field_product_definitions import field_product_catalog_program
 from examples.algorithms.field_square_catalog import field_square_examples
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from flagquantum.core.value_math import SymbolicInt
-from flagquantum.simulation.finite_field_addition import binary_field_encoding
-from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
-from flagquantum.simulation.finite_field_polynomial_encoding import (
+from flagquantum.simulation.classical.finite_field.addition import binary_field_encoding
+from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
+from flagquantum.simulation.encoding.finite_field_polynomial_encoding import (
     FiniteFieldPolynomialEncoding,
-)
-from flagquantum_validation.component_examples import (
-    ComponentDocumentation,
-    ComponentExample,
 )
 from tools.development.component_ui_export import (
     component_filename,

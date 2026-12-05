@@ -15,6 +15,10 @@ from functools import partial
 from pathlib import Path
 from typing import TypeAlias
 
+from flagquantum_validation.component_examples import (
+    ComponentDocumentation,
+    ComponentExample,
+)
 from sympy import Symbol, symbols
 
 from examples.algorithms.bookkeeping_decomposition import (
@@ -39,19 +43,15 @@ from flagquantum.compiler.registers.layout.component_partition import (
 from flagquantum.compiler.registers.layout.partition import partition_width
 from flagquantum.compiler.registers.layout.register_cast import cast_signature
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     fixed_point_register_type,
     opaque_register_type,
     quantum_bit_type,
     signed_register_type,
     unsigned_register_type,
 )
-from flagquantum.core.ir.program.registers import Register, RegisterSide
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum_validation.component_examples import (
-    ComponentDocumentation,
-    ComponentExample,
-)
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
 from tools.development.component_ui_export import (
     component_filename,
     export_component_ui,

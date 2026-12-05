@@ -39,9 +39,9 @@ from flagquantum.compiler.registers.primitives.controlled_rotation import (
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.register_types import quantum_bit_type
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_component_control import add_h, add_phase, body, fixture_program
 from tests.unit.test_component_graph import _native_trace, _source, _source_trace
@@ -403,7 +403,7 @@ def test_mixed_control_fallback_closes_graph_resources_and_all_branches() -> Non
     from flagquantum.compiler._component_trace.program_call_graph import (
         program_component_call_graph,
     )
-    from flagquantum.core.ir.program.registers import RegisterType
+    from flagquantum.core.types.registers import RegisterType
 
     record, source, native, _ = fixtures("spectator", True)
     controls = (

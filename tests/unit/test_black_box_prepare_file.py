@@ -41,8 +41,8 @@ from flagquantum.compiler._component_trace.resource_model import (
 )
 from flagquantum.compiler.registers.layout.partition import partition_register
 from flagquantum.core.ir import Instruction
-from flagquantum.core.ir.program.register_types import opaque_register_type
-from flagquantum.core.ir.program.registers import Register as NativeRegister
+from flagquantum.core.types.register_types import opaque_register_type
+from flagquantum.core.types.registers import Register as NativeRegister
 from flagquantum.core.value_math import SymbolicReal
 from flagquantum.dynamic import DynamicCircuit
 from tests.unit.measurement_checks import forced_branch

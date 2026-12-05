@@ -4,8 +4,9 @@
 
 """Compose a source scalar phase and block using explicitly owned exact pairs."""
 
+from flagquantum.core.types.signatures import Signature
+
 from ....core.ir.program import ProgramRecord
-from ....core.ir.program.signatures import Signature
 from ..component_adjoint import adjoint_component_calls
 from ..component_builder import ComponentProgramBuilder
 

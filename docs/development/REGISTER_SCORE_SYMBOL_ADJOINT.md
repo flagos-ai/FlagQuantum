@@ -35,7 +35,7 @@ those states/effects with the unchanged source. Native graph inverse consumers
 can supply glyphs through the same `wire_symbol` callback.
 
 ```python
-from flagquantum.drawer.register_score_data import adjoint_wire_symbol
+from flagquantum.drawer.registers.register_score_data import adjoint_wire_symbol
 
 forward = ("TextBox", {"text": "S"})
 inverse = adjoint_wire_symbol(*forward)
@@ -124,9 +124,9 @@ identity strings continue to identify lifetimes. Metadata recovery uses the
 existing grouping validator and preflights every column before callback effects.
 
 ```python
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.drawer.register_score import RegisterStep, layout_register_score
-from flagquantum.drawer.register_score_data import SymbolClass, register_score_data
+from flagquantum.core.types.registers import Register
+from flagquantum.drawer.registers.register_score import RegisterStep, layout_register_score
+from flagquantum.drawer.registers.register_score_data import SymbolClass, register_score_data
 
 
 def symbol(
@@ -219,9 +219,9 @@ polarities. Callable objects with false truth values are supported.
 from matplotlib import pyplot as plt
 from matplotlib.axes import Axes
 
-from flagquantum.drawer.register_score import RegisterStep, layout_register_score
-from flagquantum.drawer.register_score_data import ScorePort, register_score_data
-from flagquantum.drawer.register_score_mpl import (
+from flagquantum.drawer.registers.register_score import RegisterStep, layout_register_score
+from flagquantum.drawer.registers.register_score_data import ScorePort, register_score_data
+from flagquantum.drawer.registers.register_score_mpl import (
     draw_register_score,
     draw_register_score_port,
 )
@@ -323,9 +323,9 @@ positions.
 from matplotlib import pyplot as plt
 from matplotlib.axes import Axes
 
-from flagquantum.drawer.register_score import RegisterStep, layout_register_score
-from flagquantum.drawer.register_score_data import ScoreVerticalLine, register_score_data
-from flagquantum.drawer.register_score_mpl import (
+from flagquantum.drawer.registers.register_score import RegisterStep, layout_register_score
+from flagquantum.drawer.registers.register_score_data import ScoreVerticalLine, register_score_data
+from flagquantum.drawer.registers.register_score_mpl import (
     draw_register_score,
     draw_register_score_label,
 )

@@ -8,7 +8,8 @@ from collections import Counter
 from operator import index
 from typing import cast
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..._component_trace.arithmetic_call import ArithmeticCall
 from ..._component_trace.qec_gate_cost import QECGateCost, query_qec_gate_cost
 from ..._component_trace.resource_generalization import (

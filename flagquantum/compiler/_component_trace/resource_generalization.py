@@ -12,9 +12,10 @@ from collections.abc import Hashable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from typing import Literal, TypeAlias
 
-from ...core.ir.program.register_types import opaque_register_type
-from ...core.ir.program.registers import Register
-from ...core.ir.program.signatures import Signature
+from flagquantum.core.types.register_types import opaque_register_type
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+
 from .arithmetic_call import ArithmeticCall as ArithmeticCall
 from .call_graph import Generalizer, _component_calls
 from .resource_model import ComponentCost

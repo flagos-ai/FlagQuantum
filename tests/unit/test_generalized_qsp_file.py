@@ -23,13 +23,13 @@ from flagquantum.algorithms.primitives.generalized_qsp_model import (
 )
 from flagquantum.circuit import Circuit
 from flagquantum.core.ir import Instruction
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     quantum_bit_type,
     unsigned_register_type,
 )
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.simulation.value_dimensions import SymbolicArrayShape
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+from flagquantum.simulation.numerics.value_dimensions import SymbolicArrayShape
 from tests.unit.test_generalized_qsp_factory import _unitary
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

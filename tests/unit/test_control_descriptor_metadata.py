@@ -18,24 +18,26 @@ from examples.algorithms.controlled_programs import controlled_x_program
 from flagquantum.circuit import Circuit
 from flagquantum.compiler.registers.control.control_predicate import ControlRegister
 from flagquantum.compiler.registers.register_binding import bind_register_program
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     classical_bit_type,
     classical_unsigned_register_type,
     quantum_bit_type,
     signed_register_type,
     unsigned_register_type,
 )
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
 from flagquantum.core.value_parameters import is_symbolic_value
-from flagquantum.simulation.classical_control_activation import (
+from flagquantum.simulation.classical.control.control_activation import (
     classical_controls_active,
 )
-from flagquantum.simulation.classical_control_patterns import normalize_control_patterns
+from flagquantum.simulation.classical.control.control_patterns import (
+    normalize_control_patterns,
+)
+from flagquantum.simulation.numerics.value_dimensions import SymbolicArrayShape
 from flagquantum.simulation.tensor_network.controlled_tensor import (
     controlled_register_tensor,
 )
-from flagquantum.simulation.value_dimensions import SymbolicArrayShape
 from tests.unit.test_register_control_tutorial import _source_gates
 from tests.unit.test_register_subtraction import assert_source
 

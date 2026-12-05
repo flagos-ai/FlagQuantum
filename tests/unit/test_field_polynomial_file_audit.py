@@ -38,12 +38,12 @@ from flagquantum.compiler.registers.finite_field.field_polynomial_addition impor
 from flagquantum.compiler.registers.finite_field.field_polynomial_layout import (
     FieldPolynomialLayout,
 )
-from flagquantum.simulation.finite_field_addition import binary_field_encoding
-from flagquantum.simulation.finite_field_polynomial_encoding import (
+from flagquantum.simulation.classical.finite_field.addition import binary_field_encoding
+from flagquantum.simulation.encoding.finite_field_polynomial_encoding import (
     FiniteFieldPolynomialEncoding,
 )
 from tests.unit.register_source_graph import source_line_qubit_index
-from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
+from tools.ci.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 REFERENCE = Path(__file__).resolve().parents[3] / "ftqc-reference-env"

@@ -6,12 +6,12 @@
 
 import pytest
 
-from flagquantum.drawer.addition_symbols import (
+from flagquantum.drawer.registers.register_score import RegisterStep
+from flagquantum.drawer.registers.register_score_data import PortSide
+from flagquantum.drawer.symbols.addition_symbols import (
     addition_circuit_labels,
     addition_qubit_symbol,
 )
-from flagquantum.drawer.register_score import RegisterStep
-from flagquantum.drawer.register_score_data import PortSide
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 

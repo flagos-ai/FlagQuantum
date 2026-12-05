@@ -279,7 +279,7 @@ def test_classical_control_route_retains_declaration_and_source_missing_body(
     from flagquantum.compiler.registers.primitives.classical_controlled import (
         classically_controlled_ir,
     )
-    from flagquantum.core.ir.program.register_types import classical_bit_type
+    from flagquantum.core.types.register_types import classical_bit_type
 
     original = _linear_combination_block_encoding()
     controlled, _ = original.get_ctrl_system(CtrlSpec(qdtypes=CBit(), cvs=value))

@@ -9,8 +9,8 @@ except ModuleNotFoundError as error:
 import pytest
 import sympy
 
-from flagquantum.core.ir.program.registers import Register, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterType
+from flagquantum.core.types.signatures import Signature
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 OMITTED = object()
@@ -68,7 +68,7 @@ def source_contract(classical, width, fractional_width, signed=OMITTED):
 
 
 def native_factory(classical, width, fractional_width, signed=OMITTED):
-    from flagquantum.core.ir.program.register_types import (
+    from flagquantum.core.types.register_types import (
         classical_fixed_point_register_type,
         fixed_point_register_type,
     )
@@ -226,7 +226,7 @@ def test_signed_field_is_not_queried_for_symbolism(classical, signed):
 def test_existing_numerical_consumers_accept_replaced_metadata(
     construct_type, classical, signed, width, fractional_width
 ):
-    from flagquantum.simulation.fixed_point_encoding import (
+    from flagquantum.simulation.encoding.fixed_point_encoding import (
         fixed_point_array_from_bits,
         fixed_point_array_to_bits,
         fixed_point_domain,

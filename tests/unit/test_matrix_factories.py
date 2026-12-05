@@ -25,10 +25,10 @@ from flagquantum.compiler.formats.legacy_component_library import (
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_matrix_factories import matrix_factories
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.ir.program import verify_program_record
+from flagquantum.ecosystem.legacy.matrix_factories import matrix_factories
 from flagquantum.errors import SerializationError
 from tests.unit.test_cirq_decomposition_file import locked_source as locked_source
 from tests.unit.test_legacy_arithmetic_factories import _factories, _library

@@ -12,7 +12,7 @@ import pytest
 
 from flagquantum.compiler._component_trace.trace import ComponentCall
 from flagquantum.compiler.artifacts.reversible_phase import ReversiblePhaseProgram
-from flagquantum.compiler.formats.kmx_block_marks import (
+from flagquantum.compiler.formats.kmx.kmx_block_marks import (
     decode_kmx_block_marks,
     encode_kmx_block_marks,
 )
@@ -100,7 +100,7 @@ def test_joined_all_raw_complex_branches_with_dirty_target(
     from flagquantum.compiler.lowering.reversible_phase_execution import (
         bind_reversible_phase_execution,
     )
-    from flagquantum.core.classical_dataflow import ClassicalXor
+    from flagquantum.core.classical.dataflow import ClassicalXor
     from tests.unit.measurement_checks import expand_reset_branches, forced_branch
 
     count = 2 * n + w + 1

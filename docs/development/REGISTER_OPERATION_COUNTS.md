@@ -6,7 +6,7 @@ The command implements locked K-0030/K-0031,
 (blob `98b1896e4cca070500d0b1b22e9f0e2db278ae4d`).
 
 ```console
-python -m flagquantum.compiler.formats.kmx_operation_counts --in circuit.kmb --groups
+python -m flagquantum.compiler.formats.kmx.kmx_operation_counts --in circuit.kmb --groups
 ```
 
 Input defaults to stdin and results default to stdout. `--in` and

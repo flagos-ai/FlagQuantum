@@ -19,8 +19,10 @@ from flagquantum.core.ir.program.register_verifier import (
     executable_classical_register_width,
     executable_register_width,
 )
-from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
-from flagquantum.simulation.finite_field_metadata import resolve_quantum_field_storage
+from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
+from flagquantum.simulation.encoding.finite_field_metadata import (
+    resolve_quantum_field_storage,
+)
 
 np = pytest.importorskip("numpy")
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
@@ -99,7 +101,7 @@ def test_projected_alias_reaches_original_complete_quantum_decomposition(
         bind_field_outputs,
     )
     from flagquantum.compiler.registers.register_binding import bind_register_program
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.signatures import Signature
     from flagquantum.simulation.unitary import get_unitary
 
     degree = (

@@ -10,10 +10,10 @@ except ModuleNotFoundError as error:
     unavailable_reference(error)
 import pytest
 
-from flagquantum.algorithms.primitives.double_factorization_block_encoding import (
+from flagquantum.algorithms.chemistry.factorization.double_factorization_block_encoding import (
     DoubleFactorizationBlockEncoding,
 )
-from flagquantum.algorithms.primitives.double_factorization_walk import (
+from flagquantum.algorithms.chemistry.factorization.double_factorization_walk import (
     DoubleFactorizationWalk,
 )
 from flagquantum.compiler._component_trace.resource_comparison import (

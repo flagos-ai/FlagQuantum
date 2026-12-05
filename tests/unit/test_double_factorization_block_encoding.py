@@ -11,10 +11,10 @@ except ModuleNotFoundError as error:
 import pytest
 import torch
 
-from flagquantum.algorithms.primitives.double_factorization_angles import (
+from flagquantum.algorithms.chemistry.factorization.double_factorization_angles import (
     orbital_rotation_words,
 )
-from flagquantum.algorithms.primitives.double_factorization_block_encoding import (
+from flagquantum.algorithms.chemistry.factorization.double_factorization_block_encoding import (
     DoubleFactorizationBlockEncoding,
 )
 from flagquantum.compiler._component_trace.resource_comparison import (

@@ -19,7 +19,7 @@ from flagquantum.compiler.registers.primitives.measurement import (
     delete_zero_register_ir,
     reset_x_register_ir,
 )
-from flagquantum.core.classical_dataflow import ClassicalXor
+from flagquantum.core.classical.dataflow import ClassicalXor
 from flagquantum.core.ir import CircuitIR
 from tests.unit.fixtures.kickmix_source_oracle import normalized_stream
 from tests.unit.measurement_checks import forced_branch

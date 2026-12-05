@@ -5,14 +5,15 @@
 
 """Own Montgomery product/history outputs around the inlined window traversal."""
 
-from ....core.ir.program import ProgramRecord
-from ....core.ir.program.register_bindings import RegisterBinding
-from ....core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     montgomery_register_type,
     quantum_bit_type,
 )
-from ....core.ir.program.registers import Register, RegisterSide
-from ....core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
+
+from ....core.ir.program import ProgramRecord
+from ....core.ir.program.register_bindings import RegisterBinding
 from ..component_builder import ComponentProgramBuilder
 from .windowed_multiplication_component import windowed_multiplication_program
 

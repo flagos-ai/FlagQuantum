@@ -18,7 +18,7 @@ from flagquantum.core.ir.program.register_verifier import (
     executable_register_width,
     logical_register_width,
 )
-from flagquantum.core.ir.program.registers import Register, RegisterType
+from flagquantum.core.types.registers import Register, RegisterType
 from tests.unit.test_logical_register_types import identity
 
 pytestmark = pytest.mark.unit

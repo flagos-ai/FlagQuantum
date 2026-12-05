@@ -29,10 +29,12 @@ import random
 
 import pytest
 
-from flagquantum.synth import _relative_norm
-from flagquantum.synth._relative_norm import CliffordTRelativeNormSolver
-from flagquantum.synth._zsqrt2 import ZSqrt2
-from flagquantum.synth._zw import ZW, Omega
+from flagquantum.compiler.synthesis.rotations import _relative_norm
+from flagquantum.compiler.synthesis.rotations._relative_norm import (
+    CliffordTRelativeNormSolver,
+)
+from flagquantum.compiler.synthesis.rotations._zsqrt2 import ZSqrt2
+from flagquantum.compiler.synthesis.rotations._zw import ZW, Omega
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 

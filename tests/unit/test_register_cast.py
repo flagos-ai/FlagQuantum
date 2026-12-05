@@ -23,7 +23,9 @@ def test_original_thirty_two_bit_fixed_point_view_matches_source():
     from qualtran.bloqs.bookkeeping.cast import _cast
     from qualtran.resource_counting import QECGatesCost, QubitCount, get_cost_value
 
-    from flagquantum.simulation.fixed_point_encoding import fixed_point_real_value
+    from flagquantum.simulation.encoding.fixed_point_encoding import (
+        fixed_point_real_value,
+    )
 
     original = _cast()
     native = RegisterCast(32, 32)
@@ -59,8 +61,12 @@ def test_original_cast_add_cast_has_only_the_add_stream_and_restores_work():
         source_add_cost,
     )
     from flagquantum.dynamic import DynamicCircuit
-    from flagquantum.simulation.classical_addition import register_add_classical_values
-    from flagquantum.simulation.fixed_point_encoding import fixed_point_real_value
+    from flagquantum.simulation.classical.arithmetic.addition import (
+        register_add_classical_values,
+    )
+    from flagquantum.simulation.encoding.fixed_point_encoding import (
+        fixed_point_real_value,
+    )
     from tests.unit.measurement_checks import forced_branch
     from tests.unit.test_indexed_component_cost_profiles import _assert_model
     from tests.unit.test_register_constant_addition import reference_arithmetic_gates

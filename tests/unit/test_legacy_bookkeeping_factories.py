@@ -19,23 +19,23 @@ import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.circuit import Circuit
-from flagquantum.compiler.formats.legacy_bookkeeping_factories import (
-    bookkeeping_factories,
-)
 from flagquantum.compiler.formats.legacy_component_library import (
     deserialize_component_library,
 )
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_fixed_gate_factories import (
-    fixed_gate_factories,
-)
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import verify_program_record
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     classical_bit_type,
     quantum_bit_type,
+)
+from flagquantum.ecosystem.legacy.bookkeeping_factories import (
+    bookkeeping_factories,
+)
+from flagquantum.ecosystem.legacy.fixed_gate_factories import (
+    fixed_gate_factories,
 )
 from flagquantum.errors import SerializationError
 from tests.unit.test_legacy_fixed_gate_factories import _library

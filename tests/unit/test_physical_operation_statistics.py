@@ -6,10 +6,10 @@ from pathlib import Path
 
 import pytest
 
-from flagquantum.compiler.formats._physical_operation_statistics import (
+from flagquantum.compiler.formats.kmx.kmx_circuit import read_kmx_circuit
+from flagquantum.compiler.formats.kmx.operation_statistics import (
     PhysicalOperationStatistics,
 )
-from flagquantum.compiler.formats.kmx_circuit import read_kmx_circuit
 from tests.unit.fixtures.generate_operation_statistics import snapshot
 
 pytestmark = pytest.mark.unit

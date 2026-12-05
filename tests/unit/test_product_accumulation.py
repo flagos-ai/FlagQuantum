@@ -25,7 +25,7 @@ from flagquantum.compiler.registers.arithmetic.product_accumulation import (
     product_accumulation_ir,
 )
 from flagquantum.core.ir import CircuitIR
-from flagquantum.simulation.classical_product_accumulation import (
+from flagquantum.simulation.classical.arithmetic.product_accumulation import (
     accumulate_product_classical_values,
 )
 from tests.unit.measurement_checks import certified_and_channel_map, forced_branch

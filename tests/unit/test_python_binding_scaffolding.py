@@ -23,14 +23,14 @@ import pytest
 
 from flagquantum.compiler.artifacts.operand_array import OperandArray
 from flagquantum.compiler.artifacts.operand_identity import OperandIdentity, OperandKind
-from flagquantum.compiler.formats.kmx_circuit import read_kmx_circuit
+from flagquantum.compiler.formats.kmx.kmx_circuit import read_kmx_circuit
 from flagquantum.compiler.registers.primitives.operand_binding import (
     bind_operand,
     identify_operand,
 )
 from flagquantum.ecosystem._physical_basis_session import PhysicalBasisSession
+from tools.ci.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 from tools.development.docstrings import get_markdown_docstring_lines
-from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 
 pytestmark = pytest.mark.unit
 _DATA = json.loads(

@@ -4,10 +4,11 @@
 
 """Typed single-bit phase powers shared by controlled and gradient graphs."""
 
-from ....core.ir import CircuitIR
+from flagquantum.core.ir.circuit import CircuitIR
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register
+
 from ....core.ir.program import FunctionRecord
-from ....core.ir.program.register_types import quantum_bit_type
-from ....core.ir.program.registers import Register
 from ..component_gate_function import bit_gate_function
 from .pauli_rotation import RotationAngle as RotationAngle
 from .pauli_rotation import pauli_power_ir

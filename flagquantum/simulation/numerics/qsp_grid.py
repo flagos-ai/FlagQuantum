@@ -12,7 +12,7 @@ import numpy as np
 from numpy.polynomial import Polynomial
 from numpy.typing import ArrayLike, NDArray
 
-from ..value_dimensions import SymbolicArrayShape
+from flagquantum.simulation.numerics.value_dimensions import SymbolicArrayShape
 
 _NumericArray = NDArray[Any]
 _Coefficients = ArrayLike | Polynomial | SymbolicArrayShape

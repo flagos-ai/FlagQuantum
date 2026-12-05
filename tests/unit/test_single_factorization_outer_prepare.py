@@ -16,7 +16,7 @@ from math import acos, sin, sqrt
 
 import pytest
 
-from flagquantum.algorithms.primitives.single_factorization_outer_prepare import (
+from flagquantum.algorithms.chemistry.factorization.single_factorization_outer_prepare import (
     PrepareSingleFactorizationOuter,
 )
 from flagquantum.compiler._component_trace.resource_comparison import (

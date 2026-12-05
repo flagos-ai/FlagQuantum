@@ -6,7 +6,8 @@
 
 """Termination flags for the original binary modular inverse iteration."""
 
-from .....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ...control.multi_control import multi_control_x_ir
 
 

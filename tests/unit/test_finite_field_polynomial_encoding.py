@@ -16,8 +16,8 @@ import pytest
 import torch
 
 from flagquantum.core.value_math import SymbolicInt
-from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
-from flagquantum.simulation.finite_field_polynomial_encoding import (
+from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
+from flagquantum.simulation.encoding.finite_field_polynomial_encoding import (
     FiniteFieldPolynomialEncoding,
 )
 

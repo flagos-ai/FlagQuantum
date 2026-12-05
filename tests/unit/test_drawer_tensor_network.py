@@ -19,7 +19,7 @@ from examples.algorithms.factorized_controlled_not import (
 )
 from examples.algorithms.tensor_network_inspection import inspection_example, main
 from flagquantum.compiler.registers.component_graph import iter_component_calls
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from flagquantum.drawer.tensor_network import (
     draw_tensor_network,
     export_tensor_network_dot,

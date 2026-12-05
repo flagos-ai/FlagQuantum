@@ -12,7 +12,7 @@ from functools import cache
 
 from flagquantum.compiler.registers.primitives.global_phase import ccz_ir
 from flagquantum.core.classical.control import instruction_condition_clauses
-from flagquantum.core.classical_dataflow import parse_classical_xor
+from flagquantum.core.classical.dataflow import parse_classical_xor
 from flagquantum.core.ir import Instruction
 from tests.unit.measurement_certificate import ONE, ZERO, _BooleanSupport
 

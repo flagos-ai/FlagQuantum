@@ -6,12 +6,12 @@ import pytest
 
 from flagquantum.compiler._component_trace.trace import ComponentCall
 from flagquantum.compiler.formats.kmx import decode_kmx
-from flagquantum.compiler.formats.kmx_debug import (
+from flagquantum.compiler.formats.kmx.kmx_debug import (
     KmxDebugRecord,
     decode_kmx_debug,
     encode_kmx_debug,
 )
-from flagquantum.compiler.formats.kmx_registers import KmxRegister
+from flagquantum.compiler.formats.kmx.kmx_registers import KmxRegister
 
 pytestmark = pytest.mark.unit
 _HEADER = 'INFO_TAG "@flagquantum:reversible-phase-v1 wires=2 bits=4 inputs=0,1,2"\n'

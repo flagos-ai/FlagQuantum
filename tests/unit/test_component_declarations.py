@@ -17,17 +17,17 @@ from typing import Any
 import pytest
 import torch
 
+from flagquantum.compiler.lowering.register_program import lower_register_program
 from flagquantum.compiler.registers.component_graph import (
     copy_component_program,
     iter_component_calls,
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program
-from flagquantum.compiler.registers.register_programs import lower_register_program
 from flagquantum.core.ir.program import (
     FunctionRecord,
     verify_program_record,
 )
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from tests.unit.test_component_rebindings import NativeRebindings
 from tests.unit.test_declared_component_contract import (
     test_declaration_call_retains_signature_and_linear_connections as declaration_contract,
@@ -72,7 +72,7 @@ def test_declared_leaf_survives_traversal_copy_expansion_and_resource_queries() 
         NoComponentExpansionError,
         expand_component_calls_once,
     )
-    from flagquantum.drawer.component_graph import export_component_graph_dot
+    from flagquantum.drawer.components.component_graph import export_component_graph_dot
 
     record = declared_program()
     assert len(list(iter_component_calls(record))) == 1
@@ -120,7 +120,9 @@ def test_physical_entry_points_refuse_missing_bodies(unreachable: bool) -> None:
 
 
 def test_explicit_classical_action_is_required_for_declared_leaf() -> None:
-    from flagquantum.simulation.component_classical_state import ComponentClassicalState
+    from flagquantum.simulation.classical.components.state import (
+        ComponentClassicalState,
+    )
 
     record = declared_program()
     seen: list[str] = []

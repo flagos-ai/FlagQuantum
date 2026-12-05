@@ -19,7 +19,7 @@ from flagquantum.compiler.registers.modular.scaled_modular_addition_component im
     _scaled_modular_addition_program,
 )
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.register_types import unsigned_register_type
+from flagquantum.core.types.register_types import unsigned_register_type
 
 pytestmark = pytest.mark.unit
 

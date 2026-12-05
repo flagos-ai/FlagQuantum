@@ -20,7 +20,7 @@ import sympy
 
 from flagquantum.core.ir.program.model import ValueRef
 from flagquantum.core.ir.program.register_bindings import RegisterBinding
-from flagquantum.core.ir.program.registers import Register, RegisterType
+from flagquantum.core.types.registers import Register, RegisterType
 from flagquantum.core.value_math import SymbolicInt
 
 if TYPE_CHECKING:
@@ -410,8 +410,8 @@ def test_binding_callback_can_enforce_single_consumption(
 def test_direction_is_selected_by_caller_not_binding_traversal(
     backend: type[BindingContract[BindingT]], side: str
 ) -> None:
-    from flagquantum.core.ir.program.registers import RegisterSide
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.registers import RegisterSide
+    from flagquantum.core.types.signatures import Signature
 
     register = Register("word", RegisterType("uint", 3), side=RegisterSide[side])
     signature = Signature([register])
@@ -474,7 +474,7 @@ def test_bindings_feed_append_with_exact_measured_channels_and_resources(
 
     from flagquantum.compiler.registers.arithmetic.addition import add_ir
     from flagquantum.compiler.registers.lookup.qrom_table import QromTable
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.signatures import Signature
     from tests.unit.measurement_checks import forced_branch
     from tests.unit.test_register_constant_addition import reference_arithmetic_gates
     from tests.unit.test_register_subtraction import assert_source

@@ -30,22 +30,22 @@ from flagquantum.compiler.registers.sorting.network_graph import (
     parallel_comparison_graph,
 )
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     opaque_register_type,
     quantum_bit_type,
 )
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.partition_symbols import partition_qubit_symbol
-from flagquantum.drawer.register_score import RegisterStep
-from flagquantum.drawer.register_score_data import (
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+from flagquantum.drawer.components.component_score import component_register_score
+from flagquantum.drawer.registers.register_score import RegisterStep
+from flagquantum.drawer.registers.register_score_data import (
     MusicalScoreData,
     RegisterWireSymbolSupplier,
     SymbolClass,
     register_score_data,
 )
-from flagquantum.drawer.swap_symbols import swap_qubit_symbol
+from flagquantum.drawer.symbols.partition_symbols import partition_qubit_symbol
+from flagquantum.drawer.symbols.swap_symbols import swap_qubit_symbol
 
 
 def symbolic_comparator_program(ports: Signature) -> ProgramRecord:

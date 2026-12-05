@@ -10,13 +10,14 @@
 from math import isfinite, pi
 from typing import cast
 
-from ....core.ir import Instruction
-from ....core.ir.program.register_types import (
+from flagquantum.core.ir.circuit import Instruction
+from flagquantum.core.types.register_types import (
     fixed_point_register_type,
     quantum_bit_type,
 )
-from ....core.ir.program.registers import Register, RegisterSide
-from ....core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
+
 from ....core.value_parameters import is_symbolic_value
 from ..._component_trace.resource_classification import classify_resource_gate
 from ..._component_trace.resource_generalization import (

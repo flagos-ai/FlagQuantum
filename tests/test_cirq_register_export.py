@@ -21,9 +21,9 @@ except ModuleNotFoundError as error:
 from flagquantum.circuit import Circuit
 from flagquantum.compiler.registers.control.multi_control import multi_and_ir
 from flagquantum.core.ir import CircuitIR, Instruction
-from flagquantum.core.ir.program.register_types import opaque_register_type
-from flagquantum.core.ir.program.registers import Register, RegisterSide
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.register_types import opaque_register_type
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
 from flagquantum.ecosystem.cirq import CirqConversionError, export_cirq
 from flagquantum.ecosystem.cirq._register_export import export_register_cirq
 
@@ -1030,7 +1030,7 @@ def test_gate_feedback_snapshots_xor_and_remaps_workspace_offsets(cirq: Any) -> 
         BoundRegisterProgram,
         WorkspaceEvent,
     )
-    from flagquantum.core.classical_dataflow import ClassicalXor
+    from flagquantum.core.classical.dataflow import ClassicalXor
     from flagquantum.ecosystem.cirq._register_gate import RegisterCirqGate
     from tests.unit.measurement_checks import forced_branch
 
@@ -1117,7 +1117,7 @@ def test_cirq_guarded_measurement_preserves_the_inactive_instrument(cirq: Any) -
         BoundRegisterProgram,
         WorkspaceEvent,
     )
-    from flagquantum.core.classical_dataflow import ClassicalXor
+    from flagquantum.core.classical.dataflow import ClassicalXor
     from flagquantum.ecosystem.cirq._register_gate import RegisterCirqGate
     from tests.unit.measurement_checks import forced_branch
 
@@ -1337,7 +1337,7 @@ def test_register_gate_renders_frozen_shaped_wire_glyphs(
     from qualtran import Signature as SourceSignature
     from qualtran.drawing import Circle, LarrowTextBox, ModPlus, RarrowTextBox, TextBox
 
-    from flagquantum.drawer.register_score_data import SymbolClass
+    from flagquantum.drawer.registers.register_score_data import SymbolClass
     from flagquantum.ecosystem.cirq._register_gate import RegisterCirqGate
 
     reference_signature = SourceSignature(

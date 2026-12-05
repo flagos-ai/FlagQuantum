@@ -21,7 +21,7 @@ from flagquantum.compiler.registers.arithmetic.integer_square import (
     integer_square_ir,
     integer_square_workspace_size,
 )
-from flagquantum.simulation.classical_square import square_classical_values
+from flagquantum.simulation.classical.arithmetic.square import square_classical_values
 from tests.unit.measurement_checks import certified_and_channel_map, forced_branch
 
 pytestmark = pytest.mark.unit

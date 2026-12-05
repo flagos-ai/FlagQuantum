@@ -19,11 +19,11 @@ import pytest
 
 from examples.algorithms.register_graphs import parallel_program
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
-from flagquantum.core.ir.program.register_types import quantum_bit_type
-from flagquantum.core.ir.program.registers import Register, RegisterSide
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.drawer.call_graph import render_call_graph_svg
-from flagquantum.drawer.component_graph import export_component_graph_dot
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
+from flagquantum.drawer.components.component_graph import export_component_graph_dot
+from flagquantum.drawer.resources.call_graph import render_call_graph_svg
 from tests.unit.test_graphviz_notebook import normalized_table
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

@@ -1,5 +1,7 @@
 # FlagQuantum Benchmarks
 
+Install the optional benchmark distribution with `python -m pip install -e benchmarks` from a FlagQuantum checkout. It provides `flagquantum-benchmarks`. The product's `flagquantum-benchmark` command remains available and forwards to the same runner when the optional distribution is installed.
+
 FlagQuantum provides one discoverable command for maintained benchmarks:
 
 ```bash

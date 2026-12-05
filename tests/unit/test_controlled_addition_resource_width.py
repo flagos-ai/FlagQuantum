@@ -31,7 +31,7 @@ from flagquantum.compiler.registers.arithmetic.arithmetic_declarations import (
 from flagquantum.compiler.registers.arithmetic.controlled_addition_width import (
     controlled_addition_width,
 )
-from flagquantum.drawer.call_graph import (
+from flagquantum.drawer.resources.call_graph import (
     GateAggregation,
     export_resource_call_graph_dot,
 )
@@ -42,7 +42,7 @@ from tests.unit.test_addition_resource_width import (
 from tests.unit.test_addition_resource_width import (
     source_key as add_source_key,
 )
-from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
+from tools.ci.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 

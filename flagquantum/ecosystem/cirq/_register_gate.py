@@ -14,12 +14,12 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from flagquantum.core.classical.control import is_classical_control_instruction
+from flagquantum.core.ir.circuit import CircuitIR, IRSerializationError
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
 
 from ...compiler.registers.primitives.power import register_power_ir
 from ...compiler.registers.register_binding import BoundRegisterProgram
-from ...core.ir import CircuitIR, IRSerializationError
-from ...core.ir.program.registers import Register, RegisterSide
-from ...core.ir.program.signatures import Signature
 from ._gate_metadata import cirq_wire_label
 from ._register_export import _register_shape
 from ._register_workspace import bind_workspace_operations
@@ -29,7 +29,7 @@ from .models import CirqConversionError
 if TYPE_CHECKING:
     from cirq import CircuitDiagramInfo, DecompositionContext, Gate, Qid
 
-    from ...drawer.register_score_data import SymbolClass
+    from flagquantum.drawer.registers.register_score_data import SymbolClass
 
     _WireSymbol = Callable[
         [Register, tuple[int, ...]], tuple[SymbolClass, dict[str, str | int | bool]]
@@ -276,7 +276,9 @@ class RegisterCirqGate(Gate):
                     for op in self._body.instructions
                 )
                 if dynamic:
-                    from ...simulation._feedback_unitary import _feedback_unitary
+                    from flagquantum.simulation.statevector._feedback_unitary import (
+                        _feedback_unitary,
+                    )
 
                     matrix = _feedback_unitary(self._body, len(self._labels), borrowed)
                 else:

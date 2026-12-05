@@ -17,9 +17,6 @@ import sympy
 import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
-from flagquantum.compiler.formats.legacy_hamming_weight_factories import (
-    hamming_weight_factories,
-)
 from flagquantum.compiler.registers.bits.hamming_weight_component import (
     source_hamming_weight_program,
 )
@@ -27,6 +24,9 @@ from flagquantum.compiler.registers.register_binding import bind_register_progra
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
 from flagquantum.dynamic import DynamicCircuit
+from flagquantum.ecosystem.legacy.hamming_weight_factories import (
+    hamming_weight_factories,
+)
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_register_constant_addition import reference_arithmetic_gates
 from tests.unit.test_register_subtraction import assert_source

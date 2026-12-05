@@ -34,7 +34,7 @@ from flagquantum.compiler.registers.arithmetic.arithmetic_declarations import (
 from flagquantum.compiler.registers.bits.controlled_constant_width import (
     controlled_constant_width,
 )
-from flagquantum.drawer.call_graph import (
+from flagquantum.drawer.resources.call_graph import (
     GateAggregation,
     export_resource_call_graph_dot,
 )
@@ -46,7 +46,7 @@ from tests.unit.test_constant_addition_resource_width import (
 from tests.unit.test_constant_addition_resource_width import (
     source_key as plain_source_key,
 )
-from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
+from tools.ci.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 Operation = Literal["controlled_constant_add", "controlled_xor_constant"]

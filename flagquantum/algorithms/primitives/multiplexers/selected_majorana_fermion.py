@@ -5,13 +5,14 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
+
 from ....circuit import Circuit
 from ....compiler._component_trace.resource_model import ComponentCost
 from ....compiler.registers.lookup.bounded_majorana_select import (
     bounded_majorana_ir,
     source_bounded_majorana_cost,
 )
-from ....core.ir import CircuitIR, Instruction
 from ....errors import ValidationError
 
 

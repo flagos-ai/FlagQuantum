@@ -20,12 +20,12 @@ import torch
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_linear_combination_factories import (
-    linear_combination_factories,
-)
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
 from flagquantum.ecosystem._linear_combination_component_library import (
     capture_linear_combination_context,
+)
+from flagquantum.ecosystem.legacy.linear_combination_factories import (
+    linear_combination_factories,
 )
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_component_hierarchy_control import compare_layers

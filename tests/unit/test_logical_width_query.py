@@ -20,8 +20,8 @@ from flagquantum.compiler._component_trace.width_schedule import (
     WidthStep,
     estimate_connection_width,
 )
-from flagquantum.drawer.call_graph import export_resource_call_graph_dot
-from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
+from flagquantum.drawer.resources.call_graph import export_resource_call_graph_dot
+from tools.ci.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 
 pytestmark = pytest.mark.unit
 

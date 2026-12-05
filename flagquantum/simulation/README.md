@@ -18,21 +18,21 @@ Runtime owns those decisions and calls the appropriate numerical primitives.
 | Exact noisy evolution | [density_matrix.py](density_matrix/) |
 | Continuous-time Lindblad evolution | [lindblad.py](lindblad.py) |
 | Clifford sampling beyond an amplitude store | [stabilizer/](stabilizer/README.md) |
-| Classical XOR lookup values and checked target erasure | [classical_lookup.py](classical_lookup.py) |
-| Classical register binding, output collection and scalar/array integer bounds | [classical_registers.py](classical_registers.py), [integer_values.py](integer_values.py) |
-| Classical integer arithmetic value models | [classical_addition.py](classical_addition.py), [classical_subtraction.py](classical_subtraction.py), [classical_negation.py](classical_negation.py) |
-| Comparison predicates, controlled flag updates and checked half erasure | [classical_comparison.py](classical_comparison.py), [classical_greater_comparison.py](classical_greater_comparison.py), [classical_half_comparison.py](classical_half_comparison.py) |
-| Checked signed truncation and sorted duplicate value callbacks | [classical_signed_truncation.py](classical_signed_truncation.py), [classical_sorted_duplicates.py](classical_sorted_duplicates.py) |
-| Classical multiply-accumulate and checked square erasure | [classical_product_accumulation.py](classical_product_accumulation.py), [classical_square.py](classical_square.py) |
-| Classical modular residue arithmetic and controlled value semantics | [classical_modular_addition.py](classical_modular_addition.py), [classical_modular_subtraction.py](classical_modular_subtraction.py) |
-| Classical modular negation, constant addition and scaled accumulation | [classical_modular_negation.py](classical_modular_negation.py), [classical_modular_constant_addition.py](classical_modular_constant_addition.py), [classical_modular_scaled_addition.py](classical_modular_scaled_addition.py) |
-| Classical modular multiplication and Montgomery history | [classical_modular_multiplication.py](classical_modular_multiplication.py), [classical_montgomery_multiplication.py](classical_montgomery_multiplication.py) |
-| Scalar/array integer value codecs and bit-array Montgomery windows | [integer_encoding.py](integer_encoding.py), [classical_montgomery_window.py](classical_montgomery_window.py) |
-| Shared scalar array vectorization, bit values and ones' complement codecs | [value_encoding.py](value_encoding.py), [bit_encoding.py](bit_encoding.py), [ones_complement_encoding.py](ones_complement_encoding.py) |
+| Classical XOR lookup values and checked target erasure | [classical_lookup.py](classical/lookup/lookup.py) |
+| Classical register binding, output collection and scalar/array integer bounds | [classical_registers.py](classical/components/registers.py), [integer_values.py](classical/arithmetic/integer_values.py) |
+| Classical integer arithmetic value models | [classical_addition.py](classical/arithmetic/addition.py), [classical_subtraction.py](classical/arithmetic/subtraction.py), [classical_negation.py](classical/arithmetic/negation.py) |
+| Comparison predicates, controlled flag updates and checked half erasure | [classical_comparison.py](classical/arithmetic/comparison.py), [classical_greater_comparison.py](classical/arithmetic/greater_comparison.py), [classical_half_comparison.py](classical/arithmetic/half_comparison.py) |
+| Checked signed truncation and sorted duplicate value callbacks | [classical_signed_truncation.py](classical/arithmetic/signed_truncation.py), [classical_sorted_duplicates.py](classical/arithmetic/sorted_duplicates.py) |
+| Classical multiply-accumulate and checked square erasure | [classical_product_accumulation.py](classical/arithmetic/product_accumulation.py), [classical_square.py](classical/arithmetic/square.py) |
+| Classical modular residue arithmetic and controlled value semantics | [classical_modular_addition.py](classical/arithmetic/modular_addition.py), [classical_modular_subtraction.py](classical/arithmetic/modular_subtraction.py) |
+| Classical modular negation, constant addition and scaled accumulation | [classical_modular_negation.py](classical/arithmetic/modular_negation.py), [classical_modular_constant_addition.py](classical/arithmetic/modular_constant_addition.py), [classical_modular_scaled_addition.py](classical/arithmetic/modular_scaled_addition.py) |
+| Classical modular multiplication and Montgomery history | [classical_modular_multiplication.py](classical/arithmetic/modular_multiplication.py), [classical_montgomery_multiplication.py](classical/arithmetic/montgomery_multiplication.py) |
+| Scalar/array integer value codecs and bit-array Montgomery windows | [integer_encoding.py](encoding/integer_encoding.py), [classical_montgomery_window.py](classical/arithmetic/montgomery_window.py) |
+| Shared scalar array vectorization, bit values and ones' complement codecs | [value_encoding.py](encoding/value_encoding.py), [bit_encoding.py](encoding/bit_encoding.py), [ones_complement_encoding.py](encoding/ones_complement_encoding.py) |
 | Numerical symbolic parameter dispatch and object protocol | [Core value_parameters.py](../core/value_parameters.py) |
-| Fixed-point stored integer encoding and fractional scale | [fixed_point_encoding.py](fixed_point_encoding.py) |
-| Bounded unsigned domains, validation and scalar/array codecs | [bounded_integer_values.py](bounded_integer_values.py), [bounded_integer_encoding.py](bounded_integer_encoding.py) |
-| Montgomery numerical representation, domain, product and inverse | [montgomery_values.py](montgomery_values.py) |
+| Fixed-point stored integer encoding and fractional scale | [fixed_point_encoding.py](encoding/fixed_point_encoding.py) |
+| Bounded unsigned domains, validation and scalar/array codecs | [bounded_integer_values.py](classical/arithmetic/bounded_integer_values.py), [bounded_integer_encoding.py](encoding/bounded_integer_encoding.py) |
+| Montgomery numerical representation, domain, product and inverse | [montgomery_values.py](classical/arithmetic/montgomery_values.py) |
 | Reusable arithmetic and precision | [numerics/](numerics/README.md) |
 | Optional JAX kernels | [jax/](numerics/README.md) |
 
@@ -791,7 +791,7 @@ explicit RNG precedence and no implicit random fallback. It does not own graph
 traversal or validate an output register's domain. A minimal fixed-value workflow:
 
 ```python
-from flagquantum.simulation.classical_distributions import (
+from flagquantum.simulation.classical.components.distributions import (
     ClassicalDistribution, draw_classical_value,
 )
 
@@ -966,10 +966,10 @@ clearing counters preserves the caller's state.
 
 ```python
 from random import Random
-from flagquantum.compiler.formats.kmx_circuit import read_kmx_circuit
-from flagquantum.compiler.formats._physical_operation_statistics import PhysicalOperationStatistics
-from flagquantum.simulation.physical_basis_shots import sample_basis_batch
-from flagquantum.simulation.physical_operation_counters import PhysicalOperationCounters
+from flagquantum.compiler.formats.kmx.kmx_circuit import read_kmx_circuit
+from flagquantum.compiler.formats.kmx.operation_statistics import PhysicalOperationStatistics
+from flagquantum.simulation.basis.physical_basis_shots import sample_basis_batch
+from flagquantum.simulation.basis.physical_operation_counters import PhysicalOperationCounters
 
 counters = PhysicalOperationCounters(4)
 batch = sample_basis_batch(

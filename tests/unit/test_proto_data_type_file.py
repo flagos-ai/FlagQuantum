@@ -31,8 +31,8 @@ from flagquantum.compiler.formats.legacy_register_types import (
     serialize_register_type,
 )
 from flagquantum.compiler.registers.lookup import qrom_declaration, qrom_table
-from flagquantum.core.ir.program import register_types as types
-from flagquantum.core.ir.program.registers import RegisterType
+from flagquantum.core.types import register_types as types
+from flagquantum.core.types.registers import RegisterType
 from flagquantum.errors import SerializationError
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

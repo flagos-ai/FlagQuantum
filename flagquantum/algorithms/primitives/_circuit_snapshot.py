@@ -1,6 +1,7 @@
 """Validate, bind and price explicitly directional native circuit snapshots."""
 
 from flagquantum.core.classical.control import validate_classical_control
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 
 from ...compiler._component_trace.resource_model import (
     ComponentCost,
@@ -8,7 +9,6 @@ from ...compiler._component_trace.resource_model import (
     GateCost,
 )
 from ...compiler.registers.primitives.circuit_binding import bind_primitive_circuit
-from ...core.ir import CircuitIR, Instruction
 from ._block_binding import _validate_block_work
 
 

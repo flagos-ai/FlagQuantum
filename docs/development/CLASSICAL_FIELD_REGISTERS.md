@@ -53,10 +53,10 @@ A typed numerical identity uses the explicit field boundary:
 
 ```python
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.simulation.component_classical_state import ComponentClassicalState
-from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+from flagquantum.simulation.classical.components.state import ComponentClassicalState
+from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
 
 field = FiniteFieldEncoding(2, 3)
 dtype = field.register_type()

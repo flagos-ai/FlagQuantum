@@ -17,7 +17,7 @@ from qualtran.bloqs.optimization.k_xor_sat import kikuchi_guiding_state as sourc
 from qualtran.resource_counting._bloq_counts import QECGatesCost
 from qualtran.resource_counting._costing import get_cost_value
 
-from flagquantum.algorithms import kikuchi_guiding_state as native
+from flagquantum.algorithms.optimization.kxor import kikuchi_guiding_state as native
 from flagquantum.circuit import Circuit
 from flagquantum.core.ir import Instruction
 from flagquantum.dynamic import DynamicCircuit
@@ -230,12 +230,12 @@ def test_full_root_original_child_operands_and_native_typed_admission_boundary()
     from flagquantum.compiler.registers.sorting.in_place_sort_declaration import (
         in_place_sort_signature,
     )
-    from flagquantum.core.ir.program.register_types import (
+    from flagquantum.core.types.register_types import (
         quantum_bit_type,
         unsigned_register_type,
     )
-    from flagquantum.core.ir.program.registers import Register
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.registers import Register
+    from flagquantum.core.types.signatures import Signature
     from tests.unit.test_kikuchi_adjacency_file import identity
 
     original = source._guiding_state()

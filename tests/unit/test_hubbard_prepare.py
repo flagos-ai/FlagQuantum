@@ -11,7 +11,7 @@ except ModuleNotFoundError as error:
     unavailable_reference(error)
 import pytest
 
-from flagquantum.algorithms.primitives.hubbard_prepare import PrepareHubbard
+from flagquantum.algorithms.many_body.hubbard.prepare import PrepareHubbard
 from flagquantum.compiler._component_trace.resource_comparison import (
     count_emitted_instructions,
 )

@@ -21,8 +21,8 @@ from flagquantum.compiler.registers.component_tensor_expansion import (
     expand_components_for_tensor,
 )
 from flagquantum.core.ir.program import FunctionRecord
-from flagquantum.core.ir.program.registers import Register, RegisterSide, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
+from flagquantum.core.types.signatures import Signature
 from flagquantum.simulation.tensor_network.component_dense import (
     contract_component_tensors,
 )

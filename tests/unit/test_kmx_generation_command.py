@@ -27,8 +27,8 @@ from flagquantum.compiler.registers.finite_field.coefficients import (
 from flagquantum.compiler.registers.modular.modular_doubling_dispatch import (
     modular_doubling_program,
 )
-from flagquantum.core.classical_dataflow import ClassicalXor
-from flagquantum.drawer.kmx_generate_command import main
+from flagquantum.core.classical.dataflow import ClassicalXor
+from flagquantum.drawer.reversible_phase.generate_command import main
 from tests.unit.measurement_checks import expand_reset_branches, forced_branch
 
 pytestmark = pytest.mark.unit

@@ -16,8 +16,8 @@ from flagquantum.compiler.registers.component_gate_function import bit_gate_func
 from flagquantum.compiler.registers.component_graph import iter_component_calls
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
-from flagquantum.core.ir.program.registers import Register, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterType
+from flagquantum.core.types.signatures import Signature
 from flagquantum.simulation.tensor_network.component_tensor_nodes import (
     component_tensor_nodes,
     component_tensor_nodes_with_labels,

@@ -12,8 +12,8 @@ from typing import Any
 
 import numpy as np
 
-from flagquantum.synth import _rings as rings
-from flagquantum.synth import _rotation_math as mc
+from flagquantum.compiler.synthesis.rotations import _rings as rings
+from flagquantum.compiler.synthesis.rotations import _rotation_math as mc
 from tests.unit import rotation_ring_fixtures as tu
 
 pytestmark = pytest.mark.unit
@@ -164,7 +164,7 @@ def test_internal_ring_entry_points_match_locked_exports(locked_zw: Any) -> None
     import ast
     from pathlib import Path
 
-    from flagquantum.synth import _zsqrt2, _zw
+    from flagquantum.compiler.synthesis.rotations import _zsqrt2, _zw
 
     frozen_init = Path(locked_zw.__file__).with_name("__init__.py")
     package = pytest.importorskip("qualtran.rotation_synthesis.rings")
@@ -223,7 +223,7 @@ def test_exact_operations_and_subring_round_trip_match_source(locked_zw: Any) ->
 def test_rotation_ring_values_factors_and_input_boundaries(locked_zw: Any) -> None:
     import mpmath
 
-    from flagquantum.synth import _zw
+    from flagquantum.compiler.synthesis.rotations import _zw
 
     reference_math = pytest.importorskip("qualtran.rotation_synthesis._math_config")
     with mpmath.workdps(mpmath.mp.dps):

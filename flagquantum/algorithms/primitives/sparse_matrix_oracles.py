@@ -14,6 +14,8 @@ from typing import Protocol, cast
 
 import numpy as np
 
+from flagquantum.core.ir.circuit import Instruction
+
 from ...compiler._component_trace.resource_model import (
     ComponentCost,
     CostCall,
@@ -36,7 +38,6 @@ from ...compiler.registers.resources.symbolic_resource_model import (
     SymbolicResourceFormula,
     source_add_resource_formula,
 )
-from ...core.ir import Instruction
 from ._block_binding import _validate_block_work
 
 

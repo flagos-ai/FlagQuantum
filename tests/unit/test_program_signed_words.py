@@ -7,13 +7,13 @@ import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.circuit import Circuit
+from flagquantum.compiler.lowering.register_program import lower_register_program
 from flagquantum.compiler.registers.component_rebindings import split_word_function
 from flagquantum.compiler.registers.register_binding import bind_register_program
-from flagquantum.compiler.registers.register_programs import lower_register_program
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
-from flagquantum.core.ir.program.register_types import signed_register_type
 from flagquantum.core.ir.program.register_verifier import executable_register_width
-from flagquantum.core.ir.program.registers import RegisterType
+from flagquantum.core.types.register_types import signed_register_type
+from flagquantum.core.types.registers import RegisterType
 from tests.unit.test_component_rebindings import NativeRebindings
 from tests.unit.test_signed_word_contract import (
     test_signed_word_connections_and_single_consumption as signed_contract,
@@ -76,7 +76,7 @@ def test_signed_source_codec_and_split_join(width: int) -> None:
     from qualtran import QInt
     from qualtran.bloqs.bookkeeping import Join, Split
 
-    from flagquantum.simulation.integer_encoding import (
+    from flagquantum.simulation.encoding.integer_encoding import (
         integer_from_bits,
         integer_to_bits,
     )
@@ -109,7 +109,7 @@ def test_signed_workspace_lifetime_uses_existing_clean_pool(width: int) -> None:
     from qualtran import BloqBuilder, QInt
 
     from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.signatures import Signature
 
     original = BloqBuilder()
     source_word = original.allocate(dtype=QInt(width))

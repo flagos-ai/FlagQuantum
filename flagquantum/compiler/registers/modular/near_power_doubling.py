@@ -6,7 +6,8 @@
 
 from math import ceil, isfinite
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..arithmetic.carry_parity import _Coefficient
 from ..arithmetic.mixed_addition import mixed_addition_ir
 from ..finite_field.coefficients import ClassicalFieldCoefficient

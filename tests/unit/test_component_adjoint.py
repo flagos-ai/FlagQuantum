@@ -24,8 +24,8 @@ from flagquantum.compiler.registers.layout.component_workspace import (
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
-from flagquantum.core.ir.program.registers import Register, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterType
+from flagquantum.core.types.signatures import Signature
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_component_add_calls import executable_add
 from tests.unit.test_component_expansion import _hierarchy
@@ -275,7 +275,7 @@ def test_entry_direction_flips_real_owned_lifetime(side: str, dirty: bool) -> No
     from qualtran import QAny
     from qualtran.bloqs.bookkeeping import Allocate, Free
 
-    from flagquantum.core.ir.program.registers import RegisterSide
+    from flagquantum.core.types.registers import RegisterSide
 
     dtype = RegisterType("opaque", 2)
     register = Register(
@@ -377,7 +377,7 @@ def test_distinct_unitary_bodies_reverse_order_and_conjugate_complex_phase() -> 
 def test_identity_return_permutation_retains_row_major_elements(
     classical: bool, shape: tuple[int, ...]
 ) -> None:
-    from flagquantum.core.ir.program.register_types import classical_bit_type
+    from flagquantum.core.types.register_types import classical_bit_type
 
     dtype = classical_bit_type() if classical else RegisterType("uint", 3)
     signature = Signature([Register("word", dtype, shape)])
@@ -409,7 +409,7 @@ def test_untyped_target_cannot_stand_in_for_register_adjoint() -> None:
 def test_direction_flip_rejects_invalid_retained_caller_without_mutating_input() -> (
     None
 ):
-    from flagquantum.core.ir.program.registers import RegisterSide
+    from flagquantum.core.types.registers import RegisterSide
 
     dtype = RegisterType("opaque", 2)
     signature = Signature([Register("reg", dtype, side=RegisterSide.RIGHT)])

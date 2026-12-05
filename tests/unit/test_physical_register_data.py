@@ -11,26 +11,28 @@ import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.compiler.artifacts.operand_identity import OperandIdentity, OperandKind
-from flagquantum.compiler.formats._physical_operation_statistics import (
-    PhysicalOperationStatistics,
-)
 from flagquantum.compiler.formats.kmb import KmxRegister, encode_kmb
 from flagquantum.compiler.formats.kmx import encode_kmx
-from flagquantum.compiler.formats.kmx_builder import KmxCircuitBuilder
-from flagquantum.compiler.formats.kmx_circuit import (
+from flagquantum.compiler.formats.kmx.kmx_builder import KmxCircuitBuilder
+from flagquantum.compiler.formats.kmx.kmx_circuit import (
     KmxCircuit,
     read_kmb_circuit,
     read_kmx_circuit,
+)
+from flagquantum.compiler.formats.kmx.operation_statistics import (
+    PhysicalOperationStatistics,
 )
 from flagquantum.compiler.lowering.reversible_phase import lower_reversible_phase
 from flagquantum.compiler.registers.primitives.broadcast_binding import broadcast_cx_ir
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic.execution import run_dynamic
-from flagquantum.simulation.physical_basis_shots import (
+from flagquantum.simulation.basis.physical_basis_shots import (
     PackedBasisState,
     apply_packed_basis_records,
 )
-from flagquantum.simulation.physical_operation_counters import PhysicalOperationCounters
+from flagquantum.simulation.basis.physical_operation_counters import (
+    PhysicalOperationCounters,
+)
 
 pytestmark = pytest.mark.unit
 _DATA = json.loads(

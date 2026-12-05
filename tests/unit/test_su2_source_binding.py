@@ -124,11 +124,16 @@ def test_su2_whole_source_geometry_and_allocator(mode: str) -> None:
     from qualtran.drawing import get_musical_score_data
     from qualtran.resource_counting import SympySymbolAllocator
 
-    from flagquantum.core.ir.program.register_types import opaque_register_type
-    from flagquantum.core.ir.program.registers import Register
-    from flagquantum.drawer.register_score import RegisterStep, layout_register_score
-    from flagquantum.drawer.register_score_data import register_score_data
-    from flagquantum.drawer.su2_rotation_symbols import su2_rotation_qubit_symbol
+    from flagquantum.core.types.register_types import opaque_register_type
+    from flagquantum.core.types.registers import Register
+    from flagquantum.drawer.registers.register_score import (
+        RegisterStep,
+        layout_register_score,
+    )
+    from flagquantum.drawer.registers.register_score_data import register_score_data
+    from flagquantum.drawer.symbols.su2_rotation_symbols import (
+        su2_rotation_qubit_symbol,
+    )
     from tests.unit.test_drawer_component_score import assert_source_geometry
 
     allocator = SymbolAllocator()

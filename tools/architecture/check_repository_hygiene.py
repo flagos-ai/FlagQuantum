@@ -68,6 +68,7 @@ ARTIFACT_CONTAINER_DIRECTORIES = {"validation", "benchmarks", "releases"}
 PACKAGE_ROOT_FILES = {
     "__init__.py",
     "_api.py",
+    "_benchmark_cli.py",
     "_import_compat.py",
     "_import_compat.py",
     "circuit.py",

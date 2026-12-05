@@ -2,8 +2,8 @@
 
 import torch
 
-from flagquantum.core.ir.program.registers import Register, RegisterSide, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
+from flagquantum.core.types.signatures import Signature
 from flagquantum.simulation.tensor_network.models import TensorNetworkNode
 from flagquantum.simulation.tensor_network.rank_simplification import (
     simplify_tensor_ranks,

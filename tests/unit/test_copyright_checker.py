@@ -13,7 +13,7 @@ from unittest.mock import patch
 import pytest
 
 from tests.unit.test_development_tools import REFERENCE, load_source
-from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
+from tools.ci.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 

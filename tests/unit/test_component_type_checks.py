@@ -25,13 +25,13 @@ from flagquantum.core.ir.program import (
     ProgramRecord,
     ValueRef,
 )
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     opaque_register_type,
     signed_register_type,
     unsigned_register_type,
 )
-from flagquantum.core.ir.program.registers import Register, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterType
+from flagquantum.core.types.signatures import Signature
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 

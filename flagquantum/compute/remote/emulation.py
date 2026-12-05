@@ -80,7 +80,7 @@ from flagquantum.compute.local.cpu_target_capabilities import (
     probe_local_cpu_target_capabilities,
 )
 from flagquantum.compute.remote.packages import CloudBackendProfile
-from flagquantum.core.ir import CircuitIR, MeasurementNode, ensure_circuit_ir
+from flagquantum.core.ir.circuit import CircuitIR, MeasurementNode, ensure_circuit_ir
 from flagquantum.core.measurement import lower_outputs, samples
 from flagquantum.core.noise import NoiseModel
 from flagquantum.core.noise_profile import DeviceNoiseProfile

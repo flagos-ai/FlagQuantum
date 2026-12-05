@@ -8,19 +8,21 @@ from collections.abc import Callable
 
 import numpy as np
 
-from ...compiler.formats.legacy_complex_phase_factories import (
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.ecosystem.legacy.complex_phase_factories import (
     ComplexPhaseContext,
     complex_phase_factories,
 )
-from ...compiler.formats.legacy_component_arguments import ControlSpecification
-from ...compiler.formats.legacy_component_resolution import ComponentFactory
-from ...compiler.formats.legacy_controlled_factories import (
+from flagquantum.ecosystem.legacy.controlled_factories import (
     PositiveControlProvider,
     _fixed_positive_control,
     controlled_via_and_factories,
 )
-from ...compiler.formats.legacy_fixed_gate_factories import fixed_gate_factories
-from ...compiler.formats.legacy_unitary_block_factories import UnitaryPairOwner
+from flagquantum.ecosystem.legacy.fixed_gate_factories import fixed_gate_factories
+from flagquantum.ecosystem.legacy.unitary_block_factories import UnitaryPairOwner
+
+from ...compiler.formats.legacy_component_arguments import ControlSpecification
+from ...compiler.formats.legacy_component_resolution import ComponentFactory
 from ...compiler.registers.component_builder import (
     BindingCollection,
     ComponentProgramBuilder,
@@ -32,7 +34,6 @@ from ...compiler.registers.primitives.controlled_rotation_component import (
 )
 from ...compiler.registers.primitives.pauli_rotation_component import z_power_function
 from ...core.ir.program import FunctionRecord, ProgramRecord
-from ...core.ir.program.register_types import quantum_bit_type
 from ...errors import SerializationError
 from ._complex_phase_ownership import PhaseOwner, predicate_owner
 

@@ -30,7 +30,7 @@ from flagquantum.compiler.registers.resources.symbolic_resource_model import (
     SymbolicResourceFormula,
 )
 from flagquantum.core.ir import CircuitIR
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 
 
 @dataclass(frozen=True)

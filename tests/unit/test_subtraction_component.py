@@ -29,7 +29,7 @@ from flagquantum.compiler.registers.resources.symbolic_resource_model import (
 )
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
-from flagquantum.core.ir.program.registers import RegisterType
+from flagquantum.core.types.registers import RegisterType
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.register_example_checks import (
     CHECKS,

@@ -14,8 +14,8 @@ except ModuleNotFoundError as _reference_import_error:
 import pytest
 from sympy import Symbol
 
-from flagquantum.simulation.finite_field_addition import binary_field_encoding
-from flagquantum.simulation.finite_field_multiplication import (
+from flagquantum.simulation.classical.finite_field.addition import binary_field_encoding
+from flagquantum.simulation.classical.finite_field.multiplication import (
     binary_linear_classical_value,
     binary_polynomial_product_classical_values,
     field_product_classical_values,

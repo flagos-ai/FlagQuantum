@@ -7,11 +7,25 @@ from typing import Any
 
 import torch
 
-from flagquantum.core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
 from flagquantum.core.operators.schema import canonical_opcode, get_operator_schema
 from flagquantum.core.parameters import bind_parameter_value, parameter_names_in_value
 from flagquantum.core.qubit_mapping import normalize_qubits
 from flagquantum.errors import ValidationError
+
+
+def require_width_covers_recorded_qubits(
+    instructions: Sequence[Instruction], n_qubits: int
+) -> None:
+    """Refuse widths that would strand recorded qubits."""
+    for index, instruction in enumerate(instructions):
+        stranded = tuple(qubit for qubit in instruction.wires if qubit >= n_qubits)
+        if stranded:
+            raise ValidationError(
+                f"Circuit n_qubits must cover every recorded qubit: instruction "
+                f"{index} references qubit {stranded[0]}, which needs n_qubits >= "
+                f"{stranded[0] + 1}."
+            )
 
 
 def gate_instruction(

@@ -81,7 +81,7 @@ from flagquantum.core.operators.channels import (
 
 if TYPE_CHECKING:  # pragma: no cover - import cycle guard for typing only
     from flagquantum.circuit import Circuit
-    from flagquantum.core.ir import CircuitIR
+    from flagquantum.core.ir.circuit import CircuitIR
 
 __all__ = (
     "EXTRAPOLATION_METHODS",

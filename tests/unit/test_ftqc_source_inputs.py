@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from tools import ftqc_source_inputs as inputs
+from tools.ci import ftqc_source_inputs as inputs
 
 pytestmark = pytest.mark.unit
 REVISION = "a" * 40

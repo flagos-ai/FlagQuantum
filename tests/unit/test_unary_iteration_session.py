@@ -10,7 +10,7 @@ from flagquantum.compiler.artifacts.reversible_phase import (
     ReversiblePhaseOperation as Op,
 )
 from flagquantum.compiler.artifacts.reversible_phase import ReversiblePhaseProgram
-from flagquantum.compiler.formats.kmx_block_marks import encode_kmx_block_marks
+from flagquantum.compiler.formats.kmx.kmx_block_marks import encode_kmx_block_marks
 from flagquantum.compiler.registers.finite_field.coefficients import (
     ClassicalFieldCoefficient,
 )
@@ -307,7 +307,7 @@ def test_classical_session_preserves_each_complex_measurement_branch(
     from flagquantum.compiler.lowering.reversible_phase_execution import (
         bind_reversible_phase_execution,
     )
-    from flagquantum.core.classical_dataflow import ClassicalXor
+    from flagquantum.core.classical.dataflow import ClassicalXor
     from tests.unit.measurement_checks import expand_reset_branches, forced_branch
 
     operations: list[Op] = []

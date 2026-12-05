@@ -10,9 +10,10 @@ from functools import cached_property
 
 import numpy as np
 
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+
 from ...compiler._component_trace.symbolic_math import SymbolicInt, SymbolicReal
-from ...core.ir.program.registers import Register
-from ...core.ir.program.signatures import Signature
 from ._block_metadata import _BlockMetadata, _packed_block_signature
 from .black_box_prepare import BlackBoxPrepare
 from .chebyshev_block_encoding import ChebyshevBlockEncoding

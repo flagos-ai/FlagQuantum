@@ -7,9 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from flagquantum.drawer.register_score import register_program_score
-from flagquantum.drawer.register_score_data import register_score_data
-from flagquantum.drawer.register_score_mpl import draw_register_score
+from flagquantum.drawer.registers.register_score import register_program_score
+from flagquantum.drawer.registers.register_score_data import register_score_data
+from flagquantum.drawer.registers.register_score_mpl import draw_register_score
 from tools.synthesis_compiler_examples.local_registers.main import local_composition
 
 pytestmark = pytest.mark.unit

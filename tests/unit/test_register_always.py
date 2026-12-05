@@ -48,9 +48,9 @@ def test_original_always_and_gate_stream_and_both_erase_branches() -> None:
     from flagquantum.compiler._component_trace.resource_generalization import (
         ConjunctionCall,
     )
-    from flagquantum.core.ir.program.register_types import quantum_bit_type
-    from flagquantum.core.ir.program.registers import Register, RegisterSide
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.register_types import quantum_bit_type
+    from flagquantum.core.types.registers import Register, RegisterSide
+    from flagquantum.core.types.signatures import Signature
 
     source = _always_and()
     assert source.controlled() == source

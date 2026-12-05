@@ -21,19 +21,19 @@ except ModuleNotFoundError as error:
     unavailable_reference(error)
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
-from flagquantum.compiler.formats.legacy_bookkeeping_factories import (
-    bookkeeping_factories,
-)
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import FunctionRecord
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     bounded_unsigned_register_type,
     fixed_point_register_type,
     montgomery_register_type,
 )
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from flagquantum.dynamic import DynamicCircuit
+from flagquantum.ecosystem.legacy.bookkeeping_factories import (
+    bookkeeping_factories,
+)
 from flagquantum.errors import SerializationError
 from flagquantum.runtime.dynamic.execution import run_dynamic
 from tests.unit.test_ecc_addition_model import frozen_source as frozen_source

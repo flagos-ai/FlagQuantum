@@ -24,7 +24,7 @@ try:
 except ModuleNotFoundError as _reference_import_error:
     unavailable_reference(_reference_import_error)
 
-from flagquantum.synth import _lattice as lattice
+from flagquantum.compiler.synthesis.rotations import _lattice as lattice
 from tests.unit import rotation_lattice_fixtures as tu
 
 pytestmark = pytest.mark.unit

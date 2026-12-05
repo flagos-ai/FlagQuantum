@@ -92,7 +92,7 @@ concrete costs, numerical execution and branch evidence remain valid.
 
 ```python
 from sympy import Symbol
-from flagquantum.algorithms.primitives.hubbard_resource_model import (
+from flagquantum.algorithms.many_body.hubbard.resource_model import (
     source_hubbard_hopping_tile_formula,
 )
 
@@ -107,7 +107,7 @@ assert model.rotation.subs(length, 8) == 64
 ## Run one color
 
 ```python
-from flagquantum.algorithms.primitives.hubbard_lattice import HubbardHoppingTile
+from flagquantum.algorithms.many_body.hubbard.lattice import HubbardHoppingTile
 from flagquantum.dynamic import DynamicCircuit
 
 tile = HubbardHoppingTile.make_on(

@@ -12,7 +12,7 @@ from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.compiler.artifacts.reversible_phase import ReversiblePhaseProgram
 from flagquantum.compiler.formats.kmb import decode_kmb, encode_kmb
 from flagquantum.compiler.formats.kmx import decode_kmx, encode_kmx
-from flagquantum.compiler.formats.kmx_circuit import (
+from flagquantum.compiler.formats.kmx.kmx_circuit import (
     concatenate_kmx,
     decode_kmx_or_kmb,
     inspect_kmx,

@@ -18,14 +18,14 @@ import pytest
 
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.register_binding import bind_register_program
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     quantum_bit_type,
     unsigned_register_type,
 )
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.register_score_data import register_score_data
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+from flagquantum.drawer.components.component_score import component_register_score
+from flagquantum.drawer.registers.register_score_data import register_score_data
 from tests.unit.register_source_workspace import SourceWorkspace
 from tests.unit.test_drawer_component_score import assert_source_geometry
 
@@ -110,12 +110,16 @@ def test_symbolic_lifetime_widths_remain_display_metadata(
     from qualtran.bloqs.bookkeeping import Allocate, Free
     from qualtran.drawing import get_musical_score_data
 
-    from flagquantum.drawer.register_graph import (
+    from flagquantum.drawer.registers.register_graph import (
         export_register_graph_dot,
         register_connections,
     )
-    from flagquantum.drawer.register_score_data import export_register_score_json
-    from flagquantum.drawer.register_score_html import export_register_score_html
+    from flagquantum.drawer.registers.register_score_data import (
+        export_register_score_json,
+    )
+    from flagquantum.drawer.registers.register_score_html import (
+        export_register_score_html,
+    )
 
     n = sympy.Symbol("n")
     width = {"n": n, "2*n+1": 2 * n + 1, "3": sympy.Integer(3)}[expression]
@@ -163,7 +167,7 @@ def test_symbolic_lifetime_widths_remain_display_metadata(
 
 @pytest.mark.parametrize("width", (-1, True, 1.5, "n"))
 def test_plain_score_retains_invalid_concrete_width_refusal(width: Any) -> None:
-    from flagquantum.drawer.register_score import layout_register_score
+    from flagquantum.drawer.registers.register_score import layout_register_score
 
     with pytest.raises(
         ValueError, match="Register widths must be nonnegative integers"

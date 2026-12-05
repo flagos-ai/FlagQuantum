@@ -8,13 +8,13 @@ from flagquantum.algorithms.primitives.trotter_product import TrotterProduct
 from flagquantum.circuit import Circuit
 from flagquantum.compiler._component_trace.resource_model import ComponentCost
 from flagquantum.core.ir import CircuitIR, Instruction
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.parameters import Parameter
+from flagquantum.core.types.register_types import (
     quantum_bit_type,
     unsigned_register_type,
 )
-from flagquantum.core.ir.program.registers import Register, RegisterSide
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.core.parameters import Parameter
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
 
 pytestmark = pytest.mark.unit
 
@@ -126,7 +126,7 @@ def test_locked_trotter_tutorial_shared_signature_and_calls():
     from qualtran.bloqs.chemistry.trotter.trotterized_unitary import _trott_unitary
     from qualtran.resource_counting.generalizers import ignore_split_join
 
-    from flagquantum.algorithms.primitives.ising_evolution import (
+    from flagquantum.algorithms.many_body.ising.evolution import (
         IsingXUnitary,
         IsingZZUnitary,
     )

@@ -18,8 +18,8 @@ from flagquantum.compiler.registers.finite_field.field_polynomial_layout import 
     FieldPolynomialLayout,
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program
-from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
-from flagquantum.simulation.finite_field_polynomial_encoding import (
+from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
+from flagquantum.simulation.encoding.finite_field_polynomial_encoding import (
     FiniteFieldPolynomialEncoding,
 )
 

@@ -4,7 +4,8 @@
 
 """Three-clean-qubit comparison and its measured prefix corrections."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..._component_trace.trace import ComponentCall
 from ...lowering.physical_trace import PhysicalTrace
 from ..finite_field.coefficients import ClassicalFieldCoefficient

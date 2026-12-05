@@ -17,17 +17,17 @@ import pytest
 import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
-from flagquantum.compiler.formats.legacy_arithmetic_factories import (
-    arithmetic_factories,
-)
 from flagquantum.compiler.formats.legacy_component_resolution import ResolvedArgument
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     opaque_register_type,
     unsigned_register_type,
 )
 from flagquantum.dynamic import DynamicCircuit
+from flagquantum.ecosystem.legacy.arithmetic_factories import (
+    arithmetic_factories,
+)
 from flagquantum.errors import SerializationError
 from flagquantum.runtime.dynamic.execution import run_dynamic
 from tests.unit.measurement_checks import forced_branch

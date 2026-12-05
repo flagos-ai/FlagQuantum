@@ -5,9 +5,10 @@
 
 """Owned basis measurement composed from existing register and gate operations."""
 
+from flagquantum.core.types.register_types import classical_bit_type, quantum_bit_type
+from flagquantum.core.types.registers import Register, RegisterSide
+
 from ...core.ir.program import BlockRecord, FunctionRecord, Operation, ValueRef
-from ...core.ir.program.register_types import classical_bit_type, quantum_bit_type
-from ...core.ir.program.registers import Register, RegisterSide
 
 
 def measure_x_word_function(name: str) -> FunctionRecord:

@@ -14,12 +14,12 @@ from dataclasses import replace
 
 import pytest
 
+from flagquantum.compiler.lowering.register_program import lower_register_program
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.layout.component_workspace import (
     allocate_word_function,
     free_word_function,
 )
-from flagquantum.compiler.registers.register_programs import lower_register_program
 from flagquantum.core.ir.program import (
     BlockRecord,
     FunctionRecord,
@@ -28,8 +28,8 @@ from flagquantum.core.ir.program import (
     ValueRef,
     verify_program_record,
 )
-from flagquantum.core.ir.program.registers import Register, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterType
+from flagquantum.core.types.signatures import Signature
 from tests.unit.test_component_program_builder import identity
 from tests.unit.test_component_rebindings import NativeRebindings
 from tests.unit.test_register_workspace_contract import (

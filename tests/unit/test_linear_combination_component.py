@@ -24,7 +24,7 @@ from flagquantum.compiler.registers.preparation.linear_combination_component imp
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from tests.unit.test_component_hierarchy_control import compare_layers
 from tests.unit.test_legacy_arithmetic_factories import _library
 from tests.unit.test_legacy_block_encoding_factories import _oracles

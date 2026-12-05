@@ -13,8 +13,8 @@ from time import perf_counter_ns
 from typing import Literal
 
 from flagquantum.compiler.formats.kmb import KmxRegister, encode_kmb
-from flagquantum.compiler.formats.kmx_block_marks import encode_kmx_block_marks
-from flagquantum.compiler.formats.kmx_builder import KmxCircuitBuilder
+from flagquantum.compiler.formats.kmx.kmx_block_marks import encode_kmx_block_marks
+from flagquantum.compiler.formats.kmx.kmx_builder import KmxCircuitBuilder
 from flagquantum.compiler.registers.arithmetic.physical_addition import (
     physical_carry_parity,
     physical_mixed_addition,
@@ -124,9 +124,9 @@ def benchmark_classical_addition(
             "median_seconds": seconds,
             "records_per_second": records / seconds,
             "kmx_sha256": sha256(last.text.encode()).hexdigest(),
-            "kmb_sha256": sha256(last.binary).hexdigest()
-            if last.binary is not None
-            else None,
+            "kmb_sha256": (
+                sha256(last.binary).hexdigest() if last.binary is not None else None
+            ),
         }
     return outputs
 

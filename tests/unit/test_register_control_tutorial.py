@@ -29,8 +29,8 @@ from flagquantum.compiler.registers.control.controlled_component_resource_model 
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import Instruction
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.drawer import call_graph
+from flagquantum.core.types.signatures import Signature
+from flagquantum.drawer.resources import call_graph
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.register_source_graph import (
     SourcePorts,

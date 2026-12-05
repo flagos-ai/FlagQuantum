@@ -17,7 +17,10 @@ from pathlib import Path
 
 import pytest
 
-from flagquantum.drawer.flame_graph import iter_flame_graph_data, render_flame_graph_svg
+from flagquantum.drawer.resources.flame_graph import (
+    iter_flame_graph_data,
+    render_flame_graph_svg,
+)
 from tests.unit.test_drawer_flame_svg import REFERENCE_SCRIPT
 
 pytestmark = [pytest.mark.integration, pytest.mark.ftqc_reference]

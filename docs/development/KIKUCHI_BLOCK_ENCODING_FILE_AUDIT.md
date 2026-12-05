@@ -3,7 +3,7 @@
 The complete Qualtran v0.7.0 source
 `optimization/k_xor_sat/kikuchi_block_encoding.py` at
 `bcb17bb25360ed68ce3bc084645db3e929799389` maps to
-`flagquantum.algorithms.kikuchi_block_encoding`. Frozen source and test blobs
+`flagquantum.algorithms.optimization.kxor.kikuchi_block_encoding`. Frozen source and test blobs
 are checked. The two original BlackBoxKikuchi wrappers map to the native
 KikuchiEntryOracle and KikuchiRowColumnOracle. The Hamiltonian class, both
 factories, defaults, properties and composite call sites are covered.

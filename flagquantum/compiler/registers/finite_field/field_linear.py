@@ -11,7 +11,8 @@ from __future__ import annotations
 
 from typing import cast
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..._component_trace.symbolic_math import SymbolicInt, smax
 from ..resources.symbolic_resource_model import SymbolicResourceFormula
 from .field_multiplication import (

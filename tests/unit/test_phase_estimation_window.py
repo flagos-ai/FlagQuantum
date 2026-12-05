@@ -24,7 +24,7 @@ from flagquantum.algorithms.primitives.phase_estimation_window import (
 from flagquantum.circuit import Circuit
 from flagquantum.compiler.registers.bits.bitwise import on_each_ir
 from flagquantum.core.ir import Instruction
-from flagquantum.core.ir.program.registers import RegisterSide
+from flagquantum.core.types.registers import RegisterSide
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 

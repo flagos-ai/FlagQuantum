@@ -21,8 +21,8 @@ from flagquantum.compiler.registers.component_builder import ComponentProgramBui
 from flagquantum.compiler.registers.component_power import binary_power_program
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.register_types import unsigned_register_type
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.register_types import unsigned_register_type
+from flagquantum.core.types.signatures import Signature
 from tests.unit.measurement_checks import certified_and_channel_map
 from tests.unit.test_sparse_chemistry_prepare import _branch
 

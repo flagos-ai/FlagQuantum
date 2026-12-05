@@ -6,7 +6,8 @@
 
 """Modular register addition through the original sign-correction call chain."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..arithmetic.addition import (
     add_adjoint_ir,
     add_constant_adjoint_ir,

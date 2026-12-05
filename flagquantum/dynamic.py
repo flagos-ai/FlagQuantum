@@ -9,12 +9,12 @@ import torch
 
 from flagquantum.circuit import Circuit
 from flagquantum.compiler.construction.dynamic import (
+    append_dynamic_instruction,
     conditional_instruction,
     measurement_instruction,
     reset_instruction,
 )
-from flagquantum.core.classical.control import validate_classical_control
-from flagquantum.core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
 from flagquantum.errors import CapabilityError
 
 
@@ -22,11 +22,9 @@ class DynamicCircuit(Circuit):
     """Circuit builder for mid-circuit measurement and classical feedback."""
 
     def _append_dynamic(self, instruction: Instruction) -> DynamicCircuit:
-        validate_classical_control(
-            (*self._instructions, instruction),
-            n_qubits=self.n_qubits,
+        append_dynamic_instruction(
+            self._instructions, instruction, n_qubits=self.n_qubits
         )
-        self._instructions.append(instruction)
         self._invalidate_execution_cache(instructions_changed=True)
         return self
 

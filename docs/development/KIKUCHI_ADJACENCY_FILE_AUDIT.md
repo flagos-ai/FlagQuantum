@@ -3,7 +3,7 @@
 The complete Qualtran v0.7.0 source
 `optimization/k_xor_sat/kikuchi_adjacency_list.py` at
 `bcb17bb25360ed68ce3bc084645db3e929799389` maps to
-`flagquantum.algorithms.kikuchi_adjacency`. Tests bind the untouched source and
+`flagquantum.algorithms.optimization.kxor.kikuchi_adjacency`. Tests bind the untouched source and
 original test blobs. All three classes, four factories, signatures, index types,
 self-adjoint query declarations and direct dependencies are covered.
 

@@ -8,23 +8,26 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 
-from ...compiler.formats.legacy_complex_phase_factories import ComplexPhaseContext
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register
+from flagquantum.ecosystem.legacy.complex_phase_factories import ComplexPhaseContext
+from flagquantum.ecosystem.legacy.controlled_factories import (
+    controlled_via_and_factories,
+)
+from flagquantum.ecosystem.legacy.unitary_block_factories import UnitaryPairOwner
+from flagquantum.ecosystem.legacy.word_factories import _rename_program
+
 from ...compiler.formats.legacy_component_arguments import ControlSpecification
 from ...compiler.formats.legacy_component_resolution import (
     ComponentFactory,
     ResolvedArgument,
 )
-from ...compiler.formats.legacy_controlled_factories import controlled_via_and_factories
-from ...compiler.formats.legacy_unitary_block_factories import UnitaryPairOwner
-from ...compiler.formats.legacy_word_factories import _rename_program
 from ...compiler.registers.component_adjoint import adjoint_component_calls
 from ...compiler.registers.component_control import (
     ControlAdder,
     component_program_control_adder,
 )
 from ...core.ir.program import FunctionRecord, ProgramRecord
-from ...core.ir.program.register_types import quantum_bit_type
-from ...core.ir.program.registers import Register
 from ...errors import SerializationError
 from ._complex_phase_library import (
     positive_complex_phase_pair,

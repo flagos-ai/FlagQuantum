@@ -50,6 +50,7 @@ from typing import Literal, NoReturn, SupportsIndex
 
 import torch
 
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.noise import NoiseModel
 from flagquantum.core.operators.channels import (
     KrausChannel,
@@ -64,7 +65,6 @@ from flagquantum.qec.dem.construction import (
 )
 from flagquantum.qec.execution.signatures import _MechanismKind
 
-from ...core.ir import CircuitIR, Instruction
 from ...core.runtime_config import get_runtime_config
 from ...simulation.stabilizer import sample_noisy_measurements
 from ...simulation.stabilizer.engine import (

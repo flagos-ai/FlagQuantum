@@ -10,7 +10,7 @@ from xml.etree.ElementTree import Element, fromstring
 import pytest
 
 from flagquantum.compiler.formats.kmb import encode_kmb
-from flagquantum.drawer.kmx_diagram_command import main
+from flagquantum.drawer.reversible_phase.diagram_command import main
 
 pytestmark = pytest.mark.unit
 
@@ -63,7 +63,7 @@ def test_default_stdin_stdout_matches_locked_text() -> None:
             "-W",
             "ignore:Failed to initialize NumPy:UserWarning",
             "-m",
-            "flagquantum.drawer.kmx_diagram_command",
+            "flagquantum.drawer.reversible_phase.diagram_command",
         ],
         input=_INPUTS["incrementer"].encode(),
         capture_output=True,

@@ -16,7 +16,7 @@ from importlib import import_module
 import pytest
 import sympy
 
-from flagquantum.algorithms.primitives.chemistry_qroam_model import (
+from flagquantum.algorithms.chemistry.models.chemistry_qroam_model import (
     source_chemistry_qroam_cost,
     source_chemistry_qroam_two_axis_cost,
 )
@@ -27,9 +27,6 @@ from flagquantum.compiler.formats.legacy_component_library import (
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_thc_selection_factories import (
-    thc_selection_factories,
-)
 from flagquantum.compiler.registers.component_definition_match import (
     matches_component_definition,
 )
@@ -37,6 +34,9 @@ from flagquantum.compiler.registers.register_binding import bind_register_progra
 from flagquantum.core.ir.program import verify_program_record
 from flagquantum.ecosystem._chemistry_black_boxes_library import (
     chemistry_black_boxes_factories,
+)
+from flagquantum.ecosystem.legacy.thc_selection_factories import (
+    thc_selection_factories,
 )
 from flagquantum.errors import SerializationError
 from tests.unit.test_cirq_decomposition_file import locked_source as locked_source

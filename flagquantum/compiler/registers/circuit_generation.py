@@ -6,12 +6,13 @@
 
 from collections.abc import Sequence
 
+from flagquantum.compiler.formats.kmx.kmx_block_marks import encode_kmx_block_marks
+from flagquantum.compiler.formats.kmx.kmx_circuit import KmxCircuit, read_kmx_circuit
+
 from .._component_trace.trace import ComponentCall, ComponentTrace
 from ..artifacts._operand_tags import MAX_NUM_QUBITS as _MAX_WIRES
 from ..artifacts.reversible_phase import ReversiblePhaseProgram
 from ..formats.kmb import KmxRegister
-from ..formats.kmx_block_marks import encode_kmx_block_marks
-from ..formats.kmx_circuit import KmxCircuit, read_kmx_circuit
 from .arithmetic.physical_addition import physical_classical_addition
 from .arithmetic.physical_inplace_addition import physical_inplace_addition
 from .comparison.physical_comparison import physical_less_than

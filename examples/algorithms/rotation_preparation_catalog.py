@@ -32,7 +32,7 @@ from flagquantum.compiler.registers.phase.phase_gradient_lookup import (
     PhaseGradientLookupCall,
 )
 from flagquantum.core.ir import CircuitIR
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 
 ORIGINAL_COEFFICIENTS = (
     (-0.42677669529663675 - 0.1767766952966366j),

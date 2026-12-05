@@ -13,11 +13,11 @@ from flagquantum.compiler.formats.legacy_component_library import (
     ComponentPort,
     LibraryBoundary,
 )
-from flagquantum.core.ir.program.register_compatibility import (
+from flagquantum.core.types.register_compatibility import (
     RegisterTypeCheckingSeverity,
     check_register_types_consistent,
 )
-from flagquantum.core.ir.program.registers import Register, RegisterSide
+from flagquantum.core.types.registers import Register, RegisterSide
 from flagquantum.core.value_parameters import is_symbolic_value
 
 

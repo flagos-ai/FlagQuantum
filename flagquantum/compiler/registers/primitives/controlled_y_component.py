@@ -6,11 +6,12 @@
 
 import numpy as np
 
-from ....core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+
 from ....core.ir.program import ProgramRecord
-from ....core.ir.program.register_types import quantum_bit_type
-from ....core.ir.program.registers import Register
-from ....core.ir.program.signatures import Signature
 from ..component_builder import ComponentProgramBuilder
 from ..component_gate_function import bit_gate_function
 from ..control.specialized_component_control import multi_controlled_component_program

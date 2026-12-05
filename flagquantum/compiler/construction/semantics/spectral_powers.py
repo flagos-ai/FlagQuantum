@@ -6,7 +6,7 @@ import torch
 
 from flagquantum.compiler.construction.semantics.unitary import unitary_instructions
 from flagquantum.compiler.frontends._structured.model import Operation, ValueId
-from flagquantum.core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
 
 
 def lower_spectral_powers(

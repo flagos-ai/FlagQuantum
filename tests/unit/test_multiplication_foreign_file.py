@@ -19,10 +19,13 @@ import pytest
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum import Circuit
 from flagquantum.core.ir import CircuitIR
-from flagquantum.drawer.arithmetic_symbols import multiplication_qubit_symbol
-from flagquantum.drawer.component_score import _label
-from flagquantum.drawer.register_score import RegisterStep, layout_register_score
-from flagquantum.drawer.register_score_data import register_score_data
+from flagquantum.drawer.components.component_score import _label
+from flagquantum.drawer.registers.register_score import (
+    RegisterStep,
+    layout_register_score,
+)
+from flagquantum.drawer.registers.register_score_data import register_score_data
+from flagquantum.drawer.symbols.arithmetic_symbols import multiplication_qubit_symbol
 from flagquantum.ecosystem.cirq._multiplication_arithmetic import multiplication_program
 from flagquantum.ecosystem.cirq._register_emitter import import_register_emitter
 from tests.unit.measurement_checks import certified_and_channel_map

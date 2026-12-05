@@ -12,7 +12,7 @@ try:
 except ModuleNotFoundError as error:
     unavailable_reference(error)
 
-from flagquantum.simulation.classical_controlled_bits import (
+from flagquantum.simulation.classical.control.controlled_bits import (
     cnot_classical_values,
     fanout_classical_values,
     toffoli_classical_values,

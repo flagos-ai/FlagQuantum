@@ -11,7 +11,7 @@ from flagquantum.compiler.lowering.reversible_phase_execution import (
     bind_reversible_phase_execution,
 )
 from flagquantum.core.classical.control import validate_classical_control
-from flagquantum.core.classical_dataflow import ClassicalXor
+from flagquantum.core.classical.dataflow import ClassicalXor
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program.lowering import circuit_to_program
 from flagquantum.dynamic import DynamicCircuit

@@ -17,11 +17,11 @@ from math import sqrt, tau
 
 import pytest
 
-from flagquantum.algorithms.primitives.elliptic_curve_double_phase import (
+from flagquantum.algorithms.cryptography.elliptic_curve_double_phase import (
     EllipticCurveDoublePhase,
     elliptic_curve_double_phase_source_graph,
 )
-from flagquantum.algorithms.primitives.elliptic_curve_point import ECPoint
+from flagquantum.algorithms.cryptography.elliptic_curve_point import ECPoint
 from flagquantum.core.ir import CircuitIR
 from flagquantum.dynamic import DynamicCircuit
 from tests.unit.sparse_register_execution import execute_sparse_register

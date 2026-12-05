@@ -14,16 +14,22 @@ from functools import partial
 from pathlib import Path
 from typing import TypeAlias
 
-from flagquantum.algorithms.kikuchi_adjacency import (
+from flagquantum_validation.component_examples import (
+    ComponentDocumentation,
+    ComponentExample,
+)
+
+from flagquantum.algorithms.optimization.kxor.instance import KXorInstance
+from flagquantum.algorithms.optimization.kxor.kikuchi_adjacency import (
     KikuchiNonZeroIndex,
     example_kikuchi_nonzero_index,
 )
-from flagquantum.algorithms.kikuchi_block_encoding import (
+from flagquantum.algorithms.optimization.kxor.kikuchi_block_encoding import (
     KikuchiHamiltonian,
     example_kikuchi_hamiltonian,
     symbolic_kikuchi_hamiltonian,
 )
-from flagquantum.algorithms.kikuchi_guiding_state import (
+from flagquantum.algorithms.optimization.kxor.kikuchi_guiding_state import (
     GuidingState,
     ScopeGuidingState,
     example_guiding_state,
@@ -32,23 +38,18 @@ from flagquantum.algorithms.kikuchi_guiding_state import (
     symbolic_guiding_state,
     symbolic_scope_guiding_state,
 )
-from flagquantum.algorithms.kikuchi_matrix import (
+from flagquantum.algorithms.optimization.kxor.kikuchi_matrix import (
     KikuchiMatrixEntry,
     example_kikuchi_matrix_entry,
     symbolic_kikuchi_matrix_entry,
 )
-from flagquantum.algorithms.kxor_instance import KXorInstance
-from flagquantum.algorithms.kxor_loading import (
+from flagquantum.algorithms.optimization.kxor.loading import (
     LoadConstraintScopes,
     example_scope_loader,
     symbolic_scope_loader,
 )
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.simulation.value_dimensions import SymbolicSequenceLength
-from flagquantum_validation.component_examples import (
-    ComponentDocumentation,
-    ComponentExample,
-)
+from flagquantum.core.types.signatures import Signature
+from flagquantum.simulation.numerics.value_dimensions import SymbolicSequenceLength
 from tools.development.component_ui_export import (
     component_filename,
     export_component_ui,

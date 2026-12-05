@@ -27,8 +27,8 @@ from flagquantum.compiler.formats.legacy_control_specs import (
     deserialize_control_spec,
     serialize_control_spec,
 )
-from flagquantum.core.ir.program import register_types as types
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.core.types import register_types as types
+from flagquantum.core.types.registers import Register
 from flagquantum.errors import SerializationError
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_control_predicate_file import _physical_pair

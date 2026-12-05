@@ -8,7 +8,8 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from ..core.ir import CircuitIR, ensure_circuit_ir
+from flagquantum.core.ir.circuit import CircuitIR, ensure_circuit_ir
+
 from .contracts import (
     INTEROP_API_VERSION,
     InteropAdapter,

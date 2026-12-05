@@ -29,11 +29,11 @@ from flagquantum.compiler._component_trace.terminal_t_cost import query_terminal
 from flagquantum.compiler.registers.resources.through_call_width import (
     through_call_width,
 )
-from flagquantum.drawer.call_graph import (
+from flagquantum.drawer.resources.call_graph import (
     GateAggregation,
     export_resource_call_graph_dot,
 )
-from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
+from tools.ci.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 

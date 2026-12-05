@@ -8,7 +8,8 @@
 from dataclasses import replace
 from math import isfinite
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..._component_trace.resource_model import ComponentCost, CostCall
 from ..._component_trace.symbolic_math import SymbolicInt
 from ..arithmetic.arithmetic_resource_model import source_phase_add_cost

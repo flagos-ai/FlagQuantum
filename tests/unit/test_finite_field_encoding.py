@@ -43,7 +43,9 @@ def source_factory(characteristic, degree, polynomial=OMITTED):
 
 
 def native_factory(characteristic, degree, polynomial=OMITTED):
-    from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
+    from flagquantum.simulation.encoding.finite_field_encoding import (
+        FiniteFieldEncoding,
+    )
 
     if polynomial is OMITTED:
         return FiniteFieldEncoding(characteristic, degree)
@@ -326,7 +328,7 @@ def test_numerical_binding_replacement_in_append_multiplication(
 def test_shared_unsigned_decoder_can_be_replaced(monkeypatch):
     from qualtran._infra.data_types import _UInt
 
-    import flagquantum.simulation.finite_field_encoding as native
+    import flagquantum.simulation.encoding.finite_field_encoding as native
 
     field = native.FiniteFieldEncoding(2, 3)
     bits = np.asarray([[0, 1, 1], [1, 0, 1]], dtype=np.uint8)

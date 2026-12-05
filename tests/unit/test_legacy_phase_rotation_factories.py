@@ -22,9 +22,6 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
     ResolvedArgument,
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_phase_rotation_factories import (
-    phase_rotation_factories,
-)
 from flagquantum.compiler.registers.phase.rz_phase_gradient_component import (
     rz_via_phase_gradient_program,
 )
@@ -38,8 +35,11 @@ from flagquantum.core.ir.program import (
     ProgramRecord,
     verify_program_record,
 )
-from flagquantum.core.ir.program.register_types import fixed_point_register_type
+from flagquantum.core.types.register_types import fixed_point_register_type
 from flagquantum.dynamic import DynamicCircuit
+from flagquantum.ecosystem.legacy.phase_rotation_factories import (
+    phase_rotation_factories,
+)
 from flagquantum.errors import SerializationError
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_component_graph import _native_trace, _source_trace

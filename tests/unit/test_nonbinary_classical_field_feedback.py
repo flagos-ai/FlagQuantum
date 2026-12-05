@@ -20,8 +20,8 @@ from flagquantum.compiler.registers.component_classical_control import (
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic.execution import run_dynamic
-from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
-from flagquantum.simulation.finite_field_polynomial_encoding import (
+from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
+from flagquantum.simulation.encoding.finite_field_polynomial_encoding import (
     FiniteFieldPolynomialEncoding,
 )
 from tests.unit.measurement_checks import forced_branch
@@ -227,12 +227,12 @@ def test_nonbinary_word_and_measured_child_all_histories(
     )
     from flagquantum.core.ir import CircuitIR, Instruction
     from flagquantum.core.ir.program import ProgramRecord
-    from flagquantum.core.ir.program.register_types import (
+    from flagquantum.core.types.register_types import (
         classical_bit_type,
         quantum_bit_type,
     )
-    from flagquantum.core.ir.program.registers import Register, RegisterSide
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.registers import Register, RegisterSide
+    from flagquantum.core.types.signatures import Signature
 
     codec, source_type = fixture(characteristic, degree, polynomial_degree)
     dtype = codec.register_type(classical=True)
@@ -322,8 +322,8 @@ def test_shaped_nonbinary_groups_keep_row_major_coefficients_and_feedback() -> N
     from flagquantum.compiler.registers.component_gate_function import bit_gate_function
     from flagquantum.core.ir import CircuitIR, Instruction
     from flagquantum.core.ir.program import ProgramRecord
-    from flagquantum.core.ir.program.register_types import quantum_bit_type
-    from flagquantum.core.ir.program.registers import Register
+    from flagquantum.core.types.register_types import quantum_bit_type
+    from flagquantum.core.types.registers import Register
 
     field, source_field = fixture(3, 1, None)
     polynomial, source_polynomial = fixture(3, 1, 1)

@@ -9,7 +9,8 @@ from __future__ import annotations
 
 from typing import cast
 
-from ....core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
+
 from ..._component_trace.symbolic_math import SymbolicInt, bit_length, floor, log2, smax
 from ..comparison.less_than import source_less_than_constant_cost
 from ..control.control_predicate_resource_model import control_predicate_cost

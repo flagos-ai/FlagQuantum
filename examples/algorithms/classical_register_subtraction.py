@@ -16,8 +16,8 @@ from flagquantum.compiler.registers.arithmetic.constant_add_resource_model impor
 from flagquantum.core.ir import CircuitIR
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.experimental.dynamic import run_dynamic
-from flagquantum.simulation.classical_negation import negate_classical_value
-from flagquantum.simulation.classical_subtraction import (
+from flagquantum.simulation.classical.arithmetic.negation import negate_classical_value
+from flagquantum.simulation.classical.arithmetic.subtraction import (
     subtract_classical_values,
     subtract_from_classical_values,
 )

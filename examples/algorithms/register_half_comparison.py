@@ -21,7 +21,7 @@ from flagquantum.compiler.registers.comparison.half_ordering import (
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     signed_register_type,
     unsigned_register_type,
 )

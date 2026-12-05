@@ -8,9 +8,10 @@
 from collections.abc import Hashable
 from typing import cast
 
-from ....core.ir.program.register_types import bounded_unsigned_register_type
-from ....core.ir.program.registers import Register, RegisterType
-from ....core.ir.program.signatures import Signature
+from flagquantum.core.types.register_types import bounded_unsigned_register_type
+from flagquantum.core.types.registers import Register, RegisterType
+from flagquantum.core.types.signatures import Signature
+
 from ..._component_trace.resource_model import ComponentCost, CostCall, GateCost
 from ..._component_trace.symbolic_math import SymbolicInt, ceil, log2, smax
 from ..comparison.compare_exchange import (

@@ -21,7 +21,7 @@ from flagquantum.compiler.registers.lookup.swap_with_zero_component import (
     swap_with_zero_program,
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_component_graph import _native_trace, _source, _source_trace
 

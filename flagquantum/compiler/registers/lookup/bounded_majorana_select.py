@@ -7,7 +7,8 @@
 
 from math import prod
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..._component_trace.resource_model import ComponentCost, GateCost
 from ..bits.bitwise import _validate_wires
 from .unary_iteration import (

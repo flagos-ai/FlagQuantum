@@ -13,7 +13,7 @@ from typing import Any
 
 import numpy as np
 
-from flagquantum.synth import _zsqrt2 as rings
+from flagquantum.compiler.synthesis.rotations import _zsqrt2 as rings
 from tests.unit import rotation_ring_fixtures as tu
 
 pytestmark = pytest.mark.unit
@@ -220,7 +220,11 @@ def test_constants_integer_admission_failures_and_exact_factor_pairs(
 def test_radius_helpers_use_the_matching_precision_backend(locked_ring: Any) -> None:
     import mpmath
 
-    from flagquantum.synth._rotation_math import MathConfig, NumpyConfig, with_dps
+    from flagquantum.compiler.synthesis.rotations._rotation_math import (
+        MathConfig,
+        NumpyConfig,
+        with_dps,
+    )
 
     source_math = pytest.importorskip("qualtran.rotation_synthesis._math_config")
     with mpmath.workdps(mpmath.mp.dps):

@@ -9,7 +9,8 @@
 from collections.abc import Hashable
 from typing import Literal
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..._component_trace.qec_gate_cost import QECGateCost
 from ..._component_trace.symbolic_math import SymbolicInt, smax
 from ..arithmetic.out_of_place_add_resource_model import (

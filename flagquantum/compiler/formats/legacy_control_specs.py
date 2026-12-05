@@ -11,7 +11,8 @@ from typing import Any, TypeAlias, cast
 import numpy as np
 from numpy.typing import NDArray
 
-from ...core.ir.program.registers import RegisterType
+from flagquantum.core.types.registers import RegisterType
+
 from ...errors import SerializationError
 from ..registers.control.control_predicate import ControlRegister, IntegerEncoding
 from ._legacy_protobuf import message_factory, parse_message

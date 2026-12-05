@@ -11,7 +11,7 @@ from flagquantum.core.ir.program.register_verifier import (
     executable_register_width,
     logical_classical_register_width,
 )
-from flagquantum.core.ir.program.registers import RegisterType
+from flagquantum.core.types.registers import RegisterType
 from tests.unit.test_classical_word_program import read_function
 from tests.unit.test_logical_register_types import identity
 

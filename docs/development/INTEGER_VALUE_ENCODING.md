@@ -57,7 +57,7 @@ A minimal numerical example uses only native interfaces:
 
 ```python
 import numpy as np
-from flagquantum.simulation.integer_encoding import integer_to_bits, integer_from_bits, integer_array_to_bits
+from flagquantum.simulation.encoding.integer_encoding import integer_to_bits, integer_from_bits, integer_array_to_bits
 assert integer_to_bits(-2, 3, signed=True) == [1, 1, 0]
 assert integer_from_bits([1, 1, 0], 3, signed=True) == -2
 np.testing.assert_array_equal(integer_array_to_bits(np.array([1, 2]), 2), [[0, 1], [1, 0]])

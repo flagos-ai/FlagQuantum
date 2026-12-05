@@ -30,20 +30,20 @@ pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
 
 def _children() -> dict[str, Any]:
-    from flagquantum.compiler.formats.legacy_bookkeeping_factories import (
+    from flagquantum.ecosystem._component_library import arithmetic_library_factories
+    from flagquantum.ecosystem.legacy.bookkeeping_factories import (
         bookkeeping_factories,
     )
-    from flagquantum.compiler.formats.legacy_grid_inverse_sqrt_factories import (
+    from flagquantum.ecosystem.legacy.grid_inverse_sqrt_factories import (
         grid_inverse_sqrt_factories,
     )
-    from flagquantum.compiler.formats.legacy_grid_qvr_factories import (
+    from flagquantum.ecosystem.legacy.grid_qvr_factories import (
         grid_qvr_factories,
     )
-    from flagquantum.compiler.formats.legacy_product_model_factories import (
+    from flagquantum.ecosystem.legacy.product_model_factories import (
         product_model_factories,
     )
-    from flagquantum.compiler.formats.legacy_qrom_factories import qrom_factories
-    from flagquantum.ecosystem._component_library import arithmetic_library_factories
+    from flagquantum.ecosystem.legacy.qrom_factories import qrom_factories
 
     return {
         **bookkeeping_factories(),
@@ -164,7 +164,7 @@ def test_complete_custom_banks_and_source_resource_categories(
     from qualtran.bloqs.chemistry.trotter.grid_ham.potential import PairPotential
     from qualtran.resource_counting import QECGatesCost, QubitCount, get_cost_value
 
-    from flagquantum.algorithms.primitives.grid_potential_resource_model import (
+    from flagquantum.algorithms.chemistry.grid.potential_resource_model import (
         source_grid_pair_potential_cost,
     )
     from flagquantum.compiler._component_trace.resource_model import (
@@ -292,7 +292,7 @@ def test_source_empty_pair_loop_keeps_identity_and_still_computes_default_data(
 ) -> None:
     from qualtran.bloqs.chemistry.trotter.grid_ham.potential import PotentialEnergy
 
-    from flagquantum.compiler.formats.legacy_grid_potential_factories import (
+    from flagquantum.ecosystem.legacy.grid_potential_factories import (
         grid_potential_factories,
     )
     from flagquantum.errors import SerializationError
@@ -399,11 +399,11 @@ def test_symbolic_target_keeps_full_logical_source_recipe_and_width_poly_codec_f
     import sympy
     from qualtran.bloqs.chemistry.trotter.grid_ham.potential import PairPotential
 
-    from flagquantum.compiler.formats.legacy_grid_potential_factories import (
-        grid_potential_factories,
-    )
     from flagquantum.compiler.registers.register_binding import bind_register_program
     from flagquantum.core.ir.program import FunctionRecord
+    from flagquantum.ecosystem.legacy.grid_potential_factories import (
+        grid_potential_factories,
+    )
     from tests.unit.test_subtraction_foreign_file import native_signature
 
     data = _pair().qrom_data

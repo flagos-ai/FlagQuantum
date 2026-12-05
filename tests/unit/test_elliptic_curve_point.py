@@ -14,7 +14,7 @@ from itertools import product
 
 import pytest
 
-from flagquantum.algorithms.primitives.elliptic_curve_point import ECPoint
+from flagquantum.algorithms.cryptography.elliptic_curve_point import ECPoint
 
 pytestmark = pytest.mark.unit
 

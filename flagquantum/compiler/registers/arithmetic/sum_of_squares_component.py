@@ -4,8 +4,9 @@
 
 """Shaped sum-of-squares results through shared measured column calls."""
 
+from flagquantum.core.types.registers import Register, RegisterType
+
 from ....core.ir.program import ProgramRecord
-from ....core.ir.program.registers import Register, RegisterType
 from .column_result_component import column_result_program
 from .integer_square import _square_terms, sum_of_squares_requirements
 

@@ -28,11 +28,11 @@ from flagquantum.compiler._component_trace.resource_width import (
     query_resource_logical_width,
 )
 from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
-from flagquantum.drawer.call_graph import (
+from flagquantum.drawer.resources.call_graph import (
     GateAggregation,
     export_resource_call_graph_dot,
 )
-from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
+from tools.ci.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 

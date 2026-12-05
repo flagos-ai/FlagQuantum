@@ -13,7 +13,7 @@ try:
 except ModuleNotFoundError as error:
     unavailable_reference(error)
 
-from flagquantum.simulation.classical_control_activation import (
+from flagquantum.simulation.classical.control.control_activation import (
     classical_controls_active,
 )
 from tests.unit.test_classical_comparison import compare_calls
@@ -100,7 +100,7 @@ def test_inactive_first_clause_does_not_touch_later_array_conversion() -> None:
 def test_real_symbolic_classifier_replacement_precedes_value_count(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import flagquantum.simulation.classical_control_activation as module
+    import flagquantum.simulation.classical.control.control_activation as module
 
     calls: list[tuple[object, ...]] = []
 

@@ -31,9 +31,6 @@ except ModuleNotFoundError as _reference_import_error:
 import pytest
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
-from flagquantum.compiler.formats.legacy_alias_preparation_factories import (
-    alias_preparation_factories,
-)
 from flagquantum.compiler.formats.legacy_component_resolution import (
     ResolvedArgument,
     resolve_component_program,
@@ -41,7 +38,7 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     bounded_unsigned_register_type,
     fixed_point_register_type,
     montgomery_register_type,
@@ -49,10 +46,13 @@ from flagquantum.core.ir.program.register_types import (
     signed_register_type,
     unsigned_register_type,
 )
-from flagquantum.core.ir.program.registers import Register, RegisterType
+from flagquantum.core.types.registers import Register, RegisterType
 from flagquantum.dynamic import DynamicCircuit
+from flagquantum.ecosystem.legacy.alias_preparation_factories import (
+    alias_preparation_factories,
+)
 from flagquantum.errors import SerializationError
-from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
+from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_component_graph import _native_trace, _source_trace
 from tests.unit.test_legacy_arithmetic_factories import _library

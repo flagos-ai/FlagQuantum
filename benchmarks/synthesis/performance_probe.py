@@ -45,7 +45,10 @@ def stage_of(module: str, function: str) -> Stage | None:
         )
     ):
         return "C6"
-    if module == "flagquantum.core.ir" and function in {
+    if module in {
+        "flagquantum.core.ir",
+        "flagquantum.core.ir.circuit",
+    } and function in {
         "__init__",
         "__post_init__",
         "to_dict",

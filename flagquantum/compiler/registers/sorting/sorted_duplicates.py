@@ -6,10 +6,11 @@
 
 """Detect adjacent duplicates in a sorted register list."""
 
-from ....core.ir import Instruction
-from ....core.ir.program.register_types import quantum_bit_type
-from ....core.ir.program.registers import Register, RegisterType
-from ....core.ir.program.signatures import Signature
+from flagquantum.core.ir.circuit import Instruction
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register, RegisterType
+from flagquantum.core.types.signatures import Signature
+
 from ..._component_trace.symbolic_math import SymbolicInt
 from ..bits.bitwise import _validate_wires
 from ..comparison.half_ordering import half_compare_ir, half_compare_outputs

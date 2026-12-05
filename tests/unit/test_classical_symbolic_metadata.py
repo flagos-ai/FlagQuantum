@@ -12,11 +12,15 @@ except ModuleNotFoundError as _reference_import_error:
 import pytest
 import sympy
 
-from flagquantum.core.ir.program import register_types as types
-from flagquantum.core.ir.program.registers import Register, RegisterType
-from flagquantum.simulation.classical_domains import register_classical_domain
-from flagquantum.simulation.classical_register_codec import decode_register_bits
-from flagquantum.simulation.classical_typed_values import (
+from flagquantum.core.types import register_types as types
+from flagquantum.core.types.registers import Register, RegisterType
+from flagquantum.simulation.classical.components.domains import (
+    register_classical_domain,
+)
+from flagquantum.simulation.classical.components.register_codec import (
+    decode_register_bits,
+)
+from flagquantum.simulation.classical.components.typed_values import (
     collect_typed_register_value,
 )
 from tests.unit.test_classical_typed_values import compare
@@ -101,7 +105,7 @@ def test_symbolic_domains_match_source_without_numerical_substitution(
 
 
 def test_symbolic_codec_still_refuses_and_unknown_metadata_is_not_accepted() -> None:
-    from flagquantum.simulation.classical_register_metadata import (
+    from flagquantum.simulation.classical.components.register_metadata import (
         value_register_metadata,
     )
 

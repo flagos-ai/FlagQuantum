@@ -21,7 +21,7 @@ import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum import Circuit
-from flagquantum.algorithms.primitives.double_factorization_encoding_model import (
+from flagquantum.algorithms.chemistry.factorization.double_factorization_encoding_model import (
     source_double_factorization_block_encoding_cost,
     source_double_factorization_one_body_cost,
 )
@@ -45,7 +45,7 @@ from flagquantum.core.ir.program import (
     program_to_circuit,
     verify_program_record,
 )
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.core.types.registers import Register
 from flagquantum.ecosystem.cirq._register_emitter import import_register_emitter
 from flagquantum.ecosystem.cirq._register_graph import import_register_graph
 from flagquantum.ecosystem.cirq.models import CirqConversionError

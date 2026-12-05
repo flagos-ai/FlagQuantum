@@ -11,8 +11,8 @@ from datetime import datetime
 from typing import Any, Literal, cast
 
 from flagquantum.compute.remote.qpu import DeploymentResult, ProviderTaskHandle
+from flagquantum.core.ir.circuit import ensure_circuit_ir
 
-from ..core.ir import ensure_circuit_ir
 from ._statistics import finite_shot_tv_radius
 from .experiment import TwinExperiment, TwinHardwareReport
 from .model import QPUDigitalTwin, TwinSnapshot

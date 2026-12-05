@@ -6,7 +6,8 @@
 
 """Controlled modular subtraction with unconditional source conjugation stages."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..arithmetic.addition import add_constant_adjoint_ir, add_constant_ir
 from ..bits.bitwise import bitwise_not_ir
 from .controlled_modular_addition import (

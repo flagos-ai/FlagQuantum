@@ -20,7 +20,7 @@ from flagquantum.compiler.registers.sorting.permutation_declaration import (
     PermutationCycleDeclaration,
     PermutationDeclaration,
 )
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 
 PermutationExample = tuple[str, Signature, Hashable, dict[Hashable, SymbolicInt]]
 

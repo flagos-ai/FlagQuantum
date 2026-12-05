@@ -13,10 +13,16 @@ from flagquantum.compiler._component_trace.call_graph import (
     symbolic_call_graph,
 )
 from flagquantum.compiler._component_trace.resource_generalization import CliffordCall
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.drawer.register_score import RegisterStep, layout_register_score
-from flagquantum.drawer.register_score_data import MusicalScoreData, register_score_data
-from flagquantum.simulation.classical_truth_table import (
+from flagquantum.core.types.signatures import Signature
+from flagquantum.drawer.registers.register_score import (
+    RegisterStep,
+    layout_register_score,
+)
+from flagquantum.drawer.registers.register_score_data import (
+    MusicalScoreData,
+    register_score_data,
+)
+from flagquantum.simulation.classical.components.truth_table import (
     format_classical_truth_table,
     register_classical_truth_table,
 )

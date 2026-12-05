@@ -10,11 +10,16 @@ from typing import Any, cast
 
 import numpy as np
 
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+from flagquantum.ecosystem.legacy.word_factories import _rename_program
+
 from ..compiler.formats.legacy_control_specs import (
     control_registers_from_spec,
     deserialize_control_spec,
 )
-from ..compiler.formats.legacy_word_factories import _rename_program
 from ..compiler.registers.component_adjoint import adjoint_component_calls
 from ..compiler.registers.component_builder import (
     BindingCollection,
@@ -32,11 +37,7 @@ from ..compiler.registers.control.specialized_component_control import (
 from ..compiler.registers.lookup.pauli_select_component import (
     pauli_select_component_pair,
 )
-from ..core.ir import CircuitIR, Instruction
 from ..core.ir.program import ProgramRecord
-from ..core.ir.program.register_types import quantum_bit_type
-from ..core.ir.program.registers import Register
-from ..core.ir.program.signatures import Signature
 from ..errors import SerializationError
 from ._default_linear_combination_oracles import _signature
 from ._pauli_select_rows import (

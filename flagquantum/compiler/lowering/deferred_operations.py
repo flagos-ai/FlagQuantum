@@ -8,7 +8,8 @@ from typing import TYPE_CHECKING
 
 import torch
 
-from ...core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ...errors import ValidationError
 
 if TYPE_CHECKING:

@@ -5,7 +5,8 @@
 
 """Fixed-point reciprocal via a power-of-two seed and widened Newton steps."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..bits.bitwise import _validate_wires, xor_ir
 from .reciprocal_newton import reciprocal_newton_requirements, reciprocal_newton_step_ir
 from .reciprocal_seed import reciprocal_seed_ir

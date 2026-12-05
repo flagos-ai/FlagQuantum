@@ -24,10 +24,6 @@ from flagquantum.compiler.formats.legacy_component_library import (
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_modular_multiplication_factories import (
-    modular_multiplication_factories,
-)
-from flagquantum.compiler.formats.legacy_word_factories import _rename_program
 from flagquantum.compiler.registers.component_definition_match import (
     _named_definitions,
     matches_component_definition,
@@ -35,6 +31,10 @@ from flagquantum.compiler.registers.component_definition_match import (
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
 from flagquantum.ecosystem._rsa_component_library import rsa_component_factories
+from flagquantum.ecosystem.legacy.modular_multiplication_factories import (
+    modular_multiplication_factories,
+)
+from flagquantum.ecosystem.legacy.word_factories import _rename_program
 from tests.unit.test_cirq_decomposition_file import locked_source as locked_source
 from tests.unit.test_component_graph import _native_trace, _source_trace
 from tests.unit.test_legacy_arithmetic_factories import _library

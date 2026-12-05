@@ -8,19 +8,20 @@
 from collections.abc import Callable
 from typing import Any, cast
 
+from flagquantum.core.types.signatures import Signature
+from flagquantum.ecosystem.legacy.linear_combination_factories import (
+    ExactPair,
+    LinearCombinationContext,
+)
+from flagquantum.ecosystem.legacy.modular_addition_factories import _integer
+
 from ..compiler.formats.legacy_component_arguments import (
     ComponentArgument,
     deserialize_component_argument,
     serialize_component_argument,
 )
 from ..compiler.formats.legacy_component_library import deserialize_component_library
-from ..compiler.formats.legacy_linear_combination_factories import (
-    ExactPair,
-    LinearCombinationContext,
-)
-from ..compiler.formats.legacy_modular_addition_factories import _integer
 from ..core.ir.program import ProgramRecord
-from ..core.ir.program.signatures import Signature
 from ..core.value_math import SymbolicInt
 from ..errors import SerializationError
 

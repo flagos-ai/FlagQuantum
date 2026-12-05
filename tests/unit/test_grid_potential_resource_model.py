@@ -6,7 +6,7 @@ from itertools import combinations
 
 import pytest
 
-from flagquantum.algorithms.primitives.grid_potential_resource_model import (
+from flagquantum.algorithms.chemistry.grid.potential_resource_model import (
     source_grid_pair_potential_cost,
     source_grid_pair_potential_signature,
     source_grid_potential_cost,
@@ -25,8 +25,8 @@ def test_grid_package_exports_have_native_operation_owners():
     from qualtran.bloqs.chemistry.trotter import grid_ham
     from qualtran.bloqs.chemistry.trotter.grid_ham import kinetic, potential
 
-    from flagquantum.algorithms.primitives.grid_kinetic import GridKineticEnergy
-    from flagquantum.algorithms.primitives.grid_potential import (
+    from flagquantum.algorithms.chemistry.grid.kinetic import GridKineticEnergy
+    from flagquantum.algorithms.chemistry.grid.potential import (
         GridPairPotential,
         GridPotentialEnergy,
     )
@@ -211,7 +211,7 @@ def test_source_potential_graph_and_pair_count(electrons, grid, poly):
 def test_pair_potential_consumes_replaceable_shared_addition_models(
     monkeypatch, legacy
 ):
-    import flagquantum.algorithms.primitives.grid_potential_resource_model as module
+    import flagquantum.algorithms.chemistry.grid.potential_resource_model as module
     from flagquantum.compiler._component_trace.resource_model import (
         ComponentCost,
         GateCost,

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import torch
 
-from flagquantum.core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
 from flagquantum.core.operators.schema import canonical_opcode
 from flagquantum.simulation.gate_matrix import gate_matrix as _gate_matrix
 from flagquantum.simulation.statevector.diagonal_matrix_dispatch import (

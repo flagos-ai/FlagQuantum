@@ -13,7 +13,11 @@ from flagquantum.core.ir.program import (
     ValueRef,
     verify_program_record,
 )
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.ir.program.register_verifier import (
+    executable_classical_register_width,
+    register_port_types,
+)
+from flagquantum.core.types.register_types import (
     classical_bit_type,
     classical_bounded_unsigned_register_type,
     classical_fixed_point_register_type,
@@ -22,11 +26,7 @@ from flagquantum.core.ir.program.register_types import (
     classical_signed_register_type,
     classical_unsigned_register_type,
 )
-from flagquantum.core.ir.program.register_verifier import (
-    executable_classical_register_width,
-    register_port_types,
-)
-from flagquantum.core.ir.program.registers import Register, RegisterSide, RegisterType
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
 
 pytestmark = pytest.mark.unit
 TYPES = (

@@ -45,9 +45,6 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
     ResolvedArgument,
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_constant_control_factories import (
-    constant_control_factories,
-)
 from flagquantum.compiler.registers.arithmetic.constant_addition_component import (
     constant_addition_program,
 )
@@ -60,10 +57,13 @@ from flagquantum.compiler.registers.component_definition_match import (
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
-from flagquantum.core.ir.program.register_types import quantum_bit_type
-from flagquantum.core.ir.program.registers import Register, RegisterSide, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
+from flagquantum.core.types.signatures import Signature
 from flagquantum.dynamic import DynamicCircuit
+from flagquantum.ecosystem.legacy.constant_control_factories import (
+    constant_control_factories,
+)
 from flagquantum.errors import SerializationError
 from flagquantum.runtime.dynamic.execution import run_dynamic
 from tests.unit.measurement_checks import forced_branch

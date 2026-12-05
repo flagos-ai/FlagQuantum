@@ -14,9 +14,11 @@ except ModuleNotFoundError as _reference_import_error:
     unavailable_reference(_reference_import_error)
 import pytest
 
-from flagquantum.core.ir.program.registers import Register, RegisterType
-from flagquantum.simulation.classical_distributions import ClassicalDistribution
-from flagquantum.simulation.classical_typed_values import (
+from flagquantum.core.types.registers import Register, RegisterType
+from flagquantum.simulation.classical.components.distributions import (
+    ClassicalDistribution,
+)
+from flagquantum.simulation.classical.components.typed_values import (
     bind_typed_register_values,
     collect_typed_register_value,
 )
@@ -140,7 +142,7 @@ def test_symbolic_scalar_bypasses_validator_but_sampled_value_does_not(
 def test_metadata_refusal_and_field_override_replaces_resolution(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import flagquantum.simulation.classical_typed_values as owner
+    import flagquantum.simulation.classical.components.typed_values as owner
 
     dtype, _ = pair("uint")
     functions: list[Callable[[Register], object]] = [

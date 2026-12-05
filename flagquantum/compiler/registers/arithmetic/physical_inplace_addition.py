@@ -4,7 +4,8 @@
 
 """Export physical in-place addition and subtraction over fixed ports."""
 
-from ....core.ir import CircuitIR
+from flagquantum.core.ir.circuit import CircuitIR
+
 from ..._component_trace.trace import ComponentCall
 from ...artifacts.reversible_phase import ReversiblePhaseProgram
 from ...lowering.reversible_phase import lower_reversible_phase

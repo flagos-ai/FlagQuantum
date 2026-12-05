@@ -10,7 +10,7 @@ explicit declaration rows. It produces DOT for the existing bounded SVG renderer
 
 ```python
 from flagquantum.compiler._component_trace.resource_generalization import ControlledSwapCall
-from flagquantum.drawer.call_graph import export_resource_call_graph_dot
+from flagquantum.drawer.resources.call_graph import export_resource_call_graph_dot
 
 root = ControlledSwapCall(3, approximate=True)
 dot = export_resource_call_graph_dot(

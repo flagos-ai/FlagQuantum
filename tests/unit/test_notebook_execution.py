@@ -33,8 +33,8 @@ from nbformat import NotebookNode
 
 from tests.unit.notebook_data import installed_jupyter_data
 from tests.unit.test_development_tools import REFERENCE, load_source
+from tools.ci.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 from tools.development import notebook_execution as native
-from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 
 pytestmark = [
     pytest.mark.unit,

@@ -13,8 +13,8 @@ except ModuleNotFoundError:
     )
 
 from flagquantum.compiler.registers.control.control_predicate import ControlRegister
-from flagquantum.core.ir.program.register_types import fixed_point_register_type
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.core.types.register_types import fixed_point_register_type
+from flagquantum.core.types.registers import Register
 from tests.unit import test_component_structured_control as structured
 from tests.unit import test_field_control_component as field
 from tests.unit.test_register_bindings import SourceContract
@@ -51,7 +51,9 @@ def fixture(
     dtype = source_dtype(port)
     bit = case[0][3][0]
     value = dtype.from_bits([bit])
-    from flagquantum.simulation.fixed_point_encoding import fixed_point_real_value
+    from flagquantum.simulation.encoding.fixed_point_encoding import (
+        fixed_point_real_value,
+    )
 
     fraction = int(case[0][0].removeprefix("QFxp"))
     real_value = bit / (2**fraction)

@@ -22,9 +22,9 @@ from flagquantum.compiler.registers.component_gate_function import bit_gate_func
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.core.ir.program.register_bindings import RegisterBinding
-from flagquantum.core.ir.program.registers import Register, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.drawer.component_debug_text import (
+from flagquantum.core.types.registers import Register, RegisterType
+from flagquantum.core.types.signatures import Signature
+from flagquantum.drawer.components.component_debug_text import (
     format_component_debug_text,
     format_component_summary,
 )

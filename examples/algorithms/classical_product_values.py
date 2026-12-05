@@ -12,10 +12,10 @@ from flagquantum.compiler.registers.arithmetic.integer_square import integer_squ
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.experimental.dynamic import run_dynamic
-from flagquantum.simulation.classical_product_accumulation import (
+from flagquantum.simulation.classical.arithmetic.product_accumulation import (
     accumulate_product_classical_values,
 )
-from flagquantum.simulation.classical_square import square_classical_values
+from flagquantum.simulation.classical.arithmetic.square import square_classical_values
 
 
 @dataclass(frozen=True)

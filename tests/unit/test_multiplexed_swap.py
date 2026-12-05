@@ -16,11 +16,11 @@ from flagquantum.compiler.registers.lookup.multiplexed_swap import (
     multiplexed_cswap_ir,
     source_multiplexed_cswap_cost,
 )
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     bounded_unsigned_register_type,
     quantum_bit_type,
 )
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.core.types.registers import Register
 from flagquantum.qec.resources.estimation import estimate_ftqc_resources
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_register_constant_addition import reference_arithmetic_gates

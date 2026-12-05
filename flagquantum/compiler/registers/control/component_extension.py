@@ -7,9 +7,10 @@
 
 from collections.abc import Callable, Mapping
 
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+
 from ....core.ir.program import ProgramRecord
-from ....core.ir.program.registers import Register
-from ....core.ir.program.signatures import Signature
 from ..component_builder import BindingCollection, ComponentProgramBuilder
 from ..component_control import (
     ControlAdder,

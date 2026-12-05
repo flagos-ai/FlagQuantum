@@ -3,12 +3,13 @@
 from collections.abc import Iterator
 from typing import Any
 
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
+from flagquantum.core.types.signatures import Signature
+
 from ...compiler.registers.arithmetic.integer_square import (
     integer_square_ir,
     integer_square_workspace_size,
 )
-from ...core.ir import CircuitIR, Instruction
-from ...core.ir.program.signatures import Signature
 from ._register_export import export_register_cirq
 from .conversion import _cirq
 

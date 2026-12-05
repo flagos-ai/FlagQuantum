@@ -5,7 +5,8 @@
 
 """Select a QROM word by XOR while restoring clean or borrowed banks."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..bits.bitwise import _validate_wires, xor_ir
 from ..control.control_predicate import ControlRegister
 from ..control.controlled_component import controlled_component_ir

@@ -14,7 +14,7 @@ from flagquantum.compiler.registers.register_binding import (
 )
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from flagquantum.dynamic import DynamicCircuit
 from tests.unit.measurement_checks import certified_and_channel_map
 from tests.unit.sparse_register_execution import execute_sparse_register

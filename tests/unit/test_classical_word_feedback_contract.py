@@ -21,8 +21,8 @@ from flagquantum.compiler.registers.component_feedback import (
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.register_types import quantum_bit_type
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register
 
 try:
     import tomllib

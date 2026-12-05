@@ -2,9 +2,10 @@
 
 from dataclasses import dataclass
 
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
+
 from ...circuit import Circuit, _CircuitOperation
 from ...compiler.registers.bits.bitwise import _validate_wires
-from ...core.ir import CircuitIR, Instruction
 
 
 def _validate_block_work(

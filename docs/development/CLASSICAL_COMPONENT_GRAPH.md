@@ -13,7 +13,7 @@ Qualtran v0.7.0 `drawing/classical_sim_graph.py` at commit
 | `cxn_label` | Drawer resolves the connection's producer SSA value and stringifies its assignment |
 | `cxn_edge` | Shared compact component graph with value label, floating label, font size 10, dark-blue text, dot arrowhead and arrow size 0.25 |
 
-The owner is `flagquantum/drawer/classical_component_graph.py`. Its edge attributes
+The owner is `flagquantum/drawer/components/classical_component_graph.py`. Its edge attributes
 feed the existing compact `component_graph.py` renderer. The width, typed and
 classical drawings share formal boundary names, port tables and connections.
 Component score, register lifetimes, instance ordinals and lane assignment remain

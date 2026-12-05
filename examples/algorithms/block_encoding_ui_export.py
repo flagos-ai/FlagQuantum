@@ -17,6 +17,10 @@ from pathlib import Path
 from typing import TypeAlias
 
 import numpy as np
+from flagquantum_validation.component_examples import (
+    ComponentDocumentation,
+    ComponentExample,
+)
 from sympy import Symbol, symbols
 
 from examples.algorithms.hubbard_lcu_catalog import HubbardLCUExample
@@ -63,11 +67,7 @@ from flagquantum.algorithms.primitives.unitary_block_encoding import (
     UnitaryBlockEncoding,
 )
 from flagquantum.core.ir import Instruction
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum_validation.component_examples import (
-    ComponentDocumentation,
-    ComponentExample,
-)
+from flagquantum.core.types.signatures import Signature
 from tools.development.component_ui_export import (
     component_filename,
     export_component_ui,

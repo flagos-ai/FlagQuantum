@@ -4,10 +4,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from flagquantum.core.ir import ensure_circuit_ir
+from flagquantum.core.ir.circuit import CircuitIR, ensure_circuit_ir
 from flagquantum.runtime.distributed import placement as _placement
 
-from .....core.ir import CircuitIR
 from ....distributed.backend_policy import DistributedBackendPolicy
 from ..common import communication_tier as _communication_tier
 from ..common import rank_for_qubit as _rank_for_qubit

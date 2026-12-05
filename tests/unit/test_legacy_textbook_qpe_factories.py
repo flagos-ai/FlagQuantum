@@ -20,11 +20,11 @@ import torch
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_textbook_qpe_factories import (
-    textbook_qpe_library_factories,
-)
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
+from flagquantum.ecosystem.legacy.textbook_qpe_factories import (
+    textbook_qpe_library_factories,
+)
 from flagquantum.errors import SerializationError
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_component_graph import _native_trace, _source_trace
@@ -48,10 +48,10 @@ def test_stored_walk_qpe_uses_exact_owned_powers(
 
     from flagquantum import Circuit
     from flagquantum.algorithms.primitives._block_binding import _BoundBlockOperation
-    from flagquantum.compiler.formats.legacy_textbook_qpe_factories import ExactPair
-    from flagquantum.compiler.formats.legacy_word_factories import _rename_program
     from flagquantum.compiler.registers.component_power import power_word_program
     from flagquantum.core.ir.program import FunctionRecord
+    from flagquantum.ecosystem.legacy.textbook_qpe_factories import ExactPair
+    from flagquantum.ecosystem.legacy.word_factories import _rename_program
     from tests.unit.test_qubitization_phase_estimation_component import (
         _dependencies,
         _snapshot_program,
@@ -171,11 +171,11 @@ def test_owned_controlled_powers_preserve_stored_qpe(width: int) -> None:
     from flagquantum.algorithms.primitives.phase_estimation_window import (
         rectangular_window_program,
     )
-    from flagquantum.compiler.formats.legacy_textbook_qpe_factories import ExactPair
     from flagquantum.compiler.registers.phase.phase_estimation_component import (
         _z_powers,
     )
     from flagquantum.core.ir.program import FunctionRecord
+    from flagquantum.ecosystem.legacy.textbook_qpe_factories import ExactPair
 
     prep = rectangular_window_program(width)
     baseline = _resolve(TextbookQPE(ZPowGate(0.468), RectangularWindowState(width)))
@@ -198,8 +198,8 @@ def test_owned_controlled_powers_preserve_stored_qpe(width: int) -> None:
             bit_gate_function,
         )
         from flagquantum.core.ir import CircuitIR, Instruction
-        from flagquantum.core.ir.program.register_types import quantum_bit_type
-        from flagquantum.core.ir.program.registers import Register
+        from flagquantum.core.types.register_types import quantum_bit_type
+        from flagquantum.core.types.registers import Register
 
         gate = bit_gate_function(
             "h",
@@ -365,7 +365,7 @@ def test_qpe_rejects_unowned_same_signature_children() -> None:
     from qualtran.bloqs.phase_estimation.qpe_window_state import RectangularWindowState
     from qualtran.bloqs.phase_estimation.text_book_qpe import TextbookQPE
 
-    from flagquantum.compiler.formats.legacy_fixed_gate_factories import (
+    from flagquantum.ecosystem.legacy.fixed_gate_factories import (
         fixed_gate_factories,
     )
 

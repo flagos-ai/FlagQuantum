@@ -8,7 +8,8 @@
 
 from collections.abc import Sequence
 
-from ....core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
+
 from ..._component_trace.trace import ComponentCall, ComponentTrace
 from ..primitives.measurement import ParityPhase, measure_x_clear_register_ir
 from .unary_iteration import append_unary_iteration

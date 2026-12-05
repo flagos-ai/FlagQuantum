@@ -23,7 +23,7 @@ from flagquantum.compiler.registers.lookup.recursive_lookup import (
     TableBit,
     recursive_lookup_operations,
 )
-from flagquantum.core.classical_dataflow import ClassicalXor
+from flagquantum.core.classical.dataflow import ClassicalXor
 from tests.unit.measurement_checks import expand_reset_branches, forced_branch
 
 pytestmark = pytest.mark.unit
@@ -397,7 +397,7 @@ def test_empty_table_matches_source_calls_and_every_complex_branch(
     n: int, controlled: bool, pauli: Literal["x", "z"]
 ) -> None:
     from flagquantum.compiler._component_trace.trace import ComponentTrace
-    from flagquantum.compiler.formats.kmx_block_marks import encode_kmx_block_marks
+    from flagquantum.compiler.formats.kmx.kmx_block_marks import encode_kmx_block_marks
 
     fixture = json.loads(
         (Path(__file__).parents[1] / "fixtures/kickmix_empty_lookup.json").read_text()

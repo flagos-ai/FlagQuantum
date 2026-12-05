@@ -22,13 +22,13 @@ from flagquantum.compiler._component_trace.resource_model import (
     CostCall,
     GateCost,
 )
-from flagquantum.drawer.call_graph import (
+from flagquantum.drawer.resources.call_graph import (
     GateAggregation,
     export_modeled_call_graph_dot,
     format_call_graph_cost_data,
     render_call_graph_svg,
 )
-from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
+from tools.ci.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 REFERENCE = Path(__file__).resolve().parents[3] / "ftqc-reference-env"
@@ -180,7 +180,7 @@ def test_existing_modeled_entry_preserves_full_costs(
 
 @pytest.mark.graphviz_render
 def test_formatting_callback_boundary_accepts_escape_sensitive_values() -> None:
-    from flagquantum.drawer.call_graph import export_call_graph_dot
+    from flagquantum.drawer.resources.call_graph import export_call_graph_dot
 
     data = {"root": {"A&B": "<tag>"}}
     with pytest.warns(UserWarning):

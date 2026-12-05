@@ -14,7 +14,7 @@ import numpy as np
 import torch
 from numpy.typing import NDArray
 
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from flagquantum.simulation.tensor_network.models import TensorNetworkNode
 from flagquantum.simulation.tensor_network.register_axis_groups import (
     group_register_outer_indices,
@@ -156,7 +156,7 @@ def test_actual_outer_groups_preserve_source_order_and_ignore_extras(
 
 @pytest.mark.parametrize("mixed", [False, True])
 def test_missing_input_is_reported_before_missing_output(mixed: bool) -> None:
-    from flagquantum.core.ir.program.registers import (
+    from flagquantum.core.types.registers import (
         Register,
         RegisterSide,
         RegisterType,

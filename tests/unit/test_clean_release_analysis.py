@@ -8,7 +8,7 @@ import torch
 
 from flagquantum import Circuit
 from flagquantum.core.ir import CircuitIR, Instruction
-from flagquantum.simulation._clean_releases import require_zero_releases
+from flagquantum.simulation.basis._clean_releases import require_zero_releases
 
 pytestmark = pytest.mark.unit
 
@@ -84,7 +84,7 @@ def test_unknown_phase_or_feedback_never_counts_as_a_proof(gate: Instruction) ->
 def test_invalid_layouts_and_expansion_budget_fail_closed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import flagquantum.simulation._clean_releases as analysis
+    import flagquantum.simulation.basis._clean_releases as analysis
 
     ir = CircuitIR(3, (Instruction("ccx", (0, 1, 2)),))
     with pytest.raises(ValueError, match="unique circuit wire"):

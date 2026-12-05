@@ -13,13 +13,13 @@ from flagquantum.compiler.registers.component_definition_match import (
     matches_component_definition,
 )
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.registers import Register, RegisterSide
-from flagquantum.drawer.register_score import RegisterStep
-from flagquantum.drawer.register_score_data import (
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.drawer.registers.register_score import RegisterStep
+from flagquantum.drawer.registers.register_score_data import (
     RegisterWireSymbolSupplier,
     SymbolClass,
 )
-from flagquantum.drawer.rotation_symbols import rotation_qubit_symbol
+from flagquantum.drawer.symbols.rotation_symbols import rotation_qubit_symbol
 
 
 def luis_perina_window_symbols(

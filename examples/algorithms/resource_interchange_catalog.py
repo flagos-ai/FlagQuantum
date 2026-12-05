@@ -28,7 +28,7 @@ from flagquantum.compiler.formats.legacy_component_library import (
     ComponentPort,
     LibraryBoundary,
 )
-from flagquantum.compiler.formats.qref_resources import (
+from flagquantum.compiler.formats.qref import (
     QrefComponent,
     qref_component,
     qref_component_graph,
@@ -36,7 +36,7 @@ from flagquantum.compiler.formats.qref_resources import (
 from flagquantum.compiler.registers.preparation.uniform_preparation_resource_model import (
     source_uniform_preparation_resource_formula,
 )
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.core.types.registers import Register
 from flagquantum.core.value_math import SymbolicInt
 
 from .alias_preparation_catalog import AliasPreparationExample

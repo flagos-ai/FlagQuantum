@@ -5,17 +5,17 @@
 """Hubbard examples for the GQSP Hamiltonian simulation notebook."""
 
 from examples.algorithms.hubbard_qubitization_resources import notebook_signature
+from flagquantum.algorithms.many_body.hubbard.prepare import PrepareHubbard
 from flagquantum.algorithms.primitives.hamiltonian_gqsp import (
     hamiltonian_gqsp_source_graph,
 )
-from flagquantum.algorithms.primitives.hubbard_prepare import PrepareHubbard
 from flagquantum.compiler._component_trace.call_graph import (
     SymbolicCallGraph,
     symbolic_call_graph,
 )
-from flagquantum.core.ir.program.register_types import quantum_bit_type
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
 from flagquantum.core.value_math import SymbolicInt, SymbolicReal, floor
 
 

@@ -17,8 +17,8 @@
 
 """Export synthesized single-qubit words as Quirk cell tokens."""
 
-from ..synth import _su2_ct
-from ..synth._clifford_t_repr import to_sequence
+from flagquantum.compiler.synthesis.rotations import _su2_ct
+from flagquantum.compiler.synthesis.rotations._clifford_t_repr import to_sequence
 
 
 def _to_quirk_name(name: str, allow_global_phase: bool = False) -> str:

@@ -15,12 +15,12 @@ FlagQuantum's algorithm primitives. Each source alias has one existing owner.
 
 | Source alias | Existing native owner | Existing acceptance evidence |
 | --- | --- | --- |
-| ECPoint | `algorithms/primitives/elliptic_curve_point.py`, ECPoint | Every point pair on two small curves, nonnegative multiples and symbolic coordinates; source negative-scalar defect recorded separately |
-| ECAdd | `algorithms/primitives/elliptic_curve_addition.py`, EllipticCurveAddition | All six arithmetic stages, source signatures/calls, operands and feedback, coherent channels and release witnesses |
-| ECAddR | `algorithms/primitives/elliptic_curve_fixed_point.py`, EllipticCurveFixedPointAddition | Scalar control signature and original classical callback; original physical decomposition is unavailable |
-| ECWindowAddR | `algorithms/primitives/elliptic_curve_window_addition.py`, EllipticCurveWindowAddition | Original tables and calls, concrete lookup gates, small coherent execution and bank erasure |
-| ECPhaseEstimateR | `algorithms/primitives/elliptic_curve_phase_estimation.py`, EllipticCurvePhaseEstimation | Symbolic calls and concrete windowed operands, every tested terminal projection and clean work |
-| FindECCPrivateKey | `algorithms/primitives/elliptic_curve_double_phase.py`, EllipticCurveDoublePhase | Original initialization and dirty exits, two shared-coordinate phase stages and all tested joint readouts |
+| ECPoint | `algorithms/cryptography/elliptic_curve_point.py`, ECPoint | Every point pair on two small curves, nonnegative multiples and symbolic coordinates; source negative-scalar defect recorded separately |
+| ECAdd | `algorithms/cryptography/elliptic_curve_addition.py`, EllipticCurveAddition | All six arithmetic stages, source signatures/calls, operands and feedback, coherent channels and release witnesses |
+| ECAddR | `algorithms/cryptography/elliptic_curve_fixed_point.py`, EllipticCurveFixedPointAddition | Scalar control signature and original classical callback; original physical decomposition is unavailable |
+| ECWindowAddR | `algorithms/cryptography/elliptic_curve_window_addition.py`, EllipticCurveWindowAddition | Original tables and calls, concrete lookup gates, small coherent execution and bank erasure |
+| ECPhaseEstimateR | `algorithms/cryptography/elliptic_curve_phase_estimation.py`, EllipticCurvePhaseEstimation | Symbolic calls and concrete windowed operands, every tested terminal projection and clean work |
+| FindECCPrivateKey | `algorithms/cryptography/elliptic_curve_double_phase.py`, EllipticCurveDoublePhase | Original initialization and dirty exits, two shared-coordinate phase stages and all tested joint readouts |
 
 The source package's flat alias surface is disposed into these existing direct
 module imports. Its initialization adds zero physical primitives, workspace or

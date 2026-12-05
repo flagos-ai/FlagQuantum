@@ -8,7 +8,8 @@ from typing import Protocol
 
 import torch
 
-from ....core.ir import CircuitIR
+from flagquantum.core.ir.circuit import CircuitIR
+
 from ....core.parameters import (
     Parameter,
     bind_parameter_value,

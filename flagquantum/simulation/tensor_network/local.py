@@ -7,7 +7,7 @@ from typing import Any
 
 import torch
 
-from flagquantum.core.ir import ensure_circuit_ir
+from flagquantum.core.ir.circuit import ensure_circuit_ir
 from flagquantum.simulation.kernels.complex_bmm import _layout_complex_bmm_declared_for
 
 from ..gate_matrix import gate_matrix

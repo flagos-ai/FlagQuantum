@@ -23,7 +23,6 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
     ResolvedArgument,
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_qvr_factories import qvr_factories
 from flagquantum.compiler.registers.phase.qvr_component import (
     qvr_phase_gradient_program,
     qvr_zpow_program,
@@ -32,8 +31,9 @@ from flagquantum.compiler.registers.register_binding import bind_register_progra
 from flagquantum.core.ir.program import (
     verify_program_record,
 )
-from flagquantum.core.ir.program.register_types import fixed_point_register_type
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.core.types.register_types import fixed_point_register_type
+from flagquantum.core.types.registers import Register
+from flagquantum.ecosystem.legacy.qvr_factories import qvr_factories
 from flagquantum.errors import SerializationError
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_component_graph import _native_trace, _source_trace

@@ -23,8 +23,8 @@ from flagquantum.compiler.registers.arithmetic.subtraction_declaration import (
     SubtractFromDeclaration,
     SubtractionDeclaration,
 )
-from flagquantum.core.ir.program.register_types import signed_register_type
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.register_types import signed_register_type
+from flagquantum.core.types.signatures import Signature
 
 SubtractionExample = tuple[str, Signature, dict[Hashable, SymbolicInt]]
 

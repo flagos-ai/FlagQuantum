@@ -18,7 +18,8 @@ from math import cos, isclose, pi, sin
 import numpy as np
 from numpy.typing import NDArray
 
-from ...core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..registers.bits.bitwise import _validate_wires
 
 Matrix = NDArray[np.complex128]

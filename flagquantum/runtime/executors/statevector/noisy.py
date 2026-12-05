@@ -10,6 +10,7 @@ from typing import Any
 
 import torch
 
+from flagquantum.core.ir.circuit import CircuitIR
 from flagquantum.core.noise import NoiseModel
 from flagquantum.runtime.results.trajectories import (
     TrajectoryFailure,
@@ -21,7 +22,6 @@ from flagquantum.runtime.trajectories.rng import (
 )
 
 from ....circuit import Circuit
-from ....core.ir import CircuitIR
 from ....simulation.statevector.noisy import (
     run_noisy_trajectory_batch,
 )

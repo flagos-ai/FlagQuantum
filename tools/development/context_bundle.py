@@ -17,8 +17,8 @@ SOURCE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         "integer-addition",
         (
-            "flagquantum/drawer/addition_symbols.py",
-            "flagquantum/simulation/classical_addition.py",
+            "flagquantum/drawer/symbols/addition_symbols.py",
+            "flagquantum/simulation/classical/arithmetic/addition.py",
             "flagquantum/compiler/registers/arithmetic/constant_addition_component.py",
             "flagquantum/compiler/registers/arithmetic/addition_width.py",
             "flagquantum/compiler/registers/arithmetic/addition_component.py",
@@ -49,8 +49,8 @@ SOURCE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "flagquantum/compiler/registers/fixed_point/reciprocal_component.py",
             "flagquantum/compiler/registers/fixed_point/reciprocal_seed_component.py",
             "flagquantum/compiler/registers/fixed_point/reciprocal_seed.py",
-            "flagquantum/simulation/classical_product_accumulation.py",
-            "flagquantum/simulation/classical_square.py",
+            "flagquantum/simulation/classical/arithmetic/product_accumulation.py",
+            "flagquantum/simulation/classical/arithmetic/square.py",
             "flagquantum/compiler/registers/arithmetic/integer_product.py",
             "flagquantum/compiler/registers/arithmetic/product_accumulation.py",
             "flagquantum/compiler/registers/arithmetic/arithmetic_resource_model.py",
@@ -67,7 +67,7 @@ SOURCE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         "integer-comparison",
         (
-            "flagquantum/simulation/classical_half_comparison.py",
+            "flagquantum/simulation/classical/arithmetic/half_comparison.py",
             "flagquantum/compiler/registers/comparison/_linear_words.py",
             "flagquantum/compiler/registers/comparison/controlled_comparison.py",
             "flagquantum/compiler/registers/comparison/less_than.py",
@@ -86,14 +86,14 @@ SOURCE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "flagquantum/compiler/registers/comparison/constant_component.py",
             "flagquantum/compiler/registers/comparison/linear_component.py",
             "flagquantum/compiler/registers/comparison/less_equal.py",
-            "flagquantum/simulation/classical_comparison.py",
-            "flagquantum/simulation/classical_greater_comparison.py",
+            "flagquantum/simulation/classical/arithmetic/comparison.py",
+            "flagquantum/simulation/classical/arithmetic/greater_comparison.py",
         ),
     ),
     (
         "hadamard",
         (
-            "flagquantum/drawer/hadamard_symbols.py",
+            "flagquantum/drawer/symbols/hadamard_symbols.py",
             "flagquantum/compiler/registers/control/multi_control.py",
             "flagquantum/compiler/registers/primitives/controlled_hadamard.py",
             "flagquantum/core/operator_schema.py",
@@ -102,7 +102,7 @@ SOURCE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         "toffoli",
         (
-            "flagquantum/drawer/controlled_not_symbols.py",
+            "flagquantum/drawer/symbols/controlled_not_symbols.py",
             "flagquantum/compiler/registers/primitives/controlled_not.py",
         ),
     ),
@@ -117,7 +117,7 @@ SOURCE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         "register-join",
         (
-            "flagquantum/drawer/partition_symbols.py",
+            "flagquantum/drawer/symbols/partition_symbols.py",
             "flagquantum/compiler/registers/layout/partition.py",
             "flagquantum/compiler/registers/layout/component_partition.py",
             "flagquantum/core/ir/program/model.py",
@@ -126,7 +126,7 @@ SOURCE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         "qrom",
         (
-            "flagquantum/drawer/qrom_symbols.py",
+            "flagquantum/drawer/symbols/qrom_symbols.py",
             "flagquantum/compiler/registers/resources/symbolic_resource_model.py",
             "flagquantum/compiler/registers/lookup/source_qrom.py",
             "flagquantum/compiler/registers/lookup/qrom.py",
@@ -186,7 +186,7 @@ SOURCE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         "qubitization-walk",
         (
-            "flagquantum/algorithms/primitives/double_factorization_walk.py",
+            "flagquantum/algorithms/chemistry/factorization/double_factorization_walk.py",
             "flagquantum/algorithms/primitives/qubitization_walk.py",
             "flagquantum/algorithms/primitives/prepared_state_reflection.py",
         ),
@@ -203,31 +203,31 @@ SOURCE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         "thc-preparation",
         (
-            "flagquantum/algorithms/primitives/thc_chemistry_data.py",
-            "flagquantum/algorithms/primitives/thc_chemistry_prepare.py",
-            "flagquantum/algorithms/primitives/thc_uniform_preparation.py",
+            "flagquantum/algorithms/chemistry/factorization/thc_chemistry_data.py",
+            "flagquantum/algorithms/chemistry/factorization/thc_chemistry_prepare.py",
+            "flagquantum/algorithms/chemistry/factorization/thc_uniform_preparation.py",
         ),
     ),
     (
         "hubbard-select",
         (
-            "flagquantum/drawer/hubbard_symbols.py",
-            "flagquantum/algorithms/primitives/hubbard_qubitization_resource_model.py",
-            "flagquantum/algorithms/primitives/hubbard_majorana.py",
-            "flagquantum/algorithms/primitives/hubbard_spin_up.py",
-            "flagquantum/algorithms/primitives/hubbard_select.py",
+            "flagquantum/drawer/symbols/hubbard_symbols.py",
+            "flagquantum/algorithms/many_body/hubbard/qubitization_resource_model.py",
+            "flagquantum/algorithms/many_body/hubbard/majorana.py",
+            "flagquantum/algorithms/many_body/hubbard/spin_up.py",
+            "flagquantum/algorithms/many_body/hubbard/select.py",
         ),
     ),
     (
         "conjunction",
         (
-            "flagquantum/drawer/conjunction_symbols.py",
+            "flagquantum/drawer/symbols/conjunction_symbols.py",
             "flagquantum/compiler/registers/primitives/and_compute.py",
             "flagquantum/compiler/registers/control/multi_and_width.py",
             "flagquantum/compiler/registers/control/conjunction_program.py",
             "flagquantum/compiler/registers/control/multi_control.py",
             "flagquantum/compiler/registers/arithmetic/addition.py",
-            "flagquantum/simulation/classical_and.py",
+            "flagquantum/simulation/classical/arithmetic/conjunction.py",
             "flagquantum/simulation/tensor_network/conjunction.py",
         ),
     ),

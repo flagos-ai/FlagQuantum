@@ -17,19 +17,19 @@ from typing import Literal
 import pytest
 import torch
 
-from flagquantum.algorithms.primitives.hubbard_majorana import HubbardMajorana
-from flagquantum.algorithms.primitives.hubbard_majorana_component import (
+from flagquantum.algorithms.many_body.hubbard.majorana import HubbardMajorana
+from flagquantum.algorithms.many_body.hubbard.majorana_component import (
     hubbard_majorana_program,
 )
 from flagquantum.compiler.registers.lookup.majorana_component import majorana_program
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.ir.program import verify_program_record
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     bounded_unsigned_register_type,
     quantum_bit_type,
 )
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.core.types.registers import Register
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_component_hierarchy_control import compare_layers
 from tests.unit.test_multi_control_component import atomic_leaves

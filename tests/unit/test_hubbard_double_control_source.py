@@ -21,7 +21,7 @@ from flagquantum.compiler.registers.preparation.qubitization_walk_component impo
     doubly_controlled_select_walk_pair,
 )
 from flagquantum.core.ir.program import verify_program_record
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from flagquantum.ecosystem._default_linear_combination_oracles import _signature
 from flagquantum.ecosystem._hubbard_walk_component_library import (
     capture_hubbard_walk_context,

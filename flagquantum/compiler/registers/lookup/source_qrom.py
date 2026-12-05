@@ -9,7 +9,8 @@
 
 from math import prod
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..bits.bitwise import _validate_wires
 from ..control.control_predicate import ControlRegister
 from ..control.controlled_component import controlled_component_ir

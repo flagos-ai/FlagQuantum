@@ -30,7 +30,7 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
 from flagquantum.compiler.registers.layout.component_cast import cast_word_function
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import FunctionRecord
-from flagquantum.core.ir.program.registers import Register, RegisterType
+from flagquantum.core.types.registers import Register, RegisterType
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
@@ -116,7 +116,7 @@ def test_classical_word_source_view_binds_with_original_transport_failure_retain
     from qualtran.bloqs.bookkeeping.cast import Cast
     from qualtran.serialization.bloq import bloqs_to_proto
 
-    from flagquantum.core.ir.program.register_types import (
+    from flagquantum.core.types.register_types import (
         classical_signed_register_type,
         classical_unsigned_register_type,
     )
@@ -161,7 +161,7 @@ def test_classical_source_callbacks_keep_slots_and_zero_model_cost(
     from qualtran.resource_counting._qubit_counts import QubitCount
 
     from flagquantum.core.ir.program import ProgramRecord
-    from flagquantum.core.ir.program.register_types import (
+    from flagquantum.core.types.register_types import (
         classical_fixed_point_register_type,
         classical_montgomery_register_type,
         classical_ones_complement_register_type,

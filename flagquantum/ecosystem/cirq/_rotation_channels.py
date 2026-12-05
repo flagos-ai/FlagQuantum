@@ -22,7 +22,11 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, cast
 
-from ...synth._rotation_channels import ProjectiveChannel, UnitaryChannel
+from flagquantum.compiler.synthesis.rotations._rotation_channels import (
+    ProjectiveChannel,
+    UnitaryChannel,
+)
+
 from ._rotation_export import to_cirq
 from .conversion import _cirq
 

@@ -7,7 +7,10 @@
 from math import pi
 from typing import Any, cast
 
-from ..compiler.formats.legacy_qubitization_walk_factories import WalkContext
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+from flagquantum.ecosystem.legacy.qubitization_walk_factories import WalkContext
+
 from ..compiler.registers.component_adjoint import adjoint_component_calls
 from ..compiler.registers.component_builder import ComponentProgramBuilder
 from ..compiler.registers.preparation.block_encoding_component import (
@@ -18,8 +21,6 @@ from ..compiler.registers.preparation.prepared_reflection_component import (
 )
 from ..compiler.registers.primitives.global_phase_component import scalar_phase_program
 from ..core.ir.program import ProgramRecord
-from ..core.ir.program.registers import Register
-from ..core.ir.program.signatures import Signature
 from ..errors import SerializationError
 from ._alias_preparation_component_library import capture_alias_preparation_pair
 from ._default_linear_combination_oracles import _signature

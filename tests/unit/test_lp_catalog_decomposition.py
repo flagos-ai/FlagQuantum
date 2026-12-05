@@ -18,8 +18,8 @@ from examples.algorithms.qpe_window_decomposition import (
     window_score,
 )
 from flagquantum.core.ir.program import verify_program_record
-from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.register_score_data import register_score_data
+from flagquantum.drawer.components.component_score import component_register_score
+from flagquantum.drawer.registers.register_score_data import register_score_data
 from tests.unit.test_basic_gate_child_decomposition import _source_score
 from tests.unit.test_register_gate_ui_export import _canonical_score
 

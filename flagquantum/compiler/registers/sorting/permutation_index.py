@@ -7,7 +7,8 @@
 
 """Reversible permutation indexing over a distinct quantum table."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..bits.bitwise import _validate_wires, controlled_xor_constant_ir, xor_ir
 from ..comparison.equality import equality_constant_ir, equality_ir
 from ..control.multi_control import multi_control_x_ir

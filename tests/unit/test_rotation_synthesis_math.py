@@ -12,8 +12,13 @@ from typing import Any
 
 import numpy as np
 
-from flagquantum.synth._rotation_math import MathConfig, NumpyConfig, isclose, with_dps
-from flagquantum.synth._rotation_types import Real, is_int
+from flagquantum.compiler.synthesis.rotations._rotation_math import (
+    MathConfig,
+    NumpyConfig,
+    isclose,
+    with_dps,
+)
+from flagquantum.compiler.synthesis.rotations._rotation_types import Real, is_int
 
 pytestmark = pytest.mark.unit
 

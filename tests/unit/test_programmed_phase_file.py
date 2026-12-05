@@ -41,7 +41,7 @@ from flagquantum.compiler.registers.phase.programmed_phase_resource_model import
     ProgrammedAncillaCall,
     ProgrammedRotationModel,
 )
-from flagquantum.core.ir.program.register_types import quantum_bit_type
+from flagquantum.core.types.register_types import quantum_bit_type
 from flagquantum.dynamic import DynamicCircuit
 from tests.unit.measurement_checks import forced_branch
 

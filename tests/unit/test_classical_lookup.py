@@ -14,7 +14,7 @@ except ModuleNotFoundError as error:
     unavailable_reference(error)
 
 from flagquantum.compiler.registers.lookup.qrom_table import QromTable
-from flagquantum.simulation.classical_lookup import lookup_classical_values
+from flagquantum.simulation.classical.lookup.lookup import lookup_classical_values
 from tests.unit.measurement_checks import forced_branch
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

@@ -17,7 +17,7 @@ from flagquantum.compiler._component_trace.resource_generalization import (
 from flagquantum.compiler._component_trace.resource_width import (
     query_resource_logical_width,
 )
-from flagquantum.drawer.call_graph import export_resource_call_graph_dot
+from flagquantum.drawer.resources.call_graph import export_resource_call_graph_dot
 
 predicate = ConjunctionCall((0, 1, 0, 1))
 assert query_resource_logical_width(predicate) == 7

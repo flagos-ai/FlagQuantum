@@ -17,7 +17,7 @@ import pytest
 
 from examples.algorithms import arithmetic_ui_export as native
 from examples.algorithms.component_ui_dependencies import ComponentFunction
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from tests.unit.test_arithmetic_ui_export import originals as originals
 from tests.unit.test_basic_gate_child_decomposition import _label, _source_score
 from tests.unit.test_component_graph import _native_trace, _source, _source_trace
@@ -94,8 +94,8 @@ def test_parallel_offset_comes_from_operands(count: int, offset: int) -> None:
     from flagquantum.compiler.registers.comparison.parallel_comparison_component import (
         parallel_comparison_program,
     )
-    from flagquantum.drawer.component_score import component_register_score
-    from flagquantum.drawer.register_score_data import register_score_data
+    from flagquantum.drawer.components.component_score import component_register_score
+    from flagquantum.drawer.registers.register_score_data import register_score_data
 
     record = parallel_comparison_program(count, offset, 2)
     presentation = sorting_child_decomposition(record, record.functions[0].name)

@@ -10,11 +10,11 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import NDArray
 
+from flagquantum.algorithms.chemistry.models.chemistry_qroam_model import (
+    source_chemistry_qroam_cost,
+)
 from flagquantum.algorithms.primitives.alias_discretization import (
     reversible_sampling_rows,
-)
-from flagquantum.algorithms.primitives.chemistry_qroam_model import (
-    source_chemistry_qroam_cost,
 )
 from flagquantum.compiler._component_trace.resource_model import (
     ComponentCost,
@@ -35,14 +35,14 @@ from flagquantum.compiler.registers.lookup.source_qroam_clean import (
 from flagquantum.compiler.registers.preparation.uniform_preparation import (
     source_uniform_preparation_cost,
 )
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     bounded_unsigned_register_type,
     opaque_register_type,
     quantum_bit_type,
 )
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.drawer.register_score import (
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+from flagquantum.drawer.registers.register_score import (
     RegisterScore,
     RegisterStep,
     layout_register_score,

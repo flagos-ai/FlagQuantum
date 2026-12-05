@@ -21,7 +21,8 @@ from qualtran.resource_counting import (
     get_cost_value,
 )
 
-from flagquantum.algorithms.kikuchi_adjacency import (
+from flagquantum.algorithms.optimization.kxor.instance import Constraint, KXorInstance
+from flagquantum.algorithms.optimization.kxor.kikuchi_adjacency import (
     IndexOfNonZeroColumn,
     KikuchiNonZeroIndex,
     example_column_query,
@@ -29,14 +30,13 @@ from flagquantum.algorithms.kikuchi_adjacency import (
     symbolic_column_query,
     symbolic_kikuchi_nonzero_index,
 )
-from flagquantum.algorithms.kxor_instance import Constraint, KXorInstance
 from flagquantum.core.ir.program import (
     BlockRecord,
     FunctionRecord,
     ValueRef,
     verify_program_record,
 )
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.core.types.registers import Register
 
 _BLOBS = {
     "kikuchi_adjacency_list.py": "9668cd5f28391e8f3a789024451ef686b64073cf",

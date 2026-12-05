@@ -11,7 +11,7 @@ import pytest
 import torch
 
 from benchmarks import benchmark_physical_carry_controlled_addition as benchmark
-from flagquantum.compiler.formats.kmx_block_marks import (
+from flagquantum.compiler.formats.kmx.kmx_block_marks import (
     decode_kmx_block_marks,
     encode_kmx_block_marks,
 )
@@ -24,7 +24,7 @@ from flagquantum.compiler.registers.arithmetic.carry_controlled_addition import 
 from flagquantum.compiler.registers.finite_field.coefficients import (
     ClassicalFieldCoefficient,
 )
-from flagquantum.core.classical_dataflow import ClassicalXor
+from flagquantum.core.classical.dataflow import ClassicalXor
 from tests.unit.measurement_checks import expand_reset_branches, forced_branch
 
 pytestmark = pytest.mark.unit

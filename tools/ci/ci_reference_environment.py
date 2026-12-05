@@ -31,7 +31,7 @@ from tools.ci.ci_source_archive import (
     _source_artifact_bytes,
     _SourceArtifactRedirect,
 )
-from tools.ftqc_source_inputs import read_inventory
+from tools.ci.ftqc_source_inputs import read_inventory
 
 ArtifactProfile = Literal["full", "graphviz"]
 

@@ -6,7 +6,8 @@
 
 """Three-to-two Hamming-weight tree with explicit logical garbage and cleanup."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..._component_trace.symbolic_math import SymbolicInt, bit_length
 from .bit_compression import compress_three_bits_ir
 from .bitwise import xor_ir

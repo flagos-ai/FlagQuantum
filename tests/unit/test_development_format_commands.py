@@ -16,8 +16,8 @@ import pytest
 
 from tests.unit.test_development_pytest_commands import git
 from tests.unit.test_development_tools import REFERENCE
+from tools.ci.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 from tools.development import format_command, process
-from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 
 pytestmark = [
     pytest.mark.unit,

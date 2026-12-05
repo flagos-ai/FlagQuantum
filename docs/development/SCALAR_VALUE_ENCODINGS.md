@@ -19,7 +19,7 @@ preserved rather than normalized with a new array policy.
 
 ```python
 import numpy as np
-from flagquantum.simulation.integer_encoding import (
+from flagquantum.simulation.encoding.integer_encoding import (
     vectorized_integer_array_from_bits,
     vectorized_integer_array_to_bits,
 )

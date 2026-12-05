@@ -16,7 +16,7 @@ from itertools import product
 
 import pytest
 
-from flagquantum.algorithms.primitives.elliptic_curve_addition_products import (
+from flagquantum.algorithms.cryptography.elliptic_curve_addition_products import (
     EllipticCurveAdditionProducts,
 )
 from flagquantum.compiler.registers.modular.single_window_mod_mul import (

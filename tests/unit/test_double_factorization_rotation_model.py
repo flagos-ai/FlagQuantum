@@ -12,7 +12,7 @@ except ModuleNotFoundError as _dependency_error:
 
 import pytest
 
-from flagquantum.algorithms.primitives.double_factorization_rotation_model import (
+from flagquantum.algorithms.chemistry.factorization.double_factorization_rotation_model import (
     source_double_factorization_programmed_rotation_cost,
     source_double_factorization_programmed_rotation_signature,
 )
@@ -70,7 +70,7 @@ def test_raw_rotation_declaration_preserves_signed_source_counts(bits):
         get_cost_value,
     )
 
-    from flagquantum.algorithms.primitives.double_factorization_rotation_model import (
+    from flagquantum.algorithms.chemistry.factorization.double_factorization_rotation_model import (
         source_double_factorization_programmed_rotation_declaration,
     )
 

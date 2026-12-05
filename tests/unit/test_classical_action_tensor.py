@@ -17,20 +17,20 @@ try:
 except ModuleNotFoundError as _reference_import_error:
     unavailable_reference(_reference_import_error)
 
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     classical_bit_type,
     quantum_bit_type,
     signed_register_type,
     unsigned_register_type,
 )
-from flagquantum.core.ir.program.registers import Register, RegisterSide
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.simulation.bit_encoding import (
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
+from flagquantum.simulation.encoding.bit_encoding import (
     bit_array_from_bits,
     bit_array_to_bits,
     bit_from_bits,
 )
-from flagquantum.simulation.integer_encoding import (
+from flagquantum.simulation.encoding.integer_encoding import (
     integer_array_from_bits,
     integer_array_to_bits,
     integer_from_bits,

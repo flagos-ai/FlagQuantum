@@ -24,7 +24,7 @@ from flagquantum.compiler.registers.sorting.in_place_sort_declaration import (
     source_in_place_sort_cost,
     source_in_place_sort_resource_formula,
 )
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     bounded_unsigned_register_type,
     opaque_register_type,
     signed_register_type,

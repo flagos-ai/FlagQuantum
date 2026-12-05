@@ -9,7 +9,7 @@ from typing import Any, cast
 
 import torch
 
-from flagquantum.core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.operators.channels import KrausChannel
 from flagquantum.core.operators.embedding import (
     _validate_qubits as _validate_qubits,
@@ -174,7 +174,7 @@ def _channel_operators(
 def _read_classical_bits(ir: CircuitIR) -> frozenset[int]:
     """Return every classical bit some instruction conditions on."""
 
-    from flagquantum.core.classical_dataflow import parse_classical_xor
+    from flagquantum.core.classical.dataflow import parse_classical_xor
 
     return frozenset(
         bit
@@ -257,7 +257,7 @@ def _execute_density_ensemble(
                             f"classical bit {bit} was read before measurement"
                         )
         if instruction.name == "classical_xor":
-            from flagquantum.core.classical_dataflow import parse_classical_xor
+            from flagquantum.core.classical.dataflow import parse_classical_xor
 
             operation = parse_classical_xor(instruction)
             ensemble = [

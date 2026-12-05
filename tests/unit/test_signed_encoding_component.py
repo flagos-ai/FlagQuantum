@@ -28,8 +28,8 @@ from flagquantum.compiler.registers.component_builder import ComponentProgramBui
 from flagquantum.compiler.registers.component_expansion import expand_component_calls
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import verify_program_record
-from flagquantum.core.ir.program.registers import RegisterType
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import RegisterType
+from flagquantum.core.types.signatures import Signature
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic.execution import run_dynamic
 from tests.unit.measurement_checks import forced_branch

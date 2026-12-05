@@ -20,10 +20,10 @@ from flagquantum.algorithms.primitives._block_binding import _BoundBlockOperatio
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_sparse_preparation_factories import (
+from flagquantum.core.ir.program import verify_program_record
+from flagquantum.ecosystem.legacy.sparse_preparation_factories import (
     native_sparse_preparation_factories,
 )
-from flagquantum.core.ir.program import verify_program_record
 from tests.unit.preparation_reference import preparation_terminals
 from tests.unit.test_component_hierarchy_control import compare_layers
 from tests.unit.test_legacy_arithmetic_factories import _library

@@ -17,7 +17,7 @@ import pytest
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.ecosystem.cirq._qubit_manager import InteropQubitManager
 from flagquantum.ecosystem.cirq._register_import import import_cirq_register_optree

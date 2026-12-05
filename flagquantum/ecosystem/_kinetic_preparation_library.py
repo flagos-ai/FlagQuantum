@@ -8,23 +8,26 @@ from collections.abc import Mapping
 from dataclasses import replace
 from functools import partial
 
-from ..algorithms.first_quantization_kinetic import _kinetic_declaration
+from flagquantum.algorithms.chemistry.first_quantization.kinetic import (
+    _kinetic_declaration,
+)
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+from flagquantum.ecosystem.legacy.modular_addition_factories import _integer
+from flagquantum.ecosystem.legacy.uniform_preparation_factories import (
+    uniform_preparation_factories,
+)
+from flagquantum.ecosystem.legacy.word_factories import _rename_program
+
 from ..compiler.formats.legacy_component_resolution import (
     ComponentFactory,
     ResolvedArgument,
 )
-from ..compiler.formats.legacy_modular_addition_factories import _integer
-from ..compiler.formats.legacy_uniform_preparation_factories import (
-    uniform_preparation_factories,
-)
-from ..compiler.formats.legacy_word_factories import _rename_program
 from ..compiler.registers.component_adjoint import adjoint_component_calls
 from ..compiler.registers.preparation.kinetic_preparation_component import (
     kinetic_preparation_program,
 )
 from ..core.ir.program import FunctionRecord, ProgramRecord
-from ..core.ir.program.registers import Register
-from ..core.ir.program.signatures import Signature
 from ..errors import SerializationError
 from ._source_constructor_adjoints import constructor_adjoint_factories
 

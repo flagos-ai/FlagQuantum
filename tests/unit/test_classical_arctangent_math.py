@@ -8,7 +8,9 @@ except ModuleNotFoundError as _reference_import_error:
     unavailable_reference(_reference_import_error)
 import pytest
 
-from flagquantum.simulation.classical_arctangent import normalized_arctangent_value
+from flagquantum.simulation.classical.arithmetic.arctangent import (
+    normalized_arctangent_value,
+)
 
 pytestmark = pytest.mark.unit
 

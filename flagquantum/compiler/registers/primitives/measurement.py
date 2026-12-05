@@ -13,8 +13,8 @@
 
 from dataclasses import dataclass
 
-from ....core.classical_dataflow import ClassicalXor
-from ....core.ir import Instruction
+from flagquantum.core.classical.dataflow import ClassicalXor
+from flagquantum.core.ir.circuit import Instruction
 
 
 def measure_z_clear_ir(

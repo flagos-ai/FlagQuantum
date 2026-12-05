@@ -6,7 +6,7 @@
 
 """Shared four-T logical And and measurement-assisted erasure."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
 
 
 def _polarities(

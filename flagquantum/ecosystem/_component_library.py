@@ -1,10 +1,13 @@
 """Compose library constructor adaptation with existing native value codecs."""
 
-from ..compiler.formats.legacy_arithmetic_factories import arithmetic_factories
+from flagquantum.core.types.registers import Register, RegisterType
+from flagquantum.ecosystem.legacy.arithmetic_factories import arithmetic_factories
+from flagquantum.ecosystem.legacy.word_factories import word_factories
+from flagquantum.simulation.classical.components.register_codec import (
+    encode_register_value,
+)
+
 from ..compiler.formats.legacy_component_resolution import ComponentFactory
-from ..compiler.formats.legacy_word_factories import word_factories
-from ..core.ir.program.registers import Register, RegisterType
-from ..simulation.classical_register_codec import encode_register_value
 
 
 def _constant_bits(dtype: RegisterType, value: object) -> tuple[int, ...]:

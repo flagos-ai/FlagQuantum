@@ -21,9 +21,6 @@ from flagquantum.circuit import Circuit
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_sorted_duplicates_factories import (
-    sorted_duplicates_factories,
-)
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.compiler.registers.sorting.sorted_duplicates import (
     sorted_duplicate_requirements,
@@ -37,9 +34,12 @@ from flagquantum.compiler.registers.sorting.sorted_duplicates_resource_model imp
     source_sorted_duplicates_resource_formula,
 )
 from flagquantum.core.ir.program import verify_program_record
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     signed_register_type,
     unsigned_register_type,
+)
+from flagquantum.ecosystem.legacy.sorted_duplicates_factories import (
+    sorted_duplicates_factories,
 )
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_legacy_arithmetic_factories import _library

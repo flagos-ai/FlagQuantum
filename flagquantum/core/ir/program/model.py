@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from flagquantum.core.operators.schema import get_operator_schema
+from flagquantum.core.types.registers import Register, RegisterType
 
 from ...parameters import Parameter, ParameterExpression
 from ...value_math import SymbolicReal
@@ -35,7 +36,6 @@ from .physical import (
     RydbergPulse,
     RydbergTransport,
 )
-from .registers import Register, RegisterType
 
 #: `IR-006`'s support states, extended to the internal levels by proposal 062
 #: section 3. There is no implicit lossy state and no `best_effort`.

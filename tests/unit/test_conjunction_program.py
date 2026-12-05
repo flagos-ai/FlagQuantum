@@ -18,7 +18,7 @@ from flagquantum.compiler.registers.control.component_predicate import (
 from flagquantum.compiler.registers.control.conjunction_program import (
     conjunction_program,
 )
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from tests.unit.test_component_graph import _native_trace, _source, _source_trace
 from tests.unit.test_component_structured_control import native_controls
 from tests.unit.test_register_control_predicate import (

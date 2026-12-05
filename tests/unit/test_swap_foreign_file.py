@@ -29,7 +29,6 @@ from flagquantum.compiler.formats.legacy_component_library import (
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_exchange_factories import exchange_factories
 from flagquantum.compiler.registers.primitives.swap_component import (
     SwapDeclaration,
     swap_word_program,
@@ -39,6 +38,7 @@ from flagquantum.core.ir import Instruction
 from flagquantum.core.ir.program import (
     verify_program_record,
 )
+from flagquantum.ecosystem.legacy.exchange_factories import exchange_factories
 from tests.unit.test_component_hierarchy_control import compare_layers
 from tests.unit.test_multi_control_component import atomic_leaves
 from tests.unit.test_subtraction_foreign_file import native_signature

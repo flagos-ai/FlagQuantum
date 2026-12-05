@@ -12,10 +12,10 @@ from flagquantum.core.classical.control import (
     instruction_condition_clauses,
     validate_classical_control,
 )
+from flagquantum.core.ir.circuit import CircuitIR, Instruction, ensure_circuit_ir
 from flagquantum.core.operators.schema import get_operator_schema
 
 from ...compiler.formats.symbolic_parameters import symbolic_parameter_value
-from ...core.ir import CircuitIR, Instruction, ensure_circuit_ir
 from ...core.parameters import Parameter, ParameterExpression
 from ._register_feedback import RegisterFeedback
 from .models import (

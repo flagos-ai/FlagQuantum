@@ -30,8 +30,8 @@ from flagquantum.core.ir.program import (
     verify_program_record,
 )
 from flagquantum.core.ir.program.register_bindings import RegisterBinding
-from flagquantum.core.ir.program.registers import Register, RegisterSide, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
+from flagquantum.core.types.signatures import Signature
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.program_call_fixtures import explicit_block, wrap_circuit
 from tests.unit.register_binding_fixtures import allocated_circuit
@@ -335,7 +335,7 @@ def test_deep_local_calls_and_payload_do_not_replace_actual_graph(depth: int) ->
 
 
 def test_repeated_measurement_reset_and_parity_have_fresh_classical_slots() -> None:
-    from flagquantum.core.classical_dataflow import ClassicalXor
+    from flagquantum.core.classical.dataflow import ClassicalXor
     from flagquantum.core.ir.program import ConditionRef
     from flagquantum.dynamic import DynamicCircuit
 

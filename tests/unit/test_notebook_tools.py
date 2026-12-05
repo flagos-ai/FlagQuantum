@@ -30,9 +30,9 @@ from nbformat import NotebookNode
 
 from examples.algorithms.register_component_tutorial import WordSwap
 from tests.unit.test_development_tools import REFERENCE, load_source
+from tools.ci.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 from tools.development import notebook_autogen as native
 from tools.development import notebook_cleaning as cleaning
-from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 
 # nbformat exposes untyped optional I/O; validate nodes at this boundary.
 nbformat = import_module("nbformat")
@@ -321,7 +321,7 @@ assert len(circuit.to_ir().instructions) == 9
 signature = draw(circuit, format='text')
 assert isinstance(signature, str)"""
     graph = """from flagquantum.compiler._component_trace.program_call_graph import program_component_call_graph
-from flagquantum.drawer.call_graph import format_call_graph_debug_text
+from flagquantum.drawer.resources.call_graph import format_call_graph_debug_text
 model = program_component_call_graph(swap_example.decompose(), entry='Swap')
 assert model.leaf_counts['CNOT'] == 9
 call_graph = format_call_graph_debug_text(model.root, model.direct_calls)

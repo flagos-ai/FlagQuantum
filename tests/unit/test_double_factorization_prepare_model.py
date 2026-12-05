@@ -14,7 +14,7 @@ from dataclasses import asdict
 
 import pytest
 
-from flagquantum.algorithms.primitives.double_factorization_prepare_model import (
+from flagquantum.algorithms.chemistry.factorization.double_factorization_prepare_model import (
     source_double_factorization_indexed_data_cost,
     source_double_factorization_indexed_data_signature,
     source_double_factorization_inner_prepare_cost,

@@ -11,8 +11,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Generic, TypeAlias, TypeVar, cast
 
 from flagquantum.core.classical.control import instruction_condition_clauses
+from flagquantum.core.ir.circuit import CircuitIR
 
-from ...core.ir import CircuitIR
 from ...errors import CapabilityError
 from .resource_model import ComponentCost
 from .symbolic_math import SymbolicInt

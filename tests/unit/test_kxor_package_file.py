@@ -15,11 +15,11 @@ _OWNERS = {
     "KikuchiHamiltonian": ("kikuchi_block_encoding", "KikuchiHamiltonian"),
     "GuidingState": ("kikuchi_guiding_state", "GuidingState"),
     "SimpleGuidingState": ("kikuchi_guiding_state", "ScopeGuidingState"),
-    "Constraint": ("kxor_instance", "Constraint"),
-    "KXorInstance": ("kxor_instance", "KXorInstance"),
-    "LoadConstraintScopes": ("kxor_loading", "LoadConstraintScopes"),
-    "LoadUniqueScopeIndex": ("kxor_loading", "LoadUniqueScopeIndex"),
-    "PRGAUniqueConstraintRHS": ("kxor_loading", "PRGAUniqueConstraintRHS"),
+    "Constraint": ("instance", "Constraint"),
+    "KXorInstance": ("instance", "KXorInstance"),
+    "LoadConstraintScopes": ("loading", "LoadConstraintScopes"),
+    "LoadUniqueScopeIndex": ("loading", "LoadUniqueScopeIndex"),
+    "PRGAUniqueConstraintRHS": ("loading", "PRGAUniqueConstraintRHS"),
 }
 
 
@@ -55,7 +55,9 @@ def test_complete_kxor_package_imports_duplicates_and_native_ownership() -> None
             assert getattr(source, entry.name) is getattr(owner, entry.name)
             imports.append(entry.name)
             module_name, native_name = _OWNERS[entry.name]
-            native_owner = import_module(f"flagquantum.algorithms.{module_name}")
+            native_owner = import_module(
+                f"flagquantum.algorithms.optimization.kxor.{module_name}"
+            )
             native_type = getattr(native_owner, native_name)
             assert isinstance(native_type, type)
             assert native_type.__module__ == native_owner.__name__
@@ -74,9 +76,11 @@ def test_every_imported_operation_constructs_its_source_signature(
     source_name: str,
 ) -> None:
     source = import_module("qualtran.bloqs.optimization.k_xor_sat")
-    instances = import_module("flagquantum.algorithms.kxor_instance")
+    instances = import_module("flagquantum.algorithms.optimization.kxor.instance")
     module_name, native_name = _OWNERS[source_name]
-    native_owner = import_module(f"flagquantum.algorithms.{module_name}")
+    native_owner = import_module(
+        f"flagquantum.algorithms.optimization.kxor.{module_name}"
+    )
     constraints = (((0, 1), 1), ((2, 3), -1), ((1, 2), 1))
     original_instance = source.KXorInstance(
         n=4,

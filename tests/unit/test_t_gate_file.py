@@ -9,7 +9,7 @@ from flagquantum.compiler._component_trace.call_graph import symbolic_call_graph
 from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
 from flagquantum.compiler._component_trace.resource_generalization import PhaseCall
 from flagquantum.core.ir import Instruction
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from flagquantum.ecosystem.cirq import from_cirq, to_cirq
 from flagquantum.ecosystem.pennylane import (
     from_pennylane,

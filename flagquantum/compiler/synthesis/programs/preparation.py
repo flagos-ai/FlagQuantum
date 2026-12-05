@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from flagquantum.core.classical.control import (
     is_classical_control_instruction as instruction_is_dynamic,
 )
-from flagquantum.core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.operators.schema import get_operator_schema
 from flagquantum.core.parameters import parameter_names_in_value
 

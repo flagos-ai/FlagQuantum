@@ -10,9 +10,9 @@ from typing import TYPE_CHECKING
 
 import torch
 
+from flagquantum.core.ir.circuit import CircuitIR, MeasurementNode
 from flagquantum.core.operators.schema import get_operator_schema
 
-from ..core.ir import CircuitIR, MeasurementNode
 from ..core.parameters import (
     Parameter,
     ParameterExpression,

@@ -16,6 +16,10 @@ from collections.abc import Mapping
 from functools import partial
 from pathlib import Path
 
+from flagquantum_validation.component_examples import (
+    ComponentDocumentation,
+    ComponentExample,
+)
 from sympy import Symbol
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
@@ -44,19 +48,15 @@ from flagquantum.compiler.registers.primitives.measurement import (
 from flagquantum.compiler.registers.primitives.pauli_gate import pauli_gate_ir
 from flagquantum.core.ir import Instruction
 from flagquantum.core.ir.program import FunctionRecord
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     classical_bit_type,
     opaque_register_type,
     quantum_bit_type,
 )
-from flagquantum.core.ir.program.registers import Register, RegisterSide
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.register_score_data import register_score_data
-from flagquantum_validation.component_examples import (
-    ComponentDocumentation,
-    ComponentExample,
-)
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
+from flagquantum.drawer.components.component_score import component_register_score
+from flagquantum.drawer.registers.register_score_data import register_score_data
 from tools.development.component_ui_export import (
     component_filename,
     export_component_ui,

@@ -20,15 +20,15 @@ import torch
 
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     classical_bit_type,
     quantum_bit_type,
     unsigned_register_type,
 )
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.simulation.classical_measurement import measure_x_basis_phase
-from flagquantum.simulation.component_classical_state import ComponentClassicalState
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+from flagquantum.simulation.classical.components.state import ComponentClassicalState
+from flagquantum.simulation.classical.control.measurement import measure_x_basis_phase
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
@@ -312,15 +312,17 @@ def test_measurement_float_equivalent_fixed_values_keep_phase_and_complex_branch
 def test_bit_dispatch_reuses_shared_traversal_and_existing_validators(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import flagquantum.simulation.classical_typed_values as owner
-    from flagquantum.simulation.bit_encoding import (
+    import flagquantum.simulation.classical.components.typed_values as owner
+    from flagquantum.simulation.classical.components.registers import (
+        bind_classical_register_values,
+    )
+    from flagquantum.simulation.classical.components.state import (
+        ComponentClassicalState,
+    )
+    from flagquantum.simulation.encoding.bit_encoding import (
         validate_bit_array,
         validate_bit_value,
     )
-    from flagquantum.simulation.classical_registers import (
-        bind_classical_register_values,
-    )
-    from flagquantum.simulation.component_classical_state import ComponentClassicalState
 
     bind = Mock(wraps=bind_classical_register_values)
     monkeypatch.setattr(owner, "bind_classical_register_values", bind)

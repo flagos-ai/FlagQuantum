@@ -5,7 +5,8 @@
 
 """Variable Z-axis rotations through a shared phase-gradient register."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..arithmetic.addition import measurement_add_or_subtract_ir
 from ..layout.register_cast import RegisterCast
 

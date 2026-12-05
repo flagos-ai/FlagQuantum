@@ -10,7 +10,8 @@ from typing import Any
 
 import torch
 
-from ....core.ir import CircuitIR
+from flagquantum.core.ir.circuit import CircuitIR
+
 from ....simulation.statevector import adjoint as _adjoint_numerics
 from ....simulation.statevector.adjoint import (
     z_expectation_adjoint_chunk as _z_expectation_adjoint_chunk,

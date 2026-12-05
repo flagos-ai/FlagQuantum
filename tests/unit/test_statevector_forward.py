@@ -705,7 +705,7 @@ def test_repeat_layout_reuses_the_remapped_program(monkeypatch):
     the program calls the validator again.
     """
 
-    from flagquantum.core import ir as ir_module
+    from flagquantum.core.ir import circuit as ir_module
     from flagquantum.runtime.executors.statevector import program_cache
 
     program_cache._REMAPPED_PROGRAM_CACHE.clear()
@@ -774,7 +774,7 @@ def test_instruction_relabelling_does_not_revalidate_its_parameters(monkeypatch)
     measured path. The validator's call count is what makes that visible.
     """
 
-    from flagquantum.core import ir as ir_module
+    from flagquantum.core.ir import circuit as ir_module
     from flagquantum.runtime.executors.statevector import program_cache
 
     program_cache._REMAPPED_INSTRUCTION_CACHE.clear()

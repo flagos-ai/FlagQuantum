@@ -14,14 +14,14 @@ except ModuleNotFoundError as _reference_import_error:
 import pytest
 import torch
 
+from flagquantum.compiler.lowering.register_program import lower_register_program
 from flagquantum.compiler.registers.component_bindings import RegisterBindingError
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.register_binding import bind_register_program
-from flagquantum.compiler.registers.register_programs import lower_register_program
 from flagquantum.core.ir.program import FunctionRecord, verify_program_record
-from flagquantum.core.ir.program.register_types import classical_bit_type
-from flagquantum.core.ir.program.registers import Register, RegisterSide, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.register_types import classical_bit_type
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
+from flagquantum.core.types.signatures import Signature
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_program_classical_registers import identity
 from tests.unit.test_register_component_calls import SourceCalls

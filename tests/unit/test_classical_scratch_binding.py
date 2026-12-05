@@ -12,7 +12,7 @@ from flagquantum.compiler.registers.layout.classical_storage import (
 )
 from flagquantum.compiler.registers.register_binding import BoundRegisterProgram
 from flagquantum.core.classical.control import validate_classical_control
-from flagquantum.core.classical_dataflow import ClassicalXor
+from flagquantum.core.classical.dataflow import ClassicalXor
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.errors import ValidationError
 from tests.unit.measurement_checks import forced_branch

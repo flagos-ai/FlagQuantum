@@ -14,11 +14,11 @@ from typing import Any
 
 import pytest
 
-from flagquantum.algorithms.primitives.black_box_prepare import PackedPrepareDeclaration
-from flagquantum.algorithms.primitives.hubbard_prepare import PrepareHubbard
-from flagquantum.algorithms.primitives.hubbard_prepare_component import (
+from flagquantum.algorithms.many_body.hubbard.prepare import PrepareHubbard
+from flagquantum.algorithms.many_body.hubbard.prepare_component import (
     hubbard_prepare_program,
 )
+from flagquantum.algorithms.primitives.black_box_prepare import PackedPrepareDeclaration
 from flagquantum.algorithms.primitives.packed_prepare_component import (
     packed_prepare_program,
 )
@@ -83,8 +83,8 @@ def test_original_packed_examples_and_source_autopartition_boundary(
         assert a.circuit.to_json() == b.circuit.to_json()
         assert a.events == b.events
     else:
-        from flagquantum.algorithms.primitives.hubbard_select import SelectHubbard
-        from flagquantum.algorithms.primitives.hubbard_select_component import (
+        from flagquantum.algorithms.many_body.hubbard.select import SelectHubbard
+        from flagquantum.algorithms.many_body.hubbard.select_component import (
             hubbard_select_program,
         )
 
@@ -178,7 +178,6 @@ def test_select_explicit_native_owner_full_complex_operator_and_array_roles(
     from flagquantum.compiler.formats.legacy_component_resolution import (
         ResolvedArgument,
     )
-    from flagquantum.compiler.formats.legacy_word_factories import _rename_program
     from flagquantum.compiler.registers.component_adjoint import adjoint_component_calls
     from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
     from flagquantum.compiler.registers.component_gate_function import bit_gate_function
@@ -187,9 +186,10 @@ def test_select_explicit_native_owner_full_complex_operator_and_array_roles(
     )
     from flagquantum.core.ir import CircuitIR, Instruction
     from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
-    from flagquantum.core.ir.program.register_types import quantum_bit_type
-    from flagquantum.core.ir.program.registers import Register
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.register_types import quantum_bit_type
+    from flagquantum.core.types.registers import Register
+    from flagquantum.core.types.signatures import Signature
+    from flagquantum.ecosystem.legacy.word_factories import _rename_program
     from tests.unit.test_multi_control_component import atomic_leaves
     from tests.unit.test_multiplexed_source_binding import logical_operator
 

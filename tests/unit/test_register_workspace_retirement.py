@@ -18,12 +18,12 @@ from flagquantum.circuit import Circuit
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     classical_bit_type,
     quantum_bit_type,
 )
-from flagquantum.core.ir.program.registers import Register, RegisterSide
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
 from tests.unit.classical_source_callbacks import source_measurement_tensors
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_program_owned_measurement import measured_function
@@ -223,7 +223,9 @@ def test_field_erasure_preserves_source_stream_and_all_small_branch_phases(
     from flagquantum.compiler.registers.finite_field.product_erasure_program import (
         product_erasure_program,
     )
-    from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
+    from flagquantum.simulation.encoding.finite_field_encoding import (
+        FiniteFieldEncoding,
+    )
     from tests.unit.test_field_erasure_program import state_with_known_product
 
     inputs = tuple(tuple(range(i * width, (i + 1) * width)) for i in range(3))

@@ -7,12 +7,13 @@
 
 from typing import Literal
 
-from ...core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     montgomery_register_type,
     quantum_bit_type,
     unsigned_register_type,
 )
-from ...core.ir.program.registers import Register, RegisterType
+from flagquantum.core.types.registers import Register, RegisterType
+
 from ...core.value_math import SymbolicInt
 from ._modular_addition_library import _addition_root, _constant_root, _scaled_root
 from ._modular_library_builder import _ModularGraph

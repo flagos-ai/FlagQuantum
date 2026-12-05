@@ -19,9 +19,12 @@ from flagquantum.compiler._component_trace.resource_model import ComponentCost, 
 from flagquantum.compiler.registers.sorting.contiguous_index import (
     source_contiguous_index_cost,
 )
-from flagquantum.drawer.chemistry_symbols import contiguous_index_qubit_symbol
-from flagquantum.drawer.register_score import RegisterStep, layout_register_score
-from flagquantum.drawer.register_score_data import register_score_data
+from flagquantum.drawer.registers.register_score import (
+    RegisterStep,
+    layout_register_score,
+)
+from flagquantum.drawer.registers.register_score_data import register_score_data
+from flagquantum.drawer.symbols.chemistry_symbols import contiguous_index_qubit_symbol
 from flagquantum.ecosystem.cirq._register_emitter import import_register_emitter
 from tests.unit.test_drawer_component_score import assert_source_geometry
 from tests.unit.test_first_quantization_resource_model import assert_source_model
@@ -100,7 +103,7 @@ def test_actual_factory_complete_score_preserves_source_printed_polynomial() -> 
 def test_single_factorization_uses_replaced_index_declaration(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from flagquantum.algorithms.primitives import (
+    from flagquantum.algorithms.chemistry.factorization import (
         single_factorization_resource_model as native,
     )
 

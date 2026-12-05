@@ -15,10 +15,6 @@ from typing import Any
 import pytest
 import torch
 
-from flagquantum.compiler.formats.legacy_fixed_gate_factories import (
-    fixed_gate_factories,
-)
-from flagquantum.compiler.formats.legacy_scalar_factories import scalar_phase_factories
 from flagquantum.compiler.registers.layout.packed_block_component import (
     unitary_block_component_program,
 )
@@ -30,6 +26,10 @@ from flagquantum.core.ir.program import (
     ProgramRecord,
     verify_program_record,
 )
+from flagquantum.ecosystem.legacy.fixed_gate_factories import (
+    fixed_gate_factories,
+)
+from flagquantum.ecosystem.legacy.scalar_factories import scalar_phase_factories
 from tests.unit.test_component_hierarchy_control import compare_layers
 from tests.unit.test_default_linear_combination_oracles import bind
 from tests.unit.test_multi_control_component import atomic_leaves

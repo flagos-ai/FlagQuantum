@@ -17,10 +17,10 @@ from unittest.mock import patch
 import pytest
 import sympy
 
-from flagquantum.algorithms.primitives.elliptic_curve_point import (
+from flagquantum.algorithms.cryptography.elliptic_curve_point import (
     ECPoint as NativePoint,
 )
-from flagquantum.algorithms.primitives.elliptic_curve_resource_cost import (
+from flagquantum.algorithms.cryptography.elliptic_curve_resource_cost import (
     elliptic_curve_double_phase_qec_cost,
     elliptic_curve_phase_qec_cost,
 )

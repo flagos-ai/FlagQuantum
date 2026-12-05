@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from ...core.classical_dataflow import parse_classical_xor
-from ...core.ir import Instruction
+from flagquantum.core.classical.dataflow import parse_classical_xor
+from flagquantum.core.ir.circuit import Instruction
 
 if TYPE_CHECKING:
     from sympy.logic.boolalg import Boolean

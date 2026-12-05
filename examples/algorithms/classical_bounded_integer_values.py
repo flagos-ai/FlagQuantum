@@ -9,15 +9,17 @@ from flagquantum.algorithms.primitives.multiplexers.select_pauli_lcu import (
     SelectPauliLCU,
 )
 from flagquantum.dynamic import DynamicCircuit
-from flagquantum.qec.resources.estimation import estimate_ftqc_resources
 from flagquantum.experimental.dynamic import run_dynamic
-from flagquantum.simulation.bounded_integer_encoding import (
+from flagquantum.qec.resources.estimation import estimate_ftqc_resources
+from flagquantum.simulation.classical.arithmetic.bounded_integer_values import (
+    bounded_integer_domain,
+)
+from flagquantum.simulation.encoding.bounded_integer_encoding import (
     bounded_integer_array_from_bits,
     bounded_integer_array_to_bits,
     bounded_integer_from_bits,
     bounded_integer_to_bits,
 )
-from flagquantum.simulation.bounded_integer_values import bounded_integer_domain
 
 
 def main() -> None:

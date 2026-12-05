@@ -25,7 +25,7 @@ from flagquantum.compiler.registers.finite_field.polynomial_addition_component i
     field_polynomial_addition_program,
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program
-from flagquantum.core.ir.program.registers import RegisterType
+from flagquantum.core.types.registers import RegisterType
 
 try:
     import tomllib

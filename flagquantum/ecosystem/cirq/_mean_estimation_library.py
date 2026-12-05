@@ -6,7 +6,11 @@
 
 from math import pi
 
-from ...algorithms.primitives.mean_estimation_operator import CodeForRandomVariable
+from flagquantum.algorithms.estimation.mean_estimation_operator import (
+    CodeForRandomVariable,
+)
+from flagquantum.core.types.signatures import Signature
+
 from ...compiler.formats.legacy_component_arguments import ControlSpecification
 from ...compiler.registers.component_control import ControlAdder
 from ...compiler.registers.preparation.prepared_reflection_component import (
@@ -17,7 +21,6 @@ from ...compiler.registers.preparation.qubitization_walk_component import (
 )
 from ...compiler.registers.primitives.global_phase_component import scalar_phase_program
 from ...core.ir.program import FunctionRecord, ProgramRecord
-from ...core.ir.program.signatures import Signature
 from ...errors import SerializationError
 from ._complex_phase_library import complex_phase_library_factories
 
@@ -107,15 +110,16 @@ def controlled_mean_estimation_component_pair(
     signal junk remains a separate expanded context. No control or inverse is
     inferred from matrix equivalence, and no code-object codec is fabricated.
     """
-    from ...compiler.formats.legacy_controlled_factories import (
+    from flagquantum.core.types.register_types import quantum_bit_type
+    from flagquantum.ecosystem.legacy.controlled_factories import (
         controlled_via_and_factories,
     )
-    from ...compiler.formats.legacy_word_factories import _rename_program
+    from flagquantum.ecosystem.legacy.word_factories import _rename_program
+
     from ...compiler.registers.component_control import (
         _stored_control_adder,
         quantum_control_signature,
     )
-    from ...core.ir.program.register_types import quantum_bit_type
     from ._complex_phase_library import positive_complex_phase_pair
 
     base = mean_estimation_component_pair(

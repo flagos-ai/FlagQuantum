@@ -17,12 +17,12 @@ from typing import Any
 
 import pytest
 
-from flagquantum.algorithms.primitives.elliptic_curve_addition import (
+from flagquantum.algorithms.cryptography.elliptic_curve_addition import (
     EllipticCurveAddition,
     elliptic_curve_addition_signature,
     elliptic_curve_addition_source_graph,
 )
-from flagquantum.algorithms.primitives.elliptic_curve_addition_finish import (
+from flagquantum.algorithms.cryptography.elliptic_curve_addition_finish import (
     EllipticCurveAdditionFinish,
 )
 from flagquantum.core.ir import CircuitIR

@@ -12,7 +12,7 @@ from time import perf_counter_ns
 
 from flagquantum.compiler._component_trace.trace import ComponentCall, ComponentTrace
 from flagquantum.compiler.artifacts.reversible_phase import ReversiblePhaseProgram
-from flagquantum.compiler.formats.kmx_block_marks import encode_kmx_block_marks
+from flagquantum.compiler.formats.kmx.kmx_block_marks import encode_kmx_block_marks
 from flagquantum.compiler.registers.finite_field.coefficients import (
     ClassicalFieldCoefficient,
 )
@@ -21,9 +21,9 @@ from flagquantum.compiler.registers.modular.modular_doubling_dispatch import (
 )
 
 
-def locked_doubling_workloads() -> dict[
-    str, Callable[[], tuple[ReversiblePhaseProgram, tuple[ComponentCall, ...]]]
-]:
+def locked_doubling_workloads() -> (
+    dict[str, Callable[[], tuple[ReversiblePhaseProgram, tuple[ComponentCall, ...]]]]
+):
     """Build both source port layouts outside the timed region."""
     width = 256
     target = tuple(reversed(range(width)))

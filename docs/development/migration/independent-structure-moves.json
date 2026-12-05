@@ -34377,6 +34377,4695 @@
       ],
       "compatibility": "none",
       "same_import_path": false
+    },
+    {
+      "old": "flagquantum/simulation/bit_encoding.py",
+      "new": "flagquantum/simulation/encoding/bit_encoding.py",
+      "symbols": [
+        "bit_value_domain",
+        "validate_bit_value",
+        "validate_bit_array",
+        "bit_to_bits",
+        "bit_from_bits",
+        "bit_array_to_bits",
+        "bit_array_from_bits"
+      ],
+      "group": "numerical-encoding-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/bounded_integer_encoding.py",
+      "new": "flagquantum/simulation/encoding/bounded_integer_encoding.py",
+      "symbols": [
+        "_encode",
+        "_decode",
+        "bounded_integer_to_bits",
+        "bounded_integer_from_bits",
+        "bounded_integer_array_to_bits",
+        "bounded_integer_array_from_bits"
+      ],
+      "group": "numerical-encoding-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/finite_field_encoding.py",
+      "new": "flagquantum/simulation/encoding/finite_field_encoding.py",
+      "symbols": [
+        "_DefaultPolynomial",
+        "FiniteFieldEncoding"
+      ],
+      "group": "numerical-encoding-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/fixed_point_encoding.py",
+      "new": "flagquantum/simulation/encoding/fixed_point_encoding.py",
+      "symbols": [
+        "validate_fixed_point_shape",
+        "fixed_point_integer_width",
+        "fixed_point_domain",
+        "validate_fixed_point_value",
+        "validate_fixed_point_array",
+        "fixed_point_to_bits",
+        "fixed_point_from_bits",
+        "fixed_point_array_to_bits",
+        "fixed_point_array_from_bits",
+        "fixed_point_real_value"
+      ],
+      "group": "numerical-encoding-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/binary_field_encoding.py",
+      "new": "flagquantum/simulation/encoding/binary_field_encoding.py",
+      "symbols": [
+        "resolve_binary_field_encoding"
+      ],
+      "group": "numerical-encoding-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/integer_encoding.py",
+      "new": "flagquantum/simulation/encoding/integer_encoding.py",
+      "symbols": [
+        "integer_to_bits",
+        "integer_from_bits",
+        "vectorized_integer_array_to_bits",
+        "vectorized_integer_array_from_bits",
+        "integer_array_to_bits",
+        "integer_array_from_bits"
+      ],
+      "group": "numerical-encoding-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/finite_field_polynomial_encoding.py",
+      "new": "flagquantum/simulation/encoding/finite_field_polynomial_encoding.py",
+      "symbols": [
+        "FiniteFieldPolynomialEncoding"
+      ],
+      "group": "numerical-encoding-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/ones_complement_encoding.py",
+      "new": "flagquantum/simulation/encoding/ones_complement_encoding.py",
+      "symbols": [
+        "ones_complement_domain",
+        "validate_ones_complement_value",
+        "validate_ones_complement_array",
+        "ones_complement_to_bits",
+        "ones_complement_from_bits",
+        "ones_complement_array_to_bits",
+        "ones_complement_array_from_bits"
+      ],
+      "group": "numerical-encoding-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/value_encoding.py",
+      "new": "flagquantum/simulation/encoding/value_encoding.py",
+      "symbols": [
+        "encode_value_array",
+        "decode_value_array"
+      ],
+      "group": "numerical-encoding-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/finite_field_metadata.py",
+      "new": "flagquantum/simulation/encoding/finite_field_metadata.py",
+      "symbols": [
+        "_field_parameters",
+        "resolve_finite_field_encoding",
+        "resolve_quantum_field_storage"
+      ],
+      "group": "encoding-metadata-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/finite_field_polynomial_metadata.py",
+      "new": "flagquantum/simulation/encoding/finite_field_polynomial_metadata.py",
+      "symbols": [
+        "resolve_finite_field_polynomial_encoding"
+      ],
+      "group": "encoding-metadata-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/density_reduction.py",
+      "new": "flagquantum/simulation/density_matrix/reduction.py",
+      "symbols": [
+        "_pairwise_complex_sum",
+        "_pairwise_complex_trace"
+      ],
+      "group": "density-matrix-package",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/_basis_simulation.py",
+      "new": "flagquantum/simulation/basis/_basis_simulation.py",
+      "symbols": [
+        "_Circuit",
+        "PackedBasisSimulation"
+      ],
+      "group": "basis-execution-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/_basis_trajectories.py",
+      "new": "flagquantum/simulation/basis/_basis_trajectories.py",
+      "symbols": [
+        "BasisTrajectories"
+      ],
+      "group": "basis-execution-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/physical_basis_shots.py",
+      "new": "flagquantum/simulation/basis/physical_basis_shots.py",
+      "symbols": [
+        "_Angle",
+        "BasisRecord",
+        "RegisterInitialization",
+        "BasisInput",
+        "BasisBatch",
+        "_apply_initialization",
+        "PackedBasisState",
+        "apply_packed_basis_records",
+        "sample_basis_batch"
+      ],
+      "group": "basis-execution-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/physical_basis_rng.py",
+      "new": "flagquantum/simulation/basis/physical_basis_rng.py",
+      "symbols": [
+        "_mt19937_64",
+        "_mt19937_64_seed_sequence",
+        "_MersenneTwister64",
+        "_mt19937_64_state",
+        "packed_words",
+        "packed_chacha8"
+      ],
+      "group": "basis-execution-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/physical_basis_spin.py",
+      "new": "flagquantum/simulation/basis/physical_basis_spin.py",
+      "symbols": [
+        "spin_basis"
+      ],
+      "group": "basis-execution-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_addition.py",
+      "new": "flagquantum/simulation/classical/arithmetic/addition.py",
+      "symbols": [
+        "add_integer_values",
+        "register_add_classical_values",
+        "add_constant_classical_value",
+        "out_of_place_sum_classical_values"
+      ],
+      "group": "classical-arithmetic-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_subtraction.py",
+      "new": "flagquantum/simulation/classical/arithmetic/subtraction.py",
+      "symbols": [
+        "subtract_classical_values",
+        "subtract_from_classical_values"
+      ],
+      "group": "classical-arithmetic-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_negation.py",
+      "new": "flagquantum/simulation/classical/arithmetic/negation.py",
+      "symbols": [
+        "negate_classical_value"
+      ],
+      "group": "classical-arithmetic-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_controlled_addition.py",
+      "new": "flagquantum/simulation/classical/arithmetic/controlled_addition.py",
+      "symbols": [
+        "controlled_add_classical_values"
+      ],
+      "group": "classical-arithmetic-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_modular_addition.py",
+      "new": "flagquantum/simulation/classical/arithmetic/modular_addition.py",
+      "symbols": [
+        "modular_add_classical_values",
+        "controlled_modular_add_classical_values"
+      ],
+      "group": "classical-arithmetic-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_modular_constant_addition.py",
+      "new": "flagquantum/simulation/classical/arithmetic/modular_constant_addition.py",
+      "symbols": [
+        "modular_add_constant_classical_values",
+        "controlled_modular_add_constant_classical_values"
+      ],
+      "group": "classical-arithmetic-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_modular_multiplication.py",
+      "new": "flagquantum/simulation/classical/arithmetic/modular_multiplication.py",
+      "symbols": [
+        "modular_double_classical_value",
+        "controlled_modular_multiply_constant_classical_values"
+      ],
+      "group": "classical-arithmetic-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_modular_negation.py",
+      "new": "flagquantum/simulation/classical/arithmetic/modular_negation.py",
+      "symbols": [
+        "modular_negate_classical_value",
+        "controlled_modular_negate_classical_values"
+      ],
+      "group": "classical-arithmetic-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_modular_scaled_addition.py",
+      "new": "flagquantum/simulation/classical/arithmetic/modular_scaled_addition.py",
+      "symbols": [
+        "controlled_modular_scaled_add_classical_values"
+      ],
+      "group": "classical-arithmetic-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_modular_subtraction.py",
+      "new": "flagquantum/simulation/classical/arithmetic/modular_subtraction.py",
+      "symbols": [
+        "modular_subtract_classical_values",
+        "controlled_modular_subtract_classical_values"
+      ],
+      "group": "classical-arithmetic-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_montgomery_multiplication.py",
+      "new": "flagquantum/simulation/classical/arithmetic/montgomery_multiplication.py",
+      "symbols": [
+        "_parameters",
+        "_inversion_data",
+        "_window_values",
+        "montgomery_window_classical_values",
+        "montgomery_multiply_classical_values"
+      ],
+      "group": "classical-arithmetic-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_montgomery_window.py",
+      "new": "flagquantum/simulation/classical/arithmetic/montgomery_window.py",
+      "symbols": [
+        "montgomery_window_bits_classical_values"
+      ],
+      "group": "classical-arithmetic-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_product_accumulation.py",
+      "new": "flagquantum/simulation/classical/arithmetic/product_accumulation.py",
+      "symbols": [
+        "accumulate_product_classical_values"
+      ],
+      "group": "classical-arithmetic-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_square.py",
+      "new": "flagquantum/simulation/classical/arithmetic/square.py",
+      "symbols": [
+        "square_classical_values"
+      ],
+      "group": "classical-arithmetic-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_power.py",
+      "new": "flagquantum/simulation/classical/arithmetic/power.py",
+      "symbols": [
+        "power_classical_values"
+      ],
+      "group": "classical-arithmetic-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_arcsine.py",
+      "new": "flagquantum/simulation/classical/arithmetic/arcsine.py",
+      "symbols": [
+        "source_arcsine_classical_values"
+      ],
+      "group": "classical-arithmetic-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_arctangent.py",
+      "new": "flagquantum/simulation/classical/arithmetic/arctangent.py",
+      "symbols": [
+        "normalized_arctangent_value"
+      ],
+      "group": "classical-arithmetic-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_swap.py",
+      "new": "flagquantum/simulation/classical/arithmetic/swap.py",
+      "symbols": [
+        "swap_classical_values",
+        "controlled_swap_classical_values",
+        "swap_with_zero_classical_values"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_and.py",
+      "new": "flagquantum/simulation/classical/arithmetic/conjunction.py",
+      "symbols": [
+        "and_classical_values",
+        "multi_and_classical_values"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_bitwise.py",
+      "new": "flagquantum/simulation/classical/arithmetic/bitwise.py",
+      "symbols": [
+        "xor_classical_values",
+        "xor_constant_classical_value",
+        "bitwise_not_classical_value"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_comparison.py",
+      "new": "flagquantum/simulation/classical/arithmetic/comparison.py",
+      "symbols": [
+        "less_than_constant_classical_values",
+        "less_equal_classical_values",
+        "equal_classical_values"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_contiguous_index.py",
+      "new": "flagquantum/simulation/classical/arithmetic/contiguous_index.py",
+      "symbols": [
+        "contiguous_index_classical_values"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_greater_comparison.py",
+      "new": "flagquantum/simulation/classical/arithmetic/greater_comparison.py",
+      "symbols": [
+        "linear_greater_classical_values",
+        "controlled_linear_greater_classical_values"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_half_comparison.py",
+      "new": "flagquantum/simulation/classical/arithmetic/half_comparison.py",
+      "symbols": [
+        "_comparison",
+        "half_comparison_classical_values"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_signed_truncation.py",
+      "new": "flagquantum/simulation/classical/arithmetic/signed_truncation.py",
+      "symbols": [
+        "signed_truncate_classical_value"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_sorted_duplicates.py",
+      "new": "flagquantum/simulation/classical/arithmetic/sorted_duplicates.py",
+      "symbols": [
+        "sorted_duplicates_classical_values"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_control_activation.py",
+      "new": "flagquantum/simulation/classical/control/control_activation.py",
+      "symbols": [
+        "classical_controls_active"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_control_patterns.py",
+      "new": "flagquantum/simulation/classical/control/control_patterns.py",
+      "symbols": [
+        "normalize_control_patterns"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_controlled_bits.py",
+      "new": "flagquantum/simulation/classical/control/controlled_bits.py",
+      "symbols": [
+        "cnot_classical_values",
+        "toffoli_classical_values",
+        "fanout_classical_values"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_controlled_values.py",
+      "new": "flagquantum/simulation/classical/control/controlled_values.py",
+      "symbols": [
+        "_controlled_inputs",
+        "controlled_classical_values",
+        "controlled_basis_phase"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_measurement.py",
+      "new": "flagquantum/simulation/classical/control/measurement.py",
+      "symbols": [
+        "MeasurementOutcomePhase",
+        "measure_x_classical_values",
+        "measure_x_basis_phase",
+        "assert_unit_classical_phase",
+        "apply_classical_phase"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_pauli_values.py",
+      "new": "flagquantum/simulation/classical/control/pauli_values.py",
+      "symbols": [
+        "x_classical_value",
+        "diagonal_classical_values",
+        "z_basis_phase",
+        "cz_basis_phase"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_lookup.py",
+      "new": "flagquantum/simulation/classical/lookup/lookup.py",
+      "symbols": [
+        "lookup_classical_values",
+        "source_lookup_classical_values",
+        "_lookup_values"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_field_registers.py",
+      "new": "flagquantum/simulation/classical/finite_field/field_registers.py",
+      "symbols": [
+        "bind_field_register_values",
+        "collect_field_register_value"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_action.py",
+      "new": "flagquantum/simulation/classical/components/action.py",
+      "symbols": [
+        "ClassicalValueCallback",
+        "evaluate_classical_action"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_auto_partition.py",
+      "new": "flagquantum/simulation/classical/components/auto_partition.py",
+      "symbols": [
+        "PackedValueBinding",
+        "auto_partition_classical_values"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_basis_vectors.py",
+      "new": "flagquantum/simulation/classical/components/basis_vectors.py",
+      "symbols": [
+        "bit_basis_classical_values",
+        "_validate_integer_vector",
+        "integer_basis_classical_values"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_bit_binding.py",
+      "new": "flagquantum/simulation/classical/components/bit_binding.py",
+      "symbols": [
+        "allocate_classical_value",
+        "free_classical_value",
+        "split_classical_value",
+        "join_classical_value",
+        "cast_classical_value"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_distributions.py",
+      "new": "flagquantum/simulation/classical/components/distributions.py",
+      "symbols": [
+        "ClassicalDistribution",
+        "draw_classical_value"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_domains.py",
+      "new": "flagquantum/simulation/classical/components/domains.py",
+      "symbols": [
+        "register_classical_domain"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_on_each.py",
+      "new": "flagquantum/simulation/classical/components/on_each.py",
+      "symbols": [
+        "_split_bits",
+        "on_each_classical_value"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_partition.py",
+      "new": "flagquantum/simulation/classical/components/partition.py",
+      "symbols": [
+        "PartitionValuePort",
+        "partition_classical_value",
+        "unpartition_classical_values"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_register_codec.py",
+      "new": "flagquantum/simulation/classical/components/register_codec.py",
+      "symbols": [
+        "decode_register_bits",
+        "encode_register_bits",
+        "encode_register_value"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_register_metadata.py",
+      "new": "flagquantum/simulation/classical/components/register_metadata.py",
+      "symbols": [
+        "_register_parameters",
+        "concrete_register_metadata",
+        "value_register_metadata"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_registers.py",
+      "new": "flagquantum/simulation/classical/components/registers.py",
+      "symbols": [
+        "bind_opaque_register_values",
+        "bind_integer_register_values",
+        "bind_classical_register_values",
+        "_validate_shape",
+        "collect_integer_register_value",
+        "collect_classical_register_value"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_truth_table.py",
+      "new": "flagquantum/simulation/classical/components/truth_table.py",
+      "symbols": [
+        "classical_truth_table",
+        "format_classical_truth_table",
+        "register_classical_truth_table"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_typed_values.py",
+      "new": "flagquantum/simulation/classical/components/typed_values.py",
+      "symbols": [
+        "bind_typed_register_values",
+        "collect_typed_register_value"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_updates.py",
+      "new": "flagquantum/simulation/classical/components/updates.py",
+      "symbols": [
+        "commit_classical_outputs",
+        "commit_phased_classical_outputs"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/finite_field_addition.py",
+      "new": "flagquantum/simulation/classical/finite_field/addition.py",
+      "compatibility": "none",
+      "symbols": [
+        "binary_field_encoding",
+        "field_add_classical_values",
+        "field_add_constant_classical_value"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/finite_field_frobenius.py",
+      "new": "flagquantum/simulation/classical/finite_field/frobenius.py",
+      "compatibility": "none",
+      "symbols": [
+        "field_frobenius_matrix",
+        "field_frobenius_classical_value"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/finite_field_inverse.py",
+      "new": "flagquantum/simulation/classical/finite_field/inverse.py",
+      "compatibility": "none",
+      "symbols": [
+        "field_inverse_classical_values"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/finite_field_multiplication.py",
+      "new": "flagquantum/simulation/classical/finite_field/multiplication.py",
+      "compatibility": "none",
+      "symbols": [
+        "field_product_classical_values",
+        "field_scale_classical_value",
+        "field_shift_classical_value",
+        "field_scale_matrix",
+        "binary_linear_classical_value",
+        "binary_polynomial_product_classical_values"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/finite_field_polynomial_addition.py",
+      "new": "flagquantum/simulation/classical/finite_field/polynomial_addition.py",
+      "compatibility": "none",
+      "symbols": [
+        "validate_polynomial_constant",
+        "polynomial_add_classical_values",
+        "polynomial_add_constant_classical_value"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/integer_values.py",
+      "new": "flagquantum/simulation/classical/arithmetic/integer_values.py",
+      "compatibility": "none",
+      "same_import_path": false,
+      "symbols": [
+        "integer_word_domain",
+        "validate_integer_word_value",
+        "validate_integer_word_array",
+        "_word_bounds"
+      ]
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/bounded_integer_values.py",
+      "new": "flagquantum/simulation/classical/arithmetic/bounded_integer_values.py",
+      "compatibility": "none",
+      "same_import_path": false,
+      "symbols": [
+        "bounded_integer_default_bound",
+        "validate_bounded_integer_shape",
+        "bounded_integer_domain",
+        "validate_bounded_integer_value",
+        "validate_bounded_integer_array"
+      ]
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/montgomery_values.py",
+      "new": "flagquantum/simulation/classical/arithmetic/montgomery_values.py",
+      "compatibility": "none",
+      "same_import_path": false,
+      "symbols": [
+        "montgomery_value_domain",
+        "_modulus",
+        "integer_to_montgomery_value",
+        "montgomery_to_integer_value",
+        "montgomery_product_values",
+        "montgomery_inverse_value"
+      ]
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/binary_field_scalar.py",
+      "new": "flagquantum/simulation/classical/finite_field/binary_field_scalar.py",
+      "compatibility": "none",
+      "same_import_path": false,
+      "symbols": [
+        "binary_field_operand",
+        "binary_field_sum",
+        "binary_field_power",
+        "binary_field_frobenius"
+      ]
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/elliptic_curve_values.py",
+      "new": "flagquantum/simulation/classical/arithmetic/elliptic_curve_values.py",
+      "compatibility": "none",
+      "same_import_path": false,
+      "symbols": [
+        "affine_point_add_values",
+        "addition_flags_values",
+        "addition_slope_values",
+        "addition_coordinates_values",
+        "addition_products_values",
+        "addition_cleanup_values",
+        "addition_finish_values",
+        "elliptic_curve_addition_values"
+      ]
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/value_dimensions.py",
+      "new": "flagquantum/simulation/numerics/value_dimensions.py",
+      "compatibility": "none",
+      "same_import_path": false,
+      "symbols": [
+        "SymbolicArrayShape",
+        "SymbolicSequenceLength",
+        "value_length",
+        "value_shape"
+      ]
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/value_math.py",
+      "new": "flagquantum/simulation/numerics/value_math.py",
+      "compatibility": "none",
+      "same_import_path": false,
+      "symbols": [
+        "ceil",
+        "floor",
+        "pi",
+        "sexp",
+        "sarg",
+        "acos",
+        "sconj",
+        "bit_length"
+      ]
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/fixed_width_sampling.py",
+      "new": "flagquantum/simulation/numerics/fixed_width_sampling.py",
+      "compatibility": "none",
+      "same_import_path": false,
+      "symbols": [
+        "sample_fixed_width",
+        "sample_fixed_width_modulo",
+        "sample_striped_modulo",
+        "_sample_striped_modulo_into",
+        "sample_modular_integer"
+      ]
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/component_classical_state.py",
+      "new": "flagquantum/simulation/classical/components/state.py",
+      "compatibility": "none",
+      "same_import_path": false,
+      "symbols": [
+        "ComponentClassicalState",
+        "simulate_phased_component_calls",
+        "_simulate_stored_component_calls"
+      ]
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/component_pure_evaluation.py",
+      "new": "flagquantum/simulation/classical/components/pure_evaluation.py",
+      "compatibility": "none",
+      "same_import_path": false,
+      "symbols": [
+        "simulate_pure_component_calls"
+      ]
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/_packed_word.py",
+      "new": "flagquantum/simulation/basis/_packed_word.py",
+      "compatibility": "none",
+      "same_import_path": false,
+      "symbols": [
+        "_lane_mask",
+        "word_mask",
+        "_check_word",
+        "pack_lanes",
+        "unpack_lanes",
+        "broadcast_u32",
+        "add_lanes",
+        "shift_lanes",
+        "equal_u32",
+        "set_word_bit",
+        "random_word",
+        "format_word"
+      ]
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/_packed_chacha.py",
+      "new": "flagquantum/simulation/basis/_packed_chacha.py",
+      "compatibility": "none",
+      "same_import_path": false,
+      "symbols": [
+        "_rotate32",
+        "_quarter",
+        "_block",
+        "PackedChaCha"
+      ]
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/_register_buffer.py",
+      "new": "flagquantum/simulation/basis/_register_buffer.py",
+      "compatibility": "none",
+      "same_import_path": false,
+      "symbols": [
+        "_Register",
+        "pack_register_buffer",
+        "unpack_register_buffer",
+        "_validate_buffer"
+      ]
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/physical_operation_counters.py",
+      "new": "flagquantum/simulation/basis/physical_operation_counters.py",
+      "compatibility": "none",
+      "same_import_path": false,
+      "symbols": [
+        "PhysicalOperationCounters"
+      ]
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/_feedback_unitary.py",
+      "new": "flagquantum/simulation/statevector/_feedback_unitary.py",
+      "compatibility": "none",
+      "symbols": [
+        "_Branch",
+        "_split_effect",
+        "_unitary_from_branches",
+        "_feedback_unitary"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/_clean_releases.py",
+      "new": "flagquantum/simulation/basis/_clean_releases.py",
+      "compatibility": "none",
+      "symbols": [
+        "require_zero_releases"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/fermionic_fourier.py",
+      "new": "flagquantum/simulation/numerics/fermionic_fourier.py",
+      "compatibility": "none",
+      "symbols": [
+        "two_bit_fermionic_fourier_matrix"
+      ],
+      "same_import_path": false
+    },
+    {
+      "old": "flagquantum/core/classical_dataflow.py",
+      "new": "flagquantum/core/classical/dataflow.py",
+      "symbols": [
+        "ClassicalXor",
+        "parse_classical_xor"
+      ],
+      "group": "core-classical-package",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/compiler/registers/program_calls.py",
+      "new": "flagquantum/compiler/lowering/program_calls.py",
+      "symbols": [
+        "_CallFrame",
+        "inline_program_calls",
+        "_expand",
+        "_iter_expand",
+        "_remap_conditions"
+      ],
+      "group": "program-lowering-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/compiler/registers/register_programs.py",
+      "new": "flagquantum/compiler/lowering/register_program.py",
+      "symbols": [
+        "lower_register_program",
+        "_lower_function"
+      ],
+      "group": "program-lowering-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/core/ir/program/registers.py",
+      "new": "flagquantum/core/types/registers.py",
+      "symbols": [
+        "RegisterType",
+        "RegisterSide",
+        "Register"
+      ],
+      "group": "core-types-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/core/ir/program/register_types.py",
+      "new": "flagquantum/core/types/register_types.py",
+      "symbols": [
+        "_DefaultBound",
+        "quantum_bit_type",
+        "opaque_register_type",
+        "unsigned_register_type",
+        "bounded_unsigned_register_type",
+        "_resolve_unsigned_bound",
+        "validate_ones_complement_width",
+        "signed_register_type",
+        "ones_complement_register_type",
+        "classical_bit_type",
+        "classical_unsigned_register_type",
+        "classical_signed_register_type",
+        "classical_ones_complement_register_type",
+        "classical_bounded_unsigned_register_type",
+        "montgomery_register_type",
+        "classical_montgomery_register_type",
+        "validate_fixed_point_parameters",
+        "fixed_point_register_type",
+        "classical_fixed_point_register_type"
+      ],
+      "group": "core-types-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/core/ir/program/signatures.py",
+      "new": "flagquantum/core/types/signatures.py",
+      "symbols": [
+        "_dedupe",
+        "_width_register",
+        "Signature"
+      ],
+      "group": "core-types-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/core/ir/program/register_compatibility.py",
+      "new": "flagquantum/core/types/register_compatibility.py",
+      "symbols": [
+        "RegisterTypeCheckingSeverity",
+        "_same_declared_type",
+        "_fixed_point_num_int",
+        "_unsigned_fixed_point_consistent",
+        "check_register_types_consistent"
+      ],
+      "group": "core-types-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/synth/_su2_ct.py",
+      "new": "flagquantum/compiler/synthesis/rotations/_su2_ct.py",
+      "symbols": [
+        "SU2CliffordT",
+        "_gate_from_name",
+        "_key_map"
+      ],
+      "group": "rotation-synthesis-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/synth/_zw.py",
+      "new": "flagquantum/compiler/synthesis/rotations/_zw.py",
+      "symbols": [
+        "_coords_converter",
+        "ZW"
+      ],
+      "group": "rotation-synthesis-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/synth/_rotation_math.py",
+      "new": "flagquantum/compiler/synthesis/rotations/_rotation_math.py",
+      "symbols": [
+        "MathConfig",
+        "isclose",
+        "with_dps"
+      ],
+      "group": "rotation-synthesis-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/synth/_rotation_generation.py",
+      "new": "flagquantum/compiler/synthesis/rotations/_rotation_generation.py",
+      "symbols": [
+        "_level_progress",
+        "generate_cliffords",
+        "generate_rotations_iter",
+        "generate_rotations"
+      ],
+      "group": "rotation-synthesis-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/synth/_zsqrt2.py",
+      "new": "flagquantum/compiler/synthesis/rotations/_zsqrt2.py",
+      "symbols": [
+        "ZSqrt2",
+        "radius2_at_n",
+        "radius_at_n"
+      ],
+      "group": "rotation-synthesis-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/synth/_rotation_channels.py",
+      "new": "flagquantum/compiler/synthesis/rotations/_rotation_channels.py",
+      "symbols": [
+        "Channel",
+        "UnitaryChannel",
+        "ProjectiveChannel",
+        "ProbabilisticChannel"
+      ],
+      "group": "rotation-synthesis-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/synth/_clifford_t_repr.py",
+      "new": "flagquantum/compiler/synthesis/rotations/_clifford_t_repr.py",
+      "symbols": [
+        "clifford",
+        "_xyz_sequence",
+        "_xz_sequence",
+        "to_sequence"
+      ],
+      "group": "rotation-synthesis-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/synth/_analytical_decomposition.py",
+      "new": "flagquantum/compiler/synthesis/rotations/_analytical_decomposition.py",
+      "symbols": [
+        "su_unitary_to_zxz_angles",
+        "rx",
+        "rz",
+        "unitary_from_zxz"
+      ],
+      "group": "rotation-synthesis-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/synth/_rings.py",
+      "new": "flagquantum/compiler/synthesis/rotations/_rings.py",
+      "symbols": [],
+      "group": "rotation-synthesis-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/synth/_rotation_types.py",
+      "new": "flagquantum/compiler/synthesis/rotations/_rotation_types.py",
+      "symbols": [
+        "is_int"
+      ],
+      "group": "rotation-synthesis-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/synth/_relative_norm.py",
+      "new": "flagquantum/compiler/synthesis/rotations/_relative_norm.py",
+      "symbols": [
+        "IdealInfo",
+        "factor_into_generators",
+        "CliffordTRelativeNormSolver"
+      ],
+      "group": "rotation-synthesis-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/synth/_clifford_t_operation.py",
+      "new": "flagquantum/compiler/synthesis/rotations/_clifford_t_operation.py",
+      "symbols": [
+        "CliffordTOperation"
+      ],
+      "group": "rotation-synthesis-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/synth/_lattice/_ipe.py",
+      "new": "flagquantum/compiler/synthesis/rotations/_lattice/_ipe.py",
+      "symbols": [
+        "enumerate_1d",
+        "enumerate_upright",
+        "get_overall_action",
+        "get_points_from_state"
+      ],
+      "group": "rotation-synthesis-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/synth/_lattice/__init__.py",
+      "new": "flagquantum/compiler/synthesis/rotations/_lattice/__init__.py",
+      "symbols": [],
+      "group": "rotation-synthesis-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/synth/_lattice/_geometry.py",
+      "new": "flagquantum/compiler/synthesis/rotations/_lattice/_geometry.py",
+      "symbols": [
+        "_mpf_type",
+        "Range",
+        "Rectangle",
+        "EllipseParametricForm",
+        "Ellipse"
+      ],
+      "group": "rotation-synthesis-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/synth/_lattice/_state.py",
+      "new": "flagquantum/compiler/synthesis/rotations/_lattice/_state.py",
+      "symbols": [
+        "GridOperatorAction",
+        "SelingerState"
+      ],
+      "group": "rotation-synthesis-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/synth/_lattice/_grid_operators.py",
+      "new": "flagquantum/compiler/synthesis/rotations/_lattice/_grid_operators.py",
+      "symbols": [
+        "GridOperator"
+      ],
+      "group": "rotation-synthesis-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/synth/_rotation_protocols/_mixed_diagonal.py",
+      "new": "flagquantum/compiler/synthesis/rotations/_rotation_protocols/_mixed_diagonal.py",
+      "symbols": [
+        "MixedDiagonal"
+      ],
+      "group": "rotation-synthesis-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/synth/_rotation_protocols/_diagonal.py",
+      "new": "flagquantum/compiler/synthesis/rotations/_rotation_protocols/_diagonal.py",
+      "symbols": [
+        "make_ellipse_for_circular_segment",
+        "Diagonal"
+      ],
+      "group": "rotation-synthesis-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/synth/_rotation_protocols/_clifford_t_synthesis.py",
+      "new": "flagquantum/compiler/synthesis/rotations/_rotation_protocols/_clifford_t_synthesis.py",
+      "symbols": [
+        "_solve",
+        "diagonal_unitary_approx",
+        "fallback_protocol",
+        "mixed_diagonal_protocol",
+        "mixed_fallback_protocol",
+        "magnitude_approx"
+      ],
+      "group": "rotation-synthesis-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/synth/_rotation_protocols/__init__.py",
+      "new": "flagquantum/compiler/synthesis/rotations/_rotation_protocols/__init__.py",
+      "symbols": [],
+      "group": "rotation-synthesis-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/synth/_rotation_protocols/_protocol.py",
+      "new": "flagquantum/compiler/synthesis/rotations/_rotation_protocols/_protocol.py",
+      "symbols": [
+        "ApproxProblem",
+        "PointCollector",
+        "SimplePointCollector",
+        "SplitRegionCollector"
+      ],
+      "group": "rotation-synthesis-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/synth/_rotation_protocols/_fallback.py",
+      "new": "flagquantum/compiler/synthesis/rotations/_rotation_protocols/_fallback.py",
+      "symbols": [
+        "create_ellipse_for_error",
+        "Fallback"
+      ],
+      "group": "rotation-synthesis-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/core/_binary_field.py",
+      "new": "flagquantum/core/types/_binary_field.py",
+      "symbols": [
+        "_polynomial",
+        "BinaryField"
+      ],
+      "group": "core-scalar-types-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/core/_binary_field_factor_offsets.py",
+      "new": "flagquantum/core/types/_binary_field_factor_offsets.py",
+      "symbols": [],
+      "group": "core-scalar-types-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/core/_binary_field_factors.py",
+      "new": "flagquantum/core/types/_binary_field_factors.py",
+      "symbols": [],
+      "group": "core-scalar-types-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/core/_binary_field_modulus.py",
+      "new": "flagquantum/core/types/_binary_field_modulus.py",
+      "symbols": [
+        "_check_degree",
+        "mersenne_prime_factors",
+        "_spread_bits_32",
+        "PolynomialModulus",
+        "is_irreducible",
+        "default_polynomial"
+      ],
+      "group": "core-scalar-types-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/core/_binary_matrix.py",
+      "new": "flagquantum/core/types/_binary_matrix.py",
+      "symbols": [
+        "BinaryMatrix"
+      ],
+      "group": "core-scalar-types-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/core/_binary_polynomial.py",
+      "new": "flagquantum/core/types/_binary_polynomial.py",
+      "symbols": [
+        "truncate",
+        "xor_shifted",
+        "parse",
+        "multiply",
+        "remainder",
+        "gcd",
+        "invert_mod",
+        "algebraic"
+      ],
+      "group": "core-scalar-types-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/core/_fixed_width_integer.py",
+      "new": "flagquantum/core/types/_fixed_width_integer.py",
+      "symbols": [
+        "FixedWidthInteger"
+      ],
+      "group": "core-scalar-types-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/core/_fixed_width_modular.py",
+      "new": "flagquantum/core/types/_fixed_width_modular.py",
+      "symbols": [
+        "add_modulo",
+        "double_modulo",
+        "halve_modulo",
+        "negate_modulo",
+        "remainder_into",
+        "is_coprime",
+        "inverse_modulo"
+      ],
+      "group": "core-scalar-types-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/core/_fixed_width_products.py",
+      "new": "flagquantum/core/types/_fixed_width_products.py",
+      "symbols": [
+        "accumulate_product"
+      ],
+      "group": "core-scalar-types-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/core/_modular_integer.py",
+      "new": "flagquantum/core/types/_modular_integer.py",
+      "symbols": [
+        "ModularInteger"
+      ],
+      "group": "core-scalar-types-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/core/_unsigned_integer_text.py",
+      "new": "flagquantum/core/types/_unsigned_integer_text.py",
+      "symbols": [
+        "read_decimal",
+        "write_decimal",
+        "parse_integer_literal",
+        "grouped_digits"
+      ],
+      "group": "core-scalar-types-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/core/_word_operations.py",
+      "new": "flagquantum/core/types/_word_operations.py",
+      "symbols": [
+        "require_word",
+        "add_carry",
+        "subtract_borrow",
+        "extract_bits",
+        "full_multiply_add"
+      ],
+      "group": "core-scalar-types-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/first_quantization.py",
+      "new": "flagquantum/algorithms/chemistry/first_quantization/components.py",
+      "symbols": [
+        "_word",
+        "_bit",
+        "_bounded",
+        "first_quantization_signature",
+        "_first_quantization_declaration",
+        "MultiplexedCSwap3D",
+        "momentum_exchange_signature",
+        "_momentum_exchange_declaration",
+        "source_multiplexed_cswap_3d_cost",
+        "ControlledMultiplexedCSwap3D",
+        "source_controlled_multiplexed_cswap_3d_cost"
+      ],
+      "group": "first-quantization-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/first_quantization_kinetic.py",
+      "new": "flagquantum/algorithms/chemistry/first_quantization/kinetic.py",
+      "symbols": [
+        "prepare_power_two_signature",
+        "prepare_t_signature",
+        "select_t_signature",
+        "_select_t_declaration",
+        "projectile_prepare_power_two_signature",
+        "projectile_prepare_t_signature",
+        "prepare_kinetic_coordinate_on",
+        "_kinetic_declaration"
+      ],
+      "group": "first-quantization-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/first_quantization_nu.py",
+      "new": "flagquantum/algorithms/chemistry/first_quantization/nu.py",
+      "symbols": [
+        "_sample_width",
+        "_nu_declarations",
+        "prepare_nu_signature",
+        "prepare_nu_leaf_signatures",
+        "projectile_prepare_mu_signature",
+        "projectile_prepare_nu_leaf_signatures",
+        "prepare_nu_m_on"
+      ],
+      "group": "first-quantization-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/first_quantization_nu_resource_model.py",
+      "new": "flagquantum/algorithms/chemistry/first_quantization/nu_resource_model.py",
+      "symbols": [
+        "_inequality_cost",
+        "source_prepare_nu_cost",
+        "_prepare_nu_cost",
+        "_nu_superposition_gates",
+        "source_projectile_prepare_mu_cost",
+        "source_projectile_prepare_mu_formula",
+        "source_projectile_prepare_nu_cost",
+        "source_projectile_prepare_nu_adjoint_gate_cost",
+        "projectile_prepare_nu_adjoint_model",
+        "source_nu_gate_cost",
+        "source_nu_resource_formula"
+      ],
+      "group": "first-quantization-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/first_quantization_potential.py",
+      "new": "flagquantum/algorithms/chemistry/first_quantization/potential.py",
+      "symbols": [
+        "prepare_zeta_signature",
+        "_zeta_declaration",
+        "prepare_uv_signature",
+        "select_uv_signature",
+        "_select_uv_declaration",
+        "apply_nuclear_phase_signature",
+        "_nuclear_phase_declaration"
+      ],
+      "group": "first-quantization-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/first_quantization_potential_formula.py",
+      "new": "flagquantum/algorithms/chemistry/first_quantization/potential_formula.py",
+      "symbols": [
+        "source_uv_gate_cost",
+        "source_uv_resource_formula"
+      ],
+      "group": "first-quantization-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/first_quantization_preparation_formula.py",
+      "new": "flagquantum/algorithms/chemistry/first_quantization/preparation_formula.py",
+      "symbols": [
+        "source_first_quantization_prepare_gate_cost",
+        "source_first_quantization_prepare_formula"
+      ],
+      "group": "first-quantization-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/first_quantization_projectile.py",
+      "new": "flagquantum/algorithms/chemistry/first_quantization/projectile.py",
+      "symbols": [
+        "_bit",
+        "_word",
+        "_index",
+        "projectile_prepare_tuv_signature",
+        "_require_dimensions",
+        "_selection_declarations",
+        "projectile_prepare_signature",
+        "_projectile_prepare_declaration",
+        "projectile_select_signature",
+        "_projectile_select_declaration",
+        "projectile_select_t_signature",
+        "_projectile_select_t_declaration",
+        "projectile_select_uv_signature",
+        "_projectile_select_uv_declaration"
+      ],
+      "group": "first-quantization-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/first_quantization_projectile_resource_model.py",
+      "new": "flagquantum/algorithms/chemistry/first_quantization/projectile_resource_model.py",
+      "symbols": [
+        "source_projectile_power_two_cost",
+        "source_projectile_prepare_t_cost",
+        "source_projectile_select_t_cost",
+        "source_projectile_select_uv_cost",
+        "source_projectile_select_uv_gate_cost",
+        "_projectile_select_uv_calls",
+        "source_projectile_prepare_uv_cost",
+        "projectile_prepare_uv_adjoint_model",
+        "_projectile_prepare_uv_model",
+        "source_projectile_prepare_uv_adjoint_gate_cost",
+        "source_projectile_select_first_quantization_cost",
+        "source_projectile_prepare_tuv_cost",
+        "source_projectile_prepare_first_quantization_cost",
+        "projectile_prepare_first_quantization_adjoint_model",
+        "_projectile_prepare_model",
+        "source_projectile_prepare_first_quantization_adjoint_gate_cost",
+        "ProjectilePrepareDeclaration",
+        "ProjectileSelectDeclaration"
+      ],
+      "group": "first-quantization-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/first_quantization_resource_model.py",
+      "new": "flagquantum/algorithms/chemistry/first_quantization/resource_model.py",
+      "symbols": [
+        "source_select_t_cost",
+        "source_apply_nuclear_phase_cost",
+        "source_select_uv_cost",
+        "source_select_uv_gate_cost",
+        "_select_uv_model",
+        "source_select_first_quantization_cost",
+        "_signed_conversion_cost",
+        "_require_positive",
+        "source_prepare_power_two_cost",
+        "source_prepare_ij_signature",
+        "source_prepare_ij_cost",
+        "source_prepare_t_cost",
+        "source_prepare_zeta_cost",
+        "source_prepare_uv_cost",
+        "source_prepare_tuv_cost",
+        "source_prepare_first_quantization_cost",
+        "FirstQuantizationPrepareDeclaration",
+        "FirstQuantizationSelectDeclaration"
+      ],
+      "group": "first-quantization-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/kikuchi_adjacency.py",
+      "new": "flagquantum/algorithms/optimization/kxor/kikuchi_adjacency.py",
+      "symbols": [
+        "_neighbor_signature",
+        "_neighbor_resource_gates",
+        "ColumnOfKthNonZeroEntry",
+        "IndexOfNonZeroColumn",
+        "KikuchiNonZeroIndex",
+        "example_column_query",
+        "symbolic_column_query",
+        "example_kikuchi_nonzero_index",
+        "symbolic_kikuchi_nonzero_index"
+      ],
+      "group": "kxor-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/kikuchi_block_encoding.py",
+      "new": "flagquantum/algorithms/optimization/kxor/kikuchi_block_encoding.py",
+      "symbols": [
+        "KikuchiEntryOracle",
+        "KikuchiRowColumnOracle",
+        "_SparseResourceCall",
+        "KikuchiHamiltonian",
+        "example_kikuchi_hamiltonian",
+        "symbolic_kikuchi_hamiltonian"
+      ],
+      "group": "kxor-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/kikuchi_guiding_resource_graph.py",
+      "new": "flagquantum/algorithms/optimization/kxor/kikuchi_guiding_resource_graph.py",
+      "symbols": [
+        "source_guiding_call_graph",
+        "guiding_call_title"
+      ],
+      "group": "kxor-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/kikuchi_guiding_state.py",
+      "new": "flagquantum/algorithms/optimization/kxor/kikuchi_guiding_state.py",
+      "symbols": [
+        "ScopeGuidingState",
+        "ProbabilisticUncompute",
+        "GuidingState",
+        "example_scope_guiding_state",
+        "symbolic_scope_guiding_state",
+        "example_guiding_state",
+        "symbolic_guiding_state",
+        "symbolic_count_guiding_state"
+      ],
+      "group": "kxor-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/kikuchi_matrix.py",
+      "new": "flagquantum/algorithms/optimization/kxor/kikuchi_matrix.py",
+      "symbols": [
+        "KikuchiMatrixEntry",
+        "example_kikuchi_matrix_entry",
+        "symbolic_kikuchi_matrix_entry"
+      ],
+      "group": "kxor-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/kxor_instance.py",
+      "new": "flagquantum/algorithms/optimization/kxor/instance.py",
+      "symbols": [
+        "_sort_scope",
+        "Constraint",
+        "KXorInstance",
+        "example_kxor_instance"
+      ],
+      "group": "kxor-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/kxor_loading.py",
+      "new": "flagquantum/algorithms/optimization/kxor/loading.py",
+      "symbols": [
+        "_index_dtype",
+        "LoadConstraintScopes",
+        "LoadUniqueScopeIndex",
+        "PRGAUniqueConstraintRHS",
+        "example_scope_loader",
+        "symbolic_scope_loader"
+      ],
+      "group": "kxor-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/kxor_loading_component.py",
+      "new": "flagquantum/algorithms/optimization/kxor/loading_component.py",
+      "symbols": [
+        "kxor_loading_program"
+      ],
+      "group": "kxor-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/double_factorization_angles.py",
+      "new": "flagquantum/algorithms/chemistry/factorization/double_factorization_angles.py",
+      "symbols": [
+        "orbital_rotation_words"
+      ],
+      "group": "chemistry-factorization-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/double_factorization_block_encoding.py",
+      "new": "flagquantum/algorithms/chemistry/factorization/double_factorization_block_encoding.py",
+      "symbols": [
+        "DoubleFactorizationBlockEncoding",
+        "_BoundDoubleFactorization"
+      ],
+      "group": "chemistry-factorization-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/double_factorization_coefficients.py",
+      "new": "flagquantum/algorithms/chemistry/factorization/double_factorization_coefficients.py",
+      "symbols": [
+        "coefficient_eigenpairs"
+      ],
+      "group": "chemistry-factorization-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/double_factorization_encoding_model.py",
+      "new": "flagquantum/algorithms/chemistry/factorization/double_factorization_encoding_model.py",
+      "symbols": [
+        "source_double_factorization_one_body_signature",
+        "_double_factorization_one_body_declaration",
+        "source_double_factorization_block_signature",
+        "_double_factorization_block_declaration",
+        "source_double_factorization_one_body_cost",
+        "source_double_factorization_block_encoding_cost"
+      ],
+      "group": "chemistry-factorization-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/double_factorization_indexed_data.py",
+      "new": "flagquantum/algorithms/chemistry/factorization/double_factorization_indexed_data.py",
+      "symbols": [
+        "DoubleFactorizationIndexedData",
+        "_BoundIndexedData"
+      ],
+      "group": "chemistry-factorization-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/double_factorization_inner_prepare.py",
+      "new": "flagquantum/algorithms/chemistry/factorization/double_factorization_inner_prepare.py",
+      "symbols": [
+        "PrepareDoubleFactorizationInner",
+        "_BoundInnerPrepare"
+      ],
+      "group": "chemistry-factorization-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/double_factorization_outer_prepare.py",
+      "new": "flagquantum/algorithms/chemistry/factorization/double_factorization_outer_prepare.py",
+      "symbols": [
+        "PrepareDoubleFactorizationOuter"
+      ],
+      "group": "chemistry-factorization-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/double_factorization_prepare_model.py",
+      "new": "flagquantum/algorithms/chemistry/factorization/double_factorization_prepare_model.py",
+      "symbols": [
+        "_df_address_widths",
+        "_require_nonnegative_precision",
+        "_auxiliary_width",
+        "source_double_factorization_inner_prepare_signature",
+        "_double_factorization_inner_declaration",
+        "source_double_factorization_outer_prepare_signature",
+        "source_double_factorization_indexed_data_signature",
+        "_double_factorization_indexed_declaration",
+        "source_double_factorization_inner_prepare_cost",
+        "source_double_factorization_outer_prepare_cost",
+        "source_double_factorization_indexed_data_cost"
+      ],
+      "group": "chemistry-factorization-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/double_factorization_rotation_model.py",
+      "new": "flagquantum/algorithms/chemistry/factorization/double_factorization_rotation_model.py",
+      "symbols": [
+        "source_double_factorization_programmed_rotation_signature",
+        "_double_factorization_rotation_declaration",
+        "ProgrammedRotationDeclaration",
+        "source_double_factorization_programmed_rotation_declaration",
+        "source_double_factorization_programmed_rotation_cost"
+      ],
+      "group": "chemistry-factorization-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/double_factorization_walk.py",
+      "new": "flagquantum/algorithms/chemistry/factorization/double_factorization_walk.py",
+      "symbols": [
+        "DoubleFactorizationWalk",
+        "_BoundDoubleFactorizationWalk"
+      ],
+      "group": "chemistry-factorization-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/factorization_source_formula.py",
+      "new": "flagquantum/algorithms/chemistry/factorization/factorization_source_formula.py",
+      "symbols": [
+        "_formula",
+        "source_single_factorization_one_body_formula",
+        "source_double_factorization_one_body_formula",
+        "source_single_factorization_block_formula"
+      ],
+      "group": "chemistry-factorization-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/single_factorization_block_encoding.py",
+      "new": "flagquantum/algorithms/chemistry/factorization/single_factorization_block_encoding.py",
+      "symbols": [
+        "SingleFactorizationOneBody",
+        "SingleFactorizationBlockEncoding",
+        "_BoundSingleFactorization"
+      ],
+      "group": "chemistry-factorization-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/single_factorization_encoding_model.py",
+      "new": "flagquantum/algorithms/chemistry/factorization/single_factorization_encoding_model.py",
+      "symbols": [
+        "source_single_factorization_one_body_signature",
+        "source_single_factorization_block_signature",
+        "source_single_factorization_one_body_cost",
+        "source_single_factorization_block_encoding_cost"
+      ],
+      "group": "chemistry-factorization-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/single_factorization_inner_prepare.py",
+      "new": "flagquantum/algorithms/chemistry/factorization/single_factorization_inner_prepare.py",
+      "symbols": [
+        "PrepareSingleFactorizationInner",
+        "_BoundInnerPrepare"
+      ],
+      "group": "chemistry-factorization-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/single_factorization_outer_prepare.py",
+      "new": "flagquantum/algorithms/chemistry/factorization/single_factorization_outer_prepare.py",
+      "symbols": [
+        "PrepareSingleFactorizationOuter"
+      ],
+      "group": "chemistry-factorization-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/single_factorization_resource_model.py",
+      "new": "flagquantum/algorithms/chemistry/factorization/single_factorization_resource_model.py",
+      "symbols": [
+        "_spatial_width",
+        "_controlled_swap_cost",
+        "source_single_factorization_select_signature",
+        "source_single_factorization_select_cost",
+        "_auxiliary_width",
+        "source_single_factorization_inner_prepare_signature",
+        "source_single_factorization_outer_prepare_signature",
+        "source_single_factorization_inner_prepare_cost",
+        "source_single_factorization_outer_prepare_cost"
+      ],
+      "group": "chemistry-factorization-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/thc_chemistry_data.py",
+      "new": "flagquantum/algorithms/chemistry/factorization/thc_chemistry_data.py",
+      "symbols": [
+        "THCChemistryData",
+        "thc_chemistry_data"
+      ],
+      "group": "chemistry-factorization-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/thc_chemistry_prepare.py",
+      "new": "flagquantum/algorithms/chemistry/factorization/thc_chemistry_prepare.py",
+      "symbols": [
+        "PrepareTHCChemistry",
+        "_BoundPrepareTHCChemistry"
+      ],
+      "group": "chemistry-factorization-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/thc_chemistry_walk.py",
+      "new": "flagquantum/algorithms/chemistry/factorization/thc_chemistry_walk.py",
+      "symbols": [
+        "THCChemistryWalk",
+        "_source_walk_signature",
+        "source_thc_walk_cost",
+        "source_thc_walk_gate_cost",
+        "_source_reflection",
+        "_BoundTHCChemistryWalk"
+      ],
+      "group": "chemistry-factorization-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/thc_uniform_preparation.py",
+      "new": "flagquantum/algorithms/chemistry/factorization/thc_uniform_preparation.py",
+      "symbols": [
+        "THCUniformPreparation",
+        "_BoundTHCUniformPreparation"
+      ],
+      "group": "chemistry-factorization-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/multiplexers/select_double_factorization.py",
+      "new": "flagquantum/algorithms/chemistry/factorization/select_double_factorization.py",
+      "symbols": [
+        "SelectDoubleFactorization",
+        "_BoundDoubleFactorizationSelect"
+      ],
+      "group": "chemistry-factorization-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/multiplexers/select_single_factorization.py",
+      "new": "flagquantum/algorithms/chemistry/factorization/select_single_factorization.py",
+      "symbols": [
+        "SelectSingleFactorization"
+      ],
+      "group": "chemistry-factorization-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/hubbard_gqsp_resource_model.py",
+      "new": "flagquantum/algorithms/many_body/hubbard/gqsp_resource_model.py",
+      "symbols": [
+        "_extend_control",
+        "_hubbard_stages",
+        "_positive_walk",
+        "source_hubbard_gqsp_formula",
+        "source_controlled_hubbard_gqsp_cost"
+      ],
+      "group": "hubbard-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/hubbard_hamiltonian_gqsp.py",
+      "new": "flagquantum/algorithms/many_body/hubbard/hamiltonian_gqsp.py",
+      "symbols": [
+        "HubbardHamiltonianGQSP"
+      ],
+      "group": "hubbard-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/hubbard_lattice.py",
+      "new": "flagquantum/algorithms/many_body/hubbard/lattice.py",
+      "symbols": [
+        "_plaquettes",
+        "_gather",
+        "_DiagonalLayer",
+        "_hopping_layer",
+        "_interaction_layer",
+        "_BoundHubbardLayers",
+        "_require_even_lattice",
+        "_bind_lattice",
+        "HubbardHoppingTile",
+        "HubbardInteraction",
+        "HubbardSuzukiStep"
+      ],
+      "group": "hubbard-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/hubbard_majorana.py",
+      "new": "flagquantum/algorithms/many_body/hubbard/majorana.py",
+      "symbols": [
+        "HubbardMajorana",
+        "_BoundHubbardMajorana"
+      ],
+      "group": "hubbard-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/hubbard_majorana_component.py",
+      "new": "flagquantum/algorithms/many_body/hubbard/majorana_component.py",
+      "symbols": [
+        "hubbard_majorana_program"
+      ],
+      "group": "hubbard-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/hubbard_plaquette.py",
+      "new": "flagquantum/algorithms/many_body/hubbard/plaquette.py",
+      "symbols": [
+        "_routed_fourier",
+        "_plaquette_basis",
+        "HubbardPlaquette"
+      ],
+      "group": "hubbard-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/hubbard_prepare.py",
+      "new": "flagquantum/algorithms/many_body/hubbard/prepare.py",
+      "symbols": [
+        "_hubbard_normalization",
+        "_hubbard_preparation_angles",
+        "hubbard_selection_layout",
+        "PrepareHubbard",
+        "_BoundPrepareHubbard"
+      ],
+      "group": "hubbard-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/hubbard_prepare_component.py",
+      "new": "flagquantum/algorithms/many_body/hubbard/prepare_component.py",
+      "symbols": [
+        "hubbard_prepare_program"
+      ],
+      "group": "hubbard-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/hubbard_qubitization_resource_model.py",
+      "new": "flagquantum/algorithms/many_body/hubbard/qubitization_resource_model.py",
+      "symbols": [
+        "_leaf_width",
+        "source_hubbard_majorana_formula",
+        "source_hubbard_spin_up_formula"
+      ],
+      "group": "hubbard-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/hubbard_resource_model.py",
+      "new": "flagquantum/algorithms/many_body/hubbard/resource_model.py",
+      "symbols": [
+        "_source_rz_cost",
+        "source_hubbard_interaction_signature",
+        "source_hubbard_interaction_cost",
+        "source_hubbard_hopping_plaquette_signature",
+        "source_hubbard_hopping_tile_signature",
+        "source_hubbard_hopping_plaquette_cost",
+        "source_hubbard_hopping_tile_cost",
+        "source_hubbard_hopping_plaquette_formula",
+        "source_hubbard_hopping_tile_formula",
+        "source_hubbard_interaction_formula"
+      ],
+      "group": "hubbard-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/hubbard_select.py",
+      "new": "flagquantum/algorithms/many_body/hubbard/select.py",
+      "symbols": [
+        "SelectHubbard",
+        "_BoundSelectHubbard"
+      ],
+      "group": "hubbard-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/hubbard_select_component.py",
+      "new": "flagquantum/algorithms/many_body/hubbard/select_component.py",
+      "symbols": [
+        "hubbard_select_program"
+      ],
+      "group": "hubbard-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/hubbard_spin_up.py",
+      "new": "flagquantum/algorithms/many_body/hubbard/spin_up.py",
+      "symbols": [
+        "HubbardSpinUpZ",
+        "_BoundHubbardSpinUpZ"
+      ],
+      "group": "hubbard-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/hubbard_spin_up_component.py",
+      "new": "flagquantum/algorithms/many_body/hubbard/spin_up_component.py",
+      "symbols": [
+        "hubbard_spin_up_program"
+      ],
+      "group": "hubbard-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/hubbard_trotter.py",
+      "new": "flagquantum/algorithms/many_body/hubbard/trotter.py",
+      "symbols": [
+        "_suzuki_schedule",
+        "source_hubbard_suzuki_cost"
+      ],
+      "group": "hubbard-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/hubbard_walk.py",
+      "new": "flagquantum/algorithms/many_body/hubbard/walk.py",
+      "symbols": [
+        "HubbardWalk",
+        "_BoundHubbardWalk"
+      ],
+      "group": "hubbard-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/elliptic_curve_addition.py",
+      "new": "flagquantum/algorithms/cryptography/elliptic_curve_addition.py",
+      "symbols": [
+        "elliptic_curve_addition_signature",
+        "elliptic_curve_addition_source_graph",
+        "_BoundEllipticCurveAddition",
+        "EllipticCurveAddition"
+      ],
+      "group": "cryptography-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/elliptic_curve_addition_cleanup.py",
+      "new": "flagquantum/algorithms/cryptography/elliptic_curve_addition_cleanup.py",
+      "symbols": [
+        "addition_cleanup_signature",
+        "_BoundEllipticCurveAdditionCleanup",
+        "EllipticCurveAdditionCleanup"
+      ],
+      "group": "cryptography-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/elliptic_curve_addition_coordinates.py",
+      "new": "flagquantum/algorithms/cryptography/elliptic_curve_addition_coordinates.py",
+      "symbols": [
+        "addition_coordinates_signature",
+        "_BoundEllipticCurveAdditionCoordinates",
+        "EllipticCurveAdditionCoordinates"
+      ],
+      "group": "cryptography-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/elliptic_curve_addition_finish.py",
+      "new": "flagquantum/algorithms/cryptography/elliptic_curve_addition_finish.py",
+      "symbols": [
+        "addition_finish_signature",
+        "_BoundEllipticCurveAdditionFinish",
+        "EllipticCurveAdditionFinish"
+      ],
+      "group": "cryptography-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/elliptic_curve_addition_flags.py",
+      "new": "flagquantum/algorithms/cryptography/elliptic_curve_addition_flags.py",
+      "symbols": [
+        "addition_flags_signature",
+        "_BoundEllipticCurveAdditionFlags",
+        "EllipticCurveAdditionFlags"
+      ],
+      "group": "cryptography-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/elliptic_curve_addition_model.py",
+      "new": "flagquantum/algorithms/cryptography/elliptic_curve_addition_model.py",
+      "symbols": [
+        "elliptic_curve_addition_callees",
+        "elliptic_curve_addition_parameterized_graph"
+      ],
+      "group": "cryptography-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/elliptic_curve_addition_products.py",
+      "new": "flagquantum/algorithms/cryptography/elliptic_curve_addition_products.py",
+      "symbols": [
+        "addition_products_signature",
+        "_BoundEllipticCurveAdditionProducts",
+        "EllipticCurveAdditionProducts"
+      ],
+      "group": "cryptography-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/elliptic_curve_addition_slope.py",
+      "new": "flagquantum/algorithms/cryptography/elliptic_curve_addition_slope.py",
+      "symbols": [
+        "addition_slope_signature",
+        "_BoundEllipticCurveAdditionSlope",
+        "EllipticCurveAdditionSlope"
+      ],
+      "group": "cryptography-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/elliptic_curve_double_phase.py",
+      "new": "flagquantum/algorithms/cryptography/elliptic_curve_double_phase.py",
+      "symbols": [
+        "elliptic_curve_double_phase_source_graph",
+        "_BoundEllipticCurveDoublePhase",
+        "EllipticCurveDoublePhase"
+      ],
+      "group": "cryptography-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/elliptic_curve_fixed_point.py",
+      "new": "flagquantum/algorithms/cryptography/elliptic_curve_fixed_point.py",
+      "symbols": [
+        "fixed_point_addition_signature",
+        "EllipticCurveFixedPointAddition"
+      ],
+      "group": "cryptography-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/elliptic_curve_lookup_resources.py",
+      "new": "flagquantum/algorithms/cryptography/elliptic_curve_lookup_resources.py",
+      "symbols": [
+        "windowed_point_lookup_resources"
+      ],
+      "group": "cryptography-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/elliptic_curve_phase_estimation.py",
+      "new": "flagquantum/algorithms/cryptography/elliptic_curve_phase_estimation.py",
+      "symbols": [
+        "elliptic_curve_phase_signature",
+        "elliptic_curve_phase_source_graph",
+        "phase_addition_points",
+        "_BoundEllipticCurvePhaseEstimation",
+        "EllipticCurvePhaseEstimation"
+      ],
+      "group": "cryptography-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/elliptic_curve_point.py",
+      "new": "flagquantum/algorithms/cryptography/elliptic_curve_point.py",
+      "symbols": [
+        "ECPoint"
+      ],
+      "group": "cryptography-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/elliptic_curve_resource_cost.py",
+      "new": "flagquantum/algorithms/cryptography/elliptic_curve_resource_cost.py",
+      "symbols": [
+        "_integer",
+        "_activation",
+        "_pattern",
+        "_clause_pattern",
+        "_predicate_cost",
+        "_positive_cost",
+        "elliptic_curve_terminal_qec_cost",
+        "elliptic_curve_addition_qec_cost",
+        "elliptic_curve_window_addition_qec_cost",
+        "elliptic_curve_phase_qec_cost",
+        "elliptic_curve_double_phase_qec_cost"
+      ],
+      "group": "cryptography-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/elliptic_curve_window_addition.py",
+      "new": "flagquantum/algorithms/cryptography/elliptic_curve_window_addition.py",
+      "symbols": [
+        "windowed_point_addition_source_graph",
+        "windowed_point_table",
+        "windowed_point_classical_values",
+        "_BoundEllipticCurveWindowAddition",
+        "EllipticCurveWindowAddition"
+      ],
+      "group": "cryptography-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/elliptic_curve_window_product.py",
+      "new": "flagquantum/algorithms/cryptography/elliptic_curve_window_product.py",
+      "symbols": [
+        "CurveWindowProduct"
+      ],
+      "group": "cryptography-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/rsa_phase_estimation.py",
+      "new": "flagquantum/algorithms/cryptography/rsa_phase_estimation.py",
+      "symbols": [
+        "generalize_rsa_multiplier_call",
+        "_BoundRSAPhaseEstimation",
+        "RSAPhaseEstimation"
+      ],
+      "group": "cryptography-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/ising_evolution.py",
+      "new": "flagquantum/algorithms/many_body/ising/evolution.py",
+      "symbols": [
+        "_rotation_call",
+        "_ising_cost",
+        "IsingXUnitary",
+        "IsingZZUnitary"
+      ],
+      "group": "ising-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/ising_hamiltonian.py",
+      "new": "flagquantum/algorithms/many_body/ising/hamiltonian.py",
+      "symbols": [
+        "periodic_ising_terms",
+        "_ising_weights",
+        "ising_hamiltonian",
+        "ising_lcu_coefficients",
+        "ising_norm_bound",
+        "ising_norm_bound",
+        "ising_norm_bound"
+      ],
+      "group": "ising-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/ising_walk.py",
+      "new": "flagquantum/algorithms/many_body/ising/walk.py",
+      "symbols": [
+        "ising_walk",
+        "ising_walk",
+        "ising_walk"
+      ],
+      "group": "ising-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/sparse_chemistry_data.py",
+      "new": "flagquantum/algorithms/chemistry/sparse/data.py",
+      "symbols": [
+        "SparseChemistryData",
+        "_two_body_representatives",
+        "sparse_chemistry_data"
+      ],
+      "group": "sparse-chemistry-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/sparse_chemistry_prepare.py",
+      "new": "flagquantum/algorithms/chemistry/sparse/prepare.py",
+      "symbols": [
+        "PrepareSparseChemistry",
+        "_BoundPrepareSparseChemistry"
+      ],
+      "group": "sparse-chemistry-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/sparse_chemistry_walk.py",
+      "new": "flagquantum/algorithms/chemistry/sparse/walk.py",
+      "symbols": [
+        "SparseChemistryWalk"
+      ],
+      "group": "sparse-chemistry-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/grid_cubic_inverse_sqrt.py",
+      "new": "flagquantum/algorithms/chemistry/grid/cubic_inverse_sqrt.py",
+      "symbols": [
+        "_Layout",
+        "_layout",
+        "grid_cubic_inverse_sqrt_requirements",
+        "_normalized_argument_ir",
+        "with_grid_cubic_inverse_sqrt_ir"
+      ],
+      "group": "grid-chemistry-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/grid_inverse_sqrt.py",
+      "new": "flagquantum/algorithms/chemistry/grid/inverse_sqrt.py",
+      "symbols": [
+        "grid_inverse_sqrt_qrom_data",
+        "_real_product_cost",
+        "source_grid_inverse_sqrt_polynomial_signature",
+        "source_grid_inverse_sqrt_polynomial_cost",
+        "source_grid_inverse_sqrt_newton_signature",
+        "source_grid_inverse_sqrt_newton_cost",
+        "source_grid_inverse_sqrt_resource_formula"
+      ],
+      "group": "grid-chemistry-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/grid_kinetic.py",
+      "new": "flagquantum/algorithms/chemistry/grid/kinetic.py",
+      "symbols": [
+        "_coordinate_width",
+        "source_grid_kinetic_signature",
+        "source_grid_kinetic_cost",
+        "_BoundGridKinetic",
+        "GridKineticEnergy"
+      ],
+      "group": "grid-chemistry-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/grid_newton.py",
+      "new": "flagquantum/algorithms/chemistry/grid/newton.py",
+      "symbols": [
+        "GridInverseSqrtNewton"
+      ],
+      "group": "grid-chemistry-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/grid_polynomial.py",
+      "new": "flagquantum/algorithms/chemistry/grid/polynomial.py",
+      "symbols": [
+        "GridInverseSqrtPolynomial"
+      ],
+      "group": "grid-chemistry-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/grid_potential.py",
+      "new": "flagquantum/algorithms/chemistry/grid/potential.py",
+      "symbols": [
+        "_inverse_requirements",
+        "grid_potential_requirements",
+        "_BoundGridPotential",
+        "GridPotentialEnergy",
+        "GridPairPotential"
+      ],
+      "group": "grid-chemistry-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/grid_potential_resource_model.py",
+      "new": "flagquantum/algorithms/chemistry/grid/potential_resource_model.py",
+      "symbols": [
+        "source_grid_pair_potential_signature",
+        "source_grid_potential_signature",
+        "source_grid_pair_potential_cost",
+        "source_grid_potential_cost"
+      ],
+      "group": "grid-chemistry-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/grid_potential_symbolic_resources.py",
+      "new": "flagquantum/ecosystem/legacy/grid_potential_resources.py",
+      "symbols": [
+        "_leaf_formula",
+        "_query",
+        "source_grid_pair_potential_resource_formula",
+        "source_grid_pair_potential_logical_width"
+      ],
+      "group": "grid-chemistry-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/grid_qvr.py",
+      "new": "flagquantum/algorithms/chemistry/grid/qvr.py",
+      "symbols": [
+        "source_grid_qvr_signature",
+        "source_grid_qvr_cost",
+        "grid_qvr_ir"
+      ],
+      "group": "grid-chemistry-family-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/mean_estimation_operator.py",
+      "new": "flagquantum/algorithms/estimation/mean_estimation_operator.py",
+      "symbols": [
+        "CodeForRandomVariable",
+        "MeanEstimationOperator"
+      ],
+      "group": "mean-estimation-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/chemistry_number_phase.py",
+      "new": "flagquantum/algorithms/chemistry/models/chemistry_number_phase.py",
+      "symbols": [
+        "ChemistryNumberPhase"
+      ],
+      "group": "chemistry-model-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/algorithms/primitives/chemistry_qroam_model.py",
+      "new": "flagquantum/algorithms/chemistry/models/chemistry_qroam_model.py",
+      "symbols": [
+        "chemistry_qroam_signature",
+        "chemistry_qroam_block_score",
+        "chemistry_qroam_log_block_size",
+        "source_chemistry_qroam_cost",
+        "source_chemistry_qroam_two_axis_cost"
+      ],
+      "group": "chemistry-model-ownership",
+      "compatibility": "none"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/grid_potential_graph.py",
+      "new": "flagquantum/ecosystem/legacy/grid_potential_graph.py",
+      "symbols": [
+        "grid_pair_potential_library",
+        "bind_grid_pair_potential_library"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_alias_preparation_factories.py",
+      "new": "flagquantum/ecosystem/legacy/alias_preparation_factories.py",
+      "symbols": [
+        "alias_preparation_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_approximate_qft_factories.py",
+      "new": "flagquantum/ecosystem/legacy/approximate_qft_factories.py",
+      "symbols": [
+        "_approximate_qft_factory",
+        "approximate_qft_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_arithmetic_factories.py",
+      "new": "flagquantum/ecosystem/legacy/arithmetic_factories.py",
+      "symbols": [
+        "_integer_dtype",
+        "_arithmetic_factory",
+        "_out_of_place_factory",
+        "_controlled_addition_factory",
+        "_conditional_addition_factory",
+        "arithmetic_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_atomic_fixture_factories.py",
+      "new": "flagquantum/ecosystem/legacy/atomic_fixture_factories.py",
+      "symbols": [
+        "_atomic_factory",
+        "atomic_fixture_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_auto_partition_factories.py",
+      "new": "flagquantum/ecosystem/legacy/auto_partition_factories.py",
+      "symbols": [
+        "auto_partition_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_basis_vector_factories.py",
+      "new": "flagquantum/ecosystem/legacy/basis_vector_factories.py",
+      "symbols": [
+        "_basis_factory",
+        "basis_vector_factories",
+        "_x_basis_factory",
+        "x_basis_vector_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_block_encoding_factories.py",
+      "new": "flagquantum/ecosystem/legacy/block_encoding_factories.py",
+      "symbols": [
+        "block_encoding_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_bookkeeping_factories.py",
+      "new": "flagquantum/ecosystem/legacy/bookkeeping_factories.py",
+      "symbols": [
+        "_arbitrary_clifford_factory",
+        "_always_factory",
+        "_dtype",
+        "_bookkeeping_factory",
+        "bookkeeping_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_cast_addition_factories.py",
+      "new": "flagquantum/ecosystem/legacy/cast_addition_factories.py",
+      "symbols": [
+        "_cast_add_factory",
+        "cast_addition_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_chebyshev_factories.py",
+      "new": "flagquantum/ecosystem/legacy/chebyshev_factories.py",
+      "symbols": [
+        "chebyshev_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_comparison_factories.py",
+      "new": "flagquantum/ecosystem/legacy/comparison_factories.py",
+      "symbols": [
+        "_control_value",
+        "_integer",
+        "_finish",
+        "_tree_factory",
+        "_constant_factory",
+        "_ordering_factory",
+        "_linear_factory",
+        "_typed_factory",
+        "comparison_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_complex_phase_factories.py",
+      "new": "flagquantum/ecosystem/legacy/complex_phase_factories.py",
+      "symbols": [
+        "ComplexPhaseContext",
+        "complex_phase_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_composition_fixture_factories.py",
+      "new": "flagquantum/ecosystem/legacy/composition_fixture_factories.py",
+      "symbols": [
+        "_composition_factory",
+        "composition_fixture_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_conjunction_factories.py",
+      "new": "flagquantum/ecosystem/legacy/conjunction_factories.py",
+      "symbols": [
+        "_control_value",
+        "_checked_program",
+        "conjunction_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_constant_control_factories.py",
+      "new": "flagquantum/ecosystem/legacy/constant_control_factories.py",
+      "symbols": [
+        "unresolved_constant_addition_program",
+        "unresolved_xor_constant_program",
+        "_unresolved_constant_program",
+        "constant_control_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_contiguous_index_factories.py",
+      "new": "flagquantum/ecosystem/legacy/contiguous_index_factories.py",
+      "symbols": [
+        "_index_factory",
+        "contiguous_index_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_controlled_factories.py",
+      "new": "flagquantum/ecosystem/legacy/controlled_factories.py",
+      "symbols": [
+        "_fixed_positive_control",
+        "controlled_via_and_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_cost_phasing_factories.py",
+      "new": "flagquantum/ecosystem/legacy/cost_phasing_factories.py",
+      "symbols": [
+        "cost_phasing_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_declared_fixture_factories.py",
+      "new": "flagquantum/ecosystem/legacy/declared_fixture_factories.py",
+      "symbols": [
+        "_declared_factory",
+        "declared_fixture_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_exchange_factories.py",
+      "new": "flagquantum/ecosystem/legacy/exchange_factories.py",
+      "symbols": [
+        "_exchange_factory",
+        "exchange_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_fanout_factories.py",
+      "new": "flagquantum/ecosystem/legacy/fanout_factories.py",
+      "symbols": [
+        "_fanout_factory",
+        "fanout_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_fermionic_fourier_factories.py",
+      "new": "flagquantum/ecosystem/legacy/fermionic_fourier_factories.py",
+      "symbols": [
+        "_fourier_program",
+        "fermionic_fourier_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_fixed_gate_factories.py",
+      "new": "flagquantum/ecosystem/legacy/fixed_gate_factories.py",
+      "symbols": [
+        "_fixed_gate_factory",
+        "fixed_gate_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_gqsp_factories.py",
+      "new": "flagquantum/ecosystem/legacy/gqsp_factories.py",
+      "symbols": [
+        "_coefficients",
+        "generalized_qsp_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_gradient_qft_factories.py",
+      "new": "flagquantum/ecosystem/legacy/gradient_qft_factories.py",
+      "symbols": [
+        "_gradient_qft_factory",
+        "gradient_qft_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_grid_inverse_sqrt_factories.py",
+      "new": "flagquantum/ecosystem/legacy/grid_inverse_sqrt_factories.py",
+      "symbols": [
+        "_inverse_sqrt_factory",
+        "grid_inverse_sqrt_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_grid_kinetic_factories.py",
+      "new": "flagquantum/ecosystem/legacy/grid_kinetic_factories.py",
+      "symbols": [
+        "_grid_kinetic_factory",
+        "grid_kinetic_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_grid_potential_factories.py",
+      "new": "flagquantum/ecosystem/legacy/grid_potential_factories.py",
+      "symbols": [
+        "grid_potential_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_grid_qvr_factories.py",
+      "new": "flagquantum/ecosystem/legacy/grid_qvr_factories.py",
+      "symbols": [
+        "_grid_qvr_factory",
+        "grid_qvr_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_hamiltonian_gqsp_factories.py",
+      "new": "flagquantum/ecosystem/legacy/hamiltonian_gqsp_factories.py",
+      "symbols": [
+        "HamiltonianGQSPContext",
+        "hamiltonian_gqsp_factories",
+        "controlled_hamiltonian_gqsp_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_hamming_phase_factories.py",
+      "new": "flagquantum/ecosystem/legacy/hamming_phase_factories.py",
+      "symbols": [
+        "_hamming_phase_factory",
+        "hamming_phase_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_hamming_weight_factories.py",
+      "new": "flagquantum/ecosystem/legacy/hamming_weight_factories.py",
+      "symbols": [
+        "_hamming_weight_factory",
+        "hamming_weight_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_hubbard_factories.py",
+      "new": "flagquantum/ecosystem/legacy/hubbard_factories.py",
+      "symbols": [
+        "_identity",
+        "_declaration",
+        "_root",
+        "_factory",
+        "hubbard_factories",
+        "hubbard_component_library"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_hubbard_packed_context.py",
+      "new": "flagquantum/ecosystem/legacy/hubbard_packed_context.py",
+      "symbols": [
+        "hubbard_packed_oracle_context"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_hubbard_prepare_factories.py",
+      "new": "flagquantum/ecosystem/legacy/hubbard_prepare_factories.py",
+      "symbols": [
+        "hubbard_prepare_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_hubbard_selection_factories.py",
+      "new": "flagquantum/ecosystem/legacy/hubbard_selection_factories.py",
+      "symbols": [
+        "_program",
+        "hubbard_selection_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_in_place_sort_factories.py",
+      "new": "flagquantum/ecosystem/legacy/in_place_sort_factories.py",
+      "symbols": [
+        "_in_place_sort_factory",
+        "in_place_sort_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_interior_workspace_factories.py",
+      "new": "flagquantum/ecosystem/legacy/interior_workspace_factories.py",
+      "symbols": [
+        "_interior_factory",
+        "interior_workspace_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_ising_factories.py",
+      "new": "flagquantum/ecosystem/legacy/ising_factories.py",
+      "symbols": [
+        "_ising_factory",
+        "ising_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_linear_combination_factories.py",
+      "new": "flagquantum/ecosystem/legacy/linear_combination_factories.py",
+      "symbols": [
+        "LinearCombinationContext",
+        "linear_combination_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_lookup_metadata.py",
+      "new": "flagquantum/ecosystem/legacy/lookup_metadata.py",
+      "symbols": [
+        "read_blocked_lookup_arguments"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_majorana_factories.py",
+      "new": "flagquantum/ecosystem/legacy/majorana_factories.py",
+      "symbols": [
+        "_registers",
+        "majorana_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_matrix_factories.py",
+      "new": "flagquantum/ecosystem/legacy/matrix_factories.py",
+      "symbols": [
+        "_matrix_factory",
+        "matrix_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_modular_addition_factories.py",
+      "new": "flagquantum/ecosystem/legacy/modular_addition_factories.py",
+      "symbols": [
+        "_symbolic_addition",
+        "_integer",
+        "_modular_factory",
+        "modular_addition_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_modular_control_factories.py",
+      "new": "flagquantum/ecosystem/legacy/modular_control_factories.py",
+      "symbols": [
+        "modular_control_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_modular_exponentiation_factories.py",
+      "new": "flagquantum/ecosystem/legacy/modular_exponentiation_factories.py",
+      "symbols": [
+        "_modexp_factory",
+        "modular_exponentiation_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_modular_inverse_factories.py",
+      "new": "flagquantum/ecosystem/legacy/modular_inverse_factories.py",
+      "symbols": [
+        "_SimpleBuilder",
+        "_symbolic_inverse_program",
+        "_inverse_factory",
+        "modular_inverse_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_modular_multiplication_factories.py",
+      "new": "flagquantum/ecosystem/legacy/modular_multiplication_factories.py",
+      "symbols": [
+        "symbolic_modular_doubling_program",
+        "_modular_factory",
+        "modular_multiplication_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_modular_subtraction_factories.py",
+      "new": "flagquantum/ecosystem/legacy/modular_subtraction_factories.py",
+      "symbols": [
+        "_symbolic_negation",
+        "_modular_factory",
+        "modular_subtraction_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_multi_control_factories.py",
+      "new": "flagquantum/ecosystem/legacy/multi_control_factories.py",
+      "symbols": [
+        "_literal_values",
+        "_pauli_program",
+        "_checked",
+        "_multi_factory",
+        "multi_control_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_packed_oracle_factories.py",
+      "new": "flagquantum/ecosystem/legacy/packed_oracle_factories.py",
+      "symbols": [
+        "packed_oracle_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_partition_factories.py",
+      "new": "flagquantum/ecosystem/legacy/partition_factories.py",
+      "symbols": [
+        "_width",
+        "_partition_factory",
+        "partition_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_permutation_factories.py",
+      "new": "flagquantum/ecosystem/legacy/permutation_factories.py",
+      "symbols": [
+        "_literal_cycle",
+        "_permutation_factory",
+        "permutation_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_phase_gradient_factories.py",
+      "new": "flagquantum/ecosystem/legacy/phase_gradient_factories.py",
+      "symbols": [
+        "_gradient_factory",
+        "_phase_add_factory",
+        "_scaled_phase_factory",
+        "phase_gradient_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_phase_rotation_factories.py",
+      "new": "flagquantum/ecosystem/legacy/phase_rotation_factories.py",
+      "symbols": [
+        "_rz_factory",
+        "_zpow_factory",
+        "phase_rotation_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_phase_window_factories.py",
+      "new": "flagquantum/ecosystem/legacy/phase_window_factories.py",
+      "symbols": [
+        "_window_factory",
+        "phase_window_library_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_phased_block_factories.py",
+      "new": "flagquantum/ecosystem/legacy/phased_block_factories.py",
+      "symbols": [
+        "phased_block_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_power_factories.py",
+      "new": "flagquantum/ecosystem/legacy/power_factories.py",
+      "symbols": [
+        "_power_factory",
+        "power_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_predicate_factories.py",
+      "new": "flagquantum/ecosystem/legacy/predicate_factories.py",
+      "symbols": [
+        "predicate_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_product_model_factories.py",
+      "new": "flagquantum/ecosystem/legacy/product_model_factories.py",
+      "symbols": [
+        "_product_factory",
+        "product_model_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_programmed_phase_factories.py",
+      "new": "flagquantum/ecosystem/legacy/programmed_phase_factories.py",
+      "symbols": [
+        "_programmed_factory",
+        "programmed_phase_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_qft_factories.py",
+      "new": "flagquantum/ecosystem/legacy/qft_factories.py",
+      "symbols": [
+        "_textbook_qft_factory",
+        "qft_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_qroam_factories.py",
+      "new": "flagquantum/ecosystem/legacy/qroam_factories.py",
+      "symbols": [
+        "_erasure_signature",
+        "_check_signature",
+        "qroam_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_qrom_factories.py",
+      "new": "flagquantum/ecosystem/legacy/qrom_factories.py",
+      "symbols": [
+        "_dimensions",
+        "read_qrom_declaration",
+        "_qrom_factory",
+        "qrom_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_qubitization_qpe_factories.py",
+      "new": "flagquantum/ecosystem/legacy/qubitization_qpe_factories.py",
+      "symbols": [
+        "qubitization_qpe_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_qubitization_walk_factories.py",
+      "new": "flagquantum/ecosystem/legacy/qubitization_walk_factories.py",
+      "symbols": [
+        "WalkContext",
+        "qubitization_walk_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_qvr_factories.py",
+      "new": "flagquantum/ecosystem/legacy/qvr_factories.py",
+      "symbols": [
+        "_qvr_factory",
+        "qvr_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_reflection_factories.py",
+      "new": "flagquantum/ecosystem/legacy/reflection_factories.py",
+      "symbols": [
+        "reflection_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_relative_swap_factories.py",
+      "new": "flagquantum/ecosystem/legacy/relative_swap_factories.py",
+      "symbols": [
+        "relative_swap_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_rotation_factories.py",
+      "new": "flagquantum/ecosystem/legacy/rotation_factories.py",
+      "symbols": [
+        "_real_argument",
+        "_rotation_factory",
+        "rotation_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_rotation_preparation_factories.py",
+      "new": "flagquantum/ecosystem/legacy/rotation_preparation_factories.py",
+      "symbols": [
+        "rotation_preparation_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_scalar_factories.py",
+      "new": "flagquantum/ecosystem/legacy/scalar_factories.py",
+      "symbols": [
+        "_global_phase_factory",
+        "scalar_phase_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_select_swap_factories.py",
+      "new": "flagquantum/ecosystem/legacy/select_swap_factories.py",
+      "symbols": [
+        "select_swap_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_shaped_fixture_factories.py",
+      "new": "flagquantum/ecosystem/legacy/shaped_fixture_factories.py",
+      "symbols": [
+        "_shaped_factory",
+        "shaped_fixture_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_sign_extension_factories.py",
+      "new": "flagquantum/ecosystem/legacy/sign_extension_factories.py",
+      "symbols": [
+        "_sign_factory",
+        "sign_extension_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_signed_encoding_factories.py",
+      "new": "flagquantum/ecosystem/legacy/signed_encoding_factories.py",
+      "symbols": [
+        "_signed_encoding_factory",
+        "signed_encoding_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_sorted_duplicates_factories.py",
+      "new": "flagquantum/ecosystem/legacy/sorted_duplicates_factories.py",
+      "symbols": [
+        "_sorted_duplicates_factory",
+        "sorted_duplicates_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_sorting_factories.py",
+      "new": "flagquantum/ecosystem/legacy/sorting_factories.py",
+      "symbols": [
+        "_integer_dimension_ports",
+        "_sorting_factory",
+        "sorting_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_sparse_chemistry_factories.py",
+      "new": "flagquantum/ecosystem/legacy/sparse_chemistry_factories.py",
+      "symbols": [
+        "sparse_chemistry_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_sparse_matrix_factories.py",
+      "new": "flagquantum/ecosystem/legacy/sparse_matrix_factories.py",
+      "symbols": [
+        "sparse_matrix_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_sparse_preparation_factories.py",
+      "new": "flagquantum/ecosystem/legacy/sparse_preparation_factories.py",
+      "symbols": [
+        "native_sparse_preparation_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_sparse_rotation_preparation_factories.py",
+      "new": "flagquantum/ecosystem/legacy/sparse_rotation_preparation_factories.py",
+      "symbols": [
+        "sparse_rotation_preparation_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_su2_factories.py",
+      "new": "flagquantum/ecosystem/legacy/su2_factories.py",
+      "symbols": [
+        "_su2_parameters",
+        "_su2_factory",
+        "_positive_su2_program",
+        "controlled_su2_factories",
+        "su2_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_subtraction_factories.py",
+      "new": "flagquantum/ecosystem/legacy/subtraction_factories.py",
+      "symbols": [
+        "_subtraction_factory",
+        "subtraction_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_swap_network_factories.py",
+      "new": "flagquantum/ecosystem/legacy/swap_network_factories.py",
+      "symbols": [
+        "_register_tuple",
+        "_dimensions",
+        "swap_network_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_symbolic_modular_controls.py",
+      "new": "flagquantum/ecosystem/legacy/symbolic_modular_controls.py",
+      "symbols": [
+        "_extra_control",
+        "_constant_controls",
+        "symbolic_additional_modular_addition_program",
+        "symbolic_modular_subtraction_program",
+        "symbolic_additional_modular_subtraction_program",
+        "_symbolic_repeated_subtraction",
+        "symbolic_controlled_modular_doubling_program"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_symmetric_difference_factories.py",
+      "new": "flagquantum/ecosystem/legacy/symmetric_difference_factories.py",
+      "symbols": [
+        "_symmetric_difference_factory",
+        "symmetric_difference_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_textbook_qpe_factories.py",
+      "new": "flagquantum/ecosystem/legacy/textbook_qpe_factories.py",
+      "symbols": [
+        "textbook_qpe_library_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_thc_preparation_factories.py",
+      "new": "flagquantum/ecosystem/legacy/thc_preparation_factories.py",
+      "symbols": [
+        "thc_preparation_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_thc_selection_factories.py",
+      "new": "flagquantum/ecosystem/legacy/thc_selection_factories.py",
+      "symbols": [
+        "_binary",
+        "_ports",
+        "_rotations",
+        "_phase",
+        "_selection",
+        "thc_selection_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_trigonometric_factories.py",
+      "new": "flagquantum/ecosystem/legacy/trigonometric_factories.py",
+      "symbols": [
+        "_trigonometric_factory",
+        "trigonometric_factories",
+        "arctan_lookup_factory"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_uniform_preparation_factories.py",
+      "new": "flagquantum/ecosystem/legacy/uniform_preparation_factories.py",
+      "symbols": [
+        "uniform_preparation_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_unitary_block_factories.py",
+      "new": "flagquantum/ecosystem/legacy/unitary_block_factories.py",
+      "symbols": [
+        "_width",
+        "unitary_block_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "external-constructor-factories",
+      "old": "flagquantum/compiler/formats/legacy_word_factories.py",
+      "new": "flagquantum/ecosystem/legacy/word_factories.py",
+      "symbols": [
+        "_constant_pattern",
+        "_rename_program",
+        "_check_signature",
+        "_word_factory",
+        "_on_each_factory",
+        "word_factories"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "External constructor adapter moved to Ecosystem; no internal forwarding path"
+    },
+    {
+      "group": "construction",
+      "old": "flagquantum/synth/_rotation_channel_operation.py",
+      "new": "flagquantum/compiler/construction/rotation_channels.py",
+      "compatibility": "none",
+      "symbols": [
+        "UnitaryChannelOperation",
+        "ProjectiveChannelOperation"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-reversible-phase",
+      "old": "flagquantum/drawer/reversible_phase_diagram.py",
+      "new": "flagquantum/drawer/reversible_phase/text.py",
+      "compatibility": "none",
+      "symbols": [
+        "_wire_row",
+        "_TextDiagram",
+        "render_reversible_phase_text",
+        "render_circuit_text"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-reversible-phase",
+      "old": "flagquantum/drawer/reversible_phase_graphics.py",
+      "new": "flagquantum/drawer/reversible_phase/graphics.py",
+      "compatibility": "none",
+      "symbols": [
+        "_y",
+        "_text",
+        "_rect",
+        "_circle",
+        "_path",
+        "_classical_label",
+        "_Graphic",
+        "_TagSpan",
+        "_chunks",
+        "_Scene",
+        "render_reversible_phase_svg",
+        "render_circuit_svg",
+        "_statistics",
+        "_markup",
+        "render_reversible_phase_html",
+        "render_circuit_html"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-reversible-phase",
+      "old": "flagquantum/drawer/reversible_phase_analysis.py",
+      "new": "flagquantum/drawer/reversible_phase/analysis.py",
+      "compatibility": "none",
+      "symbols": [
+        "_Block",
+        "_Group",
+        "_half_ccz_states",
+        "_group_operations",
+        "_rect",
+        "_text",
+        "render_reversible_phase_analysis_svg"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-reversible-phase",
+      "old": "flagquantum/drawer/_reversible_phase_viewer.py",
+      "new": "flagquantum/drawer/reversible_phase/_viewer.py",
+      "compatibility": "none",
+      "symbols": [],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-reversible-phase",
+      "old": "flagquantum/drawer/kmx_generate_command.py",
+      "new": "flagquantum/drawer/reversible_phase/generate_command.py",
+      "compatibility": "none",
+      "symbols": [
+        "_size",
+        "main"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-reversible-phase",
+      "old": "flagquantum/drawer/kmx_diagram_command.py",
+      "new": "flagquantum/drawer/reversible_phase/diagram_command.py",
+      "compatibility": "none",
+      "symbols": [
+        "main"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-symbols",
+      "old": "flagquantum/drawer/addition_symbols.py",
+      "new": "flagquantum/drawer/symbols/addition_symbols.py",
+      "compatibility": "none",
+      "symbols": [
+        "addition_qubit_symbol",
+        "addition_circuit_labels"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-symbols",
+      "old": "flagquantum/drawer/arithmetic_symbols.py",
+      "new": "flagquantum/drawer/symbols/arithmetic_symbols.py",
+      "compatibility": "none",
+      "symbols": [
+        "multiplication_qubit_symbol"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-symbols",
+      "old": "flagquantum/drawer/basis_symbols.py",
+      "new": "flagquantum/drawer/symbols/basis_symbols.py",
+      "compatibility": "none",
+      "symbols": [
+        "basis_vector_qubit_symbol",
+        "pauli_basis_qubit_symbol"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-symbols",
+      "old": "flagquantum/drawer/bitwise_symbols.py",
+      "new": "flagquantum/drawer/symbols/bitwise_symbols.py",
+      "compatibility": "none",
+      "symbols": [
+        "bitwise_qubit_symbol"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-symbols",
+      "old": "flagquantum/drawer/chemistry_symbols.py",
+      "new": "flagquantum/drawer/symbols/chemistry_symbols.py",
+      "compatibility": "none",
+      "symbols": [
+        "number_phase_qubit_symbol",
+        "inverse_sqrt_qubit_symbol",
+        "grid_energy_qubit_symbol",
+        "contiguous_index_qubit_symbol",
+        "grid_qvr_qubit_symbol"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-symbols",
+      "old": "flagquantum/drawer/conjunction_symbols.py",
+      "new": "flagquantum/drawer/symbols/conjunction_symbols.py",
+      "compatibility": "none",
+      "symbols": [
+        "and_qubit_symbol",
+        "multi_and_qubit_symbol",
+        "and_diagram_symbols"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-symbols",
+      "old": "flagquantum/drawer/control_symbols.py",
+      "new": "flagquantum/drawer/symbols/control_symbols.py",
+      "compatibility": "none",
+      "symbols": [
+        "control_register_qubit_symbol",
+        "controlled_qubit_title",
+        "control_predicate_qubit_symbol",
+        "multi_control_qubit_symbol"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-symbols",
+      "old": "flagquantum/drawer/controlled_not_symbols.py",
+      "new": "flagquantum/drawer/symbols/controlled_not_symbols.py",
+      "compatibility": "none",
+      "symbols": [
+        "controlled_not_qubit_symbol"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-symbols",
+      "old": "flagquantum/drawer/elliptic_curve_symbols.py",
+      "new": "flagquantum/drawer/symbols/elliptic_curve_symbols.py",
+      "compatibility": "none",
+      "symbols": [
+        "elliptic_curve_addition_qubit_symbol"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-symbols",
+      "old": "flagquantum/drawer/fixed_phase_symbols.py",
+      "new": "flagquantum/drawer/symbols/fixed_phase_symbols.py",
+      "compatibility": "none",
+      "symbols": [
+        "fixed_phase_qubit_symbol"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-symbols",
+      "old": "flagquantum/drawer/hadamard_symbols.py",
+      "new": "flagquantum/drawer/symbols/hadamard_symbols.py",
+      "compatibility": "none",
+      "symbols": [
+        "hadamard_qubit_symbol",
+        "controlled_hadamard_qubit_symbol"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-symbols",
+      "old": "flagquantum/drawer/hubbard_symbols.py",
+      "new": "flagquantum/drawer/symbols/hubbard_symbols.py",
+      "compatibility": "none",
+      "symbols": [
+        "hubbard_consumer_qubit_symbol",
+        "hubbard_hopping_qubit_symbol",
+        "hubbard_interaction_qubit_symbol"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-symbols",
+      "old": "flagquantum/drawer/identity_symbols.py",
+      "new": "flagquantum/drawer/symbols/identity_symbols.py",
+      "compatibility": "none",
+      "symbols": [
+        "identity_qubit_symbol"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-symbols",
+      "old": "flagquantum/drawer/lcu_block_symbols.py",
+      "new": "flagquantum/drawer/symbols/lcu_block_symbols.py",
+      "compatibility": "none",
+      "symbols": [
+        "select_block_qubit_symbol",
+        "lcu_block_qubit_symbol"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-symbols",
+      "old": "flagquantum/drawer/on_each_symbols.py",
+      "new": "flagquantum/drawer/symbols/on_each_symbols.py",
+      "compatibility": "none",
+      "symbols": [
+        "on_each_qubit_symbol"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-symbols",
+      "old": "flagquantum/drawer/partition_symbols.py",
+      "new": "flagquantum/drawer/symbols/partition_symbols.py",
+      "compatibility": "none",
+      "symbols": [
+        "partition_qubit_symbol",
+        "split_join_qubit_symbol"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-symbols",
+      "old": "flagquantum/drawer/power_symbols.py",
+      "new": "flagquantum/drawer/symbols/power_symbols.py",
+      "compatibility": "none",
+      "symbols": [
+        "power_qubit_symbols"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-symbols",
+      "old": "flagquantum/drawer/qrom_symbols.py",
+      "new": "flagquantum/drawer/symbols/qrom_symbols.py",
+      "compatibility": "none",
+      "symbols": [
+        "qrom_qubit_symbol"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-symbols",
+      "old": "flagquantum/drawer/rotation_symbols.py",
+      "new": "flagquantum/drawer/symbols/rotation_symbols.py",
+      "compatibility": "none",
+      "symbols": [
+        "rotation_qubit_symbol"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-symbols",
+      "old": "flagquantum/drawer/su2_rotation_symbols.py",
+      "new": "flagquantum/drawer/symbols/su2_rotation_symbols.py",
+      "compatibility": "none",
+      "symbols": [
+        "su2_rotation_qubit_symbol"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-symbols",
+      "old": "flagquantum/drawer/subtraction_symbols.py",
+      "new": "flagquantum/drawer/symbols/subtraction_symbols.py",
+      "compatibility": "none",
+      "symbols": [
+        "subtraction_qubit_symbol"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-symbols",
+      "old": "flagquantum/drawer/swap_symbols.py",
+      "new": "flagquantum/drawer/symbols/swap_symbols.py",
+      "compatibility": "none",
+      "symbols": [
+        "fredkin_qubit_symbol",
+        "swap_qubit_symbol",
+        "controlled_swap_diagram_symbols"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-components",
+      "old": "flagquantum/drawer/classical_component_graph.py",
+      "new": "flagquantum/drawer/components/classical_component_graph.py",
+      "compatibility": "none",
+      "symbols": [
+        "export_classical_component_graph_dot"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-components",
+      "old": "flagquantum/drawer/component_debug_text.py",
+      "new": "flagquantum/drawer/components/component_debug_text.py",
+      "compatibility": "none",
+      "symbols": [
+        "format_component_summary",
+        "_port_labels",
+        "format_component_debug_text"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-components",
+      "old": "flagquantum/drawer/component_graph.py",
+      "new": "flagquantum/drawer/components/component_graph.py",
+      "compatibility": "none",
+      "symbols": [
+        "_reshaping_label",
+        "export_component_graph_dot",
+        "_export_component_graph_dot"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-components",
+      "old": "flagquantum/drawer/component_score.py",
+      "new": "flagquantum/drawer/components/component_score.py",
+      "compatibility": "none",
+      "symbols": [
+        "_ports",
+        "_label",
+        "component_register_score"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-resources",
+      "old": "flagquantum/drawer/call_graph.py",
+      "new": "flagquantum/drawer/resources/call_graph.py",
+      "compatibility": "none",
+      "symbols": [
+        "_call_order",
+        "format_call_graph_debug_text",
+        "_code_span",
+        "_markdown_count",
+        "format_call_graph_markdown",
+        "format_counts_markdown",
+        "_dot_count",
+        "_dot_string",
+        "_dot_attributes",
+        "export_call_graph_dot",
+        "_gate_annotations",
+        "format_call_graph_cost_data",
+        "export_modeled_call_graph_dot",
+        "export_resource_call_graph_dot",
+        "render_call_graph_svg"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-resources",
+      "old": "flagquantum/drawer/flame_graph.py",
+      "new": "flagquantum/drawer/resources/flame_graph.py",
+      "compatibility": "none",
+      "symbols": [
+        "render_flame_graph_svg",
+        "_keep_small_resource",
+        "_resource_arg",
+        "_resource_title",
+        "_concrete_count",
+        "iter_resource_flame_graph_data",
+        "iter_flame_graph_data"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-registers",
+      "old": "flagquantum/drawer/register_score.py",
+      "new": "flagquantum/drawer/registers/register_score.py",
+      "compatibility": "none",
+      "symbols": [
+        "RegisterStep",
+        "RegisterColumn",
+        "RegisterLine",
+        "RegisterScore",
+        "_register_groups",
+        "_ordered_register_dependencies",
+        "layout_register_score",
+        "multi_and_register_score",
+        "register_program_score"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-registers",
+      "old": "flagquantum/drawer/register_score_data.py",
+      "new": "flagquantum/drawer/registers/register_score_data.py",
+      "compatibility": "none",
+      "symbols": [
+        "ScorePort",
+        "ScoreHorizontalLine",
+        "ScoreLabel",
+        "ScoreVerticalLine",
+        "MusicalScoreData",
+        "adjoint_qubit_symbol",
+        "_port_symbol",
+        "_symbol_port_order",
+        "register_score_data",
+        "export_register_score_json"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-registers",
+      "old": "flagquantum/drawer/register_score_mpl.py",
+      "new": "flagquantum/drawer/registers/register_score_mpl.py",
+      "compatibility": "none",
+      "symbols": [
+        "_draw_text",
+        "draw_register_score_port",
+        "draw_register_score_label",
+        "draw_register_score"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-registers",
+      "old": "flagquantum/drawer/register_score_html.py",
+      "new": "flagquantum/drawer/registers/register_score_html.py",
+      "compatibility": "none",
+      "symbols": [
+        "_dependency_view",
+        "export_register_score_html"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-registers",
+      "old": "flagquantum/drawer/register_lanes.py",
+      "new": "flagquantum/drawer/registers/register_lanes.py",
+      "compatibility": "none",
+      "symbols": [
+        "register_line_flavor",
+        "LaneSegment",
+        "RegisterLaneManager"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-registers",
+      "old": "flagquantum/drawer/register_graph.py",
+      "new": "flagquantum/drawer/registers/register_graph.py",
+      "compatibility": "none",
+      "symbols": [
+        "RegisterConnection",
+        "register_connections",
+        "_instance_table",
+        "export_register_graph_dot",
+        "_export_register_graph_dot"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-registers",
+      "old": "flagquantum/drawer/register_graph_table.py",
+      "new": "flagquantum/drawer/registers/register_graph_table.py",
+      "compatibility": "none",
+      "symbols": [
+        "_port_label",
+        "signature_instance_table",
+        "pretty_connection_attributes"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-registers",
+      "old": "flagquantum/drawer/signature_graph.py",
+      "new": "flagquantum/drawer/registers/signature_graph.py",
+      "compatibility": "none",
+      "symbols": [
+        "signature_register_score",
+        "export_signature_graph_dot"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-circuits",
+      "old": "flagquantum/drawer/circuit_diagram.py",
+      "new": "flagquantum/drawer/circuits/circuit_diagram.py",
+      "compatibility": "none",
+      "symbols": [
+        "_label_text",
+        "_dtype_label",
+        "_DiagramWires",
+        "_port_metadata",
+        "export_register_diagram_qpic",
+        "qpic_latex_figure"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "drawer-circuits",
+      "old": "flagquantum/drawer/notebook_display.py",
+      "new": "flagquantum/drawer/notebook.py",
+      "compatibility": "none",
+      "symbols": [
+        "show_register_program",
+        "show_register_programs",
+        "show_call_graph",
+        "show_counts",
+        "show_flame_graph",
+        "show_latex_diagram"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "compiler-formats",
+      "old": "flagquantum/compiler/formats/kmx_registers.py",
+      "new": "flagquantum/compiler/formats/kmx/kmx_registers.py",
+      "compatibility": "none",
+      "symbols": [
+        "KmxRegister",
+        "_is_register_directive",
+        "_validate_registers",
+        "decode_kmx_registers",
+        "encode_kmx_registers"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "compiler-formats",
+      "old": "flagquantum/compiler/formats/kmx_sampled_report.py",
+      "new": "flagquantum/compiler/formats/kmx/kmx_sampled_report.py",
+      "compatibility": "none",
+      "symbols": [
+        "add",
+        "format_sampled_counts"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "compiler-formats",
+      "old": "flagquantum/compiler/formats/kmx_builder.py",
+      "new": "flagquantum/compiler/formats/kmx/kmx_builder.py",
+      "compatibility": "none",
+      "symbols": [
+        "KmxCircuitBuilder",
+        "_BuilderMark",
+        "_BuilderResult",
+        "__copy__",
+        "__deepcopy__",
+        "__enter__",
+        "__exit__",
+        "__init__",
+        "_append_columns",
+        "_append_register",
+        "_check_quantum_budget",
+        "_check_register_name",
+        "alloc_bits",
+        "alloc_qubits",
+        "append",
+        "append_info_tag",
+        "append_kmx_file",
+        "append_kmx_line",
+        "append_kmx_text",
+        "append_reversed",
+        "clear",
+        "close",
+        "create_classical_register",
+        "create_quantum_register",
+        "disarm",
+        "free",
+        "freeze",
+        "mark",
+        "max_qubits",
+        "measure_result",
+        "num_allocated_qubits",
+        "num_free_qubits",
+        "operation_count",
+        "qubits",
+        "replace_registers",
+        "result_bit",
+        "set_max_qubits",
+        "to_kmb"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "compiler-formats",
+      "old": "flagquantum/compiler/formats/kmx_spin_report.py",
+      "new": "flagquantum/compiler/formats/kmx/kmx_spin_report.py",
+      "compatibility": "none",
+      "symbols": [
+        "_si2",
+        "format_spin_report"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "compiler-formats",
+      "old": "flagquantum/compiler/formats/kmx_operation_counts.py",
+      "new": "flagquantum/compiler/formats/kmx/kmx_operation_counts.py",
+      "compatibility": "none",
+      "symbols": [
+        "format_operation_counts",
+        "main",
+        "total"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "compiler-formats",
+      "old": "flagquantum/compiler/formats/kmx_debug.py",
+      "new": "flagquantum/compiler/formats/kmx/kmx_debug.py",
+      "compatibility": "none",
+      "symbols": [
+        "KmxDebugRecord",
+        "_validate_operands",
+        "decode_kmx_debug",
+        "encode_kmx_debug"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "compiler-formats",
+      "old": "flagquantum/compiler/formats/kmx_sample_report.py",
+      "new": "flagquantum/compiler/formats/kmx/kmx_sample_report.py",
+      "compatibility": "none",
+      "symbols": [
+        "RegisterSample",
+        "format_sample_report"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "compiler-formats",
+      "old": "flagquantum/compiler/formats/kmx_circuit.py",
+      "new": "flagquantum/compiler/formats/kmx/kmx_circuit.py",
+      "compatibility": "none",
+      "symbols": [
+        "KmxCircuit",
+        "KmxCircuitStats",
+        "__add__",
+        "__iter__",
+        "__len__",
+        "__mul__",
+        "__rmul__",
+        "_condition_depth",
+        "_freeze_columns",
+        "_repeat_circuit",
+        "bits",
+        "ccz_state_weight",
+        "concatenate_kmx",
+        "decode_kmx_or_kmb",
+        "inspect_kmx",
+        "max_condition_depth",
+        "qubits",
+        "read_circuit_file",
+        "read_kmb_circuit",
+        "read_kmx_circuit",
+        "register_data",
+        "repeat_kmx",
+        "to_kmx"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "compiler-formats",
+      "old": "flagquantum/compiler/formats/kmx_block_marks.py",
+      "new": "flagquantum/compiler/formats/kmx/kmx_block_marks.py",
+      "compatibility": "none",
+      "symbols": [
+        "decode_kmx_block_marks",
+        "emit",
+        "encode_kmx_block_marks"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "compiler-formats",
+      "old": "flagquantum/compiler/formats/kmx.py",
+      "new": "flagquantum/compiler/formats/kmx/__init__.py",
+      "compatibility": "none",
+      "symbols": [
+        "_parse_operand",
+        "decode_kmx",
+        "encode_kmx"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "compiler-formats",
+      "old": "flagquantum/compiler/formats/kmb.py",
+      "new": "flagquantum/compiler/formats/kmb/__init__.py",
+      "compatibility": "none",
+      "symbols": [
+        "KmxRecord",
+        "KmxRegister",
+        "_Columns",
+        "_Reader",
+        "_RegisterData",
+        "__init__",
+        "_append_debug",
+        "_append_kmx_text",
+        "_append_operation",
+        "_index",
+        "_iter_records",
+        "_iter_registers",
+        "_pack_kmb",
+        "_pack_words",
+        "_packet",
+        "_parse_kmx",
+        "_parse_statement",
+        "_read_kmb_columns",
+        "_register_lines",
+        "_validated_lines",
+        "append_member",
+        "decode_kmb",
+        "diagnostic_text",
+        "encode_kmb",
+        "finish",
+        "packet",
+        "read",
+        "register",
+        "take",
+        "to_kmx"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "compiler-formats",
+      "old": "flagquantum/compiler/formats/kmb_convert.py",
+      "new": "flagquantum/compiler/formats/kmb/convert.py",
+      "compatibility": "none",
+      "symbols": [
+        "main"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "compiler-formats",
+      "old": "flagquantum/compiler/formats/kmb_operations.py",
+      "new": "flagquantum/compiler/formats/kmb/operations.py",
+      "compatibility": "none",
+      "symbols": [],
+      "same_import_path": false
+    },
+    {
+      "group": "compiler-formats",
+      "old": "flagquantum/compiler/formats/_kmx_text.py",
+      "new": "flagquantum/compiler/formats/_shared/kmx_text.py",
+      "compatibility": "none",
+      "symbols": [
+        "escape_kmx_text",
+        "unescape_kmx_text"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "compiler-formats",
+      "old": "flagquantum/compiler/formats/_binary_streams.py",
+      "new": "flagquantum/compiler/formats/_shared/binary_streams.py",
+      "compatibility": "none",
+      "symbols": [
+        "write_binary_result"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "compiler-formats",
+      "old": "flagquantum/compiler/formats/qref_resources.py",
+      "new": "flagquantum/compiler/formats/qref.py",
+      "compatibility": "none",
+      "symbols": [
+        "QrefComponent",
+        "_attributes",
+        "_occurrence_name",
+        "_relative_port_name",
+        "_schema_module",
+        "qref_call_graph",
+        "qref_component",
+        "qref_component_graph",
+        "routine"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "compiler-formats",
+      "old": "flagquantum/compiler/formats/unsigned_word.py",
+      "new": "flagquantum/compiler/formats/_shared/unsigned_word.py",
+      "compatibility": "none",
+      "symbols": [
+        "format_unsigned_word",
+        "parse_unsigned_word"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "compiler-formats",
+      "old": "flagquantum/compiler/formats/_physical_operation_statistics.py",
+      "new": "flagquantum/compiler/formats/kmx/operation_statistics.py",
+      "compatibility": "none",
+      "symbols": [
+        "PhysicalOperationStatistics",
+        "__contains__",
+        "__getitem__",
+        "__iter__",
+        "__len__",
+        "__post_init__",
+        "__repr__",
+        "_key_bytes",
+        "from_circuit",
+        "from_counts",
+        "get",
+        "items",
+        "keys",
+        "num_instructions",
+        "num_non_clifford",
+        "num_t_like",
+        "num_toffoli_like",
+        "num_z_pow",
+        "values",
+        "z_pow_clifford_hierarchy_counts"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "compiler-formats",
+      "old": "flagquantum/compiler/formats/_register_initialization.py",
+      "new": "flagquantum/compiler/formats/kmx/initialization.py",
+      "compatibility": "none",
+      "symbols": [
+        "RegisterInitializationText",
+        "__str__",
+        "parse_initialization",
+        "parse_initializations"
+      ],
+      "same_import_path": false
+    },
+    {
+      "old": "flagquantum/core/ir/__init__.py",
+      "new": "flagquantum/core/ir/circuit/__init__.py",
+      "symbols": [
+        "IRValidationError",
+        "IRSerializationError",
+        "_operand_shape",
+        "_normalize_wires",
+        "_normalize_dtype",
+        "_normalize_count",
+        "_normalize_shots",
+        "_dtype_holds_real_numbers",
+        "_is_being_traced",
+        "_holds_only_finite_values",
+        "_require_finite_angle",
+        "_normalize_angle",
+        "Instruction",
+        "ObservableNode",
+        "MeasurementNode",
+        "CircuitIR",
+        "_encode_value",
+        "_decode_value",
+        "_instruction_to_dict",
+        "_instruction_from_dict",
+        "_observable_to_dict",
+        "_observable_from_dict",
+        "_measurement_to_dict",
+        "_measurement_from_dict",
+        "from_engine_qir",
+        "_reject_native_circuit_input",
+        "ensure_circuit_ir"
+      ],
+      "public_compatibility_symbols": [
+        "IRValidationError",
+        "IRSerializationError",
+        "Instruction",
+        "ObservableNode",
+        "MeasurementNode",
+        "CircuitIR",
+        "from_engine_qir",
+        "ensure_circuit_ir"
+      ],
+      "group": "circuit-ir-ownership",
+      "compatibility": "Frozen core.ir public export bindings and historical qualified names; no private forwarding."
+    },
+    {
+      "old": "tools/audit_register_component_scope.py",
+      "new": "tools/validation/audit_register_component_scope.py",
+      "symbols": [
+        "_operation_probe",
+        "_finite_call_probe",
+        "_register_rebinding_probe",
+        "_round_trip",
+        "audit_program_scope",
+        "main"
+      ],
+      "group": "ftqc-tool-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "tools/ftqc_source_inputs.py",
+      "new": "tools/ci/ftqc_source_inputs.py",
+      "symbols": [
+        "SourceFile",
+        "read_inventory",
+        "git_blob",
+        "verify_sources",
+        "_copy_archive",
+        "prepare_sources",
+        "download_archive",
+        "main"
+      ],
+      "group": "ftqc-tool-ownership",
+      "compatibility": "none"
     }
   ],
   "retired_namespace_parents": [

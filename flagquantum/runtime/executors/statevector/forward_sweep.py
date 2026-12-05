@@ -12,6 +12,7 @@ import torch
 import torch.distributed as dist
 
 from flagquantum.compute.local import resolve_platform_device
+from flagquantum.core.ir.circuit import Instruction, ensure_circuit_ir
 from flagquantum.runtime.distributed import placement as _placement
 from flagquantum.runtime.executors.statevector.forward import (
     StatevectorExchangeWorkspace,
@@ -32,7 +33,6 @@ from flagquantum.runtime.executors.statevector.forward import (
 from flagquantum.simulation.gate_matrix import _tensor_product_matrices
 from flagquantum.simulation.statevector.adjoint import _is_diagonal_instruction
 
-from ....core.ir import Instruction, ensure_circuit_ir
 from ....core.runtime_config import get_runtime_config, runtime_config
 from ....simulation.kernels.native_cpu import (
     compact_cx_permutation_images,

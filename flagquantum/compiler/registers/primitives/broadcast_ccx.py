@@ -6,7 +6,8 @@
 
 from collections.abc import Iterator
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..finite_field.coefficients import ClassicalFieldCoefficient
 from ..layout.operand_word import bind_quantum_word, bind_z_word
 from ._mixed_gates import _Control, _delete_and_ir, _flip

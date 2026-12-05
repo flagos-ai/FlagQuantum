@@ -10,7 +10,7 @@ import pytest
 
 from flagquantum.compiler._component_trace.trace import ComponentCall
 from flagquantum.compiler.artifacts.reversible_phase import ReversiblePhaseProgram
-from flagquantum.compiler.formats.kmx_block_marks import (
+from flagquantum.compiler.formats.kmx.kmx_block_marks import (
     decode_kmx_block_marks,
     encode_kmx_block_marks,
 )
@@ -31,7 +31,7 @@ from flagquantum.compiler.registers.finite_field.inverse_binding import (
 from flagquantum.compiler.registers.finite_field.product_binding import (
     field_product_binding,
 )
-from flagquantum.core._binary_field import BinaryField
+from flagquantum.core.types._binary_field import BinaryField
 from tests.unit.fixtures.generate_field_physical_binding import Case, work_size
 
 pytestmark = pytest.mark.unit
@@ -175,7 +175,7 @@ def test_product_wrapper_all_complex_measurement_branches(
     from flagquantum.compiler.lowering.reversible_phase_execution import (
         bind_reversible_phase_execution,
     )
-    from flagquantum.core.classical_dataflow import ClassicalXor
+    from flagquantum.core.classical.dataflow import ClassicalXor
     from tests.unit.measurement_checks import expand_reset_branches, forced_branch
 
     field = BinaryField(degree)
@@ -323,7 +323,7 @@ def test_inverse_and_division_wrapper_joined_all_branches(
         field_inverse_chain_size,
         field_inverse_workspace_size,
     )
-    from flagquantum.core.classical_dataflow import ClassicalXor
+    from flagquantum.core.classical.dataflow import ClassicalXor
     from tests.unit.measurement_checks import expand_reset_branches, forced_branch
 
     source = tuple(range(degree))
@@ -398,7 +398,7 @@ def test_wrapper_normal_append_and_counts() -> None:
     from flagquantum.compiler.lowering.reversible_phase_execution import (
         bind_reversible_phase_execution,
     )
-    from flagquantum.core.classical_dataflow import ClassicalXor
+    from flagquantum.core.classical.dataflow import ClassicalXor
     from flagquantum.dynamic import DynamicCircuit
     from flagquantum.runtime.dynamic.execution import run_dynamic
 

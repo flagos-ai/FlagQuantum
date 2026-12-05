@@ -17,7 +17,7 @@ from unittest.mock import patch
 import pytest
 import sympy
 
-from flagquantum.algorithms.primitives.elliptic_curve_resource_cost import (
+from flagquantum.algorithms.cryptography.elliptic_curve_resource_cost import (
     elliptic_curve_addition_qec_cost,
     elliptic_curve_terminal_qec_cost,
     elliptic_curve_window_addition_qec_cost,
@@ -122,7 +122,7 @@ def test_window_default_uses_native_lookup_and_curve_models(profile: str) -> Non
     from qualtran.bloqs.cryptography.ecc.ec_point import ECPoint
     from qualtran.resource_counting import QECGatesCost, get_cost_value
 
-    from flagquantum.algorithms.primitives.elliptic_curve_point import (
+    from flagquantum.algorithms.cryptography.elliptic_curve_point import (
         ECPoint as NativePoint,
     )
 
@@ -170,7 +170,7 @@ def test_original_symbolic_address_window_failure_is_retained() -> None:
     from qualtran.bloqs.cryptography.ecc.ec_point import ECPoint
     from qualtran.resource_counting import QECGatesCost, get_cost_value
 
-    from flagquantum.algorithms.primitives.elliptic_curve_point import (
+    from flagquantum.algorithms.cryptography.elliptic_curve_point import (
         ECPoint as NativePoint,
     )
 

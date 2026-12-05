@@ -8,11 +8,15 @@ from dataclasses import replace
 
 import sympy
 
-from ..algorithms.primitives.elliptic_curve_fixed_point import (
+from flagquantum.algorithms.cryptography.elliptic_curve_fixed_point import (
     fixed_point_addition_signature,
 )
-from ..algorithms.primitives.elliptic_curve_point import ECPoint
-from ..algorithms.primitives.elliptic_curve_window_addition import windowed_point_table
+from flagquantum.algorithms.cryptography.elliptic_curve_point import ECPoint
+from flagquantum.algorithms.cryptography.elliptic_curve_window_addition import (
+    windowed_point_table,
+)
+from flagquantum.core.types.register_types import quantum_bit_type
+
 from ..compiler.formats.legacy_component_arguments import AffinePointArgument
 from ..compiler.registers.component_control import (
     component_program_control_adder,
@@ -27,7 +31,6 @@ from ..compiler.registers.elliptic_curve.window_addition_component import (
 )
 from ..compiler.registers.lookup.qroam_clean_metadata import qroam_clean_signature
 from ..core.ir.program import FunctionRecord, ProgramRecord, verify_program_record
-from ..core.ir.program.register_types import quantum_bit_type
 from ..core.value_math import SymbolicInt
 from ..errors import SerializationError
 from ._elliptic_curve_control_ports import _refused_control

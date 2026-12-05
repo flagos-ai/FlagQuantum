@@ -4,9 +4,10 @@
 
 """Compose raw coordinate initialization, two phase calls and dirty releases."""
 
+from flagquantum.core.types.signatures import Signature
+
 from ....core.ir.program import ProgramRecord
 from ....core.ir.program.register_bindings import RegisterBinding
-from ....core.ir.program.signatures import Signature
 from ..component_builder import ComponentProgramBuilder
 
 

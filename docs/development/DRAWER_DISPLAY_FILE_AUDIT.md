@@ -28,7 +28,7 @@ LarrowTextBox, directional_text_box, Circle and ModPlus map to the existing
 typed glyph records and register symbol callbacks. get_musical_score_data,
 draw_musical_score and dump_musical_score map to the score-data builder,
 Matplotlib renderer and JSON exporter. Notebook display lives in
-`flagquantum.drawer.notebook_display`, with IPython loaded on demand, and
+`flagquantum.drawer.notebook`, with IPython loaded on demand, and
 grouped display additionally needs ipywidgets. Use explicit submodule imports
 for these display helpers.
 

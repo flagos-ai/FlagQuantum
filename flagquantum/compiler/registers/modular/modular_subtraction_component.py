@@ -5,10 +5,11 @@
 
 """Compose the source complement/constant shell around modular accumulation."""
 
+from flagquantum.core.types.registers import RegisterType
+from flagquantum.core.types.signatures import Signature
+
 from ....core.ir.program import ProgramRecord
 from ....core.ir.program.register_verifier import executable_register_width
-from ....core.ir.program.registers import RegisterType
-from ....core.ir.program.signatures import Signature
 from ..arithmetic.constant_addition_component import constant_addition_program
 from ..bits.bitwise_component import bitwise_word_program
 from ..component_adjoint import adjoint_component_calls

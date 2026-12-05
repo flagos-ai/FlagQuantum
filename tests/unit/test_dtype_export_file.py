@@ -19,11 +19,11 @@ from pathlib import Path
 import pytest
 from sympy import Symbol
 
-from flagquantum.core.ir.program import register_types as types
-from flagquantum.core.ir.program.registers import RegisterType
+from flagquantum.core.types import register_types as types
+from flagquantum.core.types.registers import RegisterType
 from flagquantum.core.value_math import SymbolicInt as RegisterWidth
-from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
-from flagquantum.simulation.finite_field_polynomial_encoding import (
+from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
+from flagquantum.simulation.encoding.finite_field_polynomial_encoding import (
     FiniteFieldPolynomialEncoding,
 )
 

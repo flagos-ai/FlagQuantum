@@ -12,7 +12,7 @@ from flagquantum.circuit import Circuit
 from flagquantum.compiler.registers.finite_field.binary_linear_map import (
     binary_linear_map_ir,
 )
-from flagquantum.core._binary_matrix import BinaryMatrix
+from flagquantum.core.types._binary_matrix import BinaryMatrix
 
 pytestmark = pytest.mark.unit
 _FIXTURE = Path(__file__).with_name("fixtures") / "binary_matrix_values.json"

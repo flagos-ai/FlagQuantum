@@ -16,7 +16,7 @@ from flagquantum.compiler.registers.bits.bit_rotation_binding import (
 from flagquantum.compiler.registers.finite_field.coefficients import (
     ClassicalFieldCoefficient as Bit,
 )
-from flagquantum.core.classical_dataflow import ClassicalXor
+from flagquantum.core.classical.dataflow import ClassicalXor
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic.execution import run_dynamic
 from tests.unit.fixtures.kickmix_source_oracle import normalized_stream

@@ -29,19 +29,6 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
     ResolvedArgument,
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_controlled_factories import (
-    controlled_via_and_factories,
-)
-from flagquantum.compiler.formats.legacy_hamiltonian_gqsp_factories import (
-    HamiltonianGQSPContext,
-    controlled_hamiltonian_gqsp_factories,
-)
-from flagquantum.compiler.formats.legacy_qubitization_walk_factories import (
-    ExactPair,
-    WalkContext,
-)
-from flagquantum.compiler.formats.legacy_su2_factories import _positive_su2_program
-from flagquantum.compiler.formats.legacy_word_factories import _rename_program
 from flagquantum.compiler.registers.component_control import _stored_control_adder
 from flagquantum.compiler.registers.phase.generalized_qsp_component import (
     controlled_gqsp_component_pair,
@@ -52,21 +39,34 @@ from flagquantum.compiler.registers.preparation.qubitization_walk_component impo
 )
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
-from flagquantum.core.ir.program.register_types import quantum_bit_type
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.ecosystem._default_linear_combination_oracles import _signature
 from flagquantum.ecosystem._generalized_qsp_component_library import (
     generalized_qsp_library_factories,
 )
+from flagquantum.ecosystem.legacy.controlled_factories import (
+    controlled_via_and_factories,
+)
+from flagquantum.ecosystem.legacy.hamiltonian_gqsp_factories import (
+    HamiltonianGQSPContext,
+    controlled_hamiltonian_gqsp_factories,
+)
+from flagquantum.ecosystem.legacy.qubitization_walk_factories import (
+    ExactPair,
+    WalkContext,
+)
+from flagquantum.ecosystem.legacy.su2_factories import _positive_su2_program
+from flagquantum.ecosystem.legacy.word_factories import _rename_program
 from flagquantum.runtime.dynamic.execution import run_dynamic
 from flagquantum.simulation.numerics.hamiltonian_qsp_coefficients import (
     hamiltonian_qsp_coefficients,
 )
 from flagquantum.simulation.numerics.qsp_complement import qsp_complementary_polynomial
 from flagquantum.simulation.numerics.qsp_phases import qsp_phase_factors
-from flagquantum.simulation.value_dimensions import SymbolicArrayShape
+from flagquantum.simulation.numerics.value_dimensions import SymbolicArrayShape
 from tests.unit.test_chebyshev_component import assert_all_small_raw_histories
 from tests.unit.test_component_hierarchy_control import compare_layers
 from tests.unit.test_controlled_su2_source import locked_su2_source as locked_su2_source

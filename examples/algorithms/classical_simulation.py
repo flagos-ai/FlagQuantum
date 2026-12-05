@@ -21,27 +21,33 @@ from flagquantum.compiler.registers.component_rebindings import (
     split_word_function,
 )
 from flagquantum.core.ir.program import FunctionRecord
-from flagquantum.core.ir.program.registers import Register, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.simulation.bit_encoding import bit_value_domain
-from flagquantum.simulation.classical_addition import register_add_classical_values
-from flagquantum.simulation.classical_and import and_classical_values
-from flagquantum.simulation.classical_bit_binding import (
+from flagquantum.core.types.registers import Register, RegisterType
+from flagquantum.core.types.signatures import Signature
+from flagquantum.simulation.classical.arithmetic.addition import (
+    register_add_classical_values,
+)
+from flagquantum.simulation.classical.arithmetic.conjunction import and_classical_values
+from flagquantum.simulation.classical.arithmetic.integer_values import (
+    integer_word_domain,
+)
+from flagquantum.simulation.classical.components.bit_binding import (
     join_classical_value,
     split_classical_value,
 )
-from flagquantum.simulation.classical_controlled_bits import cnot_classical_values
-from flagquantum.simulation.classical_register_codec import (
+from flagquantum.simulation.classical.components.register_codec import (
     decode_register_bits,
     encode_register_bits,
 )
-from flagquantum.simulation.classical_truth_table import (
+from flagquantum.simulation.classical.components.state import ComponentClassicalState
+from flagquantum.simulation.classical.components.truth_table import (
     TruthTable,
     classical_truth_table,
     format_classical_truth_table,
 )
-from flagquantum.simulation.component_classical_state import ComponentClassicalState
-from flagquantum.simulation.integer_values import integer_word_domain
+from flagquantum.simulation.classical.control.controlled_bits import (
+    cnot_classical_values,
+)
+from flagquantum.simulation.encoding.bit_encoding import bit_value_domain
 
 if TYPE_CHECKING:
     from matplotlib.figure import Figure

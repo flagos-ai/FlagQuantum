@@ -27,8 +27,8 @@ from flagquantum.compiler._component_trace.resource_generalization import (
     ResourceCall,
 )
 from flagquantum.compiler._component_trace.resource_model import ComponentCost
-from flagquantum.drawer import flame_graph
-from flagquantum.drawer.flame_graph import (
+from flagquantum.drawer.resources import flame_graph
+from flagquantum.drawer.resources.flame_graph import (
     iter_resource_flame_graph_data,
     render_flame_graph_svg,
 )

@@ -17,10 +17,10 @@ from xml.etree import ElementTree
 import numpy as np
 
 from examples.algorithms.register_graphs import composite_dot, parallel_program
-from flagquantum.core.ir.program.registers import Register, RegisterSide, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.drawer.register_graph import register_connections
-from flagquantum.drawer.signature_graph import signature_register_score
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
+from flagquantum.core.types.signatures import Signature
+from flagquantum.drawer.registers.register_graph import register_connections
+from flagquantum.drawer.registers.signature_graph import signature_register_score
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 ROOT = Path(__file__).resolve().parents[2]
@@ -105,7 +105,9 @@ def test_all_large_signature_cases_match_source_connection_widths_and_ports(
     from qualtran import Signature as SourceSignature
     from qualtran.drawing.graphviz import GraphDrawer, PrettyGraphDrawer
 
-    from flagquantum.drawer.register_graph_table import signature_instance_table
+    from flagquantum.drawer.registers.register_graph_table import (
+        signature_instance_table,
+    )
 
     source_registers = [SourceRegister("x", QAny(100))]
     registers = [Register("x", RegisterType("opaque", 100))]
@@ -231,7 +233,7 @@ def test_composite_complete_source_connections_and_parallel_generations() -> Non
     from qualtran import BloqInstance
     from qualtran.bloqs.for_testing import TestParallelCombo
 
-    from flagquantum.drawer.component_score import component_register_score
+    from flagquantum.drawer.components.component_score import component_register_score
 
     source = TestParallelCombo().decompose_bloq()
     score = component_register_score(parallel_program())
@@ -254,7 +256,7 @@ def test_composite_complete_source_connections_and_parallel_generations() -> Non
 def test_classical_symbolic_refusal_and_empty_signature_without_execution() -> None:
     import sympy
 
-    from flagquantum.core.ir.program.register_types import classical_bit_type
+    from flagquantum.core.types.register_types import classical_bit_type
 
     for dtype in (
         classical_bit_type(),
@@ -300,7 +302,9 @@ def test_signature_group_tables_match_unmodified_source(
     from qualtran import Signature as SourceSignature
     from qualtran.drawing.graphviz import GraphDrawer, PrettyGraphDrawer
 
-    from flagquantum.drawer.register_graph_table import signature_instance_table
+    from flagquantum.drawer.registers.register_graph_table import (
+        signature_instance_table,
+    )
 
     left, right = counts
     native = [Register("x", RegisterType("opaque", 100))]

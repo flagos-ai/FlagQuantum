@@ -6,17 +6,20 @@
 
 import sympy
 
-from ..algorithms.primitives.elliptic_curve_addition import (
+from flagquantum.algorithms.cryptography.elliptic_curve_addition import (
     elliptic_curve_addition_signature,
 )
-from ..compiler.formats.legacy_basis_vector_factories import basis_vector_factories
-from ..compiler.formats.legacy_component_resolution import ResolvedArgument
-from ..compiler.formats.legacy_symbolic_modular_controls import (
+from flagquantum.core.types.register_types import montgomery_register_type
+from flagquantum.core.types.signatures import Signature
+from flagquantum.ecosystem.legacy.basis_vector_factories import basis_vector_factories
+from flagquantum.ecosystem.legacy.symbolic_modular_controls import (
     symbolic_additional_modular_addition_program,
     symbolic_additional_modular_subtraction_program,
     symbolic_controlled_modular_doubling_program,
     symbolic_modular_subtraction_program,
 )
+
+from ..compiler.formats.legacy_component_resolution import ResolvedArgument
 from ..compiler.registers.component_control import (
     ControlAdder,
     component_program_control_adder,
@@ -47,8 +50,6 @@ from ..compiler.registers.modular.montgomery_signature import (
     validate_dirty_montgomery_constructor,
 )
 from ..core.ir.program import ProgramRecord
-from ..core.ir.program.register_types import montgomery_register_type
-from ..core.ir.program.signatures import Signature
 from ..core.value_math import SymbolicInt
 from ._elliptic_curve_addition_library import elliptic_curve_addition_factories
 from ._elliptic_curve_adjoint_library import _curve_constructor_inverse

@@ -25,7 +25,7 @@ from flagquantum.compiler.registers.lookup.qroam_erasure_component import (
 )
 from flagquantum.compiler.registers.lookup.source_qroam_clean import QroamCleanTable
 from flagquantum.core.ir.program import verify_program_record
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_default_linear_combination_oracles import bind
 from tests.unit.test_qubitization_walk_component import (
@@ -43,7 +43,7 @@ def test_wrapper_matches_existing_source_call_without_filling_its_model_leaf() -
     from flagquantum.compiler.formats.legacy_component_resolution import (
         resolve_component_program,
     )
-    from flagquantum.compiler.formats.legacy_qroam_factories import qroam_factories
+    from flagquantum.ecosystem.legacy.qroam_factories import qroam_factories
     from tests.unit.test_component_hierarchy_control import compare_layers
     from tests.unit.test_legacy_arithmetic_factories import _library
 

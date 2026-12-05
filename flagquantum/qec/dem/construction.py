@@ -84,7 +84,7 @@ from flagquantum.compiler.frontends._structured import capture_source as capture
 from flagquantum.compiler.frontends._structured import (
     lower_dynamic_program as lower_dynamic_program,
 )
-from flagquantum.core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.noise import NoiseModel
 from flagquantum.core.operators.channels import KrausChannel
 from flagquantum.errors import CapabilityError, ValidationError

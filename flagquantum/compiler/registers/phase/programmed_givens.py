@@ -1,6 +1,7 @@
 """Apply a quantum angle word to an adjacent fermionic Givens rotation."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..arithmetic.addition import measurement_add_or_subtract_ir
 from ..bits.bitwise import _validate_wires
 

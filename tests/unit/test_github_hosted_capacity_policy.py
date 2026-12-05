@@ -9,6 +9,7 @@ import re
 import sqlite3
 import subprocess
 import sys
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -501,7 +502,7 @@ def test_browser_tests_fetch_only_their_frozen_assets() -> None:
         "f2094bbf6141b359722c4fe454eb6c4b0f0e42cc10cc7af921fc158fceb86539",
     ):
         assert digest in action_text
-    assert "tools/ftqc_source_inputs.py" not in action_text
+    assert "tools/ci/ftqc_source_inputs.py" not in action_text
     assert "repomix" not in action_text
 
     assert "browser-tests" in _document("ci.yml")["jobs"]["ci-complete"]["needs"]
@@ -733,9 +734,10 @@ def test_coverage_download_validation_refuses_partial_or_corrupt_inputs(
     reference_count = 34
     total = count + reference_count
     for i in range(total):
-        with sqlite3.connect(directory / f".coverage.{i}") as connection:
+        with closing(sqlite3.connect(directory / f".coverage.{i}")) as connection:
             connection.execute("CREATE TABLE sample (value INTEGER)")
             connection.execute("INSERT INTO sample VALUES (1)")
+            connection.commit()
     if case == "missing":
         (directory / ".coverage.2").unlink()
     elif case == "corrupt":

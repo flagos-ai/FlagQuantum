@@ -17,7 +17,7 @@ from itertools import product
 import pytest
 import torch
 
-from flagquantum.algorithms.first_quantization import (
+from flagquantum.algorithms.chemistry.first_quantization.components import (
     ControlledMultiplexedCSwap3D,
     MultiplexedCSwap3D,
     momentum_exchange_signature,

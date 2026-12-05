@@ -12,8 +12,8 @@ from typing import Any
 import numpy as np
 import torch
 
-from flagquantum.algorithms.kxor_instance import Constraint, KXorInstance
-from flagquantum.algorithms.kxor_loading import (
+from flagquantum.algorithms.optimization.kxor.instance import Constraint, KXorInstance
+from flagquantum.algorithms.optimization.kxor.loading import (
     LoadConstraintScopes,
     LoadUniqueScopeIndex,
     PRGAUniqueConstraintRHS,
@@ -21,7 +21,7 @@ from flagquantum.algorithms.kxor_loading import (
 from flagquantum.compiler.formats.legacy_component_arguments import ControlSpecification
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import verify_program_record
-from flagquantum.core.ir.program.register_types import quantum_bit_type
+from flagquantum.core.types.register_types import quantum_bit_type
 from flagquantum.ecosystem._kxor_loading_component_library import kxor_loading_component
 from tests.unit.measurement_certificate import certify_erasure_histories
 from tests.unit.measurement_checks import forced_branch
@@ -216,7 +216,7 @@ def test_large_original_example_transfers_packed_output_with_identical_primitive
     from qualtran.bloqs.optimization.k_xor_sat.load_kxor_instance import _load_scopes
 
     from flagquantum import Circuit
-    from flagquantum.algorithms.kxor_loading import example_scope_loader
+    from flagquantum.algorithms.optimization.kxor.loading import example_scope_loader
     from tests.unit.register_source_graph import assert_source_wire_streams
     from tests.unit.test_unary_component_calls import source_slot_names
 

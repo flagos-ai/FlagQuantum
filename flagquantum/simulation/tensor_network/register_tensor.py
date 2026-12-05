@@ -12,8 +12,9 @@ import numpy as np
 import torch
 from numpy.typing import NDArray
 
-from ...core.ir.program.registers import Register, RegisterSide
-from ...core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
+
 from .register_tensor_data import (
     _zero_projection_indices,
     project_register_tensor,

@@ -7,7 +7,7 @@ import torch
 import flagquantum as fq
 from flagquantum.compiler.registers.bits.bitwise import bitwise_not_ir
 from flagquantum.core.ir import CircuitIR
-from flagquantum.simulation.classical_bitwise import (
+from flagquantum.simulation.classical.arithmetic.bitwise import (
     bitwise_not_classical_value,
     xor_classical_values,
     xor_constant_classical_value,

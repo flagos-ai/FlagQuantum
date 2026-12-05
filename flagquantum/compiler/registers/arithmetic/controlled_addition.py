@@ -7,7 +7,8 @@
 
 """Controlled register addition and exact adjoints through shared source emitters."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..bits.bitwise import controlled_xor_constant_ir
 from ..primitives.and_compute import and_compute_ir, and_uncompute_ir
 from .addition import _constant_addition_ir, add_adjoint_ir, add_ir

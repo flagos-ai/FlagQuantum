@@ -21,7 +21,6 @@ from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_word_factories import word_factories
 from flagquantum.compiler.registers.bits.on_each import on_each_word_program
 from flagquantum.compiler.registers.component_gate_function import bit_gate_function
 from flagquantum.compiler.registers.register_binding import bind_register_program
@@ -30,7 +29,7 @@ from flagquantum.core.ir.program import (
     FunctionRecord,
     verify_program_record,
 )
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     bounded_unsigned_register_type,
     classical_bit_type,
     fixed_point_register_type,
@@ -39,7 +38,8 @@ from flagquantum.core.ir.program.register_types import (
     signed_register_type,
     unsigned_register_type,
 )
-from flagquantum.core.ir.program.registers import Register, RegisterSide, RegisterType
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
+from flagquantum.ecosystem.legacy.word_factories import word_factories
 from flagquantum.errors import SerializationError
 from flagquantum.simulation.unitary import get_unitary
 from tests.unit.test_legacy_word_factories import _factories, _library

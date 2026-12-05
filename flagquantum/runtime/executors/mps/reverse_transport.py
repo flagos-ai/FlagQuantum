@@ -17,9 +17,9 @@ import torch.distributed as dist
 from torch.profiler import record_function
 
 from flagquantum.compute.local import get_platform_runtime
+from flagquantum.core.ir.circuit import Instruction
 from flagquantum.runtime.distributed import placement as _placement
 
-from ....core.ir import Instruction
 from .records import MPSReverseContractError
 from .state import RankOwnedMPSState
 from .transport import (

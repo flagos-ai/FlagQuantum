@@ -17,11 +17,13 @@ from flagquantum.compiler.resource_reporting import resource_model_report
 from flagquantum.core.ir import CircuitIR
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.experimental.dynamic import run_dynamic
-from flagquantum.simulation.classical_control_activation import (
+from flagquantum.simulation.classical.control.control_activation import (
     classical_controls_active,
 )
-from flagquantum.simulation.classical_control_patterns import normalize_control_patterns
-from flagquantum.simulation.value_dimensions import (
+from flagquantum.simulation.classical.control.control_patterns import (
+    normalize_control_patterns,
+)
+from flagquantum.simulation.numerics.value_dimensions import (
     SymbolicArrayShape,
     SymbolicSequenceLength,
     value_length,

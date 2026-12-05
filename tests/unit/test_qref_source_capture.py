@@ -22,9 +22,9 @@ from typing import Any
 
 import pytest
 
-from flagquantum.compiler.formats.qref_resources import QrefComponent, qref_component
-from flagquantum.core.ir.program.register_types import quantum_bit_type
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.compiler.formats.qref import QrefComponent, qref_component
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register
 from flagquantum.ecosystem._qref_source import qref_from_source
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
@@ -191,7 +191,7 @@ def test_explicit_empty_and_disconnected_occurrences_are_validated(source: Any) 
         ComponentLibraryEntry,
         ComponentOccurrence,
     )
-    from flagquantum.compiler.formats.qref_resources import qref_component_graph
+    from flagquantum.compiler.formats.qref import qref_component_graph
     from flagquantum.errors import SerializationError
 
     library = ComponentLibrary(

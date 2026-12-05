@@ -154,7 +154,7 @@ def test_all_basis_inputs_all_outcomes_every_phase_and_rng(
             assert native.phase == original.phase
             op = record.functions[0].blocks[0].operations[position]
             function = functions[op.callee or ""]
-            from flagquantum.core.ir.program.signatures import Signature
+            from flagquantum.core.types.signatures import Signature
 
             observed = {
                 r.name: native.assignments[v]

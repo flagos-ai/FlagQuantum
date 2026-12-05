@@ -4,9 +4,10 @@
 
 """Typed pure-fraction multiplication using shared truncated-product calls."""
 
+from flagquantum.core.types.register_types import fixed_point_register_type
+from flagquantum.core.types.registers import Register
+
 from ....core.ir.program import ProgramRecord
-from ....core.ir.program.register_types import fixed_point_register_type
-from ....core.ir.program.registers import Register
 from .fixed_point_scaling import fixed_point_product_workspace_size
 from .truncated_product_component import truncated_product_program
 

@@ -17,12 +17,12 @@ from flagquantum.compiler._component_trace.declared_fixture import declared_exam
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_declared_fixture_factories import (
-    declared_fixture_factories,
-)
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import verify_program_record
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
+from flagquantum.ecosystem.legacy.declared_fixture_factories import (
+    declared_fixture_factories,
+)
 from flagquantum.errors import SerializationError
 from tests.unit.test_legacy_arithmetic_factories import _library
 

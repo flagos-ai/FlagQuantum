@@ -27,7 +27,7 @@ from flagquantum.algorithms.primitives.guided_hamiltonian_resource_model import 
     GuidedHamiltonianModel,
     GuidedPhaseEstimationModel,
 )
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
@@ -230,7 +230,9 @@ def test_symbolic_factories_use_actual_native_query_owners() -> None:
     from sympy import symbols
 
     from examples.algorithms.guided_hamiltonian_models import _problem
-    from flagquantum.algorithms.kikuchi_guiding_state import GuidingState
+    from flagquantum.algorithms.optimization.kxor.kikuchi_guiding_state import (
+        GuidingState,
+    )
 
     n, k, m, c = symbols("n k m c", positive=True, integer=True)
     zeta = symbols(r"\zeta", positive=True)

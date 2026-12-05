@@ -26,7 +26,7 @@ from flagquantum.simulation.numerics.qsp_sampling import (
     check_gqsp_polynomial_pair_on_random_points_on_unit_circle,
     random_qsp_polynomial,
 )
-from flagquantum.simulation.value_dimensions import SymbolicArrayShape
+from flagquantum.simulation.numerics.value_dimensions import SymbolicArrayShape
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 

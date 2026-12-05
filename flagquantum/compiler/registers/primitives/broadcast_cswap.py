@@ -4,7 +4,8 @@
 
 """Bind ordered scalar and array controls for physical swap lanes."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..layout.operand_word import bind_quantum_word, bind_z_word
 from .broadcast_binding import broadcast_operand_words
 from .swap import _broadcast_controlled_swap_ir

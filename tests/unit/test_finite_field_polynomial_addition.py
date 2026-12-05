@@ -19,13 +19,13 @@ except ModuleNotFoundError as _dependency_error:
 import pytest
 import sympy
 
-from flagquantum.simulation.finite_field_addition import binary_field_encoding
-from flagquantum.simulation.finite_field_polynomial_addition import (
+from flagquantum.simulation.classical.finite_field.addition import binary_field_encoding
+from flagquantum.simulation.classical.finite_field.polynomial_addition import (
     polynomial_add_classical_values,
     polynomial_add_constant_classical_value,
     validate_polynomial_constant,
 )
-from flagquantum.simulation.finite_field_polynomial_encoding import (
+from flagquantum.simulation.encoding.finite_field_polynomial_encoding import (
     FiniteFieldPolynomialEncoding,
 )
 

@@ -25,8 +25,8 @@ from flagquantum.core.ir.program import (
     ProgramRecord,
     verify_program_record,
 )
-from flagquantum.core.ir.program.registers import Register, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterType
+from flagquantum.core.types.signatures import Signature
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_component_add_calls import executable_add
 from tests.unit.test_component_expansion import _hierarchy
@@ -314,7 +314,7 @@ def test_generated_directional_wrappers_use_actual_clean_or_borrowed_duals(
         allocate_word_function,
         free_word_function,
     )
-    from flagquantum.core.ir.program.registers import RegisterSide
+    from flagquantum.core.types.registers import RegisterSide
 
     dtype = RegisterType("opaque", width)
     signature = Signature(

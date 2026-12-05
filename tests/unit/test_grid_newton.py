@@ -6,7 +6,7 @@ from math import sqrt
 
 import pytest
 
-from flagquantum.algorithms.primitives.grid_newton import GridInverseSqrtNewton
+from flagquantum.algorithms.chemistry.grid.newton import GridInverseSqrtNewton
 from flagquantum.compiler._component_trace.resource_comparison import (
     count_emitted_instructions,
 )

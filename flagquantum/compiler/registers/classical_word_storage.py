@@ -1,8 +1,9 @@
 """Bind canonical classical stored words to the shared MSB storage encoding."""
 
-from ...core.ir.program.register_types import classical_bit_type
+from flagquantum.core.types.register_types import classical_bit_type
+from flagquantum.core.types.registers import RegisterType
+
 from ...core.ir.program.register_verifier import executable_classical_register_width
-from ...core.ir.program.registers import RegisterType
 from .control.control_predicate import ControlRegister, IntegerEncoding
 
 

@@ -11,7 +11,8 @@ from itertools import product
 
 import torch
 
-from ...core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
+
 from .measurement_copy import z_measurement_copy_node
 from .models import TensorNetworkNode
 from .register_axis_groups import register_tensor_label_groups

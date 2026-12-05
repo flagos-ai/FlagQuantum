@@ -27,8 +27,8 @@ from flagquantum.compiler.registers.component_graph import iter_component_calls
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import FunctionRecord, verify_program_record
-from flagquantum.core.ir.program.registers import Register, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterType
+from flagquantum.core.types.signatures import Signature
 from tests.unit.test_component_graph import _native_trace, _source_trace
 from tests.unit.test_register_rebinding_contract import SourceRebindings
 

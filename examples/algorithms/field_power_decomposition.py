@@ -30,18 +30,18 @@ from flagquantum.compiler.registers.finite_field.square_component import (
     field_square_decomposition_program,
 )
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.registers import Register, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.partition_symbols import partition_qubit_symbol
-from flagquantum.drawer.register_score import RegisterStep
-from flagquantum.drawer.register_score_data import (
+from flagquantum.core.types.registers import Register, RegisterType
+from flagquantum.core.types.signatures import Signature
+from flagquantum.drawer.components.component_score import component_register_score
+from flagquantum.drawer.registers.register_score import RegisterStep
+from flagquantum.drawer.registers.register_score_data import (
     MusicalScoreData,
     RegisterWireSymbolSupplier,
     SymbolClass,
     register_score_data,
 )
-from flagquantum.simulation.finite_field_metadata import (
+from flagquantum.drawer.symbols.partition_symbols import partition_qubit_symbol
+from flagquantum.simulation.encoding.finite_field_metadata import (
     resolve_finite_field_encoding,
     resolve_quantum_field_storage,
 )

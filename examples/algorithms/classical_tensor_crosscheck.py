@@ -28,14 +28,16 @@ from flagquantum.compiler.registers.component_tensor_expansion import (
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
-from flagquantum.core.ir.program.registers import Register, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.simulation.classical_addition import register_add_classical_values
-from flagquantum.simulation.classical_controlled_bits import (
+from flagquantum.core.types.registers import Register, RegisterType
+from flagquantum.core.types.signatures import Signature
+from flagquantum.simulation.classical.arithmetic.addition import (
+    register_add_classical_values,
+)
+from flagquantum.simulation.classical.control.controlled_bits import (
     cnot_classical_values,
     toffoli_classical_values,
 )
-from flagquantum.simulation.classical_pauli_values import x_classical_value
+from flagquantum.simulation.classical.control.pauli_values import x_classical_value
 from flagquantum.simulation.tensor_network.component_dense import (
     contract_component_tensors,
 )

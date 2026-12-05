@@ -21,12 +21,12 @@ from flagquantum.compiler.registers.component_classical_control import (
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import verify_program_record
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic.execution import run_dynamic
-from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
-from flagquantum.simulation.finite_field_polynomial_encoding import (
+from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
+from flagquantum.simulation.encoding.finite_field_polynomial_encoding import (
     FiniteFieldPolynomialEncoding,
 )
 from tests.unit.measurement_checks import forced_branch
@@ -183,11 +183,11 @@ def test_field_word_and_measured_child_control_all_histories(
     )
     from flagquantum.core.ir import CircuitIR, Instruction
     from flagquantum.core.ir.program import ProgramRecord
-    from flagquantum.core.ir.program.register_types import (
+    from flagquantum.core.types.register_types import (
         classical_bit_type,
         quantum_bit_type,
     )
-    from flagquantum.core.ir.program.registers import RegisterSide
+    from flagquantum.core.types.registers import RegisterSide
 
     codec, source_type = fixture(width, degree)
     dtype = codec.register_type(classical=True)
@@ -267,7 +267,7 @@ def test_shaped_field_and_polynomial_groups_use_original_row_major_activation() 
     from flagquantum.compiler.registers.component_gate_function import bit_gate_function
     from flagquantum.core.ir import CircuitIR, Instruction
     from flagquantum.core.ir.program import ProgramRecord
-    from flagquantum.core.ir.program.register_types import quantum_bit_type
+    from flagquantum.core.types.register_types import quantum_bit_type
 
     field, source_field = fixture(2, None)
     polynomial, source_polynomial = fixture(1, 1)

@@ -6,13 +6,14 @@
 
 from math import isfinite
 
-from ....core.ir.program import FunctionRecord, ProgramRecord
-from ....core.ir.program.register_bindings import RegisterBinding
-from ....core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     fixed_point_register_type,
     quantum_bit_type,
 )
-from ....core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
+
+from ....core.ir.program import FunctionRecord, ProgramRecord
+from ....core.ir.program.register_bindings import RegisterBinding
 from ....core.value_math import SymbolicInt
 from ..bits.bitwise_component_control import controlled_bitwise_word_program
 from ..component_builder import ComponentProgramBuilder

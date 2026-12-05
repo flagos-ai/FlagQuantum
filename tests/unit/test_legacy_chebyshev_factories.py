@@ -18,13 +18,8 @@ import torch
 
 from flagquantum import Circuit
 from flagquantum.algorithms.primitives._block_binding import _BoundBlockOperation
-from flagquantum.compiler.formats.legacy_chebyshev_factories import chebyshev_factories
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
-)
-from flagquantum.compiler.formats.legacy_linear_combination_factories import (
-    ExactPair,
-    linear_combination_factories,
 )
 from flagquantum.compiler.registers.component_definition_match import (
     matches_component_definition,
@@ -38,6 +33,11 @@ from flagquantum.ecosystem._default_linear_combination_oracles import (
 )
 from flagquantum.ecosystem._linear_combination_component_library import (
     capture_linear_combination_context,
+)
+from flagquantum.ecosystem.legacy.chebyshev_factories import chebyshev_factories
+from flagquantum.ecosystem.legacy.linear_combination_factories import (
+    ExactPair,
+    linear_combination_factories,
 )
 from tests.unit.test_chebyshev_component import (
     assert_all_small_raw_histories,

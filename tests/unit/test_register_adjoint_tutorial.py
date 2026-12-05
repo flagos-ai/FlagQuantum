@@ -28,8 +28,8 @@ from flagquantum.compiler.registers.component_tensor_expansion import (
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.drawer import call_graph
+from flagquantum.core.types.signatures import Signature
+from flagquantum.drawer.resources import call_graph
 from flagquantum.simulation.tensor_network.component_dense import (
     contract_component_tensors,
 )
@@ -286,8 +286,8 @@ def test_and_exact_stream_models_and_both_measurement_branches(
 def test_graph_outputs_render_without_changing_execution(
     native: dict[str, Any], tmp_path: Path
 ) -> None:
-    from flagquantum.drawer.call_graph import render_call_graph_svg
-    from flagquantum.drawer.component_graph import export_component_graph_dot
+    from flagquantum.drawer.components.component_graph import export_component_graph_dot
+    from flagquantum.drawer.resources.call_graph import render_call_graph_svg
 
     graphs = {
         "zero_graph": (native["zero_program"], "tensor_root"),

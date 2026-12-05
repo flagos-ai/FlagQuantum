@@ -41,7 +41,7 @@ from flagquantum.compiler.registers.finite_field.square_component import (
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import verify_program_record
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from flagquantum.simulation.unitary import get_unitary
 from tests.unit.test_binary_linear_component import SourceCalls
 from tests.unit.test_field_frobenius_component import dtype

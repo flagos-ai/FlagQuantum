@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+from flagquantum.core.ir.circuit import CircuitIR
 from flagquantum.core.noise import NoiseModel
 from flagquantum.core.operators.channels import (
     KrausChannel,
@@ -13,7 +14,6 @@ from flagquantum.core.operators.channels import (
 )
 from flagquantum.simulation.stabilizer._fault_signatures import _pauli_channel_terms
 
-from ...core.ir import CircuitIR
 from ...errors import CapabilityError
 from ..circuits.memory import MemoryCircuit
 from ..execution.signatures import _gate_product_signatures, _lowered_program

@@ -11,11 +11,14 @@ from collections.abc import Mapping
 import numpy as np
 import torch
 
-from ...core.ir.program.signatures import Signature
-from ..bit_encoding import bit_to_bits
-from ..classical_basis_vectors import integer_basis_classical_values
-from ..classical_bitwise import IntegerValue
-from ..integer_encoding import integer_to_bits
+from flagquantum.core.types.signatures import Signature
+from flagquantum.simulation.classical.arithmetic.bitwise import IntegerValue
+from flagquantum.simulation.classical.components.basis_vectors import (
+    integer_basis_classical_values,
+)
+from flagquantum.simulation.encoding.bit_encoding import bit_to_bits
+from flagquantum.simulation.encoding.integer_encoding import integer_to_bits
+
 from .models import TensorNetworkNode
 from .register_axis_groups import register_tensor_label_groups
 

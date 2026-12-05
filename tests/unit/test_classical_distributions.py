@@ -12,7 +12,7 @@ try:
 except ModuleNotFoundError as error:
     unavailable_reference(error)
 
-from flagquantum.simulation.classical_distributions import (
+from flagquantum.simulation.classical.components.distributions import (
     ClassicalDistribution,
     draw_classical_value,
 )

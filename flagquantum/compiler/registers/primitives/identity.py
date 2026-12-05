@@ -5,10 +5,11 @@
 
 """Native binding for a register-wide atomic identity."""
 
-from ....core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register
+
 from ....core.ir.program import ProgramRecord
-from ....core.ir.program.register_types import quantum_bit_type
-from ....core.ir.program.registers import Register
 from ..bits.bitwise import on_each_ir
 from ..bits.on_each import on_each_word_program
 from ..component_gate_function import bit_gate_function

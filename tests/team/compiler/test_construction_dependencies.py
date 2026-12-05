@@ -28,15 +28,24 @@ def test_construction_profile_has_no_execution_or_algorithm_imports() -> None:
     for source in sources:
         for node in ast.walk(ast.parse(source.read_text())):
             if isinstance(node, ast.ImportFrom):
-                module = node.module or ""
+                modules = (node.module or "",)
             elif isinstance(node, ast.Import):
-                module = " ".join(alias.name for alias in node.names)
+                modules = tuple(alias.name for alias in node.names)
             else:
                 continue
-            parts = set(module.replace(" ", ".").split("."))
-            assert not parts.intersection(
-                {"runtime", "simulation", "algorithms", "circuit"}
-            ), source
+            for module in modules:
+                # Circuit IR is a Core data contract. The circuit frontend owns
+                # public execution delegation and remains outside this profile.
+                parts = set(module.split("."))
+                assert not parts.intersection(
+                    {"runtime", "simulation", "algorithms"}
+                ), (source, module)
+                assert (
+                    "circuit" not in parts or module == "flagquantum.core.ir.circuit"
+                ), (
+                    source,
+                    module,
+                )
 
 
 def test_existing_algorithm_can_import_the_shared_compiler_boundary() -> None:

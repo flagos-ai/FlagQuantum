@@ -17,13 +17,13 @@ import pytest
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_hubbard_packed_context import (
-    hubbard_packed_oracle_context,
-)
 from flagquantum.core.value_math import SymbolicReal
 from flagquantum.ecosystem._packed_oracle_component_library import (
     _prepare_angles,
     packed_oracle_library_factories,
+)
+from flagquantum.ecosystem.legacy.hubbard_packed_context import (
+    hubbard_packed_oracle_context,
 )
 from tests.unit.test_legacy_arithmetic_factories import _library
 

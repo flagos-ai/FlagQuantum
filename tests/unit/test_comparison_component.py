@@ -42,11 +42,11 @@ from flagquantum.compiler.registers.register_binding import (
     bind_register_program,
 )
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     signed_register_type,
     unsigned_register_type,
 )
-from flagquantum.core.ir.program.registers import RegisterType
+from flagquantum.core.types.registers import RegisterType
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_component_hierarchy_control import compare_layers
 from tests.unit.test_multi_control_component import MeasurementSlots
@@ -622,7 +622,7 @@ def test_complete_tree_graphs_both_directions_match_source(
         mixer_program,
         single_qubit_comparison_program,
     )
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.signatures import Signature
     from tests.unit.test_component_graph import _native_trace, _source, _source_trace
 
     factory = mixer_program if mixer else single_qubit_comparison_program

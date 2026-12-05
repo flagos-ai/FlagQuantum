@@ -36,26 +36,28 @@ from flagquantum.compiler.registers.comparison.tree_component import (
 )
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.drawer.addition_symbols import addition_qubit_symbol
-from flagquantum.drawer.basis_symbols import pauli_basis_qubit_symbol
-from flagquantum.drawer.bitwise_symbols import bitwise_qubit_symbol
-from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.conjunction_symbols import (
-    and_qubit_symbol,
-    multi_and_qubit_symbol,
-)
-from flagquantum.drawer.controlled_not_symbols import controlled_not_qubit_symbol
-from flagquantum.drawer.partition_symbols import partition_qubit_symbol
-from flagquantum.drawer.register_score import RegisterStep
-from flagquantum.drawer.register_score_data import (
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+from flagquantum.drawer.components.component_score import component_register_score
+from flagquantum.drawer.registers.register_score import RegisterStep
+from flagquantum.drawer.registers.register_score_data import (
     MusicalScoreData,
     PortSide,
     RegisterWireSymbolSupplier,
     SymbolClass,
     register_score_data,
 )
+from flagquantum.drawer.symbols.addition_symbols import addition_qubit_symbol
+from flagquantum.drawer.symbols.basis_symbols import pauli_basis_qubit_symbol
+from flagquantum.drawer.symbols.bitwise_symbols import bitwise_qubit_symbol
+from flagquantum.drawer.symbols.conjunction_symbols import (
+    and_qubit_symbol,
+    multi_and_qubit_symbol,
+)
+from flagquantum.drawer.symbols.controlled_not_symbols import (
+    controlled_not_qubit_symbol,
+)
+from flagquantum.drawer.symbols.partition_symbols import partition_qubit_symbol
 
 
 def symbolic_greater_than_program(ports: Signature) -> ProgramRecord:

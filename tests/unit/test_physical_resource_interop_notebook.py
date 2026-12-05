@@ -28,7 +28,7 @@ from flagquantum.compiler._component_trace.resource_model import (
     GateCost,
     ModeledResources,
 )
-from flagquantum.drawer import call_graph
+from flagquantum.drawer.resources import call_graph
 from flagquantum.ecosystem.resource_estimator import microsoft_logical_counts
 from tests.unit.test_addition_file_audit import execute
 

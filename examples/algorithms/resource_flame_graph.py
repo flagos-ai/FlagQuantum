@@ -12,7 +12,7 @@ from flagquantum.compiler._component_trace.resource_model import (
     ComponentCost,
     CostCall,
 )
-from flagquantum.drawer.flame_graph import (
+from flagquantum.drawer.resources.flame_graph import (
     iter_resource_flame_graph_data,
     render_flame_graph_svg,
 )

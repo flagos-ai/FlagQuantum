@@ -8,10 +8,10 @@ from itertools import groupby
 from typing import TYPE_CHECKING
 
 from flagquantum.compiler.construction.composition import controlled_instruction
+from flagquantum.core.ir.circuit import Instruction
 
 from ...compiler.optimization.state_preparation_synthesis import _synthesize_real_state
 from ...core.controlled import _clean_mcx_instructions
-from ...core.ir import Instruction
 from .basis_regions import (
     Effect,
     Frame,

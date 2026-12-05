@@ -10,10 +10,10 @@ import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.compiler.formats.kmb import decode_kmb, encode_kmb
-from flagquantum.compiler.formats.kmb_operations import OPERATION_CODES
+from flagquantum.compiler.formats.kmb.operations import OPERATION_CODES
 from flagquantum.compiler.formats.kmx import decode_kmx
-from flagquantum.compiler.formats.kmx_builder import KmxCircuitBuilder
-from flagquantum.compiler.formats.kmx_circuit import read_kmx_circuit
+from flagquantum.compiler.formats.kmx.kmx_builder import KmxCircuitBuilder
+from flagquantum.compiler.formats.kmx.kmx_circuit import read_kmx_circuit
 from flagquantum.compiler.lowering.reversible_phase_execution import (
     bind_reversible_phase_execution,
 )

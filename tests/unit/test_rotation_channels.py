@@ -28,6 +28,13 @@ import numpy as np
 import torch
 
 from flagquantum import Circuit
+from flagquantum.compiler.construction.rotation_channels import (
+    ProjectiveChannelOperation,
+    UnitaryChannelOperation,
+)
+from flagquantum.compiler.synthesis.rotations import _rotation_channels as ch
+from flagquantum.compiler.synthesis.rotations import _rotation_math as mc
+from flagquantum.compiler.synthesis.rotations import _su2_ct
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.ecosystem._quirk_rotation_channels import (
     export_projective_channel_quirk,
@@ -38,13 +45,6 @@ from flagquantum.ecosystem.cirq._rotation_channels import (
     export_unitary_channel_cirq,
 )
 from flagquantum.ecosystem.cirq._rotation_export import to_cirq
-from flagquantum.synth import _rotation_channels as ch
-from flagquantum.synth import _rotation_math as mc
-from flagquantum.synth import _su2_ct
-from flagquantum.synth._rotation_channel_operation import (
-    ProjectiveChannelOperation,
-    UnitaryChannelOperation,
-)
 from tests.unit.measurement_checks import forced_branch
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

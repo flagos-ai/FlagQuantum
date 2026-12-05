@@ -23,27 +23,27 @@ import pytest
 
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     classical_bit_type,
     classical_unsigned_register_type,
     opaque_register_type,
     quantum_bit_type,
 )
-from flagquantum.core.ir.program.registers import Register, RegisterSide
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.register_lanes import RegisterLaneManager
-from flagquantum.drawer.register_score import (
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
+from flagquantum.drawer.components.component_score import component_register_score
+from flagquantum.drawer.registers.register_lanes import RegisterLaneManager
+from flagquantum.drawer.registers.register_score import (
     RegisterScore,
     RegisterStep,
     layout_register_score,
 )
-from flagquantum.drawer.register_score_data import (
+from flagquantum.drawer.registers.register_score_data import (
     export_register_score_json,
     register_score_data,
 )
-from flagquantum.drawer.register_score_html import export_register_score_html
-from flagquantum.drawer.register_score_mpl import draw_register_score
+from flagquantum.drawer.registers.register_score_html import export_register_score_html
+from flagquantum.drawer.registers.register_score_mpl import draw_register_score
 from tests.unit.test_drawer_component_score import assert_source_geometry
 from tests.unit.test_drawer_custom_symbols import assert_pixels
 from tests.unit.test_drawer_register_symbols import native_symbols, source_symbols
@@ -332,7 +332,7 @@ def test_classical_word_metadata_retains_approved_core_port_admission(
 ) -> None:
     from flagquantum.core.ir.program import verify_program_record
     from flagquantum.core.ir.program.register_verifier import register_port_types
-    from flagquantum.core.ir.program.registers import RegisterSide
+    from flagquantum.core.types.registers import RegisterSide
 
     width = 0 if kind == "czero" else 3
     leaf = identity(

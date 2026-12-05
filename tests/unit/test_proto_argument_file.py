@@ -31,7 +31,7 @@ from flagquantum.compiler.formats.legacy_registers import (
     serialize_register,
 )
 from flagquantum.compiler.registers.control.control_predicate import ControlRegister
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.core.types.registers import Register
 from flagquantum.core.value_math import SymbolicInt
 from flagquantum.errors import SerializationError
 from tests.unit.measurement_checks import forced_branch

@@ -53,11 +53,11 @@ def test_alias_reflection_retains_signal_environment_and_restores_joint_state(
         StatePreparationAliasSampling,
     )
 
-    from flagquantum.compiler.formats.legacy_alias_preparation_factories import (
-        alias_preparation_factories,
-    )
     from flagquantum.compiler.formats.legacy_component_resolution import (
         resolve_component_program,
+    )
+    from flagquantum.ecosystem.legacy.alias_preparation_factories import (
+        alias_preparation_factories,
     )
     from tests.unit.test_hubbard_hamiltonian_gqsp import _source_sparse_branch
     from tests.unit.test_legacy_arithmetic_factories import _library

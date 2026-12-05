@@ -2,7 +2,7 @@
 
 import math
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
 
 
 def qft_instructions(

@@ -18,8 +18,6 @@ import pytest
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_qroam_factories import qroam_factories
-from flagquantum.compiler.formats.legacy_word_factories import _rename_program
 from flagquantum.compiler.registers.lookup.qroam_clean_component import (
     qroam_clean_program,
 )
@@ -29,6 +27,8 @@ from flagquantum.compiler.registers.lookup.qroam_resource_model import (
 from flagquantum.compiler.registers.lookup.source_qroam_clean import QroamCleanTable
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import verify_program_record
+from flagquantum.ecosystem.legacy.qroam_factories import qroam_factories
+from flagquantum.ecosystem.legacy.word_factories import _rename_program
 from flagquantum.errors import SerializationError
 from tests.unit.test_component_hierarchy_control import compare_layers
 from tests.unit.test_legacy_arithmetic_factories import _library

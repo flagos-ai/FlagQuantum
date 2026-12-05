@@ -7,11 +7,15 @@
 
 from typing import Literal
 
+from flagquantum.core.types.register_types import (
+    quantum_bit_type,
+    unsigned_register_type,
+)
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
+from flagquantum.core.types.signatures import Signature
+
 from ....core.ir.program import ProgramRecord
 from ....core.ir.program.register_bindings import RegisterBinding
-from ....core.ir.program.register_types import quantum_bit_type, unsigned_register_type
-from ....core.ir.program.registers import Register, RegisterSide, RegisterType
-from ....core.ir.program.signatures import Signature
 from ..arithmetic.out_of_place_addition_component import out_of_place_addition_program
 from ..bits.bitwise_component import bitwise_word_program
 from ..component_builder import ComponentProgramBuilder

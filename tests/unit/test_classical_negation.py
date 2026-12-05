@@ -13,7 +13,7 @@ except ModuleNotFoundError as error:
     unavailable_reference(error)
 
 from flagquantum.compiler.registers.arithmetic.addition import negate_ir
-from flagquantum.simulation.classical_negation import negate_classical_value
+from flagquantum.simulation.classical.arithmetic.negation import negate_classical_value
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_register_constant_addition import layout
 
@@ -127,7 +127,7 @@ def test_source_zero_symbolic_and_one_bit_signed_gate_boundaries_remain_distinct
 def test_negation_replaces_each_existing_stage_without_shortcut_arithmetic(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import flagquantum.simulation.classical_negation as module
+    import flagquantum.simulation.classical.arithmetic.negation as module
 
     seen: list[tuple[str, int, int, bool] | tuple[str, int, int, int, bool]] = []
 

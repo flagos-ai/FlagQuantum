@@ -1293,7 +1293,7 @@ registers and the nuclear position register are live during potential SELECT.
 The nuclear position register is released before the return exchanges.
 
 ```python
-from flagquantum.algorithms.first_quantization_resource_model import (
+from flagquantum.algorithms.chemistry.first_quantization.resource_model import (
     source_select_first_quantization_cost,
 )
 from flagquantum.qec.resources.estimation import estimate_ftqc_resources
@@ -1322,7 +1322,7 @@ built. The pinned source declares 13 Toffolis for the coordinate register
 Select the composite cost explicitly to see that difference.
 
 ```python
-from flagquantum.algorithms.first_quantization_resource_model import (
+from flagquantum.algorithms.chemistry.first_quantization.resource_model import (
     source_prepare_t_cost,
 )
 from flagquantum.qec.resources.estimation import estimate_ftqc_resources
@@ -1359,7 +1359,7 @@ follows the source composite in both cases, including the three flags that
 the forward inequality consumes and the adjoint inequality produces.
 
 ```python
-from flagquantum.algorithms.first_quantization_nu_resource_model import (
+from flagquantum.algorithms.chemistry.first_quantization.nu_resource_model import (
     source_prepare_nu_cost,
 )
 from flagquantum.qec.resources.estimation import estimate_ftqc_resources
@@ -1387,7 +1387,7 @@ index remains live during momentum preparation, and vice versa. The
 adjoint reverses the calls and follows the source's separate cost rules.
 
 ```python
-from flagquantum.algorithms.first_quantization_resource_model import (
+from flagquantum.algorithms.chemistry.first_quantization.resource_model import (
     source_prepare_uv_cost,
 )
 from flagquantum.qec.resources.estimation import estimate_ftqc_resources
@@ -1417,7 +1417,7 @@ and kinetic and potential preparation. The three momentum-transfer axes
 keep the source x/y/z order. The `plus_t` port is a bystander at each call.
 
 ```python
-from flagquantum.algorithms.first_quantization_resource_model import (
+from flagquantum.algorithms.chemistry.first_quantization.resource_model import (
     source_prepare_first_quantization_cost,
 )
 from flagquantum.qec.resources.estimation import estimate_ftqc_resources
@@ -1449,7 +1449,7 @@ three-bit coordinate words. The potential SELECT reuses the signed
 conversion, addition and nuclear-phase models.
 
 ```python
-from flagquantum.algorithms.first_quantization_projectile_resource_model import (
+from flagquantum.algorithms.chemistry.first_quantization.projectile_resource_model import (
     source_projectile_prepare_t_cost,
     source_projectile_select_uv_cost,
 )
@@ -1481,7 +1481,7 @@ adjoint composite cannot bind that flag, so the adjoint cost function
 returns declared gate counts without a peak-width estimate.
 
 ```python
-from flagquantum.algorithms.first_quantization_projectile_resource_model import (
+from flagquantum.algorithms.chemistry.first_quantization.projectile_resource_model import (
     source_projectile_prepare_uv_adjoint_gate_cost,
     source_projectile_prepare_uv_cost,
 )
@@ -1510,7 +1510,7 @@ its child activates on all-one controls. This behavior applies even when
 the label is zero.
 
 ```python
-from flagquantum.algorithms.first_quantization import (
+from flagquantum.algorithms.chemistry.first_quantization.components import (
     ControlledMultiplexedCSwap3D,
     source_controlled_multiplexed_cswap_3d_cost,
 )
@@ -1554,7 +1554,7 @@ The two addressed controlled exchanges follow the source activation
 described above.
 
 ```python
-from flagquantum.algorithms.first_quantization_projectile_resource_model import (
+from flagquantum.algorithms.chemistry.first_quantization.projectile_resource_model import (
     source_projectile_prepare_first_quantization_adjoint_gate_cost,
     source_projectile_prepare_first_quantization_cost,
     source_projectile_select_first_quantization_cost,
@@ -1875,7 +1875,7 @@ from counts computed from a filled table.
 ```python
 from sympy import Symbol
 
-from flagquantum.algorithms.primitives.ising_walk import ising_walk
+from flagquantum.algorithms.many_body.ising.walk import ising_walk
 from flagquantum.algorithms.primitives.pauli_hamiltonian_walk import (
     SymbolicPauliHamiltonianWalk,
 )
@@ -1913,7 +1913,7 @@ raises in that case. Native singleton preparation remains executable.
 ### Sparse chemistry integral data and named lookup
 
 `sparse_chemistry_data` in
-`flagquantum.algorithms.primitives.sparse_chemistry_data` prepares the locked
+`flagquantum.algorithms.chemistry.sparse.data` prepares the locked
 source's ordered integral representatives. One-body lower-triangle entries
 are retained, including zeros. The threshold applies only to the two-body
 representatives. The full integral tensors determine the normalization.
@@ -1940,8 +1940,8 @@ scratch is reusable after the step.
 ```python
 import numpy as np
 
-from flagquantum.algorithms.primitives.sparse_chemistry_data import sparse_chemistry_data
-from flagquantum.algorithms.primitives.sparse_chemistry_prepare import PrepareSparseChemistry
+from flagquantum.algorithms.chemistry.sparse.data import sparse_chemistry_data
+from flagquantum.algorithms.chemistry.sparse.prepare import PrepareSparseChemistry
 from flagquantum.compiler.registers.partition import partition_register
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.qec.resources.estimation import estimate_ftqc_resources
@@ -2091,7 +2091,7 @@ first.
 Using the unblocked two-spatial-orbital `prepare` above:
 
 ```python
-from flagquantum.algorithms.primitives.sparse_chemistry_walk import SparseChemistryWalk
+from flagquantum.algorithms.chemistry.sparse.walk import SparseChemistryWalk
 
 walk = SparseChemistryWalk(prepare)
 walk_width = sum(size for _, size in walk.layout)
@@ -2136,7 +2136,7 @@ wire and temporary workspace return to zero. The circuit uses one or two
 exact amplitude-amplification steps according to the domain fraction.
 
 ```python
-from flagquantum.algorithms.primitives.thc_uniform_preparation import THCUniformPreparation
+from flagquantum.algorithms.chemistry.factorization.thc_uniform_preparation import THCUniformPreparation
 from flagquantum.compiler.registers.partition import partition_register
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.qec.resources.estimation import estimate_ftqc_resources
@@ -2188,7 +2188,7 @@ layout also binds retained words in dataset and cell order.
 ```python
 import numpy as np
 
-from flagquantum.algorithms.primitives.thc_chemistry_data import thc_chemistry_data
+from flagquantum.algorithms.chemistry.factorization.thc_chemistry_data import thc_chemistry_data
 from flagquantum.compiler.registers.partition import partition_register
 from flagquantum.core.ir import CircuitIR
 from flagquantum.qec.resources.estimation import estimate_ftqc_resources
@@ -2233,8 +2233,8 @@ remain logical outputs. The comparison flag and temporary work return
 to zero. Bind the inverse with `adjoint=True` and the same ports.
 
 ```python
-from flagquantum.algorithms.primitives.thc_chemistry_data import thc_chemistry_data
-from flagquantum.algorithms.primitives.thc_chemistry_prepare import PrepareTHCChemistry
+from flagquantum.algorithms.chemistry.factorization.thc_chemistry_data import thc_chemistry_data
+from flagquantum.algorithms.chemistry.factorization.thc_chemistry_prepare import PrepareTHCChemistry
 from flagquantum.compiler.registers.partition import partition_register
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.qec.resources.estimation import estimate_ftqc_resources
@@ -2287,7 +2287,7 @@ Using the blocked two-index `prepare` above:
 ```python
 from math import tau
 
-from flagquantum.algorithms.primitives.thc_chemistry_walk import THCChemistryWalk
+from flagquantum.algorithms.chemistry.factorization.thc_chemistry_walk import THCChemistryWalk
 
 walk = THCChemistryWalk(
     prepare,
@@ -2331,7 +2331,7 @@ at the shorter sequence. The binding accepts named circuit parameters.
 All physical wires are caller-owned and ordered most significant first.
 
 ```python
-from flagquantum.algorithms.primitives.ising_evolution import (
+from flagquantum.algorithms.many_body.ising.evolution import (
     IsingXUnitary,
     IsingZZUnitary,
 )
@@ -2374,7 +2374,7 @@ for the source maximum-of-callees fallback. A physical square lattice with
 two spin sectors uses `2 * length**2` system wires.
 
 ```python
-from flagquantum.algorithms.primitives.hubbard_trotter import source_hubbard_suzuki_cost
+from flagquantum.algorithms.many_body.hubbard.trotter import source_hubbard_suzuki_cost
 from flagquantum.qec.resources.estimation import estimate_ftqc_resources
 
 model = source_hubbard_suzuki_cost(4, 4.0, 0.1234, hamming_weight=True)
@@ -2404,7 +2404,7 @@ basis, where a Clifford maps the XX and YY terms to two equal-angle Rz
 rotations. The inverse basis restores the original mode order.
 
 ```python
-from flagquantum.algorithms.primitives.hubbard_plaquette import HubbardPlaquette
+from flagquantum.algorithms.many_body.hubbard.plaquette import HubbardPlaquette
 from flagquantum.circuit import Circuit
 
 op = HubbardPlaquette.make_on(modes=(0, 1, 2, 3), timestep=0.123)
@@ -2433,7 +2433,7 @@ counting periodic bonds with multiplicity. Larger even lattices partition
 the nearest-neighbor edges between the colors.
 
 ```python
-from flagquantum.algorithms.primitives.hubbard_lattice import HubbardSuzukiStep
+from flagquantum.algorithms.many_body.hubbard.lattice import HubbardSuzukiStep
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.qec.resources.estimation import estimate_ftqc_resources
 
@@ -2472,7 +2472,7 @@ a caller-specified angle in radians per unit of the unsigned square sum.
 It applies the square XOR again after phasing to clear the result.
 
 ```python
-from flagquantum.algorithms.primitives.grid_kinetic import GridKineticEnergy
+from flagquantum.algorithms.chemistry.grid.kinetic import GridKineticEnergy
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.qec.resources.estimation import estimate_ftqc_resources
 
@@ -2516,11 +2516,11 @@ cubic/Newton graph and the executable C1/Newton circuit use different seed
 arithmetic and have separate resource reports.
 
 ```python
-from flagquantum.algorithms.primitives.grid_potential import (
+from flagquantum.algorithms.chemistry.grid.potential import (
     GridPotentialEnergy,
     grid_potential_requirements,
 )
-from flagquantum.algorithms.primitives.grid_potential_resource_model import (
+from flagquantum.algorithms.chemistry.grid.potential_resource_model import (
     source_grid_potential_cost,
 )
 from flagquantum.dynamic import DynamicCircuit
@@ -2591,7 +2591,7 @@ signature width, which includes only the first address. The default
 one-axis forward optimizer requires at least as many rows as target bits.
 
 ```python
-from flagquantum.algorithms.primitives.single_factorization_resource_model import (
+from flagquantum.algorithms.chemistry.factorization.single_factorization_resource_model import (
     source_single_factorization_inner_prepare_cost,
     source_single_factorization_outer_prepare_cost,
     source_single_factorization_select_cost,
@@ -2625,7 +2625,7 @@ zero reflection, the one-body block again, and outer PREPARE adjoint.
 The reflection's only control in the locked decomposition is `succ_l`.
 
 ```python
-from flagquantum.algorithms.primitives.single_factorization_encoding_model import (
+from flagquantum.algorithms.chemistry.factorization.single_factorization_encoding_model import (
     source_single_factorization_block_encoding_cost,
 )
 from flagquantum.qec.resources.estimation import estimate_ftqc_resources
@@ -2664,7 +2664,7 @@ bind the nonzero-factor flag for the second SELECT in Fig. 15. The caller
 provides clean workspace, and the dynamic circuit assigns feedback slots.
 
 ```python
-from flagquantum.algorithms.primitives.multiplexers.select_single_factorization import (
+from flagquantum.algorithms.chemistry.factorization.select_single_factorization import (
     SelectSingleFactorization,
 )
 from flagquantum.dynamic import DynamicCircuit
@@ -2695,7 +2695,7 @@ deterministically. The alias flag and table words are retained until the
 adjoint. Both directions return the borrowed scratch to zero.
 
 ```python
-from flagquantum.algorithms.primitives.single_factorization_outer_prepare import (
+from flagquantum.algorithms.chemistry.factorization.single_factorization_outer_prepare import (
     PrepareSingleFactorizationOuter,
 )
 from flagquantum.compiler.registers.partition import partition_register
@@ -2756,7 +2756,7 @@ is $w_0 A_0 + \sum_{j>0} w_j(2 A_j^2-I)$. The identity term records the
 constant shift from the reflection.
 
 ```python
-from flagquantum.algorithms.primitives.single_factorization_block_encoding import (
+from flagquantum.algorithms.chemistry.factorization.single_factorization_block_encoding import (
     SingleFactorizationBlockEncoding,
 )
 from flagquantum.compiler.registers.partition import partition_register
@@ -2795,7 +2795,7 @@ uses the available rank width even at full rank. Block banks are retained
 until the matching inverse.
 
 ```python
-from flagquantum.algorithms.primitives.double_factorization_indexed_data import (
+from flagquantum.algorithms.chemistry.factorization.double_factorization_indexed_data import (
     DoubleFactorizationIndexedData,
 )
 from flagquantum.compiler.registers.partition import partition_register
@@ -2828,7 +2828,7 @@ phase. The ordered model uses the decomposition's actual spatial word
 width for lifetimes. Both widths give the same declared gate cost.
 
 ```python
-from flagquantum.algorithms.primitives.double_factorization_encoding_model import (
+from flagquantum.algorithms.chemistry.factorization.double_factorization_encoding_model import (
     source_double_factorization_block_encoding_cost,
 )
 from flagquantum.compiler._component_trace.resource_model import (
@@ -2860,7 +2860,7 @@ of the squared absolute eigenvalue sum of each remaining factor, as in
 Eq. C11. Factor zero is the one-body term.
 
 ```python
-from flagquantum.algorithms.primitives.double_factorization_outer_prepare import (
+from flagquantum.algorithms.chemistry.factorization.double_factorization_outer_prepare import (
     PrepareDoubleFactorizationOuter,
 )
 from flagquantum.compiler.registers.partition import partition_register
@@ -2907,7 +2907,7 @@ The failure branch preserves its orbital. The address and lookup banks
 remain live until the matching adjoint.
 
 ```python
-from flagquantum.algorithms.primitives.double_factorization_inner_prepare import (
+from flagquantum.algorithms.chemistry.factorization.double_factorization_inner_prepare import (
     PrepareDoubleFactorizationInner,
 )
 from flagquantum.compiler.registers.partition import partition_register
@@ -2947,7 +2947,7 @@ coefficient sign use the same success predicate. Reversing the basis, spin
 swap, lookup and address computation clears the entire clean bank.
 
 ```python
-from flagquantum.algorithms.primitives.multiplexers.select_double_factorization import (
+from flagquantum.algorithms.chemistry.factorization.select_double_factorization import (
     SelectDoubleFactorization,
 )
 from flagquantum.compiler.registers.partition import partition_register
@@ -2986,7 +2986,7 @@ factor probability $w_j$ and projected inner body $A_j$, the circuit encodes
 $w_0 A_0 + \sum_{j>0} w_j(2A_j^2-I)$.
 
 ```python
-from flagquantum.algorithms.primitives.double_factorization_block_encoding import (
+from flagquantum.algorithms.chemistry.factorization.double_factorization_block_encoding import (
     DoubleFactorizationBlockEncoding,
 )
 from flagquantum.compiler.registers.partition import partition_register
@@ -3103,7 +3103,7 @@ uses the block's adjoint binding. The small executable example below
 emits 166 T/T† and 24 measurements using five clean work qubits.
 
 ```python
-from flagquantum.algorithms.primitives.double_factorization_walk import (
+from flagquantum.algorithms.chemistry.factorization.double_factorization_walk import (
     DoubleFactorizationWalk,
 )
 
@@ -3165,7 +3165,7 @@ belong to the signal and differ from the clean work wires. The adjoint
 undoes the same preparation and supports coherent unpreparation.
 
 ```python
-from flagquantum.algorithms.primitives.hubbard_prepare import PrepareHubbard
+from flagquantum.algorithms.many_body.hubbard.prepare import PrepareHubbard
 from flagquantum.compiler.registers.partition import partition_register
 from flagquantum.dynamic import DynamicCircuit
 
@@ -3196,7 +3196,7 @@ register, following the distinct indexing of the locked source.
 The address swaps are restored before the sign and spin-up phase.
 
 ```python
-from flagquantum.algorithms.primitives.hubbard_select import SelectHubbard
+from flagquantum.algorithms.many_body.hubbard.select import SelectHubbard
 
 select = SelectHubbard(3, controlled=True)
 logical = sum(width for _, width in select.layout)
@@ -3222,7 +3222,7 @@ bits live between steps. The native walk applies SELECT followed by the
 reflection about that full prepared state. Its adjoint reverses the order.
 
 ```python
-from flagquantum.algorithms.primitives.hubbard_walk import HubbardWalk
+from flagquantum.algorithms.many_body.hubbard.walk import HubbardWalk
 
 prepare = PrepareHubbard(2, t=2, u=8)
 walk = HubbardWalk(prepare)

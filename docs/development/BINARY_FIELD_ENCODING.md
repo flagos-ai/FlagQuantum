@@ -43,11 +43,11 @@ A numerical graph can now omit its encoding map:
 
 ```python
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.simulation.binary_field_encoding import resolve_binary_field_encoding
-from flagquantum.simulation.component_classical_state import ComponentClassicalState
-from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+from flagquantum.simulation.encoding.binary_field_encoding import resolve_binary_field_encoding
+from flagquantum.simulation.classical.components.state import ComponentClassicalState
+from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
 
 dtype = FiniteFieldEncoding(2, 3).register_type()
 field = resolve_binary_field_encoding(dtype)

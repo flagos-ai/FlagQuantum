@@ -12,11 +12,11 @@ from typing import Any
 import torch
 import torch.distributed as dist
 
+from flagquantum.core.ir.circuit import CircuitIR
 from flagquantum.simulation.statevector.diagonal_matrix_dispatch import (
     _apply_diagonal_matrix,
 )
 
-from ....core.ir import CircuitIR
 from ....simulation.statevector.index_basis import (
     _basis_indices_for_wires,
     _basis_offset,

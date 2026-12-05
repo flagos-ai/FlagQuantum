@@ -24,12 +24,12 @@ from flagquantum.compiler.registers.lookup.sparse_selection_control import (
     generic_sparse_select_program,
 )
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     bounded_unsigned_register_type,
     quantum_bit_type,
 )
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
 from tests.unit.test_component_graph import _source
 from tests.unit.test_component_hierarchy_control import compare_layers
 from tests.unit.test_generic_controlled_word_components import (

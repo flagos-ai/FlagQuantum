@@ -22,8 +22,8 @@ from flagquantum.compiler.registers.finite_field.field_polynomial_layout import 
     FieldPolynomialLayout,
 )
 from flagquantum.core.ir.program.verifier import verify_program_record
-from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
-from flagquantum.simulation.finite_field_polynomial_encoding import (
+from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
+from flagquantum.simulation.encoding.finite_field_polynomial_encoding import (
     FiniteFieldPolynomialEncoding,
 )
 from tests.unit.source_example_protocols import source_example_protocols

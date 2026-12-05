@@ -10,6 +10,10 @@ from dataclasses import dataclass, replace
 from math import acos, pi
 
 from flagquantum.compiler.construction.composition import inverted_instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
 
 from ...compiler._component_trace.call_graph import (
     SymbolicCallGraph,
@@ -43,12 +47,8 @@ from ...compiler.registers.primitives.controlled_rotation import controlled_rz_i
 from ...compiler.registers.primitives.controlled_rotation_component import (
     controlled_rz_program,
 )
-from ...core.ir import CircuitIR, Instruction
 from ...core.ir.program import ProgramRecord
 from ...core.ir.program.register_bindings import RegisterBinding
-from ...core.ir.program.register_types import quantum_bit_type
-from ...core.ir.program.registers import Register
-from ...core.ir.program.signatures import Signature
 from ...core.value_math import SymbolicInt, SymbolicReal, ceil, log2
 from ...core.value_math import acos as symbolic_acos
 from ...core.value_math import pi as symbolic_pi

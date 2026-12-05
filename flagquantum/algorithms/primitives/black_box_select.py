@@ -8,11 +8,12 @@
 from dataclasses import dataclass
 from functools import cached_property
 
+from flagquantum.core.types.register_types import opaque_register_type
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+
 from ...compiler.registers.layout.partition import RegisterLayout
 from ...compiler.registers.layout.select_partition import packed_select_layout
-from ...core.ir.program.register_types import opaque_register_type
-from ...core.ir.program.registers import Register
-from ...core.ir.program.signatures import Signature
 from ...core.value_math import SymbolicInt, ssum
 from .black_box_prepare import BlackBoxPrepare, _identity_prepare
 from .select_block_encoding import SelectBlockEncoding, SelectEmitter

@@ -12,8 +12,8 @@ from types import SimpleNamespace
 import numpy as np
 import sympy
 
-from flagquantum.core.ir.program.registers import Register, RegisterSide, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
+from flagquantum.core.types.signatures import Signature
 from tests.unit.test_register_metadata import type_pair
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

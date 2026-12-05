@@ -25,13 +25,13 @@ from flagquantum.compiler.registers.finite_field.field_polynomial_layout import 
     FieldPolynomialLayout,
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program
-from flagquantum.core.ir.program.register_types import quantum_bit_type
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.partition_symbols import split_join_qubit_symbol
-from flagquantum.drawer.register_score_data import register_score_data
-from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+from flagquantum.drawer.components.component_score import component_register_score
+from flagquantum.drawer.registers.register_score_data import register_score_data
+from flagquantum.drawer.symbols.partition_symbols import split_join_qubit_symbol
+from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
 from tests.unit.register_source_graph import source_line_qubit_index
 from tests.unit.test_drawer_component_score import assert_source_geometry
 

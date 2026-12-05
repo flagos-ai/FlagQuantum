@@ -10,19 +10,23 @@ from functools import partial
 import numpy as np
 import sympy
 
-from ..algorithms.primitives.elliptic_curve_fixed_point import (
+from flagquantum.algorithms.cryptography.elliptic_curve_fixed_point import (
     fixed_point_addition_signature,
 )
-from ..algorithms.primitives.elliptic_curve_point import ECPoint
-from ..algorithms.primitives.elliptic_curve_window_addition import windowed_point_table
+from flagquantum.algorithms.cryptography.elliptic_curve_point import ECPoint
+from flagquantum.algorithms.cryptography.elliptic_curve_window_addition import (
+    windowed_point_table,
+)
+from flagquantum.core.types.registers import Register
+from flagquantum.ecosystem.legacy.modular_addition_factories import _integer
+from flagquantum.ecosystem.legacy.qroam_factories import qroam_factories
+from flagquantum.ecosystem.legacy.word_factories import _rename_program
+
 from ..compiler.formats.legacy_component_arguments import AffinePointArgument
 from ..compiler.formats.legacy_component_resolution import (
     ComponentFactory,
     ResolvedArgument,
 )
-from ..compiler.formats.legacy_modular_addition_factories import _integer
-from ..compiler.formats.legacy_qroam_factories import qroam_factories
-from ..compiler.formats.legacy_word_factories import _rename_program
 from ..compiler.registers.elliptic_curve.window_addition_component import (
     windowed_curve_addition_program,
 )
@@ -39,7 +43,6 @@ from ..compiler.registers.lookup.qroam_clean_metadata import (
 from ..compiler.registers.lookup.qroam_resource_model import _optimal_erase_log
 from ..compiler.registers.lookup.qrom_declaration import QromDeclaration
 from ..core.ir.program import FunctionRecord, ProgramRecord
-from ..core.ir.program.registers import Register
 from ..core.value_math import SymbolicInt
 from ..errors import SerializationError
 from ._elliptic_curve_addition_library import elliptic_curve_addition_factories

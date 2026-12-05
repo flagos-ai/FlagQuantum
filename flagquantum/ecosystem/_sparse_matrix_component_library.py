@@ -4,15 +4,16 @@
 
 """Convert sparse constructor payloads through existing native table ownership."""
 
+from flagquantum.ecosystem.legacy.sparse_matrix_factories import (
+    EntryContext,
+    IndexContext,
+    sparse_matrix_factories,
+)
+
 from ..algorithms.primitives.sparse_matrix_oracles import ExplicitEntryOracle
 from ..compiler.formats.legacy_component_resolution import (
     ComponentFactory,
     ResolvedArgument,
-)
-from ..compiler.formats.legacy_sparse_matrix_factories import (
-    EntryContext,
-    IndexContext,
-    sparse_matrix_factories,
 )
 from ..compiler.registers.lookup.qrom_table import QromTable
 from ..core.value_math import SymbolicInt

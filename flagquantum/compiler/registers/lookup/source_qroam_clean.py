@@ -12,7 +12,8 @@ from functools import cached_property
 from itertools import product
 from math import ceil, floor, log2, prod
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..bits.bitwise import _validate_wires
 from .source_qrom import source_qrom_ir, source_qrom_workspace_size
 from .swap_with_zero import swap_with_zero_ir

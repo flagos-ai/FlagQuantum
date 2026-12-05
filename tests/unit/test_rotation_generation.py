@@ -27,12 +27,12 @@ import cirq
 import numpy as np
 from numpy.typing import NDArray
 
-from flagquantum.synth._rotation_generation import (
+from flagquantum.compiler.synthesis.rotations._rotation_generation import (
     generate_cliffords,
     generate_rotations,
     generate_rotations_iter,
 )
-from flagquantum.synth._su2_ct import SU2CliffordT
+from flagquantum.compiler.synthesis.rotations._su2_ct import SU2CliffordT
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 

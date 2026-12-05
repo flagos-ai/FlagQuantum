@@ -9,7 +9,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from flagquantum.compiler.formats import kmb_convert
+from flagquantum.compiler.formats.kmb import convert as kmb_convert
 
 pytestmark = pytest.mark.unit
 
@@ -21,7 +21,7 @@ def _convert(
         [
             sys.executable,
             "-m",
-            "flagquantum.compiler.formats.kmb_convert",
+            "flagquantum.compiler.formats.kmb.convert",
             direction,
             *paths,
         ],

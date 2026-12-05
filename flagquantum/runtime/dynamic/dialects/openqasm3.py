@@ -2,9 +2,9 @@
 
 from typing import Any
 
+from flagquantum.core.classical.dataflow import parse_classical_xor
 from flagquantum.dynamic import DynamicCircuit
 
-from ....core.classical_dataflow import parse_classical_xor
 from .._conditions import (
     classical_width as _classical_width,
 )

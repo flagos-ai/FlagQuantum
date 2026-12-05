@@ -22,9 +22,6 @@ from flagquantum.algorithms.primitives._block_binding import _BoundBlockOperatio
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_sparse_rotation_preparation_factories import (
-    sparse_rotation_preparation_factories,
-)
 from flagquantum.compiler.registers.comparison.equality_component import (
     equality_constant_program,
 )
@@ -34,6 +31,9 @@ from flagquantum.compiler.registers.sorting.permutation_component import (
     permutation_program,
 )
 from flagquantum.core.ir.program import verify_program_record
+from flagquantum.ecosystem.legacy.sparse_rotation_preparation_factories import (
+    sparse_rotation_preparation_factories,
+)
 from tests.unit.test_component_hierarchy_control import compare_layers
 from tests.unit.test_legacy_arithmetic_factories import _library
 from tests.unit.test_legacy_rotation_preparation_factories import _terminals

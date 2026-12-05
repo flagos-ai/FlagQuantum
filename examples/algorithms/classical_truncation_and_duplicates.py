@@ -13,10 +13,10 @@ from flagquantum.compiler.registers.bits.sign_extension import sign_extend_ir
 from flagquantum.core.ir import CircuitIR
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.experimental.dynamic import run_dynamic
-from flagquantum.simulation.classical_signed_truncation import (
+from flagquantum.simulation.classical.arithmetic.signed_truncation import (
     signed_truncate_classical_value,
 )
-from flagquantum.simulation.classical_sorted_duplicates import (
+from flagquantum.simulation.classical.arithmetic.sorted_duplicates import (
     sorted_duplicates_classical_values,
 )
 

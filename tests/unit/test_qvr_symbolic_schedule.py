@@ -22,7 +22,6 @@ from flagquantum import Circuit
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_qvr_factories import qvr_factories
 from flagquantum.compiler.registers.phase.qvr_zpow import symbolic_qvr_zpow_schedule
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR, Instruction
@@ -31,8 +30,9 @@ from flagquantum.core.ir.program import (
     ProgramRecord,
     verify_program_record,
 )
-from flagquantum.core.ir.program.register_types import fixed_point_register_type
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.core.types.register_types import fixed_point_register_type
+from flagquantum.core.types.registers import Register
+from flagquantum.ecosystem.legacy.qvr_factories import qvr_factories
 from tests.unit.test_component_graph import _native_trace, _source_trace
 from tests.unit.test_legacy_arithmetic_factories import _library
 from tests.unit.test_register_component_calls import SourceCalls

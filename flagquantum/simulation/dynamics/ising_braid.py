@@ -11,7 +11,7 @@ import math
 
 import torch
 
-from flagquantum.core.ir import IRValidationError
+from flagquantum.core.ir.circuit import IRValidationError
 from flagquantum.core.ir.program.model import Operation, ProgramRecord
 from flagquantum.core.ir.program.physical import (
     IsingContext,

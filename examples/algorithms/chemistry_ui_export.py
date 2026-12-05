@@ -14,6 +14,10 @@ from functools import partial
 from pathlib import Path
 from typing import TypeAlias
 
+from flagquantum_validation.component_examples import (
+    ComponentDocumentation,
+    ComponentExample,
+)
 from sympy import Symbol
 
 from examples.algorithms.double_factorization_resources import notebook_signatures
@@ -27,47 +31,47 @@ from examples.algorithms.hubbard_qubitization_resources import (
 )
 from examples.algorithms.sparse_chemistry_resources import sparse_integral_fixture
 from examples.algorithms.thc_chemistry_resources import thc_tutorial_integrals
-from flagquantum.algorithms.primitives.gradient_givens import gradient_givens_signature
-from flagquantum.algorithms.primitives.grid_inverse_sqrt import (
+from flagquantum.algorithms.chemistry.factorization.single_factorization_encoding_model import (
+    source_single_factorization_block_signature,
+    source_single_factorization_one_body_signature,
+)
+from flagquantum.algorithms.chemistry.factorization.thc_chemistry_data import (
+    thc_chemistry_data,
+)
+from flagquantum.algorithms.chemistry.factorization.thc_chemistry_prepare import (
+    PrepareTHCChemistry,
+)
+from flagquantum.algorithms.chemistry.factorization.thc_resource_model import (
+    select_thc_signature,
+)
+from flagquantum.algorithms.chemistry.factorization.thc_uniform_preparation import (
+    THCUniformPreparation,
+)
+from flagquantum.algorithms.chemistry.grid.inverse_sqrt import (
     grid_inverse_sqrt_qrom_data,
     source_grid_inverse_sqrt_newton_signature,
     source_grid_inverse_sqrt_polynomial_signature,
 )
-from flagquantum.algorithms.primitives.grid_kinetic import source_grid_kinetic_signature
-from flagquantum.algorithms.primitives.grid_potential_resource_model import (
+from flagquantum.algorithms.chemistry.grid.kinetic import source_grid_kinetic_signature
+from flagquantum.algorithms.chemistry.grid.potential_resource_model import (
     source_grid_pair_potential_signature,
     source_grid_potential_signature,
 )
-from flagquantum.algorithms.primitives.grid_qvr import source_grid_qvr_signature
-from flagquantum.algorithms.primitives.hubbard_resource_model import (
+from flagquantum.algorithms.chemistry.grid.qvr import source_grid_qvr_signature
+from flagquantum.algorithms.chemistry.sparse.select_sparse import SelectSparse
+from flagquantum.algorithms.chemistry.sparse.walk import SparseChemistryWalk
+from flagquantum.algorithms.many_body.hubbard.resource_model import (
     source_hubbard_hopping_plaquette_signature,
     source_hubbard_hopping_tile_signature,
     source_hubbard_interaction_signature,
 )
-from flagquantum.algorithms.primitives.ising_evolution import (
+from flagquantum.algorithms.many_body.ising.evolution import (
     IsingXUnitary,
     IsingZZUnitary,
 )
-from flagquantum.algorithms.chemistry.sparse.select_sparse import SelectSparse
-from flagquantum.algorithms.chemistry.factorization.thc_resource_model import (
-    select_thc_signature,
-)
-from flagquantum.algorithms.primitives.single_factorization_encoding_model import (
-    source_single_factorization_block_signature,
-    source_single_factorization_one_body_signature,
-)
-from flagquantum.algorithms.primitives.sparse_chemistry_walk import SparseChemistryWalk
-from flagquantum.algorithms.primitives.thc_chemistry_data import thc_chemistry_data
-from flagquantum.algorithms.primitives.thc_chemistry_prepare import PrepareTHCChemistry
-from flagquantum.algorithms.primitives.thc_uniform_preparation import (
-    THCUniformPreparation,
-)
+from flagquantum.algorithms.primitives.gradient_givens import gradient_givens_signature
 from flagquantum.algorithms.primitives.trotter_product import TrotterProduct
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum_validation.component_examples import (
-    ComponentDocumentation,
-    ComponentExample,
-)
+from flagquantum.core.types.signatures import Signature
 from tools.development.component_ui_export import (
     component_filename,
     export_component_ui,
@@ -213,7 +217,7 @@ def _first_quantization_instances() -> dict[str, _Interface]:
         "num_bits_t": 16,
         "num_bits_rot_aa": 8,
     }
-    owner = "flagquantum.algorithms.first_quantization_resource_model"
+    owner = "flagquantum.algorithms.chemistry.first_quantization.resource_model"
     result: dict[str, _Interface] = {
         "prep_first_quant": (
             "PrepareFirstQuantization",
@@ -231,13 +235,13 @@ def _first_quantization_instances() -> dict[str, _Interface]:
             "PrepareFirstQuantizationWithProj",
             projected["prepare"][0],
             {**shared, "num_bits_n": 8},
-            "flagquantum.algorithms.first_quantization_projectile_resource_model",
+            "flagquantum.algorithms.chemistry.first_quantization.projectile_resource_model",
         ),
         "projectile.sel_first_quant": (
             "SelectFirstQuantizationWithProj",
             projected["select"][0],
             {**shared, "num_bits_n": 8},
-            "flagquantum.algorithms.first_quantization_projectile_resource_model",
+            "flagquantum.algorithms.chemistry.first_quantization.projectile_resource_model",
         ),
     }
     for identifier, label, case, params in (

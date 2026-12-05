@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from benchmarks.benchmark_physical_modular_doubling import locked_doubling_workloads
-from flagquantum.compiler.formats.kmx_block_marks import (
+from flagquantum.compiler.formats.kmx.kmx_block_marks import (
     decode_kmx_block_marks,
     encode_kmx_block_marks,
 )

@@ -7,12 +7,13 @@
 
 from math import ceil, isfinite, log2, pi, sqrt
 
+from flagquantum.core.ir.circuit import Instruction
+
 from ...compiler.registers.bits.bitwise import _validate_wires
 from ...compiler.registers.phase.phase_addition import (
     phase_add_ir,
     phase_add_workspace_size,
 )
-from ...core.ir import Instruction
 
 
 def approximate_qft_precision(width: int, epsilon: float) -> int:

@@ -69,7 +69,7 @@ def test_retained_hubbard_walk_complete_complex_roundtrip() -> None:
     )
 
     from flagquantum.core.ir import Instruction
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.signatures import Signature
     from tests.unit.test_qubitization_phase_estimation_component import (
         _retained_source_walk_channel,
     )
@@ -195,7 +195,6 @@ def test_actual_degree_127_hamiltonian_root_and_all_rotation_definitions() -> No
         _hubbard_time_evolution_by_gqsp,
     )
 
-    from flagquantum.compiler.formats.legacy_su2_factories import _su2_factory
     from flagquantum.compiler.registers.component_definition_match import (
         matches_component_definition,
     )
@@ -210,6 +209,7 @@ def test_actual_degree_127_hamiltonian_root_and_all_rotation_definitions() -> No
         generalized_qsp_library_factories,
     )
     from flagquantum.ecosystem._packed_oracle_component_library import _prepare_angles
+    from flagquantum.ecosystem.legacy.su2_factories import _su2_factory
 
     source = _hubbard_time_evolution_by_gqsp.make()
     context = capture_hubbard_walk_context(source.walk_operator)

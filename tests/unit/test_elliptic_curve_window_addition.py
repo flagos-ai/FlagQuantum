@@ -16,12 +16,12 @@ from itertools import product
 
 import pytest
 
-from flagquantum.algorithms.primitives.elliptic_curve_fixed_point import (
+from flagquantum.algorithms.cryptography.elliptic_curve_fixed_point import (
     EllipticCurveFixedPointAddition,
     fixed_point_addition_signature,
 )
-from flagquantum.algorithms.primitives.elliptic_curve_point import ECPoint
-from flagquantum.algorithms.primitives.elliptic_curve_window_addition import (
+from flagquantum.algorithms.cryptography.elliptic_curve_point import ECPoint
+from flagquantum.algorithms.cryptography.elliptic_curve_window_addition import (
     EllipticCurveWindowAddition,
     windowed_point_addition_source_graph,
     windowed_point_classical_values,

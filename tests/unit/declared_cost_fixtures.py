@@ -20,7 +20,7 @@ from flagquantum.compiler._component_trace.resource_generalization import (
 )
 from flagquantum.compiler._component_trace.resource_model import ComponentCost
 from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 
 StaticKey = Literal["qec", "width"]
 

@@ -36,7 +36,7 @@ from ._workspace_discovery import select_workspace, summarize_workspaces
 from ._workspace_results import decode_tensor, measurement_result
 
 if TYPE_CHECKING:
-    from flagquantum.core.ir import CircuitIR, MeasurementNode
+    from flagquantum.core.ir.circuit import CircuitIR, MeasurementNode
     from flagquantum.core.measurement import OutputRequest
     from flagquantum.runtime.results import ExecutionResult
 
@@ -60,7 +60,7 @@ def _measurement_program(
 ) -> CircuitIR:
     from dataclasses import replace
 
-    from flagquantum.core.ir import ensure_circuit_ir
+    from flagquantum.core.ir.circuit import ensure_circuit_ir
     from flagquantum.core.measurement import lower_outputs
 
     ir = ensure_circuit_ir(program)
@@ -709,7 +709,7 @@ class JiudingClient(_ProgramSubmissionMixin):
     ) -> tuple[dict[str, Any], str]:
         from dataclasses import replace
 
-        from flagquantum.core.ir import ensure_circuit_ir
+        from flagquantum.core.ir.circuit import ensure_circuit_ir
 
         ir = ensure_circuit_ir(program)
         ir = replace(ir, measurements=tuple(measurements) if measurements else ())

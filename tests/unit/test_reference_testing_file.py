@@ -24,17 +24,19 @@ import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.circuit import Circuit
+from flagquantum.compiler.lowering.register_program import lower_register_program
 from flagquantum.compiler.registers.arithmetic.addition import add_ir
-from flagquantum.compiler.registers.register_programs import lower_register_program
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import ProgramRecord, ValueRef, program_to_circuit
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     fixed_point_register_type,
     signed_register_type,
     unsigned_register_type,
 )
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.simulation.classical_addition import register_add_classical_values
+from flagquantum.core.types.registers import Register
+from flagquantum.simulation.classical.arithmetic.addition import (
+    register_add_classical_values,
+)
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.register_example_checks import (
     CHECKS,

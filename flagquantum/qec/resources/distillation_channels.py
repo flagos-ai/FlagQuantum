@@ -9,12 +9,12 @@ from math import cos, pi, sin, sqrt
 
 import torch
 
+from flagquantum.core.ir.circuit import Instruction
 from flagquantum.core.operators.channels import (
     KrausChannel,
     _pauli_basis,
 )
 
-from ...core.ir import Instruction
 from ...errors import ValidationError
 
 _DTYPE = torch.complex128

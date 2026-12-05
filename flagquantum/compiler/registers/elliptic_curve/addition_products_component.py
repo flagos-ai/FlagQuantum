@@ -4,9 +4,10 @@
 
 """Thread the two original products and consume their exact histories."""
 
+from flagquantum.core.types.signatures import Signature
+
 from ....core.ir.program import ProgramRecord
 from ....core.ir.program.register_bindings import RegisterBinding
-from ....core.ir.program.signatures import Signature
 from ..component_builder import ComponentProgramBuilder
 from ._word_copy import copy_word
 

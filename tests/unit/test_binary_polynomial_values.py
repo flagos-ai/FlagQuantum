@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from flagquantum.core import _binary_polynomial as polynomial
+from flagquantum.core.types import _binary_polynomial as polynomial
 
 pytestmark = pytest.mark.unit
 _FIXTURE = Path(__file__).with_name("fixtures") / "binary_polynomial_values.json"

@@ -17,11 +17,11 @@ from examples.algorithms.classical_action_dispatch import evaluate_word_paulis
 from examples.algorithms.classical_controlled_values import WordControlledPaulis
 from flagquantum.compiler.registers.primitives.power import register_power_ir
 from flagquantum.core.ir import CircuitIR
-from flagquantum.drawer.power_symbols import power_qubit_symbols
+from flagquantum.drawer.symbols.power_symbols import power_qubit_symbols
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.experimental.dynamic import run_dynamic
-from flagquantum.simulation.classical_power import power_classical_values
-from flagquantum.simulation.classical_registers import (
+from flagquantum.simulation.classical.arithmetic.power import power_classical_values
+from flagquantum.simulation.classical.components.registers import (
     bind_integer_register_values,
     collect_integer_register_value,
 )

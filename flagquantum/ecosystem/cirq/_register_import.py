@@ -12,15 +12,16 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
+from flagquantum.core.types.signatures import Signature
+
 from ...compiler.registers.component_builder import ComponentProgramBuilder
 from ...compiler.registers.component_gate_function import bit_gate_function
 from ...compiler.registers.primitives.global_phase_component import scalar_phase_program
-from ...core.ir import CircuitIR, Instruction
 from ...core.ir.program import FunctionRecord, ProgramRecord
 from ...core.ir.program.register_bindings import RegisterBinding
-from ...core.ir.program.register_types import quantum_bit_type
-from ...core.ir.program.registers import Register, RegisterSide, RegisterType
-from ...core.ir.program.signatures import Signature
 from ._channel import _channel_instruction
 from ._feedback_import import (
     _has_explicit_matrix,

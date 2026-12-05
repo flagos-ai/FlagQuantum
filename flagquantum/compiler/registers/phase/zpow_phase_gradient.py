@@ -8,7 +8,8 @@
 from math import isfinite, tau
 from typing import cast
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..._component_trace.symbolic_math import (
     SymbolicInt,
     SymbolicReal,

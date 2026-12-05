@@ -28,9 +28,9 @@ MAJOR_CLASSES = [
     "flagquantum.circuit.Circuit",
     "flagquantum.core.ir.program.model.ProgramRecord",
     "flagquantum.compiler.registers.component_builder.ComponentProgramBuilder",
-    "flagquantum.core.ir.program.signatures.Signature",
-    "flagquantum.core.ir.program.registers.RegisterType",
-    "flagquantum.core.ir.program.registers.Register",
+    "flagquantum.core.types.signatures.Signature",
+    "flagquantum.core.types.registers.RegisterType",
+    "flagquantum.core.types.registers.Register",
 ]
 SKIP_MODULES: list[str] = []
 MINIMAL_SKIP_CANONPATHS = [

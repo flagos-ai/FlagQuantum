@@ -27,7 +27,7 @@ from flagquantum.compiler.registers.sorting.contiguous_index_component import (
     contiguous_index_program,
 )
 from flagquantum.core.ir import CircuitIR
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from flagquantum.ecosystem.cirq._register_import import import_cirq_register_optree
 from flagquantum.ecosystem.cirq._register_program_export import (
     export_bound_register_cirq,

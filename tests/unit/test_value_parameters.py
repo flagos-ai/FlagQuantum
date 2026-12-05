@@ -136,18 +136,20 @@ def test_integer_subclass_symbolic_protocol_reaches_all_numerical_consumers():
     from qualtran._infra.data_types import _BUInt
     from qualtran.bloqs.mod_arithmetic.mod_multiplication import SingleWindowModMul
 
-    from flagquantum.simulation.bounded_integer_values import (
+    from flagquantum.simulation.classical.arithmetic.bounded_integer_values import (
         validate_bounded_integer_shape,
     )
-    from flagquantum.simulation.classical_montgomery_window import (
-        montgomery_window_bits_classical_values,
-    )
-    from flagquantum.simulation.fixed_point_encoding import fixed_point_integer_width
-    from flagquantum.simulation.integer_encoding import integer_to_bits
-    from flagquantum.simulation.montgomery_values import (
+    from flagquantum.simulation.classical.arithmetic.montgomery_values import (
         integer_to_montgomery_value,
         montgomery_value_domain,
     )
+    from flagquantum.simulation.classical.arithmetic.montgomery_window import (
+        montgomery_window_bits_classical_values,
+    )
+    from flagquantum.simulation.encoding.fixed_point_encoding import (
+        fixed_point_integer_width,
+    )
+    from flagquantum.simulation.encoding.integer_encoding import integer_to_bits
 
     width = SymbolicInteger(3)
     compare_call(
@@ -188,7 +190,7 @@ def test_integer_subclass_symbolic_protocol_reaches_all_numerical_consumers():
 
 
 def test_concrete_native_codec_does_not_require_optional_sympy(monkeypatch):
-    from flagquantum.simulation.integer_encoding import (
+    from flagquantum.simulation.encoding.integer_encoding import (
         integer_array_to_bits,
         integer_to_bits,
     )

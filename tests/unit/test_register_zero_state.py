@@ -22,8 +22,8 @@ from flagquantum.compiler.registers.component_zero_initialization import (
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import FunctionRecord
-from flagquantum.core.ir.program.registers import Register, RegisterSide, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
+from flagquantum.core.types.signatures import Signature
 from flagquantum.simulation.tensor_network.component_tensor_nodes import (
     component_tensor_nodes,
 )
@@ -171,7 +171,7 @@ def test_original_zero_state_nodes_linear_storage_and_autograd(
 
 
 def test_empty_zero_width_alias_and_direction_failures() -> None:
-    from flagquantum.core.ir.program.register_types import classical_bit_type
+    from flagquantum.core.types.register_types import classical_bit_type
 
     like = torch.empty(())
     for width, shape in ((0, ()), (3, (0,))):

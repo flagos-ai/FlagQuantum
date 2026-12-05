@@ -11,9 +11,10 @@ from collections.abc import Mapping
 from dataclasses import fields
 from typing import Any
 
+from flagquantum.core.ir.circuit import _decode_value, _encode_value
+
 from ....errors import SerializationError
 from ...geometry import cartesian_pair, finite_real
-from .. import _decode_value, _encode_value
 from .model import BlockRecord, FunctionRecord, Operation, ProgramRecord
 from .physical import (
     IsingContext,

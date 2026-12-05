@@ -14,8 +14,9 @@ import numpy as np
 import sympy
 from numpy.typing import NDArray
 
-from flagquantum.core.ir.program.registers import Register, RegisterSide, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
+from flagquantum.core.types.signatures import Signature
+from flagquantum.simulation.numerics.value_dimensions import SymbolicArrayShape
 from flagquantum.simulation.tensor_network.controlled_tensor import (
     controlled_register_tensor,
 )
@@ -32,7 +33,6 @@ from flagquantum.simulation.tensor_network.register_tensor_data import (
     register_word_shape,
     register_word_shapes,
 )
-from flagquantum.simulation.value_dimensions import SymbolicArrayShape
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 

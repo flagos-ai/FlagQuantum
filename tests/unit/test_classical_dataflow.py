@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from flagquantum.core.classical_dataflow import ClassicalXor, parse_classical_xor
+from flagquantum.core.classical.dataflow import ClassicalXor, parse_classical_xor
 from flagquantum.core.ir import CircuitIR, Instruction, IRValidationError
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.errors import ValidationError

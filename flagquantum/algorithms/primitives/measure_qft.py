@@ -7,6 +7,11 @@
 
 from dataclasses import dataclass, replace
 
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
+
 from ...circuit import Circuit
 from ...compiler._component_trace.resource_model import (
     ComponentCost,
@@ -17,10 +22,6 @@ from ...compiler._component_trace.symbolic_math import SymbolicInt
 from ...compiler.registers.resources.symbolic_resource_model import (
     SymbolicResourceFormula,
 )
-from ...core.ir import CircuitIR, Instruction
-from ...core.ir.program.register_types import quantum_bit_type
-from ...core.ir.program.registers import Register, RegisterSide
-from ...core.ir.program.signatures import Signature
 from ...dynamic import DynamicCircuit
 from .qft import qft
 from .qft_resource_model import (

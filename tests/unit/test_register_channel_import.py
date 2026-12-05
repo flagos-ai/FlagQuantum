@@ -17,7 +17,7 @@ from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.circuit import Circuit
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import Instruction
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from flagquantum.ecosystem.cirq._register_gate import RegisterCirqGate
 from flagquantum.ecosystem.cirq._register_import import import_cirq_register_optree
 from flagquantum.simulation.density_matrix import density_matrix_from_ir

@@ -6,7 +6,8 @@
 
 """Controlled modular constant addition through source load/add/unload stages."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..layout.int_vector import int_state_ir
 from .controlled_modular_addition import (
     controlled_modular_add_ir,

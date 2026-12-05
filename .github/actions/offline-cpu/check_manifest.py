@@ -25,10 +25,13 @@ def offline_manifest(path: Path) -> dict[str, object]:
                 for requirement in extras[extra]
                 if not requirement.startswith(("ruff>=", "black>=", "mypy>="))
             ]
-    # This exact CLI moved to the independently installed benchmark distribution.
-    # It changes no locked dependencies; unknown script changes remain checked.
+    # The historical runner and its thin compatibility entry point do not alter
+    # locked image dependencies. Continue checking every unrecognized script.
     scripts = config["project"].get("scripts", {})
-    if scripts.get("flagquantum-benchmark") == "flagquantum.benchmarking.__main__:main":
+    if scripts.get("flagquantum-benchmark") in {
+        "flagquantum.benchmarking.__main__:main",
+        "flagquantum._benchmark_cli:main",
+    }:
         scripts.pop("flagquantum-benchmark")
         if not scripts:
             config["project"].pop("scripts", None)

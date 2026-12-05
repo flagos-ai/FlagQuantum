@@ -8,12 +8,13 @@
 from dataclasses import dataclass
 from math import pi
 
+from flagquantum.core.ir.circuit import Instruction
+
 from ...compiler.registers.bits.bitwise import _validate_wires
 from ...compiler.registers.phase.phase_gradient_lookup import (
     phase_gradient_lookup_ir,
     phase_gradient_lookup_requirements,
 )
-from ...core.ir import Instruction
 from .rotation_tables import rotation_tables
 
 

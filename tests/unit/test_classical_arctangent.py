@@ -16,7 +16,9 @@ import pytest
 from flagquantum.ecosystem.classical_arctangent import (
     source_arctangent_classical_values,
 )
-from flagquantum.simulation.classical_arctangent import normalized_arctangent_value
+from flagquantum.simulation.classical.arithmetic.arctangent import (
+    normalized_arctangent_value,
+)
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 

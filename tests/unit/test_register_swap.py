@@ -22,7 +22,7 @@ from flagquantum.compiler.registers.primitives.swap import (
     swap_bit_ir,
     swap_register_ir,
 )
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 
 pytestmark = pytest.mark.unit
 

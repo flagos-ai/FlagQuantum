@@ -27,13 +27,6 @@ from flagquantum.compiler.formats.legacy_component_library import (
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_modular_control_factories import (
-    modular_control_factories,
-)
-from flagquantum.compiler.formats.legacy_symbolic_modular_controls import (
-    symbolic_additional_modular_addition_program,
-    symbolic_additional_modular_subtraction_program,
-)
 from flagquantum.compiler.registers.arithmetic.constant_addition_component import (
     constant_addition_program,
 )
@@ -46,9 +39,16 @@ from flagquantum.compiler.registers.modular.additional_control_component import 
     additional_modular_subtraction_program,
 )
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     montgomery_register_type,
     unsigned_register_type,
+)
+from flagquantum.ecosystem.legacy.modular_control_factories import (
+    modular_control_factories,
+)
+from flagquantum.ecosystem.legacy.symbolic_modular_controls import (
+    symbolic_additional_modular_addition_program,
+    symbolic_additional_modular_subtraction_program,
 )
 from tests.unit.test_component_hierarchy_control import compare_layers
 from tests.unit.test_ecc_symbolic_multiplication_window import _reachable
@@ -225,8 +225,8 @@ def test_negative_outer_modadd_control_retains_existing_scalar_prefix(
 
 
 def test_repeated_symbolic_shell_retains_named_constant_expression_roles() -> None:
-    from flagquantum.compiler.formats import legacy_symbolic_modular_controls as owners
-    from flagquantum.compiler.formats.legacy_constant_control_factories import (
+    from flagquantum.ecosystem.legacy import symbolic_modular_controls as owners
+    from flagquantum.ecosystem.legacy.constant_control_factories import (
         unresolved_constant_addition_program,
     )
 

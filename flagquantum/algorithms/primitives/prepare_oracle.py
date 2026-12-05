@@ -8,8 +8,9 @@
 from abc import ABC, abstractmethod
 from functools import cached_property
 
-from ...core.ir.program.registers import Register
-from ...core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+
 from ...core.value_math import SymbolicReal
 
 

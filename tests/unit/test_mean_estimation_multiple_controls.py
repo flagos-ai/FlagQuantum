@@ -15,7 +15,7 @@ import pytest
 import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
-from flagquantum.algorithms.primitives.mean_estimation_operator import (
+from flagquantum.algorithms.estimation.mean_estimation_operator import (
     CodeForRandomVariable,
 )
 from flagquantum.compiler.formats.legacy_component_arguments import ControlSpecification
@@ -27,7 +27,7 @@ from flagquantum.compiler.registers.register_binding import (
     bind_register_program,
 )
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     quantum_bit_type,
     unsigned_register_type,
 )
@@ -292,7 +292,7 @@ def test_positive_mean_two_stage_calls_and_exact_integer_powers(precision: int) 
         unavailable_reference(_reference_import_error)
 
     from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.signatures import Signature
 
     source, pair, _ = context(precision, "single")
     for graph, original in zip(pair, (source, source.adjoint()), strict=True):

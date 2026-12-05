@@ -6,7 +6,8 @@
 
 """Full initialized binary modular inverse algorithm with retained history."""
 
-from .....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ...arithmetic.addition import add_constant_adjoint_ir, add_constant_ir
 from ...bits.bitwise import (
     _validate_wires,

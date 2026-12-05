@@ -19,9 +19,6 @@ import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum import Circuit
-from flagquantum.compiler.formats.legacy_bookkeeping_factories import (
-    bookkeeping_factories,
-)
 from flagquantum.compiler.formats.legacy_component_library import (
     deserialize_component_library,
     serialize_component_library,
@@ -30,16 +27,19 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
     ComponentFactory,
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_exchange_factories import exchange_factories
-from flagquantum.compiler.formats.legacy_fixed_gate_factories import (
-    fixed_gate_factories,
-)
-from flagquantum.compiler.formats.legacy_qrom_factories import qrom_factories
-from flagquantum.compiler.formats.legacy_rotation_factories import rotation_factories
 from flagquantum.compiler.registers.component_graph import copy_component_program
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.ir.program import FunctionRecord, verify_program_record
+from flagquantum.ecosystem.legacy.bookkeeping_factories import (
+    bookkeeping_factories,
+)
+from flagquantum.ecosystem.legacy.exchange_factories import exchange_factories
+from flagquantum.ecosystem.legacy.fixed_gate_factories import (
+    fixed_gate_factories,
+)
+from flagquantum.ecosystem.legacy.qrom_factories import qrom_factories
+from flagquantum.ecosystem.legacy.rotation_factories import rotation_factories
 from flagquantum.errors import SerializationError
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_component_hierarchy_control import compare_layers

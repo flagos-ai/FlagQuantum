@@ -12,8 +12,8 @@ def test_source_qrom_wire_glyphs() -> None:
     pytest.importorskip("qualtran")
     from qualtran.bloqs.data_loading import QROM
 
-    from flagquantum.drawer.qrom_symbols import qrom_qubit_symbol
-    from flagquantum.drawer.register_score import RegisterStep
+    from flagquantum.drawer.registers.register_score import RegisterStep
+    from flagquantum.drawer.symbols.qrom_symbols import qrom_qubit_symbol
 
     step = RegisterStep("QROM", (), (), gate="qrom")
     for shape in ((4,), (2, 2), (2, 2, 2)):

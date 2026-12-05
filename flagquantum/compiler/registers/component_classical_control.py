@@ -7,9 +7,10 @@
 
 from dataclasses import replace
 
+from flagquantum.core.types.registers import RegisterType
+from flagquantum.core.types.signatures import Signature
+
 from ...core.ir.program import ProgramRecord, verify_program_record
-from ...core.ir.program.registers import RegisterType
-from ...core.ir.program.signatures import Signature
 from .component_feedback import _feedback_component_function
 
 

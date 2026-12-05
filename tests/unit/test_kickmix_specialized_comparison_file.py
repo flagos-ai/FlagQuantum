@@ -11,11 +11,11 @@ import pytest
 import torch
 
 from flagquantum.compiler.formats.kmb import KmxRegister
-from flagquantum.compiler.formats.kmx_block_marks import (
+from flagquantum.compiler.formats.kmx.kmx_block_marks import (
     decode_kmx_block_marks,
     encode_kmx_block_marks,
 )
-from flagquantum.compiler.formats.kmx_circuit import read_kmx_circuit
+from flagquantum.compiler.formats.kmx.kmx_circuit import read_kmx_circuit
 from flagquantum.compiler.lowering.reversible_phase_execution import (
     bind_reversible_phase_execution,
 )
@@ -29,7 +29,7 @@ from flagquantum.compiler.registers.finite_field.coefficients import (
 from flagquantum.compiler.registers.phase.masked_prefix_phase import (
     physical_masked_prefix_phase,
 )
-from flagquantum.drawer.reversible_phase_diagram import render_circuit_text
+from flagquantum.drawer.reversible_phase.text import render_circuit_text
 from tests.unit.measurement_checks import expand_reset_branches, forced_branch
 
 pytestmark = pytest.mark.unit

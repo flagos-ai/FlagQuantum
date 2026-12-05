@@ -9,7 +9,7 @@ from typing import cast
 import pytest
 import torch
 
-from flagquantum.algorithms.primitives.grid_potential import (
+from flagquantum.algorithms.chemistry.grid.potential import (
     GridPairPotential,
     GridPotentialEnergy,
     grid_potential_requirements,

@@ -3,7 +3,7 @@
 Qualtran v0.7.0 `bcb17bb25360ed68ce3bc084645db3e929799389` supplies
 `optimization/k_xor_sat/kxor_instance.py`, frozen blob
 `70f08821a68cb1c708f6544ba7cf5170dc223e0e`. The complete file maps to
-`flagquantum.algorithms.kxor_instance`. It closes Q-0614 and Q-0615 and supplies the
+`flagquantum.algorithms.optimization.kxor.instance`. It closes Q-0614 and Q-0615 and supplies the
 classical data dependency for instance loading and Kikuchi algorithms.
 
 ## Ownership and interface

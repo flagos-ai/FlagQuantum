@@ -80,7 +80,7 @@ def run_managed_quafu_simulator(
     """
 
     from flagquantum._api import run
-    from flagquantum.core.ir import ensure_circuit_ir
+    from flagquantum.core.ir.circuit import ensure_circuit_ir
     from flagquantum.core.measurement import counts
     from flagquantum.core.noise import NoiseModel as NoiseModelType
     from flagquantum.runtime.execution_plan import ExecutionPlan

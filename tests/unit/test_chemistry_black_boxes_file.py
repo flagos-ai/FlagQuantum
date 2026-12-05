@@ -20,10 +20,10 @@ import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum import Circuit
-from flagquantum.algorithms.primitives.chemistry_number_phase import (
+from flagquantum.algorithms.chemistry.models.chemistry_number_phase import (
     ChemistryNumberPhase,
 )
-from flagquantum.algorithms.primitives.chemistry_qroam_model import (
+from flagquantum.algorithms.chemistry.models.chemistry_qroam_model import (
     chemistry_qroam_log_block_size,
     chemistry_qroam_signature,
     source_chemistry_qroam_cost,
@@ -71,7 +71,7 @@ def test_block_query_refusal_and_existing_cost_reuse(
         get_optimal_log_block_size_clean_ancilla,
     )
 
-    import flagquantum.algorithms.primitives.chemistry_qroam_model as module
+    import flagquantum.algorithms.chemistry.models.chemistry_qroam_model as module
 
     with pytest.raises(AssertionError):
         get_optimal_log_block_size_clean_ancilla(2, 3)

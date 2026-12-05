@@ -12,7 +12,8 @@ from collections.abc import Callable, Iterator, Sequence
 from dataclasses import replace
 from typing import Literal
 
-from ...core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
+
 from ..lowering.basis_translation import translate
 from ._cz_local_cleanup import compact_native_cz_locals
 from .commutation_cancellation import merge_commuting_rotations

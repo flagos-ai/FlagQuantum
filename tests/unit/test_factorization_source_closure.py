@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 import sympy
 
-from flagquantum.algorithms.primitives.factorization_source_formula import (
+from flagquantum.algorithms.chemistry.factorization.factorization_source_formula import (
     source_double_factorization_one_body_formula,
     source_single_factorization_block_formula,
     source_single_factorization_one_body_formula,

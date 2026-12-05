@@ -19,9 +19,6 @@ import torch
 
 import flagquantum as fq
 from examples.algorithms.binary_field_arithmetic import FieldOperation
-from flagquantum.compiler.formats.legacy_bookkeeping_factories import (
-    bookkeeping_factories,
-)
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.control.component_predicate import (
     validate_control_ports,
@@ -38,20 +35,23 @@ from flagquantum.core.ir.program import (
     ProgramRecord,
     verify_program_record,
 )
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.ir.program.register_verifier import (
+    concrete_logical_register_width,
+    executable_classical_register_width,
+    executable_register_width,
+)
+from flagquantum.core.types.register_types import (
     bounded_unsigned_register_type,
     classical_bounded_unsigned_register_type,
     fixed_point_register_type,
     montgomery_register_type,
     opaque_register_type,
 )
-from flagquantum.core.ir.program.register_verifier import (
-    concrete_logical_register_width,
-    executable_classical_register_width,
-    executable_register_width,
+from flagquantum.core.types.registers import Register, RegisterType, TypeParameter
+from flagquantum.core.types.signatures import Signature
+from flagquantum.ecosystem.legacy.bookkeeping_factories import (
+    bookkeeping_factories,
 )
-from flagquantum.core.ir.program.registers import Register, RegisterType, TypeParameter
-from flagquantum.core.ir.program.signatures import Signature
 from flagquantum.errors import SerializationError
 from tests.unit.register_source_workspace import SourceWorkspace
 
@@ -319,7 +319,7 @@ def test_shaped_partition_wrapper_executes_known_size_symbolic_metadata(
         auto_partition_component_program,
     )
     from flagquantum.core.ir import CircuitIR, Instruction
-    from flagquantum.core.ir.program.register_types import quantum_bit_type
+    from flagquantum.core.types.register_types import quantum_bit_type
     from flagquantum.simulation.unitary import get_unitary
 
     source_dtype, dtype = storage_pair(kind)

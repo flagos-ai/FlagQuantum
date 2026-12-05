@@ -21,7 +21,7 @@ from flagquantum.compiler.registers.bits.bitwise import (
     xor_constant_ir,
     xor_ir,
 )
-from flagquantum.simulation.classical_bitwise import (
+from flagquantum.simulation.classical.arithmetic.bitwise import (
     bitwise_not_classical_value,
     xor_classical_values,
     xor_constant_classical_value,

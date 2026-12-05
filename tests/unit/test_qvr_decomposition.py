@@ -36,8 +36,8 @@ from flagquantum.compiler.registers.phase.qvr_component import (
 from flagquantum.compiler.registers.phase.qvr_phase_gradient import qvr_phase_format
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
-from flagquantum.core.ir.program.register_types import fixed_point_register_type
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.core.types.register_types import fixed_point_register_type
+from flagquantum.core.types.registers import Register
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic.execution import run_dynamic
 from tests.unit.measurement_checks import forced_branch

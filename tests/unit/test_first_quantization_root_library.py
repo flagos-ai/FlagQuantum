@@ -15,7 +15,7 @@ from importlib import import_module
 import pytest
 import sympy
 
-from flagquantum.algorithms.first_quantization_resource_model import (
+from flagquantum.algorithms.chemistry.first_quantization.resource_model import (
     FirstQuantizationPrepareDeclaration,
 )
 from flagquantum.compiler.formats.legacy_component_library import (

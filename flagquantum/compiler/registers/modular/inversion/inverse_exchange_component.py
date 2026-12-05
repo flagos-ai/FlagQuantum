@@ -5,12 +5,13 @@
 
 """Compose the paired exact controlled exchanges of one inverse iteration."""
 
-from .....core.ir.program import ProgramRecord
-from .....core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     montgomery_register_type,
     quantum_bit_type,
 )
-from .....core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
+
+from .....core.ir.program import ProgramRecord
 from ...component_builder import ComponentProgramBuilder
 from ...primitives.controlled_swap_component import controlled_swap_program
 

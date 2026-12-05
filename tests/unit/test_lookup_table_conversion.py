@@ -20,8 +20,8 @@ from typing import Any, Literal, SupportsIndex, overload
 import pytest
 import torch
 
-from flagquantum.compiler.formats.kmx_block_marks import encode_kmx_block_marks
-from flagquantum.compiler.formats.kmx_circuit import read_kmx_circuit
+from flagquantum.compiler.formats.kmx.kmx_block_marks import encode_kmx_block_marks
+from flagquantum.compiler.formats.kmx.kmx_circuit import read_kmx_circuit
 from flagquantum.compiler.registers.lookup.lookup_binding import lookup_binding
 from flagquantum.ecosystem._physical_basis_session import PhysicalBasisSession
 from tests.unit.circuit_asset_fixtures import instructions

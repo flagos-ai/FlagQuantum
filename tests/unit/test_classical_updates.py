@@ -10,16 +10,18 @@ try:
 except ModuleNotFoundError as error:
     unavailable_reference(error)
 
-from flagquantum.simulation.classical_distributions import (
+from flagquantum.simulation.classical.components.distributions import (
     ClassicalDistribution,
     draw_classical_value,
 )
-from flagquantum.simulation.classical_measurement import MeasurementOutcomePhase
-from flagquantum.simulation.classical_registers import bind_integer_register_values
-from flagquantum.simulation.classical_updates import (
+from flagquantum.simulation.classical.components.registers import (
+    bind_integer_register_values,
+)
+from flagquantum.simulation.classical.components.updates import (
     commit_classical_outputs,
     commit_phased_classical_outputs,
 )
+from flagquantum.simulation.classical.control.measurement import MeasurementOutcomePhase
 from tests.unit.test_classical_comparison import same_value
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
@@ -231,7 +233,7 @@ def test_fixed_distribution_failures_precede_phase_rejection_or_measurement_feed
 def test_binding_failure_short_circuits_phase_helper_and_preserves_partial_writes(
     monkeypatch,
 ):
-    import flagquantum.simulation.classical_updates as native
+    import flagquantum.simulation.classical.components.updates as native
 
     assigned = {}
     marker = KeyError("second output")
@@ -252,7 +254,7 @@ def test_binding_failure_short_circuits_phase_helper_and_preserves_partial_write
 
 
 def test_phase_helper_replacement_observes_fully_assigned_outputs(monkeypatch):
-    import flagquantum.simulation.classical_updates as native
+    import flagquantum.simulation.classical.components.updates as native
 
     outputs, assigned, seen = {"x": 1}, {}, []
 

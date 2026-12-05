@@ -14,10 +14,10 @@ from examples.algorithms.chemistry_authoring import (
     dense_alias_rows,
     tutorial_ccz_equivalents,
 )
-from flagquantum.algorithms.primitives.sparse_chemistry_data import (
+from flagquantum.algorithms.chemistry.sparse.data import (
     sparse_chemistry_data,
 )
-from flagquantum.algorithms.primitives.sparse_chemistry_prepare import (
+from flagquantum.algorithms.chemistry.sparse.prepare import (
     PrepareSparseChemistry,
 )
 from flagquantum.compiler._component_trace.resource_model import (

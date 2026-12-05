@@ -19,18 +19,8 @@ from typing import Any
 import pytest
 import sympy
 
-from flagquantum.compiler.formats.legacy_bookkeeping_factories import (
-    bookkeeping_factories,
-)
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
-)
-from flagquantum.compiler.formats.legacy_grid_kinetic_factories import (
-    grid_kinetic_factories,
-)
-from flagquantum.compiler.formats.legacy_grid_qvr_factories import grid_qvr_factories
-from flagquantum.compiler.formats.legacy_product_model_factories import (
-    product_model_factories,
 )
 from flagquantum.compiler.registers.arithmetic.grid_kinetic_signature import (
     grid_kinetic_signature,
@@ -41,8 +31,18 @@ from flagquantum.core.ir.program import (
     ProgramRecord,
     verify_program_record,
 )
-from flagquantum.core.ir.program.register_types import unsigned_register_type
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.core.types.register_types import unsigned_register_type
+from flagquantum.core.types.registers import Register
+from flagquantum.ecosystem.legacy.bookkeeping_factories import (
+    bookkeeping_factories,
+)
+from flagquantum.ecosystem.legacy.grid_kinetic_factories import (
+    grid_kinetic_factories,
+)
+from flagquantum.ecosystem.legacy.grid_qvr_factories import grid_qvr_factories
+from flagquantum.ecosystem.legacy.product_model_factories import (
+    product_model_factories,
+)
 from flagquantum.errors import SerializationError
 from tests.unit.test_legacy_arithmetic_factories import _library
 from tests.unit.test_subtraction_foreign_file import native_signature

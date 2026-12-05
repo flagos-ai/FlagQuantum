@@ -2,7 +2,7 @@
 
 import pytest
 
-from flagquantum.algorithms.primitives.chemistry_qroam_model import (
+from flagquantum.algorithms.chemistry.models.chemistry_qroam_model import (
     chemistry_qroam_block_score,
     chemistry_qroam_signature,
     source_chemistry_qroam_cost,

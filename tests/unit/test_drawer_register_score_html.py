@@ -4,9 +4,12 @@ import json
 
 import pytest
 
-from flagquantum.drawer.register_score import RegisterStep, layout_register_score
-from flagquantum.drawer.register_score_data import register_score_data
-from flagquantum.drawer.register_score_html import export_register_score_html
+from flagquantum.drawer.registers.register_score import (
+    RegisterStep,
+    layout_register_score,
+)
+from flagquantum.drawer.registers.register_score_data import register_score_data
+from flagquantum.drawer.registers.register_score_html import export_register_score_html
 
 pytestmark = pytest.mark.unit
 

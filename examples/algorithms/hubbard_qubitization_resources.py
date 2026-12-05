@@ -10,32 +10,35 @@ from dataclasses import asdict
 from functools import partial
 from typing import Literal
 
-from flagquantum.algorithms.primitives.hubbard_prepare import (
+from flagquantum.algorithms.many_body.hubbard.prepare import (
     PrepareHubbard,
     hubbard_selection_layout,
 )
-from flagquantum.algorithms.primitives.hubbard_qubitization_resource_model import (
+from flagquantum.algorithms.many_body.hubbard.qubitization_resource_model import (
     source_hubbard_majorana_formula,
     source_hubbard_spin_up_formula,
 )
-from flagquantum.algorithms.primitives.hubbard_select import SelectHubbard
+from flagquantum.algorithms.many_body.hubbard.select import SelectHubbard
 from flagquantum.compiler._component_trace.call_graph import modeled_call_graph
 from flagquantum.compiler._component_trace.resource_model import ComponentCost
 from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt, ceil, log2
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     bounded_unsigned_register_type,
     opaque_register_type,
     quantum_bit_type,
 )
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.drawer.hubbard_symbols import hubbard_consumer_qubit_symbol
-from flagquantum.drawer.register_score import (
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+from flagquantum.drawer.registers.register_score import (
     RegisterScore,
     RegisterStep,
     layout_register_score,
 )
-from flagquantum.drawer.register_score_data import MusicalScoreData, register_score_data
+from flagquantum.drawer.registers.register_score_data import (
+    MusicalScoreData,
+    register_score_data,
+)
+from flagquantum.drawer.symbols.hubbard_symbols import hubbard_consumer_qubit_symbol
 from flagquantum.qec.resources.estimation import (
     estimate_ftqc_resources,
     estimate_symbolic_ftqc_resources,

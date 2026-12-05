@@ -22,8 +22,9 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING
 
-from ...synth import _su2_ct
-from ...synth._clifford_t_repr import to_sequence
+from flagquantum.compiler.synthesis.rotations import _su2_ct
+from flagquantum.compiler.synthesis.rotations._clifford_t_repr import to_sequence
+
 from .conversion import _cirq
 
 if TYPE_CHECKING:

@@ -6,7 +6,8 @@
 
 """Controlled modular scale-add through the original ordered bit traversal."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..primitives.and_compute import and_compute_ir, and_uncompute_ir
 from .modular_addition import _validate_modular_layout
 from .modular_constant_addition import (

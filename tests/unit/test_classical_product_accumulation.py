@@ -13,7 +13,7 @@ try:
 except ModuleNotFoundError as _reference_import_error:
     unavailable_reference(_reference_import_error)
 
-from flagquantum.simulation.classical_product_accumulation import (
+from flagquantum.simulation.classical.arithmetic.product_accumulation import (
     accumulate_product_classical_values,
 )
 

@@ -13,6 +13,8 @@ from typing import TypeVar, cast
 import numpy as np
 from numpy.typing import NDArray
 
+from flagquantum.simulation.numerics.value_dimensions import SymbolicSequenceLength
+
 from ...compiler._component_trace.call_graph import (
     SymbolicCallGraph,
     symbolic_call_graph,
@@ -24,7 +26,6 @@ from ...compiler.registers.resources.symbolic_resource_model import (
 from ...core.value_math import SymbolicInt, SymbolicReal, ceil, ln, log2, pi, smax
 from ...core.value_parameters import is_symbolic_value
 from ...simulation.numerics.kaiser_window import kaiser_window_coefficients
-from ...simulation.value_dimensions import SymbolicSequenceLength
 from ._block_binding import _BoundBlockOperation
 from .phase_estimation_window import PhaseEstimationWindow
 from .rotation_preparation import RotationPreparation

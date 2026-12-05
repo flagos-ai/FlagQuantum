@@ -19,7 +19,7 @@ from flagquantum.algorithms.primitives.approximate_qft_resource_model import (
     source_approximate_qft_signature,
 )
 from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
-from flagquantum.core.ir.program.registers import RegisterSide
+from flagquantum.core.types.registers import RegisterSide
 
 pytestmark = pytest.mark.unit
 _N, _P, _EPS = Symbol("n"), Symbol("p"), Symbol("epsilon")

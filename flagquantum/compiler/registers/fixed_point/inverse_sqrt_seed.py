@@ -4,7 +4,8 @@
 
 """Power-of-two-selected initial estimate for inverse square root."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..arithmetic.controlled_addition import (
     controlled_add_adjoint_ir,
     controlled_add_ir,

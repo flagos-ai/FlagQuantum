@@ -16,10 +16,12 @@ from flagquantum.compiler.registers.component_rebindings import (
     split_word_function,
 )
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
-from flagquantum.core.ir.program.registers import Register, RegisterSide, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.simulation.classical_and import and_classical_values
-from flagquantum.simulation.classical_controlled_bits import cnot_classical_values
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
+from flagquantum.core.types.signatures import Signature
+from flagquantum.simulation.classical.arithmetic.conjunction import and_classical_values
+from flagquantum.simulation.classical.control.controlled_bits import (
+    cnot_classical_values,
+)
 from flagquantum.simulation.tensor_network.classical_action_tensor import (
     classical_action_tensor,
 )

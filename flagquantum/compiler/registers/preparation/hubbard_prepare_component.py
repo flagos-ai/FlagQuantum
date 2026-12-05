@@ -4,10 +4,11 @@
 
 """Store the square Hubbard preparation recipe and its exact source adjoint."""
 
-from ....core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register
+
 from ....core.ir.program import ProgramRecord
-from ....core.ir.program.register_types import quantum_bit_type
-from ....core.ir.program.registers import Register
 from ....core.parameters import Parameter, ParameterExpression
 from ..arithmetic.bounded_increment_component import (
     bounded_increment_program,

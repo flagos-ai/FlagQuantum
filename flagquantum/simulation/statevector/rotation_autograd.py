@@ -10,8 +10,9 @@ import torch
 from flagquantum.core.operators.schema import canonical_opcode
 
 if TYPE_CHECKING:
+    from flagquantum.core.ir.circuit import Instruction
+
     from ...circuit import Circuit
-    from ...core.ir import Instruction
 
 
 class _Context(Protocol):

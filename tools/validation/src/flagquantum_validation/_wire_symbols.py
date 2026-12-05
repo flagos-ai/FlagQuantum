@@ -6,9 +6,9 @@
 
 from collections.abc import Sequence
 
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.drawer.register_score import RegisterStep
-from flagquantum.drawer.register_score_data import (
+from flagquantum.core.types.registers import Register
+from flagquantum.drawer.registers.register_score import RegisterStep
+from flagquantum.drawer.registers.register_score_data import (
     RegisterWireSymbolSupplier,
     SymbolClass,
 )

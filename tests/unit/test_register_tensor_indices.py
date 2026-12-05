@@ -12,7 +12,7 @@ except ModuleNotFoundError as _reference_import_error:
 import pytest
 import torch
 
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from flagquantum.simulation.tensor_network.conjugate_pairs import tensor_conjugate_pairs
 from flagquantum.simulation.tensor_network.register_superoperator_binding import (
     contract_register_superoperator,
@@ -164,7 +164,7 @@ def test_complete_source_phase_network_inspection_does_not_change_execution(
 
 @pytest.mark.parametrize("superoperator", [False, True])
 def test_display_name_collisions_preserve_integer_identity(superoperator: bool) -> None:
-    from flagquantum.core.ir.program.registers import (
+    from flagquantum.core.types.registers import (
         Register,
         RegisterSide,
         RegisterType,

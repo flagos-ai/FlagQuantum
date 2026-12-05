@@ -4,9 +4,10 @@
 
 """Compose the source reflection-sandwiched walk powers with typed ownership."""
 
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
+
 from ....core.ir.program import ProgramRecord
-from ....core.ir.program.registers import Register, RegisterSide
-from ....core.ir.program.signatures import Signature
 from ..component_adjoint import adjoint_component_calls
 from ..component_wire_graph import WireCall, qubit_component_program
 from .phase_estimation_component import _through_ports

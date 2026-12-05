@@ -5,9 +5,10 @@
 
 """Compose conditional sum/difference through shared typed arithmetic calls."""
 
+from flagquantum.core.types.registers import RegisterType
+
 from ....core.ir.program import ProgramRecord
 from ....core.ir.program.register_verifier import executable_register_width
-from ....core.ir.program.registers import RegisterType
 from ..bits.bitwise_component_control import controlled_bitwise_word_program
 from .addition_component import addition_component_program
 from .conditional_addition_graph import conditional_addition_graph

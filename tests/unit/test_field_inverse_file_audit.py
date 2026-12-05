@@ -43,8 +43,10 @@ from flagquantum.compiler.registers.finite_field.inverse_model import (
     inverse_junk_register_count,
 )
 from flagquantum.compiler.registers.finite_field.multiplication_model import CX, TOFFOLI
-from flagquantum.simulation.finite_field_addition import binary_field_encoding
-from flagquantum.simulation.finite_field_inverse import field_inverse_classical_values
+from flagquantum.simulation.classical.finite_field.addition import binary_field_encoding
+from flagquantum.simulation.classical.finite_field.inverse import (
+    field_inverse_classical_values,
+)
 from tests.unit.source_example_protocols import source_example_protocols
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

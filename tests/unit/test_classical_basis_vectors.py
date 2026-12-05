@@ -10,7 +10,7 @@ try:
 except ModuleNotFoundError as error:
     unavailable_reference(error)
 
-from flagquantum.simulation.classical_basis_vectors import (
+from flagquantum.simulation.classical.components.basis_vectors import (
     bit_basis_classical_values,
     integer_basis_classical_values,
 )

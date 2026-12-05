@@ -23,7 +23,7 @@ from flagquantum.compiler.registers.finite_field.frobenius_component import (
     field_frobenius_program,
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program
-from flagquantum.core.ir.program.registers import RegisterType
+from flagquantum.core.types.registers import RegisterType
 from tests.unit.test_binary_linear_component import SourceCalls
 from tests.unit.test_field_linear import _source_type
 from tests.unit.test_field_multiplication import reference_gates

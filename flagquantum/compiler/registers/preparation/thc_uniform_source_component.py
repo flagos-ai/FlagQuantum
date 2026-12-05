@@ -6,16 +6,17 @@
 
 import numpy as np
 
-from ....core.ir import CircuitIR, Instruction
-from ....core.ir.program import ProgramRecord
-from ....core.ir.program.register_bindings import RegisterBinding
-from ....core.ir.program.register_types import (
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
+from flagquantum.core.types.register_types import (
     opaque_register_type,
     quantum_bit_type,
     unsigned_register_type,
 )
-from ....core.ir.program.registers import Register
-from ....core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+
+from ....core.ir.program import ProgramRecord
+from ....core.ir.program.register_bindings import RegisterBinding
 from ..bits.on_each import on_each_word_program
 from ..comparison.constant_component import less_than_constant_program
 from ..comparison.equality_component import equality_constant_program

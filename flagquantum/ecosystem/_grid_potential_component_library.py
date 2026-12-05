@@ -4,9 +4,12 @@
 
 """Compose source potential constructors with the existing real coefficient codec."""
 
-from ..algorithms.primitives.grid_inverse_sqrt import _HIGH, _LOW
+from flagquantum.algorithms.chemistry.grid.inverse_sqrt import _HIGH, _LOW
+from flagquantum.ecosystem.legacy.grid_potential_factories import (
+    grid_potential_factories,
+)
+
 from ..compiler.formats.legacy_component_resolution import ComponentFactory
-from ..compiler.formats.legacy_grid_potential_factories import grid_potential_factories
 from .inverse_sqrt_coefficients import inverse_sqrt_coefficient_qrom_data
 
 

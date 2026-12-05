@@ -10,7 +10,7 @@ import numpy as np
 import sympy
 
 from flagquantum.core.value_parameters import is_symbolic_value
-from flagquantum.simulation.value_dimensions import (
+from flagquantum.simulation.numerics.value_dimensions import (
     SymbolicArrayShape,
     SymbolicSequenceLength,
     value_length,
@@ -93,10 +93,10 @@ def test_shape_descriptor_flows_to_existing_activation_and_both_controlled_consu
     from qualtran import CtrlSpec
     from qualtran.symbolics import Shaped
 
-    from flagquantum.simulation.classical_control_activation import (
+    from flagquantum.simulation.classical.control.control_activation import (
         classical_controls_active,
     )
-    from flagquantum.simulation.classical_controlled_values import (
+    from flagquantum.simulation.classical.control.controlled_values import (
         controlled_basis_phase,
         controlled_classical_values,
     )
@@ -158,7 +158,7 @@ def test_concrete_matrix_controls_original_stream_all_branches_and_clean_inverse
 
     from examples.algorithms.numerical_value_dimensions import ShapedControlledX
     from flagquantum.dynamic import DynamicCircuit
-    from flagquantum.simulation.classical_control_activation import (
+    from flagquantum.simulation.classical.control.control_activation import (
         classical_controls_active,
     )
     from tests.unit.measurement_checks import forced_branch

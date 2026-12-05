@@ -164,9 +164,9 @@ def test_mixed_component_action_retains_probabilities_but_not_z_phase(
     from flagquantum.compiler.registers.component_gate_function import bit_gate_function
     from flagquantum.core.ir import CircuitIR, Instruction
     from flagquantum.core.ir.program import FunctionRecord
-    from flagquantum.core.ir.program.register_types import quantum_bit_type
-    from flagquantum.core.ir.program.registers import Register
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.register_types import quantum_bit_type
+    from flagquantum.core.types.registers import Register
+    from flagquantum.core.types.signatures import Signature
     from flagquantum.simulation.tensor_network.classical_action_tensor import (
         classical_action_tensor_node,
     )

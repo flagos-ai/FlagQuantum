@@ -12,8 +12,8 @@ except ModuleNotFoundError as error:
 import pytest
 import torch
 
-from flagquantum.algorithms.primitives.hubbard_prepare import PrepareHubbard
-from flagquantum.algorithms.primitives.hubbard_prepare_component import (
+from flagquantum.algorithms.many_body.hubbard.prepare import PrepareHubbard
+from flagquantum.algorithms.many_body.hubbard.prepare_component import (
     hubbard_prepare_program,
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program

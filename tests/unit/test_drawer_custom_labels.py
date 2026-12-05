@@ -19,13 +19,13 @@ try:
 except ModuleNotFoundError as error:
     unavailable_reference(error)
 
-from flagquantum.drawer.register_score_data import (
+from flagquantum.drawer.registers.register_score_data import (
     MusicalScoreData,
     ScorePort,
     ScoreVerticalLine,
     export_register_score_json,
 )
-from flagquantum.drawer.register_score_mpl import (
+from flagquantum.drawer.registers.register_score_mpl import (
     draw_register_score,
     draw_register_score_label,
     draw_register_score_port,

@@ -17,7 +17,7 @@ import sympy
 from flagquantum.compiler.formats.product_modular_library import (
     product_modular_component_library,
 )
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     montgomery_register_type,
     unsigned_register_type,
 )
@@ -103,14 +103,14 @@ def test_owned_libraries_use_existing_physical_registry_and_refuse_unbound_param
     from flagquantum.compiler.formats.legacy_component_resolution import (
         resolve_component_program,
     )
-    from flagquantum.compiler.formats.legacy_modular_multiplication_factories import (
-        modular_multiplication_factories,
-    )
     from flagquantum.compiler.registers.modular.modular_doubling_component import (
         modular_doubling_program,
     )
     from flagquantum.compiler.registers.modular.modular_multiplication_component import (
         modular_multiplication_program,
+    )
+    from flagquantum.ecosystem.legacy.modular_multiplication_factories import (
+        modular_multiplication_factories,
     )
     from tests.unit.register_library_checks import bind_quantum_library
 

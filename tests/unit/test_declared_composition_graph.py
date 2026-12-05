@@ -18,7 +18,7 @@ from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_c
 from flagquantum.compiler._component_trace.resource_generalization import ResourceCall
 from flagquantum.compiler._component_trace.resource_model import ComponentCost
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.simulation.component_classical_state import ComponentClassicalState
+from flagquantum.simulation.classical.components.state import ComponentClassicalState
 from tests.unit.atomic_register_fixtures import AtomicRegisterFixture
 from tests.unit.composition_fixtures import composition_fixture
 from tests.unit.multi_register_fixture import multi_register_fixture

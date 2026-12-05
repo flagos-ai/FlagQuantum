@@ -24,21 +24,21 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
     ResolvedArgument,
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_fixed_gate_factories import (
-    fixed_gate_factories,
-)
-from flagquantum.compiler.formats.legacy_multi_control_factories import (
-    multi_control_factories,
-)
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import (
     FunctionRecord,
     ProgramRecord,
     verify_program_record,
 )
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     classical_bit_type,
     quantum_bit_type,
+)
+from flagquantum.ecosystem.legacy.fixed_gate_factories import (
+    fixed_gate_factories,
+)
+from flagquantum.ecosystem.legacy.multi_control_factories import (
+    multi_control_factories,
 )
 from flagquantum.errors import SerializationError
 from tests.unit.measurement_checks import forced_branch

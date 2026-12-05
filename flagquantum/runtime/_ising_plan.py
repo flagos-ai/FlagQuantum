@@ -8,12 +8,12 @@ from typing import Any
 
 import torch
 
+from flagquantum.core.ir.circuit import _decode_value, _encode_value
 from flagquantum.core.measurement import OutputRequest
 from flagquantum.core.operators.boson import DEFAULT_DENSE_MATRIX_BYTES
 from flagquantum.runtime.results import ExecutionResult, MeasurementResult
 from flagquantum.simulation.dynamics.problem import _normalize_observables
 
-from ..core.ir import _decode_value, _encode_value
 from ..core.ir.program.model import ProgramRecord
 from ..core.ir.program.physical import IsingContext, IsingExchange
 from ..core.ir.program.physical_codec import (

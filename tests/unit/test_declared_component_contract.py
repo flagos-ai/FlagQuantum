@@ -15,8 +15,8 @@ from typing import Any
 
 import pytest
 
-from flagquantum.core.ir.program.registers import Register, RegisterSide, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
+from flagquantum.core.types.signatures import Signature
 from tests.unit.test_register_component_calls import SourceCalls
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ._word_operations import WORD_MASK, add_carry
+from flagquantum.core.types._word_operations import WORD_MASK, add_carry
 
 
 @dataclass(frozen=True)

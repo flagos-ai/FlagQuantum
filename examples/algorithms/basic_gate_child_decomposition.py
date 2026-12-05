@@ -28,19 +28,21 @@ from flagquantum.compiler.registers.control.component_predicate import (
 )
 from flagquantum.compiler.registers.primitives.swap_component import SwapDeclaration
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.registers import Register, RegisterSide
-from flagquantum.drawer.conjunction_symbols import (
-    and_qubit_symbol,
-    multi_and_qubit_symbol,
-)
-from flagquantum.drawer.controlled_not_symbols import controlled_not_qubit_symbol
-from flagquantum.drawer.partition_symbols import split_join_qubit_symbol
-from flagquantum.drawer.register_score import RegisterStep
-from flagquantum.drawer.register_score_data import (
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.drawer.registers.register_score import RegisterStep
+from flagquantum.drawer.registers.register_score_data import (
     RegisterWireSymbolSupplier,
     SymbolClass,
     adjoint_qubit_symbol,
 )
+from flagquantum.drawer.symbols.conjunction_symbols import (
+    and_qubit_symbol,
+    multi_and_qubit_symbol,
+)
+from flagquantum.drawer.symbols.controlled_not_symbols import (
+    controlled_not_qubit_symbol,
+)
+from flagquantum.drawer.symbols.partition_symbols import split_join_qubit_symbol
 
 
 def _fanout_symbols(

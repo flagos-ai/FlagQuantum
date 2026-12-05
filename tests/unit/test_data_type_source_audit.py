@@ -17,19 +17,28 @@ from typing import Any
 
 import pytest
 
-from flagquantum.core.ir.program.register_types import opaque_register_type
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.simulation.bounded_integer_encoding import (
+from flagquantum.core.types.register_types import opaque_register_type
+from flagquantum.core.types.registers import Register
+from flagquantum.simulation.classical.arithmetic.bounded_integer_values import (
+    validate_bounded_integer_value,
+)
+from flagquantum.simulation.classical.components.domains import (
+    register_classical_domain,
+)
+from flagquantum.simulation.classical.components.registers import (
+    bind_opaque_register_values,
+)
+from flagquantum.simulation.encoding.bounded_integer_encoding import (
     bounded_integer_to_bits,
 )
-from flagquantum.simulation.bounded_integer_values import validate_bounded_integer_value
-from flagquantum.simulation.classical_domains import register_classical_domain
-from flagquantum.simulation.classical_registers import bind_opaque_register_values
-from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
-from flagquantum.simulation.finite_field_polynomial_encoding import (
+from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
+from flagquantum.simulation.encoding.finite_field_polynomial_encoding import (
     FiniteFieldPolynomialEncoding,
 )
-from flagquantum.simulation.value_encoding import decode_value_array, encode_value_array
+from flagquantum.simulation.encoding.value_encoding import (
+    decode_value_array,
+    encode_value_array,
+)
 from tests.unit.test_integer_encoding import compare_call as original_compare_call
 
 np = pytest.importorskip("numpy")
@@ -58,7 +67,7 @@ def test_legacy_custom_scalar_callbacks_use_shared_native_vectorization() -> Non
         )
     for bits in ([0] * 8, [1] * 8, [1], [1, 9], []):
         # The custom legacy decoder delegates directly to UInt, including out-of-bound results.
-        from flagquantum.simulation.integer_encoding import integer_from_bits
+        from flagquantum.simulation.encoding.integer_encoding import integer_from_bits
 
         compare_call(original.from_bits, lambda x: integer_from_bits(x, 8), bits)
     for array in (

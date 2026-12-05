@@ -7,9 +7,9 @@ from dataclasses import dataclass
 
 import torch
 
+from flagquantum.core.ir.circuit import Instruction
 from flagquantum.dynamic import DynamicCircuit
 
-from ...core.ir import Instruction
 from ._conditions import classical_width as _classical_width
 from ._conditions import instruction_condition_clauses as _instruction_condition_clauses
 from .execution import run_dynamic
@@ -147,7 +147,7 @@ def assess_dynamic_features(
     measured: set[int] = set()
     for instruction in circuit._instructions:
         if instruction.name == "classical_xor":
-            from ...core.classical_dataflow import parse_classical_xor
+            from flagquantum.core.classical.dataflow import parse_classical_xor
 
             operation = parse_classical_xor(instruction)
             if features != LOCAL_TRAJECTORY_FEATURES:

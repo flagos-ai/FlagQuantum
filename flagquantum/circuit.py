@@ -19,6 +19,7 @@ from flagquantum.compiler.construction.circuit import (
     bind_instructions,
     gate_instruction,
     instruction_parameter_names,
+    require_width_covers_recorded_qubits,
 )
 from flagquantum.compiler.construction.composition import (
     adjoint_instructions,
@@ -27,13 +28,13 @@ from flagquantum.compiler.construction.composition import (
     powered_instructions,
 )
 from flagquantum.compiler.construction.gate_methods import install_gate_method
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.operators.schema import (
     MAX_POWER_REPEATS,
     OPERATOR_ALIASES,
     OPERATOR_SCHEMAS,
 )
 
-from .core.ir import CircuitIR, Instruction
 from .core.qubit_mapping import normalize_qubits, qubit_map_from, remap_qubits
 from .core.runtime_config import RuntimeConfig, get_runtime_config
 from .errors import ValidationError
@@ -233,15 +234,7 @@ class Circuit(_BuiltinGateMethods):
 
     def _require_width_covers_recorded_qubits(self, n_wires: int) -> None:
         """Refuse widths that strand recorded qubits; keep the private wire spelling."""
-
-        for index, instruction in enumerate(self._instructions):
-            stranded = tuple(qubit for qubit in instruction.wires if qubit >= n_wires)
-            if stranded:
-                raise ValidationError(
-                    f"Circuit n_qubits must cover every recorded qubit: instruction "
-                    f"{index} references qubit {stranded[0]}, which needs n_qubits >= "
-                    f"{stranded[0] + 1}."
-                )
+        require_width_covers_recorded_qubits(self._instructions, n_wires)
 
     def _after_declared_count_change(self) -> None:
         """Clear IR, backend and workspaces derived from width or batch size.

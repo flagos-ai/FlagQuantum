@@ -25,10 +25,10 @@ from flagquantum.compiler.registers.finite_field.field_polynomial_layout import 
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import verify_program_record
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
-from flagquantum.simulation.finite_field_polynomial_encoding import (
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
+from flagquantum.simulation.encoding.finite_field_polynomial_encoding import (
     FiniteFieldPolynomialEncoding,
 )
 from tests.unit.test_packed_field_polynomial_program import polynomial_type
@@ -151,7 +151,7 @@ def test_existing_cast_roundtrip_preserves_polynomial_metadata(
     shape: tuple[int, ...],
 ) -> None:
     from flagquantum.compiler.registers.layout.component_cast import cast_word_function
-    from flagquantum.core.ir.program.register_types import opaque_register_type
+    from flagquantum.core.types.register_types import opaque_register_type
 
     packed = polynomial_type(1, 2)
     opaque = opaque_register_type(4)
@@ -176,7 +176,7 @@ def test_typed_view_control_callback_preserves_controls(reverse: bool) -> None:
     from flagquantum.compiler.registers.control.component_bookkeeping import (
         bookkeeping_component_control_system,
     )
-    from flagquantum.core.ir.program.register_types import quantum_bit_type
+    from flagquantum.core.types.register_types import quantum_bit_type
 
     coefficient = FiniteFieldEncoding(2, 2).register_type()
     packed = replace(

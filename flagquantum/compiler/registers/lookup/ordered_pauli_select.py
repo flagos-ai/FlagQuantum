@@ -9,7 +9,8 @@
 from cmath import phase
 from math import isclose, pi
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ...optimization.controlled_unitary_synthesis import _phase
 from ..bits.bitwise import _validate_wires
 from ..primitives.controlled_hadamard import (

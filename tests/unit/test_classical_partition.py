@@ -11,7 +11,7 @@ try:
 except ModuleNotFoundError as error:
     unavailable_reference(error)
 
-from flagquantum.simulation.classical_partition import (
+from flagquantum.simulation.classical.components.partition import (
     PartitionValuePort,
     partition_classical_value,
     unpartition_classical_values,
@@ -25,17 +25,17 @@ def configuration(kind, shape):
     from qualtran import QBit, QFxp, QInt, QUInt, Register
     from qualtran.bloqs.bookkeeping.partition import Partition
 
-    from flagquantum.simulation.bit_encoding import (
+    from flagquantum.simulation.encoding.bit_encoding import (
         bit_array_from_bits,
         bit_array_to_bits,
         bit_from_bits,
     )
-    from flagquantum.simulation.fixed_point_encoding import (
+    from flagquantum.simulation.encoding.fixed_point_encoding import (
         fixed_point_array_from_bits,
         fixed_point_array_to_bits,
         fixed_point_from_bits,
     )
-    from flagquantum.simulation.integer_encoding import (
+    from flagquantum.simulation.encoding.integer_encoding import (
         integer_array_from_bits,
         integer_array_to_bits,
         integer_from_bits,
@@ -135,7 +135,7 @@ def test_all_small_words_round_trip_and_declared_port_order(kind):
 
 
 def test_unpartition_reuses_shared_join_boundary_and_replacement(monkeypatch):
-    import flagquantum.simulation.classical_partition as module
+    import flagquantum.simulation.classical.components.partition as module
 
     _, ports, _, decode = configuration("uint", (2,))
     seen = []

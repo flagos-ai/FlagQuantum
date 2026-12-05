@@ -14,8 +14,11 @@ from time import perf_counter
 from typing import BinaryIO
 
 from flagquantum.compiler.formats.kmb import encode_kmb
-from flagquantum.compiler.formats.kmx_builder import KmxCircuitBuilder
-from flagquantum.compiler.formats.kmx_circuit import read_kmb_circuit, read_kmx_circuit
+from flagquantum.compiler.formats.kmx.kmx_builder import KmxCircuitBuilder
+from flagquantum.compiler.formats.kmx.kmx_circuit import (
+    read_kmb_circuit,
+    read_kmx_circuit,
+)
 
 _SCOPE_BLOCK = "PUSH_CONDITION if b0\nPOP_CONDITION\nX q0\nPUSH_CONDITION if b1\n"
 _SCOPE_COUNT = 1001

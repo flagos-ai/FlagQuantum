@@ -13,7 +13,7 @@ except ModuleNotFoundError as _dependency_error:
 import pytest
 import torch
 
-from flagquantum.algorithms.primitives.hubbard_plaquette import HubbardPlaquette
+from flagquantum.algorithms.many_body.hubbard.plaquette import HubbardPlaquette
 from flagquantum.circuit import Circuit
 from flagquantum.qec.resources.estimation import estimate_ftqc_resources
 from flagquantum.simulation.unitary import get_unitary

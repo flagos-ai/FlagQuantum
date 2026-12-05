@@ -35,7 +35,7 @@ from flagquantum.compiler.registers.finite_field.multiplication_model import (
     TOFFOLI,
     polynomial_multiplication_graph,
 )
-from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
+from tools.ci.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 REFERENCE = Path(__file__).resolve().parents[3] / "ftqc-reference-env"

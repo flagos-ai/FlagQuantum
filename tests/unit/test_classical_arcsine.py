@@ -15,7 +15,9 @@ from math import sqrt
 import pytest
 from sympy import Symbol
 
-from flagquantum.simulation.classical_arcsine import source_arcsine_classical_values
+from flagquantum.simulation.classical.arithmetic.arcsine import (
+    source_arcsine_classical_values,
+)
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 

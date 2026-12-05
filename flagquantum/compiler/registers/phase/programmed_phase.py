@@ -7,8 +7,9 @@
 
 from math import isfinite, pi
 
-from ....core.classical_dataflow import ClassicalXor
-from ....core.ir import Instruction
+from flagquantum.core.classical.dataflow import ClassicalXor
+from flagquantum.core.ir.circuit import Instruction
+
 from ..bits.bitwise import _validate_wires
 from ..primitives.control_binding import apply_control_guards
 

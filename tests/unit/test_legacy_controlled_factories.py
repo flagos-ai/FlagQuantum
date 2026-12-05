@@ -23,10 +23,6 @@ from flagquantum.compiler.formats.legacy_component_arguments import ControlSpeci
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_controlled_factories import (
-    controlled_via_and_factories,
-)
-from flagquantum.compiler.formats.legacy_word_factories import _rename_program
 from flagquantum.compiler.registers.component_control import (
     ControlAdder,
     _stored_control_adder,
@@ -40,6 +36,10 @@ from flagquantum.core.ir.program import (
     verify_program_record,
 )
 from flagquantum.dynamic import DynamicCircuit
+from flagquantum.ecosystem.legacy.controlled_factories import (
+    controlled_via_and_factories,
+)
+from flagquantum.ecosystem.legacy.word_factories import _rename_program
 from flagquantum.errors import SerializationError
 from flagquantum.runtime.dynamic.execution import run_dynamic
 from tests.unit.measurement_checks import forced_branch
@@ -213,7 +213,7 @@ def test_nested_recipe_combines_controls_before_old_clauses() -> None:
     from qualtran.bloqs.basic_gates import XGate
     from qualtran.bloqs.mcmt.controlled_via_and import ControlledViaAnd
 
-    from flagquantum.core.ir.program.register_types import quantum_bit_type
+    from flagquantum.core.types.register_types import quantum_bit_type
 
     child = _factories()["qualtran.bloqs.basic_gates.x_basis.XGate"]("leaf", None, {})
     assert isinstance(child, FunctionRecord)
@@ -275,11 +275,11 @@ def test_unregistered_child_fails_without_synthesizing_a_substitute() -> None:
 def test_symbolic_child_retains_declaration_without_calling_a_provider() -> None:
     import sympy
 
-    from flagquantum.core.ir.program.register_types import (
+    from flagquantum.core.types.register_types import (
         opaque_register_type,
         quantum_bit_type,
     )
-    from flagquantum.core.ir.program.registers import Register
+    from flagquantum.core.types.registers import Register
 
     child = FunctionRecord(
         "child",
@@ -309,7 +309,7 @@ def test_symbolic_child_retains_declaration_without_calling_a_provider() -> None
 
 
 def test_provider_collision_is_reported_without_retaining_partial_state() -> None:
-    from flagquantum.core.ir.program.register_types import quantum_bit_type
+    from flagquantum.core.types.register_types import quantum_bit_type
 
     record, _ = fixture_program(1)
     child = record.functions[0]

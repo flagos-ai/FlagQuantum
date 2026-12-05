@@ -23,7 +23,7 @@ from flagquantum.compiler._component_trace.program_call_graph import (
 from flagquantum.compiler.registers.component_adjoint import adjoint_component_hierarchy
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from tests.unit.test_component_expansion import _hierarchy
 from tests.unit.test_component_hierarchy_adjoint import (
     paired_components,

@@ -18,18 +18,18 @@ except ModuleNotFoundError as _reference_import_error:
 import pytest
 
 from flagquantum import Circuit
-from flagquantum.algorithms.primitives._block_binding import _BoundBlockOperation
-from flagquantum.algorithms.primitives.sparse_chemistry_data import (
+from flagquantum.algorithms.chemistry.sparse.data import (
     SparseChemistryData,
     sparse_chemistry_data,
 )
+from flagquantum.algorithms.primitives._block_binding import _BoundBlockOperation
 from flagquantum.compiler.formats.legacy_component_resolution import ResolvedArgument
-from flagquantum.compiler.formats.legacy_sparse_preparation_factories import (
-    native_sparse_preparation_factories,
-)
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
+from flagquantum.ecosystem.legacy.sparse_preparation_factories import (
+    native_sparse_preparation_factories,
+)
 from tests.unit.preparation_reference import preparation_terminals
 from tests.unit.test_component_hierarchy_control import compare_layers
 from tests.unit.test_hubbard_hamiltonian_gqsp import _source_sparse_branch

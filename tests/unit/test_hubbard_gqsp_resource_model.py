@@ -14,11 +14,11 @@ from dataclasses import asdict
 
 import pytest
 
-from flagquantum.algorithms.primitives.hubbard_gqsp_resource_model import (
+from flagquantum.algorithms.many_body.hubbard.gqsp_resource_model import (
     source_controlled_hubbard_gqsp_cost,
     source_hubbard_gqsp_formula,
 )
-from flagquantum.algorithms.primitives.hubbard_prepare import PrepareHubbard
+from flagquantum.algorithms.many_body.hubbard.prepare import PrepareHubbard
 from flagquantum.compiler._component_trace.gate_budget import legacy_gate_budget
 from flagquantum.compiler._component_trace.resource_model import (
     estimate_component_resources,

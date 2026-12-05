@@ -7,10 +7,13 @@
 from math import pi
 from typing import Any, cast
 
+from flagquantum.core.types.register_types import opaque_register_type
+from flagquantum.core.types.registers import Register
+from flagquantum.ecosystem.legacy.linear_combination_factories import ExactPair
+from flagquantum.ecosystem.legacy.unitary_block_factories import unitary_block_factories
+
 from ..compiler.formats.legacy_component_library import deserialize_component_library
 from ..compiler.formats.legacy_component_resolution import resolve_component_program
-from ..compiler.formats.legacy_linear_combination_factories import ExactPair
-from ..compiler.formats.legacy_unitary_block_factories import unitary_block_factories
 from ..compiler.registers.preparation.chebyshev_component import (
     chebyshev_component_pair,
     scaled_chebyshev_component_pair,
@@ -22,8 +25,6 @@ from ..compiler.registers.preparation.prepared_reflection_component import (
     prepared_reflection_program,
 )
 from ..compiler.registers.primitives.global_phase_component import scalar_phase_program
-from ..core.ir.program.register_types import opaque_register_type
-from ..core.ir.program.registers import Register
 from ..errors import SerializationError
 from ._default_linear_combination_oracles import (
     _positive_pair,

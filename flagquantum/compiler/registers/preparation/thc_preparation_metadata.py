@@ -4,13 +4,14 @@
 
 """Own the named THC PREPARE ports and dataset-major retained banks."""
 
-from ....core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     bounded_unsigned_register_type,
     opaque_register_type,
     quantum_bit_type,
 )
-from ....core.ir.program.registers import Register, RegisterSide
-from ....core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
+
 from ..layout.partition import RegisterLayout
 
 THC_PREPARE_TARGETS = ("theta", "alt_theta", "alt_mu", "alt_nu", "keep")

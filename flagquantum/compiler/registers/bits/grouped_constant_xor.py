@@ -8,7 +8,8 @@
 
 from dataclasses import fields
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..._component_trace.arithmetic_call import ArithmeticCall
 from ..._component_trace.qec_gate_cost import query_qec_gate_cost
 from ..._component_trace.resource_model import ComponentCost, GateCost

@@ -2,7 +2,7 @@
 
 ## Ownership and interface
 
-Drawer owns `format_call_graph_cost_data` in `flagquantum/drawer/call_graph.py`.
+Drawer owns `format_call_graph_cost_data` in `flagquantum/drawer/resources/call_graph.py`.
 Compiler owns the existing `GATE_COST`, `PEAK_LOGICAL_QUBITS`, recursive cost
 queries, `GateCost`, `QECGateCost` and aggregation budgets. The formatter consumes
 caller-owned metric tables and returns fresh string annotations. It preserves
@@ -20,7 +20,7 @@ width rows use the same formatter. Symbolic width inference is a separate scope.
 from sympy import Symbol
 from flagquantum.compiler._component_trace.cost_query import GATE_COST, PEAK_LOGICAL_QUBITS
 from flagquantum.compiler._component_trace.qec_gate_cost import QECGateCost
-from flagquantum.drawer.call_graph import format_call_graph_cost_data
+from flagquantum.drawer.resources.call_graph import format_call_graph_cost_data
 
 annotations = format_call_graph_cost_data(
     {"root": {PEAK_LOGICAL_QUBITS: Symbol("n"), GATE_COST: QECGateCost(t=Symbol("t"))}}

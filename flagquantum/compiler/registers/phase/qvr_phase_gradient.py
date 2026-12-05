@@ -11,7 +11,8 @@ from typing import cast
 
 from sympy import Expr
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..._component_trace.resource_model import (
     ComponentCost,
     estimate_component_resources,

@@ -12,7 +12,7 @@ try:
 except ModuleNotFoundError as error:
     unavailable_reference(error)
 
-from flagquantum.simulation.fixed_point_encoding import (
+from flagquantum.simulation.encoding.fixed_point_encoding import (
     fixed_point_array_from_bits,
     fixed_point_array_to_bits,
     fixed_point_domain,
@@ -156,7 +156,7 @@ def test_public_source_types_share_the_same_stored_integer_path(name, signed):
 def test_unsigned_fixed_point_default_is_not_unsigned_mask_encoding():
     from qualtran import QFxp, QUInt
 
-    from flagquantum.simulation.integer_encoding import integer_array_to_bits
+    from flagquantum.simulation.encoding.integer_encoding import integer_array_to_bits
 
     values = np.array([8], dtype=np.uint8)
     np.testing.assert_array_equal(QUInt(3).to_bits_array(values), [[0, 0, 0]])
@@ -187,7 +187,7 @@ def test_shape_construction_precedes_lazy_raw_domain_arithmetic():
 def test_array_and_integer_implementations_can_be_replaced_without_consumer_changes(
     monkeypatch,
 ):
-    import flagquantum.simulation.fixed_point_encoding as native
+    import flagquantum.simulation.encoding.fixed_point_encoding as native
 
     calls = []
 
@@ -263,7 +263,7 @@ def test_raw_values_full_complex_phase_gradient_and_no_work():
 def test_shared_core_shape_guard_can_replace_real_numeric_consumer(
     backend, monkeypatch
 ):
-    import flagquantum.simulation.fixed_point_encoding as native
+    import flagquantum.simulation.encoding.fixed_point_encoding as native
 
     original_guard = native.validate_fixed_point_parameters
     events = []

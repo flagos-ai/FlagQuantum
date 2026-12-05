@@ -8,9 +8,10 @@
 from operator import index
 from typing import SupportsIndex
 
-from ....core._binary_matrix import BinaryMatrix
+from flagquantum.core.types._binary_matrix import BinaryMatrix
+from flagquantum.core.types.registers import RegisterType
+
 from ....core.ir.program import ProgramRecord
-from ....core.ir.program.registers import RegisterType
 from .field_linear import _frobenius_matrix
 from .field_multiplication import _validate_field
 from .field_word import binary_field_word_width

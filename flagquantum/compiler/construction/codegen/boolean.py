@@ -22,7 +22,7 @@ from flagquantum.compiler.construction.verification.bindings import verify_bindi
 from flagquantum.compiler.construction.verification.profile import _positive_integer
 from flagquantum.compiler.frontends._structured.model import HybridProgram, ValueId
 from flagquantum.core.controlled import _clean_mcx_instructions
-from flagquantum.core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 
 _Poly = frozenset[int]
 _Bits = tuple[_Poly, ...]

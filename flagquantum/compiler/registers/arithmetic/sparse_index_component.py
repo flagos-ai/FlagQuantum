@@ -4,14 +4,15 @@
 
 """Retain sided sparse row/column index maps and exact arithmetic inverses."""
 
-from ....core.ir.program import FunctionRecord, ProgramRecord
-from ....core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     bounded_unsigned_register_type,
     signed_register_type,
     unsigned_register_type,
 )
-from ....core.ir.program.registers import Register, RegisterSide
-from ....core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
+
+from ....core.ir.program import FunctionRecord, ProgramRecord
 from ....core.value_math import SymbolicInt
 from ..component_adjoint import adjoint_component_calls
 from ..component_builder import ComponentProgramBuilder

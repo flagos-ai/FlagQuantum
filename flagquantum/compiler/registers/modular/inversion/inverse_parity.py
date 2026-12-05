@@ -6,7 +6,8 @@
 
 """Parity and branch flags for the original modular inverse iteration."""
 
-from .....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ...control.multi_control import multi_control_x_ir
 
 

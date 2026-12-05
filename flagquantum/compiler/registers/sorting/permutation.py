@@ -8,7 +8,8 @@
 
 from collections.abc import Mapping
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..bits.bitwise import controlled_xor_constant_ir
 from ..comparison.equality import equality_constant_ir
 from .cycle_decomposition import complete_injection_cycles, partial_permutation_cycles

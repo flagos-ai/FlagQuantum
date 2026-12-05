@@ -4,7 +4,8 @@
 
 from fractions import Fraction
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..arithmetic.addition import add_constant_adjoint_ir, negate_ir
 from ..arithmetic.integer_product import _product_terms, integer_product_requirements
 from ..arithmetic.integer_square import integer_square_ir, integer_square_workspace_size

@@ -50,7 +50,8 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import cast
 
-from ...core.ir import CircuitIR, ensure_circuit_ir
+from flagquantum.core.ir.circuit import CircuitIR, ensure_circuit_ir
+
 from ...errors import CapabilityError, CompilationError
 from .optimization_levels import (
     DEFAULT_OPTIMIZATION_LEVEL,

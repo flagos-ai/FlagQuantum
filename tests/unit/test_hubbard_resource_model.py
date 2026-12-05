@@ -12,7 +12,7 @@ except ModuleNotFoundError as _dependency_error:
 
 import pytest
 
-from flagquantum.algorithms.primitives.hubbard_resource_model import (
+from flagquantum.algorithms.many_body.hubbard.resource_model import (
     source_hubbard_hopping_plaquette_cost,
     source_hubbard_hopping_plaquette_signature,
     source_hubbard_hopping_tile_cost,

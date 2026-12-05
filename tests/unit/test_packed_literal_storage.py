@@ -29,12 +29,12 @@ from flagquantum import Circuit
 from flagquantum.algorithms.primitives.black_box_prepare import PackedPrepareDeclaration
 from flagquantum.algorithms.primitives.prepare_oracle import PrepareOracle
 from flagquantum.core.ir import CircuitIR, Instruction
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     fixed_point_register_type,
     opaque_register_type,
     quantum_bit_type,
 )
-from flagquantum.core.ir.program.registers import Register, RegisterType
+from flagquantum.core.types.registers import Register, RegisterType
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 

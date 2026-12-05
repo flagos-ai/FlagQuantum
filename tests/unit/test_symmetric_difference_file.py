@@ -36,7 +36,7 @@ from flagquantum.compiler.registers.sorting.symmetric_difference_declaration imp
     source_symmetric_difference_cost,
     symmetric_difference_signature,
 )
-from flagquantum.core.ir.program.register_types import unsigned_register_type
+from flagquantum.core.types.register_types import unsigned_register_type
 from tests.unit.source_example_protocols import source_example_protocols
 from tests.unit.test_first_quantization_resource_model import assert_source_model
 

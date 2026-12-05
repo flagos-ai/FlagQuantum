@@ -22,7 +22,7 @@ from flagquantum.compiler.registers.phase.su2_rotation import (
     su2_rotation_calls,
     su2_rotation_ir,
 )
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from flagquantum.simulation.unitary import get_unitary
 
 pytestmark = pytest.mark.unit

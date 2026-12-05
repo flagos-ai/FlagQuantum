@@ -23,7 +23,7 @@ from flagquantum.circuit import Circuit
 from flagquantum.compiler._component_trace.resource_model import (
     estimate_component_resources,
 )
-from flagquantum.core.ir.program.registers import RegisterSide
+from flagquantum.core.types.registers import RegisterSide
 
 pytestmark = pytest.mark.unit
 _GATE_FIELDS = (

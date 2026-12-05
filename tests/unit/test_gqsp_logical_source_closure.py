@@ -24,9 +24,6 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
     ComponentFactory,
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_thc_selection_factories import (
-    thc_selection_factories,
-)
 from flagquantum.compiler.registers.component_definition_match import (
     matches_component_definition,
 )
@@ -38,6 +35,9 @@ from flagquantum.core.ir.program import (
 from flagquantum.ecosystem._default_linear_combination_oracles import _signature
 from flagquantum.ecosystem._generalized_qsp_component_library import (
     generalized_qsp_library_factories,
+)
+from flagquantum.ecosystem.legacy.thc_selection_factories import (
+    thc_selection_factories,
 )
 from tests.unit.test_component_hierarchy_control import compare_layers
 from tests.unit.test_generalized_qsp_component_library import (
@@ -109,7 +109,7 @@ def test_actual_opaque_source_child_preserves_available_calls_and_binding_refusa
 ) -> None:
     from qualtran import DecomposeNotImplementedError, DecomposeTypeError
 
-    from flagquantum.compiler.formats.legacy_su2_factories import _su2_factory
+    from flagquantum.ecosystem.legacy.su2_factories import _su2_factory
 
     source, factories = opaque_gqsp(power)
     source_graph = source.decompose_bloq()

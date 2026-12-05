@@ -10,7 +10,8 @@ from collections.abc import Sequence
 from math import atan2, cos, pi, sin
 from typing import cast
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..._component_trace.resource_generalization import RotationCall, ZeroCostCall
 from ..._component_trace.symbolic_math import SymbolicReal
 from ..primitives.global_phase import _finite_angle, global_phase_ir

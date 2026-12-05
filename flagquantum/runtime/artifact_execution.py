@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
+from flagquantum.core.ir.circuit import CircuitIR, MeasurementNode
 from flagquantum.runtime.results import ExecutionResult
 
 from ..core._artifacts import (
@@ -13,7 +14,6 @@ from ..core._artifacts import (
     CircuitArtifactBindingResult,
     ProgramArtifactV2,
 )
-from ..core.ir import CircuitIR, MeasurementNode
 from ..errors import ExecutionError
 from .execution import run
 

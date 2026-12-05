@@ -26,9 +26,6 @@ from flagquantum.algorithms.chemistry.factorization.thc_resource_model import (
     select_thc_signature,
     thc_rotations_signature,
 )
-from flagquantum.compiler.formats.legacy_bookkeeping_factories import (
-    bookkeeping_factories,
-)
 from flagquantum.compiler.formats.legacy_component_library import (
     deserialize_component_library,
     serialize_component_library,
@@ -37,18 +34,21 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
     ComponentFactory,
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_exchange_factories import exchange_factories
-from flagquantum.compiler.formats.legacy_fixed_gate_factories import (
-    fixed_gate_factories,
-)
-from flagquantum.compiler.formats.legacy_multi_control_factories import (
-    multi_control_factories,
-)
-from flagquantum.compiler.formats.legacy_thc_selection_factories import (
-    thc_selection_factories,
-)
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import verify_program_record
+from flagquantum.ecosystem.legacy.bookkeeping_factories import (
+    bookkeeping_factories,
+)
+from flagquantum.ecosystem.legacy.exchange_factories import exchange_factories
+from flagquantum.ecosystem.legacy.fixed_gate_factories import (
+    fixed_gate_factories,
+)
+from flagquantum.ecosystem.legacy.multi_control_factories import (
+    multi_control_factories,
+)
+from flagquantum.ecosystem.legacy.thc_selection_factories import (
+    thc_selection_factories,
+)
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_component_hierarchy_control import compare_layers
 from tests.unit.test_legacy_arithmetic_factories import _library

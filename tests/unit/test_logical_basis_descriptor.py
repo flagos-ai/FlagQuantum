@@ -20,8 +20,8 @@ from flagquantum.core.ir.program import (
 from flagquantum.core.ir.program.model import BasisVectorDescriptor
 from flagquantum.core.ir.program.physical import IsingContext
 from flagquantum.core.ir.program.physical_codec import native_program_to_dict
-from flagquantum.core.ir.program.register_types import opaque_register_type
-from flagquantum.core.ir.program.registers import Register, RegisterSide
+from flagquantum.core.types.register_types import opaque_register_type
+from flagquantum.core.types.registers import Register, RegisterSide
 from flagquantum.errors import SerializationError
 
 pytestmark = pytest.mark.unit

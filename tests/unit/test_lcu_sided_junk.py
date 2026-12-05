@@ -414,8 +414,8 @@ def test_symbolic_normalization_is_metadata_not_a_gate_parameter() -> None:
     )
     from flagquantum.algorithms.primitives.prepare_oracle import PrepareOracle
     from flagquantum.algorithms.primitives.qubitization_walk import QubitizationWalk
-    from flagquantum.core.ir.program.register_types import quantum_bit_type
-    from flagquantum.core.ir.program.registers import Register
+    from flagquantum.core.types.register_types import quantum_bit_type
+    from flagquantum.core.types.registers import Register
     from flagquantum.core.value_math import SymbolicReal
 
     norm = 2 * Symbol("lambda", positive=True) + 1
@@ -560,15 +560,15 @@ def test_whole_source_symbolic_typed_declarations_without_physical_coercion() ->
     from flagquantum.algorithms.primitives.select_block_encoding import (
         source_select_block_signature,
     )
-    from flagquantum.core.ir.program.register_types import (
+    from flagquantum.core.types.register_types import (
         bounded_unsigned_register_type,
         opaque_register_type,
         unsigned_register_type,
     )
-    from flagquantum.core.ir.program.registers import (
+    from flagquantum.core.types.registers import (
         Register as NativeRegister,
     )
-    from flagquantum.core.ir.program.registers import (
+    from flagquantum.core.types.registers import (
         RegisterSide,
     )
     from tests.unit.test_sparse_chemistry_prepare import _assert_sparse_signature

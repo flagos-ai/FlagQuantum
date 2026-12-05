@@ -14,12 +14,12 @@ import numpy as np
 import torch
 from numpy.typing import NDArray
 
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
+from flagquantum.simulation.numerics.value_dimensions import SymbolicArrayShape
 from flagquantum.simulation.tensor_network.controlled_tensor import (
     controlled_register_tensor,
 )
 from flagquantum.simulation.tensor_network.models import ContractionGraph
-from flagquantum.simulation.value_dimensions import SymbolicArrayShape
 from tests.unit.test_register_tensor import native_signature
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
@@ -242,7 +242,7 @@ def test_source_failure_order_and_child_invocation(failure: str) -> None:
 
 @pytest.mark.parametrize("failure", ["arity", "shape", "control_side"])
 def test_explicit_native_layout_validation(failure: str) -> None:
-    from flagquantum.core.ir.program.registers import (
+    from flagquantum.core.types.registers import (
         Register,
         RegisterSide,
         RegisterType,

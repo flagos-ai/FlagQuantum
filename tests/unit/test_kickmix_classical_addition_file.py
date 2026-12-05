@@ -14,7 +14,7 @@ from benchmarks.benchmark_physical_classical_addition import (
     benchmark_classical_addition,
     run_workload,
 )
-from flagquantum.compiler.formats.kmx_block_marks import encode_kmx_block_marks
+from flagquantum.compiler.formats.kmx.kmx_block_marks import encode_kmx_block_marks
 from flagquantum.compiler.lowering.reversible_phase_execution import (
     bind_reversible_phase_execution,
 )
@@ -26,7 +26,7 @@ from flagquantum.compiler.registers.arithmetic.physical_addition import (
 from flagquantum.compiler.registers.finite_field.coefficients import (
     ClassicalFieldCoefficient as C,
 )
-from flagquantum.core.classical_dataflow import ClassicalXor
+from flagquantum.core.classical.dataflow import ClassicalXor
 from tests.unit.measurement_checks import expand_reset_branches, forced_branch
 
 pytestmark = pytest.mark.unit

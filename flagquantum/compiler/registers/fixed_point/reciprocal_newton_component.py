@@ -6,11 +6,12 @@
 
 """Stored reciprocal Newton steps reuse exact square and live accumulation."""
 
+from flagquantum.core.types.register_types import fixed_point_register_type
+from flagquantum.core.types.registers import RegisterType
+from flagquantum.core.types.signatures import Signature
+
 from ....core.ir.program import ProgramRecord
 from ....core.ir.program.register_bindings import RegisterBinding
-from ....core.ir.program.register_types import fixed_point_register_type
-from ....core.ir.program.registers import RegisterType
-from ....core.ir.program.signatures import Signature
 from ..arithmetic.integer_square_component import integer_square_program
 from ..arithmetic.product_accumulation_component import product_accumulation_program
 from ..bits.bitwise_component import bitwise_word_program

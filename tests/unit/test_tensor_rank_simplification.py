@@ -239,12 +239,12 @@ def test_qualtran_dense_width_trigger_and_wide_register_consumer(
     from qualtran.simulation.tensor._dense import quimb_to_dense
 
     from examples.algorithms.tensor_rank_simplification import wide_state_network
-    from flagquantum.core.ir.program.registers import (
+    from flagquantum.core.types.registers import (
         Register,
         RegisterSide,
         RegisterType,
     )
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.signatures import Signature
     from flagquantum.simulation.tensor_network.register_tensor_binding import (
         contract_register_tensors,
     )
@@ -292,7 +292,7 @@ def test_real_bell_graph_provider_replacement_preserves_phase_and_gradient(
     from flagquantum.compiler.registers.component_tensor_expansion import (
         expand_component_root_for_tensor,
     )
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.signatures import Signature
     from flagquantum.simulation.tensor_network.component_tensor_nodes import (
         component_tensor_nodes_with_labels,
     )

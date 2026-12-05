@@ -21,18 +21,20 @@ from flagquantum.compiler.registers.control.multi_control_component import (
     multi_control_x_program,
 )
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.registers import Register, RegisterSide
-from flagquantum.drawer.basis_symbols import pauli_basis_qubit_symbol
-from flagquantum.drawer.control_symbols import (
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.drawer.registers.register_score import RegisterStep
+from flagquantum.drawer.registers.register_score_data import (
+    RegisterWireSymbolSupplier,
+    SymbolClass,
+)
+from flagquantum.drawer.symbols.basis_symbols import pauli_basis_qubit_symbol
+from flagquantum.drawer.symbols.control_symbols import (
     control_predicate_qubit_symbol,
     control_register_qubit_symbol,
     controlled_qubit_title,
 )
-from flagquantum.drawer.controlled_not_symbols import controlled_not_qubit_symbol
-from flagquantum.drawer.register_score import RegisterStep
-from flagquantum.drawer.register_score_data import (
-    RegisterWireSymbolSupplier,
-    SymbolClass,
+from flagquantum.drawer.symbols.controlled_not_symbols import (
+    controlled_not_qubit_symbol,
 )
 
 

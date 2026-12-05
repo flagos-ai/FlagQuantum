@@ -4,7 +4,8 @@
 
 """Horner multiply-add using shifted, pre-truncated contributions."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..arithmetic.addition import (
     add_adjoint_ir,
     add_constant_adjoint_ir,

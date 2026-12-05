@@ -4,8 +4,9 @@
 
 """Reverse stored curve controls through exact arithmetic and named source roles."""
 
+from flagquantum.core.types.signatures import Signature
+
 from ..core.ir.program import FunctionRecord, ProgramRecord
-from ..core.ir.program.signatures import Signature
 from ..core.value_math import SymbolicInt
 from ._elliptic_curve_adjoint_library import literal_curve_stage_adjoint
 from ._elliptic_curve_control_ports import (

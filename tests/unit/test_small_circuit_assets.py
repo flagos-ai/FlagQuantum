@@ -16,7 +16,7 @@ from flagquantum.circuit import Circuit
 from flagquantum.compiler.formats.kmb import decode_kmb, encode_kmb
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic.execution import run_dynamic
-from flagquantum.simulation.physical_basis_shots import (
+from flagquantum.simulation.basis.physical_basis_shots import (
     PackedBasisState,
     apply_packed_basis_records,
 )
@@ -174,7 +174,7 @@ def test_classical_add_asset_all_erasure_branches_and_dirty_restore(
     from flagquantum.compiler.lowering.reversible_phase_execution import (
         bind_reversible_phase_execution,
     )
-    from flagquantum.core.classical_dataflow import ClassicalXor
+    from flagquantum.core.classical.dataflow import ClassicalXor
     from tests.unit.circuit_asset_fixtures import program
 
     circuit = asset("iadd8_qc_2clean_6dirty.kmx")

@@ -6,7 +6,8 @@
 
 """Out-of-place unsigned addition and its measured source adjoint."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..primitives.and_compute import and_compute_ir, and_uncompute_ir
 from .out_of_place_addition_structure import out_of_place_addition_components
 

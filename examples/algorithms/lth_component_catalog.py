@@ -25,12 +25,12 @@ from flagquantum.compiler.registers.control.indexed_component_resource_model imp
 )
 from flagquantum.compiler.registers.phase.phase_family import phase_family_ir
 from flagquantum.core.ir import CircuitIR, Instruction
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     bounded_unsigned_register_type,
     quantum_bit_type,
 )
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
 
 
 @dataclass(frozen=True)

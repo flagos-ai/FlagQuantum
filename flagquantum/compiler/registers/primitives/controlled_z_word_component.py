@@ -6,11 +6,12 @@
 
 from dataclasses import replace
 
+from flagquantum.core.types.register_types import opaque_register_type, quantum_bit_type
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+
 from ....core.ir.program import ProgramRecord
 from ....core.ir.program.register_bindings import RegisterBinding
-from ....core.ir.program.register_types import opaque_register_type, quantum_bit_type
-from ....core.ir.program.registers import Register
-from ....core.ir.program.signatures import Signature
 from ....core.value_math import SymbolicInt
 from ..component_builder import ComponentProgramBuilder
 from ..component_control import _stored_control_adder, control_component_program

@@ -71,7 +71,7 @@ def test_generic_helper_reuses_default_tables_without_replacing_bounded_owner() 
         get_inverse_square_root_poly_coeffs,
     )
 
-    from flagquantum.algorithms.primitives.grid_inverse_sqrt import (
+    from flagquantum.algorithms.chemistry.grid.inverse_sqrt import (
         _HIGH,
         _LOW,
         grid_inverse_sqrt_qrom_data,

@@ -13,13 +13,13 @@ from torch import Tensor
 if TYPE_CHECKING:
     from torch import Generator
 
+    from flagquantum.core.ir.circuit import CircuitIR
     from flagquantum.core.measurement import OutputRequest
     from flagquantum.core.noise import NoiseModel
     from flagquantum.runtime.evolution import LindbladPlan
     from flagquantum.runtime.results import ExecutionResult
 
     from .circuit import Circuit
-    from .core.ir import CircuitIR
     from .core.ising import IsingBraidProgram
     from .gradients import GradientResult
     from .runtime.execution_plan import ExecutionPlan
@@ -42,7 +42,7 @@ def compile(
         2
     """
 
-    ir = import_module(".core.ir", __package__).ensure_circuit_ir(program)
+    ir = import_module(".core.ir.circuit", __package__).ensure_circuit_ir(program)
     if compiler is None or compiler == "flagquantum":
         if target is not None or target_qubits is not None:
             raise ValueError(
@@ -279,7 +279,9 @@ def run(
     # The module-presence test above excludes every LindbladPlan without importing
     # dynamics on the ordinary circuit path; express that lazy narrowing for typing.
     program_or_plan = cast("Circuit | CircuitIR | ExecutionPlan", program_or_plan)
-    import_module(".core.ir", __package__)._reject_native_circuit_input(program_or_plan)
+    import_module(".core.ir.circuit", __package__)._reject_native_circuit_input(
+        program_or_plan
+    )
 
     remote_requested = (
         compiler is not None or target is not None or target_qubits is not None
@@ -295,7 +297,7 @@ def run(
         selected_seed = getattr(options, "seed", None)
         measurements = None
         if outputs is not None:
-            ir = import_module(".core.ir", __package__).ensure_circuit_ir(
+            ir = import_module(".core.ir.circuit", __package__).ensure_circuit_ir(
                 program_or_plan
             )
             measurements = import_module(".observables", __package__).lower_outputs(
@@ -316,7 +318,7 @@ def run(
                     "shots must be None when executing an ExecutionPlan; the plan "
                     "already fixes its shot count"
                 )
-            ir = import_module(".core.ir", __package__).ensure_circuit_ir(
+            ir = import_module(".core.ir.circuit", __package__).ensure_circuit_ir(
                 program_or_plan
             )
             classical_control = import_module(".core.classical.control", __package__)
@@ -369,7 +371,7 @@ def run(
         ".runtime.dynamic.circuit", __package__
     ).DynamicCircuit
     if isinstance(program_or_plan, dynamic_circuit_type):
-        dynamic_ir = import_module(".core.ir", __package__).ensure_circuit_ir(
+        dynamic_ir = import_module(".core.ir.circuit", __package__).ensure_circuit_ir(
             program_or_plan
         )
         classical_control = import_module(".core.classical.control", __package__)
@@ -448,7 +450,7 @@ def run(
         )
 
         output = validate_azure_output(remote_program, outputs)
-        source = import_module(".core.ir", __package__).ensure_circuit_ir(
+        source = import_module(".core.ir.circuit", __package__).ensure_circuit_ir(
             remote_program
         )
         return execute_azure(
@@ -489,7 +491,9 @@ def run(
     _validate_quafu_shots(target, shots)
     if compiler is None:
         return execute_quafu(
-            import_module(".core.ir", __package__).ensure_circuit_ir(remote_program),
+            import_module(".core.ir.circuit", __package__).ensure_circuit_ir(
+                remote_program
+            ),
             output=output,
             compiler=None,
             target=target,
@@ -726,7 +730,7 @@ def plan(
         from .runtime._ising_plan import plan_ising
 
         return plan_ising(program, options=options, outputs=outputs)
-    ir = import_module(".core.ir", __package__).ensure_circuit_ir(program)
+    ir = import_module(".core.ir.circuit", __package__).ensure_circuit_ir(program)
     measurements = import_module(".observables", __package__).lower_outputs(
         outputs,
         n_qubits=ir.n_wires,

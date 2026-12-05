@@ -4,9 +4,9 @@ from flagquantum.core.classical.control import (
     instruction_condition_clauses,
     validate_classical_control,
 )
+from flagquantum.core.classical.dataflow import ClassicalXor, parse_classical_xor
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 
-from ....core.classical_dataflow import ClassicalXor, parse_classical_xor
-from ....core.ir import CircuitIR, Instruction
 from .swap import swap_bit_ir
 
 

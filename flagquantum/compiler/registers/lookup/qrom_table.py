@@ -15,8 +15,9 @@ from typing import cast
 import numpy as np
 from numpy.typing import ArrayLike
 
-from ....core.ir import Instruction
-from ....core.ir.program.signatures import Signature
+from flagquantum.core.ir.circuit import Instruction
+from flagquantum.core.types.signatures import Signature
+
 from ..._component_trace.resource_model import ComponentCost
 from ..._component_trace.symbolic_math import SymbolicInt, bit_length
 from ..layout.partition import RegisterLayout, partition_register

@@ -5,7 +5,8 @@
 
 """Bind signed Pauli leaves to the source bounded traversal."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..._component_trace.resource_model import ComponentCost, GateCost
 from ..bits.bitwise import _validate_wires
 from .unary_iteration import append_bounded_unary_tree, unary_iteration_workspace

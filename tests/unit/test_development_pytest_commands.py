@@ -13,9 +13,9 @@ from typing import Any
 import pytest
 
 from tests.unit.test_development_tools import REFERENCE
+from tools.ci.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 from tools.development import process, pytest_command
 from tools.development.changed_tests import changed_test_paths, comparison_revision
-from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 
 pytestmark = [
     pytest.mark.unit,

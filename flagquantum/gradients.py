@@ -9,6 +9,7 @@ from typing import Any
 
 import torch
 
+from flagquantum.core.ir.circuit import ensure_circuit_ir
 from flagquantum.core.operators.schema import OPERATOR_SCHEMAS, OperatorSchema
 
 from .core._parameter_occurrence import (
@@ -16,7 +17,6 @@ from .core._parameter_occurrence import (
     _circuit_profile_of,
     _occurrence_shift_rule,
 )
-from .core.ir import ensure_circuit_ir
 from .errors import CapabilityError, ValidationError
 from .simulation.numerics.finite_differences import (
     central_difference_gradient,

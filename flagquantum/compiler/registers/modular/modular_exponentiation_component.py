@@ -7,11 +7,15 @@
 from dataclasses import replace
 from math import gcd
 
+from flagquantum.core.types.register_types import (
+    quantum_bit_type,
+    unsigned_register_type,
+)
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
+
 from ....core.ir.program import FunctionRecord, ProgramRecord
 from ....core.ir.program.register_bindings import RegisterBinding
-from ....core.ir.program.register_types import quantum_bit_type, unsigned_register_type
-from ....core.ir.program.registers import Register, RegisterSide
-from ....core.ir.program.signatures import Signature
 from ..component_adjoint import adjoint_component_calls
 from ..component_basis_vectors import integer_basis_function
 from ..component_builder import ComponentProgramBuilder

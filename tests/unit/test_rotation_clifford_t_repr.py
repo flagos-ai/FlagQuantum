@@ -29,12 +29,16 @@ import numpy as np
 import torch
 
 from flagquantum import Circuit
+from flagquantum.compiler.synthesis.rotations import _clifford_t_repr as ctr
+from flagquantum.compiler.synthesis.rotations import _su2_ct
+from flagquantum.compiler.synthesis.rotations._clifford_t_operation import (
+    CliffordTOperation,
+)
+from flagquantum.compiler.synthesis.rotations._rotation_generation import (
+    generate_rotations_iter,
+)
 from flagquantum.ecosystem import _quirk_rotation
 from flagquantum.ecosystem.cirq._rotation_export import to_cirq
-from flagquantum.synth import _clifford_t_repr as ctr
-from flagquantum.synth import _su2_ct
-from flagquantum.synth._clifford_t_operation import CliffordTOperation
-from flagquantum.synth._rotation_generation import generate_rotations_iter
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 

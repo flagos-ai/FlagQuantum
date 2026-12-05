@@ -8,7 +8,8 @@
 
 """Sign-extension/truncation gates on a caller-owned prefix."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from .bitwise import fanout_ir
 
 

@@ -22,18 +22,18 @@ import pytest
 from sympy import Symbol
 
 from examples.algorithms.black_box_select_catalog import PackedHubbardSelectExample
-from flagquantum.algorithms.primitives.hubbard_select import SelectHubbard
+from flagquantum.algorithms.many_body.hubbard.select import SelectHubbard
 from flagquantum.compiler._component_trace.resource_model import (
     estimate_component_resources,
 )
 from flagquantum.compiler.registers.layout.select_partition import packed_select_layout
 from flagquantum.core.ir import Instruction
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     classical_bit_type,
     opaque_register_type,
     quantum_bit_type,
 )
-from flagquantum.core.ir.program.registers import Register, RegisterSide
+from flagquantum.core.types.registers import Register, RegisterSide
 from flagquantum.dynamic import DynamicCircuit
 from tests.unit.test_register_constant_addition import reference_arithmetic_gates
 from tests.unit.test_relative_controlled_swap import assert_source_dependencies

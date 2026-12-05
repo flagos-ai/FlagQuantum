@@ -19,13 +19,13 @@ import pytest
 from examples.algorithms import arithmetic_ui_export as native
 from examples.algorithms.word_child_decomposition import word_child_decomposition
 from flagquantum.compiler.registers.bits.bitwise_component import bitwise_word_program
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     opaque_register_type,
     signed_register_type,
     unsigned_register_type,
 )
-from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.register_score_data import register_score_data
+from flagquantum.drawer.components.component_score import component_register_score
+from flagquantum.drawer.registers.register_score_data import register_score_data
 from tests.unit.test_arithmetic_ui_export import originals as originals
 from tests.unit.test_basic_gate_child_decomposition import _label, _source_score
 from tests.unit.test_component_graph import _native_trace, _source, _source_trace
@@ -45,7 +45,7 @@ def test_full_bitwise_file_recursive_graph_and_fresh_drawings(
     from qualtran import QAny, QInt, QUInt
     from qualtran.bloqs.arithmetic.bitwise import BitwiseNot, Xor, XorK
 
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.signatures import Signature
 
     dtype = {
         "opaque": opaque_register_type,

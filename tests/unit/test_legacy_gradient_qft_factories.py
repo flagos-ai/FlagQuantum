@@ -24,9 +24,6 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
     ResolvedArgument,
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_gradient_qft_factories import (
-    gradient_qft_factories,
-)
 from flagquantum.compiler.registers.phase.gradient_qft_component import (
     gradient_qft_program,
 )
@@ -37,6 +34,9 @@ from flagquantum.core.ir.program import (
     verify_program_record,
 )
 from flagquantum.core.value_math import SymbolicInt
+from flagquantum.ecosystem.legacy.gradient_qft_factories import (
+    gradient_qft_factories,
+)
 from flagquantum.errors import SerializationError
 from tests.unit.test_component_graph import _native_trace, _source_trace
 from tests.unit.test_legacy_arithmetic_factories import _library

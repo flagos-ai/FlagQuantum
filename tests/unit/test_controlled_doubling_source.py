@@ -17,7 +17,7 @@ except ModuleNotFoundError as error:
 from flagquantum.compiler.registers.modular.controlled_doubling_component import (
     controlled_modular_doubling_program,
 )
-from flagquantum.core.ir.program.register_types import unsigned_register_type
+from flagquantum.core.types.register_types import unsigned_register_type
 from tests.unit.test_component_hierarchy_control import compare_layers
 from tests.unit.test_symbolic_modular_doubling_calls import (
     frozen_doubling_source as frozen_doubling_source,
@@ -36,7 +36,7 @@ def test_negative_control_source_wrapper(adjoint: bool) -> None:
     from flagquantum.compiler.formats.legacy_component_resolution import (
         resolve_component_program,
     )
-    from flagquantum.compiler.formats.legacy_modular_multiplication_factories import (
+    from flagquantum.ecosystem.legacy.modular_multiplication_factories import (
         modular_multiplication_factories,
     )
     from tests.unit.test_legacy_arithmetic_factories import _library
@@ -175,11 +175,11 @@ def test_source_constructor_roundtrip(adjoint: bool, depth: int) -> None:
     from flagquantum.compiler.formats.legacy_component_resolution import (
         resolve_component_program,
     )
-    from flagquantum.compiler.formats.legacy_modular_multiplication_factories import (
-        modular_multiplication_factories,
-    )
     from flagquantum.compiler.registers.component_definition_match import (
         matches_component_definition,
+    )
+    from flagquantum.ecosystem.legacy.modular_multiplication_factories import (
+        modular_multiplication_factories,
     )
     from tests.unit.test_legacy_arithmetic_factories import _library
 

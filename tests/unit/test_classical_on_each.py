@@ -13,8 +13,11 @@ try:
 except ModuleNotFoundError as error:
     unavailable_reference(error)
 
-from flagquantum.simulation.classical_on_each import on_each_classical_value
-from flagquantum.simulation.integer_encoding import integer_from_bits, integer_to_bits
+from flagquantum.simulation.classical.components.on_each import on_each_classical_value
+from flagquantum.simulation.encoding.integer_encoding import (
+    integer_from_bits,
+    integer_to_bits,
+)
 from tests.unit.test_classical_comparison import same_value
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
@@ -49,7 +52,7 @@ def original_child(kind="xz", inverse=False):
 
 def native_child(kind="xz", inverse=False):
     from examples.algorithms.classical_on_each_values import bit_xz
-    from flagquantum.simulation.classical_pauli_values import (
+    from flagquantum.simulation.classical.control.pauli_values import (
         x_classical_value,
         z_basis_phase,
     )
@@ -62,8 +65,10 @@ def native_child(kind="xz", inverse=False):
 
 
 def codec_pair(kind, width):
-    from flagquantum.simulation.classical_registers import bind_integer_register_values
-    from flagquantum.simulation.ones_complement_encoding import (
+    from flagquantum.simulation.classical.components.registers import (
+        bind_integer_register_values,
+    )
+    from flagquantum.simulation.encoding.ones_complement_encoding import (
         ones_complement_from_bits,
         ones_complement_to_bits,
         validate_ones_complement_value,
@@ -260,7 +265,7 @@ def test_fixed_bit_dtype_does_not_inherit_iteration_count_symbolic_parameters(wi
     from qualtran.bloqs.basic_gates import OnEach, XGate
     from qualtran.simulation.classical_sim import do_phased_classical_simulation
 
-    from flagquantum.simulation.bit_encoding import (
+    from flagquantum.simulation.encoding.bit_encoding import (
         bit_from_bits,
         bit_to_bits,
         validate_bit_value,
@@ -300,7 +305,7 @@ def test_bit_results_retain_source_float_type_until_uint8_join_collection(monkey
     from qualtran.bloqs.basic_gates import OnEach
     from qualtran.simulation.classical_sim import PhasedClassicalSimState
 
-    import flagquantum.simulation.classical_on_each as native
+    import flagquantum.simulation.classical.components.on_each as native
 
     class FloatIdentity(Bloq):
         @property

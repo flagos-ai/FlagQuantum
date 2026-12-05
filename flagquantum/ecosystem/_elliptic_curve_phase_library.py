@@ -9,14 +9,22 @@ from itertools import count
 
 import numpy as np
 
-from ..algorithms.primitives.elliptic_curve_phase_estimation import (
+from flagquantum.algorithms.cryptography.elliptic_curve_phase_estimation import (
     elliptic_curve_phase_signature,
 )
-from ..algorithms.primitives.elliptic_curve_point import ECPoint
-from ..compiler.formats.legacy_basis_vector_factories import (
+from flagquantum.algorithms.cryptography.elliptic_curve_point import ECPoint
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register
+from flagquantum.ecosystem.legacy.basis_vector_factories import (
     basis_vector_factories,
     x_basis_vector_factories,
 )
+from flagquantum.ecosystem.legacy.controlled_factories import (
+    controlled_via_and_factories,
+)
+from flagquantum.ecosystem.legacy.modular_addition_factories import _integer
+from flagquantum.ecosystem.legacy.word_factories import _rename_program
+
 from ..compiler.formats.legacy_component_arguments import (
     AffinePointArgument,
     ControlSpecification,
@@ -25,9 +33,6 @@ from ..compiler.formats.legacy_component_resolution import (
     ComponentFactory,
     ResolvedArgument,
 )
-from ..compiler.formats.legacy_controlled_factories import controlled_via_and_factories
-from ..compiler.formats.legacy_modular_addition_factories import _integer
-from ..compiler.formats.legacy_word_factories import _rename_program
 from ..compiler.registers.component_control import (
     ControlAdder,
     component_program_control_adder,
@@ -39,8 +44,6 @@ from ..compiler.registers.elliptic_curve.phase_estimation_component import (
     curve_phase_estimation_program,
 )
 from ..core.ir.program import FunctionRecord, ProgramRecord
-from ..core.ir.program.register_types import quantum_bit_type
-from ..core.ir.program.registers import Register
 from ..errors import SerializationError
 from ._elliptic_curve_control_library import elliptic_curve_control_factories
 from ._elliptic_curve_phase_context import PhaseContext

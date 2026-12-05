@@ -20,9 +20,6 @@ import pytest
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_select_swap_factories import (
-    select_swap_factories,
-)
 from flagquantum.compiler.registers.lookup.qrom_declaration import QromDeclaration
 from flagquantum.compiler.registers.lookup.select_swap_callees import (
     SelectSwapRouteCall,
@@ -33,6 +30,9 @@ from flagquantum.compiler.registers.lookup.select_swap_declaration import (
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import verify_program_record
+from flagquantum.ecosystem.legacy.select_swap_factories import (
+    select_swap_factories,
+)
 from tests._reference_dependencies import unavailable_reference
 
 try:
@@ -492,8 +492,8 @@ def test_source_failed_or_oversized_banks_refuse_before_allocation(
 def test_boolean_target_width_is_not_projected_into_a_different_source_load(
     data: tuple[int, ...],
 ) -> None:
-    from flagquantum.compiler.formats.legacy_qrom_factories import qrom_factories
     from flagquantum.core.ir.program import FunctionRecord
+    from flagquantum.ecosystem.legacy.qrom_factories import qrom_factories
     from tests.unit.test_register_constant_addition import reference_arithmetic_gates
 
     original = import_module("qualtran.bloqs.data_loading.qrom").QROM(

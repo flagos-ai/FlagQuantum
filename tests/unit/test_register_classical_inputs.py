@@ -25,15 +25,15 @@ from flagquantum.compiler.registers.component_classical import (
 )
 from flagquantum.compiler.registers.entry_bindings import entry_input_layout
 from flagquantum.compiler.registers.register_binding import bind_register_program
-from flagquantum.core.classical_dataflow import parse_classical_xor
+from flagquantum.core.classical.dataflow import parse_classical_xor
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.ir.program import Operation, ProgramRecord
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     classical_bit_type,
     quantum_bit_type,
 )
-from flagquantum.core.ir.program.registers import Register, RegisterSide, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
+from flagquantum.core.types.signatures import Signature
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic.execution import run_dynamic
 from tests.unit.classical_source_callbacks import (

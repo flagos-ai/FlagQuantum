@@ -13,11 +13,11 @@ from flagquantum.compiler.registers.primitives.pauli_gate import pauli_gate_ir
 from flagquantum.core.ir import CircuitIR
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.experimental.dynamic import run_dynamic
-from flagquantum.simulation.classical_controlled_values import (
+from flagquantum.simulation.classical.control.controlled_values import (
     controlled_basis_phase,
     controlled_classical_values,
 )
-from flagquantum.simulation.classical_pauli_values import (
+from flagquantum.simulation.classical.control.pauli_values import (
     diagonal_classical_values,
     x_classical_value,
     z_basis_phase,

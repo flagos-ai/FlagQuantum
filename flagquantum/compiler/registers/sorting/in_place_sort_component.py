@@ -9,9 +9,10 @@
 import numpy as np
 from numpy.typing import NDArray
 
+from flagquantum.core.types.registers import RegisterType
+
 from ....core.ir.program import ProgramRecord
 from ....core.ir.program.register_bindings import RegisterBinding
-from ....core.ir.program.registers import RegisterType
 from ..bits.bitwise_component import bitwise_word_program
 from ..component_builder import ComponentProgramBuilder
 from .bitonic_sort_component import bitonic_sort_program

@@ -8,7 +8,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from ..core.ir import CircuitIR, ensure_circuit_ir
+from flagquantum.core.ir.circuit import CircuitIR, ensure_circuit_ir
+
 from .history import TwinCalibrationHistory
 from .region import TwinConnectedRegion, TwinRegionCoverage
 from .region_model import TwinRegionModel

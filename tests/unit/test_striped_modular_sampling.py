@@ -8,13 +8,13 @@ from pathlib import Path
 import pytest
 
 from flagquantum.compiler.formats.kmb import KmxRecord
-from flagquantum.core._fixed_width_integer import FixedWidthInteger
-from flagquantum.simulation.fixed_width_sampling import sample_striped_modulo
-from flagquantum.simulation.physical_basis_rng import _mt19937_64
-from flagquantum.simulation.physical_basis_shots import (
+from flagquantum.core.types._fixed_width_integer import FixedWidthInteger
+from flagquantum.simulation.basis.physical_basis_rng import _mt19937_64
+from flagquantum.simulation.basis.physical_basis_shots import (
     PackedBasisState,
     apply_packed_basis_records,
 )
+from flagquantum.simulation.numerics.fixed_width_sampling import sample_striped_modulo
 
 pytestmark = pytest.mark.unit
 
@@ -91,7 +91,9 @@ def test_full_batch_and_input_ownership() -> None:
 
 
 def test_shared_span_source_mutations_and_draw_position() -> None:
-    from flagquantum.simulation.fixed_width_sampling import _sample_striped_modulo_into
+    from flagquantum.simulation.numerics.fixed_width_sampling import (
+        _sample_striped_modulo_into,
+    )
 
     fixture = Path(__file__).with_name("data") / "striped_sampling_aliases.jsonl"
     checked = 0
@@ -133,7 +135,7 @@ def test_shared_span_source_mutations_and_draw_position() -> None:
 def test_shared_span_validation_and_existing_entry_replacement(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import flagquantum.simulation.fixed_width_sampling as sampling
+    import flagquantum.simulation.numerics.fixed_width_sampling as sampling
 
     original = sampling._sample_striped_modulo_into
     calls: list[tuple[int, int]] = []
@@ -162,7 +164,9 @@ def test_shared_span_validation_and_existing_entry_replacement(
 
 
 def test_overlapping_full_batch_refuses_undefined_source_copy() -> None:
-    from flagquantum.simulation.fixed_width_sampling import _sample_striped_modulo_into
+    from flagquantum.simulation.numerics.fixed_width_sampling import (
+        _sample_striped_modulo_into,
+    )
 
     for output_offset, scratch_offset in ((0, 0), (0, 1), (1, 0)):
         with pytest.raises(ValueError, match="memcpy overlaps"):

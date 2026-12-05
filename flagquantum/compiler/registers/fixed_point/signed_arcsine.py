@@ -4,7 +4,8 @@
 
 """Signed wrapper for the Appendix D fixed-point arcsine."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..arithmetic.controlled_addition import (
     controlled_add_constant_adjoint_ir,
     controlled_add_constant_ir,

@@ -24,8 +24,8 @@ from flagquantum.compiler.registers.finite_field.addition_component import (
     field_addition_program,
 )
 from flagquantum.core.ir.program import verify_program_record
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.simulation.finite_field_addition import binary_field_encoding
+from flagquantum.core.types.signatures import Signature
+from flagquantum.simulation.classical.finite_field.addition import binary_field_encoding
 from tests.unit.test_basic_gate_child_decomposition import _source_score
 from tests.unit.test_component_graph import _native_trace, _source_trace
 from tests.unit.test_field_ui_export import originals as originals

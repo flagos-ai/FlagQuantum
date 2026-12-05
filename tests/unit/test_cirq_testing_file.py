@@ -13,9 +13,9 @@ except ModuleNotFoundError as error:
     unavailable_reference(error)
 import pytest
 
-from flagquantum.core.ir.program.register_types import opaque_register_type
-from flagquantum.core.ir.program.registers import Register, RegisterSide
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.register_types import opaque_register_type
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
 from flagquantum.ecosystem.cirq._legacy_t_complexity import LegacyTComplexity
 from flagquantum.ecosystem.cirq._testing import (
     CirqGateFixture,

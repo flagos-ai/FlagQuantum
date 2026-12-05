@@ -12,13 +12,13 @@ except ModuleNotFoundError as _reference_import_error:
 import pytest
 import torch
 
-from flagquantum.core.ir.program.registers import Register, RegisterSide, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.simulation.classical_register_codec import (
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
+from flagquantum.core.types.signatures import Signature
+from flagquantum.simulation.classical.components.register_codec import (
     decode_register_bits,
     encode_register_bits,
 )
-from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
+from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
 from flagquantum.simulation.tensor_network.classical_action_tensor import (
     classical_action_tensor,
 )
@@ -272,8 +272,8 @@ def test_field_default_rejects_malformed_projection(defect: str) -> None:
 def test_integer_default_does_not_resolve_optional_fields(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import flagquantum.simulation.classical_register_codec as owner
-    from flagquantum.core.ir.program.register_types import unsigned_register_type
+    import flagquantum.simulation.classical.components.register_codec as owner
+    from flagquantum.core.types.register_types import unsigned_register_type
 
     monkeypatch.setattr(
         owner,

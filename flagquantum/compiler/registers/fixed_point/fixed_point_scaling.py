@@ -5,7 +5,8 @@
 
 """Term-truncated products of unsigned fixed-point fractions."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..arithmetic.controlled_addition import (
     controlled_add_adjoint_ir,
     controlled_add_ir,

@@ -7,23 +7,27 @@
 from collections.abc import Mapping
 from functools import partial
 
-from ..algorithms.primitives.single_factorization_encoding_model import (
+from flagquantum.algorithms.chemistry.factorization.single_factorization_encoding_model import (
     source_single_factorization_block_signature,
     source_single_factorization_one_body_signature,
 )
-from ..algorithms.primitives.single_factorization_resource_model import (
+from flagquantum.algorithms.chemistry.factorization.single_factorization_resource_model import (
     source_single_factorization_inner_prepare_signature,
     source_single_factorization_outer_prepare_signature,
     source_single_factorization_select_signature,
 )
+from flagquantum.core.types.register_types import opaque_register_type
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+from flagquantum.ecosystem.legacy.exchange_factories import exchange_factories
+from flagquantum.ecosystem.legacy.fixed_gate_factories import fixed_gate_factories
+from flagquantum.ecosystem.legacy.modular_addition_factories import _integer
+from flagquantum.ecosystem.legacy.word_factories import _rename_program
+
 from ..compiler.formats.legacy_component_resolution import (
     ComponentFactory,
     ResolvedArgument,
 )
-from ..compiler.formats.legacy_exchange_factories import exchange_factories
-from ..compiler.formats.legacy_fixed_gate_factories import fixed_gate_factories
-from ..compiler.formats.legacy_modular_addition_factories import _integer
-from ..compiler.formats.legacy_word_factories import _rename_program
 from ..compiler.registers.preparation.identity_preparation_component import (
     identity_preparation_program,
 )
@@ -35,9 +39,6 @@ from ..compiler.registers.preparation.single_factorization_component import (
     single_factorization_one_body_program,
 )
 from ..core.ir.program import FunctionRecord, ProgramRecord
-from ..core.ir.program.register_types import opaque_register_type
-from ..core.ir.program.registers import Register
-from ..core.ir.program.signatures import Signature
 from ..core.value_math import SymbolicInt
 from ..errors import SerializationError
 from ._nu_preparation_library import _finite

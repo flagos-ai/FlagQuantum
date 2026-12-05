@@ -9,7 +9,7 @@ from typing import Any, Literal
 import pytest
 
 from flagquantum import Circuit
-from flagquantum.algorithms.primitives.hubbard_majorana import HubbardMajorana
+from flagquantum.algorithms.many_body.hubbard.majorana import HubbardMajorana
 from flagquantum.compiler._component_trace.resource_model import (
     estimate_component_resources,
 )

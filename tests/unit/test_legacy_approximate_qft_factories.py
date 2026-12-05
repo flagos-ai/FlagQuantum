@@ -17,9 +17,6 @@ import torch
 from flagquantum.algorithms.primitives.approximate_qft import (
     approximate_qft_workspace_size,
 )
-from flagquantum.compiler.formats.legacy_approximate_qft_factories import (
-    approximate_qft_factories,
-)
 from flagquantum.compiler.formats.legacy_component_resolution import (
     ResolvedArgument,
     resolve_component_program,
@@ -34,6 +31,9 @@ from flagquantum.core.ir.program import (
     verify_program_record,
 )
 from flagquantum.core.value_math import SymbolicInt
+from flagquantum.ecosystem.legacy.approximate_qft_factories import (
+    approximate_qft_factories,
+)
 from flagquantum.errors import SerializationError
 from tests.unit.test_component_graph import _native_trace, _source_trace
 from tests.unit.test_legacy_arithmetic_factories import _library

@@ -12,8 +12,8 @@ from pathlib import Path
 import pytest
 
 from tests.unit.test_development_tools import REFERENCE
+from tools.ci.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 from tools.development import notebook_catalog as native
-from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]

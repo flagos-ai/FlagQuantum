@@ -5,6 +5,8 @@
 
 """Recursive Fourier transform with an explicit phase-gradient register."""
 
+from flagquantum.core.ir.circuit import Instruction
+
 from ...compiler.registers.arithmetic.integer_product import (
     integer_product_requirements,
 )
@@ -12,7 +14,6 @@ from ...compiler.registers.arithmetic.product_accumulation import (
     product_accumulation_ir,
 )
 from ...compiler.registers.bits.bitwise import _validate_wires
-from ...core.ir import Instruction
 
 
 def qft_phase_gradient_requirements(width: int) -> tuple[int, int]:

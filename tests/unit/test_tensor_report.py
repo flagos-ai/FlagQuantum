@@ -29,9 +29,9 @@ from flagquantum.simulation.tensor_network.component_tensor_nodes import (
 from flagquantum.simulation.tensor_network.models import TensorNetworkNode
 from tests.unit.test_component_tensor_nodes import fixture, h_supplier, order
 from tests.unit.test_development_tools import REFERENCE, load_source
+from tools.ci.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 from tools.development import tensor_report
 from tools.development.process_deadlines import ProcessDeadlineExecutor
-from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 

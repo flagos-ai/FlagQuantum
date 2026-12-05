@@ -18,14 +18,14 @@ import pytest
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_thc_preparation_factories import (
-    thc_preparation_factories,
-)
 from flagquantum.compiler.registers.component_definition_match import (
     matches_component_definition,
 )
 from flagquantum.compiler.registers.primitives.identity import register_identity_program
 from flagquantum.core.ir.program import verify_program_record
+from flagquantum.ecosystem.legacy.thc_preparation_factories import (
+    thc_preparation_factories,
+)
 from tests.unit.test_component_hierarchy_control import compare_layers
 from tests.unit.test_legacy_arithmetic_factories import _library
 from tests.unit.test_multi_control_component import atomic_leaves

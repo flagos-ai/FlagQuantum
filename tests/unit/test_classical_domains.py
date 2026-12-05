@@ -12,15 +12,19 @@ except ModuleNotFoundError as _reference_import_error:
     unavailable_reference(_reference_import_error)
 import pytest
 
-from flagquantum.core.ir.program.registers import Register, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.simulation.classical_domains import register_classical_domain
-from flagquantum.simulation.classical_truth_table import (
+from flagquantum.core.types.registers import Register, RegisterType
+from flagquantum.core.types.signatures import Signature
+from flagquantum.simulation.classical.arithmetic.integer_values import (
+    integer_word_domain,
+)
+from flagquantum.simulation.classical.components.domains import (
+    register_classical_domain,
+)
+from flagquantum.simulation.classical.components.truth_table import (
     classical_truth_table,
     format_classical_truth_table,
     register_classical_truth_table,
 )
-from flagquantum.simulation.integer_values import integer_word_domain
 from tests.unit.test_classical_register_codec import KINDS, pair
 from tests.unit.test_finite_field_metadata import CASES, field_pair
 
@@ -99,7 +103,7 @@ def test_integer_source_domain_including_zero_width(width: int, signed: bool) ->
 def test_bound_is_not_repaired_to_capacity(bound: int) -> None:
     from qualtran._infra.data_types import BQUInt
 
-    from flagquantum.core.ir.program.register_types import (
+    from flagquantum.core.types.register_types import (
         bounded_unsigned_register_type,
     )
 
@@ -113,7 +117,7 @@ def test_bound_is_not_repaired_to_capacity(bound: int) -> None:
 def test_montgomery_domain_keeps_source_modulus_policy(modulus: int | None) -> None:
     from qualtran._infra.data_types import QMontgomeryUInt
 
-    from flagquantum.core.ir.program.register_types import montgomery_register_type
+    from flagquantum.core.types.register_types import montgomery_register_type
 
     dtype = montgomery_register_type(3, 3)
     parameters = () if modulus is None else (("modulus", modulus),)

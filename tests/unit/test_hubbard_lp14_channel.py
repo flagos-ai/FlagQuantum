@@ -19,7 +19,7 @@ from flagquantum.compiler.registers.phase.textbook_qft_component import (
 )
 from flagquantum.core.ir import Instruction
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from flagquantum.ecosystem._hubbard_walk_component_library import (
     capture_hubbard_walk_context,
 )

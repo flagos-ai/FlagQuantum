@@ -36,12 +36,12 @@ from flagquantum.compiler.registers.finite_field.field_multiplication import (
 from flagquantum.compiler.registers.finite_field.linear_resource_model import (
     source_binary_linear_resource_formula,
 )
-from flagquantum.simulation.finite_field_addition import binary_field_encoding
-from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
-from flagquantum.simulation.finite_field_frobenius import (
+from flagquantum.simulation.classical.finite_field.addition import binary_field_encoding
+from flagquantum.simulation.classical.finite_field.frobenius import (
     field_frobenius_classical_value,
     field_frobenius_matrix,
 )
+from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
 from tests.unit.source_example_protocols import source_example_protocols
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

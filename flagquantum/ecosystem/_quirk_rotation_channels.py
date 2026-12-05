@@ -17,7 +17,11 @@
 
 """Quirk adapters for exact-ring rotation channels."""
 
-from ..synth._rotation_channels import ProjectiveChannel, UnitaryChannel
+from flagquantum.compiler.synthesis.rotations._rotation_channels import (
+    ProjectiveChannel,
+    UnitaryChannel,
+)
+
 from ._quirk_rotation import to_quirk
 
 

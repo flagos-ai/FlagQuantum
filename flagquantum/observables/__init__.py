@@ -13,6 +13,7 @@ from typing import cast as cast
 
 import torch as torch
 
+from flagquantum.core.ir.circuit import MeasurementNode as MeasurementNode
 from flagquantum.core.measurement import OutputRequest as OutputRequest
 from flagquantum.core.measurement import counts as counts
 from flagquantum.core.measurement import density_matrix as density_matrix
@@ -32,7 +33,6 @@ from flagquantum.core.operators.observable import _PauliTerm as _PauliTerm
 from ..core._qubit_aliases import OMITTED as OMITTED
 from ..core._qubit_aliases import Omitted as Omitted
 from ..core._qubit_aliases import warn_qubit_alias as warn_qubit_alias
-from ..core.ir import MeasurementNode as MeasurementNode
 from ..errors import CapabilityError as CapabilityError
 
 __all__ = (

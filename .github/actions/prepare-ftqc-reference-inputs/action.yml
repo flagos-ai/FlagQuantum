@@ -11,7 +11,7 @@ runs:
     - name: Acquire and verify frozen source files
       shell: bash
       run: |
-        python tools/ftqc_source_inputs.py \
+        python tools/ci/ftqc_source_inputs.py \
           --archive-cache "${RUNNER_TEMP}/ftqc-source-archives" \
           --destination ../ftqc-reference-env
     - name: Supply verified assets omitted from the reference wheel

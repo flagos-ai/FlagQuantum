@@ -12,11 +12,12 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
-from ...core.ir.program.registers import Register, RegisterSide
-from ...core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
+from flagquantum.simulation.numerics.value_dimensions import ArrayValue
+
 from ...core.value_math import SymbolicInt, SymbolicReal
 from ...core.value_parameters import is_symbolic_value
-from ..value_dimensions import ArrayValue
 
 
 def register_word_shapes(

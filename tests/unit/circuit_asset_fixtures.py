@@ -6,11 +6,11 @@ from flagquantum.compiler.artifacts.reversible_phase import (
     ReversiblePhaseOperation,
     ReversiblePhaseProgram,
 )
-from flagquantum.compiler.formats.kmx_circuit import KmxCircuit, read_kmx_circuit
+from flagquantum.compiler.formats.kmx.kmx_circuit import KmxCircuit, read_kmx_circuit
 from flagquantum.compiler.lowering.reversible_phase_execution import (
     bind_reversible_phase_execution,
 )
-from flagquantum.core.classical_dataflow import ClassicalXor
+from flagquantum.core.classical.dataflow import ClassicalXor
 from flagquantum.core.ir import Instruction
 
 ASSETS = Path(__file__).with_name("data") / "circuit_assets"

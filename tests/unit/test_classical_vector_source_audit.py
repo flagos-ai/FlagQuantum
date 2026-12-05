@@ -22,8 +22,8 @@ from flagquantum.compiler.registers.component_classical_vectors import (
     flank_component_with_classical_vectors,
 )
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.registers import Register, RegisterSide, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
+from flagquantum.core.types.signatures import Signature
 
 if TYPE_CHECKING:
     from qualtran.simulation.classical_sim import ClassicalValT

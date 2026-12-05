@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 import torch
 
-from flagquantum.algorithms.primitives.ising_evolution import (
+from flagquantum.algorithms.many_body.ising.evolution import (
     IsingXUnitary,
     IsingZZUnitary,
 )

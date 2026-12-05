@@ -6,7 +6,8 @@
 
 """Modular subtraction with the literal source constant-adder adjoint."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..arithmetic.addition import add_constant_adjoint_ir, add_constant_ir
 from ..bits.bitwise import bitwise_not_ir
 from .modular_addition import _modular_workspace, modular_add_adjoint_ir, modular_add_ir

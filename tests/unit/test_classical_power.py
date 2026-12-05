@@ -13,7 +13,7 @@ try:
 except ModuleNotFoundError as error:
     unavailable_reference(error)
 
-from flagquantum.simulation.classical_power import power_classical_values
+from flagquantum.simulation.classical.arithmetic.power import power_classical_values
 from tests.unit.test_classical_comparison import same_value
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
@@ -50,7 +50,7 @@ def test_constructor_and_full_graph_numeric_count_dispatch_match_original(count,
     from qualtran.bloqs.basic_gates import Power, XGate
     from qualtran.simulation.classical_sim import do_phased_classical_simulation
 
-    from flagquantum.simulation.classical_pauli_values import x_classical_value
+    from flagquantum.simulation.classical.control.pauli_values import x_classical_value
 
     seen = []
 
@@ -94,7 +94,7 @@ def test_non_thru_guard_precedes_symbolic_protocol_and_any_child_call():
 
 
 def test_ordered_child_assign_phase_and_top_level_keyword_copy(monkeypatch):
-    import flagquantum.simulation.classical_power as native
+    import flagquantum.simulation.classical.arithmetic.power as native
 
     values, events, identities = {"q": 0}, [], []
 

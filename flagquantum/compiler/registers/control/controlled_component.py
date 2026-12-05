@@ -8,7 +8,8 @@
 
 from collections.abc import Callable
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..bits.bitwise import _validate_wires
 from .control_predicate import ControlRegister, bind_control_registers
 from .multi_control import multi_and_ir

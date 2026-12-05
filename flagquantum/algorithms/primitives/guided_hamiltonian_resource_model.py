@@ -11,15 +11,16 @@ import math
 from dataclasses import dataclass
 from functools import cached_property
 
+from flagquantum.core.types.register_types import (
+    fixed_point_register_type,
+    opaque_register_type,
+)
+from flagquantum.core.types.signatures import Signature
+
 from ...compiler._component_trace.call_graph import (
     SymbolicCallGraph,
     symbolic_call_graph,
 )
-from ...core.ir.program.register_types import (
-    fixed_point_register_type,
-    opaque_register_type,
-)
-from ...core.ir.program.signatures import Signature
 from ...core.value_math import SymbolicInt, SymbolicReal, ceil, log2
 from ...core.value_parameters import is_symbolic_value
 

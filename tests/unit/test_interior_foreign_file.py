@@ -28,15 +28,15 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
 from flagquantum.compiler.registers.component_graph import iter_component_calls
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.simulation.classical_bit_binding import (
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+from flagquantum.simulation.classical.arithmetic.swap import swap_classical_values
+from flagquantum.simulation.classical.components.bit_binding import (
     allocate_classical_value,
     free_classical_value,
 )
-from flagquantum.simulation.classical_swap import swap_classical_values
-from flagquantum.simulation.component_classical_state import ComponentClassicalState
-from flagquantum.simulation.integer_encoding import integer_from_bits
+from flagquantum.simulation.classical.components.state import ComponentClassicalState
+from flagquantum.simulation.encoding.integer_encoding import integer_from_bits
 from flagquantum.simulation.tensor_network.component_dense import (
     contract_component_tensors,
 )

@@ -8,7 +8,7 @@ from typing import TypedDict
 import pytest
 from typing_extensions import NotRequired
 
-from flagquantum.compiler.formats.unsigned_word import (
+from flagquantum.compiler.formats._shared.unsigned_word import (
     format_unsigned_word,
     parse_unsigned_word,
 )

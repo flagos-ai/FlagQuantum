@@ -5,7 +5,8 @@
 
 """Bind ordinary and retained-chain field inverse source wrappers."""
 
-from ....core._binary_field import BinaryField
+from flagquantum.core.types._binary_field import BinaryField
+
 from ..._component_trace.trace import ComponentCall
 from ...artifacts.reversible_phase import ReversiblePhaseProgram
 from ..layout.operand_word import bind_quantum_word

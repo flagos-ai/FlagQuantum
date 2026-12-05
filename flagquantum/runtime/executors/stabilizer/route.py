@@ -15,7 +15,8 @@ from typing import Any
 
 import torch
 
-from ....core.ir import CircuitIR
+from flagquantum.core.ir.circuit import CircuitIR
+
 from ....errors import CapabilityError, ValidationError
 from ...execution_plan import ExecutionPlan
 from ...planner import plan_advanced as build_plan

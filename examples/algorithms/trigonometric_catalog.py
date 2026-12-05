@@ -17,7 +17,7 @@ from flagquantum.compiler.registers.fixed_point.arcsine_declaration import (
 from flagquantum.compiler.registers.lookup.arctangent_declaration import (
     ArctangentDeclaration,
 )
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 
 TrigExample = tuple[str, Signature, dict[Hashable, SymbolicInt]]
 

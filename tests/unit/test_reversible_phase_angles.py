@@ -18,7 +18,7 @@ from flagquantum.compiler.artifacts.reversible_phase import (
 from flagquantum.compiler.formats.kmx import decode_kmx, encode_kmx
 from flagquantum.compiler.lowering import reversible_phase_execution as binding
 from flagquantum.compiler.lowering.reversible_phase import lower_reversible_phase
-from flagquantum.core.classical_dataflow import ClassicalXor
+from flagquantum.core.classical.dataflow import ClassicalXor
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.errors import CapabilityError

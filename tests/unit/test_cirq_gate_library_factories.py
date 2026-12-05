@@ -225,10 +225,10 @@ def test_other_controlled_children_delegate_to_their_existing_owner() -> None:
     from qualtran._infra.controlled import Controlled, CtrlSpec
     from qualtran.bloqs.basic_gates.hadamard import Hadamard
 
-    from flagquantum.compiler.formats.legacy_controlled_factories import (
+    from flagquantum.ecosystem.legacy.controlled_factories import (
         controlled_via_and_factories,
     )
-    from flagquantum.compiler.formats.legacy_fixed_gate_factories import (
+    from flagquantum.ecosystem.legacy.fixed_gate_factories import (
         fixed_gate_factories,
     )
 
@@ -266,7 +266,7 @@ def test_explicit_adjoint_matches_original_graph_and_all_small_histories(
     from qualtran._infra.adjoint import Adjoint
     from qualtran.bloqs.basic_gates.global_phase import GlobalPhase
 
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.signatures import Signature
     from flagquantum.ecosystem.cirq._named_gate_definitions import _NamedGateDefinitions
     from flagquantum.ecosystem.cirq._register_import import (
         _operation_ports,
@@ -486,12 +486,12 @@ def test_external_adjoint_validation_and_independent_owner_delegation() -> None:
     from qualtran._infra.adjoint import Adjoint
     from qualtran.bloqs.basic_gates.s_gate import SGate
 
-    from flagquantum.compiler.formats.legacy_fixed_gate_factories import (
+    from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
+    from flagquantum.core.types.register_types import quantum_bit_type
+    from flagquantum.core.types.registers import Register
+    from flagquantum.ecosystem.legacy.fixed_gate_factories import (
         fixed_gate_factories,
     )
-    from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
-    from flagquantum.core.ir.program.register_types import quantum_bit_type
-    from flagquantum.core.ir.program.registers import Register
 
     fixed = fixed_gate_factories()
     calls = []
@@ -1030,7 +1030,7 @@ def test_controlled_private_work_retains_source_lifetimes_and_complex_operator(
     from flagquantum.compiler.registers.component_control import (
         quantum_control_signature,
     )
-    from flagquantum.core.ir.program.register_types import quantum_bit_type
+    from flagquantum.core.types.register_types import quantum_bit_type
     from flagquantum.ecosystem.cirq._controlled_gate_inverse import (
         controlled_inverse_program,
     )
@@ -1101,7 +1101,7 @@ def test_controlled_private_work_rejects_borrowed_workspace() -> None:
     from flagquantum.compiler.registers.component_control import (
         quantum_control_signature,
     )
-    from flagquantum.core.ir.program.register_types import quantum_bit_type
+    from flagquantum.core.types.register_types import quantum_bit_type
     from flagquantum.ecosystem.cirq._controlled_gate_inverse import (
         controlled_inverse_program,
     )

@@ -13,7 +13,8 @@
 from collections.abc import Callable, Iterator
 from typing import Literal
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..._component_trace.qec_gate_cost import query_qec_gate_cost
 from ..._component_trace.resource_generalization import (
     CliffordCall,

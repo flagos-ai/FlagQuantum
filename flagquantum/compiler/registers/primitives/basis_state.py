@@ -9,7 +9,8 @@
 
 from typing import Literal
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..._component_trace.resource_generalization import ZeroCostCall
 from ..bits.bitwise import _validate_wires
 

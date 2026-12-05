@@ -3,6 +3,11 @@
 from collections.abc import Iterator
 from typing import Any
 
+from flagquantum.compiler.lowering.program_calls import _expand
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
+from flagquantum.core.types.registers import RegisterSide
+from flagquantum.core.types.signatures import Signature
+
 from ...compiler.registers.arithmetic.integer_product_component import (
     integer_product_program,
 )
@@ -23,13 +28,9 @@ from ...compiler.registers.fixed_point.fixed_point_square_component import (
 )
 from ...compiler.registers.fixed_point.reciprocal_component import reciprocal_program
 from ...compiler.registers.primitives.circuit_binding import restore_output_order_ir
-from ...compiler.registers.program_calls import _expand
 from ...compiler.registers.register_binding import bind_register_program
-from ...core.ir import CircuitIR, Instruction
 from ...core.ir.program import ProgramRecord
 from ...core.ir.program.register_verifier import executable_register_width
-from ...core.ir.program.registers import RegisterSide
-from ...core.ir.program.signatures import Signature
 from ._register_export import export_register_cirq
 from .conversion import _cirq
 

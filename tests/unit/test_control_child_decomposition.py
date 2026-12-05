@@ -20,9 +20,9 @@ from examples.algorithms.control_child_decomposition import control_child_decomp
 from flagquantum.compiler.registers.control.multi_control_component import (
     multi_control_x_program,
 )
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.register_score_data import register_score_data
+from flagquantum.core.types.signatures import Signature
+from flagquantum.drawer.components.component_score import component_register_score
+from flagquantum.drawer.registers.register_score_data import register_score_data
 from tests.unit.test_basic_gate_child_decomposition import _label, _source_score
 from tests.unit.test_component_graph import _native_trace, _source, _source_trace
 from tests.unit.test_register_gate_ui_export import _canonical_score

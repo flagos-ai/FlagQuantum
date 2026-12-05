@@ -10,6 +10,13 @@ from typing import TypeAlias
 
 from sympy import log
 
+from flagquantum.core.types.register_types import (
+    fixed_point_register_type,
+    unsigned_register_type,
+)
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+
 from ...compiler._component_trace.call_graph import (
     SymbolicCallGraph,
     symbolic_call_graph,
@@ -19,12 +26,6 @@ from ...compiler._component_trace.symbolic_math import SymbolicInt, smax
 from ...compiler.registers.resources.symbolic_resource_model import (
     SymbolicResourceFormula,
 )
-from ...core.ir.program.register_types import (
-    fixed_point_register_type,
-    unsigned_register_type,
-)
-from ...core.ir.program.registers import Register
-from ...core.ir.program.signatures import Signature
 
 
 @dataclass(frozen=True)

@@ -11,10 +11,10 @@ import pytest
 
 from tests.unit.test_development_tools import REFERENCE
 from tests.unit.test_documentation_commands import original_command
+from tools.ci.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 from tools.development import incremental_coverage as native
 from tools.development import process
 from tools.development.environment import PreparedEnvironment
-from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 
 pytestmark = [
     pytest.mark.unit,

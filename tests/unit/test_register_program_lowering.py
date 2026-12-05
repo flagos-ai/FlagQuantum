@@ -5,8 +5,8 @@ from typing import Any
 
 import pytest
 
-from flagquantum.compiler.registers.program_calls import inline_program_calls
-from flagquantum.compiler.registers.register_programs import lower_register_program
+from flagquantum.compiler.lowering.program_calls import inline_program_calls
+from flagquantum.compiler.lowering.register_program import lower_register_program
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import (
     BlockRecord,
@@ -17,7 +17,7 @@ from flagquantum.core.ir.program import (
     program_to_circuit,
     verify_program_record,
 )
-from flagquantum.core.ir.program.registers import Register, RegisterType
+from flagquantum.core.types.registers import Register, RegisterType
 from tests._reference_dependencies import unavailable_reference
 
 try:
@@ -229,7 +229,7 @@ def test_primitive_parameters_and_measurement_feedback_survive_packed_boundary()
     values = dict(zip(leaf.blocks[0].arguments, call.operands, strict=True))
     current = max(value.index for op in block.operations for value in op.results) + 1
     inlined = []
-    from flagquantum.compiler.registers.program_calls import _remap_conditions
+    from flagquantum.compiler.lowering.program_calls import _remap_conditions
 
     for op in leaf.blocks[0].operations:
         results = tuple(

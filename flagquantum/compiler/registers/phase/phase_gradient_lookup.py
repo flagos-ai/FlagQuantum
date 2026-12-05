@@ -9,8 +9,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ....core.ir import Instruction
-from ....core.ir.program.signatures import Signature
+from flagquantum.core.ir.circuit import Instruction
+from flagquantum.core.types.signatures import Signature
+
 from ..._component_trace.symbolic_math import SymbolicInt
 from ..bits.bitwise import _validate_wires
 from ..lookup.qrom_table import QromTable

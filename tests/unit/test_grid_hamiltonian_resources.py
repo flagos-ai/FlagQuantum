@@ -8,12 +8,12 @@ from examples.algorithms.grid_hamiltonian_resources import (
     grid_tutorial_call_graph,
     main,
 )
-from flagquantum.algorithms.primitives.grid_inverse_sqrt import (
+from flagquantum.algorithms.chemistry.grid.inverse_sqrt import (
     source_grid_inverse_sqrt_newton_cost,
     source_grid_inverse_sqrt_polynomial_cost,
 )
-from flagquantum.algorithms.primitives.grid_kinetic import source_grid_kinetic_cost
-from flagquantum.algorithms.primitives.grid_potential_resource_model import (
+from flagquantum.algorithms.chemistry.grid.kinetic import source_grid_kinetic_cost
+from flagquantum.algorithms.chemistry.grid.potential_resource_model import (
     source_grid_pair_potential_cost,
     source_grid_potential_cost,
 )
@@ -125,7 +125,7 @@ def test_immediate_grid_tutorial_calls(case):
     from qualtran.bloqs.chemistry.trotter.grid_ham.qvr import _qvr
     from qualtran.resource_counting.generalizers import ignore_split_join
 
-    from flagquantum.algorithms.primitives.grid_qvr import source_grid_qvr_cost
+    from flagquantum.algorithms.chemistry.grid.qvr import source_grid_qvr_cost
 
     if case == "polynomial":
         source, model = _poly_inv_sqrt(), source_grid_inverse_sqrt_polynomial_cost(

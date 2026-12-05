@@ -24,11 +24,11 @@ from flagquantum.compiler.formats.legacy_component_library import (
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_shaped_fixture_factories import (
-    shaped_fixture_factories,
-)
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import Instruction
+from flagquantum.ecosystem.legacy.shaped_fixture_factories import (
+    shaped_fixture_factories,
+)
 from flagquantum.errors import SerializationError
 from tests.unit.large_register_fixture import large_fixture_ir
 from tests.unit.register_source_workspace import source_workspace_gates

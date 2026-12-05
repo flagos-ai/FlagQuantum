@@ -28,8 +28,8 @@ import torch
 from numpy.typing import NDArray
 
 from flagquantum import Circuit
-from flagquantum.synth import _rotation_math as mc
-from flagquantum.synth import _su2_ct, _zsqrt2, _zw
+from flagquantum.compiler.synthesis.rotations import _rotation_math as mc
+from flagquantum.compiler.synthesis.rotations import _su2_ct, _zsqrt2, _zw
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
@@ -120,7 +120,9 @@ def test_rescale(g: _su2_ct.SU2CliffordT, config: mc.MathConfig | None) -> None:
 
 
 def test_num_t_gates() -> None:
-    from flagquantum.synth._rotation_generation import generate_cliffords
+    from flagquantum.compiler.synthesis.rotations._rotation_generation import (
+        generate_cliffords,
+    )
 
     for clifford in generate_cliffords():
         assert clifford.num_t_gates() == 0

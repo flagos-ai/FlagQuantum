@@ -12,20 +12,26 @@ from typing import cast
 import numpy as np
 from numpy.typing import NDArray
 
-from flagquantum.algorithms.first_quantization import first_quantization_signature
-from flagquantum.algorithms.first_quantization_resource_model import (
-    source_prepare_first_quantization_cost,
-    source_select_first_quantization_cost,
-)
-from flagquantum.algorithms.primitives.double_factorization_encoding_model import (
+from flagquantum.algorithms.chemistry.factorization.double_factorization_encoding_model import (
     source_double_factorization_block_encoding_cost,
+)
+from flagquantum.algorithms.chemistry.factorization.thc_chemistry_data import (
+    thc_chemistry_data,
+)
+from flagquantum.algorithms.chemistry.factorization.thc_chemistry_prepare import (
+    PrepareTHCChemistry,
 )
 from flagquantum.algorithms.chemistry.factorization.thc_resource_model import (
     select_thc_cost,
     thc_rotations_cost,
 )
-from flagquantum.algorithms.primitives.thc_chemistry_data import thc_chemistry_data
-from flagquantum.algorithms.primitives.thc_chemistry_prepare import PrepareTHCChemistry
+from flagquantum.algorithms.chemistry.first_quantization.components import (
+    first_quantization_signature,
+)
+from flagquantum.algorithms.chemistry.first_quantization.resource_model import (
+    source_prepare_first_quantization_cost,
+    source_select_first_quantization_cost,
+)
 from flagquantum.compiler._component_trace.gate_budget import t_and_ccz_budget
 from flagquantum.compiler._component_trace.resource_model import (
     ComponentCost,
@@ -33,7 +39,7 @@ from flagquantum.compiler._component_trace.resource_model import (
     GateCost,
     estimate_component_resources,
 )
-from flagquantum.drawer.register_score import (
+from flagquantum.drawer.registers.register_score import (
     RegisterScore,
     RegisterStep,
     layout_register_score,

@@ -8,9 +8,10 @@
 
 from typing import cast
 
+from flagquantum.core.types.registers import RegisterType, TypeParameter
+
 from ...value_math import SymbolicInt, bit_length
 from ...value_parameters import is_symbolic_value
-from .registers import RegisterType, TypeParameter
 
 
 def _field_register_width(dtype: RegisterType, *, allow_empty: bool = False) -> int:

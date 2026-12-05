@@ -13,10 +13,10 @@ their private duplicate. The field owner reconstructs the full field projection,
 including coefficient/polynomial identity and classical storage.
 
 ```python
-from flagquantum.core.ir.program.register_types import unsigned_register_type
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.simulation.classical_truth_table import register_classical_truth_table
+from flagquantum.core.types.register_types import unsigned_register_type
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+from flagquantum.simulation.classical.components.truth_table import register_classical_truth_table
 
 signature = Signature((Register("word", unsigned_register_type(2)),))
 table = register_classical_truth_table(signature, lambda values: (values["word"],))

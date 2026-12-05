@@ -23,7 +23,7 @@ from flagquantum.compiler.registers.preparation.uniform_preparation_component im
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
-from flagquantum.core.ir.program.registers import RegisterSide
+from flagquantum.core.types.registers import RegisterSide
 from flagquantum.ecosystem._nu_preparation_library import nu_preparation_factories
 from tests.unit.test_cirq_decomposition_file import locked_source as locked_source
 from tests.unit.test_component_graph import _native_trace, _source_trace

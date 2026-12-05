@@ -16,11 +16,6 @@ import torch
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_linear_combination_factories import (
-    ExactPair,
-    linear_combination_factories,
-)
-from flagquantum.compiler.formats.legacy_word_factories import _rename_program
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.layout.packed_oracle_component import (
     packed_oracle_component_program,
@@ -34,10 +29,15 @@ from flagquantum.core.ir.program import (
     ProgramRecord,
     verify_program_record,
 )
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from flagquantum.ecosystem._linear_combination_component_library import (
     capture_linear_combination_context,
 )
+from flagquantum.ecosystem.legacy.linear_combination_factories import (
+    ExactPair,
+    linear_combination_factories,
+)
+from flagquantum.ecosystem.legacy.word_factories import _rename_program
 from flagquantum.errors import SerializationError
 from tests.unit.test_component_hierarchy_control import compare_layers
 from tests.unit.test_legacy_arithmetic_factories import _library
@@ -380,7 +380,7 @@ def test_context_predicate_controls_exact_inverse_and_every_raw_history(
     from qualtran import CtrlSpec
     from qualtran._infra.adjoint import Adjoint
 
-    from flagquantum.compiler.formats.legacy_linear_combination_factories import (
+    from flagquantum.ecosystem.legacy.linear_combination_factories import (
         LinearCombinationContext,
     )
     from tests.unit.measurement_checks import forced_branch
@@ -455,10 +455,10 @@ def test_other_control_owners_are_delegated_without_context_inference(
     from qualtran import CtrlSpec
     from qualtran.bloqs import basic_gates
 
-    from flagquantum.compiler.formats.legacy_controlled_factories import (
+    from flagquantum.ecosystem.legacy.controlled_factories import (
         controlled_via_and_factories,
     )
-    from flagquantum.compiler.formats.legacy_fixed_gate_factories import (
+    from flagquantum.ecosystem.legacy.fixed_gate_factories import (
         fixed_gate_factories,
     )
 

@@ -3,7 +3,8 @@
 
 """Exact unsigned argument reduction for the arcsine polynomial."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..arithmetic.addition import add_adjoint_ir, add_ir
 from ..arithmetic.integer_square import integer_square_ir, integer_square_workspace_size
 from ..bits.bitwise import _validate_wires

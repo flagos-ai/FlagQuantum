@@ -4,8 +4,9 @@
 
 """Compose the ordinary kinetic coordinate and two unary momentum calls."""
 
+from flagquantum.core.types.signatures import Signature
+
 from ....core.ir.program import ProgramRecord
-from ....core.ir.program.signatures import Signature
 from ..component_builder import ComponentProgramBuilder
 
 

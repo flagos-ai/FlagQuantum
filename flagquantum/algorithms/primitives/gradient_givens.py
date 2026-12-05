@@ -5,6 +5,12 @@
 
 """Bind real and complex phase-gradient Givens rotations."""
 
+from flagquantum.core.types.register_types import (
+    fixed_point_register_type,
+    quantum_bit_type,
+)
+from flagquantum.core.types.signatures import Signature
+
 from ...compiler._component_trace.resource_model import (
     ComponentCost,
     CostCall,
@@ -12,11 +18,6 @@ from ...compiler._component_trace.resource_model import (
 )
 from ...compiler.registers.arithmetic.arithmetic_resource_model import source_add_cost
 from ...compiler.registers.phase.gradient_givens import gradient_givens_ir
-from ...core.ir.program.register_types import (
-    fixed_point_register_type,
-    quantum_bit_type,
-)
-from ...core.ir.program.signatures import Signature
 from ._block_binding import _BoundBlockOperation
 
 

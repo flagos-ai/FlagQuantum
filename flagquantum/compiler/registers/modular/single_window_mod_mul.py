@@ -5,7 +5,8 @@
 
 """Single Montgomery window using source arithmetic and explicit output aliases."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..arithmetic.addition import add_adjoint_ir, add_ir
 from ..arithmetic.controlled_addition import (
     controlled_add_adjoint_ir,

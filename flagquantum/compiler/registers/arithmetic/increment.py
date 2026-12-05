@@ -5,7 +5,8 @@
 
 """Measured controlled increment with explicit clean carry ownership."""
 
-from ....core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
+
 from ..._component_trace.trace import ComponentCall
 from ...artifacts.reversible_phase import ReversiblePhaseProgram
 from ...lowering.reversible_phase import lower_reversible_phase

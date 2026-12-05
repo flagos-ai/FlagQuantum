@@ -17,20 +17,20 @@ from flagquantum.compiler.registers.component_definition_match import (
     matches_component_definition,
 )
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
-from flagquantum.core.ir.program.register_types import quantum_bit_type
-from flagquantum.core.ir.program.registers import Register, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.drawer.basis_symbols import pauli_basis_qubit_symbol
-from flagquantum.drawer.control_symbols import (
-    control_register_qubit_symbol,
-    controlled_qubit_title,
-)
-from flagquantum.drawer.on_each_symbols import on_each_qubit_symbol
-from flagquantum.drawer.register_score import RegisterStep
-from flagquantum.drawer.register_score_data import (
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register, RegisterType
+from flagquantum.core.types.signatures import Signature
+from flagquantum.drawer.registers.register_score import RegisterStep
+from flagquantum.drawer.registers.register_score_data import (
     RegisterWireSymbolSupplier,
     SymbolClass,
 )
+from flagquantum.drawer.symbols.basis_symbols import pauli_basis_qubit_symbol
+from flagquantum.drawer.symbols.control_symbols import (
+    control_register_qubit_symbol,
+    controlled_qubit_title,
+)
+from flagquantum.drawer.symbols.on_each_symbols import on_each_qubit_symbol
 
 
 def controlled_complement_program(dtype: RegisterType) -> ProgramRecord:

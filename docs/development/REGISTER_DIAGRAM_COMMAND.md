@@ -6,7 +6,7 @@ The command implements K-0034 and K-0035, the locked
 `215b88beaa5b6dcafaebac44244665686e0f18a6`.
 
 ```console
-python -m flagquantum.drawer.kmx_diagram_command --in circuit.kmb --kind svg --out circuit.svg
+python -m flagquantum.drawer.reversible_phase.diagram_command --in circuit.kmb --kind svg --out circuit.svg
 ```
 
 The command detects KMX or KMB input and passes the validated

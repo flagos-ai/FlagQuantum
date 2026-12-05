@@ -14,23 +14,24 @@ from typing import SupportsIndex, cast
 import numpy as np
 from numpy.typing import NDArray
 
+from flagquantum.compiler.formats.kmx.kmx_circuit import KmxCircuit
+from flagquantum.compiler.formats.kmx.operation_statistics import (
+    PhysicalOperationStatistics,
+)
+from flagquantum.simulation.basis._basis_trajectories import BasisTrajectories, Wire
+from flagquantum.simulation.basis.physical_basis_shots import BasisRecord
+
 from ..compiler.artifacts._array_views import checked_operand_array
 from ..compiler.artifacts._operand_views import OperandDomain
 from ..compiler.artifacts.operand_array import OperandArray
 from ..compiler.artifacts.operand_identity import OperandIdentity, OperandKind
 from ..compiler.artifacts.phase_angle import PhaseAngle128
-from ..compiler.formats._physical_operation_statistics import (
-    PhysicalOperationStatistics,
-)
 from ..compiler.formats.kmb import KmxRegister
-from ..compiler.formats.kmx_circuit import KmxCircuit
 from ..compiler.registers.layout.operand_word import (
     bind_operand_word,
     is_operand_sequence,
 )
 from ..compiler.registers.primitives.operand_binding import identify_operand
-from ..simulation._basis_trajectories import BasisTrajectories, Wire
-from ..simulation.physical_basis_shots import BasisRecord
 from ._phase_angle import phase_angle_from_half_turns
 
 _BoolArray = NDArray[np.bool_]

@@ -26,8 +26,8 @@ from flagquantum.compiler._component_trace.resource_model import (
     CostCall,
     GateCost,
 )
-from flagquantum.drawer.flame_graph import iter_flame_graph_data
-from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
+from flagquantum.drawer.resources.flame_graph import iter_flame_graph_data
+from tools.ci.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 REFERENCE = Path(__file__).resolve().parents[3] / "ftqc-reference-env"

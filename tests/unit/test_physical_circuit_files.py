@@ -22,11 +22,11 @@ from pathlib import Path
 import pytest
 
 from flagquantum.compiler.artifacts.reversible_phase import ReversiblePhaseProgram
-from flagquantum.compiler.formats._physical_operation_statistics import (
+from flagquantum.compiler.formats.kmx import decode_kmx, encode_kmx
+from flagquantum.compiler.formats.kmx.kmx_circuit import read_kmx_circuit
+from flagquantum.compiler.formats.kmx.operation_statistics import (
     PhysicalOperationStatistics,
 )
-from flagquantum.compiler.formats.kmx import decode_kmx, encode_kmx
-from flagquantum.compiler.formats.kmx_circuit import read_kmx_circuit
 from flagquantum.compiler.lowering.reversible_phase_execution import (
     bind_reversible_phase_execution,
 )

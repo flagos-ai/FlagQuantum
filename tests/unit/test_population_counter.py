@@ -7,8 +7,8 @@ from pathlib import Path
 import pytest
 
 from flagquantum.core._population_counter import PopulationCounter
-from flagquantum.core._word_operations import WORD_MASK, add_carry
-from flagquantum.simulation.physical_basis_rng import _mt19937_64
+from flagquantum.core.types._word_operations import WORD_MASK, add_carry
+from flagquantum.simulation.basis.physical_basis_rng import _mt19937_64
 
 pytestmark = pytest.mark.unit
 

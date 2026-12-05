@@ -9,8 +9,9 @@ from collections import Counter
 from collections.abc import Mapping
 from dataclasses import replace
 
+from flagquantum.core.types.signatures import Signature
+
 from ...core.ir.program import FunctionRecord, ProgramRecord, ValueRef
-from ...core.ir.program.signatures import Signature
 from ...core.value_math import SymbolicInt
 from ...errors import SerializationError
 from ..registers.component_graph import _call_entry

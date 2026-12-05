@@ -30,14 +30,20 @@ from __future__ import annotations
 
 from typing import Any
 
+from flagquantum.core.classical.dataflow import parse_classical_xor
+from flagquantum.core.ir.circuit import (
+    CircuitIR,
+    Instruction,
+    IRSerializationError,
+    IRValidationError,
+)
+
 from ....errors import ValidationError
 from ...classical.control import (
     instruction_condition_clauses,
     validate_classical_control,
 )
-from ...classical_dataflow import parse_classical_xor
 from ...parameters import Parameter, ParameterExpression
-from .. import CircuitIR, Instruction, IRSerializationError, IRValidationError
 from ..diagnostics import LEVEL_PROGRAM, PUBLIC_LEVEL, LevelDiagnostic, _diagnostic
 from .kraus import kraus_error
 from .model import (

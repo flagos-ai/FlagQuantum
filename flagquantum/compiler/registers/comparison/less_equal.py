@@ -6,7 +6,8 @@
 
 """Unsigned register less-or-equal with the source comparison tree."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..._component_trace.qec_gate_cost import QECGateCost
 from ..._component_trace.resource_model import ComponentCost, GateCost
 from ..._component_trace.symbolic_math import SymbolicInt

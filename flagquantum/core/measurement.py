@@ -10,7 +10,7 @@ from typing import get_type_hints as _class_type_hints
 import torch
 
 from flagquantum.core._qubit_aliases import OMITTED, Omitted, warn_qubit_alias
-from flagquantum.core.ir import MeasurementNode
+from flagquantum.core.ir.circuit import MeasurementNode
 from flagquantum.core.operators.observable import (
     Observable,
     _PauliTerm,

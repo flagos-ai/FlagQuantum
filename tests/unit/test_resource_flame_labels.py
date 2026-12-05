@@ -34,7 +34,7 @@ from flagquantum.compiler._component_trace.resource_generalization import (
     RotationCall,
 )
 from flagquantum.compiler._component_trace.resource_model import ComponentCost
-from flagquantum.drawer.flame_graph import (
+from flagquantum.drawer.resources.flame_graph import (
     _resource_arg,
     _resource_title,
     iter_resource_flame_graph_data,

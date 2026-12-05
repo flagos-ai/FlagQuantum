@@ -22,7 +22,7 @@ from typing import Any
 import pytest
 
 from flagquantum.ecosystem import fixed_point as native
-from flagquantum.simulation.integer_encoding import integer_from_bits
+from flagquantum.simulation.encoding.integer_encoding import integer_from_bits
 from tests.unit.test_fixed_point_encoding import SHAPES
 from tests.unit.test_integer_encoding import compare_call as original_compare_call
 
@@ -248,7 +248,9 @@ def test_quantized_consumer_gate_stream_and_every_measurement_branch(
     from flagquantum.compiler.registers.phase.phase_gradient import (
         phase_gradient_unitary_ir,
     )
-    from flagquantum.simulation.fixed_point_encoding import fixed_point_real_value
+    from flagquantum.simulation.encoding.fixed_point_encoding import (
+        fixed_point_real_value,
+    )
     from tests.unit.measurement_checks import forced_branch
     from tests.unit.test_register_phase_gradient import source_gradient_gates
     from tests.unit.test_register_subtraction import assert_source

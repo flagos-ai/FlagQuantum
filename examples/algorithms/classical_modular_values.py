@@ -16,10 +16,10 @@ from flagquantum.compiler.registers.modular.modular_subtraction import (
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.experimental.dynamic import run_dynamic
-from flagquantum.simulation.classical_modular_addition import (
+from flagquantum.simulation.classical.arithmetic.modular_addition import (
     modular_add_classical_values,
 )
-from flagquantum.simulation.classical_modular_subtraction import (
+from flagquantum.simulation.classical.arithmetic.modular_subtraction import (
     modular_subtract_classical_values,
 )
 

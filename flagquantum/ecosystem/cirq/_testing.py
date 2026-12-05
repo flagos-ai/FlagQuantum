@@ -11,7 +11,8 @@ from typing import Any
 
 import numpy as np
 
-from ...core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
+
 from ._decompose import decompose_cirq_once
 from ._legacy_t_complexity import LegacyTComplexity, cirq_t_complexity
 from ._qubit_manager import InteropQubitManager

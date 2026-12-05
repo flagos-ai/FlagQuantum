@@ -25,7 +25,7 @@ from flagquantum.compiler.registers.bits.bitwise_component import bitwise_word_p
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
-from flagquantum.core.ir.program.registers import Register, RegisterType
+from flagquantum.core.types.registers import Register, RegisterType
 from flagquantum.ecosystem.cirq._register_emitter import import_register_emitter
 from tests.unit.register_example_checks import (
     CHECKS,

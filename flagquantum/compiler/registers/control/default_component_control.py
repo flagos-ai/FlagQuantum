@@ -5,9 +5,10 @@
 
 """Dispatch default controls to the existing typed component owners."""
 
+from flagquantum.core.types.register_types import classical_bit_type, quantum_bit_type
+from flagquantum.core.types.registers import Register
+
 from ....core.ir.program import ProgramRecord
-from ....core.ir.program.register_types import classical_bit_type, quantum_bit_type
-from ....core.ir.program.registers import Register
 from .component_control_selection import ComponentControlSystem
 from .component_extension import StructuredControlAdder
 from .control_predicate import ControlRegister

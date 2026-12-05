@@ -36,8 +36,8 @@ from flagquantum.compiler.registers.sorting.permutation_declaration import (
     PermutationDeclaration,
 )
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.ecosystem.cirq._register_import import import_cirq_register_gate
 from flagquantum.simulation.gate_matrix import gate_matrix

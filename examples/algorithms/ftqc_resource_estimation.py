@@ -10,13 +10,13 @@ Add --json to any dimension-only model to export a structured analytical report.
 import argparse
 import json
 
-from flagquantum.algorithms.primitives.multiplexers import SelectTHC
+from flagquantum.algorithms.chemistry.factorization.single_factorization_encoding_model import (
+    source_single_factorization_block_encoding_cost,
+)
 from flagquantum.algorithms.chemistry.factorization.thc_resource_model import (
     select_thc_cost,
 )
-from flagquantum.algorithms.primitives.single_factorization_encoding_model import (
-    source_single_factorization_block_encoding_cost,
-)
+from flagquantum.algorithms.primitives.multiplexers import SelectTHC
 from flagquantum.compiler._component_trace.gate_budget import (
     t_and_ccz_budget,
 )

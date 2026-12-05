@@ -26,8 +26,8 @@ try:
 except ModuleNotFoundError as _reference_import_error:
     unavailable_reference(_reference_import_error)
 
-import flagquantum.synth._lattice._grid_operators as go
-from flagquantum.synth._lattice import _geometry, _state
+import flagquantum.compiler.synthesis.rotations._lattice._grid_operators as go
+from flagquantum.compiler.synthesis.rotations._lattice import _geometry, _state
 
 ALL_CORE_GRID_OPS = [
     go.ISqrt2,

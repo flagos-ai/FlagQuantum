@@ -27,11 +27,11 @@ from flagquantum.compiler.registers.finite_field.product_erasure_program import 
     product_erasure_program,
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program
-from flagquantum.core.ir.program.registers import RegisterType
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import RegisterType
+from flagquantum.core.types.signatures import Signature
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic.execution import run_dynamic
-from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
+from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
 from tests.unit.measurement_checks import forced_branch
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

@@ -21,9 +21,6 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
     ResolvedArgument,
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_cost_phasing_factories import (
-    cost_phasing_factories,
-)
 from flagquantum.compiler.registers.arithmetic.integer_square_component import (
     integer_square_program,
 )
@@ -40,7 +37,10 @@ from flagquantum.core.ir.program import (
     ProgramRecord,
     verify_program_record,
 )
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.core.types.registers import Register
+from flagquantum.ecosystem.legacy.cost_phasing_factories import (
+    cost_phasing_factories,
+)
 from flagquantum.errors import SerializationError
 from tests.unit.test_component_graph import _native_trace, _source_trace
 from tests.unit.test_cost_phasing_file import source_module as source_module
@@ -151,7 +151,7 @@ def test_injected_square_owner_reuses_accepted_exact_execution(
 
 
 def test_constructor_refuses_unowned_oracles() -> None:
-    from flagquantum.core.ir.program.register_types import fixed_point_register_type
+    from flagquantum.core.types.register_types import fixed_point_register_type
 
     factory = cost_phasing_factories()[_PHASING]
     cost = Register("cost", fixed_point_register_type(2, 2))
@@ -164,7 +164,7 @@ def test_constructor_refuses_unowned_oracles() -> None:
 
 
 def test_external_phase_metadata_and_exact_evaluator_ownership() -> None:
-    from flagquantum.core.ir.program.register_types import fixed_point_register_type
+    from flagquantum.core.types.register_types import fixed_point_register_type
 
     evaluate = replace(integer_square_program(2).functions[0], name="evaluation")
     phase = replace(

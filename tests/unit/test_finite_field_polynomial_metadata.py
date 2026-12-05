@@ -18,13 +18,13 @@ except ModuleNotFoundError:
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program.register_verifier import executable_register_width
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.simulation.classical_register_codec import (
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+from flagquantum.simulation.classical.components.register_codec import (
     decode_register_bits,
     encode_register_bits,
 )
-from flagquantum.simulation.finite_field_polynomial_metadata import (
+from flagquantum.simulation.encoding.finite_field_polynomial_metadata import (
     resolve_finite_field_polynomial_encoding,
 )
 from flagquantum.simulation.tensor_network.classical_action_tensor import (
@@ -137,7 +137,7 @@ def test_dense_default_codec_keeps_source_data_or_original_failure(
 def test_coefficient_polynomial_identity_is_not_reconstructed_by_degree_only(
     mode: str, classical: bool
 ) -> None:
-    from flagquantum.simulation.finite_field_polynomial_encoding import (
+    from flagquantum.simulation.encoding.finite_field_polynomial_encoding import (
         FiniteFieldPolynomialEncoding,
     )
     from tests.unit.test_finite_field_metadata import field_pair
@@ -172,7 +172,7 @@ def test_malformed_metadata_is_refused_before_optional_import(
 ) -> None:
     import sympy
 
-    import flagquantum.simulation.finite_field_metadata as fields
+    import flagquantum.simulation.encoding.finite_field_metadata as fields
 
     encoding, _ = pair(2, 2, 1, False)
     dtype = encoding.register_type()

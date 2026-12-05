@@ -37,9 +37,9 @@ from flagquantum.core.ir.program import (
     verify_program_record,
 )
 from flagquantum.core.ir.program.register_bindings import RegisterBinding
-from flagquantum.core.ir.program.register_types import quantum_bit_type
-from flagquantum.core.ir.program.registers import Register, RegisterSide
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.register_binding_fixtures import allocated_circuit
 from tests.unit.test_component_graph import _native_trace, _source, _source_trace
@@ -487,7 +487,7 @@ def test_nondefault_total_controls_preserve_source_calls_and_all_complex_branche
         quantum_control_signature,
     )
     from flagquantum.compiler.registers.control.control_predicate import ControlRegister
-    from flagquantum.core.ir.program.registers import RegisterType
+    from flagquantum.core.types.registers import RegisterType
 
     bit = quantum_bit_type()
     layouts = {
@@ -641,8 +641,8 @@ def test_exact_control_rejects_unknown_action_with_matching_abi() -> None:
 
 
 def test_constructor_root_rename_keeps_conflicting_helper_calls_distinct() -> None:
-    from flagquantum.compiler.formats.legacy_word_factories import _rename_program
     from flagquantum.compiler.registers.component_gate_function import bit_gate_function
+    from flagquantum.ecosystem.legacy.word_factories import _rename_program
 
     x = bit_gate_function(
         "main", tuple(Signature.build(q=1)), CircuitIR(1, (Instruction("x", (0,)),))

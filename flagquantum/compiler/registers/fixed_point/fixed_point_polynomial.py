@@ -4,7 +4,8 @@
 
 """Reversible Horner evaluation with explicit clean history."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..bits.bitwise import _validate_wires, xor_constant_ir, xor_ir
 from .fixed_point_horner import (
     fixed_point_horner_step_ir,

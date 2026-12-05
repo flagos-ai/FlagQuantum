@@ -20,13 +20,13 @@ import sympy
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_modular_addition_factories import (
-    modular_addition_factories,
-)
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import (
     ProgramRecord,
     verify_program_record,
+)
+from flagquantum.ecosystem.legacy.modular_addition_factories import (
+    modular_addition_factories,
 )
 from flagquantum.errors import SerializationError
 from tests.unit.test_legacy_arithmetic_factories import _library
@@ -174,11 +174,11 @@ def test_modadd_codec_bridge_does_not_accept_other_signature_changes(
 ) -> None:
     from qualtran.bloqs.mod_arithmetic import ModAdd
 
-    from flagquantum.core.ir.program.register_types import (
+    from flagquantum.core.types.register_types import (
         montgomery_register_type,
         unsigned_register_type,
     )
-    from flagquantum.core.ir.program.registers import (
+    from flagquantum.core.types.registers import (
         Register,
         RegisterSide,
         RegisterType,

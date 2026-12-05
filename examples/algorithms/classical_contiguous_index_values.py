@@ -14,7 +14,7 @@ from flagquantum.compiler.resource_reporting import resource_model_report
 from flagquantum.core.ir import CircuitIR
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.experimental.dynamic import run_dynamic
-from flagquantum.simulation.classical_contiguous_index import (
+from flagquantum.simulation.classical.arithmetic.contiguous_index import (
     contiguous_index_classical_values,
 )
 

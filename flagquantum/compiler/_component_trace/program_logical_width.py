@@ -11,8 +11,9 @@ from collections import Counter
 from collections.abc import Callable, Mapping, MutableMapping
 from dataclasses import replace
 
+from flagquantum.core.types.signatures import Signature
+
 from ...core.ir.program import ProgramRecord, verify_program_record
-from ...core.ir.program.signatures import Signature
 from ..registers.component_expansion import _has_call_decomposition
 from ..registers.component_schedule import _function_connections
 from .logical_width import query_logical_width

@@ -23,15 +23,6 @@ except ModuleNotFoundError as error:
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_constant_control_factories import (
-    unresolved_constant_addition_program,
-)
-from flagquantum.compiler.formats.legacy_modular_control_factories import (
-    modular_control_factories,
-)
-from flagquantum.compiler.formats.legacy_modular_multiplication_factories import (
-    modular_multiplication_factories,
-)
 from flagquantum.compiler.registers.component_definition_match import (
     matches_component_definition,
 )
@@ -43,7 +34,7 @@ from flagquantum.compiler.registers.modular.controlled_doubling_component import
     controlled_modular_doubling_program,
 )
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     montgomery_register_type,
     unsigned_register_type,
 )
@@ -54,6 +45,15 @@ from flagquantum.ecosystem._elliptic_curve_control_library import (
 )
 from flagquantum.ecosystem._elliptic_curve_window_library import (
     elliptic_curve_window_factories,
+)
+from flagquantum.ecosystem.legacy.constant_control_factories import (
+    unresolved_constant_addition_program,
+)
+from flagquantum.ecosystem.legacy.modular_control_factories import (
+    modular_control_factories,
+)
+from flagquantum.ecosystem.legacy.modular_multiplication_factories import (
+    modular_multiplication_factories,
 )
 from flagquantum.errors import SerializationError
 from tests.unit import test_symbolic_additional_modular_controls as modular

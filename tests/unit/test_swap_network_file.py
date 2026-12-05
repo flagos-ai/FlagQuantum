@@ -33,7 +33,7 @@ from examples.algorithms.swap_network_catalog import (
 )
 from flagquantum.circuit import Circuit
 from flagquantum.core.ir import CircuitIR
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from tests.unit.register_source_graph import (
     SourcePorts,
     SourceResult,

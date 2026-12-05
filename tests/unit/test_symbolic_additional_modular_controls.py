@@ -20,7 +20,6 @@ try:
 except ModuleNotFoundError as error:
     unavailable_reference(error)
 
-from flagquantum.compiler.formats import legacy_symbolic_modular_controls as owners
 from flagquantum.compiler.formats.legacy_component_library import (
     deserialize_component_library,
     serialize_component_library,
@@ -28,22 +27,23 @@ from flagquantum.compiler.formats.legacy_component_library import (
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_constant_control_factories import (
-    unresolved_constant_addition_program,
-)
-from flagquantum.compiler.formats.legacy_modular_control_factories import (
-    modular_control_factories,
-)
-from flagquantum.compiler.formats.legacy_modular_multiplication_factories import (
-    modular_multiplication_factories,
-)
 from flagquantum.compiler.registers.component_definition_match import (
     matches_component_definition,
 )
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     montgomery_register_type,
     unsigned_register_type,
+)
+from flagquantum.ecosystem.legacy import symbolic_modular_controls as owners
+from flagquantum.ecosystem.legacy.constant_control_factories import (
+    unresolved_constant_addition_program,
+)
+from flagquantum.ecosystem.legacy.modular_control_factories import (
+    modular_control_factories,
+)
+from flagquantum.ecosystem.legacy.modular_multiplication_factories import (
+    modular_multiplication_factories,
 )
 from tests.unit.test_component_hierarchy_control import compare_layers
 from tests.unit.test_ecc_addition_model import frozen_source as frozen_source

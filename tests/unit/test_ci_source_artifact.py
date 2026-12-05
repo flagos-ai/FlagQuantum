@@ -640,8 +640,9 @@ def test_source_pack_uses_the_previous_pr_tree_with_verified_full_fallback(
 
 @pytest.mark.skipif(os.name == "nt", reason="Source packing runs in Linux bash")
 @pytest.mark.parametrize("producer_has_newer_cache", [False, True])
+@pytest.mark.parametrize("consumer_has_older_pr", [False, True])
 def test_multi_commit_pr_pack_completes_an_older_consumer_without_api(
-    tmp_path: Path, producer_has_newer_cache: bool
+    tmp_path: Path, producer_has_newer_cache: bool, consumer_has_older_pr: bool
 ) -> None:
     import hashlib
 
@@ -688,14 +689,17 @@ def test_multi_commit_pr_pack_completes_an_older_consumer_without_api(
     (source / "unchanged.dat").write_bytes(large)
     git("add", ".")
     git("commit", "-m", "shared baseline")
+    baseline = git("rev-parse", "HEAD").decode().strip()
     git("checkout", "-b", "topic")
-    (source / "topic-payload.dat").write_bytes(large[::-1])
+    topic_payload = large[:65536][::-1]
+    (source / "topic-payload.dat").write_bytes(topic_payload)
     (source / "cached.txt").write_text("previous published source\n")
     git("add", ".")
     git("commit", "-m", "previous published head")
-    cached = git("rev-parse", "HEAD").decode().strip()
-    warm_objects = git("rev-list", "--objects", "--no-walk", cached)
-    warm_pack = git("pack-objects", "--stdout", data=warm_objects)
+    cached_commit = git("rev-parse", "HEAD").decode().strip()
+    cached_base = cached_commit if consumer_has_older_pr else baseline
+    cached_objects = git("rev-list", "--objects", "--no-walk", cached_base)
+    cached_pack = git("pack-objects", "--stdout", data=cached_objects)
     (source / "early.txt").write_text("first unpublished change\n")
     git("add", ".")
     git("commit", "-m", "earlier unpublished change")
@@ -733,7 +737,7 @@ def test_multi_commit_pr_pack_completes_an_older_consumer_without_api(
     full = Path(outputs["full-path"]) / "source.pack"
     assert incremental.stat().st_size < full.stat().st_size // 8
     git("init", cwd=target)
-    git("index-pack", "--stdin", cwd=target, data=warm_pack)
+    git("index-pack", "--stdin", cwd=target, data=cached_pack)
     git("index-pack", "--stdin", cwd=target, data=incremental.read_bytes())
     assert not (target / ".git/objects/info/alternates").exists()
     assert git("remote", cwd=target).strip() == b""
@@ -755,5 +759,5 @@ def test_multi_commit_pr_pack_completes_an_older_consumer_without_api(
     assert (target / "late.txt").read_text() == "last unpublished change\n"
     assert (target / "main.txt").read_text() == "target-side change\n"
     assert (target / "unchanged.dat").read_bytes() == large
-    assert (target / "topic-payload.dat").read_bytes() == large[::-1]
+    assert (target / "topic-payload.dat").read_bytes() == topic_payload
     assert git("status", "--porcelain", cwd=target).strip() == b""

@@ -21,12 +21,6 @@ import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum import Circuit
-from flagquantum.compiler.formats.legacy_arithmetic_factories import (
-    arithmetic_factories,
-)
-from flagquantum.compiler.formats.legacy_bookkeeping_factories import (
-    bookkeeping_factories,
-)
 from flagquantum.compiler.formats.legacy_component_library import (
     ComponentLibrary,
     deserialize_component_library,
@@ -36,27 +30,33 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
     ComponentFactory,
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_conjunction_factories import (
-    conjunction_factories,
-)
-from flagquantum.compiler.formats.legacy_fixed_gate_factories import (
-    fixed_gate_factories,
-)
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import (
     FunctionRecord,
     ProgramRecord,
     verify_program_record,
 )
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     opaque_register_type,
     unsigned_register_type,
 )
-from flagquantum.core.ir.program.registers import RegisterType
+from flagquantum.core.types.registers import RegisterType
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.ecosystem._component_library import (
     arithmetic_library_factories,
     bitwise_library_factories,
+)
+from flagquantum.ecosystem.legacy.arithmetic_factories import (
+    arithmetic_factories,
+)
+from flagquantum.ecosystem.legacy.bookkeeping_factories import (
+    bookkeeping_factories,
+)
+from flagquantum.ecosystem.legacy.conjunction_factories import (
+    conjunction_factories,
+)
+from flagquantum.ecosystem.legacy.fixed_gate_factories import (
+    fixed_gate_factories,
 )
 from flagquantum.errors import SerializationError
 from flagquantum.runtime.dynamic.execution import run_dynamic

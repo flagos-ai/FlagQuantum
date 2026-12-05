@@ -16,10 +16,10 @@ from unittest.mock import patch
 import pytest
 import sympy
 
-from flagquantum.algorithms.primitives.elliptic_curve_phase_estimation import (
+from flagquantum.algorithms.cryptography.elliptic_curve_phase_estimation import (
     EllipticCurvePhaseEstimation,
 )
-from flagquantum.algorithms.primitives.elliptic_curve_point import (
+from flagquantum.algorithms.cryptography.elliptic_curve_point import (
     ECPoint as NativePoint,
 )
 from tests.unit.test_elliptic_curve_phase_components import (

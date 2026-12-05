@@ -5,7 +5,8 @@
 
 """Concrete binary PLU resource declarations independent of emitted gates."""
 
-from ....core._binary_matrix import BinaryMatrix
+from flagquantum.core.types._binary_matrix import BinaryMatrix
+
 from ..resources.symbolic_resource_model import SymbolicResourceFormula
 from .field_multiplication import _field_plu
 

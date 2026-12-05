@@ -36,10 +36,6 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
     ResolvedArgument,
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_fixed_gate_factories import (
-    fixed_gate_factories,
-)
-from flagquantum.compiler.formats.legacy_rotation_factories import rotation_factories
 from flagquantum.compiler.registers.primitives.controlled_rotation_component import (
     controlled_rz_program,
     controlled_z_power_program,
@@ -56,8 +52,12 @@ from flagquantum.core.ir.program import (
     ProgramRecord,
     verify_program_record,
 )
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from flagquantum.core.value_math import SymbolicReal
+from flagquantum.ecosystem.legacy.fixed_gate_factories import (
+    fixed_gate_factories,
+)
+from flagquantum.ecosystem.legacy.rotation_factories import rotation_factories
 from flagquantum.errors import SerializationError
 from flagquantum.simulation.unitary import get_unitary
 from tests.unit.measurement_checks import forced_branch

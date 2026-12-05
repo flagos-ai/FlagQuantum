@@ -8,10 +8,11 @@
 import numpy as np
 from numpy.typing import NDArray
 
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+
 from ....core.ir.program import ProgramRecord
-from ....core.ir.program.register_types import quantum_bit_type
-from ....core.ir.program.registers import Register
-from ....core.ir.program.signatures import Signature
 from ..component_builder import ComponentProgramBuilder
 from ._polynomial_component_calls import product_bit_functions, product_ccx, product_cx
 from .polynomial import binary_polynomial_workspace_size

@@ -16,19 +16,19 @@ from itertools import product
 
 import pytest
 
-from flagquantum.algorithms.primitives.elliptic_curve_addition_coordinates import (
+from flagquantum.algorithms.cryptography.elliptic_curve_addition_coordinates import (
     EllipticCurveAdditionCoordinates,
 )
-from flagquantum.algorithms.primitives.elliptic_curve_addition_flags import (
+from flagquantum.algorithms.cryptography.elliptic_curve_addition_flags import (
     EllipticCurveAdditionFlags,
 )
-from flagquantum.algorithms.primitives.elliptic_curve_addition_products import (
+from flagquantum.algorithms.cryptography.elliptic_curve_addition_products import (
     EllipticCurveAdditionProducts,
 )
-from flagquantum.algorithms.primitives.elliptic_curve_addition_slope import (
+from flagquantum.algorithms.cryptography.elliptic_curve_addition_slope import (
     EllipticCurveAdditionSlope,
 )
-from flagquantum.algorithms.primitives.elliptic_curve_window_product import (
+from flagquantum.algorithms.cryptography.elliptic_curve_window_product import (
     CurveWindowProduct,
 )
 from flagquantum.compiler.registers.modular.controlled_modular_addition import (

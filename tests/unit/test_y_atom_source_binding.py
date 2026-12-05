@@ -124,11 +124,14 @@ def test_complete_native_score_matches_source(gate: Literal["y", "cy"]) -> None:
     from qualtran.bloqs.basic_gates.y_gate import CYGate, YGate
     from qualtran.drawing.musical_score import TextBox, get_musical_score_data
 
-    from flagquantum.core.ir.program.register_types import quantum_bit_type
-    from flagquantum.core.ir.program.registers import Register
-    from flagquantum.drawer.basis_symbols import pauli_basis_qubit_symbol
-    from flagquantum.drawer.register_score import RegisterStep, layout_register_score
-    from flagquantum.drawer.register_score_data import register_score_data
+    from flagquantum.core.types.register_types import quantum_bit_type
+    from flagquantum.core.types.registers import Register
+    from flagquantum.drawer.registers.register_score import (
+        RegisterStep,
+        layout_register_score,
+    )
+    from flagquantum.drawer.registers.register_score_data import register_score_data
+    from flagquantum.drawer.symbols.basis_symbols import pauli_basis_qubit_symbol
     from tests.unit.test_drawer_component_score import assert_source_geometry
     from tests.unit.test_register_tensor import native_signature
 

@@ -8,7 +8,8 @@
 from collections import Counter
 from collections.abc import Mapping, Sequence
 
-from ...core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
+
 from .conjugate_pairs import conjugate_pair_labels
 from .models import TensorNetworkNode
 from .register_axis_groups import (

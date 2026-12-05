@@ -8,7 +8,7 @@ from xml.etree.ElementTree import Element, ParseError, fromstring
 import pytest
 
 from flagquantum.compiler.formats.kmb import decode_kmb, encode_kmb
-from flagquantum.drawer.reversible_phase_graphics import (
+from flagquantum.drawer.reversible_phase.graphics import (
     render_reversible_phase_html,
     render_reversible_phase_svg,
 )

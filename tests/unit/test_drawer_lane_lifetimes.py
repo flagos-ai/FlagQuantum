@@ -19,21 +19,24 @@ from examples.algorithms.classical_tensor_scores import style, symbols
 from flagquantum.compiler.registers.arithmetic.addition_component import (
     addition_component_program,
 )
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     classical_bit_type,
     classical_unsigned_register_type,
     opaque_register_type,
     quantum_bit_type,
 )
-from flagquantum.core.ir.program.registers import Register, RegisterType
-from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.register_lanes import (
+from flagquantum.core.types.registers import Register, RegisterType
+from flagquantum.drawer.components.component_score import component_register_score
+from flagquantum.drawer.registers.register_lanes import (
     LaneLocation,
     LaneSegment,
     RegisterLaneManager,
 )
-from flagquantum.drawer.register_score import RegisterStep, layout_register_score
-from flagquantum.drawer.register_score_data import (
+from flagquantum.drawer.registers.register_score import (
+    RegisterStep,
+    layout_register_score,
+)
+from flagquantum.drawer.registers.register_score_data import (
     PortSide,
     SymbolClass,
     register_score_data,

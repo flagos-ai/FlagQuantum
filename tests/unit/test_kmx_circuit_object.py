@@ -18,9 +18,9 @@ from flagquantum.compiler.formats.kmb import (
     decode_kmb,
     encode_kmb,
 )
-from flagquantum.compiler.formats.kmb_convert import main as convert
-from flagquantum.compiler.formats.kmb_operations import OPERATION_NAMES
-from flagquantum.compiler.formats.kmx_circuit import (
+from flagquantum.compiler.formats.kmb.convert import main as convert
+from flagquantum.compiler.formats.kmb.operations import OPERATION_NAMES
+from flagquantum.compiler.formats.kmx.kmx_circuit import (
     inspect_kmx,
     read_kmb_circuit,
     read_kmx_circuit,

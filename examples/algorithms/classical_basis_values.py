@@ -11,7 +11,7 @@ from flagquantum.compiler.registers.layout.int_vector import (
     int_state_ir,
 )
 from flagquantum.core.ir import CircuitIR
-from flagquantum.simulation.classical_basis_vectors import (
+from flagquantum.simulation.classical.components.basis_vectors import (
     bit_basis_classical_values,
     integer_basis_classical_values,
 )

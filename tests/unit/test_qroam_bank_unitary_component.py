@@ -25,7 +25,7 @@ from flagquantum.compiler.registers.lookup.source_qroam_clean import (
     source_qroam_clean_ir,
 )
 from flagquantum.core.ir.program import verify_program_record
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from tests.unit.measurement_certificate import certify_erasure_histories
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_qroam_clean_component import _ports

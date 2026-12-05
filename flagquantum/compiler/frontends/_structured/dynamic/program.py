@@ -29,7 +29,7 @@ from flagquantum.compiler.frontends._structured.passes import (
     run_pass_pipeline,
 )
 from flagquantum.compiler.frontends._structured.runtime_inputs import _input_signature
-from flagquantum.core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.parameters import Parameter, bind_parameter_value
 
 

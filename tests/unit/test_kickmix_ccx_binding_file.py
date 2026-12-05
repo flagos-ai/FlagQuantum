@@ -16,7 +16,7 @@ from flagquantum.compiler.registers.primitives.broadcast_ccx import (
     broadcast_del_and_ir,
     broadcast_init_and_ir,
 )
-from flagquantum.core.classical_dataflow import ClassicalXor
+from flagquantum.core.classical.dataflow import ClassicalXor
 from flagquantum.core.ir import Instruction
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic.execution import run_dynamic

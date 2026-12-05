@@ -30,7 +30,7 @@ from flagquantum.compiler.registers.arithmetic.controlled_addition_component imp
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
-from flagquantum.core.ir.program.registers import RegisterType
+from flagquantum.core.types.registers import RegisterType
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.register_example_checks import (
     CHECKS,
@@ -297,9 +297,9 @@ def test_actual_source_outer_control_callback_reuses_shared_native_control_owner
     from flagquantum.compiler.registers.control.specialized_component_control import (
         specialized_component_control_system,
     )
-    from flagquantum.core.ir.program.register_types import quantum_bit_type
-    from flagquantum.core.ir.program.registers import Register
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.register_types import quantum_bit_type
+    from flagquantum.core.types.registers import Register
+    from flagquantum.core.types.signatures import Signature
     from tests.unit.test_component_graph import _native_trace, _source, _source_trace
     from tests.unit.test_component_structured_control import normalize_trace
 

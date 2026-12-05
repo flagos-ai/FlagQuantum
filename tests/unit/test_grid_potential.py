@@ -7,7 +7,7 @@ from math import floor, sqrt
 
 import pytest
 
-from flagquantum.algorithms.primitives.grid_potential import (
+from flagquantum.algorithms.chemistry.grid.potential import (
     GridPairPotential,
     GridPotentialEnergy,
     grid_potential_requirements,
