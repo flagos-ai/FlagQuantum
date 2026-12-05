@@ -28,6 +28,7 @@ from flagquantum.compiler._component_trace.resource_model import (
     GateCost,
     ModeledResources,
 )
+from flagquantum.drawer import call_graph
 from flagquantum.ecosystem.resource_estimator import microsoft_logical_counts
 from tests.unit.test_addition_file_audit import execute
 
@@ -67,6 +68,7 @@ def test_complete_original_and_native_local_estimator_results(
             assert black.format_str(code, mode=black.Mode()) == code
     original_state = execute(source)
     original_import = builtins.__import__
+    rendered: list[str] = []
 
     def native_import(
         name: str,
@@ -75,13 +77,18 @@ def test_complete_original_and_native_local_estimator_results(
         fromlist: Sequence[str] | None = (),
         level: int = 0,
     ) -> ModuleType:
-        if name.split(".")[0] in {"qualtran", "cirq", "openfermion"}:
+        if name.split(".")[0] in {"graphviz", "qualtran", "cirq", "openfermion"}:
             raise AssertionError(
                 "Native interoperability must use owned workload models"
             )
         return original_import(name, globals, locals, fromlist, level)
 
     with monkeypatch.context() as patch:
+        patch.setattr(
+            call_graph,
+            "render_call_graph_svg",
+            lambda graph: rendered.append(graph) or b"<svg>native</svg>",
+        )
         patch.setattr(builtins, "__import__", native_import)
         native_state = execute(native)
     assert native_state["estimates"].data() == original_state["estimates"].data()
@@ -122,3 +129,4 @@ def test_complete_original_and_native_local_estimator_results(
     )
     graph = native_state["component_graph"]
     assert "exponent" in graph and "x" in graph and "32" in graph
+    assert rendered == [graph]

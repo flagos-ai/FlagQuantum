@@ -678,11 +678,13 @@ The checked-in `ci.yml` defines thirty-eight jobs:
   pinned D3 library instead of preparing the complete reference-source and
   source-tool profile;
 - `graphviz-render`: the isolated renderer for tests carrying
-  `graphviz_render`. It installs the pinned external Graphviz 14.1.2 binary
-  without root, verifies both `dot -V` and an SVG smoke render, then runs the
-  marked SVG and notebook rendering checks across six hosted-runner shards. The
-  shard count includes time for the shared environment restore and coverage
-  publication so that each job remains below the ten-minute job boundary;
+  `graphviz_render`. The reference producer seals a separate wheelhouse with
+  the pinned Graphviz executable, the rendering dependencies, 22 frozen source
+  files and the pinned D3 asset. It collects the complete render selection into
+  six shards. Consumers verify the sealed environment, run their planned
+  tests with a nine-minute test deadline, and upload their coverage databases.
+  Native call-graph notebooks use the repository SVG renderer. The Python
+  `graphviz` wrapper remains in the wheelhouse for QREF's rendering API;
 - `coverage`: the required aggregation gate, which combines all raw coverage
   data files from native, browser, reference and Graphviz-render producers
   before enforcing the floors in `contracts/coverage-policy.toml` with
@@ -1406,6 +1408,11 @@ reference witness recorded identical executed-line sets under ctrace and
 sysmon, across 2,413 measured files and 8,547 executed lines. Its pytest
 execution took 6.76 seconds with ctrace and 4.12 seconds with sysmon. This
 single-case measurement does not establish a full-suite speedup.
+Run the render tier locally with `python tools/ci/ci_tier.py pr-graphviz` or
+`python -m pytest -m graphviz_render -q` once the rendering dependencies and
+frozen sources are available. The tier covers SVG and notebook rendering.
+It provides no hardware behavior or scalability claims.
+
 Each reference partition invokes `python tools/ci/ci_tier.py pr-ftqc-reference`
 with `--plan-shard`, its shard count and index. The `ftqc-reference-plan` job
 collects the complete marker selection once and publishes all 32 manifests.

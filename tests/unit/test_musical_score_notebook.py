@@ -67,7 +67,7 @@ def test_complete_score_notebook_and_exports(
     imports = builtins.__import__
 
     def native_import(name: str, *args: Any, **kwargs: Any) -> Any:
-        if name.split(".")[0] in {"qualtran", "quimb", "cirq"}:
+        if name.split(".")[0] in {"graphviz", "qualtran", "quimb", "cirq"}:
             raise AssertionError(f"Native score notebook imported {name}")
         return imports(name, *args, **kwargs)
 

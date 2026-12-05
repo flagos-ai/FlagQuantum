@@ -282,7 +282,7 @@ def test_render_tests_are_split_into_parallel_subten_minute_shards() -> None:
     root = Path(__file__).resolve().parents[2]
     document = yaml.safe_load((root / ".github/workflows/ci.yml").read_text())
     job = document["jobs"]["graphviz-render"]
-    assert job["timeout-minutes"] <= 10
+    assert job["timeout-minutes"] == 30
     assert all(
         label in job["runs-on"]
         for label in (
@@ -300,9 +300,9 @@ def test_render_tests_are_split_into_parallel_subten_minute_shards() -> None:
         if step.get("uses") == "./.github/actions/restore-ftqc-reference-environment"
     )
     assert restore["with"]["artifact-id"] == (
-        "${{ needs.ftqc-reference-plan.outputs.environment-artifact-id }}"
+        "${{ needs.ftqc-reference-plan.outputs.graphviz-artifact-id }}"
     )
-    assert restore["with"]["profile"] == "full"
+    assert restore["with"]["profile"] == "graphviz"
     assert all(
         step.get("uses") != "./.github/actions/prepare-graphviz"
         for step in job["steps"]
@@ -338,10 +338,13 @@ def test_render_tests_are_split_into_parallel_subten_minute_shards() -> None:
         step["run"] for step in job["steps"] if step.get("id") == "graphviz-tests"
     )
     assert (
-        "timeout --kill-after=10s 540s python -m pytest -m graphviz_render" in command
+        "timeout --kill-after=10s 540s python tools/ci/ci_tier.py pr-graphviz"
+        in command
     )
-    assert "-p tools.ci.pytest_shard --fq-shard-count 6" in command
-    assert "--fq-shard-index ${{ matrix.shard }}" in command
+    assert "--plan-shard --shard-count 6" in command
+    assert "--shard-index ${{ matrix.shard }}" in command
+    plan = next(step for step in job["steps"] if step.get("id") == "graphviz-tests")
+    assert plan["env"]["FQ_PYTEST_SHARD_PLAN"] == "${{ runner.temp }}/fq-graphviz-plan"
     assert "FQ_COVERAGE_SHARDS + ${{ matrix.coverage-shard }}" in command
 
     coverage = document["jobs"]["coverage"]

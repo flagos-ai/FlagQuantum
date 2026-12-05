@@ -370,8 +370,12 @@ def test_graphviz_sources_are_limited_to_the_frozen_inventory_and_assets(
     monkeypatch.setattr(
         environment,
         "read_inventory",
-        lambda: (SimpleNamespace(path="qualtran/source.py"),),
+        lambda: (
+            SimpleNamespace(path="qualtran/source.py"),
+            SimpleNamespace(path="unrelated.txt"),
+        ),
     )
+    monkeypatch.setattr(environment, "_GRAPHVIZ_SOURCE_PATHS", ("qualtran/source.py",))
 
     selected = {
         path.relative_to(source)
@@ -411,9 +415,14 @@ def test_graphviz_requirements_include_transitive_dependencies_only(
 
 
 def test_graphviz_requirements_include_reference_tool_roots() -> None:
-    assert {"black", "sphinx", "tinycss2"} <= set(
-        environment._GRAPHVIZ_REQUIREMENT_ROOTS
-    )
+    assert {
+        "black",
+        "graphviz",
+        "graphviz-pure",
+        "openfermion",
+        "sphinx",
+        "tinycss2",
+    } <= set(environment._GRAPHVIZ_REQUIREMENT_ROOTS)
 
 
 @pytest.mark.parametrize(

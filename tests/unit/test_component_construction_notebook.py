@@ -7,12 +7,14 @@ from hashlib import sha1
 from pathlib import Path
 from types import ModuleType
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 import torch
 
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
+from flagquantum.drawer import call_graph
 from flagquantum.simulation.unitary import get_unitary
 from tests.unit.test_component_graph import _native_trace, _source_trace
 from tests.unit.test_register_component_calls import SourceCalls
@@ -22,7 +24,6 @@ pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 pytest.importorskip("numpy")
 pytest.importorskip("qualtran")
 pytest.importorskip("IPython")
-pytest.importorskip("graphviz")
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT.parent / "ftqc-reference-env/qualtran/_infra/composite_bloq.ipynb"
@@ -47,7 +48,12 @@ def original() -> dict[int, dict[str, Any]]:
 
 @pytest.fixture(scope="module")
 def native() -> dict[str, Any]:
-    return execute(NATIVE)
+    with patch.object(
+        call_graph,
+        "render_call_graph_svg",
+        return_value=b"<svg>native</svg>",
+    ):
+        return execute(NATIVE)
 
 
 def normalized(trace: list[Any]) -> list[Any]:
@@ -91,12 +97,19 @@ def test_complete_cell_mapping_and_native_import_boundary(
         fromlist: Sequence[str] | None = (),
         level: int = 0,
     ) -> ModuleType:
-        if name.split(".")[0] in {"qualtran", "cirq", "kickmix"}:
+        if name.split(".")[0] in {"graphviz", "qualtran", "cirq", "kickmix"}:
             raise AssertionError("The native tutorial must use native owners")
         return original_import(name, globals, locals, fromlist, level)
 
-    with monkeypatch.context() as patch:
-        patch.setattr(builtins, "__import__", native_import)
+    with (
+        patch.object(
+            call_graph,
+            "render_call_graph_svg",
+            return_value=b"<svg>native</svg>",
+        ),
+        monkeypatch.context() as context,
+    ):
+        context.setattr(builtins, "__import__", native_import)
         assert execute(NATIVE)["primitive_counts"] == {"x": 9}
 
 
@@ -202,6 +215,9 @@ def test_expansion_stages_and_separate_synthetic_resource_model(
 @pytest.mark.graphviz_render
 def test_copy_presentation_labels_and_diagrams(native: dict[str, Any]) -> None:
     from examples.algorithms.component_construction_tutorial import labelled_connections
+    from flagquantum.drawer.call_graph import render_call_graph_svg
+    from flagquantum.drawer.component_score import component_register_score
+    from flagquantum.drawer.register_graph import export_register_graph_dot
 
     assert labelled_connections(native["parallel"]) == labelled_connections(
         native["copied"]
@@ -210,5 +226,6 @@ def test_copy_presentation_labels_and_diagrams(native: dict[str, Any]) -> None:
     assert native["original_connections"][0] == ("input[0]", "0.reg[0]")
     assert native["copy_connections"][0] == ("input[0]", "100.reg[0]")
     for name in ("crossed", "parallel", "inline_middle", "fully_flat"):
-        svg = native["show_program"](native[name]).pipe(format="svg").decode()
-        assert "<svg" in svg and "<polygon" in svg and "<text" in svg
+        dot = export_register_graph_dot(component_register_score(native[name]))
+        svg = render_call_graph_svg(dot)
+        assert b"<svg" in svg and b"<polygon" in svg and b"<text" in svg
