@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from flagquantum.core.classical.control import validate_classical_control
 from flagquantum.core.classical.control import (
     validate_condition_clauses as _validate_condition_clauses,
 )
@@ -13,6 +14,14 @@ from flagquantum.core.classical.control import (
 )
 from flagquantum.core.ir.circuit import Instruction
 from flagquantum.errors import ValidationError
+
+
+def append_dynamic_instruction(
+    instructions: list[Instruction], instruction: Instruction, *, n_qubits: int
+) -> None:
+    """Validate the candidate instruction against the recorded control flow before appending."""
+    validate_classical_control((*instructions, instruction), n_qubits=n_qubits)
+    instructions.append(instruction)
 
 
 def _disjunctive_clauses(
