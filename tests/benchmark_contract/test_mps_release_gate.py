@@ -880,7 +880,10 @@ def test_the_frozen_release_world_is_carriable_by_the_evidence_envelope() -> Non
     assert "release_world_size_not_carriable_by_evidence_envelope" not in blockers
 
 
-def test_the_frozen_release_world_is_accepted_when_its_payloads_are_sealed() -> None:
+@pytest.mark.parametrize("historical_workload_body", (False, True))
+def test_the_frozen_release_world_is_accepted_when_its_payloads_are_sealed(
+    historical_workload_body: bool,
+) -> None:
     """The frozen world satisfies the contract end to end, at its own width.
 
     Every other end-to-end test narrows the topology to two ranks so that a
@@ -895,6 +898,11 @@ def test_the_frozen_release_world_is_accepted_when_its_payloads_are_sealed() -> 
     manifest["topologies"] = copy.deepcopy(load_manifest()["topologies"])
 
     payloads = _payloads(manifest)
+    if historical_workload_body:
+        for payload in payloads:
+            payload["workload_body_sha256"] = manifest["capacity_workload"][
+                "previous_workload_body_sha256"
+            ]
     assert {int(payload["world_size"]) for payload in payloads} == {1, 16}
     # The unsigned shape is not enough here: the point of the test is that the
     # envelope can carry the frozen world, so every payload goes through the same

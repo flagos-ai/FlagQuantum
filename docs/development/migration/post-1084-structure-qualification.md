@@ -43,6 +43,10 @@ PR #1384 removes the nine historical top-level packages `deployment`, `lindblad`
 | `services` | Workflow owners in `algorithms.optimization`, `runtime` and `synth` |
 | `testing` | `runtime.observability.watchdog` and the optional Validation distribution |
 
+The MPS release manifest binds the old and new workload digests. Its gate verifies
+their bytes differ only in the import of the existing Validation function.
+Previously signed measurements retain their original source digest.
+
 New pickles use the defining modules. Python pickle payloads that name a deleted module cannot be read directly after the cutover. Use the previous release to load affected payloads before moving their data to a supported interchange format where available.
 
 `Circuit.compose` and `Circuit.power` use the same Compiler Construction helper to create fresh instructions. The public wrappers still check their construction contracts, including the frozen composition refusal messages and qubit relabelling ownership.
