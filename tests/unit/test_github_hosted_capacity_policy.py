@@ -372,6 +372,7 @@ def test_reference_environment_is_produced_once_and_restored_offline() -> None:
     producer = jobs["ftqc-reference-plan"]
     assert producer["outputs"] == {
         "environment-artifact-id": "${{ steps.reference-environment.outputs.artifact-id }}",
+        "graphviz-artifact-id": "${{ steps.graphviz-environment.outputs.artifact-id }}",
     }
     installation = next(
         step["run"]
@@ -396,7 +397,10 @@ def test_reference_environment_is_produced_once_and_restored_offline() -> None:
         if step.get("uses") == "./.github/actions/upload-artifact"
         and step["with"]["name"].startswith("reference-environment-")
     }
-    assert set(uploads) == {"reference-environment"}
+    assert set(uploads) == {"reference-environment", "graphviz-environment"}
+    assert uploads["graphviz-environment"]["with"]["name"] == (
+        "reference-environment-graphviz-${{ github.sha }}-${{ github.run_attempt }}"
+    )
     assert uploads["reference-environment"]["with"]["name"] == (
         "reference-environment-full-${{ github.sha }}-${{ github.run_attempt }}"
     )
@@ -428,7 +432,11 @@ def test_reference_environment_is_produced_once_and_restored_offline() -> None:
         for step in graphviz_consumer
         if step.get("uses") == "./.github/actions/restore-ftqc-reference-environment"
     )
-    assert graphviz_restore["with"] == restore["with"]
+    assert graphviz_restore["with"] == {
+        "artifact-id": "${{ needs.ftqc-reference-plan.outputs.graphviz-artifact-id }}",
+        "profile": "graphviz",
+        "token": "${{ github.token }}",
+    }
     action = yaml.safe_load(
         (
             ROOT / ".github/actions/restore-ftqc-reference-environment/action.yml"
@@ -575,6 +583,7 @@ def test_expensive_cpu_runtime_proofs_run_once_on_the_newest_python() -> None:
     assert all(
         row["run"] in {46010078828, 46010700562} and row["job"] > 0
         for row in record["qualified_slots"]
+        if row["runner"].startswith("fq-bw1100-")
     )
 
     budget = next(
@@ -992,9 +1001,8 @@ def test_queue_uses_full_integration_suites_and_preserves_required_check_names()
     for version in ("3.10", "3.11"):
         rows = [row for row in integration_rows if row["python-version"] == version]
         assert sorted(row["shard"] for row in rows) == list(range(32))
-        recipients = [row["runner"] for row in rows]
-        assert len(set(recipients)) == 4
-        assert all(recipients.count(runner) == 8 for runner in set(recipients))
+        assert not any("runner" in row for row in rows)
+    assert "flagquantum-core-qualified" in jobs["cpu-core-integration-tests"]["runs-on"]
     coverage = next(
         s
         for s in _steps("ci.yml", "coverage-shard")

@@ -199,12 +199,21 @@ def _download(
     )
 
 
-@pytest.mark.parametrize("coverage", [False, True])
+@pytest.mark.parametrize(
+    ("coverage", "artifact_key"),
+    [
+        (False, "ci-source-incremental-17-2"),
+        (False, "ci-source-incremental-17-1"),
+        (False, "ci-source-17-1"),
+        (True, ""),
+    ],
+)
 def test_retry_restores_real_git_pack_without_cached_objects_and_preserves_first_attempt(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     bundle: dict[str, Any],
     coverage: bool,
+    artifact_key: str,
 ) -> None:
     members = dict(bundle["members"])
     if coverage:
@@ -214,9 +223,7 @@ def test_retry_restores_real_git_pack_without_cached_objects_and_preserves_first
                 "shard-0.txt": b"original::test_case\n",
             }
         )
-    name = (
-        "coverage-plan-" + bundle["sha"] if coverage else "ci-source-incremental-17-2"
-    )
+    name = "coverage-plan-" + bundle["sha"] if coverage else artifact_key
     output = tmp_path / "retry output;$()"
     first = tmp_path / "first"
     first.mkdir()
@@ -245,6 +252,8 @@ def test_retry_restores_real_git_pack_without_cached_objects_and_preserves_first
         "head",
         "artifact-head",
         "artifact-run",
+        "artifact-future-attempt",
+        "artifact-foreign-name",
         "missing",
         "duplicate-selector",
         "expired",
@@ -262,6 +271,10 @@ def test_retry_refuses_misidentified_or_unsafe_inputs_without_publishing(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, bundle: dict[str, Any], fault: str
 ) -> None:
     name = "ci-source-17-2"
+    if fault == "artifact-future-attempt":
+        name = "ci-source-17-3"
+    if fault == "artifact-foreign-name":
+        name = "ci-source-18-1"
     members = dict(bundle["members"])
     if fault == "source":
         members["source.sha"] = ("c" * 40 + "\n").encode()

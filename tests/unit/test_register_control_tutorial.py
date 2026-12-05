@@ -10,6 +10,7 @@ from itertools import product
 from pathlib import Path
 from types import ModuleType
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 import torch
@@ -29,6 +30,7 @@ from flagquantum.compiler.registers.register_binding import bind_register_progra
 from flagquantum.core.ir import Instruction
 from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.core.types.signatures import Signature
+from flagquantum.drawer.resources import call_graph
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.register_source_graph import (
     SourcePorts,
@@ -42,7 +44,6 @@ from tests.unit.test_register_wiring_notebook import execute
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 pytest.importorskip("qualtran")
 pytest.importorskip("IPython")
-pytest.importorskip("graphviz")
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT.parent / "ftqc-reference-env/qualtran/Controlled.ipynb"
 NATIVE = ROOT / "examples/notebooks/register_controls.ipynb"
@@ -59,7 +60,12 @@ def original() -> dict[str, Any]:
 
 @pytest.fixture(scope="module")
 def native() -> dict[str, Any]:
-    return execute(NATIVE)
+    with patch.object(
+        call_graph,
+        "render_call_graph_svg",
+        return_value=b"<svg>native</svg>",
+    ):
+        return execute(NATIVE)
 
 
 def test_whole_notebook_and_independent_native_execution(
@@ -83,12 +89,19 @@ def test_whole_notebook_and_independent_native_execution(
         fromlist: Sequence[str] | None = (),
         level: int = 0,
     ) -> ModuleType:
-        if name.split(".")[0] in {"qualtran", "cirq", "kickmix"}:
+        if name.split(".")[0] in {"graphviz", "qualtran", "cirq", "kickmix"}:
             raise AssertionError("Native control tutorial must use native owners")
         return original_import(name, globals, locals, fromlist, level)
 
-    with monkeypatch.context() as patch:
-        patch.setattr(builtins, "__import__", native_import)
+    with (
+        patch.object(
+            call_graph,
+            "render_call_graph_svg",
+            return_value=b"<svg>native</svg>",
+        ),
+        monkeypatch.context() as context,
+    ):
+        context.setattr(builtins, "__import__", native_import)
         actual = execute(NATIVE)
     assert actual["positive_counts"] == {"cx": 1}
     assert actual["signed_metadata"] == ("TextBox", {"text": "255"})

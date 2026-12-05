@@ -1,6 +1,6 @@
 # Post-1084 structure qualification
 
-This migration starts at merge commit `97eb9e9a27353f94da9806b2e31ef775b86c36ea`. Its first parent is `7c0394d0ba6319015ab8c5a54dbcf3701a54e379` and its second parent is the final #1084 head `c39ed7d6aeb663d8711f0583f85dc34038c2f287`. The merged source is authoritative for behavior. The rehearsal supplied destination and compatibility information.
+This migration starts at merge commit `97eb9e9a27353f94da9806b2e31ef775b86c36ea`. Its first parent is `7c0394d0ba6319015ab8c5a54dbcf3701a54e379` and its second parent is the final #1084 head `c39ed7d6aeb663d8711f0583f85dc34038c2f287`. The merged source is authoritative for behavior. The rehearsal supplied destination and compatibility information. The final integration also includes main commit `c0c567d03917eb191090bc7e3281c3b24af65903`, which carries the shared Core runner pool and sealed Graphviz environment. The test path comparison uses that updated main.
 
 ## Ownership and identity
 
@@ -15,7 +15,7 @@ This migration starts at merge commit `97eb9e9a27353f94da9806b2e31ef775b86c36ea`
 | Record | Coverage |
 | --- | --- |
 | [Product file map](post-1084-module-map.csv) | 3,197 paths across both merge parents, merged main and this branch. No merged product path lacks a current destination. |
-| [Test path map](post-1084-test-path-map.csv) | 1,115 modified test modules retain their original paths. The map records source and destination blobs. |
+| [Test path map](post-1084-test-path-map.csv) | 1,117 modified test modules retain their original paths. The map records source and destination blobs. |
 | [Evidence and contract map](post-1084-evidence-map.csv) | 2,723 retained paths with SHA-256 receipts. One generated current-scope receipt has refreshed hashes. |
 | [Physical relocation manifest](independent-structure-moves.json) | Whole-file and split ownership records used by the architecture and vocabulary checks. |
 | [Developer compatibility ledger](developer-distribution-public-compatibility.csv) | Historical developer entry points and their installed implementation owners. |
@@ -29,6 +29,7 @@ This migration starts at merge commit `97eb9e9a27353f94da9806b2e31ef775b86c36ea`
 - Source artifact checks reported 117 passed. The incremental pack reconstructs the exact PR merge tree using a target-only cache or an older PR cache, including changes from before the recent PR window.
 - The coverage-input integrity checks passed all eight cases with a 96-descriptor limit and Python cyclic garbage collection disabled. SQLite connections are closed after each shard in the workflow and its fixture.
 - Pinned reference runs exercised resource counting, elliptic curve and KXOR ownership, all nine reference docstring examples, 35 component-generator and development-tool cases, 10 reference-template cases, and eight data-type and register-wiring notebook cases. The original package blobs and numerical comparison assertions were retained.
+- After integrating main, 338 CI policy, artifact and runner tests passed. The five locally runnable notebook suites reported 49 passes with the noninteractive Agg renderer, including the exact pixel comparison. The local environment did not have the optional Q# notebook dependencies; that lane is verified separately by CI.
 
 ## Runnable workflow
 

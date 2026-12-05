@@ -36,26 +36,57 @@ from tools.ci.ftqc_source_inputs import read_inventory
 ArtifactProfile = Literal["full", "graphviz"]
 
 _GRAPHVIZ_REQUIREMENT_ROOTS = (
+    "bartiq",
     "black",
     "cirq-core",
+    # QREF's experimental rendering API returns graphviz.Digraph.
     "graphviz",
+    "graphviz-pure",
     "ipykernel",
     "matplotlib",
     "nbconvert",
     "nbformat",
     "numpy",
+    "openfermion",
     "packaging",
     "pydot",
     "pytest",
     "pytest-cov",
     "pytest-xdist",
+    "qref",
     "qualtran",
+    "setuptools",
     "sphinx",
     "sympy",
     "tinycss2",
     "torch",
+    "wheel",
 )
 _GRAPHVIZ_ASSETS = frozenset({"d3-7.9.0.min.js"})
+_GRAPHVIZ_SOURCE_PATHS = (
+    "qualtran/drawing/__init__.py",
+    "qualtran/drawing/_show_funcs.py",
+    "qualtran/drawing/bloq_counts_graph.py",
+    "qualtran/drawing/drawing_call_graph.ipynb",
+    "qualtran/drawing/graphviz.py",
+    "qualtran/drawing/graphviz_test.py",
+    "qualtran/drawing/graphviz.ipynb",
+    "qualtran/drawing/musical_score.ipynb",
+    "qualtran/third_party/flamegraph/flamegraph.pl",
+    "qualtran/_infra/composite_bloq.ipynb",
+    "qualtran/Adjoint.ipynb",
+    "qualtran/bloqs/reflections/reflections.ipynb",
+    "qualtran/bloqs/optimization/k_xor_sat/kikuchi_guiding_state_tutorial.ipynb",
+    "qualtran/bloqs/optimization/k_xor_sat/load_kxor_instance.ipynb",
+    "qualtran/bloqs/qubitization/qubitization_walk_operator.ipynb",
+    "qualtran/bloqs/for_testing/with_call_graph.py",
+    "qualtran/bloqs/for_testing/with_decomposition.py",
+    "qualtran/bloqs/for_testing/atom.py",
+    "qualtran/resource_counting/_bloq_counts.py",
+    "qualtran/resource_counting/_qubit_counts.py",
+    "qualtran/bloqs/mcmt/and_bloq.py",
+    "qualtran/bloqs/swap_network/cswap_approx.py",
+)
 
 
 class _ReferenceArtifactLocation(_SourceArtifactRedirect):
@@ -240,8 +271,17 @@ def _profile_source_paths(source: Path, profile: ArtifactProfile) -> Iterator[Pa
     if profile == "full":
         yield from sorted(source.rglob("*"))
         return
-    selected = {Path(record.path) for record in read_inventory()}
-    selected.update(Path(asset) for asset in _GRAPHVIZ_ASSETS)
+    inventory_paths = {Path(record.path) for record in read_inventory()}
+    selected_inventory = {Path(path) for path in _GRAPHVIZ_SOURCE_PATHS}
+    if len(selected_inventory) != len(_GRAPHVIZ_SOURCE_PATHS):
+        raise ValueError("Graphviz reference profile contains duplicate sources")
+    unknown = selected_inventory - inventory_paths
+    if unknown:
+        relative = min(unknown)
+        raise ValueError(
+            f"Graphviz reference profile source is not in the frozen inventory: {relative}"
+        )
+    selected = selected_inventory | {Path(asset) for asset in _GRAPHVIZ_ASSETS}
     for relative in sorted(selected):
         path = source / relative
         if not path.is_file():

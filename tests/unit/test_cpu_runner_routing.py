@@ -66,6 +66,9 @@ def test_cpu_pool_routes_require_a_same_repository_pull_request() -> None:
             FULL_CPU_ROUTE.replace(
                 '"flagquantum-cpu"]', '"flagquantum-cpu","flagquantum-mc550-cpu"]'
             ),
+            FULL_CPU_ROUTE.replace(
+                '"flagquantum-cpu"]', '"flagquantum-cpu","flagquantum-core-qualified"]'
+            ),
             FULL_CPU_ROUTE.replace("!= 'pull_request' ||", "== 'pull_request' &&"),
             expected.replace("flagquantum-a100-cpu", "flagquantum-a100-cpu-entry"),
             expected.replace("flagquantum-a100-cpu", "flagquantum-cpu-general"),
@@ -421,38 +424,62 @@ def test_cpu_suites_attach_the_locked_image(job: str, profile: str) -> None:
     )
 
 
-def test_core_recipients_are_qualified_and_do_not_share_fixed_workloads() -> None:
+def test_core_routes_verify_their_actual_qualified_recipient_before_image_attach() -> (
+    None
+):
     jobs = yaml.safe_load((WORKFLOWS / "ci.yml").read_text())["jobs"]
     record = json.loads(
         (
             ROOT / "docs/development/migration/ci-cpu-cache-qualification.json"
         ).read_text()
     )
-    qualified = {row["selector"] for row in record["qualified_slots"]}
-    runtime = {
-        row["runner"] for row in jobs["cpu-runtime"]["strategy"]["matrix"]["include"]
-    }
-    recipients: list[str] = []
-    for name, key, values in (
-        ("cpu-core", "python-version", ["3.10", "3.11"]),
-        ("cpu-core-3-12-tests", "shard", list(range(8))),
+    core_route = FULL_CPU_ROUTE.replace(
+        '"flagquantum-cpu"]', '"flagquantum-cpu","flagquantum-core-qualified"]'
+    )
+    for name, key, values, profile in (
+        (
+            "cpu-core",
+            "python-version",
+            ["3.10", "3.11"],
+            "core-py${{ matrix.python-version }}",
+        ),
+        ("cpu-core-3-12-tests", "shard", list(range(8)), "core-py3.12"),
     ):
         job = jobs[name]
         assert job["strategy"]["matrix"] == {key: values}
         assert "name" not in job
-        _, marker, rest = job["runs-on"].partition("fromJSON('")
-        # The outer fromJSON receives an expression; only the inner call is literal.
-        assert marker
-        literal, _, _ = rest.partition("')")
-        mapping = json.loads(literal)
-        assert set(mapping) == {str(value) for value in values}
-        recipients.extend(mapping[str(value)] for value in values)
-    assert len(set(recipients)) == 7
-    assert set(recipients) <= qualified
-    assert not set(recipients) & runtime
-    assert len({recipient.split("-cpu")[0] for recipient in recipients}) == 6
-    coverage_source = (ROOT / "tools/ci/ci_coverage_plan.py").read_text()
-    assert all(recipient not in coverage_source for recipient in recipients)
+        assert " ".join(job["runs-on"].split()) == core_route
+        steps = job["steps"]
+        qualification_index = next(
+            index
+            for index, step in enumerate(steps)
+            if step.get("name")
+            == "Verify the selected Core pool recipient qualification"
+        )
+        attach_index = next(
+            index
+            for index, step in enumerate(steps)
+            if step.get("uses") == "./.github/actions/offline-cpu"
+        )
+        assert qualification_index < attach_index
+        qualification = steps[qualification_index]
+        if name == "cpu-core":
+            assert qualification["env"]["FQ_CPU_PROFILE"] == profile
+            assert qualification["run"] == (
+                "python3 -I tools/ci/ci_cpu_cache_qualification.py "
+                '--profile "$FQ_CPU_PROFILE"'
+            )
+        else:
+            assert "env" not in qualification
+            assert qualification["run"] == (
+                "python3 -I tools/ci/ci_cpu_cache_qualification.py "
+                "--profile core-py3.12"
+            )
+    slots = record["qualified_slots"]
+    assert len({row["runner"] for row in slots}) == len(slots)
+    assert sum(row["runner"].startswith("fq-bw1100-") for row in slots) == 126
+    assert any(row["runner"].startswith("fq-mc550-") for row in slots)
+    assert all(row["runner"].startswith(("fq-bw1100-", "fq-mc550-")) for row in slots)
 
 
 def test_mixed_runtime_partitions_use_distinct_qualified_bw_recipients() -> None:
@@ -483,16 +510,11 @@ def test_mixed_runtime_partitions_use_distinct_qualified_bw_recipients() -> None
     assert set(recipients) <= {row["selector"] for row in record["qualified_slots"]}
     for name in ("cpu-core", "cpu-core-3-12-tests"):
         assert all(value not in jobs[name]["runs-on"] for value in expected.values())
-    core_recipients = {
-        row["runner"]
-        for row in jobs["cpu-core-integration-tests"]["strategy"]["matrix"]["include"]
-    }
-    assert not set(expected.values()) & core_recipients
     coverage = (ROOT / "tools/ci/ci_coverage_plan.py").read_text()
     assert all(value not in coverage for value in expected.values())
 
 
-def test_full_older_python_selections_cover_all_sixteen_shards_on_qualified_slots() -> (
+def test_full_older_python_selections_cover_all_sixteen_shards_on_qualified_pool() -> (
     None
 ):
     jobs = yaml.safe_load((WORKFLOWS / "ci.yml").read_text())["jobs"]
@@ -501,24 +523,10 @@ def test_full_older_python_selections_cover_all_sixteen_shards_on_qualified_slot
     assert {(row["python-version"], row["shard"]) for row in rows} == set(
         product(("3.10", "3.11"), range(32))
     )
-    recipients = {row["runner"] for row in rows}
     assert len(rows) == 64
-    assert len(recipients) == 8
-    record = json.loads(
-        (
-            ROOT / "docs/development/migration/ci-cpu-cache-qualification.json"
-        ).read_text()
-    )
-    assert recipients <= {row["selector"] for row in record["qualified_slots"]}
-    fixed_runtime = {
-        row["runner"] for row in jobs["cpu-runtime"]["strategy"]["matrix"]["include"]
-    }
-    assert not recipients & fixed_runtime
-    source = (ROOT / "tools/ci/ci_coverage_plan.py").read_text()
-    assert all(recipient not in source for recipient in recipients)
-    assert all(
-        recipient not in jobs["cpu-core-3-12-tests"]["runs-on"]
-        for recipient in recipients
+    assert not any("runner" in row for row in rows)
+    assert job["runs-on"] == FULL_CPU_ROUTE.replace(
+        '"flagquantum-cpu"]', '"flagquantum-cpu","flagquantum-core-qualified"]'
     )
     assert "cpu-core-integration-tests" in jobs["ci-complete"]["needs"]
     assert "if" not in job
@@ -527,9 +535,17 @@ def test_full_older_python_selections_cover_all_sixteen_shards_on_qualified_slot
         for step in job["steps"]
         if step.get("uses") == "./.github/actions/offline-cpu"
     )
+    qualification = next(
+        step
+        for step in job["steps"]
+        if step.get("name") == "Verify the selected Core pool recipient qualification"
+    )
     assert attach["with"]["profile"] == "core-py${{ matrix.python-version }}"
     assert (
         attach["with"]["require-cached"] == "${{ runner.environment == 'self-hosted' }}"
+    )
+    assert qualification["env"]["FQ_CPU_PROFILE"] == (
+        "core-py${{ matrix.python-version }}"
     )
 
 

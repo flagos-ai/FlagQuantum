@@ -12,6 +12,7 @@ def test_ci_tiers_define_commands_and_triggers():
         "pr-default",
         "pr-runtime",
         "pr-ftqc-reference",
+        "pr-graphviz",
         "pr-distributed",
         "nightly",
         "gpu-scheduled",
