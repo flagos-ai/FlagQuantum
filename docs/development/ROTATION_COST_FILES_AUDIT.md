@@ -5,7 +5,7 @@ All sources are frozen at Qualtran v0.7.0 revision
 
 | Parent | Complete source | Frozen blob | Native owner |
 | --- | --- | --- | --- |
-| Q-0925 | rotation_cost_model.py | b747ce18a839b1b5cb0b4b5766c9ba9db1f3fd17 | qec/resources/rotation_synthesis.py |
+| Q-0925 | rotation_cost_model.py | b747ce18a839b1b5cb0b4b5766c9ba9db1f3fd17 | qec/resources/rotation_cost.py |
 | Q-0926 | rotation_cost_model_test.py | 2b766a5a36f40f813ce592843278c59383ef26d3 | tests/unit/test_rotation_cost_file.py |
 | Q-0904 | beverland_et_al_model.py | 239a262863e381f6d05653398120ee74406ba1df | qec/resources/beverland.py |
 | Q-0905 | beverland_et_al_model_test.py | 5da9c101d708bf515e8573a3df46d6feb0c830f6 | tests/unit/test_beverland_model_file.py |
