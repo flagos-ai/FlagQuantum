@@ -1,0 +1,39 @@
+# Post-1084 structure qualification
+
+This migration starts at merge commit `97eb9e9a27353f94da9806b2e31ef775b86c36ea`. Its first parent is `7c0394d0ba6319015ab8c5a54dbcf3701a54e379` and its second parent is the final #1084 head `c39ed7d6aeb663d8711f0583f85dc34038c2f287`. The merged source is authoritative for behavior. The rehearsal supplied destination and compatibility information.
+
+## Ownership and identity
+
+- Circuit IR implementations live under `flagquantum.core.ir.circuit`. The existing IR namespace exposes the same objects, and the published qualified names still resolve to those objects for Python serialization.
+- Shared register types live in Core. Static width validation and dynamic append validation live in Compiler Construction. The public Circuit and DynamicCircuit types retain their signatures, class identities and execution delegation. The frozen composition refusal wording and relabelling reader stay at the locations required by their contract.
+- Compiler owns the format, lowering and rotation-synthesis families. Ecosystem owns the external constructor adapters. Simulation owns the numerical codecs, classical evaluators, basis executor and density reduction. Algorithms and Drawer use their domain packages and reuse shared implementations.
+- FTQC reference inputs and the program boundary audit live in CI and Validation, respectively. The benchmark implementation lives in its optional distribution. The product's legacy command delegates to that implementation and reports that the optional distribution is required when it is absent.
+- The current register scope audit refreshes five source hashes. Its probe results, contract identifiers and other evidence fields match the historical receipt.
+
+## Reconciliation
+
+| Record | Coverage |
+| --- | --- |
+| [Product file map](post-1084-module-map.csv) | 3,197 paths across both merge parents, merged main and this branch. No merged product path lacks a current destination. |
+| [Test path map](post-1084-test-path-map.csv) | 1,109 modified test modules retain their original paths. The map records source and destination blobs. |
+| [Evidence and contract map](post-1084-evidence-map.csv) | 2,723 retained paths with SHA-256 receipts. One generated current-scope receipt has refreshed hashes. |
+| [Physical relocation manifest](independent-structure-moves.json) | Whole-file and split ownership records used by the architecture and vocabulary checks. |
+| [Developer compatibility ledger](developer-distribution-public-compatibility.csv) | Historical developer entry points and their installed implementation owners. |
+
+## Local qualification
+
+- An implementation comparison verified the main baseline syntax trees outside imports and module paths for all 379 moved product modules. Circuit IR qualified names have an additional installed pickle round trip.
+- The simulation replay reported 17,172 passed and one conditional skip. The modified FTQC domain suite collected 55,268 cases. Its focused replay reported 724 passed and one conditional skip. These selections were run at their respective migration checkpoints.
+- The Circuit IR and benchmark compatibility replay reported 180 passed. An installed product wheel exercised Circuit IR identity and pickle. The separately installed benchmark command produced the same listing as the product compatibility command. The product-only command exited with code 2 and printed installation instructions.
+- Architecture, source relocation, dependency policy, public API, vocabulary and local Markdown checks were exercised locally. Required workflows and device coverage are confirmed separately at the PR head.
+
+## Runnable workflow
+
+```python
+import flagquantum as fq
+
+circuit = fq.Circuit(2).h(0).cx(0, 1)
+assert circuit.to_ir().instructions[-1].wires == (0, 1)
+```
+
+This uses the existing Circuit entry point and emits the same two-qubit program. With both distributions installed, `flagquantum-benchmark list` and `flagquantum-benchmarks list` invoke the same benchmark registry.
