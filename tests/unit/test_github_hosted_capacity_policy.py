@@ -9,6 +9,7 @@ import re
 import sqlite3
 import subprocess
 import sys
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -724,9 +725,10 @@ def test_coverage_download_validation_refuses_partial_or_corrupt_inputs(
     reference_count = 34
     total = count + reference_count
     for i in range(total):
-        with sqlite3.connect(directory / f".coverage.{i}") as connection:
+        with closing(sqlite3.connect(directory / f".coverage.{i}")) as connection:
             connection.execute("CREATE TABLE sample (value INTEGER)")
             connection.execute("INSERT INTO sample VALUES (1)")
+            connection.commit()
     if case == "missing":
         (directory / ".coverage.2").unlink()
     elif case == "corrupt":

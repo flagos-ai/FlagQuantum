@@ -3472,6 +3472,7 @@ jobs:
           FQ_COVERAGE_INPUTS: ${{ steps.coverage-data.outputs.path }}
         run: |
           python - <<'PY'
+          from contextlib import closing
           from pathlib import Path
           import os
           import sqlite3
@@ -3491,7 +3492,8 @@ jobs:
           for name in sorted(expected):
               path = directory / name
               try:
-                  with sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True) as connection:
+                  uri = path.resolve().as_uri() + "?mode=ro"
+                  with closing(sqlite3.connect(uri, uri=True)) as connection:
                       result = connection.execute("PRAGMA integrity_check").fetchall()
                       if result != [("ok",)]:
                           raise ValueError(result)

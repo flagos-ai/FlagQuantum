@@ -27,6 +27,7 @@ This migration starts at merge commit `97eb9e9a27353f94da9806b2e31ef775b86c36ea`
 - The Circuit IR and benchmark compatibility replay reported 180 passed. An installed product wheel exercised Circuit IR identity and pickle. The separately installed benchmark command produced the same listing as the product compatibility command. The product-only command exited with code 2 and printed installation instructions.
 - Architecture, source relocation, dependency policy, public API, vocabulary and local Markdown checks were exercised locally. Required workflows and device coverage are confirmed separately at the PR head.
 - Source artifact checks reported 117 passed. The incremental pack reconstructs the exact PR merge tree using a target-only cache or an older PR cache, including changes from before the recent PR window.
+- The coverage-input integrity checks passed all eight cases with a 96-descriptor limit and Python cyclic garbage collection disabled. SQLite connections are closed after each shard in the workflow and its fixture.
 
 ## Runnable workflow
 
