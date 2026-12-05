@@ -24,19 +24,19 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
     ComponentFactory,
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_qubitization_walk_factories import (
-    ExactPair,
-    WalkContext,
-    qubitization_walk_factories,
-)
 from flagquantum.compiler.registers.component_control import quantum_control_signature
 from flagquantum.core.ir.program import FunctionRecord, verify_program_record
-from flagquantum.core.ir.program.register_types import quantum_bit_type
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
 from flagquantum.ecosystem._default_linear_combination_oracles import _signature
 from flagquantum.ecosystem._qubitization_walk_component_library import (
     capture_qubitization_walk_context,
+)
+from flagquantum.ecosystem.legacy.qubitization_walk_factories import (
+    ExactPair,
+    WalkContext,
+    qubitization_walk_factories,
 )
 from flagquantum.errors import SerializationError
 from tests.unit.test_chebyshev_component import (

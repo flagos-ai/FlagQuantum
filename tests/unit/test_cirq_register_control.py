@@ -19,12 +19,12 @@ from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.circuit import Circuit
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR, Instruction
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     opaque_register_type,
     quantum_bit_type,
 )
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
 from flagquantum.ecosystem.cirq._register_control import control_register_operation
 from flagquantum.ecosystem.cirq._register_gate import RegisterCirqGate
 from flagquantum.ecosystem.cirq._register_import import import_cirq_register_optree

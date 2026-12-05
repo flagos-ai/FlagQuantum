@@ -8,8 +8,8 @@ from pathlib import Path
 import pytest
 
 from flagquantum.compiler.formats.kmb import encode_kmb
-from flagquantum.compiler.formats.kmx_circuit import read_circuit_file
-from flagquantum.compiler.formats.kmx_operation_counts import (
+from flagquantum.compiler.formats.kmx.kmx_circuit import read_circuit_file
+from flagquantum.compiler.formats.kmx.kmx_operation_counts import (
     format_operation_counts,
     main,
 )
@@ -52,7 +52,7 @@ def _run(*flags: str, data: bytes = b"") -> subprocess.CompletedProcess[bytes]:
             "-W",
             "ignore:Failed to initialize NumPy:UserWarning",
             "-m",
-            "flagquantum.compiler.formats.kmx_operation_counts",
+            "flagquantum.compiler.formats.kmx.kmx_operation_counts",
             *flags,
         ],
         input=data,

@@ -20,13 +20,13 @@ import torch
 
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     classical_bit_type,
     quantum_bit_type,
     unsigned_register_type,
 )
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
 from flagquantum.simulation.classical.components.state import ComponentClassicalState
 from flagquantum.simulation.classical.control.measurement import measure_x_basis_phase
 

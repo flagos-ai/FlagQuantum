@@ -8,6 +8,10 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from math import isclose, pi
 
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+
 from ...compiler._component_trace.resource_model import ComponentCost
 from ...compiler.registers.layout.partition import unpartition_register
 from ...compiler.registers.preparation.prepare_reflection import (
@@ -20,9 +24,6 @@ from ...compiler.registers.preparation.prepared_reflection_component import (
 from ...compiler.registers.primitives.global_phase import global_phase_exponent
 from ...compiler.registers.primitives.global_phase_component import scalar_phase_program
 from ...core.ir.program import ProgramRecord
-from ...core.ir.program.register_types import quantum_bit_type
-from ...core.ir.program.registers import Register
-from ...core.ir.program.signatures import Signature
 from ...core.value_math import SymbolicInt
 from ._block_binding import _BoundBlockOperation, _validate_block_work
 from .black_box_prepare import (

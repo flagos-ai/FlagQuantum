@@ -4,10 +4,11 @@
 
 import numpy as np
 
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
+from flagquantum.core.types.signatures import Signature
+
 from ....core.ir.program import ProgramRecord
 from ....core.ir.program.register_bindings import RegisterBinding
-from ....core.ir.program.registers import Register, RegisterSide, RegisterType
-from ....core.ir.program.signatures import Signature
 from ..bits.weighted_columns_component import weighted_columns_xor_program
 from ..component_builder import BindingCollection, ComponentProgramBuilder
 

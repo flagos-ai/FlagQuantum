@@ -68,10 +68,6 @@ def test_actual_sparse_walk_constructor_control_orders(
     from flagquantum.compiler.formats.legacy_component_resolution import (
         resolve_component_program,
     )
-    from flagquantum.compiler.formats.legacy_qubitization_walk_factories import (
-        qubitization_walk_factories,
-    )
-    from flagquantum.compiler.formats.legacy_word_factories import _rename_program
     from flagquantum.compiler.registers.component_definition_match import (
         _named_definitions,
     )
@@ -80,6 +76,10 @@ def test_actual_sparse_walk_constructor_control_orders(
     from flagquantum.ecosystem.cirq._sparse_chemistry_library import (
         sparse_chemistry_library_factories,
     )
+    from flagquantum.ecosystem.legacy.qubitization_walk_factories import (
+        qubitization_walk_factories,
+    )
+    from flagquantum.ecosystem.legacy.word_factories import _rename_program
     from tests.unit.test_legacy_arithmetic_factories import _library
 
     source, context = literal_context

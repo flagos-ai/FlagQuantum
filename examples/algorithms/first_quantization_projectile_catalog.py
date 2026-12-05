@@ -6,12 +6,12 @@
 
 from dataclasses import replace
 
-from flagquantum.algorithms.first_quantization_projectile_resource_model import (
+from flagquantum.algorithms.chemistry.first_quantization.projectile_resource_model import (
     ProjectilePrepareDeclaration,
     ProjectileSelectDeclaration,
 )
 from flagquantum.compiler._component_trace.resource_model import ComponentCost, CostCall
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 
 
 def notebook_cases() -> dict[str, tuple[Signature, ComponentCost]]:

@@ -11,21 +11,21 @@ import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum import Circuit
-from flagquantum.compiler.formats.kmx_circuit import read_circuit_file
+from flagquantum.compiler.formats.kmx.kmx_circuit import read_circuit_file
 from flagquantum.ecosystem.kmx_command import main
 from tests.unit.circuit_asset_fixtures import instructions
 
 pytestmark = pytest.mark.unit
 
 _ROUTES = {
-    "circuit": "flagquantum.drawer.kmx_generate_command",
-    "count_operations": "flagquantum.compiler.formats.kmx_operation_counts",
-    "kmb2kmx": "flagquantum.compiler.formats.kmb_convert",
-    "kmx2kmb": "flagquantum.compiler.formats.kmb_convert",
+    "circuit": "flagquantum.drawer.reversible_phase.generate_command",
+    "count_operations": "flagquantum.compiler.formats.kmx.kmx_operation_counts",
+    "kmb2kmx": "flagquantum.compiler.formats.kmb.convert",
+    "kmx2kmb": "flagquantum.compiler.formats.kmb.convert",
     "count_operations_sampled": "flagquantum.ecosystem.kmx_sampled_counts",
     "sample": "flagquantum.ecosystem.kmx_sample",
     "spin": "flagquantum.ecosystem.kmx_spin",
-    "diagram": "flagquantum.drawer.kmx_diagram_command",
+    "diagram": "flagquantum.drawer.reversible_phase.diagram_command",
 }
 
 

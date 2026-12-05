@@ -6,9 +6,13 @@
 
 from typing import Any
 
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+from flagquantum.ecosystem.legacy.word_factories import _rename_program
+
 from ...compiler.formats.legacy_component_arguments import ControlSpecification
 from ...compiler.formats.legacy_control_specs import control_registers_from_spec
-from ...compiler.formats.legacy_word_factories import _rename_program
 from ...compiler.registers.component_builder import ComponentProgramBuilder
 from ...compiler.registers.component_control import quantum_control_signature
 from ...compiler.registers.component_gate_function import bit_gate_function
@@ -21,9 +25,6 @@ from ...compiler.registers.primitives.controlled_rotation_component import (
 from ...compiler.registers.primitives.global_phase import scalar_phase_ir
 from ...core.ir import CircuitIR
 from ...core.ir.program import FunctionRecord, ProgramRecord
-from ...core.ir.program.register_types import quantum_bit_type
-from ...core.ir.program.registers import Register
-from ...core.ir.program.signatures import Signature
 from ._control_values import import_control_values
 from ._feedback_import import (
     _has_explicit_matrix,

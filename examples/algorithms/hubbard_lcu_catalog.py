@@ -3,12 +3,12 @@
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
+from flagquantum.algorithms.many_body.hubbard.prepare import PrepareHubbard
+from flagquantum.algorithms.many_body.hubbard.select import SelectHubbard
 from flagquantum.algorithms.primitives.black_box_prepare import (
     BlackBoxPrepare,
     PackedPrepareDeclaration,
 )
-from flagquantum.algorithms.primitives.hubbard_prepare import PrepareHubbard
-from flagquantum.algorithms.primitives.hubbard_select import SelectHubbard
 from flagquantum.algorithms.primitives.lcu_block_encoding import (
     LCUBlockEncoding,
     source_lcu_block_signature,
@@ -24,9 +24,9 @@ from flagquantum.compiler._component_trace.resource_comparison import (
 from flagquantum.compiler._component_trace.resource_model import ComponentCost, CostCall
 from flagquantum.compiler.registers.layout.partition import partition_register
 from flagquantum.core.ir import Instruction
-from flagquantum.core.ir.program.register_types import opaque_register_type
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.register_types import opaque_register_type
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
 from flagquantum.dynamic import DynamicCircuit
 
 

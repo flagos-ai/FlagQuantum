@@ -148,9 +148,15 @@ def test_full_swap_score_geometry(kind: str) -> None:
     from qualtran.bloqs.basic_gates.swap import CSwap, Swap, TwoBitCSwap, TwoBitSwap
     from qualtran.drawing import get_musical_score_data
 
-    from flagquantum.drawer.register_score import RegisterStep, layout_register_score
-    from flagquantum.drawer.register_score_data import register_score_data
-    from flagquantum.drawer.swap_symbols import fredkin_qubit_symbol, swap_qubit_symbol
+    from flagquantum.drawer.registers.register_score import (
+        RegisterStep,
+        layout_register_score,
+    )
+    from flagquantum.drawer.registers.register_score_data import register_score_data
+    from flagquantum.drawer.symbols.swap_symbols import (
+        fredkin_qubit_symbol,
+        swap_qubit_symbol,
+    )
     from tests.unit.test_drawer_component_score import assert_source_geometry
     from tests.unit.test_register_tensor import native_signature
 
@@ -189,7 +195,7 @@ def test_original_controlled_swap_complete_diagram(width: int, unicode: bool) ->
     import cirq
     from qualtran.bloqs.basic_gates.swap import CSwap
 
-    from flagquantum.drawer.swap_symbols import controlled_swap_diagram_symbols
+    from flagquantum.drawer.symbols.swap_symbols import controlled_swap_diagram_symbols
 
     source = CSwap(width)
     args = cirq.CircuitDiagramInfoArgs.UNINFORMED_DEFAULT.with_args(
@@ -234,10 +240,10 @@ def test_source_unknown_swap_labels_and_symbolic_diagram_refusal() -> None:
     from qualtran.bloqs.basic_gates.swap import CSwap, Swap, TwoBitCSwap
     from sympy import Integer, Symbol
 
-    from flagquantum.core.ir.program.register_types import opaque_register_type
-    from flagquantum.core.ir.program.registers import Register
-    from flagquantum.drawer.register_score import RegisterStep
-    from flagquantum.drawer.swap_symbols import (
+    from flagquantum.core.types.register_types import opaque_register_type
+    from flagquantum.core.types.registers import Register
+    from flagquantum.drawer.registers.register_score import RegisterStep
+    from flagquantum.drawer.symbols.swap_symbols import (
         controlled_swap_diagram_symbols,
         fredkin_qubit_symbol,
         swap_qubit_symbol,

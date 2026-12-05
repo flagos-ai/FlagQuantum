@@ -377,12 +377,12 @@ import torch
 from flagquantum import Circuit
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.synth import _rotation_protocols as synthesis
-from flagquantum.synth._clifford_t_repr import to_sequence
-from flagquantum.synth._rotation_channel_operation import (
+from flagquantum.compiler.synthesis.rotations._clifford_t_repr import to_sequence
+from flagquantum.compiler.construction.rotation_channels import (
     ProjectiveChannelOperation,
     UnitaryChannelOperation,
 )
-from flagquantum.synth._rotation_math import with_dps
+from flagquantum.compiler.synthesis.rotations._rotation_math import with_dps
 
 with mpmath.workdps(300):
     config = with_dps(300)

@@ -25,7 +25,7 @@ class Severity(Enum):
 def register_cases():
     import qualtran as source
 
-    from flagquantum.core.ir.program import register_types as native
+    from flagquantum.core.types import register_types as native
     from flagquantum.simulation.encoding.finite_field_encoding import (
         FiniteFieldEncoding,
     )
@@ -147,7 +147,7 @@ def reference_check(left, right, severity):
 
 
 def native_check(left, right, severity):
-    from flagquantum.core.ir.program.register_compatibility import (
+    from flagquantum.core.types.register_compatibility import (
         RegisterTypeCheckingSeverity,
         check_register_types_consistent,
     )
@@ -189,11 +189,11 @@ def test_supported_type_cross_product(check, register_cases, severity):
 
 
 def test_enum_values_and_default_severity():
-    from flagquantum.core.ir.program.register_compatibility import (
+    from flagquantum.core.types.register_compatibility import (
         RegisterTypeCheckingSeverity,
         check_register_types_consistent,
     )
-    from flagquantum.core.ir.program.register_types import (
+    from flagquantum.core.types.register_types import (
         signed_register_type,
         unsigned_register_type,
     )
@@ -243,9 +243,9 @@ def test_source_native_consistency_replacement_in_append_consumer(check, severit
         bind_field_outputs,
         gf2_multiplication,
     )
-    from flagquantum.core.ir.program.register_types import fixed_point_register_type
-    from flagquantum.core.ir.program.registers import Register
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.register_types import fixed_point_register_type
+    from flagquantum.core.types.registers import Register
+    from flagquantum.core.types.signatures import Signature
     from flagquantum.simulation.encoding.finite_field_encoding import (
         FiniteFieldEncoding,
     )
@@ -302,11 +302,11 @@ def test_source_native_consistency_replacement_in_append_consumer(check, severit
 def test_neutral_consistency_has_no_galois_dependency(monkeypatch):
     import sys
 
-    from flagquantum.core.ir.program.register_compatibility import (
+    from flagquantum.core.types.register_compatibility import (
         check_register_types_consistent,
     )
-    from flagquantum.core.ir.program.register_types import fixed_point_register_type
-    from flagquantum.core.ir.program.registers import RegisterType
+    from flagquantum.core.types.register_types import fixed_point_register_type
+    from flagquantum.core.types.registers import RegisterType
 
     monkeypatch.setitem(sys.modules, "galois", None)
     field = RegisterType(

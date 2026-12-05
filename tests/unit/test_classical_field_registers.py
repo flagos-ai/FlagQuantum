@@ -21,8 +21,8 @@ from flagquantum.core.ir.program import (
     Operation,
     ValueRef,
 )
-from flagquantum.core.ir.program.registers import Register, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterType
+from flagquantum.core.types.signatures import Signature
 from flagquantum.simulation.classical.components.distributions import (
     ClassicalDistribution,
 )

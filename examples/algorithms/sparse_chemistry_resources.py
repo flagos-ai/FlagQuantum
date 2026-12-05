@@ -10,10 +10,10 @@ from dataclasses import replace
 import numpy as np
 from numpy.typing import NDArray
 
-from flagquantum.algorithms.chemistry.sparse.select_sparse import SelectSparse
-from flagquantum.algorithms.primitives.sparse_chemistry_prepare import (
+from flagquantum.algorithms.chemistry.sparse.prepare import (
     PrepareSparseChemistry,
 )
+from flagquantum.algorithms.chemistry.sparse.select_sparse import SelectSparse
 from flagquantum.compiler._component_trace.resource_model import (
     ComponentCost,
     CostCall,

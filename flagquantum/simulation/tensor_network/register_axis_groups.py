@@ -8,8 +8,9 @@
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 
-from ...core.ir.program.registers import Register
-from ...core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+
 from .register_tensor import register_tensor_shape
 
 

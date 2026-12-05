@@ -28,7 +28,7 @@ from flagquantum.compiler.registers.arithmetic.arithmetic_declarations import (
 from flagquantum.compiler.registers.bits.hamming_weight_width import (
     hamming_weight_width,
 )
-from flagquantum.drawer.call_graph import (
+from flagquantum.drawer.resources.call_graph import (
     GateAggregation,
     export_resource_call_graph_dot,
 )

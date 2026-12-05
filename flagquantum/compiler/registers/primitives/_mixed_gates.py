@@ -6,7 +6,8 @@
 
 from dataclasses import dataclass
 
-from ....core.classical_dataflow import ClassicalXor
+from flagquantum.core.classical.dataflow import ClassicalXor
+
 from ....core.ir import Instruction
 from ..finite_field.coefficients import ClassicalFieldCoefficient
 from .global_phase import ccz_ir, scalar_sign_ir

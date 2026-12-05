@@ -8,13 +8,13 @@ from collections.abc import Iterator
 
 from flagquantum.compiler.registers.component_graph import _stored_entry
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.register_compatibility import (
+from flagquantum.core.ir.program.register_verifier import register_port_types
+from flagquantum.core.types.register_compatibility import (
     RegisterTypeCheckingSeverity,
     check_register_types_consistent,
 )
-from flagquantum.core.ir.program.register_types import classical_bit_type
-from flagquantum.core.ir.program.register_verifier import register_port_types
-from flagquantum.core.ir.program.registers import RegisterSide, RegisterType
+from flagquantum.core.types.register_types import classical_bit_type
+from flagquantum.core.types.registers import RegisterSide, RegisterType
 
 from .example_checks import CheckResult, CheckStatus
 

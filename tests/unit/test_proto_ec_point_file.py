@@ -24,8 +24,8 @@ try:
 except ModuleNotFoundError as _reference_import_error:
     unavailable_reference(_reference_import_error)
 
-from flagquantum.algorithms.primitives.elliptic_curve_point import ECPoint
-from flagquantum.algorithms.primitives.elliptic_curve_window_addition import (
+from flagquantum.algorithms.cryptography.elliptic_curve_point import ECPoint
+from flagquantum.algorithms.cryptography.elliptic_curve_window_addition import (
     EllipticCurveWindowAddition,
 )
 from flagquantum.compiler.formats.legacy_curve_points import (

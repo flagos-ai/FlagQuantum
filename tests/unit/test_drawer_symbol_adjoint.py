@@ -24,12 +24,12 @@ from flagquantum.compiler.registers.component_builder import ComponentProgramBui
 from flagquantum.compiler.registers.component_gate_function import bit_gate_function
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR, Instruction
-from flagquantum.core.ir.program.register_types import quantum_bit_type
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.register_score import RegisterStep
-from flagquantum.drawer.register_score_data import (
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+from flagquantum.drawer.components.component_score import component_register_score
+from flagquantum.drawer.registers.register_score import RegisterStep
+from flagquantum.drawer.registers.register_score_data import (
     PortSide,
     SymbolClass,
     adjoint_qubit_symbol,

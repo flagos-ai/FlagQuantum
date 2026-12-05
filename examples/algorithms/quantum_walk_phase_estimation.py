@@ -13,14 +13,14 @@ import numpy as np
 from numpy.typing import NDArray
 
 from examples.algorithms.thc_chemistry_resources import _flame_graph_model
+from flagquantum.algorithms.many_body.hubbard.select import SelectHubbard
+from flagquantum.algorithms.many_body.hubbard.walk import HubbardWalk
+from flagquantum.algorithms.many_body.ising.walk import ising_walk
 from flagquantum.algorithms.primitives._block_binding import _BoundBlockOperation
 from flagquantum.algorithms.primitives.alias_preparation import (
     source_dense_alias_preparation_cost,
 )
-from flagquantum.algorithms.primitives.hubbard_select import SelectHubbard
-from flagquantum.algorithms.primitives.hubbard_walk import HubbardWalk
 from flagquantum.algorithms.primitives.identity_prepare import IdentityPrepare
-from flagquantum.algorithms.primitives.ising_walk import ising_walk
 from flagquantum.algorithms.primitives.luis_perina_state import LuisPerinaState
 from flagquantum.algorithms.primitives.qft import qft
 from flagquantum.algorithms.primitives.qft_resource_model import (
@@ -48,8 +48,8 @@ from flagquantum.compiler.registers.primitives.circuit_binding import (
     bind_primitive_circuit,
 )
 from flagquantum.core.ir import Instruction
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.drawer.flame_graph import iter_flame_graph_data
+from flagquantum.core.types.signatures import Signature
+from flagquantum.drawer.resources.flame_graph import iter_flame_graph_data
 
 
 def get_resource_state(m: int) -> NDArray[np.float64]:

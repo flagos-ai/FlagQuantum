@@ -21,8 +21,8 @@ from flagquantum.compiler.registers.component_rebindings import (
     split_word_function,
 )
 from flagquantum.core.ir.program import FunctionRecord
-from flagquantum.core.ir.program.registers import Register, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterType
+from flagquantum.core.types.signatures import Signature
 from flagquantum.simulation.classical.arithmetic.addition import (
     register_add_classical_values,
 )

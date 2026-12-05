@@ -6,8 +6,8 @@ from pathlib import Path
 import pytest
 
 from flagquantum.compiler.formats.kmb import decode_kmb, encode_kmb
-from flagquantum.compiler.formats.kmx_circuit import read_kmx_circuit
-from flagquantum.drawer.reversible_phase_diagram import render_reversible_phase_text
+from flagquantum.compiler.formats.kmx.kmx_circuit import read_kmx_circuit
+from flagquantum.drawer.reversible_phase.text import render_reversible_phase_text
 from tests.unit.circuit_diagram_fixtures import expect_circuit_has_text_diagram
 
 pytestmark = pytest.mark.unit

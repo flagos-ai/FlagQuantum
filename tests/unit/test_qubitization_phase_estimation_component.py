@@ -20,12 +20,6 @@ import torch
 from flagquantum.algorithms.primitives.phase_estimation_window import (
     rectangular_window_program,
 )
-from flagquantum.compiler.formats.legacy_qubitization_qpe_factories import (
-    ExactPair,
-    WalkDependencies,
-    qubitization_qpe_factories,
-)
-from flagquantum.compiler.formats.legacy_word_factories import _rename_program
 from flagquantum.compiler.registers.bits.on_each import on_each_word_program
 from flagquantum.compiler.registers.component_adjoint import adjoint_component_calls
 from flagquantum.compiler.registers.component_gate_function import bit_gate_function
@@ -43,14 +37,20 @@ from flagquantum.compiler.registers.phase.textbook_qft_component import (
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     bounded_unsigned_register_type,
     opaque_register_type,
     quantum_bit_type,
 )
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
 from flagquantum.ecosystem.cirq._register_emitter import import_register_emitter
+from flagquantum.ecosystem.legacy.qubitization_qpe_factories import (
+    ExactPair,
+    WalkDependencies,
+    qubitization_qpe_factories,
+)
+from flagquantum.ecosystem.legacy.word_factories import _rename_program
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_component_graph import _native_trace, _source_trace
 from tests.unit.test_multiplexed_source_binding import logical_operator

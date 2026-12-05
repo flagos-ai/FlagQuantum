@@ -23,9 +23,9 @@ from flagquantum.compiler.registers.component_gate_function import bit_gate_func
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program.register_bindings import RegisterBinding
-from flagquantum.core.ir.program.register_types import quantum_bit_type
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
 
 pytestmark = pytest.mark.unit
 
@@ -126,7 +126,7 @@ def test_local_binding_rejects_invalid_entry() -> None:
 
 
 def test_local_binding_transfers_reused_input_as_output() -> None:
-    from flagquantum.core.ir.program.registers import RegisterSide
+    from flagquantum.core.types.registers import RegisterSide
 
     bit = quantum_bit_type()
     builder = ComponentProgramBuilder(
@@ -253,7 +253,7 @@ def test_local_capacity_retains_unreleased_call_outputs() -> None:
     from flagquantum.compiler.registers._local_register_binding import (
         _allocation_capacity,
     )
-    from flagquantum.core.ir.program.registers import RegisterSide
+    from flagquantum.core.types.registers import RegisterSide
 
     bit = quantum_bit_type()
     builder = ComponentProgramBuilder(

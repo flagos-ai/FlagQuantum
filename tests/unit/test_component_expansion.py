@@ -31,9 +31,9 @@ from flagquantum.core.ir.program import (
     ValueRef,
     verify_program_record,
 )
-from flagquantum.core.ir.program.register_types import quantum_bit_type
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_component_graph import _native_trace, _source, _source_trace
 
@@ -236,7 +236,7 @@ def test_empty_identity_decomposition_preserves_array_permutation_and_zero_width
 ) -> None:
     from qualtran._infra.composite_bloq import BloqBuilder
 
-    from flagquantum.core.ir.program.registers import RegisterType
+    from flagquantum.core.types.registers import RegisterType
     from tests.unit.test_program_classical_registers import identity
 
     registers = (Register("word", RegisterType("uint", width), shape),)
@@ -458,7 +458,7 @@ def test_composite_allocation_wrapper_retains_source_priority_before_and_after_e
 ):
     from qualtran._infra.data_types import QBit
 
-    from flagquantum.core.ir.program.registers import RegisterSide
+    from flagquantum.core.types.registers import RegisterSide
 
     result_signature = Signature(
         [Register("reg", quantum_bit_type(), side=RegisterSide.RIGHT)]
@@ -492,7 +492,7 @@ def test_composite_allocation_wrapper_retains_source_priority_before_and_after_e
 def test_composite_free_wrapper_keeps_current_layer_priority() -> None:
     from qualtran._infra.data_types import QBit
 
-    from flagquantum.core.ir.program.registers import RegisterSide
+    from flagquantum.core.types.registers import RegisterSide
 
     signature = Signature([Register("reg", quantum_bit_type(), side=RegisterSide.LEFT)])
     builder = ComponentProgramBuilder(signature, name="free_wrapper")

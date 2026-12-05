@@ -18,10 +18,10 @@ from math import tau
 
 import pytest
 
+from flagquantum.algorithms.cryptography.rsa_phase_estimation import RSAPhaseEstimation
 from flagquantum.algorithms.primitives.modular_exponentiation import (
     ModularExponentiation,
 )
-from flagquantum.algorithms.primitives.rsa_phase_estimation import RSAPhaseEstimation
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.dynamic import DynamicCircuit
 from tests.unit.sparse_register_execution import execute_sparse_register

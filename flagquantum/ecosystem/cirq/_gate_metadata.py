@@ -14,14 +14,15 @@ from typing import TYPE_CHECKING
 import numpy as np
 from numpy.typing import NDArray
 
-from ...core.ir.program.register_types import quantum_bit_type
-from ...core.ir.program.registers import Register, RegisterSide
-from ...core.ir.program.signatures import Signature
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
+
 from ._register_export import _register_shape
 from .conversion import _cirq
 
 if TYPE_CHECKING:
-    from ...drawer.register_score_data import SymbolClass
+    from flagquantum.drawer.registers.register_score_data import SymbolClass
 
 
 def cirq_wire_label(

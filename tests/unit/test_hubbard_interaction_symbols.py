@@ -16,16 +16,19 @@ from pathlib import Path
 
 import pytest
 
-from flagquantum.algorithms.primitives.hubbard_resource_model import (
+from flagquantum.algorithms.many_body.hubbard.resource_model import (
     source_hubbard_interaction_signature,
 )
-from flagquantum.drawer.hubbard_symbols import hubbard_interaction_qubit_symbol
-from flagquantum.drawer.register_score import RegisterStep, layout_register_score
-from flagquantum.drawer.register_score_data import (
+from flagquantum.drawer.registers.register_score import (
+    RegisterStep,
+    layout_register_score,
+)
+from flagquantum.drawer.registers.register_score_data import (
     export_register_score_json,
     register_score_data,
 )
-from flagquantum.drawer.register_score_mpl import draw_register_score
+from flagquantum.drawer.registers.register_score_mpl import draw_register_score
+from flagquantum.drawer.symbols.hubbard_symbols import hubbard_interaction_qubit_symbol
 from tests.unit.test_drawer_component_score import assert_source_geometry
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

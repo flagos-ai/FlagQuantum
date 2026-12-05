@@ -4,6 +4,8 @@
 
 """Add scalar controls to the actual stored curve graph without reordering it."""
 
+from flagquantum.core.types.signatures import Signature
+
 from ..compiler.registers.component_control import (
     ControlAdder,
     component_program_control_adder,
@@ -14,7 +16,6 @@ from ..compiler.registers.control.multi_control_component import (
 )
 from ..compiler.registers.modular.additional_control_component import _control_calls
 from ..core.ir.program import ProgramRecord
-from ..core.ir.program.signatures import Signature
 from ..core.value_math import SymbolicInt
 from ._elliptic_curve_control_ports import (
     _Arithmetic,

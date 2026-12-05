@@ -13,7 +13,7 @@ from flagquantum.algorithms.primitives.qft_phase_gradient_resource_model import 
 )
 from flagquantum.compiler._component_trace.resource_generalization import CliffordCall
 from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
-from flagquantum.core.ir.program.registers import RegisterSide
+from flagquantum.core.types.registers import RegisterSide
 
 pytestmark = pytest.mark.unit
 

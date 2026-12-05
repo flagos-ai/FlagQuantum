@@ -23,7 +23,6 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
     ResolvedArgument,
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_word_factories import _rename_program
 from flagquantum.compiler.registers.component_graph import iter_component_calls
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
@@ -32,7 +31,7 @@ from flagquantum.core.ir.program import (
     ProgramRecord,
     verify_program_record,
 )
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.core.types.registers import Register
 from flagquantum.ecosystem.cirq._complex_phase_constructor_library import (
     complex_phase_constructor_factories,
 )
@@ -40,6 +39,7 @@ from flagquantum.ecosystem.cirq._complex_phase_ownership import (
     PhaseOwner,
     predicate_owner,
 )
+from flagquantum.ecosystem.legacy.word_factories import _rename_program
 from tests.unit.bit_view_call_checks import assert_source_bit_view_calls
 from tests.unit.measurement_certificate import certify_erasure_histories
 from tests.unit.sparse_register_execution import execute_sparse_register

@@ -15,10 +15,10 @@ from itertools import product
 import pytest
 import torch
 
-from flagquantum.algorithms.primitives.multiplexers.select_single_factorization import (
+from flagquantum.algorithms.chemistry.factorization.select_single_factorization import (
     SelectSingleFactorization,
 )
-from flagquantum.algorithms.primitives.single_factorization_resource_model import (
+from flagquantum.algorithms.chemistry.factorization.single_factorization_resource_model import (
     source_single_factorization_select_cost,
 )
 from flagquantum.compiler._component_trace.resource_model import (

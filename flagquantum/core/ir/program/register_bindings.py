@@ -13,8 +13,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from flagquantum.core.types.registers import Register
+
 from .model import ValueRef
-from .registers import Register
 
 
 @dataclass(frozen=True, init=False)

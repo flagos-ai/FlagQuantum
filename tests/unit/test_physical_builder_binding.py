@@ -20,9 +20,9 @@ import pytest
 from flagquantum.compiler.artifacts.operand_identity import OperandIdentity, OperandKind
 from flagquantum.compiler.artifacts.reversible_phase import ReversiblePhaseProgram
 from flagquantum.compiler.formats.kmx import encode_kmx
-from flagquantum.compiler.formats.kmx_block_marks import decode_kmx_block_marks
-from flagquantum.compiler.formats.kmx_builder import KmxCircuitBuilder
-from flagquantum.compiler.formats.kmx_circuit import KmxCircuit, read_kmx_circuit
+from flagquantum.compiler.formats.kmx.kmx_block_marks import decode_kmx_block_marks
+from flagquantum.compiler.formats.kmx.kmx_builder import KmxCircuitBuilder
+from flagquantum.compiler.formats.kmx.kmx_circuit import KmxCircuit, read_kmx_circuit
 from flagquantum.compiler.lowering.reversible_phase import lower_reversible_phase
 from flagquantum.compiler.lowering.reversible_phase_execution import (
     bind_reversible_phase_execution,
@@ -32,7 +32,7 @@ from flagquantum.compiler.registers.primitives.broadcast_binding import broadcas
 from flagquantum.compiler.registers.primitives.broadcast_ccx import broadcast_ccx_ir
 from flagquantum.compiler.registers.primitives.broadcast_swap import broadcast_swap_ir
 from flagquantum.core.ir import CircuitIR, Instruction
-from flagquantum.drawer.reversible_phase_analysis import (
+from flagquantum.drawer.reversible_phase.analysis import (
     render_reversible_phase_analysis_svg,
 )
 from flagquantum.ecosystem._phase_angle import phase_angle_from_half_turns

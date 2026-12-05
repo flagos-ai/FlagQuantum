@@ -6,10 +6,14 @@
 
 import sympy
 
+from flagquantum.core.types.register_types import (
+    quantum_bit_type,
+    unsigned_register_type,
+)
+from flagquantum.core.types.registers import RegisterType
+from flagquantum.core.types.signatures import Signature
+
 from ....core.ir.program import FunctionRecord, ProgramRecord
-from ....core.ir.program.register_types import quantum_bit_type, unsigned_register_type
-from ....core.ir.program.registers import RegisterType
-from ....core.ir.program.signatures import Signature
 from ..arithmetic.conditional_addition_component import conditional_addition_program
 from ..component_builder import ComponentProgramBuilder
 from ..layout.component_cast import cast_word_function

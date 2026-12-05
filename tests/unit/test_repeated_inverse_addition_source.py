@@ -19,7 +19,7 @@ from flagquantum.compiler.registers.arithmetic.additional_inverse_control_compon
     controlled_inverse_addition_program,
 )
 from flagquantum.core.ir.program import verify_program_record
-from flagquantum.core.ir.program.register_types import unsigned_register_type
+from flagquantum.core.types.register_types import unsigned_register_type
 from tests.unit.test_component_hierarchy_control import compare_layers
 from tests.unit.test_multi_control_component import atomic_leaves
 from tests.unit.test_nested_controlled_constant_component import (

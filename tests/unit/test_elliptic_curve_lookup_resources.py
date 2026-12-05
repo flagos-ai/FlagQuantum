@@ -17,10 +17,10 @@ from pathlib import Path
 
 import pytest
 
-from flagquantum.algorithms.primitives.elliptic_curve_lookup_resources import (
+from flagquantum.algorithms.cryptography.elliptic_curve_lookup_resources import (
     windowed_point_lookup_resources,
 )
-from flagquantum.algorithms.primitives.elliptic_curve_point import ECPoint
+from flagquantum.algorithms.cryptography.elliptic_curve_point import ECPoint
 from flagquantum.compiler.registers.resources.symbolic_resource_model import (
     SymbolicResourceFormula,
 )

@@ -15,29 +15,31 @@ from dataclasses import asdict
 
 import pytest
 
-from flagquantum.algorithms.first_quantization_kinetic import (
+from flagquantum.algorithms.chemistry.first_quantization.kinetic import (
     projectile_prepare_power_two_signature,
     projectile_prepare_t_signature,
 )
-from flagquantum.algorithms.first_quantization_nu import (
+from flagquantum.algorithms.chemistry.first_quantization.nu import (
     prepare_nu_signature,
     projectile_prepare_nu_leaf_signatures,
 )
-from flagquantum.algorithms.first_quantization_nu_resource_model import (
+from flagquantum.algorithms.chemistry.first_quantization.nu_resource_model import (
     projectile_prepare_nu_adjoint_model,
     source_projectile_prepare_mu_cost,
     source_projectile_prepare_nu_adjoint_gate_cost,
     source_projectile_prepare_nu_cost,
 )
-from flagquantum.algorithms.first_quantization_potential import prepare_uv_signature
-from flagquantum.algorithms.first_quantization_projectile import (
+from flagquantum.algorithms.chemistry.first_quantization.potential import (
+    prepare_uv_signature,
+)
+from flagquantum.algorithms.chemistry.first_quantization.projectile import (
     projectile_prepare_signature,
     projectile_prepare_tuv_signature,
     projectile_select_signature,
     projectile_select_t_signature,
     projectile_select_uv_signature,
 )
-from flagquantum.algorithms.first_quantization_projectile_resource_model import (
+from flagquantum.algorithms.chemistry.first_quantization.projectile_resource_model import (
     projectile_prepare_first_quantization_adjoint_model,
     projectile_prepare_uv_adjoint_model,
     source_projectile_power_two_cost,

@@ -18,15 +18,15 @@ import pytest
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_select_swap_factories import (
-    select_swap_factories,
-)
-from flagquantum.compiler.formats.legacy_word_factories import _rename_program
 from flagquantum.compiler.registers.lookup.select_swap_qrom_component import (
     select_swap_qrom_program,
 )
 from flagquantum.compiler.registers.lookup.source_qroam_clean import QroamCleanTable
 from flagquantum.core.ir.program import FunctionRecord, verify_program_record
+from flagquantum.ecosystem.legacy.select_swap_factories import (
+    select_swap_factories,
+)
+from flagquantum.ecosystem.legacy.word_factories import _rename_program
 from flagquantum.errors import SerializationError
 from tests.unit.test_legacy_arithmetic_factories import _library
 from tests.unit.test_select_swap_qrom_component import (

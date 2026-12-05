@@ -12,12 +12,12 @@ except ModuleNotFoundError as _dependency_error:
 
 import pytest
 
-from flagquantum.algorithms.primitives.ising_hamiltonian import (
+from flagquantum.algorithms.many_body.ising.hamiltonian import (
     ising_hamiltonian,
     ising_lcu_coefficients,
     periodic_ising_terms,
 )
-from flagquantum.algorithms.primitives.ising_walk import ising_norm_bound, ising_walk
+from flagquantum.algorithms.many_body.ising.walk import ising_norm_bound, ising_walk
 from flagquantum.algorithms.primitives.pauli_hamiltonian_walk import (
     PauliHamiltonianWalk,
     SymbolicPauliHamiltonianWalk,

@@ -19,7 +19,7 @@ from flagquantum.compiler.registers.finite_field.coefficients import (
 from flagquantum.compiler.registers.modular.mixed_modular_negation import (
     mixed_modular_negation_program,
 )
-from flagquantum.core.classical_dataflow import ClassicalXor
+from flagquantum.core.classical.dataflow import ClassicalXor
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic.execution import run_dynamic
 from tests.unit.fixtures.kickmix_modular_feedback import feedback_digest

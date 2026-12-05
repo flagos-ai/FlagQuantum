@@ -30,9 +30,9 @@ from flagquantum.core.ir.program import (
     verify_program_record,
 )
 from flagquantum.core.ir.program.register_bindings import RegisterBinding
-from flagquantum.core.ir.program.register_types import quantum_bit_type
-from flagquantum.core.ir.program.registers import Register, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register, RegisterType
+from flagquantum.core.types.signatures import Signature
 from flagquantum.dynamic import DynamicCircuit
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.register_source_graph import (
@@ -382,7 +382,7 @@ def test_symbolic_target_declarations_retain_source_graph_and_explicit_binding_r
     elif width_case == "classical":
         from qualtran._infra.data_types import CInt
 
-        from flagquantum.core.ir.program.register_types import (
+        from flagquantum.core.types.register_types import (
             classical_signed_register_type,
         )
 
@@ -442,7 +442,7 @@ def test_signed_fixed_target_executes_approved_storage_and_all_erasure_branches(
     from qualtran.resource_counting._bloq_counts import QECGatesCost
     from qualtran.resource_counting._costing import get_cost_value
 
-    from flagquantum.core.ir.program.register_types import fixed_point_register_type
+    from flagquantum.core.types.register_types import fixed_point_register_type
 
     dtype = fixed_point_register_type(3, 1, signed=True)
     positive, original_positive = shaped_positive(dtype, QFxp(3, 1, signed=True), shape)
@@ -597,7 +597,7 @@ def test_full_array_partition_dependency_original_stream_and_logical_aliases(
     elif profile.startswith(("signed_fixed", "empty_fixed")):
         from qualtran._infra.data_types import QFxp
 
-        from flagquantum.core.ir.program.register_types import fixed_point_register_type
+        from flagquantum.core.types.register_types import fixed_point_register_type
 
         signed = profile.startswith("signed_")
         fraction = int(

@@ -166,14 +166,14 @@ seven-T Fredkin conversion is 52.
 
 ## First-quantized momentum exchange
 
-`MultiplexedCSwap3D` in `flagquantum.algorithms.first_quantization` binds
+`MultiplexedCSwap3D` in `flagquantum.algorithms.chemistry.first_quantization.components` binds
 a particle address and three momentum coordinates per particle. The
 source reshapes x, y, z into one word per row and restores the views
 after the exchange. The native operation binds the same wires directly.
 Junk may contain nonzero or entangled data.
 
 ```python
-from flagquantum.algorithms.first_quantization import MultiplexedCSwap3D
+from flagquantum.algorithms.chemistry.first_quantization.components import MultiplexedCSwap3D
 from flagquantum.dynamic import DynamicCircuit
 
 circuit = DynamicCircuit(15)

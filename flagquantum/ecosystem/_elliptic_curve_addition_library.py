@@ -10,40 +10,48 @@ from typing import Literal
 
 import numpy as np
 
-from ..algorithms.primitives.elliptic_curve_addition import (
+from flagquantum.algorithms.cryptography.elliptic_curve_addition import (
     elliptic_curve_addition_signature,
 )
-from ..algorithms.primitives.elliptic_curve_addition_cleanup import (
+from flagquantum.algorithms.cryptography.elliptic_curve_addition_cleanup import (
     addition_cleanup_signature,
 )
-from ..algorithms.primitives.elliptic_curve_addition_coordinates import (
+from flagquantum.algorithms.cryptography.elliptic_curve_addition_coordinates import (
     addition_coordinates_signature,
 )
-from ..algorithms.primitives.elliptic_curve_addition_finish import (
+from flagquantum.algorithms.cryptography.elliptic_curve_addition_finish import (
     addition_finish_signature,
 )
-from ..algorithms.primitives.elliptic_curve_addition_flags import (
+from flagquantum.algorithms.cryptography.elliptic_curve_addition_flags import (
     addition_flags_signature,
 )
-from ..algorithms.primitives.elliptic_curve_addition_products import (
+from flagquantum.algorithms.cryptography.elliptic_curve_addition_products import (
     addition_products_signature,
 )
-from ..algorithms.primitives.elliptic_curve_addition_slope import (
+from flagquantum.algorithms.cryptography.elliptic_curve_addition_slope import (
     addition_slope_signature,
 )
-from ..compiler.formats.legacy_basis_vector_factories import basis_vector_factories
+from flagquantum.core.types.register_types import (
+    montgomery_register_type,
+    quantum_bit_type,
+)
+from flagquantum.core.types.registers import Register, RegisterType
+from flagquantum.ecosystem.legacy.basis_vector_factories import basis_vector_factories
+from flagquantum.ecosystem.legacy.controlled_factories import (
+    controlled_via_and_factories,
+)
+from flagquantum.ecosystem.legacy.fixed_gate_factories import fixed_gate_factories
+from flagquantum.ecosystem.legacy.modular_addition_factories import _integer
+from flagquantum.ecosystem.legacy.modular_subtraction_factories import (
+    modular_subtraction_factories,
+)
+from flagquantum.ecosystem.legacy.word_factories import _rename_program
+
 from ..compiler.formats.legacy_component_arguments import ControlSpecification
 from ..compiler.formats.legacy_component_resolution import (
     ComponentFactory,
     ResolvedArgument,
 )
-from ..compiler.formats.legacy_controlled_factories import controlled_via_and_factories
-from ..compiler.formats.legacy_fixed_gate_factories import fixed_gate_factories
-from ..compiler.formats.legacy_modular_addition_factories import _integer
-from ..compiler.formats.legacy_modular_subtraction_factories import (
-    modular_subtraction_factories,
-)
-from ..compiler.formats.legacy_word_factories import _rename_program
 from ..compiler.registers.bits.bitwise_component import bitwise_word_program
 from ..compiler.registers.bits.bitwise_component_control import (
     controlled_bitwise_word_program,
@@ -78,8 +86,6 @@ from ..compiler.registers.elliptic_curve.addition_slope_component import (
     addition_slope_program,
 )
 from ..core.ir.program import FunctionRecord, ProgramRecord
-from ..core.ir.program.register_types import montgomery_register_type, quantum_bit_type
-from ..core.ir.program.registers import Register, RegisterType
 from ..errors import SerializationError
 from ._elliptic_curve_arithmetic_library import (
     curve_inverse_program,

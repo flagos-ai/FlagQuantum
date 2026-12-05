@@ -23,10 +23,10 @@ from flagquantum.compiler.registers.component_basis_vectors import (
 )
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.registers import Register, RegisterSide, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.register_score_data import register_score_data
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
+from flagquantum.core.types.signatures import Signature
+from flagquantum.drawer.components.component_score import component_register_score
+from flagquantum.drawer.registers.register_score_data import register_score_data
 from tests._reference_dependencies import unavailable_reference
 from tests.unit.test_drawer_component_score import assert_source_geometry
 from tests.unit.test_program_classical_registers import identity
@@ -177,7 +177,7 @@ def test_root_pixels_retain_source_record_order_with_boundary_text_adaptation(
         get_musical_score_data,
     )
 
-    from flagquantum.drawer.register_score_mpl import draw_register_score
+    from flagquantum.drawer.registers.register_score_mpl import draw_register_score
     from tests.unit.test_drawer_custom_symbols import assert_pixels
 
     record, source = root_fixture((2, 0, 1), 1, idle, consume_roots)

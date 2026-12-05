@@ -3,12 +3,13 @@
 from collections.abc import Iterator
 from typing import Any
 
+from flagquantum.core.types.signatures import Signature
+
 from ...compiler.registers.phase.phase_addition import (
     phase_add_ir,
     phase_add_workspace_size,
 )
 from ...core.ir import CircuitIR, Instruction
-from ...core.ir.program.signatures import Signature
 from ._register_export import export_register_cirq
 from .conversion import _cirq
 

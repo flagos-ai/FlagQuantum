@@ -9,10 +9,10 @@ import torch
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.circuit import Circuit
 from flagquantum.core.ir import CircuitIR, Instruction
-from flagquantum.core.ir.program.register_types import quantum_bit_type
-from flagquantum.core.ir.program.registers import Register, RegisterSide
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.drawer.register_score_data import SymbolClass
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
+from flagquantum.drawer.registers.register_score_data import SymbolClass
 from tests.unit.test_register_constant_addition import reference_arithmetic_gates
 from tests.unit.test_register_subtraction import assert_source
 

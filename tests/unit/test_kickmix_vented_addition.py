@@ -12,7 +12,7 @@ from flagquantum.compiler.registers.arithmetic.vented_addition import (
 from flagquantum.compiler.registers.finite_field.coefficients import (
     ClassicalFieldCoefficient,
 )
-from flagquantum.core.classical_dataflow import ClassicalXor
+from flagquantum.core.classical.dataflow import ClassicalXor
 from flagquantum.core.ir import CircuitIR
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic.execution import run_dynamic

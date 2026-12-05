@@ -20,12 +20,12 @@ from flagquantum.compiler.registers.phase.controlled_block_phase_component impor
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
 from flagquantum.core.ir.program.register_bindings import RegisterBinding
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     opaque_register_type,
     quantum_bit_type,
 )
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
 from tests.unit.test_component_hierarchy_control import compare_layers
 from tests.unit.test_indexed_selection_component import positive_gate_pairs
 from tests.unit.test_multiplexed_source_binding import logical_operator

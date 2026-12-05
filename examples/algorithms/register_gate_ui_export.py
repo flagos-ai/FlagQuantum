@@ -15,6 +15,10 @@ from collections.abc import Mapping
 from functools import partial
 from pathlib import Path
 
+from flagquantum_validation.component_examples import (
+    ComponentDocumentation,
+    ComponentExample,
+)
 from sympy import Symbol
 
 from examples.algorithms import basic_gate_ui_export as basic
@@ -54,18 +58,14 @@ from flagquantum.compiler.registers.primitives.relative_controlled_swap import (
 )
 from flagquantum.compiler.registers.primitives.swap_component import SwapDeclaration
 from flagquantum.core.ir.program import FunctionRecord
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     opaque_register_type,
     quantum_bit_type,
 )
-from flagquantum.core.ir.program.registers import Register, RegisterSide
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.register_score_data import register_score_data
-from flagquantum_validation.component_examples import (
-    ComponentDocumentation,
-    ComponentExample,
-)
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
+from flagquantum.drawer.components.component_score import component_register_score
+from flagquantum.drawer.registers.register_score_data import register_score_data
 from tools.development.component_ui_export import (
     component_filename,
     export_component_ui,

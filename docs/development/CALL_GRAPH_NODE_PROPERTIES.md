@@ -9,7 +9,7 @@ callbacks. Both the concrete modeled factory and typed resource factory forward
 them. The title callback remains available on the generic and typed entries.
 
 ```python
-from flagquantum.drawer.call_graph import export_call_graph_dot, render_call_graph_svg
+from flagquantum.drawer.resources.call_graph import export_call_graph_dot, render_call_graph_svg
 
 dot = export_call_graph_dot(
     "root", {("root", "leaf"): 3},

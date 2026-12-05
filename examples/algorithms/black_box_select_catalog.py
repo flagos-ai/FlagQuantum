@@ -4,13 +4,13 @@
 
 """Packed, uncontrolled Hubbard SELECT fixture from the locked source."""
 
-from flagquantum.algorithms.primitives.hubbard_select import SelectHubbard
+from flagquantum.algorithms.many_body.hubbard.select import SelectHubbard
 from flagquantum.circuit import Circuit
 from flagquantum.compiler.registers.layout.auto_partition import AutoPartition
 from flagquantum.compiler.registers.layout.select_partition import packed_select_layout
-from flagquantum.core.ir.program.register_types import opaque_register_type
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.register_types import opaque_register_type
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
 
 
 class PackedHubbardSelectExample:

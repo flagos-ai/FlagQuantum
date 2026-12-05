@@ -22,13 +22,13 @@ from flagquantum.core.ir.program import (
     ValueRef,
     verify_program_record,
 )
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     classical_bit_type,
     opaque_register_type,
     quantum_bit_type,
 )
-from flagquantum.core.ir.program.registers import Register, RegisterSide
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
 
 pytestmark = pytest.mark.unit
 

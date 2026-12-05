@@ -27,14 +27,14 @@ from flagquantum.compiler.artifacts._operand_tags import PAYLOAD_MASK
 from flagquantum.compiler.artifacts._operand_views import OperandDomain
 from flagquantum.compiler.artifacts.operand_array import OperandArray
 from flagquantum.compiler.artifacts.operand_identity import OperandIdentity, OperandKind
-from flagquantum.compiler.formats._physical_operation_statistics import (
+from flagquantum.compiler.formats.kmx import decode_kmx, encode_kmx
+from flagquantum.compiler.formats.kmx.kmx_circuit import KmxCircuit, read_kmx_circuit
+from flagquantum.compiler.formats.kmx.operation_statistics import (
     PhysicalOperationStatistics,
 )
-from flagquantum.compiler.formats.kmx import decode_kmx, encode_kmx
-from flagquantum.compiler.formats.kmx_circuit import KmxCircuit, read_kmx_circuit
 from flagquantum.compiler.lowering.reversible_phase import lower_reversible_phase
 from flagquantum.compiler.registers.primitives.broadcast_binding import broadcast_cx_ir
-from flagquantum.core.classical_dataflow import ClassicalXor
+from flagquantum.core.classical.dataflow import ClassicalXor
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic.execution import run_dynamic
 from flagquantum.simulation.basis.physical_basis_shots import (

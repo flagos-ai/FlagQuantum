@@ -7,8 +7,8 @@ import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.compiler.registers.control.multi_control import multi_and_ir
-from flagquantum.drawer.register_score import multi_and_register_score
-from flagquantum.drawer.register_score_data import register_score_data
+from flagquantum.drawer.registers.register_score import multi_and_register_score
+from flagquantum.drawer.registers.register_score_data import register_score_data
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic.execution import run_dynamic
 from tests.unit.test_register_constant_addition import reference_arithmetic_gates

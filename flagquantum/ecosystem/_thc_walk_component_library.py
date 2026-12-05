@@ -10,11 +10,16 @@ from typing import Any, cast
 
 import numpy as np
 
-from ..compiler.formats.legacy_qubitization_walk_factories import ExactPair, WalkContext
-from ..compiler.formats.legacy_thc_preparation_factories import (
+from flagquantum.core.types.signatures import Signature
+from flagquantum.ecosystem.legacy.qubitization_walk_factories import (
+    ExactPair,
+    WalkContext,
+)
+from flagquantum.ecosystem.legacy.thc_preparation_factories import (
     thc_preparation_factories,
 )
-from ..compiler.formats.legacy_thc_selection_factories import _selection
+from flagquantum.ecosystem.legacy.thc_selection_factories import _selection
+
 from ..compiler.registers.component_builder import ComponentProgramBuilder
 from ..compiler.registers.preparation.block_encoding_component import (
     select_block_component_program,
@@ -24,7 +29,6 @@ from ..compiler.registers.preparation.prepared_reflection_component import (
 )
 from ..compiler.registers.primitives.global_phase_component import scalar_phase_program
 from ..core.ir.program import FunctionRecord, ProgramRecord
-from ..core.ir.program.signatures import Signature
 from ..errors import SerializationError
 from ._default_linear_combination_oracles import _signature
 

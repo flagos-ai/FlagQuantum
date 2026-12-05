@@ -20,10 +20,6 @@ import sympy
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_modular_multiplication_factories import (
-    modular_multiplication_factories,
-)
-from flagquantum.compiler.formats.legacy_word_factories import _rename_program
 from flagquantum.compiler.registers.modular.modular_doubling_component import (
     modular_doubling_program,
 )
@@ -41,15 +37,19 @@ from flagquantum.compiler.registers.modular.windowed_multiplication_component im
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
-from flagquantum.core.ir.program.register_types import (
-    montgomery_register_type,
-    unsigned_register_type,
-)
 from flagquantum.core.ir.program.register_verifier import (
     executable_register_width,
     register_port_types,
 )
-from flagquantum.core.ir.program.registers import Register, RegisterSide, RegisterType
+from flagquantum.core.types.register_types import (
+    montgomery_register_type,
+    unsigned_register_type,
+)
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
+from flagquantum.ecosystem.legacy.modular_multiplication_factories import (
+    modular_multiplication_factories,
+)
+from flagquantum.ecosystem.legacy.word_factories import _rename_program
 from flagquantum.errors import SerializationError
 from tests.unit.test_legacy_arithmetic_factories import _library
 from tests.unit.test_modular_multiplication_component import source_stream

@@ -11,7 +11,7 @@ import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.circuit import Circuit
-from flagquantum.compiler.formats.kmx_block_marks import (
+from flagquantum.compiler.formats.kmx.kmx_block_marks import (
     decode_kmx_block_marks,
     encode_kmx_block_marks,
 )

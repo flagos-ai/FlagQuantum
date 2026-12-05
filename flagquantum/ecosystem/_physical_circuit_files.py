@@ -9,13 +9,14 @@ from collections.abc import Callable
 from io import TextIOBase
 from typing import cast
 
-from ..compiler.formats.kmb import encode_kmb
-from ..compiler.formats.kmx_circuit import (
+from flagquantum.compiler.formats.kmx.kmx_circuit import (
     KmxCircuit,
     read_circuit_file,
     read_kmb_circuit,
     read_kmx_circuit,
 )
+
+from ..compiler.formats.kmb import encode_kmb
 
 
 def read_physical_circuit(source: object, format: str = "auto") -> KmxCircuit:

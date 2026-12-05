@@ -19,12 +19,12 @@ from flagquantum.compiler.registers.arithmetic.arithmetic_resource_model import 
     source_product_cost,
     source_sum_of_squares_cost,
 )
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     fixed_point_register_type,
     unsigned_register_type,
 )
-from flagquantum.core.ir.program.registers import Register, RegisterSide
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
 
 MultiplicationExample = tuple[str, Signature, dict[Hashable, SymbolicInt]]
 TOFFOLI = FixedTCall("toffoli")

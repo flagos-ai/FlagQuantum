@@ -40,7 +40,7 @@ from flagquantum.compiler.registers.primitives.always_component import (
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.core.types.registers import Register
 from tests.unit.test_subtraction_foreign_file import native_signature
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
@@ -222,7 +222,7 @@ def test_undeclared_typed_child_stays_logical_until_body_replacement() -> None:
     from flagquantum.compiler._component_trace.program_cost_query import (
         query_program_qec_gate_cost,
     )
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.signatures import Signature
 
     child = FunctionRecord("child", (), registers=tuple(Signature.build(q=1)))
     program = always_component_program(ProgramRecord((child,)), "child")

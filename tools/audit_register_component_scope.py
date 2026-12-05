@@ -23,7 +23,7 @@ from flagquantum.core.ir.program import (
     program_to_circuit,
     verify_program_record,
 )
-from flagquantum.core.ir.program.registers import Register, RegisterType
+from flagquantum.core.types.registers import Register, RegisterType
 from flagquantum.dynamic import DynamicCircuit
 
 

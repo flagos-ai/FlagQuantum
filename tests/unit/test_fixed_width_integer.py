@@ -6,8 +6,8 @@ from typing import Literal
 
 import pytest
 
-from flagquantum.core._fixed_width_integer import FixedWidthInteger as F
-from flagquantum.core._fixed_width_modular import (
+from flagquantum.core.types._fixed_width_integer import FixedWidthInteger as F
+from flagquantum.core.types._fixed_width_modular import (
     add_modulo,
     double_modulo,
     halve_modulo,

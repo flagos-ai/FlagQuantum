@@ -20,10 +20,6 @@ import sympy
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_hamming_weight_factories import (
-    hamming_weight_factories,
-)
-from flagquantum.compiler.formats.legacy_word_factories import _rename_program
 from flagquantum.compiler.registers.bits.hamming_weight import (
     hamming_weight_requirements,
 )
@@ -36,7 +32,11 @@ from flagquantum.core.ir.program import (
     ProgramRecord,
     verify_program_record,
 )
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.core.types.registers import Register
+from flagquantum.ecosystem.legacy.hamming_weight_factories import (
+    hamming_weight_factories,
+)
+from flagquantum.ecosystem.legacy.word_factories import _rename_program
 from flagquantum.errors import SerializationError
 from tests.unit.test_legacy_arithmetic_factories import _library
 

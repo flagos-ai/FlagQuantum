@@ -8,10 +8,11 @@
 from collections.abc import Callable, Mapping
 from typing import Literal, TypeAlias
 
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+
 from ...core.ir.program import FunctionRecord, ProgramRecord, verify_program_record
 from ...core.ir.program.register_bindings import RegisterBinding
-from ...core.ir.program.registers import Register
-from ...core.ir.program.signatures import Signature
 from ...errors import SerializationError
 from .._component_trace.width_schedule import (
     WidthConnection,

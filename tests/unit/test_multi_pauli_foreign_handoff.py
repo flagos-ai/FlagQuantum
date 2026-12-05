@@ -20,13 +20,19 @@ from examples.algorithms.binary_field_arithmetic import FieldOperation
 from examples.algorithms.multi_pauli_catalog import ControlledPauliExample
 from flagquantum import Circuit
 from flagquantum.core.ir import CircuitIR, Instruction
-from flagquantum.core.ir.program.register_types import quantum_bit_type
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.drawer.control_symbols import multi_control_qubit_symbol
-from flagquantum.drawer.partition_symbols import partition_qubit_symbol
-from flagquantum.drawer.register_score import RegisterStep, layout_register_score
-from flagquantum.drawer.register_score_data import SymbolClass, register_score_data
-from flagquantum.drawer.rotation_symbols import rotation_qubit_symbol
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register
+from flagquantum.drawer.registers.register_score import (
+    RegisterStep,
+    layout_register_score,
+)
+from flagquantum.drawer.registers.register_score_data import (
+    SymbolClass,
+    register_score_data,
+)
+from flagquantum.drawer.symbols.control_symbols import multi_control_qubit_symbol
+from flagquantum.drawer.symbols.partition_symbols import partition_qubit_symbol
+from flagquantum.drawer.symbols.rotation_symbols import rotation_qubit_symbol
 from flagquantum.ecosystem.cirq._gate_metadata import cirq_gate_wire_symbol
 from flagquantum.ecosystem.cirq._register_emitter import import_register_emitter
 
@@ -224,7 +230,7 @@ def test_multi_control_glyph_dispatch_uses_normal_native_score_path() -> None:
         input_registers=registers,
         output_registers=registers,
     )
-    from flagquantum.drawer.basis_symbols import pauli_basis_qubit_symbol
+    from flagquantum.drawer.symbols.basis_symbols import pauli_basis_qubit_symbol
 
     callback = partial(
         multi_control_qubit_symbol,

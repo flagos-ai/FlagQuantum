@@ -30,8 +30,8 @@ from numpy.typing import NDArray
 from scipy import stats
 
 from flagquantum import Circuit
-from flagquantum.synth import _analytical_decomposition as ad
-from flagquantum.synth import _rotation_math as mc
+from flagquantum.compiler.synthesis.rotations import _analytical_decomposition as ad
+from flagquantum.compiler.synthesis.rotations import _rotation_math as mc
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
@@ -148,15 +148,15 @@ def test_mpmath_preserves_configured_precision() -> None:
 def test_matrix_package_exports_map_to_native_owners() -> None:
     from qualtran.rotation_synthesis import matrix as source
 
-    from flagquantum.ecosystem._quirk_rotation import to_quirk
-    from flagquantum.ecosystem.cirq._rotation_export import to_cirq
-    from flagquantum.synth._clifford_t_repr import to_sequence
-    from flagquantum.synth._rotation_generation import (
+    from flagquantum.compiler.synthesis.rotations._clifford_t_repr import to_sequence
+    from flagquantum.compiler.synthesis.rotations._rotation_generation import (
         generate_cliffords,
         generate_rotations,
         generate_rotations_iter,
     )
-    from flagquantum.synth._su2_ct import SU2CliffordT
+    from flagquantum.compiler.synthesis.rotations._su2_ct import SU2CliffordT
+    from flagquantum.ecosystem._quirk_rotation import to_quirk
+    from flagquantum.ecosystem.cirq._rotation_export import to_cirq
 
     native_exports = (
         ad.su_unitary_to_zxz_angles,

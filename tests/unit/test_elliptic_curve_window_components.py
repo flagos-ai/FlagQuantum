@@ -24,11 +24,11 @@ import pytest
 import sympy
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
-from flagquantum.algorithms.primitives.elliptic_curve_fixed_point import (
+from flagquantum.algorithms.cryptography.elliptic_curve_fixed_point import (
     fixed_point_addition_signature,
 )
-from flagquantum.algorithms.primitives.elliptic_curve_point import ECPoint
-from flagquantum.algorithms.primitives.elliptic_curve_window_addition import (
+from flagquantum.algorithms.cryptography.elliptic_curve_point import ECPoint
+from flagquantum.algorithms.cryptography.elliptic_curve_window_addition import (
     EllipticCurveWindowAddition,
     windowed_point_table,
 )
@@ -40,7 +40,6 @@ from flagquantum.compiler.formats.legacy_component_library import (
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_word_factories import _rename_program
 from flagquantum.compiler.registers.component_definition_match import _named_definitions
 from flagquantum.compiler.registers.lookup.qroam_clean_component import (
     qroam_clean_program,
@@ -61,6 +60,7 @@ from flagquantum.dynamic import DynamicCircuit
 from flagquantum.ecosystem._elliptic_curve_window_library import (
     elliptic_curve_window_factories,
 )
+from flagquantum.ecosystem.legacy.word_factories import _rename_program
 from flagquantum.errors import SerializationError
 from tests.unit.ec_stage_conformance import pack
 from tests.unit.measurement_checks import certified_and_channel_map

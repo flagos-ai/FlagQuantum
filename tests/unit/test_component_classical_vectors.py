@@ -24,7 +24,7 @@ from flagquantum.core.ir.program import (
     ProgramRecord,
     verify_program_record,
 )
-from flagquantum.core.ir.program.registers import RegisterType
+from flagquantum.core.types.registers import RegisterType
 from tests.unit.component_vector_checks import contract, tracked_flank
 from tests.unit.test_component_bit_values import identity_record
 from tests.unit.test_component_zero_initialization import phase_fixture

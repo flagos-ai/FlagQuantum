@@ -12,7 +12,7 @@ except ModuleNotFoundError as _dependency_error:
 
 import pytest
 
-from flagquantum.core.ir.program.registers import Register, RegisterType
+from flagquantum.core.types.registers import Register, RegisterType
 from flagquantum.simulation.classical.components.register_codec import (
     encode_register_value,
 )

@@ -17,7 +17,7 @@ from flagquantum.compiler.registers.modular.controlled_modular_addition_componen
     controlled_modular_addition_program,
 )
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.registers import RegisterType
+from flagquantum.core.types.registers import RegisterType
 
 pytestmark = pytest.mark.unit
 
@@ -52,7 +52,7 @@ def test_multiplication_shares_modular_add_body_across_scales(
     from flagquantum.compiler.registers.modular.modular_multiplication_component import (
         modular_multiplication_program,
     )
-    from flagquantum.core.ir.program.register_types import unsigned_register_type
+    from flagquantum.core.types.register_types import unsigned_register_type
 
     calls: list[bool] = []
 

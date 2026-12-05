@@ -17,7 +17,8 @@ from typing import Any, cast
 import numpy as np
 from numpy.typing import NDArray
 
-from ...core.ir.program.registers import RegisterType, TypeParameter
+from flagquantum.core.types.registers import RegisterType, TypeParameter
+
 from ...core.value_math import SymbolicInt, bit_length
 from ...core.value_parameters import is_symbolic_value
 from .integer_encoding import (

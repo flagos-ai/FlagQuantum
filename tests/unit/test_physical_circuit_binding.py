@@ -22,21 +22,21 @@ from flagquantum.compiler.artifacts.reversible_phase import (
     ReversiblePhaseOperation,
     ReversiblePhaseProgram,
 )
-from flagquantum.compiler.formats._physical_operation_statistics import (
-    PhysicalOperationStatistics,
-)
 from flagquantum.compiler.formats.kmx import decode_kmx, encode_kmx
-from flagquantum.compiler.formats.kmx_circuit import (
+from flagquantum.compiler.formats.kmx.kmx_circuit import (
     KmxCircuit,
     concatenate_kmx,
     read_kmx_circuit,
     repeat_kmx,
 )
+from flagquantum.compiler.formats.kmx.operation_statistics import (
+    PhysicalOperationStatistics,
+)
 from flagquantum.compiler.lowering.reversible_phase_execution import (
     bind_reversible_phase_execution,
 )
 from flagquantum.core.ir import Instruction
-from flagquantum.drawer.reversible_phase_diagram import render_circuit_text
+from flagquantum.drawer.reversible_phase.text import render_circuit_text
 from flagquantum.ecosystem._physical_basis_session import PhysicalBasisSession
 
 pytestmark = pytest.mark.unit
@@ -138,7 +138,7 @@ def test_complete_source_signed_repetition(
 def test_object_integer_protocol_and_memory_limits(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from flagquantum.compiler.formats import kmx_circuit as owner
+    from flagquantum.compiler.formats.kmx import kmx_circuit as owner
 
     class Two:
         def __index__(self) -> int:

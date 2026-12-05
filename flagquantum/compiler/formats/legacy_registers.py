@@ -8,7 +8,8 @@
 from collections.abc import Iterable
 from typing import Any, cast
 
-from ...core.ir.program.registers import Register, RegisterSide
+from flagquantum.core.types.registers import Register, RegisterSide
+
 from ...errors import SerializationError
 from ._legacy_protobuf import message_factory, parse_message
 from .legacy_arguments import (

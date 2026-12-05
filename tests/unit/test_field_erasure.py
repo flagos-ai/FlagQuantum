@@ -24,7 +24,7 @@ from flagquantum.compiler.registers.primitives.measurement import (
     ParityPhase,
     measure_x_clear_ir,
 )
-from flagquantum.core.classical_dataflow import parse_classical_xor
+from flagquantum.core.classical.dataflow import parse_classical_xor
 from flagquantum.core.ir import CircuitIR
 from flagquantum.runtime.dynamic.circuit import DynamicCircuit
 from flagquantum.runtime.dynamic.execution import run_dynamic

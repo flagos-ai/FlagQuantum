@@ -10,6 +10,20 @@ from collections.abc import Mapping
 from dataclasses import replace
 from typing import cast
 
+from flagquantum.core.types.register_compatibility import (
+    check_register_types_consistent,
+)
+from flagquantum.core.types.register_types import (
+    bounded_unsigned_register_type,
+    classical_bit_type,
+    fixed_point_register_type,
+    montgomery_register_type,
+    ones_complement_register_type,
+    quantum_bit_type,
+)
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
+from flagquantum.core.types.signatures import Signature
+
 from ...value_math import SymbolicInt
 from ...value_parameters import is_symbolic_value
 from ..diagnostics import LevelDiagnostic, _diagnostic
@@ -18,17 +32,6 @@ from .field_register_validation import (
     logical_field_register_width,
 )
 from .model import BlockRecord, FunctionRecord, OpcodeSignature, ValueRef
-from .register_compatibility import check_register_types_consistent
-from .register_types import (
-    bounded_unsigned_register_type,
-    classical_bit_type,
-    fixed_point_register_type,
-    montgomery_register_type,
-    ones_complement_register_type,
-    quantum_bit_type,
-)
-from .registers import Register, RegisterSide, RegisterType
-from .signatures import Signature
 
 
 def _storage_integer(value: object) -> int:

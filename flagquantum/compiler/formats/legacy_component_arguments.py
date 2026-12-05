@@ -12,7 +12,8 @@ from typing import Any, TypeAlias, cast
 import numpy as np
 from numpy.typing import NDArray
 
-from ...core.ir.program.registers import Register, RegisterType
+from flagquantum.core.types.registers import Register, RegisterType
+
 from ...core.value_math import SymbolicInt, SymbolicReal
 from ...errors import SerializationError
 from ._legacy_component_schema import _component_argument_message

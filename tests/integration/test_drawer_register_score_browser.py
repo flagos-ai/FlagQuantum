@@ -9,9 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from flagquantum.drawer.register_score import register_program_score
-from flagquantum.drawer.register_score_data import register_score_data
-from flagquantum.drawer.register_score_html import export_register_score_html
+from flagquantum.drawer.registers.register_score import register_program_score
+from flagquantum.drawer.registers.register_score_data import register_score_data
+from flagquantum.drawer.registers.register_score_html import export_register_score_html
 from tests.register_program_cases import Registers
 
 pytestmark = pytest.mark.integration

@@ -39,8 +39,8 @@ from flagquantum.core.ir.program import (
     ProgramRecord,
     verify_program_record,
 )
-from flagquantum.core.ir.program.registers import Register, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterType
+from flagquantum.core.types.signatures import Signature
 from tests._reference_dependencies import unavailable_reference
 from tests.unit.register_source_workspace import SourceWorkspace
 from tests.unit.test_subtraction_foreign_file import native_signature

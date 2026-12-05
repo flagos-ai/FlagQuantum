@@ -20,9 +20,9 @@ from flagquantum.compiler.registers.component_definition_match import (
     matches_component_definition,
 )
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.drawer.partition_symbols import partition_qubit_symbol
-from flagquantum.drawer.register_score_data import RegisterWireSymbolSupplier
+from flagquantum.core.types.signatures import Signature
+from flagquantum.drawer.registers.register_score_data import RegisterWireSymbolSupplier
+from flagquantum.drawer.symbols.partition_symbols import partition_qubit_symbol
 
 
 def permutation_child_decomposition(

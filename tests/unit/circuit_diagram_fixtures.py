@@ -9,8 +9,8 @@ import json
 from itertools import zip_longest
 from pathlib import Path
 
-from flagquantum.compiler.formats.kmx_circuit import KmxCircuit, read_kmx_circuit
-from flagquantum.drawer.reversible_phase_diagram import render_circuit_text
+from flagquantum.compiler.formats.kmx.kmx_circuit import KmxCircuit, read_kmx_circuit
+from flagquantum.drawer.reversible_phase.text import render_circuit_text
 
 
 def undent(text: str) -> str:

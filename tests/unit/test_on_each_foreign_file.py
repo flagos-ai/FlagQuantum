@@ -37,8 +37,8 @@ from flagquantum.core.ir.program import (
     ProgramRecord,
     verify_program_record,
 )
-from flagquantum.core.ir.program.register_types import opaque_register_type
-from flagquantum.core.ir.program.registers import Register, RegisterType
+from flagquantum.core.types.register_types import opaque_register_type
+from flagquantum.core.types.registers import Register, RegisterType
 from flagquantum.ecosystem.cirq._register_import import import_cirq_register_gate
 from flagquantum.simulation.unitary import get_unitary
 from tests.unit.test_register_on_each import bit_child

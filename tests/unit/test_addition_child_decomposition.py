@@ -18,7 +18,7 @@ import pytest
 
 from examples.algorithms import arithmetic_ui_export as native
 from examples.algorithms.component_ui_dependencies import ComponentFunction
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from tests.unit.test_addition_decomposition import CONCRETE
 from tests.unit.test_arithmetic_ui_export import originals as originals
 from tests.unit.test_basic_gate_child_decomposition import _label, _source_score
@@ -135,8 +135,8 @@ def test_out_of_place_child_both_directions_and_output_widths(
     from flagquantum.compiler.registers.arithmetic.out_of_place_addition_component import (
         out_of_place_addition_program,
     )
-    from flagquantum.drawer.component_score import component_register_score
-    from flagquantum.drawer.register_score_data import register_score_data
+    from flagquantum.drawer.components.component_score import component_register_score
+    from flagquantum.drawer.registers.register_score_data import register_score_data
 
     record = out_of_place_addition_program(
         width, include_msb=include_msb, adjoint=adjoint

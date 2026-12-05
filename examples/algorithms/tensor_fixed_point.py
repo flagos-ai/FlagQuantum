@@ -3,8 +3,8 @@
 import torch
 
 from examples.algorithms.tensor_rank_simplification import wide_state_network
-from flagquantum.core.ir.program.registers import Register, RegisterSide, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
+from flagquantum.core.types.signatures import Signature
 from flagquantum.simulation.tensor_network.full_simplification import (
     simplify_tensor_network,
 )

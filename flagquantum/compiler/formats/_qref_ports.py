@@ -8,7 +8,7 @@
 from collections.abc import Iterable
 from typing import Literal, TypedDict
 
-from ...core.ir.program.registers import Register, RegisterSide
+from flagquantum.core.types.registers import Register, RegisterSide
 
 
 class QrefPort(TypedDict):

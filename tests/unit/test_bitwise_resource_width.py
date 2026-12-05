@@ -30,7 +30,7 @@ from flagquantum.compiler.registers.arithmetic.arithmetic_declarations import (
     arithmetic_call_graph,
 )
 from flagquantum.compiler.registers.bits.bitwise_width import bitwise_width
-from flagquantum.drawer.call_graph import (
+from flagquantum.drawer.resources.call_graph import (
     GateAggregation,
     export_resource_call_graph_dot,
 )

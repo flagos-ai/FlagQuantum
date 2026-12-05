@@ -28,13 +28,13 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
     ComponentFactory,
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_modular_addition_factories import (
+from flagquantum.core.ir.program import ProgramRecord, verify_program_record
+from flagquantum.ecosystem.legacy.modular_addition_factories import (
     modular_addition_factories,
 )
-from flagquantum.compiler.formats.legacy_modular_subtraction_factories import (
+from flagquantum.ecosystem.legacy.modular_subtraction_factories import (
     modular_subtraction_factories,
 )
-from flagquantum.core.ir.program import ProgramRecord, verify_program_record
 from tests.unit.measurement_checks import certified_and_channel_map, forced_branch
 from tests.unit.test_modular_addition_component import bind_case
 

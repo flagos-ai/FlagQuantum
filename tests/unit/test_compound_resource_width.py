@@ -28,7 +28,7 @@ from flagquantum.compiler._component_trace.resource_width import (
     query_resource_logical_width,
 )
 from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
-from flagquantum.drawer.call_graph import (
+from flagquantum.drawer.resources.call_graph import (
     GateAggregation,
     export_resource_call_graph_dot,
 )

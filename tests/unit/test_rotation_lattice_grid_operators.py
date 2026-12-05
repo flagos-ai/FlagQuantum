@@ -28,10 +28,10 @@ try:
 except ModuleNotFoundError as _reference_import_error:
     unavailable_reference(_reference_import_error)
 
-import flagquantum.synth._lattice._grid_operators as go
-import flagquantum.synth._rotation_math as mc
+import flagquantum.compiler.synthesis.rotations._lattice._grid_operators as go
+import flagquantum.compiler.synthesis.rotations._rotation_math as mc
 import tests.unit.rotation_lattice_fixtures as tu
-from flagquantum.synth import _rings as rings
+from flagquantum.compiler.synthesis.rotations import _rings as rings
 
 pytestmark = pytest.mark.unit
 

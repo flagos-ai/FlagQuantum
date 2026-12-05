@@ -15,7 +15,7 @@ import pytest
 from flagquantum.compiler.registers.modular.modular_halving_component import (
     modular_halving_program,
 )
-from flagquantum.core.ir.program.register_types import montgomery_register_type
+from flagquantum.core.types.register_types import montgomery_register_type
 from tests.unit.inverse_component_checks import check_inverse_source
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

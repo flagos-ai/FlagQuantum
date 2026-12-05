@@ -16,13 +16,13 @@ from types import ModuleType
 
 import pytest
 
-from flagquantum.compiler.formats.legacy_phase_window_factories import (
-    phase_window_library_factories,
-)
 from flagquantum.compiler.registers.phase.window_component import (
     rectangular_window_program,
 )
 from flagquantum.core.ir.program import ProgramRecord
+from flagquantum.ecosystem.legacy.phase_window_factories import (
+    phase_window_library_factories,
+)
 
 pytestmark = pytest.mark.unit
 

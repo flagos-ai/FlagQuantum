@@ -19,12 +19,12 @@ from flagquantum.compiler.artifacts._operand_tags import (
 )
 from flagquantum.compiler.artifacts.operand_identity import OperandIdentity, OperandKind
 from flagquantum.compiler.formats.kmx import decode_kmx, encode_kmx
-from flagquantum.compiler.formats.kmx_circuit import read_kmx_circuit
+from flagquantum.compiler.formats.kmx.kmx_circuit import read_kmx_circuit
 from flagquantum.compiler.lowering.reversible_phase import lower_reversible_phase
 from flagquantum.compiler.registers.comparison.equality_binding import (
     bound_quantum_equal_ir,
 )
-from flagquantum.core.classical_dataflow import ClassicalXor
+from flagquantum.core.classical.dataflow import ClassicalXor
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic.execution import run_dynamic
 from flagquantum.simulation.basis.physical_basis_shots import (

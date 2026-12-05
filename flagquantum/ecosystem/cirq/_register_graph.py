@@ -9,6 +9,13 @@ from dataclasses import replace
 from numbers import Integral
 from typing import Any
 
+from flagquantum.core.types.register_types import (
+    classical_montgomery_register_type,
+    montgomery_register_type,
+)
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+
 from ...compiler.formats.legacy_component_library import (
     ComponentConnection,
     ComponentDeclaration,
@@ -30,12 +37,6 @@ from ...compiler.registers.layout.component_workspace import (
     free_word_function,
 )
 from ...core.ir.program import FunctionRecord, ProgramRecord, verify_program_record
-from ...core.ir.program.register_types import (
-    classical_montgomery_register_type,
-    montgomery_register_type,
-)
-from ...core.ir.program.registers import Register
-from ...core.ir.program.signatures import Signature
 from ...core.value_parameters import is_symbolic_value
 from ._qubit_manager import InteropQubitManager
 from ._register_import import import_cirq_register_optree

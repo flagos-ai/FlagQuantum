@@ -4,10 +4,11 @@
 
 """Thread the six source stages while retaining logical bystanders."""
 
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import RegisterSide
+from flagquantum.core.types.signatures import Signature
+
 from ....core.ir.program import ProgramRecord
-from ....core.ir.program.register_types import quantum_bit_type
-from ....core.ir.program.registers import RegisterSide
-from ....core.ir.program.signatures import Signature
 from ..component_builder import ComponentProgramBuilder
 from ..component_control import quantum_control_signature
 

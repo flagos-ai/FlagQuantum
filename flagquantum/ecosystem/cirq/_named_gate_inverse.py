@@ -7,10 +7,11 @@
 from collections.abc import Callable, Hashable, Mapping
 from typing import Any
 
-from ...compiler.formats.legacy_word_factories import _rename_program
+from flagquantum.core.types.signatures import Signature
+from flagquantum.ecosystem.legacy.word_factories import _rename_program
+
 from ...compiler.registers.component_adjoint import adjoint_component_calls
 from ...core.ir.program import FunctionRecord, ProgramRecord
-from ...core.ir.program.signatures import Signature
 from ._register_import import import_cirq_register_gate
 
 

@@ -11,7 +11,7 @@ from flagquantum.compiler.registers.modular.modular_declarations import (
     modular_arithmetic_registers,
     modular_arithmetic_signature,
 )
-from flagquantum.core.ir.program.registers import RegisterSide
+from flagquantum.core.types.registers import RegisterSide
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 KINDS: tuple[ModularDeclaration, ...] = (
@@ -80,9 +80,9 @@ def test_existing_flat_query_consumes_typed_signature(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from flagquantum.compiler.registers.modular import modular_declarations
-    from flagquantum.core.ir.program.register_types import unsigned_register_type
-    from flagquantum.core.ir.program.registers import Register
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.register_types import unsigned_register_type
+    from flagquantum.core.types.registers import Register
+    from flagquantum.core.types.signatures import Signature
 
     observed: list[tuple[ModularDeclaration, int | sympy.Expr]] = []
 

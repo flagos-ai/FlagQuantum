@@ -10,7 +10,7 @@ from flagquantum.compiler.registers.primitives.circuit_binding import (
     bind_primitive_circuit,
     restore_output_order_ir,
 )
-from flagquantum.core.classical_dataflow import ClassicalXor
+from flagquantum.core.classical.dataflow import ClassicalXor
 from flagquantum.core.ir import CircuitIR, Instruction, MeasurementNode, ObservableNode
 from tests.unit.measurement_checks import forced_branch
 

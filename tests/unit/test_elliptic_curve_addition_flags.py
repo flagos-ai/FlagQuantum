@@ -17,11 +17,11 @@ from typing import Any
 
 import pytest
 
-from flagquantum.algorithms.primitives.elliptic_curve_addition_flags import (
+from flagquantum.algorithms.cryptography.elliptic_curve_addition_flags import (
     EllipticCurveAdditionFlags,
 )
 from flagquantum.core.ir import Instruction
-from flagquantum.core.ir.program.registers import RegisterSide
+from flagquantum.core.types.registers import RegisterSide
 from flagquantum.dynamic import DynamicCircuit
 from tests.unit.measurement_checks import certified_and_channel_map
 from tests.unit.register_source_graph import (

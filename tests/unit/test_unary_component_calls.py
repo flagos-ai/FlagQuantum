@@ -40,9 +40,9 @@ from flagquantum.compiler.registers.register_binding import bind_register_progra
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.core.ir.program.register_bindings import RegisterBinding
-from flagquantum.core.ir.program.register_types import quantum_bit_type
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
 from flagquantum.ecosystem.cirq._register_emitter import import_register_emitter
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_register_constant_addition import reference_arithmetic_gates
@@ -443,7 +443,7 @@ def test_native_construction_adjoint_and_append_execute_with_sdk_imports_blocked
 ) -> None:
     import builtins
 
-    from flagquantum.core.ir.program.register_types import (
+    from flagquantum.core.types.register_types import (
         bounded_unsigned_register_type,
     )
 

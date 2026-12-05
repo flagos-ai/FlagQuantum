@@ -18,16 +18,16 @@ from typing import Any
 
 import pytest
 
-from flagquantum.algorithms.primitives.hubbard_majorana import HubbardMajorana
-from flagquantum.algorithms.primitives.hubbard_majorana_component import (
+from flagquantum.algorithms.many_body.hubbard.majorana import HubbardMajorana
+from flagquantum.algorithms.many_body.hubbard.majorana_component import (
     hubbard_majorana_program,
 )
-from flagquantum.algorithms.primitives.hubbard_select import SelectHubbard
-from flagquantum.algorithms.primitives.hubbard_select_component import (
+from flagquantum.algorithms.many_body.hubbard.select import SelectHubbard
+from flagquantum.algorithms.many_body.hubbard.select_component import (
     hubbard_select_program,
 )
-from flagquantum.algorithms.primitives.hubbard_spin_up import HubbardSpinUpZ
-from flagquantum.algorithms.primitives.hubbard_spin_up_component import (
+from flagquantum.algorithms.many_body.hubbard.spin_up import HubbardSpinUpZ
+from flagquantum.algorithms.many_body.hubbard.spin_up_component import (
     hubbard_spin_up_program,
 )
 from flagquantum.compiler.formats.legacy_component_library import (
@@ -37,11 +37,11 @@ from flagquantum.compiler.formats.legacy_component_library import (
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_hubbard_selection_factories import (
-    hubbard_selection_factories,
-)
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
+from flagquantum.ecosystem.legacy.hubbard_selection_factories import (
+    hubbard_selection_factories,
+)
 from flagquantum.errors import SerializationError
 from tests.unit.test_component_hierarchy_control import compare_layers
 from tests.unit.test_legacy_arithmetic_factories import _library

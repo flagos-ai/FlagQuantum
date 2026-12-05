@@ -5,9 +5,10 @@
 
 """Real typed lifetime functions for finite register construction."""
 
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
+
 from ....core.ir.program import BlockRecord, FunctionRecord, Operation, ValueRef
 from ....core.ir.program.register_verifier import logical_register_width
-from ....core.ir.program.registers import Register, RegisterSide, RegisterType
 
 
 def allocate_word_function(

@@ -9,15 +9,16 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from flagquantum.core.types.register_types import classical_bit_type
+from flagquantum.core.types.registers import RegisterSide, RegisterType
+
 from ...core.ir.program import FunctionRecord, Operation, ValueRef
-from ...core.ir.program.register_types import classical_bit_type
 from ...core.ir.program.register_verifier import (
     executable_register_width,
     logical_classical_register_width,
     logical_register_width,
     register_port_types,
 )
-from ...core.ir.program.registers import RegisterSide, RegisterType
 from ...core.value_math import SymbolicInt
 from .._component_trace.width_schedule import (
     WidthConnection,

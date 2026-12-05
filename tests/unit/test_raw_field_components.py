@@ -36,7 +36,7 @@ from flagquantum.compiler.registers.finite_field.multiplication_component import
     field_multiplication_program,
 )
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from flagquantum.simulation.classical.finite_field.multiplication import (
     field_scale_matrix,
 )

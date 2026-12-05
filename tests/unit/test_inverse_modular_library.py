@@ -22,11 +22,11 @@ from flagquantum.compiler.formats.inverse_modular_library import (
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_modular_inverse_factories import (
+from flagquantum.core.types.signatures import Signature
+from flagquantum.core.value_math import SymbolicInt
+from flagquantum.ecosystem.legacy.modular_inverse_factories import (
     modular_inverse_factories,
 )
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.core.value_math import SymbolicInt
 from tests.unit.register_library_checks import bind_quantum_library
 from tests.unit.test_legacy_arithmetic_factories import _library
 from tests.unit.test_legacy_modular_inverse_factories import _direct

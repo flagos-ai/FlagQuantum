@@ -17,9 +17,9 @@ from flagquantum.compiler._component_trace.call_graph import (
     symbolic_call_graph,
 )
 from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
-from flagquantum.core.ir.program.register_types import signed_register_type
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.register_types import signed_register_type
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
 
 NegationExample = tuple[str, Signature, dict[Hashable, SymbolicInt]]
 

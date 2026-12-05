@@ -6,11 +6,12 @@
 
 from collections.abc import Mapping
 
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import RegisterSide, RegisterType
+from flagquantum.core.types.signatures import Signature
+
 from ....core.ir.program import ProgramRecord
 from ....core.ir.program.register_bindings import RegisterBinding
-from ....core.ir.program.register_types import quantum_bit_type
-from ....core.ir.program.registers import RegisterSide, RegisterType
-from ....core.ir.program.signatures import Signature
 from ..component_builder import ComponentProgramBuilder
 from .component_cast import cast_word_function
 

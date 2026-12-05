@@ -24,9 +24,9 @@ from flagquantum.core.ir.program import (
     ProgramRecord,
     ValueRef,
 )
-from flagquantum.core.ir.program.register_types import quantum_bit_type
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
 from flagquantum.simulation.tensor_network import component_dense
 from flagquantum.simulation.tensor_network.component_dense import (
     contract_component_superoperator,

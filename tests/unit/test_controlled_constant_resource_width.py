@@ -34,7 +34,7 @@ from flagquantum.compiler.registers.arithmetic.arithmetic_declarations import (
 from flagquantum.compiler.registers.bits.controlled_constant_width import (
     controlled_constant_width,
 )
-from flagquantum.drawer.call_graph import (
+from flagquantum.drawer.resources.call_graph import (
     GateAggregation,
     export_resource_call_graph_dot,
 )

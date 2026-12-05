@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from flagquantum.core._word_operations import (
+from flagquantum.core.types._word_operations import (
     WORD_MASK,
     add_carry,
     extract_bits,

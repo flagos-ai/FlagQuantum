@@ -25,7 +25,7 @@ from flagquantum.compiler.registers.comparison.controlled_linear_component impor
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     montgomery_register_type,
     signed_register_type,
     unsigned_register_type,
@@ -136,14 +136,14 @@ def test_constructor_context_roundtrip_without_reference_imports(
     import sys
     from unittest.mock import patch
 
-    from flagquantum.compiler.formats.legacy_comparison_factories import (
-        comparison_factories,
-    )
     from flagquantum.compiler.formats.legacy_component_resolution import (
         resolve_component_program,
     )
     from flagquantum.compiler.registers.component_definition_match import (
         matches_component_definition,
+    )
+    from flagquantum.ecosystem.legacy.comparison_factories import (
+        comparison_factories,
     )
     from tests.unit.test_legacy_arithmetic_factories import _library
 
@@ -173,11 +173,11 @@ def test_constructor_context_roundtrip_without_reference_imports(
 def test_negative_outer_predicate_wrapper(nested: bool) -> None:
     from qualtran import CtrlSpec
 
-    from flagquantum.compiler.formats.legacy_comparison_factories import (
-        comparison_factories,
-    )
     from flagquantum.compiler.formats.legacy_component_resolution import (
         resolve_component_program,
+    )
+    from flagquantum.ecosystem.legacy.comparison_factories import (
+        comparison_factories,
     )
     from tests.unit.test_legacy_arithmetic_factories import _library
 

@@ -7,6 +7,11 @@
 
 from math import ceil
 
+from flagquantum.algorithms.chemistry.models.chemistry_number_phase import (
+    ChemistryNumberPhase,
+)
+from flagquantum.core.types.signatures import Signature
+
 from ....compiler._component_trace.resource_model import (
     ComponentCost,
     CostCall,
@@ -18,8 +23,6 @@ from ....compiler.registers.layout.thc_signatures import (
 from ....compiler.registers.layout.thc_signatures import (
     thc_selection_signature as _selection_signature,
 )
-from ....core.ir.program.signatures import Signature
-from ...primitives.chemistry_number_phase import ChemistryNumberPhase
 
 
 def _spatial_orbitals(num_mu: int, num_spin_orb: int) -> int:

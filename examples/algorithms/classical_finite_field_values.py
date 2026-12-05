@@ -14,10 +14,10 @@ from flagquantum.compiler.registers.finite_field.field_multiplication import (
     bind_field_outputs,
     gf2_multiplication,
 )
-from flagquantum.core.ir.program.register_compatibility import (
+from flagquantum.core.types.register_compatibility import (
     check_register_types_consistent,
 )
-from flagquantum.core.ir.program.register_types import fixed_point_register_type
+from flagquantum.core.types.register_types import fixed_point_register_type
 from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
 
 

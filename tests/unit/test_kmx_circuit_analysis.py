@@ -8,8 +8,8 @@ from xml.etree.ElementTree import fromstring
 import pytest
 
 from flagquantum.compiler.formats.kmb import decode_kmb, encode_kmb
-from flagquantum.compiler.formats.kmx_circuit import inspect_kmx, read_kmx_circuit
-from flagquantum.drawer.reversible_phase_analysis import (
+from flagquantum.compiler.formats.kmx.kmx_circuit import inspect_kmx, read_kmx_circuit
+from flagquantum.drawer.reversible_phase.analysis import (
     render_reversible_phase_analysis_svg,
 )
 

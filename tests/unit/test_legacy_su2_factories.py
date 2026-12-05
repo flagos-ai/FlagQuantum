@@ -25,14 +25,14 @@ from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_c
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_rotation_factories import rotation_factories
-from flagquantum.compiler.formats.legacy_scalar_factories import scalar_phase_factories
-from flagquantum.compiler.formats.legacy_su2_factories import su2_factories
 from flagquantum.compiler.registers.phase.su2_rotation import su2_rotation_calls
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
+from flagquantum.ecosystem.legacy.rotation_factories import rotation_factories
+from flagquantum.ecosystem.legacy.scalar_factories import scalar_phase_factories
+from flagquantum.ecosystem.legacy.su2_factories import su2_factories
 from flagquantum.errors import SerializationError
 from tests.unit.test_component_graph import _native_trace, _source, _source_trace
 from tests.unit.test_legacy_arithmetic_factories import _library

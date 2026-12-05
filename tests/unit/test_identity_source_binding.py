@@ -145,7 +145,7 @@ def test_identity_classical_control_uses_shared_tensor_and_feedback(
     from flagquantum.compiler.registers.primitives.classical_controlled import (
         classically_controlled_ir,
     )
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.signatures import Signature
     from flagquantum.simulation.tensor_network.controlled_tensor import (
         controlled_register_tensor_node,
     )
@@ -206,11 +206,14 @@ def test_identity_whole_atom_score_matches_original(width: int) -> None:
     from qualtran.bloqs.basic_gates import Identity
     from qualtran.drawing import get_musical_score_data
 
-    from flagquantum.core.ir.program.register_types import opaque_register_type
-    from flagquantum.core.ir.program.registers import Register
-    from flagquantum.drawer.identity_symbols import identity_qubit_symbol
-    from flagquantum.drawer.register_score import RegisterStep, layout_register_score
-    from flagquantum.drawer.register_score_data import register_score_data
+    from flagquantum.core.types.register_types import opaque_register_type
+    from flagquantum.core.types.registers import Register
+    from flagquantum.drawer.registers.register_score import (
+        RegisterStep,
+        layout_register_score,
+    )
+    from flagquantum.drawer.registers.register_score_data import register_score_data
+    from flagquantum.drawer.symbols.identity_symbols import identity_qubit_symbol
     from tests.unit.test_drawer_component_score import assert_source_geometry
 
     original = Identity(width)

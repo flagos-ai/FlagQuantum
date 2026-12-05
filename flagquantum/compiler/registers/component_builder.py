@@ -14,6 +14,9 @@ from typing import TYPE_CHECKING
 import numpy as np
 from numpy.typing import NDArray
 
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
+from flagquantum.core.types.signatures import Signature
+
 from ...core.ir.program import (
     BlockRecord,
     FunctionRecord,
@@ -24,8 +27,6 @@ from ...core.ir.program import (
 )
 from ...core.ir.program.register_bindings import RegisterBinding
 from ...core.ir.program.register_verifier import register_port_types
-from ...core.ir.program.registers import Register, RegisterSide, RegisterType
-from ...core.ir.program.signatures import Signature
 from .component_bindings import (
     RegisterBindingError,
     create_register_bindings,

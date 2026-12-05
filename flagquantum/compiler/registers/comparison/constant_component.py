@@ -5,9 +5,13 @@
 
 """Retain the source prefix-equality scan and its measured reverse cleanup."""
 
+from flagquantum.core.types.register_types import (
+    quantum_bit_type,
+    unsigned_register_type,
+)
+from flagquantum.core.types.signatures import Signature
+
 from ....core.ir.program import ProgramRecord
-from ....core.ir.program.register_types import quantum_bit_type, unsigned_register_type
-from ....core.ir.program.signatures import Signature
 from ..component_adjoint import adjoint_component_calls
 from ..component_wire_graph import WireCall, qubit_component_program
 from ..control.conjunction_program import and_component_program

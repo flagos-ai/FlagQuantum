@@ -16,8 +16,8 @@ import torch
 
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.registers import Register, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterType
+from flagquantum.core.types.signatures import Signature
 from flagquantum.simulation.classical.components.state import ComponentClassicalState
 from flagquantum.simulation.encoding.binary_field_encoding import (
     resolve_binary_field_encoding,

@@ -16,11 +16,11 @@ from flagquantum.compiler.registers.finite_field.addition_model import (
     field_add_constant_calls,
     field_addition_calls,
 )
-from flagquantum.core.ir.program.registers import Register, RegisterSide
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.drawer.call_graph import render_call_graph_svg
-from flagquantum.drawer.register_graph_table import signature_instance_table
-from flagquantum.drawer.register_score import RegisterStep
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
+from flagquantum.drawer.registers.register_graph_table import signature_instance_table
+from flagquantum.drawer.registers.register_score import RegisterStep
+from flagquantum.drawer.resources.call_graph import render_call_graph_svg
 from flagquantum.simulation.classical.finite_field.addition import binary_field_encoding
 
 FieldExample = tuple[str, Signature, dict[CliffordCall, SymbolicInt]]

@@ -8,7 +8,8 @@
 
 from dataclasses import dataclass
 
-from ....core.classical_dataflow import ClassicalXor
+from flagquantum.core.classical.dataflow import ClassicalXor
+
 from ....core.ir import Instruction
 from ..primitives.measurement import ParityPhase, measure_x_clear_ir
 from .field_multiplication import _remainder, _validate_field

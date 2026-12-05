@@ -25,16 +25,15 @@ from flagquantum.compiler._component_trace.call_graph import SymbolicCallGraph
 from flagquantum.compiler._component_trace.resource_generalization import FixedTCall
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.layout.component_cast import cast_word_function
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     opaque_register_type,
     unsigned_register_type,
 )
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
 from flagquantum.drawer import draw_latex
-from flagquantum.drawer.call_graph import GateAggregation
-from flagquantum.drawer.component_graph import export_component_graph_dot
-from flagquantum.drawer.notebook_display import (
+from flagquantum.drawer.components.component_graph import export_component_graph_dot
+from flagquantum.drawer.notebook import (
     show_call_graph,
     show_counts,
     show_flame_graph,
@@ -42,6 +41,7 @@ from flagquantum.drawer.notebook_display import (
     show_register_program,
     show_register_programs,
 )
+from flagquantum.drawer.resources.call_graph import GateAggregation
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 REFERENCE = Path(__file__).resolve().parents[3] / "ftqc-reference-env"

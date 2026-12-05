@@ -7,9 +7,10 @@
 
 import numpy as np
 
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
+from flagquantum.core.types.signatures import Signature
+
 from ....core.ir.program import ProgramRecord
-from ....core.ir.program.registers import Register, RegisterSide, RegisterType
-from ....core.ir.program.signatures import Signature
 from ..component_builder import ComponentProgramBuilder
 from ..component_classical import discard_word_function, parity_word_function
 from ..component_feedback import classical_cz_word_function

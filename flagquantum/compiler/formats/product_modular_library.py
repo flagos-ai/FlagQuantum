@@ -13,13 +13,14 @@ from typing import Literal
 
 import sympy
 
-from ...core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     opaque_register_type,
     quantum_bit_type,
     signed_register_type,
     unsigned_register_type,
 )
-from ...core.ir.program.registers import Register, RegisterType
+from flagquantum.core.types.registers import Register, RegisterType
+
 from ...core.value_math import SymbolicInt
 from ._modular_library_builder import _ModularGraph
 from .legacy_component_arguments import ComponentArgument, ComponentArgumentValue

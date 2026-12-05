@@ -18,12 +18,12 @@ from typing import Any
 import pytest
 import sympy
 
-from flagquantum.compiler.formats.legacy_qrom_factories import qrom_factories
 from flagquantum.compiler.registers.lookup.qrom_component import qrom_program
 from flagquantum.compiler.registers.lookup.qrom_declaration import QromDeclaration
 from flagquantum.compiler.registers.lookup.qrom_table import QromTable
 from flagquantum.core.ir.program import FunctionRecord
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
+from flagquantum.ecosystem.legacy.qrom_factories import qrom_factories
 from tests._reference_dependencies import unavailable_reference
 
 try:
@@ -217,7 +217,7 @@ def test_valid_factory_still_uses_the_existing_executable_component() -> None:
             "target_bitsizes": (2,),
         },
     )
-    from flagquantum.compiler.formats.legacy_word_factories import _rename_program
+    from flagquantum.ecosystem.legacy.word_factories import _rename_program
 
     assert actual == _rename_program(qrom_program(table), "main")
 
@@ -326,7 +326,7 @@ def test_raw_pruning_precedes_integer_loads_in_calls_channels_and_models(
         actual = resolve_component_program(library, 0, qrom_factories())
         assert actual.functions[0].registers == tuple(declaration.signature)
         # Renaming the root is the existing library adapter's only difference.
-        from flagquantum.compiler.formats.legacy_word_factories import _rename_program
+        from flagquantum.ecosystem.legacy.word_factories import _rename_program
 
         assert actual == _rename_program(record, actual.functions[0].name)
     logical = controls + sum(widths) + 2
@@ -657,7 +657,7 @@ def test_source_lazy_loads_only_visited_declared_target_cells(
             "num_controls": controls,
         },
     )
-    from flagquantum.compiler.formats.legacy_word_factories import _rename_program
+    from flagquantum.ecosystem.legacy.word_factories import _rename_program
 
     assert isinstance(factory_record, ProgramRecord)
     assert factory_record == _rename_program(record, "main")
@@ -818,9 +818,9 @@ def test_declaration_resource_queries_do_not_require_physical_integer_tables(
 def test_exact_symbolic_integer_index_metadata_remains_executable(
     field: str, value: Any
 ) -> None:
-    from flagquantum.compiler.formats.legacy_word_factories import _rename_program
     from flagquantum.compiler.registers.register_binding import bind_register_program
     from flagquantum.core.ir.program import ProgramRecord
+    from flagquantum.ecosystem.legacy.word_factories import _rename_program
     from tests.unit.test_multi_control_component import MeasurementSlots
     from tests.unit.test_register_constant_addition import reference_arithmetic_gates
     from tests.unit.test_register_subtraction import assert_source

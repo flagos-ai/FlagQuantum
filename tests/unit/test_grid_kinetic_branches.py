@@ -6,7 +6,7 @@ from itertools import product
 import pytest
 import torch
 
-from flagquantum.algorithms.primitives.grid_kinetic import GridKineticEnergy
+from flagquantum.algorithms.chemistry.grid.kinetic import GridKineticEnergy
 from flagquantum.compiler.registers.arithmetic.integer_square import (
     sum_of_squares_requirements,
 )

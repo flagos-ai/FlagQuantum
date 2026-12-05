@@ -7,12 +7,13 @@
 
 from math import prod
 
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
+from flagquantum.core.types.signatures import Signature
+
 from ....core.ir.program import ProgramRecord
 from ....core.ir.program.register_bindings import RegisterBinding
-from ....core.ir.program.register_types import quantum_bit_type
 from ....core.ir.program.register_verifier import executable_register_width
-from ....core.ir.program.registers import Register, RegisterSide, RegisterType
-from ....core.ir.program.signatures import Signature
 from ....core.value_math import ssum
 from ....core.value_parameters import is_symbolic_value
 from ..component_builder import BindingCollection, ComponentProgramBuilder

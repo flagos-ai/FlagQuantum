@@ -7,12 +7,13 @@
 
 import numpy as np
 
-from .....core.ir.program import ProgramRecord
-from .....core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     montgomery_register_type,
     quantum_bit_type,
 )
-from .....core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
+
+from .....core.ir.program import ProgramRecord
 from ...arithmetic.controlled_addition_component import controlled_addition_program
 from ...bits.bitwise_component import bitwise_word_program
 from ...component_builder import ComponentProgramBuilder

@@ -19,9 +19,9 @@ from unittest.mock import patch
 import pytest
 
 from flagquantum.compiler.formats.legacy_component_resolution import ComponentFactory
-from flagquantum.compiler.formats.legacy_qubitization_walk_factories import WalkContext
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
 from flagquantum.ecosystem._thc_walk_component_library import capture_thc_walk_context
+from flagquantum.ecosystem.legacy.qubitization_walk_factories import WalkContext
 from tests.unit.test_component_graph import _native_trace, _source_trace
 from tests.unit.test_factorization_source_closure import assert_returns
 from tests.unit.test_projectile_nu_library import _named_inputs
@@ -184,16 +184,16 @@ def test_source_control_constructor_recipes_remain_distinct(
 
 
 def walk_factories(context: WalkContext) -> dict[str, ComponentFactory]:
-    from flagquantum.compiler.formats.legacy_qubitization_walk_factories import (
+    from flagquantum.ecosystem.legacy.qubitization_walk_factories import (
         qubitization_walk_factories,
     )
-    from flagquantum.compiler.formats.legacy_thc_preparation_factories import (
+    from flagquantum.ecosystem.legacy.thc_preparation_factories import (
         thc_preparation_factories,
     )
-    from flagquantum.compiler.formats.legacy_thc_selection_factories import (
+    from flagquantum.ecosystem.legacy.thc_selection_factories import (
         thc_selection_factories,
     )
-    from flagquantum.compiler.formats.legacy_word_factories import _rename_program
+    from flagquantum.ecosystem.legacy.word_factories import _rename_program
 
     selection = thc_selection_factories()
     prepare = thc_preparation_factories(

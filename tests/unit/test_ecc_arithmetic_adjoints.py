@@ -26,7 +26,7 @@ from flagquantum.compiler.registers.modular.modular_doubling_component import (
     modular_doubling_program,
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program
-from flagquantum.core.ir.program.register_types import montgomery_register_type
+from flagquantum.core.types.register_types import montgomery_register_type
 from tests.unit.measurement_checks import certified_and_channel_map
 from tests.unit.sparse_register_execution import execute_sparse_register
 from tests.unit.test_component_hierarchy_control import compare_layers

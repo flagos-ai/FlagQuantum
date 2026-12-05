@@ -12,8 +12,8 @@ from flagquantum.compiler.registers.component_gate_function import bit_gate_func
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.core.ir.program.register_bindings import RegisterBinding
-from flagquantum.core.ir.program.register_types import quantum_bit_type
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.signatures import Signature
 from tests.unit.atomic_register_fixtures import AtomicRegisterFixture
 
 Mode = Literal["serial", "parallel", "independent"]

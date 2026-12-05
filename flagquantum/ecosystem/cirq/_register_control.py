@@ -11,7 +11,8 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
-from ...core.ir.program.registers import Register
+from flagquantum.core.types.registers import Register
+
 from ._control_values import export_control_values
 from ._register_export import _register_shape
 from .conversion import _cirq

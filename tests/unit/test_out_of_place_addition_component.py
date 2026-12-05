@@ -25,7 +25,7 @@ from flagquantum.compiler.registers.arithmetic.out_of_place_addition_component i
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.register_example_checks import (
     CHECKS,

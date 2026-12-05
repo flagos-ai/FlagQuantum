@@ -8,14 +8,15 @@ from dataclasses import replace
 
 import numpy as np
 
-from ....core.ir import CircuitIR, Instruction
-from ....core.ir.program import ProgramRecord
-from ....core.ir.program.register_bindings import RegisterBinding
-from ....core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     fixed_point_register_type,
     quantum_bit_type,
 )
-from ....core.ir.program.registers import Register
+from flagquantum.core.types.registers import Register
+
+from ....core.ir import CircuitIR, Instruction
+from ....core.ir.program import ProgramRecord
+from ....core.ir.program.register_bindings import RegisterBinding
 from ....core.parameters import Parameter, ParameterExpression
 from ..bits.on_each import on_each_word_program
 from ..component_adjoint import adjoint_component_program

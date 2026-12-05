@@ -15,7 +15,7 @@ from math import sqrt
 
 import pytest
 
-from flagquantum.algorithms.primitives.thc_uniform_preparation import (
+from flagquantum.algorithms.chemistry.factorization.thc_uniform_preparation import (
     THCUniformPreparation,
 )
 from flagquantum.compiler._component_trace.resource_comparison import (

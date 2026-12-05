@@ -19,7 +19,7 @@ from typing import Any
 import pytest
 import sympy
 
-from flagquantum.algorithms.first_quantization_nu_resource_model import (
+from flagquantum.algorithms.chemistry.first_quantization.nu_resource_model import (
     source_nu_gate_cost,
     source_nu_resource_formula,
 )
@@ -30,15 +30,15 @@ from flagquantum.compiler.formats.legacy_component_library import (
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_uniform_preparation_factories import (
-    uniform_preparation_factories,
-)
 from flagquantum.compiler.registers.component_definition_match import _named_definitions
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
 from flagquantum.ecosystem._nu_preparation_library import nu_preparation_factories
 from flagquantum.ecosystem._potential_preparation_library import (
     potential_preparation_factories,
+)
+from flagquantum.ecosystem.legacy.uniform_preparation_factories import (
+    uniform_preparation_factories,
 )
 from tests._reference_dependencies import unavailable_reference
 from tests.unit.test_component_graph import _native_trace, _source_trace
@@ -313,7 +313,7 @@ def test_uv_symbolic_categories_and_disjoint_live_bystanders(
 ) -> None:
     from qualtran.resource_counting import QECGatesCost, QubitCount, get_cost_value
 
-    from flagquantum.algorithms.first_quantization_potential_formula import (
+    from flagquantum.algorithms.chemistry.first_quantization.potential_formula import (
         source_uv_gate_cost,
         source_uv_resource_formula,
     )
@@ -399,7 +399,7 @@ def test_projectile_mu_symbolic_model_retains_source_flag_and_categories(
 ) -> None:
     from qualtran.resource_counting import QECGatesCost, QubitCount, get_cost_value
 
-    from flagquantum.algorithms.first_quantization_nu_resource_model import (
+    from flagquantum.algorithms.chemistry.first_quantization.nu_resource_model import (
         source_projectile_prepare_mu_formula,
     )
 

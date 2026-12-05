@@ -20,12 +20,12 @@ from flagquantum.compiler.registers.primitives.measurement import (
     measure_z_clear_ir,
 )
 from flagquantum.core.ir import CircuitIR, Instruction
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     classical_bit_type,
     quantum_bit_type,
 )
-from flagquantum.core.ir.program.registers import Register, RegisterSide
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
 from flagquantum.simulation.tensor_network.conjugate_pairs import tensor_conjugate_pairs
 from flagquantum.simulation.tensor_network.measurement_copy import (
     z_measurement_copy_node,

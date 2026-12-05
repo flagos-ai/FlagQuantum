@@ -35,19 +35,19 @@ from flagquantum.compiler.formats.legacy_component_library import (
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_conjunction_factories import (
-    conjunction_factories,
-)
-from flagquantum.compiler.formats.legacy_fixed_gate_factories import (
-    fixed_gate_factories,
-)
-from flagquantum.compiler.formats.legacy_rotation_factories import rotation_factories
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import (
     FunctionRecord,
     ProgramRecord,
     verify_program_record,
 )
+from flagquantum.ecosystem.legacy.conjunction_factories import (
+    conjunction_factories,
+)
+from flagquantum.ecosystem.legacy.fixed_gate_factories import (
+    fixed_gate_factories,
+)
+from flagquantum.ecosystem.legacy.rotation_factories import rotation_factories
 from flagquantum.errors import SerializationError
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_register_constant_addition import reference_arithmetic_gates

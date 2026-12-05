@@ -27,20 +27,23 @@ from flagquantum.compiler.formats.legacy_component_library import (
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_grid_qvr_factories import grid_qvr_factories
 from flagquantum.compiler.registers.phase.grid_qvr_declaration import (
     GridVariableRotationDeclaration,
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import FunctionRecord, verify_program_record
-from flagquantum.core.ir.program.register_types import unsigned_register_type
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.drawer.chemistry_symbols import grid_qvr_qubit_symbol
-from flagquantum.drawer.register_score import RegisterStep, layout_register_score
-from flagquantum.drawer.register_score_data import (
+from flagquantum.core.types.register_types import unsigned_register_type
+from flagquantum.core.types.registers import Register
+from flagquantum.drawer.registers.register_score import (
+    RegisterStep,
+    layout_register_score,
+)
+from flagquantum.drawer.registers.register_score_data import (
     export_register_score_json,
     register_score_data,
 )
+from flagquantum.drawer.symbols.chemistry_symbols import grid_qvr_qubit_symbol
+from flagquantum.ecosystem.legacy.grid_qvr_factories import grid_qvr_factories
 from flagquantum.errors import SerializationError
 from tests.unit.test_legacy_arithmetic_factories import _library
 from tests.unit.test_subtraction_foreign_file import native_signature
@@ -164,7 +167,7 @@ def test_complete_original_score_geometry_json_and_rendered_labels(width: int) -
     from qualtran.bloqs.chemistry.trotter.grid_ham.qvr import QuantumVariableRotation
     from qualtran.drawing import get_musical_score_data
 
-    from flagquantum.drawer.register_score_mpl import draw_register_score
+    from flagquantum.drawer.registers.register_score_mpl import draw_register_score
     from tests.unit.test_drawer_component_score import assert_source_geometry
 
     source = QuantumVariableRotation(width)

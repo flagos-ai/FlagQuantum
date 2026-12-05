@@ -17,7 +17,7 @@ from flagquantum.compiler.registers.primitives.swap import (
     _broadcast_controlled_swap_ir,
     _broadcast_swap_ir,
 )
-from flagquantum.core.classical_dataflow import ClassicalXor
+from flagquantum.core.classical.dataflow import ClassicalXor
 from flagquantum.core.ir import CircuitIR
 from tests.unit.measurement_checks import forced_branch
 

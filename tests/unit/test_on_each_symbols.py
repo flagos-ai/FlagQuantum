@@ -18,11 +18,17 @@ from typing import Any
 import pytest
 from attrs import asdict
 
-from flagquantum.core.ir.program.register_types import opaque_register_type
-from flagquantum.core.ir.program.registers import Register, RegisterSide
-from flagquantum.drawer.on_each_symbols import on_each_qubit_symbol
-from flagquantum.drawer.register_score import RegisterStep, layout_register_score
-from flagquantum.drawer.register_score_data import SymbolClass, register_score_data
+from flagquantum.core.types.register_types import opaque_register_type
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.drawer.registers.register_score import (
+    RegisterStep,
+    layout_register_score,
+)
+from flagquantum.drawer.registers.register_score_data import (
+    SymbolClass,
+    register_score_data,
+)
+from flagquantum.drawer.symbols.on_each_symbols import on_each_qubit_symbol
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 

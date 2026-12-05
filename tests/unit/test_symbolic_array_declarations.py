@@ -14,7 +14,7 @@ from flagquantum.core.ir.program import (
     verify_program_record,
 )
 from flagquantum.core.ir.program.register_verifier import register_port_types
-from flagquantum.core.ir.program.registers import Register, RegisterSide, RegisterType
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
 from flagquantum.core.value_math import SymbolicInt
 
 pytestmark = pytest.mark.unit

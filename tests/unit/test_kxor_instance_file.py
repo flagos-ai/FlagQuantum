@@ -17,7 +17,7 @@ import sympy
 from qualtran.bloqs.optimization.k_xor_sat import kxor_instance as source
 from qualtran.symbolics import HasLength
 
-from flagquantum.algorithms import kxor_instance as native
+from flagquantum.algorithms.optimization.kxor import instance as native
 from flagquantum.simulation.numerics.value_dimensions import SymbolicSequenceLength
 
 _BLOBS = {

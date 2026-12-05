@@ -35,14 +35,14 @@ from flagquantum.core.ir.program import (
     ProgramRecord,
     verify_program_record,
 )
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.operator_schema import MAX_POWER_REPEATS
+from flagquantum.core.types.register_types import (
     opaque_register_type,
     quantum_bit_type,
 )
-from flagquantum.core.ir.program.registers import Register, RegisterSide
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.core.operator_schema import MAX_POWER_REPEATS
-from flagquantum.drawer.power_symbols import power_qubit_symbols
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
+from flagquantum.drawer.symbols.power_symbols import power_qubit_symbols
 from flagquantum.simulation.unitary import get_unitary
 
 pytestmark = pytest.mark.unit
@@ -263,7 +263,7 @@ def test_power_owners_import_in_fresh_process() -> None:
             sys.executable,
             "-c",
             "import flagquantum.compiler.registers.component_power; "
-            "import flagquantum.simulation.classical.arithmetic.power; import flagquantum.drawer.power_symbols",
+            "import flagquantum.simulation.classical.arithmetic.power; import flagquantum.drawer.symbols.power_symbols",
         ],
         cwd=Path(__file__).resolve().parents[2],
         check=True,

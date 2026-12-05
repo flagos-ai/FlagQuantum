@@ -15,7 +15,7 @@ from math import pi
 
 import pytest
 
-from flagquantum.algorithms.primitives.hubbard_resource_model import (
+from flagquantum.algorithms.many_body.hubbard.resource_model import (
     source_hubbard_interaction_cost,
     source_hubbard_interaction_formula,
 )

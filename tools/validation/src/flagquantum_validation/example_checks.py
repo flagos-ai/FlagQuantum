@@ -13,11 +13,11 @@ from typing import Literal
 
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
-from flagquantum.core.ir.program.register_compatibility import (
+from flagquantum.core.types.register_compatibility import (
     RegisterTypeCheckingSeverity,
     check_register_types_consistent,
 )
-from flagquantum.core.ir.program.registers import RegisterType
+from flagquantum.core.types.registers import RegisterType
 
 CheckKind = Literal["make", "decompose", "counts", "serialize", "qtyping"]
 CHECKS: tuple[CheckKind, ...] = ("make", "decompose", "counts", "serialize", "qtyping")

@@ -5,12 +5,13 @@
 
 """Compose fixed-point bit storage casts around the shared unsigned adder."""
 
-from ....core.ir.program import ProgramRecord
-from ....core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     fixed_point_register_type,
     unsigned_register_type,
 )
-from ....core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
+
+from ....core.ir.program import ProgramRecord
 from ..arithmetic.addition_component import addition_component_program
 from ..component_builder import ComponentProgramBuilder
 from .component_cast import cast_word_function

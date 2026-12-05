@@ -33,7 +33,7 @@ from examples.algorithms.factorized_controlled_not import (
 )
 from flagquantum.circuit import Circuit
 from flagquantum.compiler.registers.register_binding import bind_register_program
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from flagquantum.simulation.tensor_network.component_tensor_nodes import (
     component_tensor_nodes_with_labels,
 )

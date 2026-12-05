@@ -9,8 +9,9 @@ from math import prod
 import numpy as np
 from numpy.typing import NDArray
 
+from flagquantum.core.types.signatures import Signature
+
 from ....core.ir.program import ProgramRecord
-from ....core.ir.program.signatures import Signature
 from ..component_adjoint import adjoint_component_calls
 from ..component_builder import BindingCollection, ComponentProgramBuilder
 from ..lookup.multiplexed_swap import MultiplexedSwapLayout

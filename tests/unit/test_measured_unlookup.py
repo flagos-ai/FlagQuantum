@@ -23,7 +23,7 @@ from flagquantum.compiler.registers.lookup.measured_unlookup import (
 from flagquantum.compiler.registers.lookup.recursive_lookup import (
     recursive_lookup_operations,
 )
-from flagquantum.core.classical_dataflow import ClassicalXor
+from flagquantum.core.classical.dataflow import ClassicalXor
 from tests.unit.measurement_checks import expand_reset_branches, forced_branch
 
 pytestmark = pytest.mark.unit

@@ -149,7 +149,7 @@ def test_captured_default_runs_without_source_imports(
     from flagquantum.compiler.formats.legacy_component_resolution import (
         resolve_component_program,
     )
-    from flagquantum.compiler.formats.legacy_linear_combination_factories import (
+    from flagquantum.ecosystem.legacy.linear_combination_factories import (
         linear_combination_factories,
     )
     from tests.unit.test_legacy_arithmetic_factories import _library

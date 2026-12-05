@@ -174,7 +174,7 @@ def test_classical_add_asset_all_erasure_branches_and_dirty_restore(
     from flagquantum.compiler.lowering.reversible_phase_execution import (
         bind_reversible_phase_execution,
     )
-    from flagquantum.core.classical_dataflow import ClassicalXor
+    from flagquantum.core.classical.dataflow import ClassicalXor
     from tests.unit.circuit_asset_fixtures import program
 
     circuit = asset("iadd8_qc_2clean_6dirty.kmx")

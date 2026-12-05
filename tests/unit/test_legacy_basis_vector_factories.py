@@ -25,14 +25,14 @@ except ModuleNotFoundError as _reference_import_error:
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.circuit import Circuit
-from flagquantum.compiler.formats.legacy_basis_vector_factories import (
-    basis_vector_factories,
-)
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
+from flagquantum.ecosystem.legacy.basis_vector_factories import (
+    basis_vector_factories,
+)
 from flagquantum.errors import SerializationError
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_legacy_arithmetic_factories import _library

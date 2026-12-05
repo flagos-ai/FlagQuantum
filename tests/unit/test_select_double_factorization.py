@@ -11,7 +11,7 @@ from math import cos, sin, sqrt, tau
 
 import numpy as np
 
-from flagquantum.algorithms.primitives.multiplexers.select_double_factorization import (
+from flagquantum.algorithms.chemistry.factorization.select_double_factorization import (
     SelectDoubleFactorization,
 )
 from flagquantum.compiler._component_trace.resource_comparison import (

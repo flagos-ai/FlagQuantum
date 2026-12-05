@@ -10,13 +10,13 @@ from itertools import product
 
 import numpy as np
 
-from flagquantum.algorithms.primitives.sparse_chemistry_data import (
+from flagquantum.algorithms.chemistry.sparse.data import (
     sparse_chemistry_data,
 )
-from flagquantum.algorithms.primitives.sparse_chemistry_prepare import (
+from flagquantum.algorithms.chemistry.sparse.prepare import (
     PrepareSparseChemistry,
 )
-from flagquantum.algorithms.primitives.sparse_chemistry_walk import SparseChemistryWalk
+from flagquantum.algorithms.chemistry.sparse.walk import SparseChemistryWalk
 from flagquantum.compiler._component_trace.resource_comparison import (
     count_emitted_instructions,
 )

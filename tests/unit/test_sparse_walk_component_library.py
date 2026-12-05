@@ -19,7 +19,7 @@ from flagquantum import Circuit
 from flagquantum.algorithms.primitives._block_binding import _BoundBlockOperation
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.core.ir.program import verify_program_record
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from flagquantum.ecosystem._sparse_walk_component_library import (
     capture_sparse_walk_context,
 )

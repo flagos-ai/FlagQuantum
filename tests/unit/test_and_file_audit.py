@@ -25,8 +25,8 @@ from flagquantum.compiler._component_trace.gate_budget import legacy_gate_budget
 from flagquantum.compiler.registers.control.control_predicate_resource_model import (
     control_predicate_resource_formula,
 )
-from flagquantum.drawer.register_score import multi_and_register_score
-from flagquantum.drawer.register_score_data import register_score_data
+from flagquantum.drawer.registers.register_score import multi_and_register_score
+from flagquantum.drawer.registers.register_score_data import register_score_data
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.simulation.classical.arithmetic.conjunction import (
     multi_and_classical_values,

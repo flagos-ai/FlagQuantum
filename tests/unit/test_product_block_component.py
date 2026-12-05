@@ -20,14 +20,14 @@ import torch
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_unitary_block_factories import (
-    unitary_block_factories,
-)
 from flagquantum.compiler.registers.layout.product_block_component import (
     product_block_component_program,
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
+from flagquantum.ecosystem.legacy.unitary_block_factories import (
+    unitary_block_factories,
+)
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_component_hierarchy_control import compare_layers
 from tests.unit.test_legacy_arithmetic_factories import _library

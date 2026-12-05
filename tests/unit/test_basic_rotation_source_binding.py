@@ -176,11 +176,14 @@ def test_complete_atomic_source_display(
     from qualtran.drawing.musical_score import get_musical_score_data
     from sympy import Symbol
 
-    from flagquantum.core.ir.program.register_types import opaque_register_type
-    from flagquantum.core.ir.program.registers import Register
-    from flagquantum.drawer.register_score import RegisterStep, layout_register_score
-    from flagquantum.drawer.register_score_data import register_score_data
-    from flagquantum.drawer.rotation_symbols import rotation_qubit_symbol
+    from flagquantum.core.types.register_types import opaque_register_type
+    from flagquantum.core.types.registers import Register
+    from flagquantum.drawer.registers.register_score import (
+        RegisterStep,
+        layout_register_score,
+    )
+    from flagquantum.drawer.registers.register_score_data import register_score_data
+    from flagquantum.drawer.symbols.rotation_symbols import rotation_qubit_symbol
     from tests.unit.test_drawer_component_score import assert_source_geometry
 
     parameter = Symbol("a") if symbolic else 1.0

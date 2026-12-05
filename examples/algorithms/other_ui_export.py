@@ -40,9 +40,11 @@ from examples.algorithms.rotation_preparation_catalog import (
 )
 from examples.algorithms.target_position_catalog import apply_z_to_odd_example
 from examples.algorithms.uniform_preparation_catalog import UniformPreparationExample
-from flagquantum.algorithms.kikuchi_block_encoding import KikuchiHamiltonian
-from flagquantum.algorithms.kikuchi_guiding_state import GuidingState
-from flagquantum.algorithms.kxor_instance import KXorInstance
+from flagquantum.algorithms.optimization.kxor.instance import KXorInstance
+from flagquantum.algorithms.optimization.kxor.kikuchi_block_encoding import (
+    KikuchiHamiltonian,
+)
+from flagquantum.algorithms.optimization.kxor.kikuchi_guiding_state import GuidingState
 from flagquantum.algorithms.primitives.black_box_prepare import PackedPrepareDeclaration
 from flagquantum.algorithms.primitives.generalized_qsp import source_gqsp_signature
 from flagquantum.algorithms.primitives.guided_hamiltonian_resource_model import (
@@ -63,8 +65,8 @@ from flagquantum.compiler.registers.lookup.qroam_clean_metadata import (
     qroam_clean_signature,
 )
 from flagquantum.compiler.registers.lookup.qrom_table import QromTable
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
 from flagquantum.core.value_math import ceil, log2
 from flagquantum.simulation.numerics.qsp_complement import qsp_complementary_polynomial
 from flagquantum.simulation.numerics.value_dimensions import SymbolicSequenceLength

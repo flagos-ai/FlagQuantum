@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from flagquantum.algorithms.primitives.rsa_phase_estimation import (
+from flagquantum.algorithms.cryptography.rsa_phase_estimation import (
     RSAPhaseEstimation,
     generalize_rsa_multiplier_call,
 )

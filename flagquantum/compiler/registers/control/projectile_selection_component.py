@@ -8,9 +8,10 @@ from collections.abc import Mapping
 
 import numpy as np
 
+from flagquantum.core.types.register_types import opaque_register_type
+from flagquantum.core.types.signatures import Signature
+
 from ....core.ir.program import ProgramRecord
-from ....core.ir.program.register_types import opaque_register_type
-from ....core.ir.program.signatures import Signature
 from ....core.value_math import SymbolicInt
 from ..component_builder import BindingCollection, ComponentProgramBuilder
 from ..component_graph import _elements

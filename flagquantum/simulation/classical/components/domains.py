@@ -8,7 +8,7 @@
 
 from collections.abc import Iterable
 
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.core.types.registers import Register
 from flagquantum.simulation.classical.arithmetic.bounded_integer_values import (
     bounded_integer_domain,
 )

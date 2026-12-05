@@ -20,7 +20,7 @@ from flagquantum.compiler.registers.component_tensor_expansion import (
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import FunctionRecord
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from flagquantum.simulation.tensor_network.classical_action_tensor import (
     classical_action_tensor_node,
 )

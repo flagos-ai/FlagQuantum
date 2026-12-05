@@ -7,6 +7,15 @@
 from collections.abc import Mapping
 from typing import Any
 
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+from flagquantum.ecosystem.legacy.controlled_factories import (
+    _fixed_positive_control,
+    controlled_via_and_factories,
+)
+from flagquantum.ecosystem.legacy.word_factories import _rename_program
+
 from ...compiler.formats.legacy_component_arguments import (
     ControlSpecification,
     ExternalGatePayload,
@@ -16,20 +25,12 @@ from ...compiler.formats.legacy_component_resolution import (
     ResolvedArgument,
 )
 from ...compiler.formats.legacy_control_specs import control_registers_from_spec
-from ...compiler.formats.legacy_controlled_factories import (
-    _fixed_positive_control,
-    controlled_via_and_factories,
-)
-from ...compiler.formats.legacy_word_factories import _rename_program
 from ...compiler.registers.component_control import (
     ControlAdder,
     _stored_control_adder,
     quantum_control_signature,
 )
 from ...core.ir.program import FunctionRecord, ProgramRecord
-from ...core.ir.program.register_types import quantum_bit_type
-from ...core.ir.program.registers import Register
-from ...core.ir.program.signatures import Signature
 from ...errors import SerializationError
 from ._controlled_gate_inverse import controlled_inverse_program
 from ._gate_metadata import cirq_gate_signature

@@ -10,7 +10,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-from flagquantum.compiler.formats.kmx_block_marks import encode_kmx_block_marks
+from flagquantum.compiler.formats.kmx.kmx_block_marks import encode_kmx_block_marks
 from flagquantum.compiler.registers.arithmetic.addition_binding import (
     physical_addition_binding,
 )

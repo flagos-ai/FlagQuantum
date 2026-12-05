@@ -27,8 +27,10 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy import stats
 
-from flagquantum.synth import _rotation_math as mc
-from flagquantum.synth._rotation_protocols import _clifford_t_synthesis
+from flagquantum.compiler.synthesis.rotations import _rotation_math as mc
+from flagquantum.compiler.synthesis.rotations._rotation_protocols import (
+    _clifford_t_synthesis,
+)
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
@@ -144,7 +146,7 @@ def test_locked_protocol_channels_and_resources(config40: mc.MathConfig) -> None
     from qualtran.rotation_synthesis import _math_config as source_math
     from qualtran.rotation_synthesis import protocols as source
 
-    from flagquantum.synth import _rotation_protocols as native
+    from flagquantum.compiler.synthesis.rotations import _rotation_protocols as native
 
     reference_config = source_math.with_dps(40)
     for name, positional in [
@@ -174,7 +176,7 @@ def test_locked_bounded_search_exhaustion(config40: mc.MathConfig) -> None:
     from qualtran.rotation_synthesis import _math_config as source_math
     from qualtran.rotation_synthesis import protocols as source
 
-    from flagquantum.synth import _rotation_protocols as native
+    from flagquantum.compiler.synthesis.rotations import _rotation_protocols as native
 
     assert set(native.__all__) == {
         name
@@ -198,8 +200,8 @@ def test_locked_ordered_regions_and_collectors(config40: mc.MathConfig) -> None:
     from qualtran.rotation_synthesis import protocols as source
     from qualtran.rotation_synthesis import rings as source_rings
 
-    from flagquantum.synth import _rings as rings
-    from flagquantum.synth import _rotation_protocols as native
+    from flagquantum.compiler.synthesis.rotations import _rings as rings
+    from flagquantum.compiler.synthesis.rotations import _rotation_protocols as native
 
     ref_config = source_math.with_dps(40)
     for name, parameters in [
@@ -251,11 +253,11 @@ def test_synthesized_projective_append_and_full_branch_parity(
     from qualtran.rotation_synthesis import protocols as source
 
     from flagquantum import Circuit
-    from flagquantum.dynamic import DynamicCircuit
-    from flagquantum.synth._rotation_channel_operation import (
+    from flagquantum.compiler.construction.rotation_channels import (
         ProjectiveChannelOperation,
         UnitaryChannelOperation,
     )
+    from flagquantum.dynamic import DynamicCircuit
     from tests.unit.measurement_checks import forced_branch
 
     expected = source.fallback_protocol(0.9, 0.03, 0.99, 100, source_math.with_dps(40))
@@ -322,7 +324,7 @@ def test_target_region_plot_matches_locked_patch_geometry(
     from matplotlib.figure import Figure
     from qualtran.rotation_synthesis import protocols as source
 
-    from flagquantum.synth import _rotation_protocols as native
+    from flagquantum.compiler.synthesis.rotations import _rotation_protocols as native
 
     axes, locked_axes = Figure().subplots(), Figure().subplots()
     assert getattr(native, name)(*parameters).plot(1, axes, show_legend=False) is axes
@@ -339,10 +341,10 @@ def test_target_region_plot_matches_locked_patch_geometry(
 def test_rotation_root_exports_map_to_native_owners() -> None:
     from qualtran import rotation_synthesis as source
 
+    from flagquantum.compiler.synthesis.rotations import _rotation_protocols as native
+    from flagquantum.compiler.synthesis.rotations._clifford_t_repr import to_sequence
     from flagquantum.ecosystem._quirk_rotation import to_quirk
     from flagquantum.ecosystem.cirq._rotation_export import to_cirq
-    from flagquantum.synth import _rotation_protocols as native
-    from flagquantum.synth._clifford_t_repr import to_sequence
 
     native_exports = {
         "NumpyConfig": mc.NumpyConfig,

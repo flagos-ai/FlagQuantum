@@ -7,18 +7,25 @@
 from collections.abc import Mapping
 from functools import partial
 
-from ..algorithms.primitives.double_factorization_encoding_model import (
+from flagquantum.algorithms.chemistry.factorization.double_factorization_encoding_model import (
     _double_factorization_block_declaration,
     _double_factorization_one_body_declaration,
 )
-from ..algorithms.primitives.double_factorization_prepare_model import (
+from flagquantum.algorithms.chemistry.factorization.double_factorization_prepare_model import (
     _double_factorization_indexed_declaration,
     _double_factorization_inner_declaration,
     source_double_factorization_outer_prepare_signature,
 )
-from ..algorithms.primitives.double_factorization_rotation_model import (
+from flagquantum.algorithms.chemistry.factorization.double_factorization_rotation_model import (
     _double_factorization_rotation_declaration,
 )
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+from flagquantum.ecosystem.legacy.exchange_factories import exchange_factories
+from flagquantum.ecosystem.legacy.fixed_gate_factories import fixed_gate_factories
+from flagquantum.ecosystem.legacy.modular_addition_factories import _integer
+from flagquantum.ecosystem.legacy.word_factories import _rename_program
+
 from ..algorithms.primitives.prepared_state_reflection import (
     PreparedStateReflection,
     zero_state_reflection_program,
@@ -27,10 +34,6 @@ from ..compiler.formats.legacy_component_resolution import (
     ComponentFactory,
     ResolvedArgument,
 )
-from ..compiler.formats.legacy_exchange_factories import exchange_factories
-from ..compiler.formats.legacy_fixed_gate_factories import fixed_gate_factories
-from ..compiler.formats.legacy_modular_addition_factories import _integer
-from ..compiler.formats.legacy_word_factories import _rename_program
 from ..compiler.registers.preparation.double_factorization_component import (
     double_factorization_block_program,
     double_factorization_one_body_program,
@@ -39,8 +42,6 @@ from ..compiler.registers.primitives.controlled_z_word_component import (
     controlled_z_word_program,
 )
 from ..core.ir.program import FunctionRecord, ProgramRecord
-from ..core.ir.program.registers import Register
-from ..core.ir.program.signatures import Signature
 from ..core.value_math import SymbolicInt
 from ..errors import SerializationError
 from ._nu_preparation_library import _finite

@@ -24,18 +24,21 @@ from flagquantum.compiler._component_trace.resource_generalization import Resour
 from flagquantum.compiler.registers.arithmetic.arithmetic_declarations import (
     arithmetic_call_graph,
 )
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     signed_register_type,
     unsigned_register_type,
 )
-from flagquantum.core.ir.program.registers import Register, RegisterSide
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.drawer.addition_symbols import addition_qubit_symbol
-from flagquantum.drawer.call_graph import render_call_graph_svg
-from flagquantum.drawer.register_graph_table import signature_instance_table
-from flagquantum.drawer.register_score import RegisterStep
-from flagquantum.drawer.register_score_data import MusicalScoreData, register_score_data
-from flagquantum.drawer.signature_graph import signature_register_score
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
+from flagquantum.drawer.registers.register_graph_table import signature_instance_table
+from flagquantum.drawer.registers.register_score import RegisterStep
+from flagquantum.drawer.registers.register_score_data import (
+    MusicalScoreData,
+    register_score_data,
+)
+from flagquantum.drawer.registers.signature_graph import signature_register_score
+from flagquantum.drawer.resources.call_graph import render_call_graph_svg
+from flagquantum.drawer.symbols.addition_symbols import addition_qubit_symbol
 
 
 def addition_examples() -> tuple[tuple[str, ArithmeticCall, Signature], ...]:

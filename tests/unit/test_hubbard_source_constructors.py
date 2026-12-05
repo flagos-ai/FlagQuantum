@@ -33,13 +33,13 @@ from flagquantum.compiler.formats.legacy_component_library import (
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_hubbard_factories import (
+from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.core.ir.program import verify_program_record
+from flagquantum.ecosystem.legacy.hubbard_factories import (
     HubbardKind,
     hubbard_component_library,
     hubbard_factories,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
-from flagquantum.core.ir.program import verify_program_record
 from flagquantum.errors import SerializationError
 from tests.unit.test_legacy_arithmetic_factories import _library
 from tests.unit.test_subtraction_foreign_file import native_signature

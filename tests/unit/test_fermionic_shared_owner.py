@@ -21,17 +21,14 @@ import pytest
 import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
+from flagquantum.algorithms.many_body.hubbard.plaquette import HubbardPlaquette
 from flagquantum.algorithms.primitives import fermionic_fourier as algorithm
-from flagquantum.algorithms.primitives.hubbard_plaquette import HubbardPlaquette
 from flagquantum.circuit import Circuit
 from flagquantum.compiler.formats.legacy_component_library import (
     serialize_component_library,
 )
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
-)
-from flagquantum.compiler.formats.legacy_fermionic_fourier_factories import (
-    fermionic_fourier_factories,
 )
 from flagquantum.compiler.registers.component_definition_match import (
     matches_component_definition,
@@ -40,7 +37,10 @@ from flagquantum.compiler.registers.phase import fermionic_fourier as shared
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import Instruction
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.core.types.registers import Register
+from flagquantum.ecosystem.legacy.fermionic_fourier_factories import (
+    fermionic_fourier_factories,
+)
 from flagquantum.errors import SerializationError
 from tests.unit.test_component_graph import _native_trace, _source_trace
 from tests.unit.test_legacy_arithmetic_factories import _library
@@ -191,7 +191,7 @@ class Reject(importlib.abc.MetaPathFinder):
 sys.meta_path.insert(0,Reject())
 from flagquantum.compiler.formats.legacy_component_library import deserialize_component_library
 from flagquantum.compiler.formats.legacy_component_resolution import resolve_component_program
-from flagquantum.compiler.formats.legacy_fermionic_fourier_factories import fermionic_fourier_factories
+from flagquantum.ecosystem.legacy.fermionic_fourier_factories import fermionic_fourier_factories
 from flagquantum.compiler.registers.register_binding import bind_register_program
 library=deserialize_component_library(base64.b64decode(sys.stdin.buffer.read()))
 record=resolve_component_program(library,0,fermionic_fourier_factories())

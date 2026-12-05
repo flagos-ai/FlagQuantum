@@ -35,8 +35,8 @@ from flagquantum.compiler.registers.component_graph import iter_component_calls
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import FunctionRecord, verify_program_record
-from flagquantum.core.ir.program.register_types import unsigned_register_type
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.register_types import unsigned_register_type
+from flagquantum.core.types.signatures import Signature
 from flagquantum.simulation.classical.components.on_each import on_each_classical_value
 from flagquantum.simulation.classical.control.pauli_values import x_classical_value
 from flagquantum.simulation.encoding.integer_encoding import (
@@ -289,7 +289,7 @@ def test_concrete_dtypes_and_actual_phase_adjoint(
     from qualtran.resource_counting._qubit_counts import QubitCount
 
     from flagquantum.compiler._component_trace.resource_generalization import PhaseCall
-    from flagquantum.core.ir.program.register_types import (
+    from flagquantum.core.types.register_types import (
         fixed_point_register_type,
         ones_complement_register_type,
         opaque_register_type,

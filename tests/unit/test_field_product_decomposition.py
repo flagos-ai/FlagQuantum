@@ -280,7 +280,7 @@ def test_literal_quadratic_keeps_declared_left_right_identity_with_equal_bodies(
     from flagquantum.compiler.registers.finite_field.multiplication_component import (
         field_multiplication_decomposition_program,
     )
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.signatures import Signature
     from flagquantum.simulation.encoding.finite_field_encoding import (
         FiniteFieldEncoding,
     )
@@ -332,7 +332,7 @@ def test_source_integral_shift_aliases_reach_the_same_catalog_body(
     from flagquantum.compiler.registers.finite_field.polynomial_product_component import (
         one_plus_polynomial_program,
     )
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.signatures import Signature
     from tests.unit.test_field_frobenius_component import dtype
 
     canonical = (

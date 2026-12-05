@@ -163,7 +163,7 @@ def test_empty_decomposition_is_eliminated_with_identity_outputs(full: bool) -> 
 
     from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
     from flagquantum.compiler.registers.component_graph import iter_component_calls
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.signatures import Signature
     from flagquantum.simulation.tensor_network.component_dense import (
         contract_component_tensors,
     )

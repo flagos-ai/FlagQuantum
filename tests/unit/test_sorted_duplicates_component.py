@@ -26,7 +26,7 @@ from flagquantum.compiler.registers.sorting.sorted_duplicates_component import (
 )
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import verify_program_record
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     signed_register_type,
     unsigned_register_type,
 )

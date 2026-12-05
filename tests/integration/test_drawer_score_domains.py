@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from flagquantum.drawer.register_score_data import (
+from flagquantum.drawer.registers.register_score_data import (
     MusicalScoreData,
     export_register_score_json,
 )

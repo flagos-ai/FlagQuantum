@@ -16,11 +16,11 @@ from typing import Any
 import pytest
 import sympy
 
-from flagquantum.algorithms.primitives.grid_potential_symbolic_resources import (
+from flagquantum.compiler._component_trace.qec_gate_cost import QECGateCost
+from flagquantum.ecosystem.legacy.grid_potential_resources import (
     source_grid_pair_potential_logical_width,
     source_grid_pair_potential_resource_formula,
 )
-from flagquantum.compiler._component_trace.qec_gate_cost import QECGateCost
 from tests.unit.test_grid_potential_source import _pair
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

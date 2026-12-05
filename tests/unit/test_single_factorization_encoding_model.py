@@ -14,7 +14,7 @@ from dataclasses import asdict
 
 import pytest
 
-from flagquantum.algorithms.primitives.single_factorization_encoding_model import (
+from flagquantum.algorithms.chemistry.factorization.single_factorization_encoding_model import (
     source_single_factorization_block_encoding_cost,
     source_single_factorization_block_signature,
     source_single_factorization_one_body_cost,

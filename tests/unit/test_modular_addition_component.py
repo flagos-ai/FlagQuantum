@@ -35,7 +35,7 @@ from flagquantum.compiler.registers.register_binding import (
 )
 from flagquantum.core.ir import Instruction
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     montgomery_register_type,
     unsigned_register_type,
 )

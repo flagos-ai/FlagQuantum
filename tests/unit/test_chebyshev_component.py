@@ -25,9 +25,6 @@ from flagquantum.algorithms.primitives.prepared_state_reflection import (
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_unitary_block_factories import (
-    unitary_block_factories,
-)
 from flagquantum.compiler.registers.component_definition_match import (
     matches_component_definition,
 )
@@ -43,6 +40,9 @@ from flagquantum.ecosystem._default_linear_combination_oracles import (
 )
 from flagquantum.ecosystem._linear_combination_component_library import (
     capture_linear_combination_context,
+)
+from flagquantum.ecosystem.legacy.unitary_block_factories import (
+    unitary_block_factories,
 )
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_chebyshev_external_file import (
@@ -280,7 +280,7 @@ def test_scaled_positive_lcu_property_retains_public_bit_and_sparse_amplitudes()
     )
     from qualtran.bloqs.block_encoding.unitary import Unitary
 
-    from flagquantum.core.ir.program.register_types import quantum_bit_type
+    from flagquantum.core.types.register_types import quantum_bit_type
     from flagquantum.ecosystem._chebyshev_component_library import (
         capture_chebyshev_pair,
     )

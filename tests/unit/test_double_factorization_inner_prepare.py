@@ -5,7 +5,7 @@ from math import cos, sin, sqrt, tau
 
 import pytest
 
-from flagquantum.algorithms.primitives.double_factorization_inner_prepare import (
+from flagquantum.algorithms.chemistry.factorization.double_factorization_inner_prepare import (
     PrepareDoubleFactorizationInner,
 )
 from flagquantum.compiler._component_trace.resource_comparison import (

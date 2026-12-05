@@ -28,7 +28,7 @@ from flagquantum.compiler.registers.register_binding import (
 )
 from flagquantum.core.classical.control import validate_classical_control
 from flagquantum.core.ir import CircuitIR
-from flagquantum.core.ir.program.registers import RegisterType
+from flagquantum.core.types.registers import RegisterType
 
 
 @dataclass(frozen=True)

@@ -15,16 +15,19 @@ from functools import partial
 import pytest
 from attrs import asdict
 
-from flagquantum.algorithms.primitives.elliptic_curve_fixed_point import (
+from flagquantum.algorithms.cryptography.elliptic_curve_fixed_point import (
     fixed_point_addition_signature,
 )
-from flagquantum.core.ir.program.register_types import quantum_bit_type
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.drawer.elliptic_curve_symbols import (
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register
+from flagquantum.drawer.registers.register_score import (
+    RegisterStep,
+    layout_register_score,
+)
+from flagquantum.drawer.registers.register_score_data import register_score_data
+from flagquantum.drawer.symbols.elliptic_curve_symbols import (
     elliptic_curve_addition_qubit_symbol,
 )
-from flagquantum.drawer.register_score import RegisterStep, layout_register_score
-from flagquantum.drawer.register_score_data import register_score_data
 from tests.unit.test_drawer_component_score import assert_source_geometry
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
@@ -76,8 +79,10 @@ def test_complete_original_score_geometry_and_native_renderer(
     from qualtran.bloqs.cryptography.ecc import ECAddR, ECPoint, ECWindowAddR
     from qualtran.drawing import get_musical_score_data
 
-    from flagquantum.drawer.register_score_data import export_register_score_json
-    from flagquantum.drawer.register_score_mpl import draw_register_score
+    from flagquantum.drawer.registers.register_score_data import (
+        export_register_score_json,
+    )
+    from flagquantum.drawer.registers.register_score_mpl import draw_register_score
 
     width = 3
     source = (

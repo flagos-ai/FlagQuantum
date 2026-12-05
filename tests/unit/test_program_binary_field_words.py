@@ -9,12 +9,12 @@ import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.circuit import Circuit
+from flagquantum.compiler.lowering.register_program import lower_register_program
 from flagquantum.compiler.registers.component_rebindings import split_word_function
 from flagquantum.compiler.registers.register_binding import bind_register_program
-from flagquantum.compiler.registers.register_programs import lower_register_program
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
 from flagquantum.core.ir.program.register_verifier import executable_register_width
-from flagquantum.core.ir.program.registers import RegisterType
+from flagquantum.core.types.registers import RegisterType
 from tests._reference_dependencies import unavailable_reference
 
 try:

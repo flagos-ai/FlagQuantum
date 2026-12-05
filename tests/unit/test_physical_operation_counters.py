@@ -11,11 +11,11 @@ import pytest
 import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
-from flagquantum.compiler.formats._physical_operation_statistics import (
+from flagquantum.compiler.formats.kmb import KmxRecord
+from flagquantum.compiler.formats.kmx.kmx_circuit import read_kmx_circuit
+from flagquantum.compiler.formats.kmx.operation_statistics import (
     PhysicalOperationStatistics,
 )
-from flagquantum.compiler.formats.kmb import KmxRecord
-from flagquantum.compiler.formats.kmx_circuit import read_kmx_circuit
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic.execution import run_dynamic
 from flagquantum.simulation.basis.physical_basis_shots import (

@@ -22,8 +22,8 @@ from flagquantum.compiler.registers.lookup.clean_lookup_component import (
 from flagquantum.compiler.registers.lookup.source_qroam_clean import QroamCleanTable
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import Instruction
-from flagquantum.core.ir.program.register_types import unsigned_register_type
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.register_types import unsigned_register_type
+from flagquantum.core.types.signatures import Signature
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_multi_control_component import MeasurementSlots
 from tests.unit.test_register_subtraction import assert_source

@@ -17,23 +17,25 @@ from flagquantum.compiler.registers.phase.hamming_phasing_component import (
     hamming_phasing_program,
 )
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.registers import Register, RegisterSide
-from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.conjunction_symbols import and_qubit_symbol
-from flagquantum.drawer.controlled_not_symbols import controlled_not_qubit_symbol
-from flagquantum.drawer.partition_symbols import (
-    partition_qubit_symbol,
-    split_join_qubit_symbol,
-)
-from flagquantum.drawer.register_score import RegisterStep
-from flagquantum.drawer.register_score_data import (
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.drawer.components.component_score import component_register_score
+from flagquantum.drawer.registers.register_score import RegisterStep
+from flagquantum.drawer.registers.register_score_data import (
     MusicalScoreData,
     RegisterWireSymbolSupplier,
     SymbolClass,
     adjoint_qubit_symbol,
     register_score_data,
 )
-from flagquantum.drawer.rotation_symbols import rotation_qubit_symbol
+from flagquantum.drawer.symbols.conjunction_symbols import and_qubit_symbol
+from flagquantum.drawer.symbols.controlled_not_symbols import (
+    controlled_not_qubit_symbol,
+)
+from flagquantum.drawer.symbols.partition_symbols import (
+    partition_qubit_symbol,
+    split_join_qubit_symbol,
+)
+from flagquantum.drawer.symbols.rotation_symbols import rotation_qubit_symbol
 
 
 def hamming_phase_program(

@@ -14,14 +14,14 @@ from flagquantum.core.ir.program import (
     ValueRef,
     verify_program_record,
 )
-from flagquantum.core.ir.program.register_types import (
-    classical_unsigned_register_type,
-    quantum_bit_type,
-)
 from flagquantum.core.ir.program.register_verifier import (
     executable_classical_register_width,
 )
-from flagquantum.core.ir.program.registers import Register, RegisterType
+from flagquantum.core.types.register_types import (
+    classical_unsigned_register_type,
+    quantum_bit_type,
+)
+from flagquantum.core.types.registers import Register, RegisterType
 from tests.unit.test_classical_word_program import TYPES
 
 pytestmark = pytest.mark.unit

@@ -37,9 +37,6 @@ from flagquantum.compiler._component_trace.resource_model import ComponentCost, 
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_multi_control_factories import (
-    multi_control_factories,
-)
 from flagquantum.compiler.registers.control.control_predicate import ControlRegister
 from flagquantum.compiler.registers.control.controlled_component_resource_model import (
     controlled_component_cost,
@@ -47,6 +44,9 @@ from flagquantum.compiler.registers.control.controlled_component_resource_model 
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import verify_program_record
+from flagquantum.ecosystem.legacy.multi_control_factories import (
+    multi_control_factories,
+)
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_cirq_decomposition_file import locked_source as locked_source
 from tests.unit.test_legacy_arithmetic_factories import _factories, _library
@@ -222,7 +222,6 @@ def test_explicit_target_owner_keeps_collision_private_work_and_exact_inverse(
     gates = import_module("qualtran.bloqs.basic_gates")
     from qualtran.bloqs.mcmt.multi_control_pauli import MultiControlPauli
 
-    from flagquantum.compiler.formats.legacy_word_factories import _rename_program
     from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
     from flagquantum.compiler.registers.component_control import (
         _stored_control_adder,
@@ -232,9 +231,10 @@ def test_explicit_target_owner_keeps_collision_private_work_and_exact_inverse(
         controlled_z_power_ir,
     )
     from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
-    from flagquantum.core.ir.program.register_types import quantum_bit_type
-    from flagquantum.core.ir.program.registers import Register
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.register_types import quantum_bit_type
+    from flagquantum.core.types.registers import Register
+    from flagquantum.core.types.signatures import Signature
+    from flagquantum.ecosystem.legacy.word_factories import _rename_program
     from tests.unit.test_component_control import (
         add_h,
         add_phase,
@@ -377,13 +377,13 @@ def test_generic_constructor_rejects_unowned_targets_and_keeps_fallback_scoped()
 ):
     from dataclasses import replace
 
-    from flagquantum.compiler.formats.legacy_fixed_gate_factories import (
-        fixed_gate_factories,
-    )
     from flagquantum.compiler.registers.component_gate_function import bit_gate_function
     from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
-    from flagquantum.core.ir.program.registers import Register, RegisterSide
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.registers import Register, RegisterSide
+    from flagquantum.core.types.signatures import Signature
+    from flagquantum.ecosystem.legacy.fixed_gate_factories import (
+        fixed_gate_factories,
+    )
     from flagquantum.errors import SerializationError
 
     key = "qualtran.bloqs.mcmt.multi_control_pauli.MultiControlPauli"

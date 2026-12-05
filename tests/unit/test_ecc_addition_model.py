@@ -22,14 +22,14 @@ try:
 except ModuleNotFoundError as error:
     unavailable_reference(error)
 
-from flagquantum.algorithms.primitives.elliptic_curve_addition import (
+from flagquantum.algorithms.cryptography.elliptic_curve_addition import (
     EllipticCurveAddition,
 )
-from flagquantum.algorithms.primitives.elliptic_curve_addition_model import (
+from flagquantum.algorithms.cryptography.elliptic_curve_addition_model import (
     elliptic_curve_addition_callees,
     elliptic_curve_addition_parameterized_graph,
 )
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     montgomery_register_type,
     quantum_bit_type,
 )

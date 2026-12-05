@@ -8,13 +8,13 @@ from typing import Any
 import pytest
 import torch
 
-from flagquantum.compiler.formats.kmx_circuit import read_kmx_circuit
+from flagquantum.compiler.formats.kmx.kmx_circuit import read_kmx_circuit
 from flagquantum.compiler.registers.primitives.global_phase import ccz_ir
 from flagquantum.compiler.registers.primitives.measurement import (
     measure_x_clear_ir,
     reset_x_register_ir,
 )
-from flagquantum.core.classical_dataflow import ClassicalXor
+from flagquantum.core.classical.dataflow import ClassicalXor
 from flagquantum.core.ir import Instruction
 from tests.unit.circuit_asset_fixtures import instructions
 from tests.unit.conditional_erasure_certificate import certify_conditional_erasure_map

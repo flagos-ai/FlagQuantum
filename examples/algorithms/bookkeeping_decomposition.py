@@ -26,19 +26,19 @@ from flagquantum.compiler.registers.primitives.controlled_swap_component import 
 )
 from flagquantum.compiler.registers.primitives.swap_component import SwapDeclaration
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.conjunction_symbols import and_qubit_symbol
-from flagquantum.drawer.partition_symbols import partition_qubit_symbol
-from flagquantum.drawer.register_score import RegisterStep
-from flagquantum.drawer.register_score_data import (
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+from flagquantum.drawer.components.component_score import component_register_score
+from flagquantum.drawer.registers.register_score import RegisterStep
+from flagquantum.drawer.registers.register_score_data import (
     MusicalScoreData,
     RegisterWireSymbolSupplier,
     SymbolClass,
     register_score_data,
 )
-from flagquantum.drawer.swap_symbols import swap_qubit_symbol
+from flagquantum.drawer.symbols.conjunction_symbols import and_qubit_symbol
+from flagquantum.drawer.symbols.partition_symbols import partition_qubit_symbol
+from flagquantum.drawer.symbols.swap_symbols import swap_qubit_symbol
 
 
 def bookkeeping_program(

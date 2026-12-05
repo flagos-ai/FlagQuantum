@@ -51,7 +51,8 @@ def pauli_select_control(value: object) -> int | None:
     """Use the existing concrete binary activation owner at the SDK boundary."""
     if value is None:
         return None
-    from ..compiler.formats.legacy_conjunction_factories import _control_value
+    from flagquantum.ecosystem.legacy.conjunction_factories import _control_value
+
     from ..errors import SerializationError
 
     message = "Cirq Pauli SELECT control value must be zero, one or None"

@@ -23,10 +23,10 @@ from flagquantum.compiler.registers.arithmetic.controlled_addition_component imp
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
-from flagquantum.core.ir.program.registers import RegisterType
+from flagquantum.core.types.registers import RegisterType
 from flagquantum.dynamic import DynamicCircuit
-from flagquantum.qec.resources.estimation import estimate_ftqc_resources
 from flagquantum.experimental.dynamic import run_dynamic
+from flagquantum.qec.resources.estimation import estimate_ftqc_resources
 
 
 @dataclass(frozen=True)

@@ -19,10 +19,6 @@ import sympy
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_modular_inverse_factories import (
-    modular_inverse_factories,
-)
-from flagquantum.compiler.formats.legacy_word_factories import _rename_program
 from flagquantum.compiler.registers.modular.inversion.inverse_algorithm_component import (
     inverse_algorithm_program,
 )
@@ -57,7 +53,11 @@ from flagquantum.core.ir.program import (
     verify_program_record,
 )
 from flagquantum.core.ir.program.register_verifier import executable_register_width
-from flagquantum.core.ir.program.registers import Register, RegisterSide, RegisterType
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
+from flagquantum.ecosystem.legacy.modular_inverse_factories import (
+    modular_inverse_factories,
+)
+from flagquantum.ecosystem.legacy.word_factories import _rename_program
 from flagquantum.errors import SerializationError
 from tests.unit.inverse_component_checks import (
     bind_inverse_component,
@@ -247,7 +247,7 @@ def test_invalid_metadata_and_original_all_ones_loader_refuse() -> None:
     ),
 )
 def test_modulus_views_reject_other_inverse_signature_changes(changed: str) -> None:
-    from flagquantum.core.ir.program.register_types import montgomery_register_type
+    from flagquantum.core.types.register_types import montgomery_register_type
 
     arguments: dict[str, Any] = {"bitsize": 3, "mod": 5}
     source = getattr(import_module(_PREFIX[:-1]), "KaliskiModInverse")(**arguments)

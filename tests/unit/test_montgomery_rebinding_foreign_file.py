@@ -15,7 +15,7 @@ from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum import Circuit
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
-from flagquantum.core.ir.program.register_types import montgomery_register_type
+from flagquantum.core.types.register_types import montgomery_register_type
 from flagquantum.ecosystem.cirq._register_graph import import_register_graph
 from tests.unit.measurement_checks import forced_branch
 

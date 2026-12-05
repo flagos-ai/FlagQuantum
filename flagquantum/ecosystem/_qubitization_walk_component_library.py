@@ -7,10 +7,14 @@
 from collections.abc import Callable
 from typing import Any, cast
 
-from ..compiler.formats.legacy_qubitization_walk_factories import ExactPair, WalkContext
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+from flagquantum.ecosystem.legacy.qubitization_walk_factories import (
+    ExactPair,
+    WalkContext,
+)
+
 from ..core.ir.program import ProgramRecord
-from ..core.ir.program.registers import Register
-from ..core.ir.program.signatures import Signature
 from ..errors import SerializationError
 from ._default_linear_combination_oracles import _signature
 

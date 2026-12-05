@@ -6,7 +6,7 @@ from math import sqrt
 
 import pytest
 
-from flagquantum.algorithms.primitives.grid_cubic_inverse_sqrt import (
+from flagquantum.algorithms.chemistry.grid.cubic_inverse_sqrt import (
     grid_cubic_inverse_sqrt_requirements,
     with_grid_cubic_inverse_sqrt_ir,
 )

@@ -9,7 +9,8 @@ from collections.abc import Mapping
 
 import torch
 
-from ...core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
+
 from .models import TensorNetworkNode
 from .register_axis_groups import register_tensor_label_groups
 

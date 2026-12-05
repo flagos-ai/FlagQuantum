@@ -11,7 +11,7 @@ import pytest
 import torch
 
 from benchmarks import benchmark_physical_field_addition as benchmark
-from flagquantum.compiler.formats.kmx_block_marks import (
+from flagquantum.compiler.formats.kmx.kmx_block_marks import (
     decode_kmx_block_marks,
     encode_kmx_block_marks,
 )

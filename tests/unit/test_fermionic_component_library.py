@@ -24,10 +24,10 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
     ResolvedArgument,
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_fermionic_fourier_factories import (
+from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.ecosystem.legacy.fermionic_fourier_factories import (
     fermionic_fourier_factories,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.errors import SerializationError
 from tests.unit.test_component_graph import _native_trace, _source_trace
 from tests.unit.test_legacy_arithmetic_factories import _library

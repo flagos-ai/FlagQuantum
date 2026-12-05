@@ -33,9 +33,6 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
     ComponentFactory,
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_modular_subtraction_factories import (
-    modular_subtraction_factories,
-)
 from flagquantum.compiler.registers.component_definition_match import (
     matches_component_definition,
 )
@@ -47,7 +44,10 @@ from flagquantum.compiler.registers.layout.component_partition import (
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.registers import Register, RegisterSide
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.ecosystem.legacy.modular_subtraction_factories import (
+    modular_subtraction_factories,
+)
 from tests.unit.test_component_hierarchy_control import compare_layers
 from tests.unit.test_ecc_addition_model import frozen_source as frozen_source
 from tests.unit.test_legacy_arithmetic_factories import _library

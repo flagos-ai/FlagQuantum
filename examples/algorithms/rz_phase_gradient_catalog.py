@@ -20,12 +20,12 @@ from flagquantum.compiler.registers.resources.symbolic_resource_model import (
     source_controlled_add_or_subtract_resource_formula,
 )
 from flagquantum.core.ir import CircuitIR
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     fixed_point_register_type,
     quantum_bit_type,
 )
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
 
 
 @dataclass(frozen=True)

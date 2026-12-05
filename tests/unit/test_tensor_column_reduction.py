@@ -314,7 +314,7 @@ def test_real_bell_network_squeeze_columns_rank_replace_same_consumer(
     from flagquantum.compiler.registers.component_tensor_expansion import (
         expand_component_root_for_tensor,
     )
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.signatures import Signature
     from flagquantum.simulation.tensor_network.component_tensor_nodes import (
         component_tensor_nodes_with_labels,
     )

@@ -15,8 +15,11 @@ from flagquantum.compiler.artifacts._word_storage import (
     max_u32,
     memcpy_repeat,
 )
-from flagquantum.compiler.formats.kmx_builder import KmxCircuitBuilder
-from flagquantum.compiler.formats.kmx_circuit import read_kmb_circuit, read_kmx_circuit
+from flagquantum.compiler.formats.kmx.kmx_builder import KmxCircuitBuilder
+from flagquantum.compiler.formats.kmx.kmx_circuit import (
+    read_kmb_circuit,
+    read_kmx_circuit,
+)
 from tests.unit.fixtures.generate_operand_arrays import ArrayConsumer
 from tests.unit.test_operand_array_views import (
     test_transformed_array_append_matches_original_execution as verify_array_execution,

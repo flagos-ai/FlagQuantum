@@ -7,9 +7,10 @@
 
 from dataclasses import dataclass
 
-from ....core.ir.program.register_types import fixed_point_register_type
-from ....core.ir.program.registers import Register
-from ....core.ir.program.signatures import Signature
+from flagquantum.core.types.register_types import fixed_point_register_type
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+
 from ....core.value_math import SymbolicInt
 from ....core.value_parameters import is_symbolic_value
 from .trigonometric_resource_model import source_arcsine_toffoli_count

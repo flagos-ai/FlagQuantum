@@ -15,9 +15,9 @@ from flagquantum.compiler._component_trace.program_call_graph import (
 )
 from flagquantum.compiler.registers.component_expansion import _has_call_decomposition
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.register_score_data import (
+from flagquantum.core.types.signatures import Signature
+from flagquantum.drawer.components.component_score import component_register_score
+from flagquantum.drawer.registers.register_score_data import (
     RegisterWireSymbolSupplier,
     register_score_data,
 )

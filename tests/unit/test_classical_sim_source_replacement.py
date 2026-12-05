@@ -29,9 +29,9 @@ from flagquantum.core.ir.program import (
     ProgramRecord,
     ValueRef,
 )
-from flagquantum.core.ir.program.register_types import quantum_bit_type
-from flagquantum.core.ir.program.registers import Register, RegisterSide
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
 from flagquantum.simulation.classical.components.pure_evaluation import (
     simulate_pure_component_calls,
 )
@@ -327,7 +327,7 @@ def test_original_multidimensional_assertions_with_native_numerical_codecs(
 ) -> None:
     import qualtran.simulation.classical_sim_test as source
 
-    from flagquantum.core.ir.program import register_types as types
+    from flagquantum.core.types import register_types as types
     from tests.unit.test_finite_field_metadata import field_pair
 
     p, degree, classical = {
@@ -521,7 +521,7 @@ def test_original_validation_input_cases_through_native_binding(case: str) -> No
     from qualtran._infra.registers import Signature as SourceSignature
     from qualtran.simulation.classical_sim import ClassicalSimState
 
-    from flagquantum.core.ir.program.register_types import opaque_register_type
+    from flagquantum.core.types.register_types import opaque_register_type
     from flagquantum.simulation.classical.components.typed_values import (
         bind_typed_register_values,
     )

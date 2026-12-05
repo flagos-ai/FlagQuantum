@@ -42,7 +42,7 @@ from flagquantum.compiler._component_trace.terminal_t_cost import (
     _terminal_resource_callees,
     query_terminal_t_cost,
 )
-from flagquantum.drawer.flame_graph import iter_resource_flame_graph_data
+from flagquantum.drawer.resources.flame_graph import iter_resource_flame_graph_data
 from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

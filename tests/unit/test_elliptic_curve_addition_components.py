@@ -22,11 +22,8 @@ import pytest
 import sympy
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
-from flagquantum.algorithms.primitives.elliptic_curve_addition_flags import (
+from flagquantum.algorithms.cryptography.elliptic_curve_addition_flags import (
     addition_flags_signature,
-)
-from flagquantum.compiler.formats.legacy_basis_vector_factories import (
-    basis_vector_factories,
 )
 from flagquantum.compiler.formats.legacy_component_library import (
     deserialize_component_library,
@@ -35,7 +32,6 @@ from flagquantum.compiler.formats.legacy_component_library import (
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_word_factories import _rename_program
 from flagquantum.compiler.registers.comparison.equality_component import (
     equality_program,
 )
@@ -59,11 +55,15 @@ from flagquantum.core.ir.program import (
     ProgramRecord,
     verify_program_record,
 )
-from flagquantum.core.ir.program.register_types import montgomery_register_type
+from flagquantum.core.types.register_types import montgomery_register_type
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.ecosystem._elliptic_curve_addition_library import (
     elliptic_curve_addition_factories,
 )
+from flagquantum.ecosystem.legacy.basis_vector_factories import (
+    basis_vector_factories,
+)
+from flagquantum.ecosystem.legacy.word_factories import _rename_program
 from flagquantum.errors import SerializationError
 from tests.unit.measurement_checks import certified_and_channel_map
 from tests.unit.register_source_graph import (
@@ -342,10 +342,10 @@ def test_slope_actual_constructor_literal_calls_and_sdk_free_replacement(
 
 
 def test_typed_slope_replaces_flat_path_on_all_small_promised_inputs() -> None:
-    from flagquantum.algorithms.primitives.elliptic_curve_addition_flags import (
+    from flagquantum.algorithms.cryptography.elliptic_curve_addition_flags import (
         EllipticCurveAdditionFlags,
     )
-    from flagquantum.algorithms.primitives.elliptic_curve_addition_slope import (
+    from flagquantum.algorithms.cryptography.elliptic_curve_addition_slope import (
         EllipticCurveAdditionSlope,
     )
     from tests.unit.test_elliptic_curve_addition_slope import layout, pack
@@ -556,7 +556,7 @@ def test_structured_ecc_control_leaf_exact_gates_all_dirty_inputs_and_histories(
 ) -> None:
     from math import prod
 
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.signatures import Signature
     from flagquantum.ecosystem._elliptic_curve_addition_library import _clear_slope
     from tests.unit.ec_stage_conformance import pack
     from tests.unit.test_component_hierarchy_control import compare_layers
@@ -711,7 +711,7 @@ def _small_curve_rows() -> list[dict[str, int]]:
 def test_full_curve_pairs_absolute_complex_branches_all_work_and_flags_clear(
     kind: str,
 ) -> None:
-    from flagquantum.algorithms.primitives.elliptic_curve_addition_finish import (
+    from flagquantum.algorithms.cryptography.elliptic_curve_addition_finish import (
         EllipticCurveAdditionFinish,
     )
     from tests.unit.ec_stage_conformance import check_stage_channel

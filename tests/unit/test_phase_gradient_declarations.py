@@ -20,7 +20,7 @@ from flagquantum.compiler.registers.phase.phase_gradient import (
 from flagquantum.compiler.registers.phase.scaled_phase_addition import (
     source_symbolic_scaled_phase_add_formula,
 )
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 _N, _P = Symbol("n"), Symbol("p")

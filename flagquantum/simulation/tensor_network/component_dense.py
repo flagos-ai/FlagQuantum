@@ -9,8 +9,9 @@ from collections.abc import Callable, Iterable, Mapping
 
 import torch
 
+from flagquantum.core.types.signatures import Signature
+
 from ...core.ir.program import FunctionRecord, ProgramRecord
-from ...core.ir.program.signatures import Signature
 from .component_superoperator_nodes import component_superoperator_nodes
 from .component_tensor_nodes import (
     component_tensor_nodes,

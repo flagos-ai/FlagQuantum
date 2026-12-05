@@ -11,7 +11,7 @@ import numpy as np
 from examples.algorithms.register_windowed_mod_mul import (
     WindowedMontgomeryMultiplication,
 )
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     classical_montgomery_register_type,
     montgomery_register_type,
 )

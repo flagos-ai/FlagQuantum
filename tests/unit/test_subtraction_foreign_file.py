@@ -40,8 +40,8 @@ from flagquantum.compiler.registers.arithmetic.subtraction_declaration import (
 from flagquantum.compiler.registers.component_graph import _namespace_helpers
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
-from flagquantum.core.ir.program.registers import Register, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterType
+from flagquantum.core.types.signatures import Signature
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.ecosystem.cirq._register_import import import_cirq_register_gate
 from tests.unit.measurement_checks import forced_branch

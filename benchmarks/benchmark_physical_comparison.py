@@ -9,7 +9,7 @@ from collections import Counter
 from statistics import median
 from time import perf_counter_ns
 
-from flagquantum.compiler.formats.kmx_block_marks import encode_kmx_block_marks
+from flagquantum.compiler.formats.kmx.kmx_block_marks import encode_kmx_block_marks
 from flagquantum.compiler.registers.comparison.physical_comparison import (
     physical_comparison,
 )

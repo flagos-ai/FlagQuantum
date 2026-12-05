@@ -25,11 +25,14 @@ from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_c
 from flagquantum.compiler._component_trace.resource_generalization import PhaseCall
 from flagquantum.compiler.registers.phase.phase_family import phase_family_ir
 from flagquantum.core.ir import CircuitIR, Instruction
-from flagquantum.core.ir.program.register_types import opaque_register_type
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.drawer.fixed_phase_symbols import fixed_phase_qubit_symbol
-from flagquantum.drawer.register_score import RegisterStep, layout_register_score
-from flagquantum.drawer.register_score_data import register_score_data
+from flagquantum.core.types.register_types import opaque_register_type
+from flagquantum.core.types.registers import Register
+from flagquantum.drawer.registers.register_score import (
+    RegisterStep,
+    layout_register_score,
+)
+from flagquantum.drawer.registers.register_score_data import register_score_data
+from flagquantum.drawer.symbols.fixed_phase_symbols import fixed_phase_qubit_symbol
 from flagquantum.ecosystem.cirq._register_emitter import import_register_emitter
 from flagquantum.simulation.unitary import get_unitary
 from tests.unit.test_drawer_component_score import assert_source_geometry

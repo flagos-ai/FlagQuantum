@@ -12,8 +12,12 @@ from math import sqrt
 
 import numpy as np
 
-from flagquantum.algorithms.primitives.thc_chemistry_data import thc_chemistry_data
-from flagquantum.algorithms.primitives.thc_chemistry_prepare import PrepareTHCChemistry
+from flagquantum.algorithms.chemistry.factorization.thc_chemistry_data import (
+    thc_chemistry_data,
+)
+from flagquantum.algorithms.chemistry.factorization.thc_chemistry_prepare import (
+    PrepareTHCChemistry,
+)
 from flagquantum.compiler._component_trace.resource_comparison import (
     count_emitted_instructions,
 )

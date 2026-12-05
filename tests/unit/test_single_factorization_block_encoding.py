@@ -10,11 +10,11 @@ except ModuleNotFoundError as error:
     unavailable_reference(error)
 import pytest
 
-from flagquantum.algorithms.primitives.single_factorization_block_encoding import (
+from flagquantum.algorithms.chemistry.factorization.single_factorization_block_encoding import (
     SingleFactorizationBlockEncoding,
     SingleFactorizationOneBody,
 )
-from flagquantum.algorithms.primitives.single_factorization_inner_prepare import (
+from flagquantum.algorithms.chemistry.factorization.single_factorization_inner_prepare import (
     PrepareSingleFactorizationInner,
 )
 from flagquantum.compiler._component_trace.resource_comparison import (

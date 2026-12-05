@@ -25,8 +25,8 @@ from flagquantum.compiler.registers.finite_field.linear_resource_model import (
 from flagquantum.compiler.registers.resources.symbolic_resource_model import (
     SymbolicResourceFormula,
 )
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
 from flagquantum.simulation.classical.finite_field.addition import binary_field_encoding
 from flagquantum.simulation.classical.finite_field.frobenius import (
     field_frobenius_matrix,

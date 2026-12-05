@@ -9,12 +9,12 @@ except ModuleNotFoundError as error:
 import pytest
 
 from flagquantum.compiler.registers.register_binding import bind_register_program
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     opaque_register_type,
     quantum_bit_type,
 )
-from flagquantum.core.ir.program.registers import Register, RegisterSide
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
 from flagquantum.ecosystem.cirq._gate_metadata import (
     cirq_gate_signature,
     cirq_gate_tensor,

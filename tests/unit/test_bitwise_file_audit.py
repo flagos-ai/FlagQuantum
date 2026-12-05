@@ -28,9 +28,12 @@ from flagquantum.compiler.registers.bits.bitwise import (
 )
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.value_math import SymbolicInt
-from flagquantum.drawer.bitwise_symbols import bitwise_qubit_symbol
-from flagquantum.drawer.register_score import RegisterStep, layout_register_score
-from flagquantum.drawer.register_score_data import register_score_data
+from flagquantum.drawer.registers.register_score import (
+    RegisterStep,
+    layout_register_score,
+)
+from flagquantum.drawer.registers.register_score_data import register_score_data
+from flagquantum.drawer.symbols.bitwise_symbols import bitwise_qubit_symbol
 from flagquantum.ecosystem.cirq._register_emitter import import_register_emitter
 from tests.unit.test_register_tensor import native_signature
 
@@ -154,8 +157,8 @@ def test_complete_native_score_matches_source(
     from qualtran.bloqs.arithmetic.bitwise import BitwiseNot, Xor, XorK
     from qualtran.drawing import get_musical_score_data
 
-    from flagquantum.core.ir.program.register_types import quantum_bit_type
-    from flagquantum.core.ir.program.registers import Register
+    from flagquantum.core.types.register_types import quantum_bit_type
+    from flagquantum.core.types.registers import Register
     from tests.unit.test_drawer_component_score import assert_source_geometry
 
     source = (

@@ -15,8 +15,11 @@ from typing import Any
 
 import pytest
 
-from flagquantum.drawer.register_score_data import MusicalScoreData, SymbolClass
-from flagquantum.drawer.register_score_html import export_register_score_html
+from flagquantum.drawer.registers.register_score_data import (
+    MusicalScoreData,
+    SymbolClass,
+)
+from flagquantum.drawer.registers.register_score_html import export_register_score_html
 
 pytestmark = [pytest.mark.integration, pytest.mark.ftqc_reference]
 REFERENCE = Path(__file__).resolve().parents[3] / "ftqc-reference-env"

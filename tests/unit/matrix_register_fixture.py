@@ -23,7 +23,7 @@ except ModuleNotFoundError as _reference_import_error:
     unavailable_reference(_reference_import_error)
 
 from flagquantum import Circuit
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 
 
 @dataclass(frozen=True)

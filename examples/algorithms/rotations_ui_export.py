@@ -17,6 +17,10 @@ from pathlib import Path
 from typing import TypeAlias
 
 import numpy as np
+from flagquantum_validation.component_examples import (
+    ComponentDocumentation,
+    ComponentExample,
+)
 from sympy import Symbol
 
 from examples.algorithms.approximate_qft_catalog import approximate_qft_examples
@@ -71,20 +75,27 @@ from examples.algorithms.sparse_chemistry_resources import sparse_integral_fixtu
 from examples.algorithms.square_cost_phasing_catalog import SquareCostPhasingExample
 from examples.algorithms.textbook_qft_catalog import textbook_qft_examples
 from examples.algorithms.zpow_phase_gradient_catalog import GradientZPowExample
+from flagquantum.algorithms.chemistry.factorization.thc_chemistry_data import (
+    thc_chemistry_data,
+)
+from flagquantum.algorithms.chemistry.factorization.thc_chemistry_prepare import (
+    PrepareTHCChemistry,
+)
+from flagquantum.algorithms.chemistry.factorization.thc_resource_model import (
+    select_thc_signature,
+)
+from flagquantum.algorithms.chemistry.sparse.walk import SparseChemistryWalk
+from flagquantum.algorithms.many_body.ising.walk import ising_walk
 from flagquantum.algorithms.primitives.approximate_qft_resource_model import (
     source_approximate_qft_signature,
 )
 from flagquantum.algorithms.primitives.fermionic_fourier import (
     source_two_bit_fermionic_fourier_signature,
 )
-from flagquantum.algorithms.primitives.ising_walk import ising_walk
 from flagquantum.algorithms.primitives.kaiser_window import KaiserWindowState
 from flagquantum.algorithms.primitives.luis_perina_state import (
     LuisPerinaInterim,
     LuisPerinaState,
-)
-from flagquantum.algorithms.chemistry.factorization.thc_resource_model import (
-    select_thc_signature,
 )
 from flagquantum.algorithms.primitives.pauli_hamiltonian_walk import (
     PauliHamiltonianWalk,
@@ -100,27 +111,20 @@ from flagquantum.algorithms.primitives.qft_resource_model import (
     source_textbook_qft_signature,
 )
 from flagquantum.algorithms.primitives.qubitization_walk import source_walk_signature
-from flagquantum.algorithms.primitives.sparse_chemistry_walk import SparseChemistryWalk
 from flagquantum.algorithms.primitives.symbolic_alias_preparation import (
     AliasPreparationShape,
 )
-from flagquantum.algorithms.primitives.thc_chemistry_data import thc_chemistry_data
-from flagquantum.algorithms.primitives.thc_chemistry_prepare import PrepareTHCChemistry
 from flagquantum.compiler.registers.lookup.source_qroam_clean import (
     optimal_qroam_clean_log_block_size,
 )
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     opaque_register_type,
     quantum_bit_type,
 )
-from flagquantum.core.ir.program.registers import Register, RegisterSide
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
 from flagquantum.core.value_math import SymbolicInt
-from flagquantum_validation.component_examples import (
-    ComponentDocumentation,
-    ComponentExample,
-)
 from tools.development.component_ui_export import (
     component_filename,
     export_component_ui,

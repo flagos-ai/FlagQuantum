@@ -15,8 +15,8 @@ except ModuleNotFoundError as _reference_import_error:
 import pytest
 import torch
 
-from flagquantum.core.ir.program.registers import Register, RegisterSide
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
 from flagquantum.simulation.classical.arithmetic.bounded_integer_values import (
     bounded_integer_domain,
 )

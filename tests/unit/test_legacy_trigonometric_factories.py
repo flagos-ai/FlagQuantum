@@ -19,10 +19,6 @@ import sympy
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_trigonometric_factories import (
-    arctan_lookup_factory,
-    trigonometric_factories,
-)
 from flagquantum.compiler.registers.fixed_point.arcsine_declaration import (
     ArcsineDeclaration,
 )
@@ -34,6 +30,10 @@ from flagquantum.compiler.registers.lookup.arctangent_declaration import (
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import verify_program_record
+from flagquantum.ecosystem.legacy.trigonometric_factories import (
+    arctan_lookup_factory,
+    trigonometric_factories,
+)
 from flagquantum.errors import SerializationError
 from tests.unit.test_legacy_arithmetic_factories import _library
 

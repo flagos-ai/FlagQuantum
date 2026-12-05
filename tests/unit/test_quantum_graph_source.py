@@ -27,12 +27,12 @@ from flagquantum.compiler.registers.register_binding import bind_register_progra
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import ValueRef, verify_program_record
 from flagquantum.core.ir.program.register_bindings import RegisterBinding
-from flagquantum.core.ir.program.registers import Register, RegisterSide, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
+from flagquantum.core.types.signatures import Signature
 from flagquantum.core.value_math import SymbolicInt
-from flagquantum.drawer.component_debug_text import _port_labels
-from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.register_graph import register_connections
+from flagquantum.drawer.components.component_debug_text import _port_labels
+from flagquantum.drawer.components.component_score import component_register_score
+from flagquantum.drawer.registers.register_graph import register_connections
 from flagquantum.simulation.unitary import get_unitary
 from tests.unit.test_component_debug_text import normalized_source_text
 from tests.unit.test_register_bindings import SourceContract
@@ -191,7 +191,7 @@ def test_classical_word_connections_retain_logical_width_and_identity(
     from qualtran import CUInt
     from qualtran import Register as SourceRegister
 
-    from flagquantum.core.ir.program.register_types import (
+    from flagquantum.core.types.register_types import (
         classical_unsigned_register_type,
     )
 
@@ -216,7 +216,9 @@ def test_real_repeated_calls_boundary_identity_connectivity_and_append(
     from qualtran.bloqs.basic_gates import XGate
     from qualtran.resource_counting import QECGatesCost, get_cost_value
 
-    from flagquantum.drawer.component_debug_text import format_component_debug_text
+    from flagquantum.drawer.components.component_debug_text import (
+        format_component_debug_text,
+    )
 
     signature = Signature.build(q=1)
     flip = bit_gate_function(

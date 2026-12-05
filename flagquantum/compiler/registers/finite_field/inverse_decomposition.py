@@ -5,9 +5,10 @@
 
 """Literal inverse dependencies with explicit source clean-release boundaries."""
 
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
+from flagquantum.core.types.signatures import Signature
+
 from ....core.ir.program import ProgramRecord
-from ....core.ir.program.registers import Register, RegisterSide, RegisterType
-from ....core.ir.program.signatures import Signature
 from ..component_builder import ComponentProgramBuilder
 from .addition_component import field_addition_decomposition_program
 from .field_word import field_word_width, raw_field_word_width

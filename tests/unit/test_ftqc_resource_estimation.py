@@ -352,7 +352,7 @@ def test_json_requires_explicit_model_without_constructing_circuit(
 def test_single_factorization_json_is_model_only(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from flagquantum.algorithms.primitives.single_factorization_encoding_model import (
+    from flagquantum.algorithms.chemistry.factorization.single_factorization_encoding_model import (
         source_single_factorization_block_encoding_cost,
     )
 

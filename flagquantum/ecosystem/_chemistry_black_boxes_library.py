@@ -7,14 +7,17 @@
 from collections.abc import Mapping
 from functools import partial
 
-from ..algorithms.primitives.chemistry_qroam_model import chemistry_qroam_signature
+from flagquantum.algorithms.chemistry.models.chemistry_qroam_model import (
+    chemistry_qroam_signature,
+)
+from flagquantum.core.types.registers import Register
+from flagquantum.ecosystem.legacy.thc_selection_factories import thc_selection_factories
+
 from ..compiler.formats.legacy_component_resolution import (
     ComponentFactory,
     ResolvedArgument,
 )
-from ..compiler.formats.legacy_thc_selection_factories import thc_selection_factories
 from ..core.ir.program import FunctionRecord
-from ..core.ir.program.registers import Register
 from ..errors import SerializationError
 
 _BASE = "qualtran.bloqs.chemistry.black_boxes."

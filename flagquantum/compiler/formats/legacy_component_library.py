@@ -9,7 +9,8 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, cast
 
-from ...core.ir.program.registers import Register
+from flagquantum.core.types.registers import Register
+
 from ...core.value_math import SymbolicInt
 from ...errors import SerializationError
 from .._component_trace.resource_model import GateCost

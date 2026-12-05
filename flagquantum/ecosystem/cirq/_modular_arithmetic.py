@@ -3,6 +3,8 @@
 from collections.abc import Iterator
 from typing import Any
 
+from flagquantum.core.types.signatures import Signature
+
 from ...compiler.registers.arithmetic.bounded_increment import (
     bounded_increment_ir,
     bounded_increment_requirements,
@@ -12,7 +14,6 @@ from ...compiler.registers.modular.bounded_modular_addition import (
     bounded_modular_add_requirements,
 )
 from ...core.ir import CircuitIR
-from ...core.ir.program.signatures import Signature
 from ._register_export import export_register_cirq
 
 

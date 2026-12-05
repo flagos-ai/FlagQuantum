@@ -17,7 +17,7 @@ import sympy
 from flagquantum.compiler.registers.component_bindings import create_register_bindings
 from flagquantum.core.ir.program.model import ValueRef
 from flagquantum.core.ir.program.register_bindings import RegisterBinding
-from flagquantum.core.ir.program.registers import Register, RegisterSide, RegisterType
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
 from flagquantum.core.value_math import SymbolicInt
 from tests.unit.test_register_bindings import (
     BindingContract,

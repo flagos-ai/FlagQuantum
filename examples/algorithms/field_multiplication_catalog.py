@@ -20,9 +20,9 @@ from flagquantum.compiler.registers.finite_field.multiplication_model import (
     TOFFOLI,
     polynomial_multiplication_calls,
 )
-from flagquantum.core.ir.program.register_types import quantum_bit_type
-from flagquantum.core.ir.program.registers import Register, RegisterSide
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
 from flagquantum.simulation.classical.finite_field.addition import binary_field_encoding
 from flagquantum.simulation.classical.finite_field.multiplication import (
     field_scale_matrix,

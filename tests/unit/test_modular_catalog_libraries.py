@@ -17,7 +17,7 @@ from flagquantum.compiler.formats.symbolic_modular_library import (
     ModularGraphKind,
     modular_component_library,
 )
-from flagquantum.core.ir.program.register_types import unsigned_register_type
+from flagquantum.core.types.register_types import unsigned_register_type
 from tests.unit.test_symbolic_modular_library import CASES, _canonical
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

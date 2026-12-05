@@ -11,8 +11,8 @@ from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.compiler.artifacts.phase_angle import PhaseAngle128
 from flagquantum.compiler.formats.kmb import encode_kmb
 from flagquantum.compiler.formats.kmx import decode_kmx
-from flagquantum.compiler.formats.kmx_circuit import read_kmx_circuit
-from flagquantum.compiler.formats.kmx_sampled_report import format_sampled_counts
+from flagquantum.compiler.formats.kmx.kmx_circuit import read_kmx_circuit
+from flagquantum.compiler.formats.kmx.kmx_sampled_report import format_sampled_counts
 from flagquantum.compiler.lowering.reversible_phase_execution import (
     bind_reversible_phase_execution,
 )

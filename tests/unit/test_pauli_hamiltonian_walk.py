@@ -22,10 +22,10 @@ import pytest
 import torch
 
 from flagquantum.algorithms.core import Hamiltonian, HamiltonianTerm
+from flagquantum.algorithms.many_body.ising.walk import ising_walk
 from flagquantum.algorithms.primitives.alias_preparation import (
     alias_preparation_requirements,
 )
-from flagquantum.algorithms.primitives.ising_walk import ising_walk
 from flagquantum.algorithms.primitives.pauli_hamiltonian_walk import (
     pauli_hamiltonian_walk,
     prepare_precision_from_eigenphase,

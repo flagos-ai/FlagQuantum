@@ -4,12 +4,12 @@ import json
 
 import pytest
 
-from flagquantum.drawer.register_score import (
+from flagquantum.drawer.registers.register_score import (
     RegisterStep,
     layout_register_score,
     register_program_score,
 )
-from flagquantum.drawer.register_score_data import (
+from flagquantum.drawer.registers.register_score_data import (
     export_register_score_json,
     register_score_data,
 )

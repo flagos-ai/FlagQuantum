@@ -4,8 +4,9 @@
 
 """Owned integer-product results over the shared column-compression graph."""
 
+from flagquantum.core.types.registers import Register, RegisterType
+
 from ....core.ir.program import ProgramRecord
-from ....core.ir.program.registers import Register, RegisterType
 from .column_result_component import column_result_program
 from .integer_product import _product_terms, integer_product_requirements
 

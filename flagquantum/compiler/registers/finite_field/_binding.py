@@ -7,7 +7,8 @@
 
 from dataclasses import replace
 
-from ....core._binary_field import BinaryField
+from flagquantum.core.types._binary_field import BinaryField
+
 from ..._component_trace.trace import ComponentCall
 from ...artifacts.reversible_phase import (
     ReversiblePhaseOperation,

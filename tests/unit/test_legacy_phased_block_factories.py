@@ -21,10 +21,10 @@ import torch
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_phased_block_factories import (
+from flagquantum.ecosystem._default_linear_combination_oracles import _positive_pair
+from flagquantum.ecosystem.legacy.phased_block_factories import (
     phased_block_factories,
 )
-from flagquantum.ecosystem._default_linear_combination_oracles import _positive_pair
 from tests.unit.test_component_hierarchy_control import compare_layers
 from tests.unit.test_default_linear_combination_oracles import bind
 from tests.unit.test_legacy_arithmetic_factories import _library
@@ -150,15 +150,15 @@ def test_symbolic_nonlinear_phase_and_sdk_free_append(
 def test_explicit_measured_child_replaces_constructor_dependency() -> None:
     from qualtran.bloqs.block_encoding.phase import Phase
 
-    from flagquantum.compiler.formats.legacy_linear_combination_factories import (
-        linear_combination_factories,
-    )
     from flagquantum.ecosystem._default_linear_combination_oracles import (
         default_linear_combination_prepare_pair,
         default_linear_combination_select_pair,
     )
     from flagquantum.ecosystem._linear_combination_component_library import (
         capture_linear_combination_context,
+    )
+    from flagquantum.ecosystem.legacy.linear_combination_factories import (
+        linear_combination_factories,
     )
     from tests.unit.test_default_linear_combination_oracles import default_source
 
@@ -193,7 +193,7 @@ def test_explicit_measured_child_replaces_constructor_dependency() -> None:
 
 def test_phase_constructor_rejects_missing_native_owner_and_invalid_payload() -> None:
     from flagquantum.core.ir.program import FunctionRecord
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.signatures import Signature
     from flagquantum.errors import SerializationError
 
     child = FunctionRecord("unknown", (), registers=tuple(Signature.build(system=1)))

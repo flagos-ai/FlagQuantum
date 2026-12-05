@@ -11,9 +11,9 @@ from pathlib import Path
 from flagquantum.compiler.registers.arithmetic.addition_component import (
     addition_component_program,
 )
-from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.register_score_data import register_score_data
-from flagquantum.drawer.register_score_html import export_register_score_html
+from flagquantum.drawer.components.component_score import component_register_score
+from flagquantum.drawer.registers.register_score_data import register_score_data
+from flagquantum.drawer.registers.register_score_html import export_register_score_html
 
 program = addition_component_program(3)
 score = register_score_data(component_register_score(program))
@@ -133,7 +133,7 @@ Export the viewer and JSON through the existing owners, then serve their output
 directory with the standard-library HTTP server.
 
 ```python
-from flagquantum.drawer.register_score_data import export_register_score_json
+from flagquantum.drawer.registers.register_score_data import export_register_score_json
 
 Path("addition.json").write_text(export_register_score_json(score), encoding="utf-8")
 ```

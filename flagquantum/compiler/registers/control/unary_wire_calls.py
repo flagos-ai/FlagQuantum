@@ -6,10 +6,11 @@
 
 from collections.abc import Callable
 
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register
+
 from ....core.ir import CircuitIR, Instruction
 from ....core.ir.program import ProgramRecord
-from ....core.ir.program.register_types import quantum_bit_type
-from ....core.ir.program.registers import Register
 from ..component_adjoint import adjoint_component_calls
 from ..component_gate_function import bit_gate_function
 from ..component_wire_graph import WireCall

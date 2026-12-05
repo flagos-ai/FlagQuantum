@@ -7,9 +7,11 @@
 
 from sympy import symbols
 
-from flagquantum.algorithms.kikuchi_block_encoding import KikuchiHamiltonian
-from flagquantum.algorithms.kikuchi_guiding_state import GuidingState
-from flagquantum.algorithms.kxor_instance import KXorInstance
+from flagquantum.algorithms.optimization.kxor.instance import KXorInstance
+from flagquantum.algorithms.optimization.kxor.kikuchi_block_encoding import (
+    KikuchiHamiltonian,
+)
+from flagquantum.algorithms.optimization.kxor.kikuchi_guiding_state import GuidingState
 from flagquantum.algorithms.primitives.black_box_prepare import PackedPrepareDeclaration
 from flagquantum.algorithms.primitives.guided_hamiltonian_resource_model import (
     GuidedHamiltonianModel,

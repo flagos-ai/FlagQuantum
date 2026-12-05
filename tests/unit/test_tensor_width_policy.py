@@ -14,8 +14,8 @@ from typing import Any
 import numpy as np
 import torch
 
-from flagquantum.core.ir.program.registers import Register, RegisterSide, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
+from flagquantum.core.types.signatures import Signature
 from flagquantum.simulation.tensor_network.contraction_width import (
     tensor_contraction_width,
 )

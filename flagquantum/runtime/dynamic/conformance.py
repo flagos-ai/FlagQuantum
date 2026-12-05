@@ -147,7 +147,7 @@ def assess_dynamic_features(
     measured: set[int] = set()
     for instruction in circuit._instructions:
         if instruction.name == "classical_xor":
-            from ...core.classical_dataflow import parse_classical_xor
+            from flagquantum.core.classical.dataflow import parse_classical_xor
 
             operation = parse_classical_xor(instruction)
             if features != LOCAL_TRAJECTORY_FEATURES:

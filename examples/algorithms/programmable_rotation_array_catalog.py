@@ -32,12 +32,12 @@ from flagquantum.compiler.registers.primitives.controlled_rotation import (
     controlled_z_power_ir,
 )
 from flagquantum.core.ir import CircuitIR, Instruction
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     bounded_unsigned_register_type,
     opaque_register_type,
 )
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
 
 _ANGLES = ((1, 2, 3, 4),)
 _SELECTION, _LOAD, _TARGET = (0, 1), (2, 3), (4,)

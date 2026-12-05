@@ -9,7 +9,8 @@ from collections.abc import Mapping, Sequence
 
 import torch
 
-from ...core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
+
 from .full_simplification import simplify_wide_tensor_network
 from .models import TensorNetworkNode
 from .path_search import _contract_nodes_greedy

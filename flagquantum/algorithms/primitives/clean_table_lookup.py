@@ -4,6 +4,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from math import prod
 
+from flagquantum.core.types.signatures import Signature
+
 from ...circuit import Circuit
 from ...compiler.registers.lookup.qroam_bank_binding import bind_clean_banks
 from ...compiler.registers.lookup.qroam_clean_erasure import (
@@ -15,7 +17,6 @@ from ...compiler.registers.lookup.source_qroam_clean import (
     source_qroam_clean_ir,
 )
 from ...core.ir import CircuitIR, Instruction
-from ...core.ir.program.signatures import Signature
 from ...dynamic import DynamicCircuit
 
 

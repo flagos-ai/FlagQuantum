@@ -29,7 +29,7 @@ from flagquantum.compiler._component_trace.call_graph import (
     symbolic_call_graph,
 )
 from flagquantum.compiler._component_trace.resource_model import ComponentCost
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 
 
 @dataclass(frozen=True)

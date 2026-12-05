@@ -870,7 +870,7 @@ def test_register_rebindings_preserve_zero_width_ownership() -> None:
 def test_register_rebindings_reject_declared_width_tampering() -> None:
     from dataclasses import replace
 
-    from flagquantum.core.ir.program.registers import RegisterType
+    from flagquantum.core.types.registers import RegisterType
     from tests.unit.test_program_registers import word_function
 
     function = word_function(3)
@@ -890,7 +890,7 @@ def test_register_rebindings_reject_declared_width_tampering() -> None:
 
 
 def _workspace_identity_function(width: int) -> level_boundary.FunctionRecord:
-    from flagquantum.core.ir.program.registers import RegisterType
+    from flagquantum.core.types.registers import RegisterType
 
     word = level_boundary.ValueRef("entry", 0, "register")
     return level_boundary.FunctionRecord(
@@ -955,8 +955,8 @@ def test_register_workspace_requires_explicit_dirty_flags() -> None:
 
 
 def _fixed_point_identity_program() -> level_boundary.ProgramRecord:
-    from flagquantum.core.ir.program.register_types import fixed_point_register_type
-    from flagquantum.core.ir.program.registers import Register
+    from flagquantum.core.types.register_types import fixed_point_register_type
+    from flagquantum.core.types.registers import Register
 
     dtype = fixed_point_register_type(8, 6, signed=True)
     word = level_boundary.ValueRef("entry", 0, "register")
@@ -979,8 +979,8 @@ def test_logical_register_calls_keep_fixed_point_metadata() -> None:
 
 
 def test_approved_signed_fixed_storage_authorizes_physical_lowering() -> None:
+    from flagquantum.compiler.lowering.register_program import lower_register_program
     from flagquantum.compiler.registers.register_binding import bind_register_program
-    from flagquantum.compiler.registers.register_programs import lower_register_program
 
     record = _fixed_point_identity_program()
     assert level_boundary.verify_program_record(record) == ()
@@ -991,9 +991,9 @@ def test_approved_signed_fixed_storage_authorizes_physical_lowering() -> None:
 
 
 def test_approved_known_size_symbolic_fraction_retains_raw_physical_storage() -> None:
+    from flagquantum.compiler.lowering.register_program import lower_register_program
     from flagquantum.compiler.registers.register_binding import bind_register_program
-    from flagquantum.compiler.registers.register_programs import lower_register_program
-    from flagquantum.core.ir.program.register_types import fixed_point_register_type
+    from flagquantum.core.types.register_types import fixed_point_register_type
 
     sympy = pytest.importorskip("sympy")
     record = _fixed_point_identity_program()

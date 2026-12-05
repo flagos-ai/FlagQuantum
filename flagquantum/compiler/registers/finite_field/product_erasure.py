@@ -4,7 +4,8 @@
 
 """Kickmix-ordered product phases and measurement-assisted product erasure."""
 
-from ....core.classical_dataflow import ClassicalXor
+from flagquantum.core.classical.dataflow import ClassicalXor
+
 from ....core.ir import Instruction
 from ..._component_trace.trace import ComponentCall
 from ...artifacts.reversible_phase import ReversiblePhaseProgram

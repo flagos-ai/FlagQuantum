@@ -8,7 +8,7 @@ pytest.importorskip("numpy")
 
 import numpy as np
 
-from flagquantum.algorithms.primitives.sparse_chemistry_data import (
+from flagquantum.algorithms.chemistry.sparse.data import (
     sparse_chemistry_data,
 )
 from tests.unit.test_first_quantization_resource_model import assert_source_model

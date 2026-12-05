@@ -19,7 +19,7 @@ from qualtran.resource_counting import (
     get_cost_value,
 )
 
-from flagquantum.algorithms.kikuchi_matrix import (
+from flagquantum.algorithms.optimization.kxor.kikuchi_matrix import (
     example_kikuchi_matrix_entry,
     symbolic_kikuchi_matrix_entry,
 )

@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from flagquantum.algorithms.primitives.double_factorization_prepare_model import (
+from flagquantum.algorithms.chemistry.factorization.double_factorization_prepare_model import (
     source_double_factorization_indexed_data_cost,
     source_double_factorization_indexed_data_signature,
     source_double_factorization_inner_prepare_cost,
@@ -25,7 +25,7 @@ from flagquantum.algorithms.primitives.double_factorization_prepare_model import
     source_double_factorization_outer_prepare_cost,
     source_double_factorization_outer_prepare_signature,
 )
-from flagquantum.algorithms.primitives.double_factorization_rotation_model import (
+from flagquantum.algorithms.chemistry.factorization.double_factorization_rotation_model import (
     source_double_factorization_programmed_rotation_cost,
     source_double_factorization_programmed_rotation_signature,
 )

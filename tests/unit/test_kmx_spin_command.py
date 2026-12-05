@@ -11,8 +11,8 @@ from typing import TypedDict
 import pytest
 
 from flagquantum.compiler.formats.kmb import encode_kmb
-from flagquantum.compiler.formats.kmx_circuit import read_kmx_circuit
-from flagquantum.compiler.formats.kmx_spin_report import format_spin_report
+from flagquantum.compiler.formats.kmx.kmx_circuit import read_kmx_circuit
+from flagquantum.compiler.formats.kmx.kmx_spin_report import format_spin_report
 from flagquantum.ecosystem.kmx_spin import main
 from flagquantum.simulation.basis.physical_basis_shots import (
     PackedBasisState,

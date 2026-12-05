@@ -5,7 +5,10 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 
-from ..compiler.formats.legacy_word_factories import _rename_program
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.signatures import Signature
+from flagquantum.ecosystem.legacy.word_factories import _rename_program
+
 from ..compiler.registers.component_adjoint import adjoint_component_program
 from ..compiler.registers.component_builder import (
     BindingCollection,
@@ -21,8 +24,6 @@ from ..compiler.registers.component_graph import (
     _reachable_component_program,
 )
 from ..core.ir.program import FunctionRecord, ProgramRecord
-from ..core.ir.program.register_types import quantum_bit_type
-from ..core.ir.program.signatures import Signature
 from ..errors import SerializationError
 
 

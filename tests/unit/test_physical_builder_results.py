@@ -17,7 +17,7 @@ from typing import TypedDict, cast
 
 import pytest
 
-from flagquantum.compiler.formats.kmx_builder import KmxCircuitBuilder
+from flagquantum.compiler.formats.kmx.kmx_builder import KmxCircuitBuilder
 from tests.unit.test_physical_circuit_binding import observe
 
 pytestmark = pytest.mark.unit

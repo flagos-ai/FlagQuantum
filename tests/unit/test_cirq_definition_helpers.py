@@ -18,7 +18,6 @@ from typing import Any
 import pytest
 import torch
 
-from flagquantum.compiler.formats.legacy_word_factories import _rename_program
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.primitives.controlled_rotation_component import (
     controlled_z_power_program,
@@ -26,8 +25,9 @@ from flagquantum.compiler.registers.primitives.controlled_rotation_component imp
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import Instruction
 from flagquantum.core.ir.program import FunctionRecord
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from flagquantum.ecosystem.cirq._register_import import import_cirq_register_optree
+from flagquantum.ecosystem.legacy.word_factories import _rename_program
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_cirq_decomposition_file import locked_source as locked_source
 

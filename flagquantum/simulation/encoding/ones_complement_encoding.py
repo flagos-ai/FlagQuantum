@@ -13,7 +13,8 @@ from typing import TYPE_CHECKING, Any, cast
 import numpy as np
 from numpy.typing import NDArray
 
-from ...core.ir.program.register_types import validate_ones_complement_width
+from flagquantum.core.types.register_types import validate_ones_complement_width
+
 from .integer_encoding import integer_from_bits, integer_to_bits
 from .value_encoding import decode_value_array, encode_value_array
 

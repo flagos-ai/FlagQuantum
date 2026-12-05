@@ -5,7 +5,7 @@ from itertools import product
 import pytest
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
-from flagquantum.algorithms.primitives.grid_cubic_inverse_sqrt import (
+from flagquantum.algorithms.chemistry.grid.cubic_inverse_sqrt import (
     grid_cubic_inverse_sqrt_requirements,
     with_grid_cubic_inverse_sqrt_ir,
 )

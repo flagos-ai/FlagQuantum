@@ -4,7 +4,8 @@
 
 """Source-ordered reversals and adjacent-shift parity for register rotations."""
 
-from ....core.classical_dataflow import ClassicalXor
+from flagquantum.core.classical.dataflow import ClassicalXor
+
 from ....core.ir import Instruction
 from ..arithmetic.carry_parity import _Coefficient
 from ..finite_field.coefficients import ClassicalFieldCoefficient

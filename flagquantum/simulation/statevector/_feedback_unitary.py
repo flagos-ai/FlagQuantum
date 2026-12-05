@@ -11,7 +11,7 @@ from flagquantum.core.classical.control import (
     instruction_condition_clauses,
     validate_classical_control,
 )
-from flagquantum.core.classical_dataflow import parse_classical_xor
+from flagquantum.core.classical.dataflow import parse_classical_xor
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.simulation.gate_matrix import gate_matrix
 from flagquantum.simulation.statevector.operations import _apply_matrix

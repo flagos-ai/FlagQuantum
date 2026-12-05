@@ -26,19 +26,19 @@ from typing import Any
 import numpy as np
 import pytest
 
-from flagquantum.drawer.register_score import (
+from flagquantum.drawer.registers.register_score import (
     RegisterLine,
     RegisterScore,
     layout_register_score,
     multi_and_register_score,
 )
-from flagquantum.drawer.register_score_data import (
+from flagquantum.drawer.registers.register_score_data import (
     MusicalScoreData,
     ScoreHorizontalLine,
     export_register_score_json,
     register_score_data,
 )
-from flagquantum.drawer.register_score_mpl import draw_register_score
+from flagquantum.drawer.registers.register_score_mpl import draw_register_score
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 ROOT = Path(__file__).resolve().parents[2]

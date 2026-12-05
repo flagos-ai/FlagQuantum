@@ -14,14 +14,14 @@ from typing import Any
 
 import pytest
 
+from flagquantum.algorithms.many_body.hubbard.prepare import PrepareHubbard
+from flagquantum.algorithms.many_body.hubbard.prepare_component import (
+    hubbard_prepare_program,
+)
 from flagquantum.algorithms.primitives.alias_preparation import (
     alias_preparation_program,
 )
 from flagquantum.algorithms.primitives.black_box_prepare import PackedPrepareDeclaration
-from flagquantum.algorithms.primitives.hubbard_prepare import PrepareHubbard
-from flagquantum.algorithms.primitives.hubbard_prepare_component import (
-    hubbard_prepare_program,
-)
 from flagquantum.algorithms.primitives.packed_prepare_component import (
     packed_prepare_program,
 )
@@ -176,12 +176,12 @@ def test_zero_groups_and_original_dummy_keep_declared_children(
 ) -> None:
     from flagquantum.algorithms.primitives.prepare_oracle import PrepareOracle
     from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
-    from flagquantum.core.ir.program.register_types import (
+    from flagquantum.core.types.register_types import (
         opaque_register_type,
         quantum_bit_type,
     )
-    from flagquantum.core.ir.program.registers import Register
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.registers import Register
+    from flagquantum.core.types.signatures import Signature
     from tests.unit.test_component_graph import _native_trace
 
     class Oracle(PrepareOracle):

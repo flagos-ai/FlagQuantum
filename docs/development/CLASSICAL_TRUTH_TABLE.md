@@ -44,7 +44,7 @@ A small numerical consumer reuses the existing CNOT value owner:
 ```python
 from collections.abc import Sequence
 
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from flagquantum.simulation.encoding.bit_encoding import bit_value_domain
 from flagquantum.simulation.classical.control.controlled_bits import cnot_classical_values
 from flagquantum.simulation.classical.components.truth_table import (

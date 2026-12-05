@@ -11,7 +11,7 @@ import pytest
 import torch
 
 from benchmarks.benchmark_physical_increment import benchmark_increment
-from flagquantum.compiler.formats.kmx_block_marks import encode_kmx_block_marks
+from flagquantum.compiler.formats.kmx.kmx_block_marks import encode_kmx_block_marks
 from flagquantum.compiler.lowering.reversible_phase_execution import (
     bind_reversible_phase_execution,
 )

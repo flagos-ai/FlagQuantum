@@ -20,27 +20,27 @@ import sympy
 import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
-from flagquantum.compiler.formats.legacy_comparison_factories import (
-    comparison_factories,
-)
 from flagquantum.compiler.formats.legacy_component_resolution import (
     ResolvedArgument,
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_fanout_factories import fanout_factories
-from flagquantum.compiler.formats.legacy_multi_control_factories import (
-    multi_control_factories,
-)
-from flagquantum.compiler.formats.legacy_sign_extension_factories import (
-    sign_extension_factories,
-)
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     opaque_register_type,
     unsigned_register_type,
 )
 from flagquantum.dynamic import DynamicCircuit
+from flagquantum.ecosystem.legacy.comparison_factories import (
+    comparison_factories,
+)
+from flagquantum.ecosystem.legacy.fanout_factories import fanout_factories
+from flagquantum.ecosystem.legacy.multi_control_factories import (
+    multi_control_factories,
+)
+from flagquantum.ecosystem.legacy.sign_extension_factories import (
+    sign_extension_factories,
+)
 from flagquantum.errors import SerializationError
 from flagquantum.runtime.dynamic.execution import run_dynamic
 from tests.unit.measurement_checks import forced_branch

@@ -8,22 +8,23 @@ from collections.abc import Mapping
 from dataclasses import replace
 from functools import partial
 
-from ..algorithms.first_quantization_nu import _nu_declarations
+from flagquantum.algorithms.chemistry.first_quantization.nu import _nu_declarations
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+from flagquantum.ecosystem.legacy.modular_addition_factories import _integer
+from flagquantum.ecosystem.legacy.uniform_preparation_factories import (
+    uniform_preparation_factories,
+)
+from flagquantum.ecosystem.legacy.word_factories import _rename_program
+
 from ..compiler.formats.legacy_component_resolution import (
     ComponentFactory,
     ResolvedArgument,
 )
-from ..compiler.formats.legacy_modular_addition_factories import _integer
-from ..compiler.formats.legacy_uniform_preparation_factories import (
-    uniform_preparation_factories,
-)
-from ..compiler.formats.legacy_word_factories import _rename_program
 from ..compiler.registers.preparation.nu_preparation_component import (
     nu_preparation_program,
 )
 from ..core.ir.program import FunctionRecord, ProgramRecord
-from ..core.ir.program.registers import Register
-from ..core.ir.program.signatures import Signature
 from ..errors import SerializationError
 
 _ORDINARY = "qualtran.bloqs.chemistry.pbc.first_quantization.prepare_nu."

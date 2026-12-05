@@ -9,7 +9,7 @@ from collections.abc import Callable, Iterator, Sequence
 from copy import deepcopy
 from typing import Literal, Protocol
 
-from flagquantum.core._fixed_width_integer import FixedWidthInteger
+from flagquantum.core.types._fixed_width_integer import FixedWidthInteger
 from flagquantum.simulation.basis._packed_chacha import PackedChaCha
 from flagquantum.simulation.basis._packed_word import pack_lanes
 from flagquantum.simulation.basis._register_buffer import (

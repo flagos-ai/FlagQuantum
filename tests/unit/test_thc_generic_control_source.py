@@ -15,13 +15,13 @@ try:
 except ModuleNotFoundError as _reference_import_error:
     unavailable_reference(_reference_import_error)
 
-from flagquantum.compiler.formats.legacy_thc_selection_factories import _selection
 from flagquantum.core.ir.program import (
     FunctionRecord,
     ProgramRecord,
     verify_program_record,
 )
 from flagquantum.ecosystem._default_linear_combination_oracles import _signature
+from flagquantum.ecosystem.legacy.thc_selection_factories import _selection
 from tests.unit.test_component_hierarchy_control import compare_layers
 from tests.unit.test_multi_control_component import atomic_leaves
 from tests.unit.test_thc_selection_source_constructors import (

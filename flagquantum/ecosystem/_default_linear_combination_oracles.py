@@ -8,8 +8,12 @@ from collections.abc import Callable
 from math import pi
 from typing import Any, cast
 
-from ..compiler.formats.legacy_fixed_gate_factories import fixed_gate_factories
-from ..compiler.formats.legacy_linear_combination_factories import ExactPair
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+from flagquantum.ecosystem.legacy.fixed_gate_factories import fixed_gate_factories
+from flagquantum.ecosystem.legacy.linear_combination_factories import ExactPair
+
 from ..compiler.formats.legacy_registers import deserialize_registers
 from ..compiler.registers.component_builder import ComponentProgramBuilder
 from ..compiler.registers.component_gate_function import bit_gate_function
@@ -28,9 +32,6 @@ from ..compiler.registers.phase.controlled_block_phase_component import (
 )
 from ..core.ir import CircuitIR, Instruction
 from ..core.ir.program import FunctionRecord, ProgramRecord
-from ..core.ir.program.register_types import quantum_bit_type
-from ..core.ir.program.registers import Register
-from ..core.ir.program.signatures import Signature
 from ..errors import SerializationError
 from ._alias_preparation_component_library import capture_alias_preparation_pair
 

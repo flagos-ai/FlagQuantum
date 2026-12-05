@@ -8,14 +8,19 @@ from typing import Any
 
 import numpy as np
 
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.signatures import Signature
+from flagquantum.ecosystem.legacy.controlled_factories import (
+    controlled_via_and_factories,
+)
+from flagquantum.ecosystem.legacy.majorana_factories import majorana_factories
+from flagquantum.ecosystem.legacy.word_factories import _rename_program
+
 from ...compiler.formats.legacy_component_arguments import (
     ControlSpecification,
     ExternalGatePayload,
 )
 from ...compiler.formats.legacy_component_resolution import ComponentFactory
-from ...compiler.formats.legacy_controlled_factories import controlled_via_and_factories
-from ...compiler.formats.legacy_majorana_factories import majorana_factories
-from ...compiler.formats.legacy_word_factories import _rename_program
 from ...compiler.registers.component_builder import (
     BindingCollection,
     ComponentProgramBuilder,
@@ -25,8 +30,6 @@ from ...compiler.registers.component_control import (
     quantum_control_signature,
 )
 from ...core.ir.program import FunctionRecord, ProgramRecord
-from ...core.ir.program.register_types import quantum_bit_type
-from ...core.ir.program.signatures import Signature
 from ...errors import SerializationError
 from ._component_library import _gate_program
 from ._gate_metadata import cirq_gate_signature

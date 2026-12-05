@@ -13,11 +13,11 @@ except ModuleNotFoundError as _dependency_error:
 import pytest
 import sympy
 
-from flagquantum.compiler.formats.legacy_symbolic_modular_controls import (
+from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.core.types.register_types import montgomery_register_type
+from flagquantum.ecosystem.legacy.symbolic_modular_controls import (
     symbolic_modular_subtraction_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
-from flagquantum.core.ir.program.register_types import montgomery_register_type
 from tests.unit.test_curve_adjoint_constructor_context import assert_curve_inverse
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
@@ -63,12 +63,12 @@ def test_symbolic_kaliski_inverse_reuses_only_exact_accepted_step_owners() -> No
     from qualtran import DecomposeTypeError
     from qualtran.bloqs.mod_arithmetic import mod_division
 
-    from flagquantum.compiler.formats.legacy_modular_inverse_factories import (
-        _SIMPLE_ADJOINT_BUILDERS,
-        _symbolic_inverse_program,
-    )
     from flagquantum.compiler.registers.component_definition_match import (
         component_definition_matcher,
+    )
+    from flagquantum.ecosystem.legacy.modular_inverse_factories import (
+        _SIMPLE_ADJOINT_BUILDERS,
+        _symbolic_inverse_program,
     )
     from tests.unit.test_component_hierarchy_control import compare_layers
     from tests.unit.test_multi_control_component import atomic_leaves

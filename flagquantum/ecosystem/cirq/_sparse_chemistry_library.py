@@ -6,11 +6,12 @@
 
 from typing import Literal
 
-from ...compiler.formats.legacy_component_resolution import ComponentFactory
-from ...compiler.formats.legacy_fixed_gate_factories import fixed_gate_factories
-from ...compiler.formats.legacy_sparse_chemistry_factories import (
+from flagquantum.ecosystem.legacy.fixed_gate_factories import fixed_gate_factories
+from flagquantum.ecosystem.legacy.sparse_chemistry_factories import (
     sparse_chemistry_factories,
 )
+
+from ...compiler.formats.legacy_component_resolution import ComponentFactory
 from ._majorana_library import majorana_library_factories
 from ._named_gate_definitions import _NamedGateDefinitions
 from .conversion import _cirq

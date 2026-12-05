@@ -6,8 +6,8 @@
 
 from typing import SupportsIndex, SupportsInt
 
-from ..core._binary_field import BinaryField
-from ..core._binary_polynomial import parse
+from flagquantum.core.types._binary_field import BinaryField
+from flagquantum.core.types._binary_polynomial import parse
 
 
 def _characteristic(value: object) -> None:

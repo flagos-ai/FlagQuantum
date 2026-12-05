@@ -21,7 +21,7 @@ import pytest
 import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
-from flagquantum.algorithms.primitives.mean_estimation_operator import (
+from flagquantum.algorithms.estimation.mean_estimation_operator import (
     CodeForRandomVariable,
 )
 from flagquantum.compiler.formats.legacy_component_resolution import (
@@ -36,7 +36,7 @@ from flagquantum.core.ir.program import (
     ProgramRecord,
     verify_program_record,
 )
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.core.types.registers import Register
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.ecosystem.cirq._mean_estimation_library import (
     mean_estimation_component_pair,
@@ -427,12 +427,12 @@ def test_pair_observer_keeps_complete_forward_definition_and_requires_exact_owne
 
     from qualtran.bloqs.mean_estimation.complex_phase_oracle_test import ExampleSelect
 
-    from flagquantum.compiler.formats.legacy_complex_phase_factories import (
-        ComplexPhaseContext,
-        complex_phase_factories,
-    )
     from flagquantum.ecosystem.cirq._complex_phase_library import (
         complex_phase_library_factories,
+    )
+    from flagquantum.ecosystem.legacy.complex_phase_factories import (
+        ComplexPhaseContext,
+        complex_phase_factories,
     )
     from flagquantum.errors import SerializationError
 

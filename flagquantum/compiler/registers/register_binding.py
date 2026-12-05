@@ -7,9 +7,10 @@ from typing import Literal
 
 import torch
 
+from flagquantum.compiler.lowering.program_calls import _iter_expand
 from flagquantum.core.classical.control import validate_classical_control
+from flagquantum.core.classical.dataflow import ClassicalXor
 
-from ...core.classical_dataflow import ClassicalXor
 from ...core.ir import CircuitIR, Instruction
 from ...core.ir.program import Operation, ProgramRecord, ValueRef, verify_program_record
 from ...core.ir.program.register_verifier import (
@@ -21,7 +22,6 @@ from .component_schedule import local_operation_order
 from .entry_bindings import entry_input_layout, validate_executable_registers
 from .layout.workspace import RegisterWorkspace, WorkspaceLease
 from .primitives.global_phase import scalar_phase_ir
-from .program_calls import _iter_expand
 
 
 @dataclass(frozen=True)

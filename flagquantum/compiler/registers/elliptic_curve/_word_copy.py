@@ -4,8 +4,9 @@
 
 """Keep the five source word-copy loops in one typed bookkeeping owner."""
 
+from flagquantum.core.types.registers import RegisterType
+
 from ....core.ir.program.register_bindings import RegisterBinding
-from ....core.ir.program.registers import RegisterType
 from ..component_builder import BindingCollection, ComponentProgramBuilder
 
 

@@ -13,11 +13,14 @@ except ModuleNotFoundError as _dependency_error:
 import pytest
 from attrs import asdict
 
-from flagquantum.core.ir.program.register_types import unsigned_register_type
-from flagquantum.core.ir.program.registers import Register, RegisterSide
-from flagquantum.drawer.register_score import RegisterStep, layout_register_score
-from flagquantum.drawer.register_score_data import register_score_data
-from flagquantum.drawer.subtraction_symbols import subtraction_qubit_symbol
+from flagquantum.core.types.register_types import unsigned_register_type
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.drawer.registers.register_score import (
+    RegisterStep,
+    layout_register_score,
+)
+from flagquantum.drawer.registers.register_score_data import register_score_data
+from flagquantum.drawer.symbols.subtraction_symbols import subtraction_qubit_symbol
 from tests.unit.test_drawer_component_score import assert_source_geometry
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

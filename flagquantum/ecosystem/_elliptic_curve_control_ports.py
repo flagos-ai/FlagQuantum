@@ -7,33 +7,34 @@
 from collections.abc import Callable
 from typing import Literal
 
-from ..algorithms.primitives.elliptic_curve_addition_cleanup import (
+from flagquantum.algorithms.cryptography.elliptic_curve_addition_cleanup import (
     addition_cleanup_signature,
 )
-from ..algorithms.primitives.elliptic_curve_addition_coordinates import (
+from flagquantum.algorithms.cryptography.elliptic_curve_addition_coordinates import (
     addition_coordinates_signature,
 )
-from ..algorithms.primitives.elliptic_curve_addition_finish import (
+from flagquantum.algorithms.cryptography.elliptic_curve_addition_finish import (
     addition_finish_signature,
 )
-from ..algorithms.primitives.elliptic_curve_addition_flags import (
+from flagquantum.algorithms.cryptography.elliptic_curve_addition_flags import (
     addition_flags_signature,
 )
-from ..algorithms.primitives.elliptic_curve_addition_products import (
+from flagquantum.algorithms.cryptography.elliptic_curve_addition_products import (
     addition_products_signature,
 )
-from ..algorithms.primitives.elliptic_curve_addition_slope import (
+from flagquantum.algorithms.cryptography.elliptic_curve_addition_slope import (
     addition_slope_signature,
 )
-from ..compiler.formats.legacy_basis_vector_factories import basis_vector_factories
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.signatures import Signature
+from flagquantum.ecosystem.legacy.basis_vector_factories import basis_vector_factories
+
 from ..compiler.formats.montgomery_port_views import source_modulus_omission
 from ..compiler.registers.component_control import quantum_control_signature
 from ..compiler.registers.modular.montgomery_signature import (
     montgomery_product_signature,
 )
 from ..core.ir.program import FunctionRecord, ProgramRecord
-from ..core.ir.program.register_types import quantum_bit_type
-from ..core.ir.program.signatures import Signature
 from ..core.value_math import SymbolicInt
 
 _Arithmetic = Literal["add", "subtract", "double"]

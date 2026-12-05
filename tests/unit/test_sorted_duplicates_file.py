@@ -20,7 +20,7 @@ import pytest
 from flagquantum.compiler.registers.sorting.sorted_duplicates import (
     sorted_duplicates_signature,
 )
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     signed_register_type,
     unsigned_register_type,
 )

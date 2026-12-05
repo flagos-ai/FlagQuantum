@@ -21,8 +21,8 @@ import torch
 from sympy import Symbol
 
 from flagquantum import Circuit
+from flagquantum.algorithms.many_body.ising.walk import ising_walk
 from flagquantum.algorithms.primitives.identity_prepare import IdentityPrepare
-from flagquantum.algorithms.primitives.ising_walk import ising_walk
 from flagquantum.algorithms.primitives.lcu_block_encoding import LCUBlockEncoding
 from flagquantum.algorithms.primitives.multiplexers.select_pauli_lcu import (
     SelectPauliLCU,
@@ -34,11 +34,11 @@ from flagquantum.algorithms.primitives.qubitization_walk import (
 from flagquantum.algorithms.primitives.select_block_encoding import SelectBlockEncoding
 from flagquantum.compiler._component_trace.resource_model import ComponentCost
 from flagquantum.core.ir import CircuitIR, Instruction
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     bounded_unsigned_register_type,
     opaque_register_type,
 )
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.core.types.registers import Register
 from flagquantum.ecosystem.cirq._register_emitter import import_register_emitter
 from tests.unit.test_first_quantization_resource_model import assert_source_model
 from tests.unit.test_relative_controlled_swap import assert_source_dependencies

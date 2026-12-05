@@ -11,6 +11,8 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register
 from flagquantum.simulation.classical.components.register_codec import (
     decode_register_bits,
     encode_register_value,
@@ -19,8 +21,6 @@ from flagquantum.simulation.classical.components.typed_values import (
     collect_typed_register_value,
 )
 
-from ...core.ir.program.register_types import quantum_bit_type
-from ...core.ir.program.registers import Register
 from ...core.value_parameters import is_symbolic_value
 from ._register_export import _register_shape
 from .conversion import _cirq

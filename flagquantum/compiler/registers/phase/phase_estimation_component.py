@@ -8,10 +8,11 @@ from dataclasses import replace
 
 import numpy as np
 
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
+
 from ....core.ir import CircuitIR, Instruction
 from ....core.ir.program import ProgramRecord
-from ....core.ir.program.registers import Register, RegisterSide
-from ....core.ir.program.signatures import Signature
 from ..bits.on_each import on_each_word_program
 from ..component_adjoint import adjoint_component_calls
 from ..component_builder import BindingCollection, ComponentProgramBuilder
@@ -135,7 +136,7 @@ def rectangular_z_phase_estimation_program(
     adjoint: bool = False,
 ) -> ProgramRecord:
     """Use the original rectangular/ZPow route, including unfused Power calls."""
-    from ....core.ir.program.register_types import quantum_bit_type
+    from flagquantum.core.types.register_types import quantum_bit_type
 
     registers = preparation.functions[0].registers or ()
     if (

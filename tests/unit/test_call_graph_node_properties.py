@@ -32,7 +32,7 @@ from flagquantum.compiler._component_trace.resource_model import (
     CostCall,
     GateCost,
 )
-from flagquantum.drawer.call_graph import (
+from flagquantum.drawer.resources.call_graph import (
     export_call_graph_dot,
     export_modeled_call_graph_dot,
     export_resource_call_graph_dot,

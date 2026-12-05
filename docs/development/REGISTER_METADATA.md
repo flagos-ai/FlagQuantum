@@ -50,7 +50,7 @@ It is internal and adds no root export, Program IR opcode, value kind, serialize
 schema or executable component profile.
 
 ```python
-from flagquantum.core.ir.program.registers import Register, RegisterSide, RegisterType
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
 
 word = Register("words", RegisterType("uint", 8), shape=(2, 3))
 assert list(word.all_idxs()) == [(0, 0), (0, 1), (0, 2), (1, 0), (1, 1), (1, 2)]

@@ -17,8 +17,8 @@ from typing import Any
 
 import pytest
 
-from flagquantum.core.ir.program.register_types import opaque_register_type
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.core.types.register_types import opaque_register_type
+from flagquantum.core.types.registers import Register
 from flagquantum.simulation.classical.arithmetic.bounded_integer_values import (
     validate_bounded_integer_value,
 )

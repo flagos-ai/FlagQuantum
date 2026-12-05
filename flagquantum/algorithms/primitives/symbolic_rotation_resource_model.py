@@ -11,6 +11,8 @@ from __future__ import annotations
 from math import pi
 from typing import cast
 
+from flagquantum.core.types.signatures import Signature
+
 from ...compiler._component_trace.resource_generalization import (
     CliffordCall,
     RotationCall,
@@ -26,7 +28,6 @@ from ...compiler.registers.resources.symbolic_resource_model import (
     source_permutation_cycle_resource_formula,
     source_phase_gradient_lookup_resource_formula,
 )
-from ...core.ir.program.signatures import Signature
 from ...core.value_parameters import is_symbolic_value
 from .rotation_tables import rotation_tables
 

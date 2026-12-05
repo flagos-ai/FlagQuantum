@@ -20,7 +20,7 @@ import pytest
 from flagquantum.algorithms.chemistry.factorization.thc_resource_model import (
     select_thc_cost,
 )
-from flagquantum.drawer.call_graph import (
+from flagquantum.drawer.resources.call_graph import (
     export_call_graph_dot,
     export_modeled_call_graph_dot,
     render_call_graph_svg,

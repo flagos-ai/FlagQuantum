@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 
 from examples.algorithms.first_quantization_projectile_catalog import notebook_cases
-from flagquantum.algorithms.first_quantization_projectile_resource_model import (
+from flagquantum.algorithms.chemistry.first_quantization.projectile_resource_model import (
     ProjectilePrepareDeclaration,
     ProjectileSelectDeclaration,
 )

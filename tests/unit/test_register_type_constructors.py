@@ -9,8 +9,8 @@ pytest.importorskip("numpy")
 import numpy as np
 import sympy
 
-from flagquantum.core.ir.program.registers import Register, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterType
+from flagquantum.core.types.signatures import Signature
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 OMITTED = object()
@@ -68,7 +68,7 @@ def source_contract(kind, width=OMITTED, bound=OMITTED):
 
 
 def native_factory(kind, width=OMITTED, bound=OMITTED):
-    from flagquantum.core.ir.program.register_types import (
+    from flagquantum.core.types.register_types import (
         bounded_unsigned_register_type,
         classical_bit_type,
         classical_bounded_unsigned_register_type,
@@ -210,7 +210,7 @@ def test_actual_consumers_accept_factory_replacement(
     construct_type, consumer, monkeypatch
 ):
     from flagquantum.compiler.registers.lookup import qrom_table
-    from flagquantum.core.ir.program import signatures
+    from flagquantum.core.types import signatures
 
     events = []
 
@@ -411,7 +411,7 @@ def test_constructed_integer_words_reuse_existing_codecs(construct_integer_type,
 
 
 def test_ones_complement_consumers_share_core_guard_identity():
-    from flagquantum.core.ir.program import register_types
+    from flagquantum.core.types import register_types
     from flagquantum.simulation.classical.arithmetic import (
         signed_truncation as classical_signed_truncation,
     )

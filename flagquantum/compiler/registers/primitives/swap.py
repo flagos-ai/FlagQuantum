@@ -9,7 +9,8 @@
 
 from __future__ import annotations
 
-from ....core.classical_dataflow import ClassicalXor
+from flagquantum.core.classical.dataflow import ClassicalXor
+
 from ....core.ir import Instruction
 from ..._component_trace.symbolic_math import SymbolicInt
 from ..bits.bitwise import _validate_wires

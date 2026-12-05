@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from flagquantum import Circuit
-from flagquantum.algorithms.primitives.hubbard_spin_up import HubbardSpinUpZ
+from flagquantum.algorithms.many_body.hubbard.spin_up import HubbardSpinUpZ
 from flagquantum.compiler._component_trace.resource_model import (
     estimate_component_resources,
 )

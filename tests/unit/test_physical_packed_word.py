@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from flagquantum.compiler.formats.kmx_circuit import read_kmx_circuit
+from flagquantum.compiler.formats.kmx.kmx_circuit import read_kmx_circuit
 from flagquantum.simulation.basis._packed_chacha import PackedChaCha
 from flagquantum.simulation.basis._packed_word import (
     add_lanes,

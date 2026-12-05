@@ -21,12 +21,12 @@ from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_modular_exponentiation_factories import (
-    modular_exponentiation_factories,
-)
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
 from flagquantum.dynamic import DynamicCircuit
+from flagquantum.ecosystem.legacy.modular_exponentiation_factories import (
+    modular_exponentiation_factories,
+)
 from flagquantum.runtime.dynamic.execution import run_dynamic
 from tests.unit.test_legacy_arithmetic_factories import _library
 from tests.unit.test_sparse_chemistry_prepare import _branch

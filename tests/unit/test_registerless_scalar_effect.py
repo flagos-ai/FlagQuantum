@@ -36,8 +36,8 @@ from flagquantum.core.ir.program import (
     verify_program_record,
 )
 from flagquantum.core.ir.program.model import ConditionRef
-from flagquantum.core.ir.program.signatures import Signature
 from flagquantum.core.parameters import Parameter
+from flagquantum.core.types.signatures import Signature
 from tests.unit.measurement_checks import forced_branch
 
 pytestmark = pytest.mark.unit

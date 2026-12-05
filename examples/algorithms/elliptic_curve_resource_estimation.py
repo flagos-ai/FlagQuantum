@@ -5,10 +5,10 @@ Run: python -m examples.algorithms.elliptic_curve_resource_estimation
 
 from collections import Counter
 
-from flagquantum.algorithms.primitives.elliptic_curve_addition import (
+from flagquantum.algorithms.cryptography.elliptic_curve_addition import (
     EllipticCurveAddition,
 )
-from flagquantum.algorithms.primitives.elliptic_curve_resource_cost import (
+from flagquantum.algorithms.cryptography.elliptic_curve_resource_cost import (
     elliptic_curve_addition_qec_cost,
 )
 from flagquantum.dynamic import DynamicCircuit

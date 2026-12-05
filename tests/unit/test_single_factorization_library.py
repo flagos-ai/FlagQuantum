@@ -181,7 +181,6 @@ def test_selected_reflection_dependency_exact_calls_complex_operator_and_cleanup
 ):
     import torch
 
-    from flagquantum.compiler.formats.legacy_word_factories import _rename_program
     from flagquantum.compiler.registers.component_definition_match import (
         _named_definitions,
         matches_component_definition,
@@ -190,6 +189,7 @@ def test_selected_reflection_dependency_exact_calls_complex_operator_and_cleanup
         register_identity_program,
     )
     from flagquantum.core.ir.program import ProgramRecord
+    from flagquantum.ecosystem.legacy.word_factories import _rename_program
     from tests.unit.test_component_hierarchy_control import compare_layers
     from tests.unit.test_default_linear_combination_oracles import bind
     from tests.unit.test_multi_control_component import atomic_leaves

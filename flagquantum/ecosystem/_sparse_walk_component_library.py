@@ -10,11 +10,16 @@ from typing import Any, cast
 
 import numpy as np
 
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
 from flagquantum.ecosystem.cirq._sparse_chemistry_library import sparse_cy_profile
+from flagquantum.ecosystem.legacy.qroam_factories import qroam_factories
+from flagquantum.ecosystem.legacy.qubitization_walk_factories import (
+    ExactPair,
+    WalkContext,
+)
+from flagquantum.ecosystem.legacy.word_factories import _rename_program
 
-from ..compiler.formats.legacy_qroam_factories import qroam_factories
-from ..compiler.formats.legacy_qubitization_walk_factories import ExactPair, WalkContext
-from ..compiler.formats.legacy_word_factories import _rename_program
 from ..compiler.registers.component_adjoint import adjoint_component_calls
 from ..compiler.registers.component_builder import ComponentProgramBuilder
 from ..compiler.registers.lookup.qroam_bank_unitary_component import (
@@ -39,8 +44,6 @@ from ..compiler.registers.preparation.sparse_chemistry_prepare_component import 
 )
 from ..compiler.registers.primitives.global_phase_component import scalar_phase_program
 from ..core.ir.program import ProgramRecord
-from ..core.ir.program.registers import Register
-from ..core.ir.program.signatures import Signature
 from ..errors import SerializationError
 from ._default_linear_combination_oracles import _signature
 

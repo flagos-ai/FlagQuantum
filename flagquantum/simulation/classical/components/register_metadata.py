@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import cast
 
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.core.types.registers import Register
 from flagquantum.core.value_math import SymbolicInt
 
 

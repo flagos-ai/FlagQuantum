@@ -113,9 +113,9 @@ def test_actual_append_measured_adjoint_preserves_prior_classical_snapshot(
     from flagquantum.compiler.registers.finite_field.product_erasure_program import (
         product_erasure_program,
     )
-    from flagquantum.core.classical_dataflow import ClassicalXor
+    from flagquantum.core.classical.dataflow import ClassicalXor
     from flagquantum.core.ir import CircuitIR, Instruction
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.signatures import Signature
     from flagquantum.simulation.encoding.finite_field_encoding import (
         FiniteFieldEncoding,
     )

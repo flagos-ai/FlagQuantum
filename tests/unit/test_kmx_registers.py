@@ -6,7 +6,7 @@ import pytest
 
 from flagquantum.compiler._component_trace.trace import ComponentCall
 from flagquantum.compiler.formats.kmx import decode_kmx, encode_kmx
-from flagquantum.compiler.formats.kmx_registers import (
+from flagquantum.compiler.formats.kmx.kmx_registers import (
     KmxRegister,
     decode_kmx_registers,
     encode_kmx_registers,

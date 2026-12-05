@@ -6,10 +6,14 @@
 
 from collections.abc import Iterator, MutableSequence
 
-from flagquantum.core._fixed_width_integer import FixedWidthInteger
-from flagquantum.core._fixed_width_modular import is_coprime
-from flagquantum.core._modular_integer import ModularInteger
-from flagquantum.core._word_operations import WORD_MASK, extract_bits, require_word
+from flagquantum.core.types._fixed_width_integer import FixedWidthInteger
+from flagquantum.core.types._fixed_width_modular import is_coprime
+from flagquantum.core.types._modular_integer import ModularInteger
+from flagquantum.core.types._word_operations import (
+    WORD_MASK,
+    extract_bits,
+    require_word,
+)
 
 
 def sample_fixed_width(width: int, draws: Iterator[int]) -> FixedWidthInteger:

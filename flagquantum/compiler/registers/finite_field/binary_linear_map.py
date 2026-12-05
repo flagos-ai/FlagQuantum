@@ -6,7 +6,8 @@
 
 from math import gcd
 
-from ....core._binary_matrix import BinaryMatrix
+from flagquantum.core.types._binary_matrix import BinaryMatrix
+
 from ....core.ir import Instruction
 from ..._component_trace.trace import ComponentCall
 from ...artifacts.reversible_phase import ReversiblePhaseProgram

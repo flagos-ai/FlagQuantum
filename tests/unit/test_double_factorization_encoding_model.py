@@ -21,15 +21,15 @@ from examples.algorithms.double_factorization_resources import (
     notebook_models,
     notebook_signatures,
 )
-from flagquantum.algorithms.primitives.chemistry_number_phase import (
-    ChemistryNumberPhase,
-)
-from flagquantum.algorithms.primitives.double_factorization_block_encoding import (
+from flagquantum.algorithms.chemistry.factorization.double_factorization_block_encoding import (
     DoubleFactorizationBlockEncoding as ExecutableDoubleFactorization,
 )
-from flagquantum.algorithms.primitives.double_factorization_encoding_model import (
+from flagquantum.algorithms.chemistry.factorization.double_factorization_encoding_model import (
     source_double_factorization_block_encoding_cost,
     source_double_factorization_one_body_cost,
+)
+from flagquantum.algorithms.chemistry.models.chemistry_number_phase import (
+    ChemistryNumberPhase,
 )
 from flagquantum.compiler._component_trace.call_graph import modeled_call_graph
 from flagquantum.compiler._component_trace.resource_model import (

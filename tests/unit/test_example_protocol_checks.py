@@ -33,7 +33,7 @@ from flagquantum.compiler._component_trace.program_call_graph import (
     program_component_call_graph,
 )
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.core.types.registers import Register
 from tests.unit.test_component_expansion import _hierarchy
 from tools.development.component_report import CHECK_COLUMNS, record_for_example
 

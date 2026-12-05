@@ -6,12 +6,13 @@
 
 from collections.abc import Callable
 
-from ...compiler.formats.legacy_complex_phase_factories import (
+from flagquantum.ecosystem.legacy.complex_phase_factories import (
     ComplexPhaseContext,
     complex_phase_factories,
 )
+from flagquantum.ecosystem.legacy.unitary_block_factories import UnitaryPairOwner
+
 from ...compiler.formats.legacy_component_resolution import ComponentFactory
-from ...compiler.formats.legacy_unitary_block_factories import UnitaryPairOwner
 from ...compiler.registers.component_control import positive_control_signature
 from ...compiler.registers.lookup.arctan_lookup_component import arctan_lookup_program
 from ...compiler.registers.lookup.arctangent_declaration import ArctangentDeclaration

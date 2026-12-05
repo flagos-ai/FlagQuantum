@@ -28,12 +28,12 @@ from flagquantum.compiler.formats.legacy_registers import (
     serialize_registers,
 )
 from flagquantum.compiler.registers.control.control_predicate import ControlRegister
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     opaque_register_type,
     quantum_bit_type,
 )
-from flagquantum.core.ir.program.registers import Register, RegisterSide
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
 from flagquantum.core.value_math import SymbolicInt
 from flagquantum.errors import SerializationError
 from tests.unit.measurement_checks import forced_branch

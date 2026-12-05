@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 import sympy
 
-from flagquantum.algorithms.primitives.mean_estimation_operator import (
+from flagquantum.algorithms.estimation.mean_estimation_operator import (
     CodeForRandomVariable,
     MeanEstimationOperator,
 )
@@ -24,11 +24,11 @@ from flagquantum.compiler._component_trace.resource_model import ComponentCost, 
 from flagquantum.compiler.registers.resources.symbolic_resource_model import (
     SymbolicResourceFormula,
 )
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     bounded_unsigned_register_type,
     opaque_register_type,
 )
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.core.types.registers import Register
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 

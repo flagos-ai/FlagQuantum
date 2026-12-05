@@ -34,11 +34,11 @@ from flagquantum.compiler.formats.symbolic_modular_library import (
     ModularGraphKind,
     modular_component_library,
 )
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     montgomery_register_type,
     unsigned_register_type,
 )
-from flagquantum.core.ir.program.registers import Register, RegisterType
+from flagquantum.core.types.registers import Register, RegisterType
 from flagquantum.core.value_math import SymbolicInt
 from tests.unit.test_legacy_arithmetic_factories import _library
 
@@ -218,10 +218,10 @@ def test_native_library_consumes_existing_physical_owners_without_sdk(
     from flagquantum.compiler.formats.legacy_component_resolution import (
         resolve_component_program,
     )
-    from flagquantum.compiler.formats.legacy_modular_addition_factories import (
+    from flagquantum.ecosystem.legacy.modular_addition_factories import (
         modular_addition_factories,
     )
-    from flagquantum.compiler.formats.legacy_modular_subtraction_factories import (
+    from flagquantum.ecosystem.legacy.modular_subtraction_factories import (
         modular_subtraction_factories,
     )
     from tests.unit.test_modular_addition_component import bind_case

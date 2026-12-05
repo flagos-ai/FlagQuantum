@@ -1,13 +1,14 @@
 """Validate concrete quantum widths and encoded classical entry values."""
 
+from flagquantum.core.types.register_types import classical_bit_type, quantum_bit_type
+from flagquantum.core.types.registers import RegisterSide
+
 from ...core.ir.program import FunctionRecord
-from ...core.ir.program.register_types import classical_bit_type, quantum_bit_type
 from ...core.ir.program.register_verifier import (
     executable_classical_register_width,
     executable_register_width,
     register_port_types,
 )
-from ...core.ir.program.registers import RegisterSide
 from .classical_word_storage import classical_word_bits
 
 

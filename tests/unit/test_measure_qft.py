@@ -16,7 +16,7 @@ from flagquantum.circuit import Circuit
 from flagquantum.compiler._component_trace.resource_model import (
     estimate_component_resources,
 )
-from flagquantum.core.ir.program.registers import RegisterSide
+from flagquantum.core.types.registers import RegisterSide
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.qec.resources.estimation import estimate_ftqc_resources
 from tests.unit.measurement_checks import forced_branch

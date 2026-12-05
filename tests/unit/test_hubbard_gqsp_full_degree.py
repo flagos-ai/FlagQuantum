@@ -23,15 +23,15 @@ from unittest.mock import patch
 import pytest
 import torch
 
-from flagquantum.algorithms.primitives import hubbard_hamiltonian_gqsp as hubbard_module
+from flagquantum.algorithms.many_body.hubbard import hamiltonian_gqsp as hubbard_module
+from flagquantum.algorithms.many_body.hubbard.prepare import PrepareHubbard
+from flagquantum.algorithms.many_body.hubbard.select import SelectHubbard
 from flagquantum.algorithms.primitives.black_box_prepare import BlackBoxPrepare
 from flagquantum.algorithms.primitives.generalized_qsp import UnitaryEmitter
 from flagquantum.algorithms.primitives.hamiltonian_gqsp import (
     HamiltonianGQSP,
     hamiltonian_gqsp_source_graph,
 )
-from flagquantum.algorithms.primitives.hubbard_prepare import PrepareHubbard
-from flagquantum.algorithms.primitives.hubbard_select import SelectHubbard
 from flagquantum.compiler.registers.layout.partition import (
     RegisterLayout,
     partition_register,

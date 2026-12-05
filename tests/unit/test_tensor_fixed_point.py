@@ -234,12 +234,12 @@ def test_three_round_revisit_after_rank_exposes_sparse_structure(
 def test_same_register_consumer_with_captured_groups_and_phase_gradient(
     mixed: bool,
 ) -> None:
-    from flagquantum.core.ir.program.registers import (
+    from flagquantum.core.types.registers import (
         Register,
         RegisterSide,
         RegisterType,
     )
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.signatures import Signature
     from flagquantum.simulation.tensor_network.register_superoperator_binding import (
         contract_register_superoperator,
     )

@@ -12,12 +12,13 @@ from dataclasses import replace
 
 import numpy as np
 
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
+from flagquantum.core.types.signatures import Signature
+
 from ...core.ir import CircuitIR, Instruction
 from ...core.ir.program import FunctionRecord, ProgramRecord, verify_program_record
 from ...core.ir.program.register_bindings import RegisterBinding
-from ...core.ir.program.register_types import quantum_bit_type
-from ...core.ir.program.registers import Register, RegisterSide, RegisterType
-from ...core.ir.program.signatures import Signature
 from ...core.value_math import SymbolicInt
 from .component_builder import BindingCollection, ComponentProgramBuilder
 from .component_expansion import _has_call_decomposition

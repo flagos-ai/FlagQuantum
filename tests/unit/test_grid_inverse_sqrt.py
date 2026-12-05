@@ -2,7 +2,7 @@
 
 import pytest
 
-from flagquantum.algorithms.primitives.grid_inverse_sqrt import (
+from flagquantum.algorithms.chemistry.grid.inverse_sqrt import (
     grid_inverse_sqrt_qrom_data,
     source_grid_inverse_sqrt_newton_cost,
     source_grid_inverse_sqrt_newton_signature,
@@ -26,8 +26,8 @@ def test_inverse_sqrt_labels_match_locked_source(newton):
         PolynmomialEvaluationInverseSquareRoot,
     )
 
-    from flagquantum.drawer.chemistry_symbols import inverse_sqrt_qubit_symbol
-    from flagquantum.drawer.register_score import RegisterStep
+    from flagquantum.drawer.registers.register_score import RegisterStep
+    from flagquantum.drawer.symbols.chemistry_symbols import inverse_sqrt_qubit_symbol
 
     original = (
         NewtonRaphsonApproxInverseSquareRoot(4, 5, 7)

@@ -14,7 +14,7 @@ from itertools import product
 
 import pytest
 
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.core.types.registers import Register
 from flagquantum.ecosystem.cirq._control_values import (
     export_control_values,
     import_control_values,
@@ -106,7 +106,7 @@ def test_classical_storage_rejected_at_quantum_boundary(kind: str) -> None:
 def test_unsupported_clauses_shapes_widths_and_symbolic_metadata() -> None:
     from sympy import Symbol
 
-    from flagquantum.core.ir.program.register_types import unsigned_register_type
+    from flagquantum.core.types.register_types import unsigned_register_type
 
     dtype, _ = pair("bit")
     register = Register("q", dtype)
@@ -126,7 +126,7 @@ def test_unsupported_clauses_shapes_widths_and_symbolic_metadata() -> None:
     unknown = Register("q", type(dtype)("unknown", 1))
     with pytest.raises(ValueError, match="scalar bit codec"):
         export_control_values((unknown,), (np.array(0),))
-    from flagquantum.core.ir.program.register_types import fixed_point_register_type
+    from flagquantum.core.types.register_types import fixed_point_register_type
 
     fixed = Register("q", fixed_point_register_type(2, 1))
     _, fixed_values = import_control_values(

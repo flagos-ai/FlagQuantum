@@ -6,7 +6,8 @@
 
 from collections.abc import Sequence
 
-from ....core.classical_dataflow import ClassicalXor
+from flagquantum.core.classical.dataflow import ClassicalXor
+
 from ....core.ir import Instruction
 from ...artifacts.operand_identity import OperandIdentity
 from ..arithmetic.carry_parity import _Coefficient

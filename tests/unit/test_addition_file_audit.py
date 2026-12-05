@@ -43,10 +43,10 @@ from flagquantum.compiler.registers.component_graph import iter_component_calls
 from flagquantum.compiler.registers.component_tensor_expansion import (
     expand_components_for_tensor,
 )
-from flagquantum.drawer.addition_symbols import (
+from flagquantum.drawer.registers.register_score import RegisterStep
+from flagquantum.drawer.symbols.addition_symbols import (
     addition_qubit_symbol,
 )
-from flagquantum.drawer.register_score import RegisterStep
 from flagquantum.simulation.tensor_network.component_dense import (
     contract_component_tensors,
 )

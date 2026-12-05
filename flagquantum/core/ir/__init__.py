@@ -390,7 +390,7 @@ class Instruction:
         object.__setattr__(self, "metadata", dict(self.metadata))
 
         if name == "classical_xor":
-            from ..classical_dataflow import parse_classical_xor
+            from flagquantum.core.classical.dataflow import parse_classical_xor
 
             parse_classical_xor(self)
             return

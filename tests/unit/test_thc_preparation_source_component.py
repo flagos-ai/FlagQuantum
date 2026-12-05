@@ -15,9 +15,6 @@ import pytest
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_thc_preparation_factories import (
-    thc_preparation_factories,
-)
 from flagquantum.compiler.registers.component_definition_match import (
     matches_component_definition,
 )
@@ -26,6 +23,9 @@ from flagquantum.compiler.registers.sorting.contiguous_index_component import (
     contiguous_index_program,
 )
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
+from flagquantum.ecosystem.legacy.thc_preparation_factories import (
+    thc_preparation_factories,
+)
 from flagquantum.errors import SerializationError
 from tests.unit.preparation_reference import preparation_terminals
 from tests.unit.test_component_hierarchy_control import compare_layers

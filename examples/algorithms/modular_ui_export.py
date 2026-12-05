@@ -16,6 +16,10 @@ from functools import partial
 from pathlib import Path
 from typing import TypeAlias
 
+from flagquantum_validation.component_examples import (
+    ComponentDocumentation,
+    ComponentExample,
+)
 from sympy import Symbol
 
 from examples.algorithms.modular_addition_catalog import modular_addition_examples
@@ -24,35 +28,31 @@ from examples.algorithms.modular_multiplication_catalog import (
     modular_multiplication_examples,
 )
 from examples.algorithms.modular_subtraction_catalog import modular_subtraction_examples
-from flagquantum.algorithms.primitives.elliptic_curve_addition import (
+from flagquantum.algorithms.cryptography.elliptic_curve_addition import (
     elliptic_curve_addition_signature,
 )
-from flagquantum.algorithms.primitives.elliptic_curve_double_phase import (
+from flagquantum.algorithms.cryptography.elliptic_curve_double_phase import (
     elliptic_curve_double_phase_source_graph,
 )
-from flagquantum.algorithms.primitives.elliptic_curve_fixed_point import (
+from flagquantum.algorithms.cryptography.elliptic_curve_fixed_point import (
     EllipticCurveFixedPointAddition,
 )
-from flagquantum.algorithms.primitives.elliptic_curve_phase_estimation import (
+from flagquantum.algorithms.cryptography.elliptic_curve_phase_estimation import (
     elliptic_curve_phase_signature,
 )
-from flagquantum.algorithms.primitives.elliptic_curve_point import ECPoint
-from flagquantum.algorithms.primitives.elliptic_curve_window_addition import (
+from flagquantum.algorithms.cryptography.elliptic_curve_point import ECPoint
+from flagquantum.algorithms.cryptography.elliptic_curve_window_addition import (
     EllipticCurveWindowAddition,
 )
+from flagquantum.algorithms.cryptography.rsa_phase_estimation import RSAPhaseEstimation
 from flagquantum.algorithms.primitives.modular_exponentiation import (
     ModularExponentiation,
 )
-from flagquantum.algorithms.primitives.rsa_phase_estimation import RSAPhaseEstimation
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.core.ir.program import FunctionRecord
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.register_score_data import register_score_data
-from flagquantum_validation.component_examples import (
-    ComponentDocumentation,
-    ComponentExample,
-)
+from flagquantum.core.types.signatures import Signature
+from flagquantum.drawer.components.component_score import component_register_score
+from flagquantum.drawer.registers.register_score_data import register_score_data
 from tools.development.component_ui_export import (
     component_filename,
     export_component_ui,

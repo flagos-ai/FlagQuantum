@@ -22,21 +22,21 @@ from flagquantum.compiler.registers.finite_field.polynomial_addition_component i
 )
 from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.core.ir.program.register_verifier import logical_register_width
-from flagquantum.core.ir.program.registers import Register, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterType
+from flagquantum.core.types.signatures import Signature
 from flagquantum.core.value_math import bit_length
 from flagquantum.core.value_parameters import is_symbolic_value
-from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.partition_symbols import (
-    partition_qubit_symbol,
-    split_join_qubit_symbol,
-)
-from flagquantum.drawer.register_score import RegisterStep
-from flagquantum.drawer.register_score_data import (
+from flagquantum.drawer.components.component_score import component_register_score
+from flagquantum.drawer.registers.register_score import RegisterStep
+from flagquantum.drawer.registers.register_score_data import (
     MusicalScoreData,
     RegisterWireSymbolSupplier,
     SymbolClass,
     register_score_data,
+)
+from flagquantum.drawer.symbols.partition_symbols import (
+    partition_qubit_symbol,
+    split_join_qubit_symbol,
 )
 from flagquantum.simulation.classical.finite_field.addition import binary_field_encoding
 from flagquantum.simulation.classical.finite_field.polynomial_addition import (

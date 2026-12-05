@@ -28,7 +28,7 @@ from flagquantum.compiler.registers.arithmetic.subtraction_declaration import (
     SubtractFromDeclaration,
     SubtractionDeclaration,
 )
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     bounded_unsigned_register_type,
     montgomery_register_type,
     opaque_register_type,
@@ -36,7 +36,7 @@ from flagquantum.core.ir.program.register_types import (
     signed_register_type,
     unsigned_register_type,
 )
-from flagquantum.core.ir.program.registers import RegisterType
+from flagquantum.core.types.registers import RegisterType
 from tests.unit.test_subtraction_file_audit import _key
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

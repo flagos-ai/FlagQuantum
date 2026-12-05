@@ -38,7 +38,7 @@ from flagquantum.compiler._component_trace.width_schedule import (
     WidthStep,
     estimate_connection_width,
 )
-from flagquantum.drawer.call_graph import (
+from flagquantum.drawer.resources.call_graph import (
     GateAggregation,
     export_resource_call_graph_dot,
     render_call_graph_svg,

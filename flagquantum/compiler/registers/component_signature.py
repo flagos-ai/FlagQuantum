@@ -9,8 +9,9 @@ from collections.abc import Iterator, Mapping
 
 import numpy as np
 
+from flagquantum.core.types.registers import Register, RegisterSide
+
 from ...core.ir.program.register_bindings import RegisterBinding
-from ...core.ir.program.registers import Register, RegisterSide
 
 
 def infer_output_registers(

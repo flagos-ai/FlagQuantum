@@ -10,15 +10,15 @@ Run with python -m examples.algorithms.double_factorization_resources.
 
 from dataclasses import asdict
 
-from flagquantum.algorithms.primitives.double_factorization_encoding_model import (
+from flagquantum.algorithms.chemistry.factorization.double_factorization_encoding_model import (
     source_double_factorization_block_encoding_cost,
     source_double_factorization_one_body_cost,
     source_double_factorization_one_body_signature,
 )
-from flagquantum.algorithms.primitives.double_factorization_encoding_model import (
+from flagquantum.algorithms.chemistry.factorization.double_factorization_encoding_model import (
     source_double_factorization_block_signature as double_factorization_block_signature,
 )
-from flagquantum.algorithms.primitives.double_factorization_prepare_model import (
+from flagquantum.algorithms.chemistry.factorization.double_factorization_prepare_model import (
     source_double_factorization_indexed_data_cost,
     source_double_factorization_indexed_data_signature,
     source_double_factorization_inner_prepare_cost,
@@ -28,8 +28,8 @@ from flagquantum.algorithms.primitives.double_factorization_prepare_model import
 )
 from flagquantum.compiler._component_trace.call_graph import modeled_call_graph
 from flagquantum.compiler._component_trace.resource_model import ComponentCost
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.drawer.register_score import (
+from flagquantum.core.types.signatures import Signature
+from flagquantum.drawer.registers.register_score import (
     RegisterScore,
     RegisterStep,
     layout_register_score,

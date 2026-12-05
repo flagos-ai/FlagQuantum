@@ -13,7 +13,7 @@ except ModuleNotFoundError:
 from flagquantum.compiler.registers.classical_word_storage import classical_word_bits
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.register_binding import bind_register_program
-from flagquantum.core.classical_dataflow import parse_classical_xor
+from flagquantum.core.classical.dataflow import parse_classical_xor
 from flagquantum.core.ir.program import (
     BlockRecord,
     ConditionRef,
@@ -22,7 +22,7 @@ from flagquantum.core.ir.program import (
     ProgramRecord,
     ValueRef,
 )
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     classical_bounded_unsigned_register_type,
     classical_fixed_point_register_type,
     classical_montgomery_register_type,
@@ -31,8 +31,8 @@ from flagquantum.core.ir.program.register_types import (
     classical_unsigned_register_type,
     quantum_bit_type,
 )
-from flagquantum.core.ir.program.registers import Register, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterType
+from flagquantum.core.types.signatures import Signature
 from flagquantum.simulation.classical.components.register_codec import (
     encode_register_value,
 )

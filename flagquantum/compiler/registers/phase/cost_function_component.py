@@ -4,9 +4,10 @@
 
 """Compose owned evaluation, variable phase and exact evaluation erasure calls."""
 
+from flagquantum.core.types.registers import RegisterSide
+from flagquantum.core.types.signatures import Signature
+
 from ....core.ir.program import ProgramRecord
-from ....core.ir.program.registers import RegisterSide
-from ....core.ir.program.signatures import Signature
 from ..component_builder import ComponentProgramBuilder
 
 

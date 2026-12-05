@@ -25,8 +25,8 @@ from flagquantum.compiler.registers.primitives.always_component import (
     always_component_program,
 )
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.registers import RegisterSide
-from flagquantum.drawer.register_score_data import RegisterWireSymbolSupplier
+from flagquantum.core.types.registers import RegisterSide
+from flagquantum.drawer.registers.register_score_data import RegisterWireSymbolSupplier
 
 
 def addition_child_decomposition(

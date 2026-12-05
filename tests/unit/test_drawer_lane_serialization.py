@@ -7,15 +7,15 @@ from pathlib import Path
 
 import pytest
 
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     classical_bit_type,
     classical_unsigned_register_type,
     opaque_register_type,
     quantum_bit_type,
 )
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.drawer.register_lanes import LaneSegment, RegisterLaneManager
-from flagquantum.drawer.register_score_data import (
+from flagquantum.core.types.registers import Register
+from flagquantum.drawer.registers.register_lanes import LaneSegment, RegisterLaneManager
+from flagquantum.drawer.registers.register_score_data import (
     MusicalScoreData,
     SymbolClass,
     export_register_score_json,

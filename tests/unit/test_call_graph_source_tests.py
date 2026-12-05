@@ -34,7 +34,7 @@ from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
 from flagquantum.compiler._component_trace.terminal_t_cost import (
     _terminal_resource_callees,
 )
-from flagquantum.drawer.call_graph import (
+from flagquantum.drawer.resources.call_graph import (
     export_call_graph_dot,
     export_resource_call_graph_dot,
     format_call_graph_markdown,

@@ -16,6 +16,7 @@ from math import prod
 import pytest
 from sympy import Symbol
 
+from flagquantum.compiler.lowering.register_program import lower_register_program
 from flagquantum.compiler.registers.component_adjoint import adjoint_component_calls
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.component_classical_control import (
@@ -23,7 +24,6 @@ from flagquantum.compiler.registers.component_classical_control import (
 )
 from flagquantum.compiler.registers.layout.component_cast import cast_word_function
 from flagquantum.compiler.registers.register_binding import bind_register_program
-from flagquantum.compiler.registers.register_programs import lower_register_program
 from flagquantum.core.ir.program import (
     BlockRecord,
     ConditionRef,
@@ -33,17 +33,17 @@ from flagquantum.core.ir.program import (
     ValueRef,
     verify_program_record,
 )
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.ir.program.register_verifier import (
+    executable_classical_register_width,
+)
+from flagquantum.core.types.register_types import (
     classical_bit_type,
     classical_signed_register_type,
     classical_unsigned_register_type,
     quantum_bit_type,
 )
-from flagquantum.core.ir.program.register_verifier import (
-    executable_classical_register_width,
-)
-from flagquantum.core.ir.program.registers import Register, RegisterSide, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
+from flagquantum.core.types.signatures import Signature
 from tests.unit.test_classical_word_program import TYPES
 from tests.unit.test_classical_word_write_contract import FIELD_TYPES
 from tests.unit.test_classical_word_writes import execute

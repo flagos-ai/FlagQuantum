@@ -24,8 +24,8 @@ from qualtran.resource_counting import (
     get_cost_value,
 )
 
-from flagquantum.algorithms.kxor_instance import Constraint, KXorInstance
-from flagquantum.algorithms.kxor_loading import (
+from flagquantum.algorithms.optimization.kxor.instance import Constraint, KXorInstance
+from flagquantum.algorithms.optimization.kxor.loading import (
     LoadConstraintScopes,
     LoadUniqueScopeIndex,
     PRGAUniqueConstraintRHS,

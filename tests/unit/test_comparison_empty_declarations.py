@@ -19,9 +19,6 @@ import pytest
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum import Circuit
-from flagquantum.compiler.formats.legacy_comparison_factories import (
-    comparison_factories,
-)
 from flagquantum.compiler.formats.legacy_component_library import (
     deserialize_component_library,
     serialize_component_library,
@@ -35,11 +32,14 @@ from flagquantum.compiler.registers.comparison.comparison_resource_model import 
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
-from flagquantum.core.ir.program.register_types import quantum_bit_type
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
 from flagquantum.ecosystem._default_linear_combination_oracles import _signature
 from flagquantum.ecosystem.cirq._register_import import import_cirq_register_gate
+from flagquantum.ecosystem.legacy.comparison_factories import (
+    comparison_factories,
+)
 from flagquantum.simulation.unitary import get_unitary
 from tests.unit.test_comparison_component import allocation_order
 from tests.unit.test_legacy_arithmetic_factories import _library

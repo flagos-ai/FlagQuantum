@@ -11,7 +11,7 @@ from flagquantum.compiler.registers.primitives.and_compute import (
     and_uncompute_ir,
 )
 from flagquantum.core.ir import Instruction
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 
 
 def large_fixture_signature(n_select: int) -> Signature:

@@ -21,7 +21,7 @@ from flagquantum.compiler.registers.sorting.bitonic_declaration import (
     BitonicMergeDeclaration,
     BitonicSortDeclaration,
 )
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 
 SortingExample = tuple[str, Signature, dict[Hashable, SymbolicInt]]
 

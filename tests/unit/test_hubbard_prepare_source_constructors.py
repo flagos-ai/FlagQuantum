@@ -22,7 +22,7 @@ import pytest
 import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
-from flagquantum.algorithms.primitives.hubbard_prepare import PrepareHubbard
+from flagquantum.algorithms.many_body.hubbard.prepare import PrepareHubbard
 from flagquantum.compiler._component_trace.resource_model import (
     estimate_component_resources,
 )
@@ -33,14 +33,14 @@ from flagquantum.compiler.formats.legacy_component_library import (
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_hubbard_prepare_factories import (
-    hubbard_prepare_factories,
-)
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import verify_program_record
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.ecosystem._packed_oracle_component_library import (
     packed_oracle_library_factories,
+)
+from flagquantum.ecosystem.legacy.hubbard_prepare_factories import (
+    hubbard_prepare_factories,
 )
 from flagquantum.runtime.dynamic.execution import run_dynamic
 from tests.unit.measurement_certificate import certify_erasure_histories

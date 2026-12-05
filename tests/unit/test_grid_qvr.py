@@ -6,7 +6,7 @@ import pytest
 import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
-from flagquantum.algorithms.primitives.grid_qvr import (
+from flagquantum.algorithms.chemistry.grid.qvr import (
     grid_qvr_ir,
     source_grid_qvr_cost,
     source_grid_qvr_signature,

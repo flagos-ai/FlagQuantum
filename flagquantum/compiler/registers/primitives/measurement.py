@@ -13,7 +13,8 @@
 
 from dataclasses import dataclass
 
-from ....core.classical_dataflow import ClassicalXor
+from flagquantum.core.classical.dataflow import ClassicalXor
+
 from ....core.ir import Instruction
 
 

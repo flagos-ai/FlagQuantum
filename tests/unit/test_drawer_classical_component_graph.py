@@ -26,13 +26,13 @@ from flagquantum.compiler.registers.control.control_predicate import ControlRegi
 from flagquantum.compiler.registers.control.multi_control import multi_and_stages
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
-from flagquantum.core.ir.program.registers import Register, RegisterSide, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.drawer.classical_component_graph import (
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
+from flagquantum.core.types.signatures import Signature
+from flagquantum.drawer.components.classical_component_graph import (
     export_classical_component_graph_dot,
 )
-from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.register_graph import register_connections
+from flagquantum.drawer.components.component_score import component_register_score
+from flagquantum.drawer.registers.register_graph import register_connections
 from flagquantum.simulation.classical.arithmetic.conjunction import and_classical_values
 from flagquantum.simulation.classical.components.state import ComponentClassicalState
 from tests.unit.test_graphviz_notebook import normalized_table
@@ -283,7 +283,7 @@ def test_closed_state_child_effect_lifetimes_and_real_render(tmp_path: Path) -> 
     from flagquantum.compiler.registers.component_classical_vectors import (
         flank_component_with_classical_vectors,
     )
-    from flagquantum.drawer.call_graph import render_call_graph_svg
+    from flagquantum.drawer.resources.call_graph import render_call_graph_svg
 
     record = flank_component_with_classical_vectors(twice_x(), {"q": 0}, {"q": 0})
 

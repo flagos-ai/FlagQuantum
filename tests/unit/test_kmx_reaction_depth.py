@@ -13,8 +13,8 @@ from flagquantum.compiler.artifacts.reaction_depth import (
 )
 from flagquantum.compiler.artifacts.reversible_phase import ReversiblePhaseOperation
 from flagquantum.compiler.formats.kmx import decode_kmx
-from flagquantum.compiler.formats.kmx_circuit import read_kmx_circuit
-from flagquantum.compiler.formats.kmx_debug import decode_kmx_debug
+from flagquantum.compiler.formats.kmx.kmx_circuit import read_kmx_circuit
+from flagquantum.compiler.formats.kmx.kmx_debug import decode_kmx_debug
 
 pytestmark = pytest.mark.unit
 

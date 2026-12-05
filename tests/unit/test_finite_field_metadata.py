@@ -13,7 +13,7 @@ except ModuleNotFoundError as _reference_import_error:
 import pytest
 
 from flagquantum.core.ir.program.register_verifier import executable_register_width
-from flagquantum.core.ir.program.registers import Register, RegisterType
+from flagquantum.core.types.registers import Register, RegisterType
 from flagquantum.simulation.classical.components.register_codec import (
     decode_register_bits,
     encode_register_bits,
@@ -137,8 +137,8 @@ def test_original_dense_type_loss_and_nonpower_of_two_domain_failures(
         bloq_to_dense_via_classical_action,
     )
 
-    from flagquantum.core.ir.program.registers import RegisterSide
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.registers import RegisterSide
+    from flagquantum.core.types.signatures import Signature
     from flagquantum.simulation.tensor_network.classical_action_tensor import (
         classical_action_tensor,
     )

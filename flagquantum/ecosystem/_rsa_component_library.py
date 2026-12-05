@@ -6,24 +6,25 @@
 
 from collections.abc import Mapping
 
-from ..algorithms.primitives.rsa_phase_estimation import RSAPhaseEstimation
-from ..compiler.formats.legacy_basis_vector_factories import (
+from flagquantum.algorithms.cryptography.rsa_phase_estimation import RSAPhaseEstimation
+from flagquantum.core.types.register_types import unsigned_register_type
+from flagquantum.core.types.registers import Register
+from flagquantum.ecosystem.legacy.basis_vector_factories import (
     basis_vector_factories,
     x_basis_vector_factories,
 )
+from flagquantum.ecosystem.legacy.modular_addition_factories import _integer
+from flagquantum.ecosystem.legacy.modular_multiplication_factories import (
+    modular_multiplication_factories,
+)
+from flagquantum.ecosystem.legacy.word_factories import _rename_program
+
 from ..compiler.formats.legacy_component_resolution import (
     ComponentFactory,
     ResolvedArgument,
 )
-from ..compiler.formats.legacy_modular_addition_factories import _integer
-from ..compiler.formats.legacy_modular_multiplication_factories import (
-    modular_multiplication_factories,
-)
-from ..compiler.formats.legacy_word_factories import _rename_program
 from ..compiler.registers.phase.rsa_phase_component import rsa_phase_estimation_program
 from ..core.ir.program import FunctionRecord, ProgramRecord
-from ..core.ir.program.register_types import unsigned_register_type
-from ..core.ir.program.registers import Register
 from ..core.value_math import SymbolicInt
 from ..errors import SerializationError
 from ._fourier_measurement_library import _measure, fourier_measurement_factories

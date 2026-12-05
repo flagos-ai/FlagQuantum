@@ -44,8 +44,8 @@ from flagquantum.compiler.registers.arithmetic.out_of_place_addition_component i
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
 from flagquantum.ecosystem.cirq._register_import import import_cirq_register_gate
 from flagquantum.simulation.classical.arithmetic.addition import (
     add_constant_classical_value,

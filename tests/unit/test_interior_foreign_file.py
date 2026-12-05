@@ -28,8 +28,8 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
 from flagquantum.compiler.registers.component_graph import iter_component_calls
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
 from flagquantum.simulation.classical.arithmetic.swap import swap_classical_values
 from flagquantum.simulation.classical.components.bit_binding import (
     allocate_classical_value,

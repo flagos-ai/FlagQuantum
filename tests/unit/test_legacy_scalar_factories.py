@@ -22,12 +22,12 @@ from flagquantum import Circuit
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_rotation_factories import rotation_factories
-from flagquantum.compiler.formats.legacy_scalar_factories import scalar_phase_factories
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
-from flagquantum.core.ir.program.register_types import quantum_bit_type
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register
+from flagquantum.ecosystem.legacy.rotation_factories import rotation_factories
+from flagquantum.ecosystem.legacy.scalar_factories import scalar_phase_factories
 from flagquantum.errors import SerializationError
 from tests.unit.test_legacy_arithmetic_factories import _library
 

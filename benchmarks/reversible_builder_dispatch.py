@@ -19,7 +19,7 @@ from flagquantum.compiler.registers.finite_field.coefficients import (
     ClassicalFieldCoefficient,
 )
 from flagquantum.compiler.registers.primitives._mixed_gates import _flip, _XBasisTarget
-from flagquantum.core.classical_dataflow import ClassicalXor
+from flagquantum.core.classical.dataflow import ClassicalXor
 from flagquantum.core.ir import CircuitIR, Instruction, IRValidationError
 
 _WIDTH = 256

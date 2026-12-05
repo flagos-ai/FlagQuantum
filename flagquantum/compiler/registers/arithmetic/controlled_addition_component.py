@@ -9,12 +9,13 @@ from dataclasses import replace
 
 import numpy as np
 
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import RegisterType
+from flagquantum.core.types.signatures import Signature
+
 from ....core.ir.program import ProgramRecord
 from ....core.ir.program.register_bindings import RegisterBinding
-from ....core.ir.program.register_types import quantum_bit_type
 from ....core.ir.program.register_verifier import executable_register_width
-from ....core.ir.program.registers import RegisterType
-from ....core.ir.program.signatures import Signature
 from ..component_adjoint import adjoint_component_program
 from ..component_builder import ComponentProgramBuilder
 from ..component_rebindings import join_word_function, split_word_function

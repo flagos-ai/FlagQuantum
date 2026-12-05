@@ -16,11 +16,11 @@ from typing import Any
 
 import pytest
 
-from flagquantum.algorithms.primitives.hubbard_majorana import HubbardMajorana
-from flagquantum.algorithms.primitives.hubbard_prepare import PrepareHubbard
-from flagquantum.algorithms.primitives.hubbard_select import SelectHubbard
-from flagquantum.algorithms.primitives.hubbard_spin_up import HubbardSpinUpZ
-from flagquantum.algorithms.primitives.hubbard_walk import HubbardWalk
+from flagquantum.algorithms.many_body.hubbard.majorana import HubbardMajorana
+from flagquantum.algorithms.many_body.hubbard.prepare import PrepareHubbard
+from flagquantum.algorithms.many_body.hubbard.select import SelectHubbard
+from flagquantum.algorithms.many_body.hubbard.spin_up import HubbardSpinUpZ
+from flagquantum.algorithms.many_body.hubbard.walk import HubbardWalk
 from flagquantum.compiler._component_trace.resource_model import (
     estimate_component_resources,
 )

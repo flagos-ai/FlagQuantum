@@ -36,7 +36,7 @@ from flagquantum.compiler.registers.component_definition_match import (
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import verify_program_record
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     signed_register_type,
     unsigned_register_type,
 )
@@ -207,7 +207,7 @@ def test_doubling_complete_available_graph(
     from flagquantum.compiler.registers.modular.controlled_doubling_component import (
         controlled_modular_doubling_program,
     )
-    from flagquantum.core.ir.program.register_types import montgomery_register_type
+    from flagquantum.core.types.register_types import montgomery_register_type
 
     width, modulus = (3, 7) if montgomery else (2, 3)
     dtype = (
@@ -261,14 +261,14 @@ def test_doubling_constructor_transport(
     from flagquantum.compiler.formats.legacy_component_resolution import (
         resolve_component_program,
     )
-    from flagquantum.compiler.formats.legacy_modular_multiplication_factories import (
-        modular_multiplication_factories,
-    )
-    from flagquantum.compiler.formats.legacy_symbolic_modular_controls import (
-        symbolic_controlled_modular_doubling_program,
-    )
     from flagquantum.compiler.registers.modular.controlled_doubling_component import (
         controlled_modular_doubling_program,
+    )
+    from flagquantum.ecosystem.legacy.modular_multiplication_factories import (
+        modular_multiplication_factories,
+    )
+    from flagquantum.ecosystem.legacy.symbolic_modular_controls import (
+        symbolic_controlled_modular_doubling_program,
     )
     from tests.unit.test_legacy_arithmetic_factories import _library
 
@@ -425,7 +425,7 @@ def test_doubling_literal_gate_stream_all_histories(count: int, inverse: bool) -
 
 
 def _assert_doubling_source_composition(record: Any, source: Any) -> Counter[str]:
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.signatures import Signature
 
     record = _reachable(record, record.functions[0].name)
     terminals = atomic_leaves(record)
@@ -550,7 +550,7 @@ def test_existing_control_comparison_additional_layers(
     from flagquantum.compiler.registers.comparison.controlled_linear_component import (
         nested_controlled_greater_program,
     )
-    from flagquantum.core.ir.program.register_types import montgomery_register_type
+    from flagquantum.core.types.register_types import montgomery_register_type
 
     dtype = (
         unsigned_register_type(2) if kind == "uint" else montgomery_register_type(2, 3)

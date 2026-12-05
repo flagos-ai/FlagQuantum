@@ -18,9 +18,9 @@ except ModuleNotFoundError as _reference_import_error:
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.component_graph import iter_component_calls
 from flagquantum.core.ir.program import FunctionRecord
-from flagquantum.core.ir.program.register_types import quantum_bit_type
-from flagquantum.core.ir.program.registers import Register, RegisterSide
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
 from flagquantum.simulation.classical.arithmetic.bitwise import (
     bitwise_not_classical_value,
 )

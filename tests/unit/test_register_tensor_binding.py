@@ -20,7 +20,7 @@ except ModuleNotFoundError as _reference_import_error:
     unavailable_reference(_reference_import_error)
 
 from flagquantum.core.ir import Instruction
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from flagquantum.simulation.tensor_network.models import TensorNetworkNode
 from flagquantum.simulation.tensor_network.register_axis_groups import (
     register_tensor_label_groups,
@@ -289,7 +289,7 @@ def test_binding_retains_autograd_and_caller_storage() -> None:
     node = bind_register_tensor(matrix, signature, {"q": ((101,),)}, {"q": ((205,),)})
     assert node.tensor.data_ptr() == matrix.data_ptr()
     initial = TensorNetworkNode(torch.tensor([1, 0], dtype=torch.complex128), (101,))
-    from flagquantum.core.ir.program.registers import Register, RegisterSide
+    from flagquantum.core.types.registers import Register, RegisterSide
 
     state_signature = Signature(
         [Register("q", signature[0].dtype, side=RegisterSide.RIGHT)]
@@ -303,7 +303,7 @@ def test_binding_retains_autograd_and_caller_storage() -> None:
 
 
 def test_scalar_and_zero_bit_ports_need_no_connections() -> None:
-    from flagquantum.core.ir.program.registers import Register, RegisterType
+    from flagquantum.core.types.registers import Register, RegisterType
 
     signature = Signature(
         [

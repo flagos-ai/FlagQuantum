@@ -8,8 +8,8 @@ pytest.importorskip("numpy")
 
 import numpy as np
 
-from flagquantum.core.ir.program.registers import Register, RegisterSide, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
+from flagquantum.core.types.signatures import Signature
 from tests.unit.test_register_bindings import SourceContract
 from tests.unit.test_register_rebinding_contract import SourceRebindings
 

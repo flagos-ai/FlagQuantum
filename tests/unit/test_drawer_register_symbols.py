@@ -20,10 +20,13 @@ import pytest
 from flagquantum.compiler.registers.arithmetic.addition_component import (
     addition_component_program,
 )
-from flagquantum.core.ir.program.registers import Register, RegisterSide, RegisterType
-from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.register_score import RegisterStep, layout_register_score
-from flagquantum.drawer.register_score_data import (
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
+from flagquantum.drawer.components.component_score import component_register_score
+from flagquantum.drawer.registers.register_score import (
+    RegisterStep,
+    layout_register_score,
+)
+from flagquantum.drawer.registers.register_score_data import (
     PortSide,
     RegisterWireSymbolSupplier,
     SymbolClass,
@@ -366,8 +369,10 @@ def test_final_return_order_drives_stateful_callbacks_and_existing_consumers(
     from qualtran.bloqs.basic_gates import Hadamard
     from qualtran.drawing import get_musical_score_data
 
-    from flagquantum.drawer.register_score_html import export_register_score_html
-    from flagquantum.drawer.register_score_mpl import draw_register_score
+    from flagquantum.drawer.registers.register_score_html import (
+        export_register_score_html,
+    )
+    from flagquantum.drawer.registers.register_score_mpl import draw_register_score
 
     matplotlib.use("Agg")
     try:

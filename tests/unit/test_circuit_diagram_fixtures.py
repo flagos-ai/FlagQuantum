@@ -7,8 +7,8 @@ from pathlib import Path
 import pytest
 
 from flagquantum.compiler.formats.kmb import decode_kmb, encode_kmb
-from flagquantum.compiler.formats.kmb_operations import OPERATION_CODES
-from flagquantum.drawer.reversible_phase_diagram import render_circuit_text
+from flagquantum.compiler.formats.kmb.operations import OPERATION_CODES
+from flagquantum.drawer.reversible_phase.text import render_circuit_text
 from tests.unit.circuit_diagram_fixtures import (
     circuit_with_every_operation,
     diagram_failure,

@@ -5,16 +5,17 @@ from collections.abc import Hashable, Mapping
 from dataclasses import asdict
 from pathlib import Path
 
-from examples.algorithms import register_component_tutorial
-from examples.algorithms.register_component_tutorial import WordSwap
-from flagquantum.compiler._component_trace.call_graph import SymbolAllocator
-from flagquantum.compiler._component_trace.resource_model import ComponentCost
-from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.register_score_data import register_score_data
 from flagquantum_validation.component_examples import (
     ComponentDocumentation,
     ComponentExample,
 )
+
+from examples.algorithms import register_component_tutorial
+from examples.algorithms.register_component_tutorial import WordSwap
+from flagquantum.compiler._component_trace.call_graph import SymbolAllocator
+from flagquantum.compiler._component_trace.resource_model import ComponentCost
+from flagquantum.drawer.components.component_score import component_register_score
+from flagquantum.drawer.registers.register_score_data import register_score_data
 from tools.development.component_ui_export import (
     component_filename,
     export_component_ui,

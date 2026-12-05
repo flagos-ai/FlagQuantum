@@ -34,7 +34,7 @@ from flagquantum.compiler._component_trace.resource_model import (
 )
 from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
 from flagquantum.compiler._component_trace.terminal_t_cost import query_terminal_t_cost
-from flagquantum.drawer.flame_graph import iter_resource_flame_graph_data
+from flagquantum.drawer.resources.flame_graph import iter_resource_flame_graph_data
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 

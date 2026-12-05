@@ -12,7 +12,7 @@ except ModuleNotFoundError as _reference_import_error:
     unavailable_reference(_reference_import_error)
 import pytest
 
-from flagquantum.core.ir.program.register_types import classical_bit_type
+from flagquantum.core.types.register_types import classical_bit_type
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 

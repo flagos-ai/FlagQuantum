@@ -21,9 +21,6 @@ import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum import Circuit
-from flagquantum.compiler.formats.legacy_bookkeeping_factories import (
-    bookkeeping_factories,
-)
 from flagquantum.compiler.formats.legacy_component_library import (
     ComponentLibrary,
     deserialize_component_library,
@@ -34,22 +31,25 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
     ResolvedArgument,
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_fixed_gate_factories import (
-    fixed_gate_factories,
-)
-from flagquantum.compiler.formats.legacy_word_factories import word_factories
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import (
     FunctionRecord,
     ProgramRecord,
     verify_program_record,
 )
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     opaque_register_type,
     unsigned_register_type,
 )
-from flagquantum.core.ir.program.registers import RegisterType
+from flagquantum.core.types.registers import RegisterType
 from flagquantum.ecosystem._component_library import bitwise_library_factories
+from flagquantum.ecosystem.legacy.bookkeeping_factories import (
+    bookkeeping_factories,
+)
+from flagquantum.ecosystem.legacy.fixed_gate_factories import (
+    fixed_gate_factories,
+)
+from flagquantum.ecosystem.legacy.word_factories import word_factories
 from flagquantum.errors import SerializationError
 from tests.unit.test_register_constant_addition import reference_arithmetic_gates
 from tests.unit.test_register_subtraction import assert_source
@@ -317,7 +317,7 @@ def test_constant_encoding_entire_small_source_domain_and_refusals(dtype: str) -
 
 def test_on_each_keeps_child_dependencies_in_the_enclosing_namespace() -> None:
     from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.signatures import Signature
 
     source = import_module("qualtran.bloqs.basic_gates").XGate()
     primitive = resolve_component_program(
@@ -349,7 +349,7 @@ def test_controlled_complement_dependency_context_and_symbolic_boundary() -> Non
     from flagquantum.compiler.formats.legacy_component_arguments import (
         ControlSpecification,
     )
-    from flagquantum.core.ir.program.register_types import quantum_bit_type
+    from flagquantum.core.types.register_types import quantum_bit_type
     from flagquantum.ecosystem._component_library import bitwise_library_factories
 
     np = pytest.importorskip("numpy")

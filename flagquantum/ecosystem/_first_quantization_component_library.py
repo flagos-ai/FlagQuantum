@@ -9,18 +9,25 @@ from collections.abc import Mapping
 from dataclasses import replace
 from functools import partial
 
-from ..algorithms.first_quantization import _first_quantization_declaration
-from ..algorithms.first_quantization_kinetic import _select_t_declaration
-from ..algorithms.first_quantization_potential import (
+from flagquantum.algorithms.chemistry.first_quantization.components import (
+    _first_quantization_declaration,
+)
+from flagquantum.algorithms.chemistry.first_quantization.kinetic import (
+    _select_t_declaration,
+)
+from flagquantum.algorithms.chemistry.first_quantization.potential import (
     _nuclear_phase_declaration,
     _select_uv_declaration,
 )
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+from flagquantum.ecosystem.legacy.modular_addition_factories import _integer
+from flagquantum.ecosystem.legacy.rotation_factories import _real_argument
+
 from ..compiler.formats.legacy_component_resolution import (
     ComponentFactory,
     ResolvedArgument,
 )
-from ..compiler.formats.legacy_modular_addition_factories import _integer
-from ..compiler.formats.legacy_rotation_factories import _real_argument
 from ..compiler.registers.component_adjoint import adjoint_component_calls
 from ..compiler.registers.control.first_quantization_selection_component import (
     first_quantization_selection_program,
@@ -29,8 +36,6 @@ from ..compiler.registers.preparation.first_quantization_preparation_component i
     first_quantization_preparation_program,
 )
 from ..core.ir.program import FunctionRecord, ProgramRecord
-from ..core.ir.program.registers import Register
-from ..core.ir.program.signatures import Signature
 from ..errors import SerializationError
 from ._kinetic_preparation_library import _kinetic, kinetic_preparation_factories
 from ._nu_preparation_library import _finite

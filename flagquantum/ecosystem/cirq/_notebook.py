@@ -10,7 +10,8 @@ from pathlib import Path
 from traceback import extract_stack
 from typing import Any
 
-from ...core.ir.program.registers import Register
+from flagquantum.core.types.registers import Register
+
 from ._decompose import decompose_cirq_once
 from ._legacy_t_complexity import cirq_t_complexity
 from ._register_export import _named_qubits, _register_shape

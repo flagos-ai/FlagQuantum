@@ -13,8 +13,8 @@ Symbolic support lazily imports SymPy only when noninteger metadata is inspected
 
 ```python
 from sympy import Symbol
-from flagquantum.core.ir.program.register_types import bounded_unsigned_register_type
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.core.types.register_types import bounded_unsigned_register_type
+from flagquantum.core.types.registers import Register
 from flagquantum.simulation.classical.components.domains import register_classical_domain
 from flagquantum.simulation.classical.components.typed_values import bind_typed_register_values
 

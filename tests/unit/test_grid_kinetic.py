@@ -7,7 +7,7 @@ from math import sqrt
 import pytest
 import torch
 
-from flagquantum.algorithms.primitives.grid_kinetic import (
+from flagquantum.algorithms.chemistry.grid.kinetic import (
     GridKineticEnergy,
     source_grid_kinetic_cost,
     source_grid_kinetic_signature,

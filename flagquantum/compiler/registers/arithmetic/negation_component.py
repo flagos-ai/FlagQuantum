@@ -7,10 +7,11 @@
 
 from functools import partial
 
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register, RegisterType
+from flagquantum.core.types.signatures import Signature
+
 from ....core.ir.program import ProgramRecord
-from ....core.ir.program.register_types import quantum_bit_type
-from ....core.ir.program.registers import Register, RegisterType
-from ....core.ir.program.signatures import Signature
 from ..bits.bitwise_component import bitwise_word_program
 from ..bits.bitwise_component_control import controlled_bitwise_word_program
 from ..component_builder import BindingCollection, ComponentProgramBuilder

@@ -17,7 +17,7 @@ from math import sqrt
 
 import pytest
 
-from flagquantum.algorithms.primitives.hubbard_select import SelectHubbard
+from flagquantum.algorithms.many_body.hubbard.select import SelectHubbard
 from flagquantum.compiler._component_trace.resource_comparison import (
     count_emitted_instructions,
 )

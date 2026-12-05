@@ -8,14 +8,17 @@ from collections.abc import Mapping
 
 import sympy
 
-from ..algorithms.kikuchi_guiding_state import ProbabilisticUncompute
+from flagquantum.algorithms.optimization.kxor.kikuchi_guiding_state import (
+    ProbabilisticUncompute,
+)
+from flagquantum.core.types.registers import Register
+from flagquantum.ecosystem.legacy.word_factories import _rename_program
+
 from ..compiler.formats.legacy_component_resolution import (
     ComponentFactory,
     ResolvedArgument,
 )
-from ..compiler.formats.legacy_word_factories import _rename_program
 from ..core.ir.program import FunctionRecord, ProgramRecord
-from ..core.ir.program.registers import Register
 from ..errors import SerializationError
 
 

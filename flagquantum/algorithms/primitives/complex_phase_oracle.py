@@ -8,6 +8,9 @@
 from dataclasses import dataclass, fields
 from typing import cast
 
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+
 from ...circuit import Circuit, _CircuitOperation
 from ...compiler._component_trace.qec_gate_cost import QECGateCost
 from ...compiler.registers.fixed_point.signed_phase import signed_fractional_phase_ir
@@ -26,8 +29,6 @@ from ...compiler.registers.resources.symbolic_resource_model import (
     SymbolicResourceFormula,
 )
 from ...core.ir import CircuitIR
-from ...core.ir.program.registers import Register
-from ...core.ir.program.signatures import Signature
 from ...core.value_math import SymbolicInt, smax
 from ._block_binding import _BoundBlockOperation, _capture_block, _validate_block_work
 

@@ -314,11 +314,11 @@ def test_lcu_declared_signature_exposes_only_through_junk() -> None:
     from flagquantum.algorithms.primitives.lcu_block_encoding import (
         source_lcu_block_signature,
     )
-    from flagquantum.core.ir.program.register_types import (
+    from flagquantum.core.types.register_types import (
         bounded_unsigned_register_type,
         opaque_register_type,
     )
-    from flagquantum.core.ir.program.registers import Register, RegisterSide
+    from flagquantum.core.types.registers import Register, RegisterSide
 
     @frozen
     class DirectedPrepare(PrepareOracle):

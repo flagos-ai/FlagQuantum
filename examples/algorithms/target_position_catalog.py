@@ -21,12 +21,12 @@ from flagquantum.compiler.registers.control.indexed_component_resource_model imp
     indexed_component_cost,
 )
 from flagquantum.core.ir import CircuitIR
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     bounded_unsigned_register_type,
     opaque_register_type,
 )
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
 
 Pauli = Literal["i", "x", "y", "z"]
 

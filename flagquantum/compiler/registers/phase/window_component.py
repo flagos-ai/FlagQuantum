@@ -4,14 +4,15 @@
 
 """Build allocated rectangular phase windows without algorithm ownership."""
 
-from ....core.ir import CircuitIR, Instruction
-from ....core.ir.program import FunctionRecord, ProgramRecord
-from ....core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     fixed_point_register_type,
     quantum_bit_type,
 )
-from ....core.ir.program.registers import Register, RegisterSide, RegisterType
-from ....core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
+from flagquantum.core.types.signatures import Signature
+
+from ....core.ir import CircuitIR, Instruction
+from ....core.ir.program import FunctionRecord, ProgramRecord
 from ....core.value_math import SymbolicInt
 from ..bits.on_each import on_each_word_program
 from ..component_builder import ComponentProgramBuilder

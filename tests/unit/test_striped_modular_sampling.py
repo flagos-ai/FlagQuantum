@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from flagquantum.compiler.formats.kmb import KmxRecord
-from flagquantum.core._fixed_width_integer import FixedWidthInteger
+from flagquantum.core.types._fixed_width_integer import FixedWidthInteger
 from flagquantum.simulation.basis.physical_basis_rng import _mt19937_64
 from flagquantum.simulation.basis.physical_basis_shots import (
     PackedBasisState,

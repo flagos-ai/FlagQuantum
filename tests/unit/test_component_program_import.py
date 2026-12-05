@@ -32,8 +32,8 @@ from flagquantum.core.ir.program import (
     ProgramRecord,
     verify_program_record,
 )
-from flagquantum.core.ir.program.registers import Register, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterType
+from flagquantum.core.types.signatures import Signature
 from flagquantum.simulation.unitary import get_unitary
 from tests.unit.test_component_graph import _native_trace, _source_trace
 from tests.unit.test_register_component_calls import SourceCalls
@@ -111,7 +111,7 @@ def test_partitioned_calls_follow_original_entry_and_full_complex_tensor(
     native = ComponentProgramBuilder(signature, allow_register_addition=left_only)
     # A left-only caller consumes its packed input and infers the child outputs.
     if left_only:
-        from flagquantum.core.ir.program.registers import RegisterSide
+        from flagquantum.core.types.registers import RegisterSide
 
         native = ComponentProgramBuilder(
             Signature(

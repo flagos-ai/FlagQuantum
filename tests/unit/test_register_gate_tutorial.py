@@ -28,9 +28,9 @@ from flagquantum.compiler.registers.component_control import quantum_control_sig
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
-from flagquantum.core.ir.program.register_types import quantum_bit_type
-from flagquantum.core.ir.program.registers import Register, RegisterSide
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
 from flagquantum.ecosystem.cirq._register_control import control_register_operation
 from flagquantum.ecosystem.cirq._register_export import _named_qubits, _register_shape
 from flagquantum.ecosystem.cirq._register_gate import RegisterCirqGate

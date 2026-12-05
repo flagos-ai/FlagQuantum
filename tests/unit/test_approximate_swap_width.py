@@ -29,7 +29,7 @@ from flagquantum.compiler._component_trace.terminal_t_cost import query_terminal
 from flagquantum.compiler.registers.resources.through_call_width import (
     through_call_width,
 )
-from flagquantum.drawer.call_graph import (
+from flagquantum.drawer.resources.call_graph import (
     GateAggregation,
     export_resource_call_graph_dot,
 )

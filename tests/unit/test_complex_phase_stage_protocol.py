@@ -32,10 +32,10 @@ def test_pauli_controls_merge_existing_toffoli_clause_in_source_order(
     from flagquantum.compiler.formats.legacy_component_arguments import (
         ControlSpecification,
     )
-    from flagquantum.compiler.formats.legacy_word_factories import _rename_program
-    from flagquantum.core.ir.program.register_types import quantum_bit_type
-    from flagquantum.core.ir.program.registers import RegisterType
+    from flagquantum.core.types.register_types import quantum_bit_type
+    from flagquantum.core.types.registers import RegisterType
     from flagquantum.ecosystem.cirq._complex_phase_ownership import _x_owner
+    from flagquantum.ecosystem.legacy.word_factories import _rename_program
     from tests.unit.measurement_certificate import certify_erasure_histories
     from tests.unit.sparse_register_execution import execute_sparse_register
     from tests.unit.test_mean_estimation_multiple_controls import bind
@@ -173,8 +173,8 @@ def test_zero_precision_source_model_counts_no_phase_calls_or_phase_work(
     from flagquantum.compiler.registers.resources.symbolic_resource_model import (
         SymbolicResourceFormula,
     )
-    from flagquantum.core.ir.program.register_types import opaque_register_type
-    from flagquantum.core.ir.program.registers import Register
+    from flagquantum.core.types.register_types import opaque_register_type
+    from flagquantum.core.types.registers import Register
 
     source = Source(ExampleSelect(width), 0)
     expected = get_cost_value(source, QECGatesCost())

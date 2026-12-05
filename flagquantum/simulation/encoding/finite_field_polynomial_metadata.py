@@ -1,6 +1,7 @@
 """Reconstruct numerical polynomial codecs through the existing field projection."""
 
-from ...core.ir.program.registers import RegisterType
+from flagquantum.core.types.registers import RegisterType
+
 from .finite_field_metadata import resolve_finite_field_encoding
 from .finite_field_polynomial_encoding import FiniteFieldPolynomialEncoding
 

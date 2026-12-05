@@ -7,10 +7,11 @@
 
 from dataclasses import replace
 
+from flagquantum.core.types.register_types import unsigned_register_type
+from flagquantum.core.types.registers import RegisterType
+
 from ....core.ir.program.register_bindings import RegisterBinding
-from ....core.ir.program.register_types import unsigned_register_type
 from ....core.ir.program.register_verifier import executable_register_width
-from ....core.ir.program.registers import RegisterType
 from ..bits.bitwise_component import bitwise_word_program
 from ..bits.sign_extension_component import sign_extension_program
 from ..component_builder import ComponentProgramBuilder

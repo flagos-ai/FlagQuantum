@@ -16,17 +16,20 @@ from pathlib import Path
 
 import pytest
 
-from flagquantum.algorithms.primitives.chemistry_number_phase import (
+from flagquantum.algorithms.chemistry.models.chemistry_number_phase import (
     ChemistryNumberPhase,
 )
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     opaque_register_type,
     quantum_bit_type,
 )
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.drawer.chemistry_symbols import number_phase_qubit_symbol
-from flagquantum.drawer.register_score import RegisterStep, layout_register_score
-from flagquantum.drawer.register_score_data import register_score_data
+from flagquantum.core.types.registers import Register
+from flagquantum.drawer.registers.register_score import (
+    RegisterStep,
+    layout_register_score,
+)
+from flagquantum.drawer.registers.register_score_data import register_score_data
+from flagquantum.drawer.symbols.chemistry_symbols import number_phase_qubit_symbol
 from tests.unit.test_drawer_component_score import assert_source_geometry
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

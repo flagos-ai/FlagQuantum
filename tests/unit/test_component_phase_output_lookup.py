@@ -9,7 +9,7 @@ except ModuleNotFoundError as _reference_import_error:
 import pytest
 
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from flagquantum.simulation.classical.components.state import ComponentClassicalState
 from flagquantum.simulation.classical.control.measurement import MeasurementOutcomePhase
 from tests.unit.test_classical_action_tensor import signature_from_source
@@ -125,8 +125,8 @@ def test_phase_cannot_resolve_a_previous_calls_same_named_output() -> None:
     # A typed rename is represented by ordinary return metadata, not a new op.
     from dataclasses import replace
 
-    from flagquantum.core.ir.program.registers import Register as NativeRegister
-    from flagquantum.core.ir.program.registers import RegisterSide
+    from flagquantum.core.types.registers import Register as NativeRegister
+    from flagquantum.core.types.registers import RegisterSide
 
     sig = signature_from_source(thru)
     leaf_builder = ComponentProgramBuilder(sig, name="first")

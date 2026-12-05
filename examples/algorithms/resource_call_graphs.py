@@ -25,7 +25,10 @@ from flagquantum.compiler._component_trace.resource_generalization import (
     ResourceCall,
 )
 from flagquantum.compiler._component_trace.resource_model import ComponentCost
-from flagquantum.drawer.call_graph import export_call_graph_dot, render_call_graph_svg
+from flagquantum.drawer.resources.call_graph import (
+    export_call_graph_dot,
+    render_call_graph_svg,
+)
 
 
 def annotated_example() -> (

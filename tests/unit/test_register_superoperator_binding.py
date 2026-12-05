@@ -12,8 +12,8 @@ except ModuleNotFoundError as _reference_import_error:
 import pytest
 import torch
 
-from flagquantum.core.ir.program.registers import Register, RegisterSide, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
+from flagquantum.core.types.signatures import Signature
 from flagquantum.simulation.tensor_network.conjugate_pairs import tensor_conjugate_pairs
 from flagquantum.simulation.tensor_network.measurement_copy import (
     z_measurement_copy_node,

@@ -11,7 +11,7 @@ from typing import TypedDict
 import pytest
 
 from flagquantum.compiler.formats.kmb import encode_kmb
-from flagquantum.compiler.formats.kmx_circuit import read_kmx_circuit
+from flagquantum.compiler.formats.kmx.kmx_circuit import read_kmx_circuit
 from flagquantum.ecosystem.kmx_sample import main, sample_registers
 from flagquantum.simulation.basis.physical_basis_shots import sample_basis_batch
 

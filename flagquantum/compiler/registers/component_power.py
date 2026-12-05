@@ -5,9 +5,10 @@
 
 """Repeat an owned register component through the existing call builder."""
 
+from flagquantum.core.types.registers import RegisterSide
+from flagquantum.core.types.signatures import Signature
+
 from ...core.ir.program import FunctionRecord, ProgramRecord
-from ...core.ir.program.registers import RegisterSide
-from ...core.ir.program.signatures import Signature
 from ...core.operator_schema import MAX_POWER_REPEATS
 from .component_builder import ComponentProgramBuilder
 

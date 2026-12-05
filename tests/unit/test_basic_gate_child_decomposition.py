@@ -21,7 +21,7 @@ from examples.algorithms.basic_gate_child_decomposition import child_decompositi
 from examples.algorithms.basic_gate_decomposition import decomposition_program
 from examples.algorithms.component_ui_dependencies import ComponentFunction
 from flagquantum.compiler.registers.component_expansion import _has_call_decomposition
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from tests.unit.test_component_graph import _native_trace, _source, _source_trace
 from tests.unit.test_register_gate_ui_export import (
     DECOMPOSITION_EXAMPLES,

@@ -25,9 +25,9 @@ from flagquantum.compiler.registers.component_classical_vectors import (
 from flagquantum.compiler.registers.component_graph import copy_component_program
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord, ValueRef, verify_program_record
-from flagquantum.core.ir.program.register_types import opaque_register_type
-from flagquantum.core.ir.program.registers import Register, RegisterSide
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.register_types import opaque_register_type
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
@@ -66,9 +66,6 @@ def test_complete_ket_bra_traversal_and_refused_execution(
         assert inverse.basis_vector == replace(descriptor, state=not descriptor.state)
         assert _adjoint_register_view(inverse, definition.name) == definition
         assert not verify_program_record(ProgramRecord((inverse,)))
-    from flagquantum.compiler.formats.legacy_basis_vector_factories import (
-        basis_vector_factories,
-    )
     from flagquantum.compiler.formats.legacy_component_export import (
         component_library_from_program,
     )
@@ -77,6 +74,9 @@ def test_complete_ket_bra_traversal_and_refused_execution(
     )
     from flagquantum.compiler.formats.legacy_component_resolution import (
         resolve_component_program,
+    )
+    from flagquantum.ecosystem.legacy.basis_vector_factories import (
+        basis_vector_factories,
     )
 
     declarations = {record.functions[0].name: ComponentDeclaration("fixture")}
@@ -137,9 +137,6 @@ def test_symbolic_width_and_empty_declarations_keep_values() -> None:
 def test_logical_basis_component_library_roundtrip(
     value: int | float | sympy.Expr, width: int | sympy.Expr
 ) -> None:
-    from flagquantum.compiler.formats.legacy_basis_vector_factories import (
-        basis_vector_factories,
-    )
     from flagquantum.compiler.formats.legacy_component_export import (
         component_library_from_program,
     )
@@ -150,6 +147,9 @@ def test_logical_basis_component_library_roundtrip(
     )
     from flagquantum.compiler.formats.legacy_component_resolution import (
         resolve_component_program,
+    )
+    from flagquantum.ecosystem.legacy.basis_vector_factories import (
+        basis_vector_factories,
     )
 
     function = integer_basis_function("state", opaque_register_type(width), value)

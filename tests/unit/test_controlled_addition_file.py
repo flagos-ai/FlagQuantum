@@ -27,9 +27,12 @@ from flagquantum.compiler.registers.arithmetic.controlled_addition import (
     controlled_add_ir,
 )
 from flagquantum.core.ir import CircuitIR
-from flagquantum.drawer.addition_symbols import addition_qubit_symbol
-from flagquantum.drawer.register_score import RegisterStep, layout_register_score
-from flagquantum.drawer.register_score_data import register_score_data
+from flagquantum.drawer.registers.register_score import (
+    RegisterStep,
+    layout_register_score,
+)
+from flagquantum.drawer.registers.register_score_data import register_score_data
+from flagquantum.drawer.symbols.addition_symbols import addition_qubit_symbol
 from flagquantum.ecosystem.cirq._register_emitter import import_register_emitter
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_register_constant_addition import reference_arithmetic_gates

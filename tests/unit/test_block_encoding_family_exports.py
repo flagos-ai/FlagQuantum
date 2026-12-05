@@ -50,8 +50,8 @@ from flagquantum.algorithms.primitives.tensor_product_block_encoding import (
 from flagquantum.algorithms.primitives.unitary_block_encoding import (
     UnitaryBlockEncoding,
 )
-from flagquantum.core.ir.program.register_types import opaque_register_type
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.core.types.register_types import opaque_register_type
+from flagquantum.core.types.registers import Register
 from flagquantum.core.value_math import SymbolicInt, SymbolicReal
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

@@ -14,7 +14,7 @@ from dataclasses import asdict
 
 import pytest
 
-from flagquantum.algorithms.primitives.single_factorization_resource_model import (
+from flagquantum.algorithms.chemistry.factorization.single_factorization_resource_model import (
     source_single_factorization_inner_prepare_cost,
     source_single_factorization_inner_prepare_signature,
     source_single_factorization_outer_prepare_cost,

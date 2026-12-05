@@ -13,7 +13,7 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.core.types.registers import Register
 from flagquantum.simulation.classical.arithmetic.bounded_integer_values import (
     validate_bounded_integer_array,
     validate_bounded_integer_value,

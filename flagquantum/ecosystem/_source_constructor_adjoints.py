@@ -2,12 +2,13 @@
 
 from collections.abc import Mapping
 
+from flagquantum.core.types.registers import Register
+
 from ..compiler.formats.legacy_component_resolution import (
     ComponentFactory,
     ResolvedArgument,
 )
 from ..core.ir.program import FunctionRecord, ProgramRecord
-from ..core.ir.program.registers import Register
 from ..errors import SerializationError
 
 

@@ -12,23 +12,23 @@ except ModuleNotFoundError as _dependency_error:
 
 import pytest
 
-from flagquantum.compiler.formats.legacy_auto_partition_factories import (
-    auto_partition_factories,
-)
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
-)
-from flagquantum.compiler.formats.legacy_composition_fixture_factories import (
-    composition_fixture_factories,
-)
-from flagquantum.compiler.formats.legacy_declared_fixture_factories import (
-    declared_fixture_factories,
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import (
     FunctionRecord,
     ProgramRecord,
     verify_program_record,
+)
+from flagquantum.ecosystem.legacy.auto_partition_factories import (
+    auto_partition_factories,
+)
+from flagquantum.ecosystem.legacy.composition_fixture_factories import (
+    composition_fixture_factories,
+)
+from flagquantum.ecosystem.legacy.declared_fixture_factories import (
+    declared_fixture_factories,
 )
 from flagquantum.errors import SerializationError
 from tests.unit.test_legacy_arithmetic_factories import _library

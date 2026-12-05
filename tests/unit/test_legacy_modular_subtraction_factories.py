@@ -19,11 +19,11 @@ import pytest
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_modular_subtraction_factories import (
+from flagquantum.core.ir.program import ProgramRecord, verify_program_record
+from flagquantum.core.types.register_types import unsigned_register_type
+from flagquantum.ecosystem.legacy.modular_subtraction_factories import (
     modular_subtraction_factories,
 )
-from flagquantum.core.ir.program import ProgramRecord, verify_program_record
-from flagquantum.core.ir.program.register_types import unsigned_register_type
 from flagquantum.errors import SerializationError
 from tests.unit.test_legacy_arithmetic_factories import _library
 from tests.unit.test_modular_addition_component import bind_case

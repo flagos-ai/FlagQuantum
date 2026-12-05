@@ -8,11 +8,12 @@
 
 from dataclasses import replace
 
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register
+
 from ...core.ir import CircuitIR
 from ...core.ir.program import FunctionRecord, Operation, ValueRef
 from ...core.ir.program.lowering import _lower_instructions
-from ...core.ir.program.register_types import quantum_bit_type
-from ...core.ir.program.registers import Register
 
 
 def bit_gate_function(

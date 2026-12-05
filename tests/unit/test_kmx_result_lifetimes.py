@@ -7,11 +7,11 @@ import pytest
 import torch
 
 from flagquantum.compiler.formats.kmx import decode_kmx, encode_kmx
-from flagquantum.compiler.formats.kmx_builder import KmxCircuitBuilder
+from flagquantum.compiler.formats.kmx.kmx_builder import KmxCircuitBuilder
 from flagquantum.compiler.lowering.reversible_phase_execution import (
     bind_reversible_phase_execution,
 )
-from flagquantum.core.classical_dataflow import ClassicalXor, parse_classical_xor
+from flagquantum.core.classical.dataflow import ClassicalXor, parse_classical_xor
 from tests.unit.measurement_checks import forced_branch
 
 pytestmark = pytest.mark.unit

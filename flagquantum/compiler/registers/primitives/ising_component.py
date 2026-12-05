@@ -4,9 +4,10 @@
 
 """Store ordered Ising rotations and periodic edges as typed component calls."""
 
+from flagquantum.core.types.signatures import Signature
+
 from ....core.ir.program import FunctionRecord, ProgramRecord
 from ....core.ir.program.register_bindings import RegisterBinding
-from ....core.ir.program.signatures import Signature
 from ..component_builder import ComponentProgramBuilder
 
 

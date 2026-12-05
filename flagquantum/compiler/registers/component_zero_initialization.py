@@ -9,9 +9,10 @@ from dataclasses import replace
 
 import numpy as np
 
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
+from flagquantum.core.types.signatures import Signature
+
 from ...core.ir.program import ProgramRecord, verify_program_record
-from ...core.ir.program.registers import Register, RegisterSide, RegisterType
-from ...core.ir.program.signatures import Signature
 from .component_builder import BindingCollection, ComponentProgramBuilder
 from .layout.component_workspace import allocate_word_function
 

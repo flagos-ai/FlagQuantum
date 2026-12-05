@@ -21,7 +21,7 @@ from flagquantum.compiler.registers.arithmetic.subtraction_control import (
     controlled_subtraction_program,
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program
-from flagquantum.core.ir.program.register_types import unsigned_register_type
+from flagquantum.core.types.register_types import unsigned_register_type
 from flagquantum.dynamic import DynamicCircuit
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_component_hierarchy_control import compare_layers
@@ -156,7 +156,7 @@ def test_subtract_from_requires_equal_descriptors() -> None:
 def test_controlled_entry_reuses_original_integer_family_validation(
     reverse: bool,
 ) -> None:
-    from flagquantum.core.ir.program.register_types import (
+    from flagquantum.core.types.register_types import (
         bounded_unsigned_register_type,
     )
 

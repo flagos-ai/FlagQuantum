@@ -31,11 +31,11 @@ from flagquantum.compiler._component_trace.resource_generalization import (
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import verify_program_record
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     classical_bit_type,
     opaque_register_type,
 )
-from flagquantum.core.ir.program.registers import Register, RegisterSide
+from flagquantum.core.types.registers import Register, RegisterSide
 from flagquantum.ecosystem.cirq._register_emitter import import_register_emitter
 from flagquantum.simulation.unitary import get_unitary
 from tests.unit.test_component_hierarchy_control import compare_layers

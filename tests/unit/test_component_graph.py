@@ -13,6 +13,7 @@ try:
 except ModuleNotFoundError:
     pytest.skip("Reference trace checks require NumPy", allow_module_level=True)
 
+from flagquantum.compiler.lowering.register_program import lower_register_program
 from flagquantum.compiler.registers.component_builder import (
     BindingCollection,
     ComponentProgramBuilder,
@@ -21,14 +22,13 @@ from flagquantum.compiler.registers.component_graph import (
     copy_component_program,
     iter_component_calls,
 )
-from flagquantum.compiler.registers.register_programs import lower_register_program
 from flagquantum.core.ir.program import (
     ProgramRecord,
     verify_program_record,
 )
 from flagquantum.core.ir.program.register_bindings import RegisterBinding
-from flagquantum.core.ir.program.registers import Register, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterType
+from flagquantum.core.types.signatures import Signature
 from tests.unit.test_register_rebinding_contract import SourceRebindings
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

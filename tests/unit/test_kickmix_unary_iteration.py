@@ -17,7 +17,7 @@ from flagquantum.compiler.artifacts.reversible_phase import (
     ReversiblePhaseProgram,
 )
 from flagquantum.compiler.formats.kmx import decode_kmx, encode_kmx
-from flagquantum.compiler.formats.kmx_block_marks import (
+from flagquantum.compiler.formats.kmx.kmx_block_marks import (
     decode_kmx_block_marks,
     encode_kmx_block_marks,
 )
@@ -29,7 +29,7 @@ from flagquantum.compiler.registers.lookup.recursive_unary_iteration import (
     physical_unary_iteration,
     unary_iteration_operations,
 )
-from flagquantum.core.classical_dataflow import ClassicalXor
+from flagquantum.core.classical.dataflow import ClassicalXor
 from tests.unit.measurement_checks import expand_reset_branches, forced_branch
 
 pytestmark = pytest.mark.unit

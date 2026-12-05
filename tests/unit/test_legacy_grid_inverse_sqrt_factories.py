@@ -23,16 +23,16 @@ from flagquantum.compiler.formats.legacy_component_library import (
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_grid_inverse_sqrt_factories import (
-    grid_inverse_sqrt_factories,
-)
 from flagquantum.compiler.registers.fixed_point.grid_inverse_sqrt_signature import (
     grid_inverse_sqrt_signature,
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import FunctionRecord, verify_program_record
-from flagquantum.core.ir.program.register_types import unsigned_register_type
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.core.types.register_types import unsigned_register_type
+from flagquantum.core.types.registers import Register
+from flagquantum.ecosystem.legacy.grid_inverse_sqrt_factories import (
+    grid_inverse_sqrt_factories,
+)
 from flagquantum.errors import SerializationError
 from tests.unit.test_legacy_arithmetic_factories import _library
 from tests.unit.test_subtraction_foreign_file import native_signature
@@ -188,7 +188,7 @@ def test_generic_resource_formula_preserves_original_categories_and_width_fallba
 ) -> None:
     from qualtran.resource_counting import QECGatesCost, QubitCount, get_cost_value
 
-    from flagquantum.algorithms.primitives.grid_inverse_sqrt import (
+    from flagquantum.algorithms.chemistry.grid.inverse_sqrt import (
         source_grid_inverse_sqrt_resource_formula,
     )
 
@@ -217,7 +217,7 @@ def test_generic_resource_formula_preserves_original_categories_and_width_fallba
 def test_generic_newton_model_retains_original_small_square_refusal(width: int) -> None:
     from qualtran.resource_counting import SympySymbolAllocator
 
-    from flagquantum.algorithms.primitives.grid_inverse_sqrt import (
+    from flagquantum.algorithms.chemistry.grid.inverse_sqrt import (
         source_grid_inverse_sqrt_resource_formula,
     )
 

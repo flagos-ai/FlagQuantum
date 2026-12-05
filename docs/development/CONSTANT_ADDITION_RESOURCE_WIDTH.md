@@ -33,7 +33,7 @@ from flagquantum.compiler._component_trace.resource_width import (
 from flagquantum.compiler.registers.arithmetic.arithmetic_declarations import (
     arithmetic_call_graph,
 )
-from flagquantum.drawer.call_graph import export_resource_call_graph_dot
+from flagquantum.drawer.resources.call_graph import export_resource_call_graph_dot
 
 for adjoint in (False, True):
     root = ArithmeticCall("constant_add", (3,), constant=2, adjoint=adjoint)

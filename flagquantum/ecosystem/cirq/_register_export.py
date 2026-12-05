@@ -12,9 +12,10 @@ from typing import Any, cast
 import numpy as np
 from numpy.typing import NDArray
 
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+
 from ...core.ir import ensure_circuit_ir
-from ...core.ir.program.registers import Register
-from ...core.ir.program.signatures import Signature
 from .conversion import _cirq, _export_cirq
 from .models import CirqConversionReport, CirqExportResult
 

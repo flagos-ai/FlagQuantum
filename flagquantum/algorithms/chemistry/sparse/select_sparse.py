@@ -14,6 +14,7 @@ from math import pi
 from flagquantum.algorithms.primitives.multiplexers.selected_majorana_fermion import (
     SelectedMajoranaFermion,
 )
+from flagquantum.core.types.signatures import Signature
 
 from ....circuit import Circuit
 from ....compiler._component_trace.resource_model import (
@@ -45,7 +46,6 @@ from ....compiler.registers.primitives.global_phase import (
     scalar_phase_ir,
 )
 from ....core.ir import CircuitIR, Instruction
-from ....core.ir.program.signatures import Signature
 from ....errors import ValidationError
 
 

@@ -10,11 +10,11 @@ except ModuleNotFoundError as error:
     unavailable_reference(error)
 import pytest
 
+from flagquantum.compiler.lowering.register_program import lower_register_program
 from flagquantum.compiler.registers.component_bindings import (
     RegisterBindingError,
 )
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
-from flagquantum.compiler.registers.register_programs import lower_register_program
 from flagquantum.core.ir.program import (
     BlockRecord,
     FunctionRecord,
@@ -22,8 +22,8 @@ from flagquantum.core.ir.program import (
     program_to_circuit,
     verify_program_record,
 )
-from flagquantum.core.ir.program.registers import Register, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterType
+from flagquantum.core.types.signatures import Signature
 from tests.unit.test_register_component_calls import SourceCalls, port
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

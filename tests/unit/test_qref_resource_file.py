@@ -39,7 +39,7 @@ from flagquantum.compiler.formats.legacy_component_library import (
     ComponentLibraryEntry,
     deserialize_component_library,
 )
-from flagquantum.compiler.formats.qref_resources import (
+from flagquantum.compiler.formats.qref import (
     QrefComponent,
     qref_call_graph,
     qref_component,
@@ -49,13 +49,13 @@ from flagquantum.compiler.registers.component_builder import ComponentProgramBui
 from flagquantum.compiler.registers.component_gate_function import bit_gate_function
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     opaque_register_type,
     quantum_bit_type,
     unsigned_register_type,
 )
-from flagquantum.core.ir.program.registers import Register, RegisterSide
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
 from flagquantum.core.value_math import SymbolicInt
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

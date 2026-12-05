@@ -182,7 +182,7 @@ def test_nested_real_graphs_preserve_each_cause_and_uncommitted_parent(
     definitions: tuple[FunctionRecord, ...] = (leaf,)
     previous = leaf.name
     assert leaf.registers is not None
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.signatures import Signature
 
     for level in range(depth):
         name = "main" if level == depth - 1 else f"layer{level}"

@@ -25,11 +25,11 @@ from flagquantum.algorithms.primitives.circuit_register_emitter import (
 )
 from flagquantum.compiler.registers.lookup.multiplexed_swap import MultiplexedSwapLayout
 from flagquantum.core.ir import CircuitIR
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     bounded_unsigned_register_type,
     quantum_bit_type,
 )
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.core.types.registers import Register
 from flagquantum.ecosystem.cirq._register_emitter import import_register_emitter
 from tests.unit.measurement_certificate import certify_erasure_histories
 from tests.unit.measurement_checks import forced_branch

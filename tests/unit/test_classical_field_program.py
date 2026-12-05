@@ -10,7 +10,7 @@ from flagquantum.core.ir.program.register_verifier import (
     executable_classical_register_width,
     executable_register_width,
 )
-from flagquantum.core.ir.program.registers import RegisterType
+from flagquantum.core.types.registers import RegisterType
 from tests.unit.test_classical_word_program import read_function
 from tests.unit.test_logical_register_types import identity
 from tests.unit.test_packed_field_polynomial_program import INVALID
@@ -138,7 +138,7 @@ def test_same_width_nominal_field_return_mismatch_is_refused() -> None:
         == 3
     )
     function = read_function(first)
-    from flagquantum.core.ir.program.registers import Register
+    from flagquantum.core.types.registers import Register
 
     wrong = replace(function, registers=(Register("a", second),))
     # Reads preserve the input nominal identity through the existing successor.

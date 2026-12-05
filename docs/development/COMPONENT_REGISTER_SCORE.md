@@ -12,9 +12,9 @@ execution, backend selection or protected Core schema changes occur here.
 from flagquantum.compiler.registers.arithmetic.addition_component import (
     addition_component_program,
 )
-from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.register_score_data import register_score_data
-from flagquantum.drawer.register_score_mpl import draw_register_score
+from flagquantum.drawer.components.component_score import component_register_score
+from flagquantum.drawer.registers.register_score_data import register_score_data
+from flagquantum.drawer.registers.register_score_mpl import draw_register_score
 
 record = addition_component_program(5)
 score = component_register_score(record)
@@ -128,13 +128,13 @@ Automatic classical lifetimes keep their classification during export.
 ```python
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.component_measurement import measure_x_word_function
-from flagquantum.core.ir.program.register_types import quantum_bit_type
-from flagquantum.core.ir.program.registers import Register, RegisterSide
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.register_score_data import register_score_data
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
+from flagquantum.drawer.components.component_score import component_register_score
+from flagquantum.drawer.registers.register_score_data import register_score_data
 
-from flagquantum.core.ir.program.register_types import classical_bit_type
+from flagquantum.core.types.register_types import classical_bit_type
 
 signature = Signature((
     Register("q", quantum_bit_type(), side=RegisterSide.LEFT),
@@ -296,8 +296,8 @@ owners.
 
 ```python
 from flagquantum.compiler.registers.arithmetic.addition_component import addition_component_program
-from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.register_score_data import register_score_data
+from flagquantum.drawer.components.component_score import component_register_score
+from flagquantum.drawer.registers.register_score_data import register_score_data
 
 score = component_register_score(addition_component_program(3))
 data = register_score_data(score)

@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from flagquantum.drawer.register_score_html import export_register_score_html
+from flagquantum.drawer.registers.register_score_html import export_register_score_html
 from tests.integration.test_drawer_score_animation import (
     CLOCK,
     SNAPSHOT,

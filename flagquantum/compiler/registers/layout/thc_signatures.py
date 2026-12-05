@@ -4,13 +4,14 @@
 
 """Literal THC ports, independent of native numerical parameter admission."""
 
-from ....core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     bounded_unsigned_register_type,
     opaque_register_type,
     quantum_bit_type,
 )
-from ....core.ir.program.registers import Register
-from ....core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+
 from ....core.value_math import SymbolicInt
 
 

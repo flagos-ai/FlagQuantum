@@ -24,8 +24,8 @@ from flagquantum_benchmarks._timing_suite import TimingSuite
 
 from benchmarks import physical_array_perf, physical_builder_perf
 from flagquantum.compiler.artifacts.operand_identity import OperandIdentity, OperandKind
-from flagquantum.compiler.formats.kmx_builder import KmxCircuitBuilder
-from flagquantum.compiler.formats.kmx_circuit import read_kmx_circuit
+from flagquantum.compiler.formats.kmx.kmx_builder import KmxCircuitBuilder
+from flagquantum.compiler.formats.kmx.kmx_circuit import read_kmx_circuit
 from flagquantum.compiler.registers.layout.operand_word import bind_operand_array
 from flagquantum.ecosystem._physical_basis_session import PhysicalBasisSession
 

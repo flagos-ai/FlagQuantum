@@ -123,8 +123,11 @@ def test_default_native_score_preserves_source_sided_ports(truncate: bool) -> No
     )
     from qualtran.drawing import get_musical_score_data
 
-    from flagquantum.drawer.register_score import RegisterStep, layout_register_score
-    from flagquantum.drawer.register_score_data import register_score_data
+    from flagquantum.drawer.registers.register_score import (
+        RegisterStep,
+        layout_register_score,
+    )
+    from flagquantum.drawer.registers.register_score_data import register_score_data
     from tests.unit.test_drawer_component_score import assert_source_geometry
     from tests.unit.test_register_tensor import native_signature
 

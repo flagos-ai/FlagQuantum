@@ -9,7 +9,7 @@ from struct import pack_into, unpack_from
 import pytest
 
 from flagquantum.compiler.formats.kmb import decode_kmb, encode_kmb
-from flagquantum.compiler.formats.kmb_operations import OPERATION_CODES
+from flagquantum.compiler.formats.kmb.operations import OPERATION_CODES
 
 pytestmark = pytest.mark.unit
 

@@ -32,7 +32,7 @@ from flagquantum.algorithms.primitives.symbolic_alias_preparation import (
     AliasPreparationShape,
 )
 from flagquantum.circuit import Circuit
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from tests.unit.sparse_register_execution import execute_sparse_register
 from tests.unit.test_first_quantization_resource_model import assert_source_model
 

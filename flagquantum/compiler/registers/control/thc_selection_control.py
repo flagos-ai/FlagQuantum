@@ -7,10 +7,11 @@
 from collections.abc import Mapping
 from dataclasses import replace
 
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.signatures import Signature
+
 from ....core.ir import CircuitIR, Instruction
 from ....core.ir.program import FunctionRecord, ProgramRecord
-from ....core.ir.program.register_types import quantum_bit_type
-from ....core.ir.program.signatures import Signature
 from ..component_builder import BindingCollection, ComponentProgramBuilder
 from ..component_control import (
     ControlAdder,

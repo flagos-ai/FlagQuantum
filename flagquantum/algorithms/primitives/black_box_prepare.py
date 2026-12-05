@@ -12,15 +12,16 @@ from dataclasses import dataclass
 from functools import cached_property
 from math import prod
 
+from flagquantum.core.types.register_types import opaque_register_type
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+
 from ...circuit import Circuit
 from ...compiler.registers.bits.bitwise import _validate_wires
 from ...compiler.registers.layout.auto_partition import AutoPartition
 from ...compiler.registers.layout.partition import RegisterLayout
 from ...core.ir import CircuitIR, Instruction
-from ...core.ir.program.register_types import opaque_register_type
 from ...core.ir.program.register_verifier import executable_register_width
-from ...core.ir.program.registers import Register
-from ...core.ir.program.signatures import Signature
 from ...core.value_math import SymbolicInt, SymbolicReal, ssum
 from .prepare_oracle import PrepareOracle
 

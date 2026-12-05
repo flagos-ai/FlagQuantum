@@ -22,14 +22,14 @@ from qualtran.resource_counting import (
     get_cost_value,
 )
 
-from flagquantum.algorithms.kikuchi_block_encoding import (
+from flagquantum.algorithms.optimization.kxor.instance import Constraint, KXorInstance
+from flagquantum.algorithms.optimization.kxor.kikuchi_block_encoding import (
     KikuchiEntryOracle,
     KikuchiHamiltonian,
     KikuchiRowColumnOracle,
     example_kikuchi_hamiltonian,
     symbolic_kikuchi_hamiltonian,
 )
-from flagquantum.algorithms.kxor_instance import Constraint, KXorInstance
 from flagquantum.core.ir.program import verify_program_record
 from tests.unit.test_kikuchi_adjacency_file import identity
 

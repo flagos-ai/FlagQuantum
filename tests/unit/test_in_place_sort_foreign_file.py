@@ -29,7 +29,7 @@ from flagquantum.compiler.registers.sorting.in_place_sort_component import (
     in_place_sort_program,
 )
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.core.types.registers import Register
 from tests.unit.test_in_place_sort import layout
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

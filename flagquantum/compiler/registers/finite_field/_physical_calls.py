@@ -2,7 +2,8 @@
 
 from dataclasses import replace
 
-from ....core.classical_dataflow import ClassicalXor, parse_classical_xor
+from flagquantum.core.classical.dataflow import ClassicalXor, parse_classical_xor
+
 from ....core.ir import Instruction
 from ..._component_trace.trace import ComponentCall
 from ...artifacts.reversible_phase import ReversiblePhaseProgram

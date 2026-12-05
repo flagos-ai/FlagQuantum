@@ -7,9 +7,10 @@
 
 import numpy as np
 
+from flagquantum.core.types.registers import RegisterType
+
 from ....core.ir.program import ProgramRecord
 from ....core.ir.program.register_verifier import executable_register_width
-from ....core.ir.program.registers import RegisterType
 from ..comparison._component_gates import comparison_bit_functions
 from ..comparison.half_component import half_comparison_program
 from ..component_builder import BindingCollection, ComponentProgramBuilder

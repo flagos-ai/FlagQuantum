@@ -27,7 +27,7 @@ from xml.etree import ElementTree
 import pytest
 
 from examples.algorithms.register_graphs import composite_dot
-from flagquantum.drawer.call_graph import render_call_graph_svg
+from flagquantum.drawer.resources.call_graph import render_call_graph_svg
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 ROOT = Path(__file__).resolve().parents[2]

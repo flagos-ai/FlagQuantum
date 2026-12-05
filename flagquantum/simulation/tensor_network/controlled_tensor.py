@@ -11,9 +11,9 @@ import numpy as np
 import torch
 from numpy.typing import NDArray
 
+from flagquantum.core.types.signatures import Signature
 from flagquantum.simulation.numerics.value_dimensions import ArrayValue
 
-from ...core.ir.program.signatures import Signature
 from ...core.value_parameters import is_symbolic_value
 from .models import TensorNetworkNode
 from .register_axis_groups import register_tensor_label_groups

@@ -10,12 +10,13 @@ from __future__ import annotations
 from itertools import product
 from math import prod
 
-from ....core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     bounded_unsigned_register_type,
     opaque_register_type,
 )
-from ....core.ir.program.registers import Register, RegisterSide
-from ....core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
+
 from ..._component_trace.symbolic_math import SymbolicInt, bit_length
 from .source_qroam_clean import QroamCleanTable
 from .swap_with_zero import swap_with_zero_stages

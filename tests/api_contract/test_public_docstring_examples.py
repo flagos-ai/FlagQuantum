@@ -147,13 +147,13 @@ from flagquantum.simulation.unitary import get_unitary
 pytestmark = pytest.mark.unit
 
 REFERENCE_DOCTEST_MODULES = (
-    "flagquantum.algorithms.kxor_instance",
+    "flagquantum.algorithms.optimization.kxor.instance",
     "flagquantum.algorithms.primitives.phase_estimation_window",
     "flagquantum.algorithms.primitives.prepared_state_reflection",
     "flagquantum.compiler._component_trace.logical_width",
-    "flagquantum.drawer.call_graph",
-    "flagquantum.drawer.flame_graph",
-    "flagquantum.drawer.register_score_data",
+    "flagquantum.drawer.resources.call_graph",
+    "flagquantum.drawer.resources.flame_graph",
+    "flagquantum.drawer.registers.register_score_data",
     "flagquantum.simulation.numerics.qsp_fft_complement",
     "flagquantum.simulation.numerics.qsp_optimization",
 )

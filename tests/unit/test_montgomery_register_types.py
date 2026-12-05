@@ -9,8 +9,8 @@ pytest.importorskip("numpy")
 import numpy as np
 import sympy
 
-from flagquantum.core.ir.program.registers import Register, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterType
+from flagquantum.core.types.signatures import Signature
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 OMITTED = object()
@@ -39,7 +39,7 @@ def source_contract(classical, width, modulus=OMITTED):
 
 
 def native_factory(classical, width, modulus=OMITTED):
-    from flagquantum.core.ir.program.register_types import (
+    from flagquantum.core.types.register_types import (
         classical_montgomery_register_type,
         montgomery_register_type,
     )

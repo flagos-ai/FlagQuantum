@@ -39,7 +39,7 @@ from flagquantum.compiler.registers.phase.zpow_phase_gradient_component import (
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR, Instruction
-from flagquantum.core.ir.program.register_types import fixed_point_register_type
+from flagquantum.core.types.register_types import fixed_point_register_type
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic.execution import run_dynamic
 from tests.unit.measurement_checks import forced_branch

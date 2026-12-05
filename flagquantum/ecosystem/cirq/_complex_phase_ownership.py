@@ -11,10 +11,16 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+from flagquantum.ecosystem.legacy.controlled_factories import (
+    controlled_via_and_factories,
+)
+from flagquantum.ecosystem.legacy.word_factories import _rename_program
+
 from ...compiler.formats.legacy_component_arguments import ControlSpecification
 from ...compiler.formats.legacy_control_specs import control_registers_from_spec
-from ...compiler.formats.legacy_controlled_factories import controlled_via_and_factories
-from ...compiler.formats.legacy_word_factories import _rename_program
 from ...compiler.registers.component_adjoint import adjoint_component_calls
 from ...compiler.registers.component_builder import (
     BindingCollection,
@@ -36,9 +42,6 @@ from ...compiler.registers.control.multi_control_component import (
 )
 from ...core.ir import CircuitIR, Instruction
 from ...core.ir.program import FunctionRecord, ProgramRecord
-from ...core.ir.program.register_types import quantum_bit_type
-from ...core.ir.program.registers import Register
-from ...core.ir.program.signatures import Signature
 from ...errors import SerializationError
 
 Pair = tuple[ProgramRecord, ProgramRecord]

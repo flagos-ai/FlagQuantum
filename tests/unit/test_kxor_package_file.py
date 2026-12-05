@@ -74,7 +74,7 @@ def test_every_imported_operation_constructs_its_source_signature(
     source_name: str,
 ) -> None:
     source = import_module("qualtran.bloqs.optimization.k_xor_sat")
-    instances = import_module("flagquantum.algorithms.kxor_instance")
+    instances = import_module("flagquantum.algorithms.optimization.kxor.instance")
     module_name, native_name = _OWNERS[source_name]
     native_owner = import_module(f"flagquantum.algorithms.{module_name}")
     constraints = (((0, 1), 1), ((2, 3), -1), ((1, 2), 1))

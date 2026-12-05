@@ -14,24 +14,26 @@ from dataclasses import asdict
 
 import pytest
 
-from flagquantum.algorithms.first_quantization import first_quantization_signature
-from flagquantum.algorithms.first_quantization_kinetic import (
+from flagquantum.algorithms.chemistry.first_quantization.components import (
+    first_quantization_signature,
+)
+from flagquantum.algorithms.chemistry.first_quantization.kinetic import (
     prepare_kinetic_coordinate_on,
     prepare_power_two_signature,
     prepare_t_signature,
     select_t_signature,
 )
-from flagquantum.algorithms.first_quantization_nu import (
+from flagquantum.algorithms.chemistry.first_quantization.nu import (
     prepare_nu_m_on,
     prepare_nu_signature,
 )
-from flagquantum.algorithms.first_quantization_potential import (
+from flagquantum.algorithms.chemistry.first_quantization.potential import (
     apply_nuclear_phase_signature,
     prepare_uv_signature,
     prepare_zeta_signature,
     select_uv_signature,
 )
-from flagquantum.algorithms.first_quantization_resource_model import (
+from flagquantum.algorithms.chemistry.first_quantization.resource_model import (
     source_apply_nuclear_phase_cost,
     source_prepare_first_quantization_cost,
     source_prepare_ij_cost,

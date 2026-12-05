@@ -18,9 +18,9 @@ except ModuleNotFoundError:
     pytest.importorskip("numpy")
 
 from flagquantum.circuit import Circuit
+from flagquantum.compiler.lowering.program_calls import _expand
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.component_gate_function import bit_gate_function
-from flagquantum.compiler.registers.program_calls import _expand
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import (
@@ -28,8 +28,8 @@ from flagquantum.core.ir.program import (
     ProgramRecord,
     verify_program_record,
 )
-from flagquantum.core.ir.program.registers import Register, RegisterSide, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
+from flagquantum.core.types.signatures import Signature
 from flagquantum.ecosystem.cirq._register_import import (
     _operation_ports,
     _port_arrays,
@@ -365,7 +365,7 @@ def test_empty_ports_preserve_measured_work_and_all_source_branches() -> None:
             prefix="register_work", maximize_reuse=True
         ),
     )
-    from flagquantum.core.ir.program.register_types import quantum_bit_type
+    from flagquantum.core.types.register_types import quantum_bit_type
 
     base_signature = Signature((Register("ctrl", quantum_bit_type(), shape=(2,)),))
     base = import_cirq_register_optree(

@@ -22,9 +22,9 @@ from flagquantum.compiler._component_trace.call_graph import (
 from flagquantum.compiler.registers.component_graph import iter_component_calls
 from flagquantum.compiler.registers.control.multi_control import multi_and_ir
 from flagquantum.core.ir import CircuitIR
-from flagquantum.core.ir.program.register_types import quantum_bit_type
-from flagquantum.core.ir.program.registers import Register, RegisterSide
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
 from flagquantum.core.value_math import SymbolicInt
 from flagquantum.simulation.tensor_network.component_dense import (
     contract_component_tensors,

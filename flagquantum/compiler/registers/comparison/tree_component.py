@@ -5,14 +5,15 @@
 
 """Own directional comparison flags over shared typed CX and And components."""
 
-from ....core.ir.program import ProgramRecord
-from ....core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     opaque_register_type,
     quantum_bit_type,
     unsigned_register_type,
 )
-from ....core.ir.program.registers import Register, RegisterSide
-from ....core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
+
+from ....core.ir.program import ProgramRecord
 from ..component_wire_graph import WireCall, qubit_component_program
 from ..control.conjunction_program import and_component_program
 from ._component_gates import comparison_bit_functions

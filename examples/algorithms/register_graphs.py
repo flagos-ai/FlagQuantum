@@ -20,21 +20,21 @@ from flagquantum.compiler.registers.control.multi_control import multi_and_stage
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
 from flagquantum.core.ir.program.register_bindings import RegisterBinding
-from flagquantum.core.ir.program.registers import Register, RegisterSide, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.drawer.classical_component_graph import (
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
+from flagquantum.core.types.signatures import Signature
+from flagquantum.drawer.components.classical_component_graph import (
     export_classical_component_graph_dot,
 )
-from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.register_graph import (
+from flagquantum.drawer.components.component_score import component_register_score
+from flagquantum.drawer.registers.register_graph import (
     RegisterConnection,
     _export_register_graph_dot,
 )
-from flagquantum.drawer.register_graph_table import (
+from flagquantum.drawer.registers.register_graph_table import (
     pretty_connection_attributes,
     signature_instance_table,
 )
-from flagquantum.drawer.register_score import RegisterStep
+from flagquantum.drawer.registers.register_score import RegisterStep
 from flagquantum.simulation.classical.arithmetic.conjunction import and_classical_values
 from flagquantum.simulation.classical.components.state import ComponentClassicalState
 

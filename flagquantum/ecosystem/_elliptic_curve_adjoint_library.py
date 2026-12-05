@@ -11,20 +11,27 @@ from itertools import product
 
 import sympy
 
-from ..compiler.formats.legacy_basis_vector_factories import basis_vector_factories
+from flagquantum.core.types.register_types import (
+    montgomery_register_type,
+    unsigned_register_type,
+)
+from flagquantum.core.types.registers import Register, RegisterSide
+from flagquantum.core.types.signatures import Signature
+from flagquantum.ecosystem.legacy.basis_vector_factories import basis_vector_factories
+from flagquantum.ecosystem.legacy.constant_control_factories import (
+    unresolved_constant_addition_program,
+)
+from flagquantum.ecosystem.legacy.modular_addition_factories import _integer
+from flagquantum.ecosystem.legacy.symbolic_modular_controls import (
+    symbolic_modular_subtraction_program,
+)
+from flagquantum.ecosystem.legacy.word_factories import _rename_program
+
 from ..compiler.formats.legacy_component_arguments import AffinePointArgument
 from ..compiler.formats.legacy_component_resolution import (
     ComponentFactory,
     ResolvedArgument,
 )
-from ..compiler.formats.legacy_constant_control_factories import (
-    unresolved_constant_addition_program,
-)
-from ..compiler.formats.legacy_modular_addition_factories import _integer
-from ..compiler.formats.legacy_symbolic_modular_controls import (
-    symbolic_modular_subtraction_program,
-)
-from ..compiler.formats.legacy_word_factories import _rename_program
 from ..compiler.registers.arithmetic.constant_addition_component import (
     constant_addition_program,
 )
@@ -50,12 +57,6 @@ from ..compiler.registers.modular.modular_subtraction_component import (
 )
 from ..core.ir import CircuitIR, Instruction
 from ..core.ir.program import FunctionRecord, ProgramRecord
-from ..core.ir.program.register_types import (
-    montgomery_register_type,
-    unsigned_register_type,
-)
-from ..core.ir.program.registers import Register, RegisterSide
-from ..core.ir.program.signatures import Signature
 from ..core.value_math import SymbolicInt
 from ..errors import SerializationError
 from ._elliptic_curve_addition_library import elliptic_curve_addition_factories

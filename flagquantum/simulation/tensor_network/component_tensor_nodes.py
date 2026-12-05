@@ -9,14 +9,15 @@ from collections.abc import Callable, Iterable, Mapping
 
 import torch
 
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+
 from ...core.ir.program import (
     FunctionRecord,
     ProgramRecord,
     ValueRef,
     verify_program_record,
 )
-from ...core.ir.program.registers import Register
-from ...core.ir.program.signatures import Signature
 from .models import TensorNetworkNode
 from .register_identity import register_identity_nodes
 

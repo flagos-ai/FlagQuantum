@@ -14,7 +14,7 @@ from flagquantum.compiler._component_trace.logical_width import query_logical_wi
 from flagquantum.compiler._component_trace.resource_model import ComponentCost
 from flagquantum.compiler._component_trace.resource_generalization import ResourceCall
 from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
-from flagquantum.drawer.call_graph import export_resource_call_graph_dot
+from flagquantum.drawer.resources.call_graph import export_resource_call_graph_dot
 
 root = ComponentCost("entry", 3)
 widths: dict[ResourceCall, SymbolicInt] = {}

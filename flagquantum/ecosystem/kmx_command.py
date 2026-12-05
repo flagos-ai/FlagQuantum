@@ -28,11 +28,13 @@ def main(argv: list[str] | None = None) -> int:
     rest = arguments[1:]
     try:
         if command == "circuit":
-            from ..drawer.kmx_generate_command import main as run
+            from flagquantum.drawer.reversible_phase.generate_command import main as run
         elif command == "count_operations":
-            from ..compiler.formats.kmx_operation_counts import main as run
+            from flagquantum.compiler.formats.kmx.kmx_operation_counts import (
+                main as run,
+            )
         elif command in ("kmb2kmx", "kmx2kmb"):
-            from ..compiler.formats.kmb_convert import main as run
+            from flagquantum.compiler.formats.kmb.convert import main as run
 
             return run([command, *rest])
         elif command == "count_operations_sampled":
@@ -42,7 +44,7 @@ def main(argv: list[str] | None = None) -> int:
         elif command == "spin":
             from .kmx_spin import main as run
         elif command == "diagram":
-            from ..drawer.kmx_diagram_command import main as run
+            from flagquantum.drawer.reversible_phase.diagram_command import main as run
         else:
             prefix = (
                 "Unrecognized subcommand." if arguments else "Specify a subcommand."

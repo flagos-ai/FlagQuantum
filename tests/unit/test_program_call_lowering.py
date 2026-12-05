@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from flagquantum.compiler.registers.program_calls import (
+from flagquantum.compiler.lowering.program_calls import (
     _iter_expand,
     inline_program_calls,
 )

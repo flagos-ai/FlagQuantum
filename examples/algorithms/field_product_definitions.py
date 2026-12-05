@@ -39,8 +39,8 @@ from flagquantum.compiler.registers.finite_field.product_erasure_program import 
     product_erasure_program,
 )
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.registers import RegisterSide, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import RegisterSide, RegisterType
+from flagquantum.core.types.signatures import Signature
 from flagquantum.core.value_parameters import is_symbolic_value
 from flagquantum.simulation.classical.finite_field.multiplication import (
     field_scale_matrix,

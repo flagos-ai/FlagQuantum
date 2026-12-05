@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, cast
 
-from flagquantum.core.ir.program.register_types import validate_ones_complement_width
+from flagquantum.core.types.register_types import validate_ones_complement_width
 from flagquantum.core.value_parameters import is_symbolic_value
 from flagquantum.simulation.classical.arithmetic.bitwise import IntegerValue
 from flagquantum.simulation.encoding.integer_encoding import (

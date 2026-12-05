@@ -14,10 +14,13 @@ from flagquantum.compiler.registers.finite_field.addition_component import (
     field_addition_program,
 )
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from flagquantum.core.value_parameters import is_symbolic_value
-from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.register_score_data import MusicalScoreData, register_score_data
+from flagquantum.drawer.components.component_score import component_register_score
+from flagquantum.drawer.registers.register_score_data import (
+    MusicalScoreData,
+    register_score_data,
+)
 from flagquantum.simulation.encoding.finite_field_metadata import (
     resolve_quantum_field_storage,
 )

@@ -90,9 +90,9 @@ def test_original_rejects_preparation_as_a_unitary_child():
     from qualtran.bloqs.basic_gates import IntState
     from qualtran.bloqs.block_encoding.unitary import Unitary
 
-    from flagquantum.core.ir.program.register_types import opaque_register_type
-    from flagquantum.core.ir.program.registers import Register, RegisterSide
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.register_types import opaque_register_type
+    from flagquantum.core.types.registers import Register, RegisterSide
+    from flagquantum.core.types.signatures import Signature
 
     source = IntState(55, bitsize=8)
     with pytest.raises(ValueError, match="THRU"):
@@ -424,9 +424,9 @@ def test_original_shaped_ports_and_symbolic_declarations() -> None:
     from flagquantum.compiler.registers.resources.symbolic_resource_model import (
         SymbolicResourceFormula,
     )
-    from flagquantum.core.ir.program.register_types import quantum_bit_type
-    from flagquantum.core.ir.program.registers import Register
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.register_types import quantum_bit_type
+    from flagquantum.core.types.registers import Register
+    from flagquantum.core.types.signatures import Signature
     from flagquantum.simulation.unitary import get_unitary
 
     @dataclass(frozen=True)

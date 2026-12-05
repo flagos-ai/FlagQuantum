@@ -10,15 +10,16 @@ from dataclasses import replace
 
 import numpy as np
 
-from ....core.ir.program import FunctionRecord, ProgramRecord
-from ....core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     montgomery_register_type,
     quantum_bit_type,
     unsigned_register_type,
 )
+from flagquantum.core.types.registers import RegisterType
+from flagquantum.core.types.signatures import Signature
+
+from ....core.ir.program import FunctionRecord, ProgramRecord
 from ....core.ir.program.register_verifier import executable_register_width
-from ....core.ir.program.registers import RegisterType
-from ....core.ir.program.signatures import Signature
 from ..arithmetic.addition_component import addition_component_program
 from ..arithmetic.additional_inverse_control_component import (
     additional_inverse_controlled_addition_program,

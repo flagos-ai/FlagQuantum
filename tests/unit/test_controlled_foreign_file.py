@@ -14,8 +14,8 @@ from typing import Any
 
 import pytest
 
-from flagquantum.core.ir.program.register_types import fixed_point_register_type
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.core.types.register_types import fixed_point_register_type
+from flagquantum.core.types.registers import Register
 from flagquantum.ecosystem.cirq._control_values import (
     export_control_values,
     import_control_values,
@@ -105,7 +105,7 @@ def test_field_sdk_control_complete_legal_domain(
 def test_unresolved_symbolic_controls_retain_source_sdk_refusal() -> None:
     from sympy import Symbol
 
-    from flagquantum.core.ir.program.register_types import unsigned_register_type
+    from flagquantum.core.types.register_types import unsigned_register_type
 
     width = Symbol("n", positive=True, integer=True)
     source = q.CtrlSpec(q.QUInt(width), 0)

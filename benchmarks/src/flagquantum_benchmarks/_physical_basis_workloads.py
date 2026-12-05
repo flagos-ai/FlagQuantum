@@ -7,8 +7,8 @@
 from collections.abc import Callable
 from typing import Literal
 
-from flagquantum.compiler.formats.kmx_circuit import KmxCircuit
-from flagquantum.core._binary_matrix import BinaryMatrix
+from flagquantum.compiler.formats.kmx.kmx_circuit import KmxCircuit
+from flagquantum.core.types._binary_matrix import BinaryMatrix
 from flagquantum.simulation.basis._basis_simulation import PackedBasisSimulation
 from flagquantum.simulation.basis._packed_word import pack_lanes
 from flagquantum.simulation.basis.physical_basis_rng import _mt19937_64

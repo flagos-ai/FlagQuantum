@@ -24,7 +24,7 @@ from flagquantum.compiler.registers.control.control_predicate import ControlRegi
 from flagquantum.compiler.registers.primitives.basis_state import basis_state_ir
 from flagquantum.compiler.registers.primitives.pauli_gate import pauli_gate_ir
 from flagquantum.core.ir import Instruction
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from flagquantum.ecosystem.cirq import to_cirq
 from flagquantum.ecosystem.pennylane import from_pennylane, to_pennylane
 from flagquantum.simulation.classical.components.truth_table import (

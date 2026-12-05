@@ -35,7 +35,7 @@ Symbolic fallback retains possible simultaneous-workspace underestimation.
 from flagquantum.compiler._component_trace.arithmetic_call import ArithmeticCall
 from flagquantum.compiler._component_trace.resource_width import query_resource_logical_width
 from flagquantum.compiler.registers.arithmetic.arithmetic_declarations import arithmetic_call_graph
-from flagquantum.drawer.call_graph import export_resource_call_graph_dot
+from flagquantum.drawer.resources.call_graph import export_resource_call_graph_dot
 
 for adjoint in (False, True):
     call = ArithmeticCall("hamming_weight", (8,), adjoint=adjoint)

@@ -19,6 +19,7 @@ import pytest
 import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
+from flagquantum.compiler.lowering.register_program import lower_register_program
 from flagquantum.compiler.registers.classical_word_storage import classical_word_bits
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.component_classical_control import (
@@ -32,8 +33,7 @@ from flagquantum.compiler.registers.register_binding import (
     BoundRegisterProgram,
     bind_register_program,
 )
-from flagquantum.compiler.registers.register_programs import lower_register_program
-from flagquantum.core.classical_dataflow import ClassicalXor
+from flagquantum.core.classical.dataflow import ClassicalXor
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import (
     BlockRecord,
@@ -44,16 +44,16 @@ from flagquantum.core.ir.program import (
     ValueRef,
     verify_program_record,
 )
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.ir.program.register_verifier import (
+    executable_classical_register_width,
+)
+from flagquantum.core.types.register_types import (
     classical_bit_type,
     classical_bounded_unsigned_register_type,
     quantum_bit_type,
 )
-from flagquantum.core.ir.program.register_verifier import (
-    executable_classical_register_width,
-)
-from flagquantum.core.ir.program.registers import Register, RegisterSide, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
+from flagquantum.core.types.signatures import Signature
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic.execution import run_dynamic
 from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
@@ -131,7 +131,7 @@ def test_all_word_families_conditional_outputs_old_snapshots_and_resources(
 @pytest.mark.parametrize("conditional", (False, True))
 @pytest.mark.parametrize("width", (0, 1, 3))
 def test_zero_width_and_unconditional_rebinding(width: int, conditional: bool) -> None:
-    from flagquantum.core.ir.program.register_types import (
+    from flagquantum.core.types.register_types import (
         classical_unsigned_register_type,
     )
 

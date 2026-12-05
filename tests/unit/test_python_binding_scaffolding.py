@@ -23,7 +23,7 @@ import pytest
 
 from flagquantum.compiler.artifacts.operand_array import OperandArray
 from flagquantum.compiler.artifacts.operand_identity import OperandIdentity, OperandKind
-from flagquantum.compiler.formats.kmx_circuit import read_kmx_circuit
+from flagquantum.compiler.formats.kmx.kmx_circuit import read_kmx_circuit
 from flagquantum.compiler.registers.primitives.operand_binding import (
     bind_operand,
     identify_operand,

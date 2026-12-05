@@ -8,15 +8,21 @@ from dataclasses import replace
 
 import numpy as np
 
-from ..algorithms.kxor_loading import (
+from flagquantum.algorithms.optimization.kxor.loading import (
     LoadConstraintScopes,
     LoadUniqueScopeIndex,
     PRGAUniqueConstraintRHS,
 )
-from ..algorithms.kxor_loading_component import kxor_loading_program
+from flagquantum.algorithms.optimization.kxor.loading_component import (
+    kxor_loading_program,
+)
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.ecosystem.legacy.controlled_factories import (
+    controlled_via_and_factories,
+)
+from flagquantum.ecosystem.legacy.word_factories import _rename_program
+
 from ..compiler.formats.legacy_component_arguments import ControlSpecification
-from ..compiler.formats.legacy_controlled_factories import controlled_via_and_factories
-from ..compiler.formats.legacy_word_factories import _rename_program
 from ..compiler.registers.component_builder import (
     BindingCollection,
     ComponentProgramBuilder,
@@ -30,7 +36,6 @@ from ..compiler.registers.control.specialized_component_control import (
     multi_controlled_component_program,
 )
 from ..core.ir.program import FunctionRecord, ProgramRecord
-from ..core.ir.program.register_types import quantum_bit_type
 from ..errors import SerializationError
 
 

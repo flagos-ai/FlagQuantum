@@ -5,12 +5,13 @@
 
 """Typed binary field addition through the existing coefficient emitters."""
 
+from flagquantum.core.types.registers import RegisterType
+from flagquantum.core.types.signatures import Signature
+
 from ....core.ir import CircuitIR, Instruction
 from ....core.ir.program import ProgramRecord
 from ....core.ir.program.register_bindings import RegisterBinding
 from ....core.ir.program.register_verifier import executable_register_width
-from ....core.ir.program.registers import RegisterType
-from ....core.ir.program.signatures import Signature
 from ..component_builder import ComponentProgramBuilder
 from ..component_gate_function import bit_gate_function
 from .coefficients import gf2_add_constant_ir, gf2_add_ir

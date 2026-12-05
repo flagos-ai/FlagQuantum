@@ -17,17 +17,17 @@ except ModuleNotFoundError as _reference_import_error:
 
 import pytest
 
-from flagquantum.algorithms.primitives.thc_chemistry_data import (
+from flagquantum.algorithms.chemistry.factorization.thc_chemistry_data import (
     THCChemistryData,
     thc_chemistry_data,
 )
 from flagquantum.compiler.formats.legacy_component_resolution import ResolvedArgument
-from flagquantum.compiler.formats.legacy_thc_preparation_factories import (
-    thc_preparation_factories,
-)
 from flagquantum.compiler.registers.layout.partition import partition_register
 from flagquantum.compiler.registers.lookup.qroam_bank_binding import bind_clean_banks
 from flagquantum.core.ir.program import ProgramRecord
+from flagquantum.ecosystem.legacy.thc_preparation_factories import (
+    thc_preparation_factories,
+)
 from tests.unit.test_component_hierarchy_control import compare_layers
 from tests.unit.test_register_subtraction import assert_source
 from tests.unit.test_source_qroam_clean import source_clean_graph

@@ -6,17 +6,17 @@ from xml.etree import ElementTree
 
 import pytest
 
-from flagquantum.drawer.call_graph import render_call_graph_svg
-from flagquantum.drawer.register_graph import (
+from flagquantum.drawer.registers.register_graph import (
     RegisterConnection,
     export_register_graph_dot,
     register_connections,
 )
-from flagquantum.drawer.register_score import (
+from flagquantum.drawer.registers.register_score import (
     RegisterStep,
     layout_register_score,
     multi_and_register_score,
 )
+from flagquantum.drawer.resources.call_graph import render_call_graph_svg
 
 pytestmark = pytest.mark.unit
 _SVG = {"svg": "http://www.w3.org/2000/svg"}

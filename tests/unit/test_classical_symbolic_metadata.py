@@ -12,8 +12,8 @@ except ModuleNotFoundError as _reference_import_error:
 import pytest
 import sympy
 
-from flagquantum.core.ir.program import register_types as types
-from flagquantum.core.ir.program.registers import Register, RegisterType
+from flagquantum.core.types import register_types as types
+from flagquantum.core.types.registers import Register, RegisterType
 from flagquantum.simulation.classical.components.domains import (
     register_classical_domain,
 )

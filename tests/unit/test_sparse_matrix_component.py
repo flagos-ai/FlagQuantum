@@ -115,7 +115,7 @@ def test_direct_oracle_calls_and_full_complex_operators(
     regs = record.functions[0].registers or ()
     cursor = 0
     inputs = []
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.signatures import Signature
 
     for reg in Signature(regs).lefts():
         width = int(reg.total_bits())
@@ -356,7 +356,7 @@ def test_atomic_controlled_ry_leaves_match_full_source_operators(inverse: bool) 
     from flagquantum.compiler.registers.component_definition_match import (
         _named_definitions,
     )
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.signatures import Signature
 
     np = pytest.importorskip("numpy")
     source = ExplicitEntryOracle(1, np.array([[0.0, 0.25], [1 / 3, 0.467]]), 8)

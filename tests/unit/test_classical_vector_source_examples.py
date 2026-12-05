@@ -22,7 +22,7 @@ from examples.algorithms.classical_tensor_crosscheck import (
 from flagquantum.compiler.registers.arithmetic.addition import add_adjoint_ir
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from flagquantum.simulation.tensor_network.classical_action_tensor import (
     classical_action_tensor,
 )

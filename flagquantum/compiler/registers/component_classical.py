@@ -6,9 +6,10 @@
 
 """Construct finite owned classical components over existing Program operations."""
 
+from flagquantum.core.types.register_types import classical_bit_type
+from flagquantum.core.types.registers import Register, RegisterSide
+
 from ...core.ir.program import BlockRecord, FunctionRecord, Operation, ValueRef
-from ...core.ir.program.register_types import classical_bit_type
-from ...core.ir.program.registers import Register, RegisterSide
 
 
 def parity_word_function(name: str, count: int) -> FunctionRecord:

@@ -5,10 +5,11 @@
 
 """Reduce source control arrays around the existing positive CAdd owner."""
 
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register, RegisterType
+from flagquantum.core.types.signatures import Signature
+
 from ....core.ir.program import ProgramRecord
-from ....core.ir.program.register_types import quantum_bit_type
-from ....core.ir.program.registers import Register, RegisterType
-from ....core.ir.program.signatures import Signature
 from ..component_builder import ComponentProgramBuilder
 from ..control.conjunction_program import and_component_program, conjunction_program
 from .controlled_addition_component import controlled_addition_program

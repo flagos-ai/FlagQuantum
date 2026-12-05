@@ -28,7 +28,7 @@ from flagquantum.compiler.registers.layout.component_auto_partition import (
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import Instruction
 from flagquantum.core.ir.program import verify_program_record
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.register_source_graph import (
     SourcePorts,
@@ -392,7 +392,7 @@ def test_array_partitions_preserve_source_output_permutation(
     shape: tuple[int, ...], left_only: bool
 ) -> None:
     from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
-    from flagquantum.core.ir.program.registers import Register, RegisterType
+    from flagquantum.core.types.registers import Register, RegisterType
 
     registers = (
         Register("bits", RegisterType("bit", 1), shape),
@@ -470,7 +470,7 @@ def test_left_only_consumes_original_left_port_and_retains_output_owner() -> Non
     from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
     from flagquantum.core.ir import CircuitIR, Instruction
     from flagquantum.core.ir.program.register_bindings import RegisterBinding
-    from flagquantum.core.ir.program.registers import (
+    from flagquantum.core.types.registers import (
         Register,
         RegisterSide,
         RegisterType,
@@ -547,7 +547,7 @@ def test_repacked_directional_children_reject_at_admission(direction: str) -> No
 
     from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
     from flagquantum.core.ir.program.register_bindings import RegisterBinding
-    from flagquantum.core.ir.program.registers import (
+    from flagquantum.core.types.registers import (
         Register,
         RegisterSide,
         RegisterType,
@@ -611,8 +611,8 @@ def test_atomic_typed_child_keeps_source_partition_calls_and_entangled_bystander
     from flagquantum.compiler.registers.component_gate_function import bit_gate_function
     from flagquantum.core.ir import CircuitIR, Instruction
     from flagquantum.core.ir.program import ProgramRecord
-    from flagquantum.core.ir.program.register_types import quantum_bit_type
-    from flagquantum.core.ir.program.registers import Register
+    from flagquantum.core.types.register_types import quantum_bit_type
+    from flagquantum.core.types.registers import Register
     from tests.unit.test_multiplexed_source_binding import logical_operator
 
     bit = quantum_bit_type()

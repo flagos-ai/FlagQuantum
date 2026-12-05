@@ -17,7 +17,7 @@ import pytest
 
 from examples.algorithms import arithmetic_ui_export as native
 from examples.algorithms.component_ui_dependencies import ComponentFunction
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from tests.unit.test_arithmetic_ui_export import originals as originals
 from tests.unit.test_basic_gate_child_decomposition import _label, _source_score
 from tests.unit.test_component_graph import _native_trace, _source, _source_trace

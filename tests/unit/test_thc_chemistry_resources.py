@@ -26,12 +26,16 @@ from examples.algorithms.thc_chemistry_resources import (
     uniform_register_score,
     uniform_t_breakdown,
 )
+from flagquantum.algorithms.chemistry.factorization.thc_chemistry_data import (
+    thc_chemistry_data,
+)
+from flagquantum.algorithms.chemistry.factorization.thc_chemistry_prepare import (
+    PrepareTHCChemistry,
+)
 from flagquantum.algorithms.chemistry.factorization.thc_resource_model import (
     select_thc_cost,
 )
-from flagquantum.algorithms.primitives.thc_chemistry_data import thc_chemistry_data
-from flagquantum.algorithms.primitives.thc_chemistry_prepare import PrepareTHCChemistry
-from flagquantum.algorithms.primitives.thc_uniform_preparation import (
+from flagquantum.algorithms.chemistry.factorization.thc_uniform_preparation import (
     THCUniformPreparation,
 )
 from flagquantum.compiler._component_trace.resource_model import (

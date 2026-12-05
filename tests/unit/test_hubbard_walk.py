@@ -18,9 +18,9 @@ from math import pi, sqrt
 
 import pytest
 
-from flagquantum.algorithms.primitives.hubbard_prepare import PrepareHubbard
-from flagquantum.algorithms.primitives.hubbard_select import SelectHubbard
-from flagquantum.algorithms.primitives.hubbard_walk import HubbardWalk
+from flagquantum.algorithms.many_body.hubbard.prepare import PrepareHubbard
+from flagquantum.algorithms.many_body.hubbard.select import SelectHubbard
+from flagquantum.algorithms.many_body.hubbard.walk import HubbardWalk
 from flagquantum.compiler._component_trace.resource_comparison import (
     count_emitted_instructions,
 )

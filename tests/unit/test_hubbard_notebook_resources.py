@@ -24,7 +24,7 @@ from examples.algorithms.hubbard_qubitization_resources import (
     notebook_models,
     notebook_signature,
 )
-from flagquantum.algorithms.primitives.hubbard_qubitization_resource_model import (
+from flagquantum.algorithms.many_body.hubbard.qubitization_resource_model import (
     source_hubbard_majorana_formula,
     source_hubbard_spin_up_formula,
 )
@@ -33,8 +33,8 @@ from flagquantum.compiler._component_trace.resource_model import (
     ModeledResources,
     estimate_component_resources,
 )
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
 from flagquantum.qec.resources.estimation import estimate_symbolic_ftqc_resources
 from tests._reference_dependencies import unavailable_reference
 

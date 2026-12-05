@@ -9,8 +9,9 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Generic, ParamSpec, TypeVar
 
+from flagquantum.core.types.signatures import Signature
+
 from ....core.ir import Instruction
-from ....core.ir.program.signatures import Signature
 from ..._component_trace.resource_model import ComponentCost
 
 Parameters = ParamSpec("Parameters")

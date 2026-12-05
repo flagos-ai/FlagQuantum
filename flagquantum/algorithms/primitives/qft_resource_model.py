@@ -7,6 +7,10 @@
 
 from dataclasses import replace
 
+from flagquantum.core.types.register_types import unsigned_register_type
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+
 from ...compiler._component_trace.resource_model import (
     ComponentCost,
     CostCall,
@@ -19,9 +23,6 @@ from ...compiler.registers.phase.phase_gradient import (
 from ...compiler.registers.resources.symbolic_resource_model import (
     SymbolicResourceFormula,
 )
-from ...core.ir.program.register_types import unsigned_register_type
-from ...core.ir.program.registers import Register
-from ...core.ir.program.signatures import Signature
 
 
 def source_textbook_qft_signature(width: SymbolicInt) -> Signature:

@@ -29,7 +29,7 @@ from flagquantum.compiler.registers.sorting.symmetric_difference_component impor
     symmetric_difference_program,
 )
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.core.types.registers import Register
 from tests.unit.test_symmetric_difference import layout
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

@@ -16,10 +16,13 @@ from flagquantum.compiler.registers.arithmetic.conditional_addition_graph import
     conditional_addition_graph,
 )
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
-from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.partition_symbols import partition_qubit_symbol
-from flagquantum.drawer.register_score_data import MusicalScoreData, register_score_data
+from flagquantum.core.types.signatures import Signature
+from flagquantum.drawer.components.component_score import component_register_score
+from flagquantum.drawer.registers.register_score_data import (
+    MusicalScoreData,
+    register_score_data,
+)
+from flagquantum.drawer.symbols.partition_symbols import partition_qubit_symbol
 
 
 def conditional_addition_catalog_program(

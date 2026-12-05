@@ -5,9 +5,10 @@
 
 """Original set-difference metadata and declared costs, without compaction."""
 
-from ....core.ir.program.register_types import quantum_bit_type
-from ....core.ir.program.registers import Register, RegisterType
-from ....core.ir.program.signatures import Signature
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register, RegisterType
+from flagquantum.core.types.signatures import Signature
+
 from ..._component_trace.qec_gate_cost import QECGateCost
 from ..._component_trace.resource_model import (
     ComponentCost,

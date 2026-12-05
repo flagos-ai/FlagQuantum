@@ -26,7 +26,7 @@ def test_truth_table_retains_original_structural_owner_and_rows() -> None:
     from qualtran._infra.registers import Signature
     from qualtran.simulation.classical_sim import get_classical_truth_table
 
-    from flagquantum.core.ir.program.signatures import Signature as NativeSignature
+    from flagquantum.core.types.signatures import Signature as NativeSignature
     from tests.unit.test_classical_truth_table import source_adapter
 
     owner = source_adapter(

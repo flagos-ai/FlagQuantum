@@ -9,7 +9,7 @@ from flagquantum.compiler.registers.register_binding import (
 )
 from flagquantum.core.ir import Instruction
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
-from flagquantum.core.ir.program.registers import RegisterSide
+from flagquantum.core.types.registers import RegisterSide
 from tests.unit.register_source_graph import (
     SourcePorts,
     SourceResult,

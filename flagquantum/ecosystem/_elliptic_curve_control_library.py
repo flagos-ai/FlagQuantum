@@ -11,19 +11,37 @@ from typing import Literal
 
 import sympy
 
-from ..algorithms.primitives.elliptic_curve_addition import (
+from flagquantum.algorithms.cryptography.elliptic_curve_addition import (
     elliptic_curve_addition_signature,
 )
-from ..algorithms.primitives.elliptic_curve_addition_coordinates import (
+from flagquantum.algorithms.cryptography.elliptic_curve_addition_coordinates import (
     addition_coordinates_signature,
 )
-from ..algorithms.primitives.elliptic_curve_addition_products import (
+from flagquantum.algorithms.cryptography.elliptic_curve_addition_products import (
     addition_products_signature,
 )
-from ..algorithms.primitives.elliptic_curve_fixed_point import (
+from flagquantum.algorithms.cryptography.elliptic_curve_fixed_point import (
     fixed_point_addition_signature,
 )
-from ..compiler.formats.legacy_basis_vector_factories import basis_vector_factories
+from flagquantum.core.types.register_types import (
+    montgomery_register_type,
+    quantum_bit_type,
+)
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+from flagquantum.ecosystem.legacy.basis_vector_factories import basis_vector_factories
+from flagquantum.ecosystem.legacy.controlled_factories import (
+    controlled_via_and_factories,
+)
+from flagquantum.ecosystem.legacy.fixed_gate_factories import fixed_gate_factories
+from flagquantum.ecosystem.legacy.modular_addition_factories import _integer
+from flagquantum.ecosystem.legacy.symbolic_modular_controls import (
+    symbolic_additional_modular_addition_program,
+    symbolic_additional_modular_subtraction_program,
+    symbolic_controlled_modular_doubling_program,
+)
+from flagquantum.ecosystem.legacy.word_factories import _rename_program
+
 from ..compiler.formats.legacy_component_arguments import (
     AffinePointArgument,
     ControlSpecification,
@@ -32,15 +50,6 @@ from ..compiler.formats.legacy_component_resolution import (
     ComponentFactory,
     ResolvedArgument,
 )
-from ..compiler.formats.legacy_controlled_factories import controlled_via_and_factories
-from ..compiler.formats.legacy_fixed_gate_factories import fixed_gate_factories
-from ..compiler.formats.legacy_modular_addition_factories import _integer
-from ..compiler.formats.legacy_symbolic_modular_controls import (
-    symbolic_additional_modular_addition_program,
-    symbolic_additional_modular_subtraction_program,
-    symbolic_controlled_modular_doubling_program,
-)
-from ..compiler.formats.legacy_word_factories import _rename_program
 from ..compiler.registers.bits.bitwise_component_control import (
     _controlled_cx,
     _toffoli_function,
@@ -81,9 +90,6 @@ from ..compiler.registers.modular.montgomery_signature import (
     validate_dirty_montgomery_constructor,
 )
 from ..core.ir.program import FunctionRecord, ProgramRecord, verify_program_record
-from ..core.ir.program.register_types import montgomery_register_type, quantum_bit_type
-from ..core.ir.program.registers import Register
-from ..core.ir.program.signatures import Signature
 from ..core.value_math import SymbolicInt
 from ..errors import SerializationError
 from ._elliptic_curve_control_ports import _KINDS, _SIGNATURES, _refused_control

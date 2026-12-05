@@ -14,8 +14,8 @@ from typing import Any
 
 import pytest
 
-from flagquantum.core.ir.program.registers import Register, RegisterType
-from flagquantum.drawer.control_symbols import (
+from flagquantum.core.types.registers import Register, RegisterType
+from flagquantum.drawer.symbols.control_symbols import (
     control_register_qubit_symbol,
     controlled_qubit_title,
 )

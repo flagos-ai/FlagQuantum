@@ -35,7 +35,7 @@ from flagquantum.compiler.registers.primitives.circuit_binding import (
     bind_primitive_circuit,
 )
 from flagquantum.core.ir import CircuitIR, Instruction
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from flagquantum.dynamic import DynamicCircuit
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_first_quantization_resource_model import assert_source_model

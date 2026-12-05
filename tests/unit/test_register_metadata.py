@@ -17,7 +17,7 @@ from itertools import product
 import numpy as np
 import sympy
 
-from flagquantum.core.ir.program.registers import Register, RegisterSide, RegisterType
+from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 N = sympy.Symbol("n", integer=True, positive=True)

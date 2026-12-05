@@ -30,8 +30,8 @@ from flagquantum.compiler.registers.preparation.sparse_chemistry_prepare_compone
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
-from flagquantum.core.ir.program.registers import RegisterSide
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import RegisterSide
+from flagquantum.core.types.signatures import Signature
 from flagquantum.ecosystem._default_linear_combination_oracles import _signature
 from tests.unit.preparation_reference import preparation_terminals
 from tests.unit.test_component_hierarchy_control import compare_layers

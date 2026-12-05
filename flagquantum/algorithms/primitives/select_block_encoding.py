@@ -9,6 +9,9 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from functools import partial
 
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+
 from ...circuit import Circuit
 from ...compiler._component_trace.resource_model import ComponentCost, CostCall
 from ...compiler.registers.bits.bitwise import _validate_wires
@@ -17,8 +20,6 @@ from ...compiler.registers.preparation.block_encoding_component import (
     select_block_signature,
 )
 from ...core.ir import CircuitIR, Instruction
-from ...core.ir.program.registers import Register
-from ...core.ir.program.signatures import Signature
 from ...core.value_math import SymbolicReal
 from .black_box_prepare import BlackBoxPrepare
 

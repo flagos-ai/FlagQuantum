@@ -10,7 +10,7 @@ from typing import TypedDict
 import pytest
 import torch
 
-from flagquantum.compiler.formats.kmx_block_marks import (
+from flagquantum.compiler.formats.kmx.kmx_block_marks import (
     decode_kmx_block_marks,
     encode_kmx_block_marks,
 )
@@ -25,7 +25,7 @@ from flagquantum.compiler.registers.finite_field.product_erasure import (
     physical_field_product_phase,
 )
 from flagquantum.compiler.registers.primitives.measurement import measure_x_clear_ir
-from flagquantum.core.classical_dataflow import ClassicalXor
+from flagquantum.core.classical.dataflow import ClassicalXor
 from tests.unit.measurement_checks import expand_reset_branches, forced_branch
 
 pytestmark = pytest.mark.unit

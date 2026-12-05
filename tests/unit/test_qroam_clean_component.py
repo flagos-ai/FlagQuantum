@@ -40,10 +40,10 @@ def test_unblocked_template_replaces_finite_lookup_without_changing_execution() 
     from flagquantum.compiler.formats.legacy_component_resolution import (
         resolve_component_program,
     )
-    from flagquantum.compiler.formats.legacy_qrom_factories import qrom_factories
     from flagquantum.compiler.registers.lookup.qroam_clean_metadata import (
         qroam_clean_signature,
     )
+    from flagquantum.ecosystem.legacy.qrom_factories import qrom_factories
     from tests.unit.test_legacy_arithmetic_factories import _library
 
     source = QROAMClean.build_from_data(
@@ -298,8 +298,8 @@ def test_new_forward_and_existing_native_erase_all_raw_branches(log: int) -> Non
     from flagquantum.compiler.registers.lookup.clean_lookup_component import (
         clean_lookup_program,
     )
-    from flagquantum.core.ir.program.register_types import unsigned_register_type
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.register_types import unsigned_register_type
+    from flagquantum.core.types.signatures import Signature
     from tests.unit.measurement_checks import forced_branch
 
     table = QroamCleanTable((4,), (log,), ((1, 0, 1, 0),))

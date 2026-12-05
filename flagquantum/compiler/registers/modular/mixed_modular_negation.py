@@ -4,7 +4,8 @@
 
 """Modular negation with the locked zero-repair and measured phase cleanup."""
 
-from ....core.classical_dataflow import ClassicalXor
+from flagquantum.core.classical.dataflow import ClassicalXor
+
 from ....core.ir import CircuitIR, Instruction
 from ...artifacts.reversible_phase import (
     ReversiblePhaseOperation,

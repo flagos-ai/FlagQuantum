@@ -6,11 +6,12 @@
 
 from math import pi
 
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+
 from ....core.ir import CircuitIR, Instruction
 from ....core.ir.program import ProgramRecord
-from ....core.ir.program.register_types import quantum_bit_type
-from ....core.ir.program.registers import Register
-from ....core.ir.program.signatures import Signature
 from ....core.parameters import Parameter, ParameterExpression
 from ..component_adjoint import adjoint_component_program
 from ..component_builder import ComponentProgramBuilder

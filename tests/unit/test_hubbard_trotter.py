@@ -12,10 +12,10 @@ except ModuleNotFoundError as _dependency_error:
 
 import pytest
 
-from flagquantum.algorithms.primitives.hubbard_resource_model import (
+from flagquantum.algorithms.many_body.hubbard.resource_model import (
     source_hubbard_interaction_signature,
 )
-from flagquantum.algorithms.primitives.hubbard_trotter import (
+from flagquantum.algorithms.many_body.hubbard.trotter import (
     _suzuki_schedule,
     source_hubbard_suzuki_cost,
 )

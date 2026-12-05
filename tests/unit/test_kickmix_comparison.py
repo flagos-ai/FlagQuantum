@@ -183,7 +183,7 @@ def test_comparator_validates_workspace_and_preserves_empty_behavior() -> None:
 def test_empty_phase_compare_matches_locked_scalar_opcode(
     equality: bool | ClassicalFieldCoefficient,
 ) -> None:
-    from flagquantum.core.classical_dataflow import ClassicalXor
+    from flagquantum.core.classical.dataflow import ClassicalXor
 
     prefix = (
         (ClassicalXor((), 0).instruction(),)
@@ -260,7 +260,7 @@ def test_empty_phase_compare_preserves_conditional_scalar_in_dynamic_execution()
 
 
 def test_mixed_equality_matches_locked_cpp_gate_stream() -> None:
-    from flagquantum.core.classical_dataflow import ClassicalXor
+    from flagquantum.core.classical.dataflow import ClassicalXor
 
     ir = quantum_equal_ir(
         (1, 0), (ClassicalFieldCoefficient(1), 2), 4, (6, 7), measurement_bit=2
@@ -475,7 +475,7 @@ def test_fractional_tolerance_preserves_complex_prefix_comparison(
 
 
 def test_greater_than_classical_equality_matches_pinned_cpp() -> None:
-    from flagquantum.core.classical_dataflow import ClassicalXor
+    from flagquantum.core.classical.dataflow import ClassicalXor
 
     gates = mixed_greater_than_ir(
         (0,),

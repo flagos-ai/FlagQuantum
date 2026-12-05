@@ -7,8 +7,9 @@
 
 from functools import partial
 
+from flagquantum.core.types.registers import RegisterType
+
 from ....core.ir.program import ProgramRecord
-from ....core.ir.program.registers import RegisterType
 from ..bits.bitwise_component_control import nested_controlled_xor_constant_program
 from ..component_builder import BindingCollection, ComponentProgramBuilder
 from ..component_control import ControlAdder, control_component_program

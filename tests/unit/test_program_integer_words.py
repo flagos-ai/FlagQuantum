@@ -19,22 +19,22 @@ import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.circuit import Circuit
+from flagquantum.compiler.lowering.register_program import lower_register_program
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.component_rebindings import split_word_function
 from flagquantum.compiler.registers.register_binding import bind_register_program
-from flagquantum.compiler.registers.register_programs import lower_register_program
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
-from flagquantum.core.ir.program.register_types import (
-    bounded_unsigned_register_type,
-    montgomery_register_type,
-    ones_complement_register_type,
-)
 from flagquantum.core.ir.program.register_verifier import (
     executable_register_width,
     logical_register_width,
 )
-from flagquantum.core.ir.program.registers import Register, RegisterType
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.register_types import (
+    bounded_unsigned_register_type,
+    montgomery_register_type,
+    ones_complement_register_type,
+)
+from flagquantum.core.types.registers import Register, RegisterType
+from flagquantum.core.types.signatures import Signature
 from tests.unit.test_component_rebindings import NativeRebindings
 from tests.unit.test_integer_word_contract import (
     INTEGER_WORDS,

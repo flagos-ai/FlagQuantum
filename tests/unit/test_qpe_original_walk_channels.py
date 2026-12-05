@@ -38,12 +38,12 @@ from flagquantum.algorithms.primitives.textbook_phase_estimation import (
     TextbookPhaseEstimation,
 )
 from flagquantum.core.ir import CircuitIR, Instruction
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     bounded_unsigned_register_type,
     opaque_register_type,
 )
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.ecosystem.cirq._register_emitter import import_register_emitter
 from flagquantum.runtime.dynamic.execution import run_dynamic

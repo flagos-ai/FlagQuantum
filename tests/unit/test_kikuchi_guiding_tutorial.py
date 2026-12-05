@@ -18,15 +18,15 @@ from typing import Any
 import numpy as np
 import sympy
 
-from flagquantum.algorithms.kikuchi_guiding_resource_graph import (
+from flagquantum.algorithms.optimization.kxor.instance import KXorInstance
+from flagquantum.algorithms.optimization.kxor.kikuchi_guiding_resource_graph import (
     source_guiding_call_graph,
 )
-from flagquantum.algorithms.kikuchi_guiding_state import (
+from flagquantum.algorithms.optimization.kxor.kikuchi_guiding_state import (
     GuidingState,
     ProbabilisticUncompute,
     ScopeGuidingState,
 )
-from flagquantum.algorithms.kxor_instance import KXorInstance
 from flagquantum.algorithms.primitives.rotation_preparation import RotationPreparation
 from flagquantum.algorithms.primitives.sparse_rotation_preparation import (
     SparseRotationPreparation,
@@ -35,7 +35,7 @@ from flagquantum.compiler.registers.component_expansion import (
     expand_component_calls_once,
 )
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
-from flagquantum.core.ir.program.registers import RegisterSide
+from flagquantum.core.types.registers import RegisterSide
 from tests.unit.test_component_expansion import _labelled_trace
 from tests.unit.test_component_graph import _native_trace, _source_trace
 from tests.unit.test_component_hierarchy_control import compare_layers

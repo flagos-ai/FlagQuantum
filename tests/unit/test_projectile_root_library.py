@@ -16,7 +16,7 @@ from itertools import product
 import pytest
 import torch
 
-from flagquantum.algorithms.first_quantization import (
+from flagquantum.algorithms.chemistry.first_quantization.components import (
     ControlledMultiplexedCSwap3D,
     MultiplexedCSwap3D,
 )
@@ -28,7 +28,7 @@ from flagquantum.compiler.registers.layout.momentum_exchange_component import (
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import verify_program_record
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from flagquantum.ecosystem._projectile_component_library import (
     projectile_component_factories,
 )

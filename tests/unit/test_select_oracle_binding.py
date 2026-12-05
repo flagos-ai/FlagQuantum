@@ -27,11 +27,11 @@ from flagquantum import Circuit
 from flagquantum.algorithms.primitives.black_box_select import PackedSelectDeclaration
 from flagquantum.algorithms.primitives.select_oracle import SelectOracle
 from flagquantum.core.ir import CircuitIR
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     opaque_register_type,
     quantum_bit_type,
 )
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.core.types.registers import Register
 from flagquantum.core.value_math import SymbolicInt
 from flagquantum.ecosystem.cirq._register_emitter import import_register_emitter
 from flagquantum.simulation.unitary import get_unitary
@@ -382,7 +382,7 @@ def test_native_array_declaration_binds_non_self_adjoint_external_child(
 
 
 def test_native_packing_rejects_directed_and_classical_ports() -> None:
-    from flagquantum.core.ir.program.registers import RegisterSide, RegisterType
+    from flagquantum.core.types.registers import RegisterSide, RegisterType
 
     @dataclass(frozen=True)
     class DirectedDeclaration(GroupedDeclaration):

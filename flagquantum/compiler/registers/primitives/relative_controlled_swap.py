@@ -9,9 +9,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+
 from ....core.ir import Instruction
-from ....core.ir.program.registers import Register
-from ....core.ir.program.signatures import Signature
 from ..._component_trace.resource_decomposition import decomposed_resource_callees
 from ..._component_trace.resource_generalization import (
     CliffordCall,

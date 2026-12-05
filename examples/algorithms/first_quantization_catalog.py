@@ -7,16 +7,16 @@
 
 from dataclasses import replace
 
-from flagquantum.algorithms.first_quantization_kinetic import (
+from flagquantum.algorithms.chemistry.first_quantization.kinetic import (
     prepare_t_signature,
     select_t_signature,
 )
-from flagquantum.algorithms.first_quantization_potential import (
+from flagquantum.algorithms.chemistry.first_quantization.potential import (
     prepare_uv_signature,
     prepare_zeta_signature,
     select_uv_signature,
 )
-from flagquantum.algorithms.first_quantization_resource_model import (
+from flagquantum.algorithms.chemistry.first_quantization.resource_model import (
     FirstQuantizationPrepareDeclaration,
     FirstQuantizationSelectDeclaration,
     source_prepare_t_cost,
@@ -30,7 +30,7 @@ from flagquantum.compiler._component_trace.resource_model import (
     CostCall,
     GateCost,
 )
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 
 
 def _toffoli_graph(model: ComponentCost) -> ComponentCost:

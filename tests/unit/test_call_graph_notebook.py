@@ -18,7 +18,10 @@ from flagquantum.compiler._component_trace.qec_gate_cost import (
 )
 from flagquantum.compiler._component_trace.resource_generalization import ResourceCall
 from flagquantum.compiler._component_trace.resource_model import ComponentCost
-from flagquantum.drawer.call_graph import export_call_graph_dot, render_call_graph_svg
+from flagquantum.drawer.resources.call_graph import (
+    export_call_graph_dot,
+    render_call_graph_svg,
+)
 from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

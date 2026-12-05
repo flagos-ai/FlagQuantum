@@ -22,7 +22,7 @@ from flagquantum.compiler._component_trace.resource_model import (
     CostCall,
     GateCost,
 )
-from flagquantum.drawer.call_graph import (
+from flagquantum.drawer.resources.call_graph import (
     GateAggregation,
     export_modeled_call_graph_dot,
     format_call_graph_cost_data,
@@ -180,7 +180,7 @@ def test_existing_modeled_entry_preserves_full_costs(
 
 @pytest.mark.graphviz_render
 def test_formatting_callback_boundary_accepts_escape_sensitive_values() -> None:
-    from flagquantum.drawer.call_graph import export_call_graph_dot
+    from flagquantum.drawer.resources.call_graph import export_call_graph_dot
 
     data = {"root": {"A&B": "<tag>"}}
     with pytest.warns(UserWarning):

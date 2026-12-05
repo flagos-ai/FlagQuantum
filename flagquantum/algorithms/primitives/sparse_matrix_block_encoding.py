@@ -10,6 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass, fields, replace
 from typing import cast
 
+from flagquantum.core.types.signatures import Signature
+
 from ...compiler._component_trace.resource_model import (
     ComponentCost,
     CostCall,
@@ -41,7 +43,6 @@ from ...compiler.registers.resources.symbolic_resource_model import (
     SymbolicResourceFormula,
 )
 from ...core.ir import Instruction
-from ...core.ir.program.signatures import Signature
 from ._block_binding import _BoundBlockOperation, _validate_block_work
 from .black_box_prepare import BlackBoxPrepare, _identity_prepare
 from .sparse_matrix_oracles import EntryOracle, RowColumnOracle

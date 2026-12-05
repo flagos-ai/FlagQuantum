@@ -15,7 +15,7 @@ from math import sqrt
 
 import pytest
 
-from flagquantum.algorithms.primitives.double_factorization_indexed_data import (
+from flagquantum.algorithms.chemistry.factorization.double_factorization_indexed_data import (
     DoubleFactorizationIndexedData,
 )
 from flagquantum.compiler._component_trace.resource_comparison import (

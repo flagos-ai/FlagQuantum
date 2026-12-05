@@ -6,14 +6,15 @@
 
 from collections.abc import Mapping
 
+from flagquantum.core.types.registers import Register
+from flagquantum.ecosystem.legacy.modular_addition_factories import _integer
+
 from ..algorithms.primitives.measure_qft import source_measure_qft_signature
 from ..compiler.formats.legacy_component_resolution import (
     ComponentFactory,
     ResolvedArgument,
 )
-from ..compiler.formats.legacy_modular_addition_factories import _integer
 from ..core.ir.program import FunctionRecord
-from ..core.ir.program.registers import Register
 from ..errors import SerializationError
 
 _MEASURE = "qualtran.bloqs.cryptography._factoring_shims.MeasureQFT"

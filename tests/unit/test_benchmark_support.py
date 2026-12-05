@@ -19,7 +19,7 @@ from flagquantum_benchmarks._timing_report import format_timing, select_benchmar
 from benchmarks import reversible_phase_timing
 from benchmarks.reversible_phase_timing import benchmark_options, run_increment
 from flagquantum.compiler.artifacts.reversible_phase import ReversiblePhaseProgram
-from flagquantum.compiler.formats.kmx_spin_report import _si2
+from flagquantum.compiler.formats.kmx.kmx_spin_report import _si2
 from flagquantum.ecosystem._command_arguments import find_argument
 
 pytestmark = pytest.mark.unit

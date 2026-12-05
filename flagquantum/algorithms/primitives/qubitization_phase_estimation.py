@@ -9,14 +9,15 @@ from collections.abc import Hashable, Mapping
 from dataclasses import dataclass
 from typing import TypeVar
 
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+
 from ...compiler._component_trace.call_graph import (
     SymbolicCallGraph,
     symbolic_call_graph,
 )
 from ...compiler._component_trace.resource_model import ComponentCost, CostCall
 from ...core.ir import Instruction
-from ...core.ir.program.registers import Register
-from ...core.ir.program.signatures import Signature
 from ...core.value_math import SymbolicInt
 from ._block_binding import _BoundBlockOperation, _capture_block
 from .black_box_prepare import BlackBoxPrepare, PrepareEmitter, _concrete_layout

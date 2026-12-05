@@ -26,15 +26,15 @@ from flagquantum.compiler.formats.legacy_component_library import (
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_modular_exponentiation_factories import (
-    modular_exponentiation_factories,
-)
 from flagquantum.compiler.registers.register_binding import (
     BoundRegisterProgram,
     bind_register_program,
 )
 from flagquantum.core.ir import Instruction
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
+from flagquantum.ecosystem.legacy.modular_exponentiation_factories import (
+    modular_exponentiation_factories,
+)
 from flagquantum.errors import SerializationError
 from tests.unit.measurement_checks import certified_and_channel_map
 from tests.unit.test_component_hierarchy_control import compare_layers
@@ -328,7 +328,7 @@ def test_exact_typed_dependency_adjoints_match_original_primitives(
     from flagquantum.compiler.registers.modular.scaled_modular_addition_component import (
         scaled_modular_addition_program,
     )
-    from flagquantum.core.ir.program.register_types import unsigned_register_type
+    from flagquantum.core.types.register_types import unsigned_register_type
     from tests.unit.test_modular_addition_component import bind_case
 
     word = unsigned_register_type(2)
@@ -365,7 +365,7 @@ def test_literal_comparator_inverse_and_original_signed_port_failure(
     from flagquantum.compiler.registers.comparison.controlled_component import (
         controlled_greater_program,
     )
-    from flagquantum.core.ir.program.register_types import (
+    from flagquantum.core.types.register_types import (
         montgomery_register_type,
         signed_register_type,
     )

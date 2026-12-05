@@ -1,6 +1,6 @@
 # KMB conversion commands
 
-Run `python -m flagquantum.compiler.formats.kmb_convert kmx2kmb --in input.kmx
+Run `python -m flagquantum.compiler.formats.kmb.convert kmx2kmb --in input.kmx
 --out output.kmb` or use `kmb2kmx` for the reverse direction. Omitted paths
 select standard input or output. The reverse direction adds a final newline to
 nonempty KMX, matching the locked writer.

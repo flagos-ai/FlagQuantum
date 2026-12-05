@@ -9,8 +9,9 @@
 from collections.abc import Callable
 from dataclasses import replace
 
+from flagquantum.core.types.signatures import Signature
+
 from ...core.ir.program import ProgramRecord, verify_program_record
-from ...core.ir.program.signatures import Signature
 from .component_builder import ComponentProgramBuilder
 from .component_expansion import expand_component_calls
 

@@ -52,7 +52,7 @@ def main() -> None:
     raw = path.read_bytes()
     blob = hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest()
     assert blob == "227392313663d4c2c06987e47d93c226869bf4be"
-    from flagquantum.compiler.formats.kmx_block_marks import encode_kmx_block_marks
+    from flagquantum.compiler.formats.kmx.kmx_block_marks import encode_kmx_block_marks
     from tests.unit.test_lookup_binding import native_trace
 
     cases = []

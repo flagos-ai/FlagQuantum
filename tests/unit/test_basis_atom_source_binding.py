@@ -24,7 +24,7 @@ from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum import Circuit
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.core.types.registers import Register
 from flagquantum.ecosystem.cirq._register_emitter import import_register_emitter
 from flagquantum.simulation.unitary import get_unitary
 
@@ -267,12 +267,15 @@ def test_complete_basis_source_score_and_factories(
     from qualtran.bloqs.basic_gates import XGate, x_basis, z_basis
     from qualtran.drawing import get_musical_score_data
 
-    from flagquantum.drawer.basis_symbols import (
+    from flagquantum.drawer.registers.register_score import (
+        RegisterStep,
+        layout_register_score,
+    )
+    from flagquantum.drawer.registers.register_score_data import register_score_data
+    from flagquantum.drawer.symbols.basis_symbols import (
         basis_vector_qubit_symbol,
         pauli_basis_qubit_symbol,
     )
-    from flagquantum.drawer.register_score import RegisterStep, layout_register_score
-    from flagquantum.drawer.register_score_data import register_score_data
     from tests.unit.test_classical_action_tensor import signature_from_source
     from tests.unit.test_drawer_component_score import assert_source_geometry
 
@@ -357,13 +360,13 @@ def test_pauli_unknown_register_and_vector_direction() -> None:
     from qualtran import Register as SourceRegister
     from qualtran.bloqs.basic_gates import CZ, XGate, ZGate
 
-    from flagquantum.core.ir.program.register_types import quantum_bit_type
-    from flagquantum.core.ir.program.registers import Register, RegisterSide
-    from flagquantum.drawer.basis_symbols import (
+    from flagquantum.core.types.register_types import quantum_bit_type
+    from flagquantum.core.types.registers import Register, RegisterSide
+    from flagquantum.drawer.registers.register_score import RegisterStep
+    from flagquantum.drawer.symbols.basis_symbols import (
         basis_vector_qubit_symbol,
         pauli_basis_qubit_symbol,
     )
-    from flagquantum.drawer.register_score import RegisterStep
 
     reg = Register("unknown", quantum_bit_type())
     step = RegisterStep("test")

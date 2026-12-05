@@ -7,13 +7,14 @@
 
 from functools import partial
 
-from ....core.ir.program import ProgramRecord
-from ....core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     bounded_unsigned_register_type,
     unsigned_register_type,
 )
-from ....core.ir.program.registers import RegisterType
-from ....core.ir.program.signatures import Signature
+from flagquantum.core.types.registers import RegisterType
+from flagquantum.core.types.signatures import Signature
+
+from ....core.ir.program import ProgramRecord
 from ..bits.bitwise_component_control import controlled_bitwise_word_program
 from ..comparison.equality_component import equality_constant_program
 from ..component_adjoint import adjoint_component_calls

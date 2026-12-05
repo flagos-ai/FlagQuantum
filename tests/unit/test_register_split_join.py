@@ -29,9 +29,9 @@ def test_original_ten_wire_allocate_split_join_transfers_the_zero_word() -> None
     from examples.algorithms.binary_field_arithmetic import FieldOperation
     from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
     from flagquantum.compiler.registers.register_binding import bind_register_program
-    from flagquantum.core.ir.program.register_types import opaque_register_type
-    from flagquantum.core.ir.program.registers import Register, RegisterSide
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.register_types import opaque_register_type
+    from flagquantum.core.types.registers import Register, RegisterSide
+    from flagquantum.core.types.signatures import Signature
 
     width = 10
     original = BloqBuilder()
@@ -119,8 +119,8 @@ def test_original_split_keeps_numpy_scalar_values_and_range_failures() -> None:
     from qualtran import QAny
     from qualtran.bloqs.bookkeeping import Split
 
-    from flagquantum.core.ir.program.register_types import quantum_bit_type
-    from flagquantum.core.ir.program.registers import Register
+    from flagquantum.core.types.register_types import quantum_bit_type
+    from flagquantum.core.types.registers import Register
     from flagquantum.simulation.classical.components.bit_binding import (
         split_classical_value,
     )
@@ -166,7 +166,7 @@ def test_split_join_wire_binding_and_resources(wires: tuple[int, ...]) -> None:
         join_word_function,
         split_word_function,
     )
-    from flagquantum.core.ir.program.register_types import opaque_register_type
+    from flagquantum.core.types.register_types import opaque_register_type
 
     width = len(wires)
     split, join = Split(QAny(width)), Join(QAny(width))

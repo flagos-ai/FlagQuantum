@@ -4,12 +4,13 @@
 
 """Compose block constructors with the same scoped native packed-oracle owners."""
 
-from ..compiler.formats.legacy_block_encoding_factories import (
+from flagquantum.ecosystem.legacy.block_encoding_factories import (
     ControlledSelect,
     block_encoding_factories,
 )
+from flagquantum.ecosystem.legacy.packed_oracle_factories import OracleContext
+
 from ..compiler.formats.legacy_component_resolution import ComponentFactory
-from ..compiler.formats.legacy_packed_oracle_factories import OracleContext
 from ._packed_oracle_component_library import _packed_oracle_library_context
 
 

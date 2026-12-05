@@ -36,24 +36,24 @@ from flagquantum.compiler.registers.primitives.controlled_rotation_component imp
     controlled_z_power_program,
 )
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.core.types.registers import Register
 from flagquantum.core.value_math import SymbolicInt
-from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.hadamard_symbols import hadamard_qubit_symbol
-from flagquantum.drawer.on_each_symbols import on_each_qubit_symbol
-from flagquantum.drawer.partition_symbols import (
-    partition_qubit_symbol,
-    split_join_qubit_symbol,
-)
-from flagquantum.drawer.register_score import RegisterStep
-from flagquantum.drawer.register_score_data import (
+from flagquantum.drawer.components.component_score import component_register_score
+from flagquantum.drawer.registers.register_score import RegisterStep
+from flagquantum.drawer.registers.register_score_data import (
     MusicalScoreData,
     RegisterWireSymbolSupplier,
     SymbolClass,
     adjoint_qubit_symbol,
     register_score_data,
 )
-from flagquantum.drawer.rotation_symbols import rotation_qubit_symbol
+from flagquantum.drawer.symbols.hadamard_symbols import hadamard_qubit_symbol
+from flagquantum.drawer.symbols.on_each_symbols import on_each_qubit_symbol
+from flagquantum.drawer.symbols.partition_symbols import (
+    partition_qubit_symbol,
+    split_join_qubit_symbol,
+)
+from flagquantum.drawer.symbols.rotation_symbols import rotation_qubit_symbol
 
 
 def window_program(

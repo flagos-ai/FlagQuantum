@@ -9,8 +9,9 @@ from collections.abc import Callable
 from functools import cache
 from typing import Any, cast
 
-from ...core.ir.program import register_types as types
-from ...core.ir.program.registers import RegisterType
+from flagquantum.core.types import register_types as types
+from flagquantum.core.types.registers import RegisterType
+
 from ...core.value_math import SymbolicInt
 from ...errors import SerializationError
 from ._legacy_protobuf import message_factory, parse_message

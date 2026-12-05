@@ -19,14 +19,14 @@ import pytest
 from sympy import Symbol
 
 from examples.algorithms.hubbard_lcu_catalog import HubbardLCUExample
+from flagquantum.algorithms.many_body.hubbard.prepare import PrepareHubbard
 from flagquantum.algorithms.primitives.black_box_prepare import BlackBoxPrepare
-from flagquantum.algorithms.primitives.hubbard_prepare import PrepareHubbard
 from flagquantum.algorithms.primitives.prepare_oracle import PrepareOracle
-from flagquantum.core.ir.program.register_types import (
+from flagquantum.core.types.register_types import (
     opaque_register_type,
     quantum_bit_type,
 )
-from flagquantum.core.ir.program.registers import Register, RegisterSide
+from flagquantum.core.types.registers import Register, RegisterSide
 from flagquantum.core.value_math import SymbolicInt, SymbolicReal
 
 pytestmark = pytest.mark.unit

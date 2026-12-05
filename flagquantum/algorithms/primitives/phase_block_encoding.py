@@ -9,6 +9,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import cast
 
+from flagquantum.core.types.signatures import Signature
+
 from ...circuit import Circuit, _CircuitOperation
 from ...compiler._component_trace.compound_control_resource import global_phase_cost_key
 from ...compiler._component_trace.resource_classification import classify_resource_gate
@@ -31,7 +33,6 @@ from ...compiler.registers.resources.symbolic_resource_model import (
     SymbolicResourceFormula,
 )
 from ...core.ir import CircuitIR, Instruction
-from ...core.ir.program.signatures import Signature
 from ._block_binding import _BoundBlockOperation, _capture_block, _validate_block_work
 from ._block_metadata import _BlockMetadata, _packed_block_signature
 from .black_box_prepare import BlackBoxPrepare

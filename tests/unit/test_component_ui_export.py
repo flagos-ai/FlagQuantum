@@ -35,7 +35,7 @@ from sympy import Symbol
 from examples.algorithms import component_ui_export as example
 from flagquantum.circuit import Circuit
 from flagquantum.compiler._component_trace.call_graph import SymbolAllocator
-from flagquantum.core.ir.program.registers import RegisterSide
+from flagquantum.core.types.registers import RegisterSide
 from flagquantum.errors import CapabilityError
 from tests.unit.test_development_tools import REFERENCE
 from tests.unit.test_notebook_execution import configure_kernel_environment

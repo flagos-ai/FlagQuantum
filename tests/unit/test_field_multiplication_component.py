@@ -34,7 +34,7 @@ from flagquantum.compiler.registers.finite_field.product_erasure_program import 
     product_erasure_program,
 )
 from flagquantum.compiler.registers.register_binding import bind_register_program
-from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.core.types.signatures import Signature
 from tests.unit.field_product_checks import bind_product, product_source_stream
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.register_source_graph import assert_source_wire_streams

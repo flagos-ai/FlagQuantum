@@ -6,13 +6,13 @@ from random import Random
 
 import pytest
 
-from flagquantum.compiler.formats._register_initialization import (
+from flagquantum.compiler.formats.kmx.initialization import (
     RegisterInitializationText,
     parse_initialization,
     parse_initializations,
 )
-from flagquantum.compiler.formats.kmx_circuit import read_kmx_circuit
-from flagquantum.core._fixed_width_integer import FixedWidthInteger
+from flagquantum.compiler.formats.kmx.kmx_circuit import read_kmx_circuit
+from flagquantum.core.types._fixed_width_integer import FixedWidthInteger
 from flagquantum.ecosystem import kmx_sampling_init
 from flagquantum.simulation.basis.physical_basis_shots import sample_basis_batch
 

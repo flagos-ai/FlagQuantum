@@ -20,7 +20,6 @@ from flagquantum.circuit import Circuit
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_sorting_factories import sorting_factories
 from flagquantum.compiler.registers.comparison.parallel_comparison import (
     parallel_compare_ir,
 )
@@ -33,6 +32,7 @@ from flagquantum.compiler.registers.sorting.bitonic_sort_component import (
     bitonic_sort_program,
 )
 from flagquantum.core.ir.program import verify_program_record
+from flagquantum.ecosystem.legacy.sorting_factories import sorting_factories
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_legacy_arithmetic_factories import _library
 

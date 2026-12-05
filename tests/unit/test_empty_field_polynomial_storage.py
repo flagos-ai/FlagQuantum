@@ -37,7 +37,7 @@ from flagquantum.core.ir.program.register_verifier import (
     logical_classical_register_width,
     logical_register_width,
 )
-from flagquantum.core.ir.program.registers import RegisterType
+from flagquantum.core.types.registers import RegisterType
 from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

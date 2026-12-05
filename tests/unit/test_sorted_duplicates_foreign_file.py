@@ -33,7 +33,7 @@ from flagquantum.compiler.registers.sorting.sorted_duplicates_component import (
 )
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.core.types.registers import Register
 from flagquantum.ecosystem.cirq._feedback_import import import_cirq_feedback
 from flagquantum.ecosystem.cirq._qubit_manager import InteropQubitManager
 from flagquantum.ecosystem.cirq._register_import import import_cirq_register_gate

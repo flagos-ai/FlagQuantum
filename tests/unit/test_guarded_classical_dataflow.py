@@ -4,7 +4,7 @@ from itertools import product
 
 import pytest
 
-from flagquantum.core.classical_dataflow import ClassicalXor
+from flagquantum.core.classical.dataflow import ClassicalXor
 from flagquantum.core.ir import Instruction
 
 pytestmark = pytest.mark.unit

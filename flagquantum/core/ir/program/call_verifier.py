@@ -9,11 +9,12 @@ from __future__ import annotations
 from collections import deque
 from collections.abc import Mapping
 
+from flagquantum.core.types.registers import RegisterSide
+
 from ..diagnostics import LevelDiagnostic, _diagnostic
 from .model import FunctionRecord, OpcodeSignature, Operation, ProgramRecord
 from .physical import is_physical_record
 from .register_verifier import register_port_types
-from .registers import RegisterSide
 
 
 def has_call_profile(record: ProgramRecord) -> bool:

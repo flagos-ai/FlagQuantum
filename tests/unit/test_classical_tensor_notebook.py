@@ -27,8 +27,8 @@ from examples.algorithms.classical_tensor_networks import (
 )
 from examples.algorithms.classical_tensor_scores import crosscheck_score_data
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.drawer.register_score_data import MusicalScoreData
-from flagquantum.drawer.register_score_mpl import draw_register_score
+from flagquantum.drawer.registers.register_score_data import MusicalScoreData
+from flagquantum.drawer.registers.register_score_mpl import draw_register_score
 from flagquantum.simulation.tensor_network.contraction import (
     _contract_nodes_with_slicing_plan,
 )
@@ -239,7 +239,7 @@ def test_bounded_network_preserves_correct_and_wrong_effects(
 def test_network_refuses_open_boundary() -> None:
     from examples.algorithms.classical_tensor_crosscheck import crosscheck_program
     from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
-    from flagquantum.core.ir.program.signatures import Signature
+    from flagquantum.core.types.signatures import Signature
 
     gate = crosscheck_program("xgate")
     root = gate.functions[0]

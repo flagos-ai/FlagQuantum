@@ -36,7 +36,7 @@ def test_complete_frozen_asset_bytes_and_distribution_requirements() -> None:
 @pytest.mark.skipif(os.name == "nt", reason="Direct Perl script execution is Unix-only")
 def test_native_packaged_renderer_and_empty_input() -> None:
     pytest.importorskip("numpy")
-    from flagquantum.drawer.flame_graph import render_flame_graph_svg
+    from flagquantum.drawer.resources.flame_graph import render_flame_graph_svg
 
     executable = ROOT / ASSETS / "resource_flame_graph.pl"
     assert executable.stat().st_mode & 0o111

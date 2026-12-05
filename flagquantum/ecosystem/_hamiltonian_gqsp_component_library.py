@@ -3,16 +3,17 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from flagquantum.ecosystem.legacy.hamiltonian_gqsp_factories import (
+    HamiltonianGQSPContext,
+    hamiltonian_gqsp_factories,
+)
+from flagquantum.ecosystem.legacy.unitary_block_factories import UnitaryPairOwner
+
 from ..algorithms.primitives.hamiltonian_gqsp import HamiltonianGQSP
 from ..compiler.formats.legacy_component_resolution import (
     ComponentFactory,
     ResolvedArgument,
 )
-from ..compiler.formats.legacy_hamiltonian_gqsp_factories import (
-    HamiltonianGQSPContext,
-    hamiltonian_gqsp_factories,
-)
-from ..compiler.formats.legacy_unitary_block_factories import UnitaryPairOwner
 from ..core.ir.program import FunctionRecord, ProgramRecord
 from ..errors import SerializationError
 from ._generalized_qsp_component_library import generalized_qsp_library_factories

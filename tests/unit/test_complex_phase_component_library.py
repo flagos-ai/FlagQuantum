@@ -21,7 +21,6 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
     ResolvedArgument,
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_word_factories import _rename_program
 from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.ir.program import (
@@ -29,11 +28,12 @@ from flagquantum.core.ir.program import (
     ProgramRecord,
     verify_program_record,
 )
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.core.types.registers import Register
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.ecosystem.cirq._complex_phase_library import (
     complex_phase_library_factories,
 )
+from flagquantum.ecosystem.legacy.word_factories import _rename_program
 from flagquantum.runtime.dynamic.execution import run_dynamic
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_cirq_decomposition_file import locked_source as locked_source
@@ -367,12 +367,12 @@ def test_exact_context_replacement_without_sdks_and_metadata_guards(
     from qualtran.bloqs.mean_estimation.complex_phase_oracle import ComplexPhaseOracle
     from qualtran.bloqs.mean_estimation.complex_phase_oracle_test import ExampleSelect
 
-    from flagquantum.compiler.formats.legacy_complex_phase_factories import (
-        ComplexPhaseContext,
-        complex_phase_factories,
-    )
     from flagquantum.compiler.registers.lookup.arctan_lookup_component import (
         arctan_lookup_program,
+    )
+    from flagquantum.ecosystem.legacy.complex_phase_factories import (
+        ComplexPhaseContext,
+        complex_phase_factories,
     )
     from flagquantum.errors import SerializationError
 

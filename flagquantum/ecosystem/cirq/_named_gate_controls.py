@@ -10,8 +10,13 @@ from typing import Any
 
 import numpy as np
 
+from flagquantum.core.types.register_types import quantum_bit_type
+from flagquantum.core.types.signatures import Signature
+from flagquantum.ecosystem.legacy.controlled_factories import (
+    controlled_via_and_factories,
+)
+
 from ...compiler.formats.legacy_component_arguments import ControlSpecification
-from ...compiler.formats.legacy_controlled_factories import controlled_via_and_factories
 from ...compiler.registers.component_builder import ComponentProgramBuilder
 from ...compiler.registers.component_control import (
     ControlAdder,
@@ -20,8 +25,6 @@ from ...compiler.registers.component_control import (
 )
 from ...compiler.registers.component_graph import _collections, _elements
 from ...core.ir.program import FunctionRecord, ProgramRecord
-from ...core.ir.program.register_types import quantum_bit_type
-from ...core.ir.program.signatures import Signature
 
 
 def named_positive_control(

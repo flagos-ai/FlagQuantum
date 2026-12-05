@@ -28,9 +28,6 @@ except ModuleNotFoundError as _reference_import_error:
 import pytest
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
-from flagquantum.compiler.formats.legacy_phase_gradient_factories import (
-    phase_gradient_factories,
-)
 from flagquantum.compiler.registers.phase.phase_gradient import (
     source_symbolic_phase_gradient_cost,
 )
@@ -42,6 +39,9 @@ from flagquantum.core.ir.program import (
     verify_program_record,
 )
 from flagquantum.dynamic import DynamicCircuit
+from flagquantum.ecosystem.legacy.phase_gradient_factories import (
+    phase_gradient_factories,
+)
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_multiplexed_source_binding import logical_operator
 from tests.unit.test_register_phase_gradient import source_gradient_gates

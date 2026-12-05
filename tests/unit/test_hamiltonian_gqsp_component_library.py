@@ -25,11 +25,6 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
     ResolvedArgument,
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_hamiltonian_gqsp_factories import (
-    HamiltonianGQSPContext,
-    hamiltonian_gqsp_factories,
-)
-from flagquantum.compiler.formats.legacy_word_factories import _rename_program
 from flagquantum.compiler.registers.phase.hamiltonian_gqsp_component import (
     hamiltonian_gqsp_component_program,
 )
@@ -40,11 +35,16 @@ from flagquantum.core.ir.program import (
     ProgramRecord,
     verify_program_record,
 )
-from flagquantum.core.ir.program.registers import Register
+from flagquantum.core.types.registers import Register
 from flagquantum.ecosystem._generalized_qsp_component_library import (
     generalized_qsp_library_factories,
 )
 from flagquantum.ecosystem.cirq._register_graph import _leaf_program
+from flagquantum.ecosystem.legacy.hamiltonian_gqsp_factories import (
+    HamiltonianGQSPContext,
+    hamiltonian_gqsp_factories,
+)
+from flagquantum.ecosystem.legacy.word_factories import _rename_program
 from flagquantum.errors import SerializationError
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_cirq_decomposition_file import locked_source as locked_source
@@ -63,7 +63,7 @@ def test_retained_hamiltonian_junk_is_owned_coherent_storage(
 ) -> None:
     from flagquantum.compiler.registers.component_gate_function import bit_gate_function
     from flagquantum.core.ir import Instruction
-    from flagquantum.core.ir.program.register_types import quantum_bit_type
+    from flagquantum.core.types.register_types import quantum_bit_type
     from tests.unit.test_multiplexed_source_binding import logical_operator
 
     bit = quantum_bit_type()
@@ -532,10 +532,6 @@ def test_actual_symbolic_hamiltonian_retains_always_and_complete_prepare(
         _symbolic_hamsim_by_gqsp,
     )
 
-    from flagquantum.compiler.formats.legacy_hamiltonian_gqsp_factories import (
-        HamiltonianGQSPContext,
-        hamiltonian_gqsp_factories,
-    )
     from flagquantum.compiler.registers.component_definition_match import (
         matches_component_definition,
     )
@@ -545,6 +541,10 @@ def test_actual_symbolic_hamiltonian_retains_always_and_complete_prepare(
     from flagquantum.ecosystem._default_linear_combination_oracles import _signature
     from flagquantum.ecosystem._packed_oracle_component_library import (
         packed_oracle_library_factories,
+    )
+    from flagquantum.ecosystem.legacy.hamiltonian_gqsp_factories import (
+        HamiltonianGQSPContext,
+        hamiltonian_gqsp_factories,
     )
     from tests.unit.test_component_hierarchy_control import compare_layers
     from tests.unit.test_hubbard_stored_graph import source_terminals
@@ -630,7 +630,7 @@ def test_retained_gqsp_powers_compose_qpe_and_exact_erasure(
         rectangular_window_program,
     )
     from flagquantum.core.ir import Instruction
-    from flagquantum.core.ir.program.register_types import quantum_bit_type
+    from flagquantum.core.types.register_types import quantum_bit_type
     from tests.unit.test_multiplexed_source_binding import logical_operator
 
     source = _source(0.15, 0.05)

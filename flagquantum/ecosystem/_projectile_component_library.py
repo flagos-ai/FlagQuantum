@@ -9,21 +9,29 @@ from functools import partial
 
 import numpy as np
 
-from ..algorithms.first_quantization import _momentum_exchange_declaration
-from ..algorithms.first_quantization_projectile import (
+from flagquantum.algorithms.chemistry.first_quantization.components import (
+    _momentum_exchange_declaration,
+)
+from flagquantum.algorithms.chemistry.first_quantization.projectile import (
     _projectile_prepare_declaration,
     _projectile_select_declaration,
     _projectile_select_t_declaration,
     _projectile_select_uv_declaration,
     projectile_prepare_tuv_signature,
 )
-from ..algorithms.first_quantization_resource_model import source_prepare_ij_signature
+from flagquantum.algorithms.chemistry.first_quantization.resource_model import (
+    source_prepare_ij_signature,
+)
+from flagquantum.core.types.register_types import opaque_register_type, quantum_bit_type
+from flagquantum.core.types.registers import Register
+from flagquantum.core.types.signatures import Signature
+from flagquantum.ecosystem.legacy.modular_addition_factories import _integer
+from flagquantum.ecosystem.legacy.word_factories import _rename_program
+
 from ..compiler.formats.legacy_component_resolution import (
     ComponentFactory,
     ResolvedArgument,
 )
-from ..compiler.formats.legacy_modular_addition_factories import _integer
-from ..compiler.formats.legacy_word_factories import _rename_program
 from ..compiler.registers.component_adjoint import adjoint_component_calls
 from ..compiler.registers.control.projectile_selection_component import (
     projectile_selection_program,
@@ -38,9 +46,6 @@ from ..compiler.registers.primitives.controlled_swap_component import (
     controlled_swap_program,
 )
 from ..core.ir.program import FunctionRecord, ProgramRecord
-from ..core.ir.program.register_types import opaque_register_type, quantum_bit_type
-from ..core.ir.program.registers import Register
-from ..core.ir.program.signatures import Signature
 from ..errors import SerializationError
 from ._kinetic_preparation_library import _kinetic, kinetic_preparation_factories
 from ._nu_preparation_library import _finite

@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from functools import cached_property
 from typing import cast
 
+from flagquantum.core.types.signatures import Signature
+
 from ...circuit import _CircuitOperation
 from ...compiler._component_trace.resource_model import (
     ComponentCost,
@@ -35,7 +37,6 @@ from ...compiler.registers.preparation.linear_combination_component import (
     linear_combination_signature,
 )
 from ...core.ir import Instruction
-from ...core.ir.program.signatures import Signature
 from ._block_binding import _BoundBlockOperation, _validate_block_work
 from ._block_metadata import _BlockMetadata
 from .black_box_prepare import BlackBoxPrepare, _identity_prepare

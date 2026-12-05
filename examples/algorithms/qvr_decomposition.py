@@ -29,21 +29,21 @@ from flagquantum.compiler.registers.phase.scaled_phase_component import (
     scaled_phase_add_program,
 )
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.ir.program.register_types import fixed_point_register_type
-from flagquantum.core.ir.program.registers import Register
-from flagquantum.drawer.component_score import component_register_score
-from flagquantum.drawer.partition_symbols import (
-    partition_qubit_symbol,
-    split_join_qubit_symbol,
-)
-from flagquantum.drawer.register_score import RegisterStep
-from flagquantum.drawer.register_score_data import (
+from flagquantum.core.types.register_types import fixed_point_register_type
+from flagquantum.core.types.registers import Register
+from flagquantum.drawer.components.component_score import component_register_score
+from flagquantum.drawer.registers.register_score import RegisterStep
+from flagquantum.drawer.registers.register_score_data import (
     MusicalScoreData,
     RegisterWireSymbolSupplier,
     SymbolClass,
     register_score_data,
 )
-from flagquantum.drawer.rotation_symbols import rotation_qubit_symbol
+from flagquantum.drawer.symbols.partition_symbols import (
+    partition_qubit_symbol,
+    split_join_qubit_symbol,
+)
+from flagquantum.drawer.symbols.rotation_symbols import rotation_qubit_symbol
 
 
 def qvr_program(
