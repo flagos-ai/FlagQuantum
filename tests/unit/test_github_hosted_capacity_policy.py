@@ -371,6 +371,7 @@ def test_reference_environment_is_produced_once_and_restored_offline() -> None:
     producer = jobs["ftqc-reference-plan"]
     assert producer["outputs"] == {
         "environment-artifact-id": "${{ steps.reference-environment.outputs.artifact-id }}",
+        "graphviz-artifact-id": "${{ steps.graphviz-environment.outputs.artifact-id }}",
     }
     installation = next(
         step["run"]
@@ -395,7 +396,10 @@ def test_reference_environment_is_produced_once_and_restored_offline() -> None:
         if step.get("uses") == "./.github/actions/upload-artifact"
         and step["with"]["name"].startswith("reference-environment-")
     }
-    assert set(uploads) == {"reference-environment"}
+    assert set(uploads) == {"reference-environment", "graphviz-environment"}
+    assert uploads["graphviz-environment"]["with"]["name"] == (
+        "reference-environment-graphviz-${{ github.sha }}-${{ github.run_attempt }}"
+    )
     assert uploads["reference-environment"]["with"]["name"] == (
         "reference-environment-full-${{ github.sha }}-${{ github.run_attempt }}"
     )
@@ -427,7 +431,11 @@ def test_reference_environment_is_produced_once_and_restored_offline() -> None:
         for step in graphviz_consumer
         if step.get("uses") == "./.github/actions/restore-ftqc-reference-environment"
     )
-    assert graphviz_restore["with"] == restore["with"]
+    assert graphviz_restore["with"] == {
+        "artifact-id": "${{ needs.ftqc-reference-plan.outputs.graphviz-artifact-id }}",
+        "profile": "graphviz",
+        "token": "${{ github.token }}",
+    }
     action = yaml.safe_load(
         (
             ROOT / ".github/actions/restore-ftqc-reference-environment/action.yml"

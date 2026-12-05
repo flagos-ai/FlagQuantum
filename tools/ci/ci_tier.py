@@ -106,6 +106,13 @@ CI_TIERS: dict[str, CITier] = {
             ),
         ),
     ),
+    "pr-graphviz": CITier(
+        name="pr-graphviz",
+        trigger="Pull-request SVG and notebook rendering.",
+        proves="The selected Graphviz rendering and notebook reference tests.",
+        does_not_prove="Hardware behavior or scalability claims.",
+        commands=(("{python}", "-m", "pytest", "-m", "graphviz_render", "-q"),),
+    ),
     "pr-distributed": CITier(
         name="pr-distributed",
         trigger="Pull requests that touch distributed planning/runtime metadata, audit, benchmark JSON, or release gates.",
@@ -482,9 +489,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         return 2
     if args.plan_shard:
-        if args.tier not in ("pr-runtime", "pr-ftqc-reference") or len(commands) != 1:
+        if (
+            args.tier not in ("pr-runtime", "pr-ftqc-reference", "pr-graphviz")
+            or len(commands) != 1
+        ):
             print(
-                "error: planned collection requires pr-runtime or pr-ftqc-reference",
+                "error: planned collection requires pr-runtime, pr-ftqc-reference, or pr-graphviz",
                 file=sys.stderr,
             )
             return 2

@@ -3654,6 +3654,7 @@ jobs:
     timeout-minutes: 45
     outputs:
       environment-artifact-id: ${{ steps.reference-environment.outputs.artifact-id }}
+      graphviz-artifact-id: ${{ steps.graphviz-environment.outputs.artifact-id }}
     permissions:
       contents: read
     concurrency:
@@ -3702,6 +3703,29 @@ jobs:
           name: reference-environment-full-${{ github.sha }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/fq-reference-environment/
           compression-level: 1
+          if-no-files-found: error
+      - name: Seal the Graphviz reference environment and select the render tests
+        run: |
+          python -m tools.ci.ci_reference_environment pack \
+            --profile graphviz \
+            --bundle "$RUNNER_TEMP/fq-graphviz-environment" \
+            --sources ../ftqc-reference-env
+          python -m pytest --collect-only -n 0 -q -m graphviz_render \
+            -p tools.ci.pytest_shard --fq-shard-count 6 \
+            --fq-write-shard-plan "$RUNNER_TEMP/fq-graphviz-plan"
+      - uses: ./.github/actions/upload-artifact
+        id: graphviz-environment
+        timeout-minutes: 10
+        with:
+          name: reference-environment-graphviz-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/fq-graphviz-environment/
+          compression-level: 1
+          if-no-files-found: error
+      - uses: ./.github/actions/upload-artifact
+        timeout-minutes: 6
+        with:
+          name: graphviz-plan-${{ github.sha }}
+          path: ${{ runner.temp }}/fq-graphviz-plan/
           if-no-files-found: error
       - name: Collect and bind all reference partitions once
         run: |
@@ -4045,8 +4069,8 @@ jobs:
       - uses: ./.github/actions/restore-ftqc-reference-environment
         timeout-minutes: 10
         with:
-          artifact-id: ${{ needs.ftqc-reference-plan.outputs.environment-artifact-id }}
-          profile: full
+          artifact-id: ${{ needs.ftqc-reference-plan.outputs.graphviz-artifact-id }}
+          profile: graphviz
           token: ${{ github.token }}
       - name: Expose the sealed Graphviz renderer as dot
         run: |
@@ -4059,18 +4083,24 @@ jobs:
         run: |
           dot -V
           python -m ipykernel install --user --name python3
+      - uses: actions/download-artifact@v8.0.2
+        timeout-minutes: 6
+        with:
+          digest-mismatch: error
+          name: graphviz-plan-${{ github.sha }}
+          path: ${{ runner.temp }}/fq-graphviz-plan
       - name: Run SVG rendering and notebook render references
         id: graphviz-tests
         timeout-minutes: 9
         env:
+          FQ_PYTEST_SHARD_PLAN: ${{ runner.temp }}/fq-graphviz-plan
           PYTEST_ADDOPTS: -n 2 --dist=worksteal --durations=50 -ra --tb=short --maxfail=1 --cov=flagquantum --cov-report=
         run: |
           mkdir -p "$RUNNER_TEMP/fq-graphviz-coverage"
           index=$((FQ_COVERAGE_SHARDS + ${{ matrix.coverage-shard }}))
           export COVERAGE_FILE="$RUNNER_TEMP/fq-graphviz-coverage/.coverage.$index"
-          timeout --kill-after=10s 540s python -m pytest -m graphviz_render \
-            -p tools.ci.pytest_shard --fq-shard-count 6 \
-            --fq-shard-index ${{ matrix.shard }}
+          timeout --kill-after=10s 540s python tools/ci/ci_tier.py pr-graphviz \
+            --plan-shard --shard-count 6 --shard-index ${{ matrix.shard }}
           echo "database=$COVERAGE_FILE" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/upload-artifact
         timeout-minutes: 6
