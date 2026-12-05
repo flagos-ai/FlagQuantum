@@ -133,7 +133,7 @@ def test_identity_phase_coherent_input_offset_target_and_mutable_helper(
 def test_malformed_observables_fail_closed(operator: str) -> None:
     entry = program_definition(
         "import flagquantum as fq\nfrom flagquantum.synth import *\n"
-        "from flagquantum.observables import _PauliTerm\n"
+        "from flagquantum.core.operators.observable import _PauliTerm\n"
         f"OPERATOR={operator}\n"
         "@qfunc\ndef main(q:Output[QArray[QBit]]):\n"
         "    allocate(2,q)\n    suzuki_trotter(OPERATOR,0.3,1,1,q)\n"

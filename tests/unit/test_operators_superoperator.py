@@ -2297,7 +2297,7 @@ def test_the_parity_row_no_longer_denies_the_subsystem_route() -> None:
     capability = capabilities["superoperator_algebra"]
     assert capability["public_apis"]
     for api in capability["public_apis"]:
-        assert api.startswith("flagquantum.operators"), api
+        assert api.startswith("flagquantum.core.operators.superoperator"), api
     assert (
         "flagquantum.core.operators.superoperator.SuperOperator.apply_to_subsystem"
         in (capability["public_apis"])

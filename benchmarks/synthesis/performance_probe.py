@@ -39,7 +39,6 @@ def stage_of(module: str, function: str) -> Stage | None:
         return "C5"
     if module.startswith(
         (
-            "flagquantum.services",
             "flagquantum.runtime.execution_plan",
             "flagquantum.runtime.planner",
         )

@@ -136,8 +136,8 @@ def _validator_without_one_clause(**replacements: str) -> types.ModuleType:
         )
         source = source.replace(literal, replacement)
 
-    module = types.ModuleType("flagquantum.deployment._candidate_shadow")
-    module.__package__ = "flagquantum.deployment"
+    module = types.ModuleType("flagquantum.compiler.artifacts._candidate_shadow")
+    module.__package__ = "flagquantum.compiler.artifacts"
     module.__file__ = "<routing-plan-v2-candidate shadow>"
     exec(compile(source, module.__file__, "exec"), module.__dict__)
     return module
