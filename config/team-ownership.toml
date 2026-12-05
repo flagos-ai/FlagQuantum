@@ -11,6 +11,7 @@ protected_paths = [
     "pyproject.toml",
     "flagquantum/__init__.py",
     "flagquantum/_api.py",
+    "flagquantum/_benchmark_cli.py",
     # PEP 561 package marker: changing its presence changes distribution typing
     # semantics, so it is governed with the other release-level package files.
     "flagquantum/py.typed",

@@ -15,11 +15,11 @@ from flagquantum.errors import ValidationError
 
 
 def require_width_covers_recorded_qubits(
-    instructions: Sequence[Instruction], n_wires: int
+    instructions: Sequence[Instruction], n_qubits: int
 ) -> None:
     """Refuse widths that would strand recorded qubits."""
     for index, instruction in enumerate(instructions):
-        stranded = tuple(qubit for qubit in instruction.wires if qubit >= n_wires)
+        stranded = tuple(qubit for qubit in instruction.wires if qubit >= n_qubits)
         if stranded:
             raise ValidationError(
                 f"Circuit n_qubits must cover every recorded qubit: instruction "
