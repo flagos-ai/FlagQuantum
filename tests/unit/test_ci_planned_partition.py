@@ -292,6 +292,7 @@ def test_sole_heavy_case_uses_the_existing_admission_owner_and_retains_evidence(
     github_env = tmp_path / "github.env"
     github_env.touch()
     monkeypatch.setenv("GITHUB_ENV", str(github_env))
+    monkeypatch.setenv("NUMBA_NUM_THREADS", "1")
     (tmp_path / "conftest.py").write_text(
         "from tools.ci import pytest_shard\n"
         "pytest_shard.load_duration_hints = lambda: (0.05, {'tests/test_heavy.py::test_case': 150.0})\n"
@@ -301,7 +302,7 @@ def test_sole_heavy_case_uses_the_existing_admission_owner_and_retains_evidence(
         "import os, pytest\nfrom pathlib import Path\n"
         "@pytest.mark.integration\ndef test_case():\n"
         "    assert os.environ['FQ_PYTEST_WORKERS'] == '1'\n"
-        "    for name in ['OMP_NUM_THREADS', 'MKL_NUM_THREADS', 'OPENBLAS_NUM_THREADS']:\n"
+        "    for name in ['OMP_NUM_THREADS', 'MKL_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'NUMBA_NUM_THREADS']:\n"
         "        assert os.environ[name] == '2'\n"
         f"    Path({str(executed)!r}).touch()\n"
     )

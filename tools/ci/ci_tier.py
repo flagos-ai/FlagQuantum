@@ -336,6 +336,8 @@ def _exclusive_environment(
     if set(admitted) != allowed or admitted["FQ_PYTEST_WORKERS"] != "1":
         raise ValueError("Exclusive CPU admission returned an unexpected environment")
     environment.update(admitted)
+    if "NUMBA_NUM_THREADS" in environment:
+        environment["NUMBA_NUM_THREADS"] = admitted["OMP_NUM_THREADS"]
     # Preserve serial collection, its initial admission and refusal evidence.
     destination_report = Path(admitted["FQ_CI_REPORT_DIR"])
     if destination_report.resolve().is_relative_to(directory.resolve()):

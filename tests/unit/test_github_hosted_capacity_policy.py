@@ -357,6 +357,10 @@ def test_reference_shards_use_independent_trusted_capacity() -> None:
     assert "FQ_PYTEST_WORKERS:?" in reference_tests["run"]
     assert "if (( workers > 4 )); then" in reference_tests["run"]
     assert (
+        'export NUMBA_NUM_THREADS="$((FQ_PYTEST_WORKERS / workers))"'
+        in reference_tests["run"]
+    )
+    assert (
         'export PYTEST_ADDOPTS="-n $workers $PYTEST_ADDOPTS"' in reference_tests["run"]
     )
     assert "-n 2" not in reference_tests["env"]["PYTEST_ADDOPTS"]

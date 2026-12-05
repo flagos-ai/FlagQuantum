@@ -3896,6 +3896,7 @@ jobs:
           if (( workers > 4 )); then
             workers=4
           fi
+          export NUMBA_NUM_THREADS="$((FQ_PYTEST_WORKERS / workers))"
           export PYTEST_ADDOPTS="-n $workers $PYTEST_ADDOPTS"
           mkdir -p "$RUNNER_TEMP/fq-reference-coverage"
           index=$((FQ_COVERAGE_SHARDS + ${{ matrix.shard }}))
