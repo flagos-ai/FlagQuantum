@@ -286,8 +286,8 @@ def test_and_exact_stream_models_and_both_measurement_branches(
 def test_graph_outputs_render_without_changing_execution(
     native: dict[str, Any], tmp_path: Path
 ) -> None:
-    from flagquantum.drawer.resources.call_graph import render_call_graph_svg
     from flagquantum.drawer.components.component_graph import export_component_graph_dot
+    from flagquantum.drawer.resources.call_graph import render_call_graph_svg
 
     graphs = {
         "zero_graph": (native["zero_program"], "tensor_root"),
