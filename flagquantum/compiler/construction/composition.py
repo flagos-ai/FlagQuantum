@@ -184,19 +184,18 @@ def powered_instructions(instruction: Instruction, *, count: int) -> list[Instru
     return [copy_instruction(instruction) for _ in range(count)]
 
 
-def copy_instruction(instruction: Instruction) -> Instruction:
-    """Return an independent record of one instruction.
+def copy_instruction(
+    instruction: Instruction, *, qubits: tuple[int, ...] | None = None
+) -> Instruction:
+    """Return a fresh instruction, optionally placed on already mapped qubits.
 
-    A power writes the same operation more than once, and appending the same
-    :class:`Instruction` object twice would make the program's length a claim about a
-    list rather than about a program. ``Instruction`` is frozen, so a copy differs from
-    its source only in identity -- which is exactly what is wanted here, and what keeps
-    a later in-place edit of one copy from reaching the others.
+    Keep the matrix operand and copy the parameter and metadata dictionaries so
+    repeated or composed instructions do not share those containers.
     """
 
     return Instruction(
         name=instruction.name,
-        wires=instruction.wires,
+        wires=instruction.wires if qubits is None else qubits,
         params=dict(instruction.params),
         matrix=instruction.matrix,
         metadata=dict(instruction.metadata),
