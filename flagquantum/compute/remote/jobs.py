@@ -362,39 +362,24 @@ def submit(
             )
         ):
             raise TypeError("Jiuding options do not apply to Quafu collections")
-        circuits = tuple(ensure_circuit_ir(item) for item in program)
-        if len({item.n_wires for item in circuits}) != 1:
-            raise CapabilityError(
-                "Quafu collections currently require same-width circuits"
-            )
-        if not target.partition(":")[2].strip():
-            raise ValueError("target must name a Quafu backend")
+        from flagquantum.runtime.planner._quafu_submission import (
+            prepare_quafu_collection,
+        )
+
         from ._quafu_collection import submit_collection
 
-        prepared = [
-            _prepare_quafu_package(
-                item,
-                target=target,
-                outputs=outputs,
-                shots=shots,
-                compiler=None,
-                target_qubits=None,
-                name=name,
-                collection=True,
-            )
-            for item in circuits
-        ]
-        quafu_client = QuafuProvider(reverse_result_bits=True)
-        handle, context = submit_collection(
-            quafu_client, [item[0] for item in prepared]
+        packages, output_name = prepare_quafu_collection(
+            program, target=target, outputs=outputs, shots=shots, name=name
         )
+        quafu_client = QuafuProvider(reverse_result_bits=True)
+        handle, context = submit_collection(quafu_client, packages)
         return RemoteJob(
             _Receipt(
                 handle.task_id,
                 target,
-                circuits[0].n_wires,
+                packages[0].n_qubits,
                 name=name,
-                output_name=prepared[0][2],
+                output_name=output_name,
                 submission_identity=dict(handle.payload),
                 native_receipt=dict(context),
             ),
@@ -445,93 +430,8 @@ def submit(
             "image, project, queue, workspace, credentials and devices apply only to "
             "Jiuding submission"
         )
-    return _submit_quafu(
-        ir,
-        target=target,
-        outputs=outputs,
-        shots=shots,
-        compiler=compiler,
-        target_qubits=target_qubits,
-        name=name,
-    )
+    from flagquantum.runtime.planner._quafu_submission import _prepare_quafu_package
 
-
-def _prepare_quafu_package(
-    ir: CircuitIR,
-    *,
-    target: str,
-    outputs: OutputRequest | Sequence[OutputRequest] | None,
-    shots: int | None,
-    compiler: str | None,
-    target_qubits: Sequence[int] | None,
-    name: str | None,
-    collection: bool = False,
-) -> tuple[DeploymentPackage, tuple[int, ...], str | None]:
-    from flagquantum.compute.remote.package import CloudBackendProfile
-    from flagquantum.runtime.planner.deployment import create_deployment_package
-
-    from .qpu.execution import validate_quafu_output
-    from .qpu.quafu import (
-        _service_options,
-        _validate_quafu_shots,
-    )
-
-    output = validate_quafu_output(ir, outputs)
-    if output.kind != "counts":
-        raise CapabilityError(
-            "Detached Quafu jobs support full-register counts; use fq.run for expectations"
-        )
-    _validate_quafu_shots(target, shots)
-    assert isinstance(shots, int)
-    if name is not None and (not isinstance(name, str) or not name.strip()):
-        raise ValueError("name must be a non-empty string")
-    package_options: dict[str, Any] = {}
-    if compiler is None:
-        if ir.metadata.get("execution_target"):
-            raise ValueError("service compilation requires an unbound logical circuit")
-        options = _service_options(
-            ir.n_wires, () if target_qubits is None else target_qubits
-        )
-        package_options = {
-            "backend": CloudBackendProfile(
-                provider="quafu",
-                name=target.partition(":")[2].strip(),
-                n_qubits=ir.n_wires,
-            ),
-            "optimize": False,
-            "metadata": {
-                "provider_options": options,
-                "compilation_location": "service",
-                "service_compiler": "qiskit",
-            },
-        }
-        mapping = tuple(options["target_qubits"])
-    else:
-        from flagquantum._api import compile
-
-        ir = compile(ir, compiler=compiler, target=target, target_qubits=target_qubits)
-        mapping = tuple(
-            ir.metadata.get("execution_target", {}).get("target_qubits", ())
-        )
-    package = create_deployment_package(
-        ir,
-        shots=shots,
-        name=name.strip() if name else "flagquantum_job",
-        **package_options,
-    )
-    return package, mapping, output.name
-
-
-def _submit_quafu(
-    ir: CircuitIR,
-    *,
-    target: str,
-    outputs: OutputRequest | Sequence[OutputRequest] | None,
-    shots: int | None,
-    compiler: str | None,
-    target_qubits: Sequence[int] | None,
-    name: str | None,
-) -> RemoteJob:
     package, mapping, output_name = _prepare_quafu_package(
         ir,
         target=target,
@@ -541,6 +441,25 @@ def _submit_quafu(
         target_qubits=target_qubits,
         name=name,
     )
+    return _submit_quafu(
+        package,
+        target=target,
+        compiler=compiler,
+        mapping=mapping,
+        name=name,
+        output_name=output_name,
+    )
+
+
+def _submit_quafu(
+    package: DeploymentPackage,
+    *,
+    target: str,
+    compiler: str | None,
+    mapping: tuple[int, ...],
+    name: str | None,
+    output_name: str | None,
+) -> RemoteJob:
     client = QuafuProvider(reverse_result_bits=compiler is None)
     handle = client.submit(package)
     submission_identity = build_result_metadata(handle)

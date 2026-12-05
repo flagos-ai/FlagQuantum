@@ -1049,7 +1049,6 @@
         "TargetSubmission",
         "_Receipt",
         "_normalize",
-        "_prepare_quafu_package",
         "_submit_quafu",
         "restore_job",
         "submit",
@@ -1059,8 +1058,21 @@
       "retired_private_members": [
         "_Receipt",
         "_normalize",
-        "_prepare_quafu_package",
         "_submit_quafu"
+      ],
+      "compatibility": "none"
+    },
+    {
+      "group": "remote",
+      "old": "flagquantum/remote/jobs.py",
+      "new": "flagquantum/runtime/planner/_quafu_submission.py",
+      "symbols": [
+        "_prepare_quafu_package"
+      ],
+      "partial": true,
+      "same_import_path": false,
+      "retired_private_members": [
+        "_prepare_quafu_package"
       ],
       "compatibility": "none"
     },
