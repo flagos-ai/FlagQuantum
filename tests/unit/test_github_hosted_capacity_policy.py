@@ -574,6 +574,7 @@ def test_expensive_cpu_runtime_proofs_run_once_on_the_newest_python() -> None:
     assert all(
         row["run"] in {46010078828, 46010700562} and row["job"] > 0
         for row in record["qualified_slots"]
+        if row["runner"].startswith("fq-bw1100-")
     )
 
     budget = next(
@@ -990,9 +991,8 @@ def test_queue_uses_full_integration_suites_and_preserves_required_check_names()
     for version in ("3.10", "3.11"):
         rows = [row for row in integration_rows if row["python-version"] == version]
         assert sorted(row["shard"] for row in rows) == list(range(32))
-        recipients = [row["runner"] for row in rows]
-        assert len(set(recipients)) == 4
-        assert all(recipients.count(runner) == 8 for runner in set(recipients))
+        assert not any("runner" in row for row in rows)
+    assert "flagquantum-core-qualified" in jobs["cpu-core-integration-tests"]["runs-on"]
     coverage = next(
         s
         for s in _steps("ci.yml", "coverage-shard")
