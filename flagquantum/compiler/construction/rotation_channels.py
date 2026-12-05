@@ -5,17 +5,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from flagquantum.compiler.synthesis.rotations._clifford_t_operation import (
-    CliffordTOperation,
-)
-from flagquantum.compiler.synthesis.rotations._rotation_channels import (
-    ProjectiveChannel,
-    UnitaryChannel,
-)
-from flagquantum.dynamic import DynamicCircuit
-
 if TYPE_CHECKING:
     from flagquantum.circuit import Circuit
+    from flagquantum.compiler.synthesis.rotations._rotation_channels import (
+        ProjectiveChannel,
+        UnitaryChannel,
+    )
 
 
 @dataclass(frozen=True)
@@ -27,6 +22,10 @@ class UnitaryChannelOperation:
     fmt: str = "xz"
 
     def append_to(self, circuit: Circuit) -> Circuit:
+        from flagquantum.compiler.synthesis.rotations._clifford_t_operation import (
+            CliffordTOperation,
+        )
+
         if self.channel.twirl:
             raise ValueError("Unitary channel execution requires twirl=False")
         return CliffordTOperation(
@@ -50,6 +49,14 @@ class ProjectiveChannelOperation:
     fmt: str = "xz"
 
     def append_to(self, circuit: Circuit) -> Circuit:
+        from flagquantum.compiler.synthesis.rotations._clifford_t_operation import (
+            CliffordTOperation,
+        )
+        from flagquantum.compiler.synthesis.rotations._rotation_channels import (
+            UnitaryChannel,
+        )
+        from flagquantum.dynamic import DynamicCircuit
+
         if not isinstance(circuit, DynamicCircuit):
             raise TypeError("Projective rotation requires a DynamicCircuit")
         if self.target == self.ancilla or not all(

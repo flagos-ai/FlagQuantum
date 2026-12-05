@@ -19,11 +19,12 @@ from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import TypedDict, cast
 
-import flagquantum.core.ir as core
+import flagquantum.core.ir.circuit as core
 from flagquantum.core.ir import CircuitIR, Instruction
 
 _ROOT = Path(__file__).resolve().parents[1]
-_SOURCE = "flagquantum/core/ir/__init__.py"
+_SOURCE = "flagquantum/core/ir/circuit/__init__.py"
+_HISTORICAL_SOURCE = "flagquantum/core/ir/__init__.py"
 _Encode = Callable[[object], object]
 
 
@@ -50,7 +51,12 @@ def _git(*arguments: str) -> str:
 
 def _baseline(revision: str) -> tuple[str, _Encode]:
     commit = _git("rev-parse", "--verify", "--end-of-options", f"{revision}^{{commit}}")
-    tree = ast.parse(_git("show", f"{commit}:{_SOURCE}"))
+    source = (
+        _SOURCE
+        if _git("ls-tree", "--name-only", commit, "--", _SOURCE)
+        else _HISTORICAL_SOURCE
+    )
+    tree = ast.parse(_git("show", f"{commit}:{source}"))
     selected = [
         node
         for node in tree.body
@@ -62,7 +68,7 @@ def _baseline(revision: str) -> tuple[str, _Encode]:
     module.__dict__.update(vars(core))
     exec(
         compile(
-            ast.Module(body=selected, type_ignores=[]), f"{commit}:{_SOURCE}", "exec"
+            ast.Module(body=selected, type_ignores=[]), f"{commit}:{source}", "exec"
         ),
         module.__dict__,
     )
