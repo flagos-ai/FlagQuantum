@@ -36,7 +36,7 @@ from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum import Circuit
 from flagquantum.compiler.registers.bits.bitwise_component import bitwise_word_program
 from flagquantum.compiler.registers.register_binding import bind_register_program
-from flagquantum.core.ir.program.registers import RegisterType
+from flagquantum.core.types.registers import RegisterType
 
 program = bitwise_word_program(RegisterType("signed", 3), "xor_constant", pattern=7)
 bound = bind_register_program(program, ((2, 0, 1),))

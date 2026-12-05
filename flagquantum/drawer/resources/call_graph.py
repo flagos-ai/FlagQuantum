@@ -345,7 +345,7 @@ def export_resource_call_graph_dot(
     NotImplementedError. Input declarations and width tables remain caller-owned.
 
     Examples:
-        >>> from ..compiler._component_trace.resource_generalization import PhaseCall
+        >>> from flagquantum.compiler._component_trace.resource_generalization import PhaseCall
         >>> root = PhaseCall("t")
         >>> dot = export_resource_call_graph_dot(root, logical_width={root: 1}.__getitem__)
         >>> '<TD>Qubits</TD><TD>1</TD>' in dot and '<TD>Ts</TD><TD>1</TD>' in dot

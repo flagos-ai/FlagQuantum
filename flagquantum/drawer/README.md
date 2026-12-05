@@ -11,7 +11,7 @@ instance labels returned by selective expansion.
 
 ```python
 from examples.algorithms.register_graphs import parallel_program
-from flagquantum.drawer.component_debug_text import format_component_debug_text
+from flagquantum.drawer.components.component_debug_text import format_component_debug_text
 
 print(format_component_debug_text(parallel_program()))
 ```
@@ -206,7 +206,7 @@ from flagquantum.algorithms.primitives.multiplexers.thc_resource_model import (
     select_thc_cost,
 )
 from flagquantum.compiler._component_trace.call_graph import modeled_call_graph
-from flagquantum.drawer.call_graph import (
+from flagquantum.drawer.resources.call_graph import (
     export_modeled_call_graph_dot,
     format_call_graph_markdown,
     render_call_graph_svg,
@@ -238,13 +238,13 @@ ends at its release. The lowest free lane is reused for later allocations.
 from pathlib import Path
 
 from tools.synthesis_compiler_examples.local_registers.main import local_composition
-from flagquantum.drawer.register_score import register_program_score
-from flagquantum.drawer.register_score_data import (
+from flagquantum.drawer.registers.register_score import register_program_score
+from flagquantum.drawer.registers.register_score_data import (
     export_register_score_json,
     register_score_data,
 )
-from flagquantum.drawer.register_score_html import export_register_score_html
-from flagquantum.drawer.register_score_mpl import draw_register_score
+from flagquantum.drawer.registers.register_score_html import export_register_score_html
+from flagquantum.drawer.registers.register_score_mpl import draw_register_score
 
 program, helpers = local_composition(overlapping=False, helpers=False)
 score = register_program_score(program, helpers)
@@ -280,15 +280,15 @@ shows which operation produced and consumed each register value.
 ```python
 from pathlib import Path
 
-from flagquantum.drawer.call_graph import render_call_graph_svg
-from flagquantum.drawer.register_graph import export_register_graph_dot
-from flagquantum.drawer.register_score import multi_and_register_score
-from flagquantum.drawer.register_score_data import (
+from flagquantum.drawer.resources.call_graph import render_call_graph_svg
+from flagquantum.drawer.registers.register_graph import export_register_graph_dot
+from flagquantum.drawer.registers.register_score import multi_and_register_score
+from flagquantum.drawer.registers.register_score_data import (
     export_register_score_json,
     register_score_data,
 )
-from flagquantum.drawer.register_score_html import export_register_score_html
-from flagquantum.drawer.register_score_mpl import draw_register_score
+from flagquantum.drawer.registers.register_score_html import export_register_score_html
+from flagquantum.drawer.registers.register_score_mpl import draw_register_score
 
 score = multi_and_register_score((1, 1, 0, 1))
 source = export_register_graph_dot(score)
@@ -464,7 +464,7 @@ compose existing Core metadata, Compiler declarations and Drawer rendering.
 Execution continues through the existing addition append examples.
 
 Component summaries use `format_component_summary` from
-`flagquantum.drawer.component_debug_text`. For `parallel_program()` the result
+`flagquantum.drawer.components.component_debug_text`. For `parallel_program()` the result
 is `ComponentProgram([5 components...])`. The count describes the selected
 function body before expansion and counts repeated calls separately.
 

@@ -21,7 +21,7 @@ _TYPE_ALIAS_LOCATIONS = {
     "SymbolicInt": ("flagquantum", "core", "value_math"),
     "SymbolicReal": ("flagquantum", "core", "value_math"),
     "SymbolicComplex": ("flagquantum", "core", "value_math"),
-    "TypeParameter": ("flagquantum", "core", "ir", "program", "registers"),
+    "TypeParameter": ("flagquantum", "core", "types", "registers"),
     "ControlScalar": ("flagquantum", "core", "ir", "program", "physical"),
 }
 

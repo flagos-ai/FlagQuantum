@@ -109,7 +109,7 @@ from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.compiler.lowering.reversible_phase_execution import bind_reversible_phase_execution
 from flagquantum.compiler.registers.arithmetic.addition_binding import physical_addition_binding
 from flagquantum.compiler.registers.finite_field.coefficients import ClassicalFieldCoefficient as Bit
-from flagquantum.core.classical_dataflow import ClassicalXor
+from flagquantum.core.classical.dataflow import ClassicalXor
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic.execution import run_dynamic
 

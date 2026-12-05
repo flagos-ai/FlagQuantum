@@ -35,10 +35,10 @@ A minimal model query is executable in the existing reference environment.
 
 ```python
 from sympy import Symbol
-from flagquantum.algorithms.primitives.elliptic_curve_lookup_resources import (
+from flagquantum.algorithms.cryptography.elliptic_curve_lookup_resources import (
     windowed_point_lookup_resources,
 )
-from flagquantum.algorithms.primitives.elliptic_curve_point import ECPoint
+from flagquantum.algorithms.cryptography.elliptic_curve_point import ECPoint
 
 n = Symbol("n", positive=True, integer=True)
 models = windowed_point_lookup_resources(n, 4, ECPoint(15, 13, 17))

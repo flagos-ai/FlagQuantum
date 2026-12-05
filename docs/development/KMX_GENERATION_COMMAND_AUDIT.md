@@ -2,7 +2,7 @@
 
 K-0036 tracks the complete `main_generate_circuit.cc` at locked Kickmix blob
 `8f77fa1c5512db186ab2c75873bf96f8f752339c`. The native entry point is
-`python -m flagquantum.drawer.kmx_generate_command`.
+`python -m flagquantum.drawer.reversible_phase.generate_command`.
 
 - The command owns option parsing and output. The compiler binds register
   IDs and selects the native emitters. The add and table emitters retain

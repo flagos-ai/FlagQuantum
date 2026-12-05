@@ -1,4 +1,4 @@
-"""Audit the frozen ECC package exports against their owned primitive modules."""
+"""Audit the frozen ECC package exports against their owned cryptography modules."""
 
 import ast
 from hashlib import sha1
@@ -71,7 +71,7 @@ def test_each_package_alias_has_one_existing_native_owner(
     original = pytest.importorskip("qualtran.bloqs.cryptography.ecc")
     original_child = import_module(f"qualtran.bloqs.cryptography.ecc.{source_module}")
     assert getattr(original, source_name) is getattr(original_child, source_name)
-    owned = import_module(f"flagquantum.algorithms.primitives.{native_module}")
+    owned = import_module(f"flagquantum.algorithms.cryptography.{native_module}")
     native = getattr(owned, native_name)
     assert native.__module__ == owned.__name__
     assert native.__name__ == native_name

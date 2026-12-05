@@ -3,7 +3,7 @@
 The frozen Qualtran v0.7.0 revision is
 `bcb17bb25360ed68ce3bc084645db3e929799389`. The complete
 `optimization/k_xor_sat/load_kxor_instance.py` maps to the Algorithms owner
-`flagquantum.algorithms.kxor_loading`. Its three oracle declarations, two
+`flagquantum.algorithms.optimization.kxor.loading`. Its three oracle declarations, two
 example factories, typed properties, concrete lookup body, symbolic call graphs
 and specialized-control route selection are mapped together. The Compiler
 comparator dependency has its own independent commit.
@@ -78,7 +78,7 @@ The complete source mapping adds no new sub-checklist identifiers.
 
 ```python
 from flagquantum import Circuit
-from flagquantum.algorithms.kxor_loading import example_scope_loader
+from flagquantum.algorithms.optimization.kxor.loading import example_scope_loader
 
 loader = example_scope_loader()
 circuit = Circuit(17)

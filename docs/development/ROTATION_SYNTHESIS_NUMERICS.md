@@ -8,12 +8,12 @@ v0.7.0 files at commit `bcb17bb25360ed68ce3bc084645db3e929799389`.
 | Q-0820 | `rotation_synthesis/_math_config.py` | `ea435fa802e0dabc272d3ac52065b709fd441b55` |
 | Q-0821 | `rotation_synthesis/_typing.py` | `66bdc937ad691a24bb523d64c2d77cc34de36031` |
 
-`flagquantum/synth/_rotation_types.py` supplies the numerical annotation
+`flagquantum/compiler/synthesis/rotations/_rotation_types.py` supplies the numerical annotation
 types and the runtime integral predicate. The predicate admits Python
 bool and NumPy integer scalars as the source does. It rejects NumPy bool
 and integer-valued floating and arbitrary-precision scalars.
 
-`flagquantum/synth/_rotation_math.py` supplies immutable float, NumPy and
+`flagquantum/compiler/synthesis/rotations/_rotation_math.py` supplies immutable float, NumPy and
 mpmath backends with the same callback injection, constant construction,
 scalar operations and rounding. The NumPy constructor uses the platform's
 `longdouble`. On the acceptance host that type has a 52-bit mantissa
@@ -83,7 +83,7 @@ by this layer.
 | Q-0840 | `_su2_ct.py` | `5096d82e23a7fc95ecbacd887952a0ed31946033` |
 | Q-0844 | `su2_ct_test.py` | `9380fe8358cc30bbab4d0f2f41e91cf9414c7c58` |
 
-`flagquantum/synth/_su2_ct.py` keeps exact scaled matrices over the
+`flagquantum/compiler/synthesis/rotations/_su2_ct.py` keeps exact scaled matrices over the
 existing integer rings. It stores the circuit-order word when both
 multiplication operands carry one. The source adjoint drops that word,
 and scale reduction preserves it. Determinant, parametric coordinates,
@@ -120,7 +120,7 @@ matrix module has no production dependency on that catalogue.
 | Q-0839 | `_generation.py` | `10822bf2efe2e2445bc6a593015bee3d98b227b0` |
 | Q-0843 | `generation_test.py` | `2961ff16966b0ecd45e721ac39f5f22ea9c159f9` |
 
-`flagquantum/synth/_rotation_generation.py` enumerates the 24 Clifford
+`flagquantum/compiler/synthesis/rotations/_rotation_generation.py` enumerates the 24 Clifford
 representatives in source traversal order. It expands successive T levels
 from the preceding frontier and excludes both an exact signed matrix
 and its negation once either representative has been seen. The catalogue

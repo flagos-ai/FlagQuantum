@@ -15,19 +15,20 @@ This migration starts at merge commit `97eb9e9a27353f94da9806b2e31ef775b86c36ea`
 | Record | Coverage |
 | --- | --- |
 | [Product file map](post-1084-module-map.csv) | 3,197 paths across both merge parents, merged main and this branch. No merged product path lacks a current destination. |
-| [Test path map](post-1084-test-path-map.csv) | 1,114 modified test modules retain their original paths. The map records source and destination blobs. |
+| [Test path map](post-1084-test-path-map.csv) | 1,115 modified test modules retain their original paths. The map records source and destination blobs. |
 | [Evidence and contract map](post-1084-evidence-map.csv) | 2,723 retained paths with SHA-256 receipts. One generated current-scope receipt has refreshed hashes. |
 | [Physical relocation manifest](independent-structure-moves.json) | Whole-file and split ownership records used by the architecture and vocabulary checks. |
 | [Developer compatibility ledger](developer-distribution-public-compatibility.csv) | Historical developer entry points and their installed implementation owners. |
 
 ## Local qualification
 
-- An implementation comparison verified the main baseline syntax trees outside imports and module paths for all 379 moved product modules. Circuit IR qualified names have an additional installed pickle round trip.
+- An implementation comparison verified the main baseline syntax trees outside imports, module paths and the Drawer docstring example for all 379 moved product modules. Circuit IR qualified names have an additional installed pickle round trip.
 - The simulation replay reported 17,172 passed and one conditional skip. The modified FTQC domain suite collected 55,268 cases. Its focused replay reported 724 passed and one conditional skip. These selections were run at their respective migration checkpoints.
 - The Circuit IR and benchmark compatibility replay reported 180 passed. An installed product wheel exercised Circuit IR identity and pickle. The separately installed benchmark command produced the same listing as the product compatibility command. The product-only command exited with code 2 and printed installation instructions.
 - Architecture, source relocation, dependency policy, public API, vocabulary and local Markdown checks were exercised locally. Required workflows and device coverage are confirmed separately at the PR head.
 - Source artifact checks reported 117 passed. The incremental pack reconstructs the exact PR merge tree using a target-only cache or an older PR cache, including changes from before the recent PR window.
 - The coverage-input integrity checks passed all eight cases with a 96-descriptor limit and Python cyclic garbage collection disabled. SQLite connections are closed after each shard in the workflow and its fixture.
+- Pinned reference runs exercised resource counting, elliptic curve and KXOR ownership, all nine reference docstring examples, 35 component-generator and development-tool cases, 10 reference-template cases, and eight data-type and register-wiring notebook cases. The original package blobs and numerical comparison assertions were retained.
 
 ## Runnable workflow
 

@@ -74,7 +74,7 @@ Q-0440; the follow-up below preserves these source dispositions.
 
 ```python
 from sympy import Symbol
-from flagquantum.algorithms.primitives.hubbard_resource_model import (
+from flagquantum.algorithms.many_body.hubbard.resource_model import (
     source_hubbard_interaction_formula,
 )
 
@@ -86,7 +86,7 @@ assert model.logical_qubits.subs(length, 8) == 16
 ```
 
 ```python
-from flagquantum.algorithms.primitives.hubbard_lattice import HubbardInteraction
+from flagquantum.algorithms.many_body.hubbard.lattice import HubbardInteraction
 from flagquantum.dynamic import DynamicCircuit
 
 op = HubbardInteraction.make_on(

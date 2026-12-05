@@ -16,7 +16,7 @@ The initializer imports `GeneralizerT` twice and binds the same type alias.
 | `get_bloq_callee_counts` | `flagquantum.compiler._component_trace.call_graph:component_callee_counts` | Normalize, rewrite and combine direct callees. |
 | `get_bloq_call_graph` | `flagquantum.compiler._component_trace.call_graph:symbolic_call_graph` | Build weighted declarations and terminal totals. |
 | `build_cbloq_call_graph` | `flagquantum.compiler._component_trace.program_call_graph:program_component_call_graph` | Recover calls and direct multiplicities from a verified typed Program. |
-| `format_call_graph_debug_text` | `flagquantum.drawer.call_graph:format_call_graph_debug_text` | Render a stable textual view of the graph. |
+| `format_call_graph_debug_text` | `flagquantum.drawer.resources.call_graph:format_call_graph_debug_text` | Render a stable textual view of the graph. |
 | `get_cost_value` | `flagquantum.compiler._component_trace.cost_query:query_component_cost` | Query one metric with seed, static value and recursion precedence. |
 | `get_cost_cache` | `flagquantum.compiler._component_trace.cost_query:CostMetric.cost_cache` | Collect or extend a metric cache. |
 | `query_costs` | `flagquantum.compiler._component_trace.cost_query:query_component_costs` | Merge independent metric rows. |

@@ -138,8 +138,8 @@ them. Measurement cleanup belongs to the existing Compiler primitives.
 
 ```python
 from flagquantum import Circuit
-from flagquantum.algorithms.primitives.chemistry_number_phase import ChemistryNumberPhase
-from flagquantum.algorithms.primitives.chemistry_qroam_model import chemistry_qroam_log_block_size
+from flagquantum.algorithms.chemistry.models.chemistry_number_phase import ChemistryNumberPhase
+from flagquantum.algorithms.chemistry.models.chemistry_qroam_model import chemistry_qroam_log_block_size
 
 exponent = chemistry_qroam_log_block_size(100, 10)
 phase = ChemistryNumberPhase((0, 1), 2)
@@ -253,7 +253,7 @@ without constructing a physical operation. The existing label-only tutorial
 graph remains unchanged. For example:
 
 ```python
-from flagquantum.algorithms.primitives.elliptic_curve_addition import EllipticCurveAddition
+from flagquantum.algorithms.cryptography.elliptic_curve_addition import EllipticCurveAddition
 
 graph = EllipticCurveAddition(3, 3).source_call_graph()
 assert graph.root == ("ECAdd", 3, 3, 1)

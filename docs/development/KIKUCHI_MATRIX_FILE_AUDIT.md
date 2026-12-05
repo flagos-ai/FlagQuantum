@@ -3,7 +3,7 @@
 The complete Qualtran v0.7.0
 `optimization/k_xor_sat/kikuchi_adjacency_matrix.py` at
 `bcb17bb25360ed68ce3bc084645db3e929799389` maps to the native Algorithms owner
-`flagquantum.algorithms.kikuchi_matrix`. The source and original test blobs are
+`flagquantum.algorithms.optimization.kxor.kikuchi_matrix`. The source and original test blobs are
 checked before comparison. Q-0605 maps the entire class, both example factories,
 all width/dtype properties, signature and every direct child of its call graph.
 

@@ -791,7 +791,7 @@ explicit RNG precedence and no implicit random fallback. It does not own graph
 traversal or validate an output register's domain. A minimal fixed-value workflow:
 
 ```python
-from flagquantum.simulation.classical_distributions import (
+from flagquantum.simulation.classical.components.distributions import (
     ClassicalDistribution, draw_classical_value,
 )
 
@@ -966,10 +966,10 @@ clearing counters preserves the caller's state.
 
 ```python
 from random import Random
-from flagquantum.compiler.formats.kmx_circuit import read_kmx_circuit
-from flagquantum.compiler.formats._physical_operation_statistics import PhysicalOperationStatistics
-from flagquantum.simulation.physical_basis_shots import sample_basis_batch
-from flagquantum.simulation.physical_operation_counters import PhysicalOperationCounters
+from flagquantum.compiler.formats.kmx.kmx_circuit import read_kmx_circuit
+from flagquantum.compiler.formats.kmx.operation_statistics import PhysicalOperationStatistics
+from flagquantum.simulation.basis.physical_basis_shots import sample_basis_batch
+from flagquantum.simulation.basis.physical_operation_counters import PhysicalOperationCounters
 
 counters = PhysicalOperationCounters(4)
 batch = sample_basis_batch(
