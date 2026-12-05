@@ -15,7 +15,7 @@ This migration starts at merge commit `97eb9e9a27353f94da9806b2e31ef775b86c36ea`
 | Record | Coverage |
 | --- | --- |
 | [Product file map](post-1084-module-map.csv) | 3,197 paths across both merge parents, merged main and this branch. No merged product path lacks a current destination. |
-| [Test path map](post-1084-test-path-map.csv) | 1,109 modified test modules retain their original paths. The map records source and destination blobs. |
+| [Test path map](post-1084-test-path-map.csv) | 1,110 modified test modules retain their original paths. The map records source and destination blobs. |
 | [Evidence and contract map](post-1084-evidence-map.csv) | 2,723 retained paths with SHA-256 receipts. One generated current-scope receipt has refreshed hashes. |
 | [Physical relocation manifest](independent-structure-moves.json) | Whole-file and split ownership records used by the architecture and vocabulary checks. |
 | [Developer compatibility ledger](developer-distribution-public-compatibility.csv) | Historical developer entry points and their installed implementation owners. |
