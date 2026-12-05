@@ -948,6 +948,16 @@ def plan(
         runtime_config=runtime_config,
     )
     world_size = resolve_distributed_backend_policy().effective_world_size
+    use_flagtree = resolved.backend.lower() == "flagtree"
+    if use_flagtree:
+        from ..executors.statevector.flagtree import validate_flagtree_request
+
+        validate_flagtree_request(
+            source_ir,
+            resolved,
+            world_size=world_size,
+            noisy=noise_model is not None,
+        )
     if (
         not is_dynamic
         and not source_ir.measurements
@@ -1078,16 +1088,15 @@ def plan(
         world_size=world_size,
         complex_bytes=complex_bytes,
         memory_limit_bytes=resolved.memory_limit_bytes,
-        state_mode="statevector" if is_dynamic else resolved.mode,
+        state_mode="statevector" if is_dynamic or use_flagtree else resolved.mode,
         noise_model=noise_model,
         max_bond=stable_mps_max_bond,
         target="samples" if is_dynamic else targets[resolved.target],
         require_gradients=resolved.require_gradients,
         allow_approximate=resolved.allow_approximate,
         config=selected_config,
-        # Retain the proved vocabulary: floating Euler replacements can create
-        # tiny intermediate superpositions and invalidate the rank-one bound.
-        optimize=not (is_dynamic or basis_mps),
+        # Keep the backend's gate vocabulary and the CPU rank-one proof intact.
+        optimize=not (is_dynamic or basis_mps or use_flagtree),
     )
     if has_noise:
         noisy_mps = internal_plan.state_mode == "mps"

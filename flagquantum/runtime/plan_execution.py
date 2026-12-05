@@ -466,6 +466,32 @@ def execute_plan(
         "amplitudes": "few_amplitudes",
     }
     precision = str(decision["precision"])
+    if str(decision["backend"]).lower() == "flagtree":
+        from .executors.statevector.flagtree import execute_flagtree_statevector
+
+        state = execute_flagtree_statevector(
+            execution_ir, device=str(decision["device"]), batch_size=batch_size
+        )
+        result = _normalize_execution_output(
+            state,
+            execution_plan,
+            source_ir=source_ir,
+            requests=requests,
+            mode=mode,
+            stamp_local_engine=False,
+        )
+        return replace(
+            result,
+            runtime={
+                **dict(result.runtime),
+                "backend": "flagtree",
+                "execution_path": "flagtree_statevector",
+                "simulation_engine": "flagtree_statevector",
+                "device": str(state.device),
+                "distribution_semantics": "single_device_fast_path",
+                "scalability_claim_allowed": False,
+            },
+        )
     selected_config = RuntimeConfig(
         backend=str(decision["backend"]),
         device=str(decision["device"]),

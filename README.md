@@ -167,6 +167,22 @@ the `flagquantum` package only, so `examples/` comes from a clone of this
 repository: `git clone https://github.com/flagos-ai/FlagQuantum.git` and run the
 examples from that working copy.
 
+## Run a statevector circuit with FlagTree
+
+To use this optional backend from a source checkout, install the FlagTree build
+for your GPU separately in your PyTorch environment. It runs noiseless circuits
+on one `cuda` device and returns the final `complex64` statevector.
+
+```python
+import flagquantum as fq
+
+circuit = fq.Circuit(2).h(0).cx(0, 1)
+options = fq.ExecutionOptions(backend="flagtree", device="cuda:0")
+state = fq.run(circuit, options=options).state
+```
+
+See the [38 supported gates and execution limits](flagquantum/simulation/kernels/README.md#flagtree-statevector-backend).
+
 ## Same circuit. Different execution targets.
 
 The experimental adapters can evaluate the same observable on a

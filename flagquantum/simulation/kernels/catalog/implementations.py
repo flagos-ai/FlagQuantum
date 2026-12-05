@@ -7,6 +7,7 @@ from .schema import (
     KernelImplementation,
     KernelMaturity,
 )
+from .statevector_gates import GATE_KERNELS, gate_semantic_id
 
 
 def _triton(
@@ -449,6 +450,37 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
         directions=("vjp",),
         addressing=("local",),
         maturity="experimental",
+    ),
+    _triton(
+        "FQKI-TRITON-SV-015-A",
+        "statevector.initialize.basis.local",
+        "statevector.initialization",
+        "initialize_basis_state",
+        layouts=("flat_statevector",),
+    ),
+    _triton(
+        "FQKI-TRITON-SV-001-C",
+        "statevector.apply.matrix_1q.local",
+        "statevector.one_qubit.matrix",
+        "apply_matrix_1q",
+        layouts=("flat_statevector",),
+    ),
+    _triton(
+        "FQKI-TRITON-SV-009-B",
+        "statevector.apply.matrix_2q.local",
+        "statevector.two_qubit.matrix",
+        "apply_matrix_2q",
+        layouts=("flat_statevector",),
+    ),
+    *(
+        _triton(
+            f"FQKI-TRITON-SV-{entry.variant}",
+            gate_semantic_id(gate),
+            f"statevector.{entry.module}",
+            f"apply_{gate}_inplace",
+            layouts=("flat_statevector",),
+        )
+        for gate, entry in GATE_KERNELS.items()
     ),
 )
 
