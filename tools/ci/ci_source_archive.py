@@ -678,11 +678,17 @@ def download_source_artifact(
 ) -> None:
     """Recover the exact source bundle atomically after a stalled first transfer."""
     address = urlsplit(api)
-    expected_names = {
-        f"ci-source-incremental-{run_id}-{attempt}",
-        f"ci-source-{run_id}-{attempt}",
-        f"coverage-plan-{source_sha}",
-    }
+    # A failed-job rerun can keep the successful prepare-source job and its
+    # original artifact key. The run, head, digest, and packed commit still
+    # have to match the current consumer.
+    source_artifact = re.fullmatch(
+        rf"ci-source(?:-incremental)?-{run_id}-([1-9][0-9]*)", name
+    )
+    matching_source = (
+        source_artifact is not None
+        and type(attempt) is int
+        and int(source_artifact.group(1)) <= attempt
+    )
     maximum = 128 * 1024 * 1024
     if (
         address.scheme != "https"
@@ -698,7 +704,7 @@ def download_source_artifact(
         or attempt <= 0
         or not re.fullmatch(r"[0-9a-f]{40}", head_sha)
         or not re.fullmatch(r"[0-9a-f]{40}", source_sha)
-        or name not in expected_names
+        or (not matching_source and name != f"coverage-plan-{source_sha}")
         or output.exists()
         or output.is_symlink()
         or not token
