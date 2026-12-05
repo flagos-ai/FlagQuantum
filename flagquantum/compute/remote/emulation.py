@@ -43,10 +43,10 @@ from flagquantum.runtime.target_emulation import (
     TargetEmulationError as TargetEmulationError,
 )
 from flagquantum.runtime.target_emulation import (
-    __all__ as _RUNTIME_EMULATION_EXPORTS,
+    __all__ as _runtime_emulation_exports,
 )
 from flagquantum.runtime.target_emulation import (
     emulate as emulate,
 )
 
-__all__ = (*_RUNTIME_EMULATION_EXPORTS, "emulate_declared_target")
+__all__ = (*_runtime_emulation_exports, "emulate_declared_target")
