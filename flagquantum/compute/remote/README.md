@@ -93,6 +93,10 @@ Keep classical compute results distinct from the QPU shots/counts contract.
 A provider response must match its submitted program, target, and task; an
 ambiguous submission must not be silently retried.
 
+Runtime preflights detached Quafu requests and seals their deployment packages.
+The remote jobs entry point hands the sealed packages to the Quafu adapter
+and owns submission, receipt creation, status and result retrieval.
+
 `fq.submit([circuit0, circuit1], target="quafu:...", shots=1024)` creates one
 Quafu collection, not separate parent jobs. The first slice requires same-width
 logical circuits and full-register counts; `job.result().counts` follows input
