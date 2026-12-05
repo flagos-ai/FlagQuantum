@@ -4680,12 +4680,12 @@
     {
       "group": "services",
       "old": "flagquantum/services/preflight.py",
-      "new": "flagquantum/_api.py",
+      "new": "flagquantum/runtime/capabilities.py",
       "split_symbols": [
         "capabilities"
       ],
       "symbols": [
-        "capabilities"
+        "describe_runtime_capabilities"
       ],
       "same_import_path": false,
       "retired_private_members": [
