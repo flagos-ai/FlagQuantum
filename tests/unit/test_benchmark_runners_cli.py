@@ -205,9 +205,12 @@ def test_explicit_run_subcommand_writes_contract_payload(tmp_path: Path) -> None
 
 
 def test_pyproject_installs_benchmark_command_and_runner_namespace() -> None:
-    text = (ROOT / "benchmarks" / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'flagquantum-benchmark = "flagquantum_benchmarks.__main__:main"' in text
-    assert 'where = ["src"]' in text
+    tool = (ROOT / "benchmarks" / "pyproject.toml").read_text(encoding="utf-8")
+    product = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'flagquantum-benchmarks = "flagquantum_benchmarks.__main__:main"' in tool
+    assert "flagquantum-benchmark = " not in tool
+    assert 'flagquantum-benchmark = "flagquantum._benchmark_cli:main"' in product
+    assert 'where = ["src"]' in tool
 
 
 def test_benchmark_root_stays_free_of_internal_assets() -> None:
