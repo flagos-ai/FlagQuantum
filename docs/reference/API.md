@@ -715,9 +715,10 @@ specifies the physical, rounding and failure boundaries.
 Stable noisy execution accepts a `flagquantum.core.noise.NoiseModel` during planning:
 
 ```python
-import flagquantum.noise as fqn
+from flagquantum.core.noise import NoiseModel
+from flagquantum.core.operators.channels import bit_flip_channel
 
-noise = fqn.NoiseModel().add("x", fqn.bit_flip_channel(0.01))
+noise = NoiseModel().add("x", bit_flip_channel(0.01))
 plan = fq.plan(circuit, noise_model=noise)
 restored = fq.ExecutionPlan.from_json(plan.to_json())
 result = fq.run(restored)
@@ -779,9 +780,9 @@ terms, appends the required basis rotations, and creates one sealed deployment
 package per group:
 
 ```python
-import flagquantum.deployment as fqd
+from flagquantum.runtime.planner.deployment import create_pauli_measurement_plan
 
-plan = fqd.create_pauli_measurement_plan(
+plan = create_pauli_measurement_plan(
     circuit,
     hamiltonian,
     backend=backend,

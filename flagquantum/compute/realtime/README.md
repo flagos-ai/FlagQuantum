@@ -50,23 +50,16 @@ package imports no third-party library, no `flagquantum.simulation`, no
 
 ## Public entry points
 
-The implementation lives in `flagquantum/compute/realtime/`, alongside Compute
-Local and Remote. Change protocol behavior here. The published
-`flagquantum.compute.realtime` namespace remains an import facade and adds no stable
-`fq` root export:
+Import the protocol through Compute:
 
 ```python
-from flagquantum import realtime as rt
+from flagquantum.compute import realtime as rt
 ```
 
-The old `flagquantum.compute.realtime` package and its five submodules are frozen
-import aliases for compatibility. They return the same classes, enums and
-exceptions; no implementation remains there. Previously written pickles remain
-readable; newly written objects retain the published `flagquantum.compute.realtime`
-serialization paths through explicit `__module__` values in the implementation.
-Both `flagquantum.compute.realtime` and `flagquantum.compute.realtime` avoid initializing
-Remote provider dependencies and Torch. Compute defers its device exports until
-they are requested.
+This package defines the current protocol classes, enums, and exceptions.
+It imports without initializing Torch or remote provider dependencies. Pickles
+that refer to the removed `flagquantum.realtime` or
+`flagquantum.remote.realtime` packages require the previous release to read.
 The old `examples.remote.realtime_device_call` module forwards to the new example.
 See [ARCH-014](../../../docs/architecture/decisions/ARCH_014_REALTIME_PACKAGE_OWNERSHIP.md)
 for the approved public namespace and protocol boundary. The current

@@ -144,9 +144,9 @@ model = fq.Module(template, init={"theta": 0.2})
 Gate requirements are discoverable without reading implementation code:
 
 ```python
-import flagquantum.operators as fqo
+from flagquantum.core.operators.schema import gate_info
 
-info = fqo.gate_info("u3")
+info = gate_info("u3")
 print(info.n_qubits)         # 1
 print(info.parameters)       # ("theta", "phi", "lbd")
 print(info.parameter_shapes) # each parameter is scalar: ()

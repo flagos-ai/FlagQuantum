@@ -16,12 +16,8 @@ with their owning domains.
 
 ## Implementation and public imports
 
-Implementations live in `flagquantum/compute/remote/`. The examples below retain
-the published `flagquantum.compute.remote` imports; those facades preserve existing
-entry points and serialized identities, rather than a second implementation.
-Change adapter behavior here. The
-[compatibility record](../../../docs/development/migration/internal-forwarder-retirement.md)
-lists each retained facade and its public or serialization basis.
+Use `flagquantum.compute.remote` for remote jobs and provider adapters.
+See the [namespace cutover](../../../docs/development/migration/post-1084-structure-qualification.md#direct-namespace-cutover) for the former import paths.
 
 `emulation.py` owns extension SDK target-description adaptation. It invokes
 Compiler operations and the existing Runtime execution entry; it does not
