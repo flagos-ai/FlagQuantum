@@ -1,5 +1,11 @@
 """Compatibility imports for Runtime local target emulation."""
 
+from flagquantum.compiler.lowering.native_gate_legalization import (
+    GateDecompositionRecord as GateDecompositionRecord,
+)
+from flagquantum.ecosystem.extensions._target_emulation import (
+    emulate_declared_target as emulate_declared_target,
+)
 from flagquantum.runtime.target_emulation import (
     EMULATED_TARGET_ADAPTER_VERSION as EMULATED_TARGET_ADAPTER_VERSION,
 )
@@ -28,9 +34,6 @@ from flagquantum.runtime.target_emulation import (
     EmulatedExecutionRecord as EmulatedExecutionRecord,
 )
 from flagquantum.runtime.target_emulation import (
-    GateDecompositionRecord as GateDecompositionRecord,
-)
-from flagquantum.runtime.target_emulation import (
     LocalTargetEmulation as LocalTargetEmulation,
 )
 from flagquantum.runtime.target_emulation import (
@@ -40,11 +43,10 @@ from flagquantum.runtime.target_emulation import (
     TargetEmulationError as TargetEmulationError,
 )
 from flagquantum.runtime.target_emulation import (
-    __all__ as __all__,
+    __all__ as _RUNTIME_EMULATION_EXPORTS,
 )
 from flagquantum.runtime.target_emulation import (
     emulate as emulate,
 )
-from flagquantum.runtime.target_emulation import (
-    emulate_declared_target as emulate_declared_target,
-)
+
+__all__ = (*_RUNTIME_EMULATION_EXPORTS, "emulate_declared_target")

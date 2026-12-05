@@ -97,9 +97,13 @@ def test_emulation_entry_is_not_re_exported_from_the_remote_facade() -> None:
 
 def test_documented_emulation_facade_preserves_imports_and_pickle_identity() -> None:
     from flagquantum.compute.remote import emulation as facade
+    from flagquantum.ecosystem.extensions._target_emulation import (
+        emulate_declared_target,
+    )
 
-    assert facade.__all__ == emulation.__all__
-    for name in facade.__all__:
+    assert facade.__all__ == (*emulation.__all__, "emulate_declared_target")
+    assert facade.emulate_declared_target is emulate_declared_target
+    for name in emulation.__all__:
         assert getattr(facade, name) is getattr(emulation, name)
     for definition in (
         facade.EmulatedExecutionRecord,

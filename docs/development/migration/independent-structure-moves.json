@@ -1906,22 +1906,16 @@
         "TargetCompilationDiagnostic",
         "TargetEmulationError",
         "_declaration_digest",
-        "_declared_emission_profile",
-        "_declared_limits",
         "_declared_native_gates",
-        "_declared_target_profile",
         "_execute",
         "_local_counts",
         "_prepare_program",
         "_record_payload",
         "_requested_kind",
-        "_require_declared_request_kinds",
         "_require_profile_coverage",
-        "_select_declared_device",
         "_select_emission_profile",
         "_target_snapshot",
-        "emulate",
-        "emulate_declared_target"
+        "emulate"
       ],
       "same_import_path": false,
       "retired_private_members": [
@@ -1950,6 +1944,21 @@
     },
     {
       "group": "remote",
+      "old": "flagquantum/remote/emulation.py",
+      "new": "flagquantum/ecosystem/extensions/_target_emulation.py",
+      "symbols": [
+        "_declared_emission_profile",
+        "_declared_limits",
+        "_declared_target_profile",
+        "_require_declared_request_kinds",
+        "_select_declared_device",
+        "emulate_declared_target"
+      ],
+      "partial": true,
+      "compatibility": "none"
+    },
+    {
+      "group": "remote",
       "old": "flagquantum/compute/remote/emulation.py",
       "new": "flagquantum/runtime/target_emulation.py",
       "symbols": [],
@@ -1967,8 +1976,7 @@
         "NOISE_SOURCE_NONE",
         "TargetCompilationDiagnostic",
         "TargetEmulationError",
-        "emulate",
-        "emulate_declared_target"
+        "emulate"
       ],
       "retired_private_members": [
         "_APPROXIMATE_REPRESENTATION",
@@ -1993,6 +2001,17 @@
         "_target_snapshot"
       ],
       "compatibility": "Documented imports forward to Runtime without a second implementation."
+    },
+    {
+      "group": "remote",
+      "old": "flagquantum/compute/remote/emulation.py",
+      "new": "flagquantum/ecosystem/extensions/_target_emulation.py",
+      "symbols": [],
+      "partial": true,
+      "public_compatibility_symbols": [
+        "emulate_declared_target"
+      ],
+      "compatibility": "The documented entry point forwards to the extension adapter."
     },
     {
       "group": "remote",

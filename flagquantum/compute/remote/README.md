@@ -64,11 +64,11 @@ single submission.
 
 The documented entry points
 `flagquantum.compute.remote.emulation.emulate` and
-`flagquantum.compute.remote.emulation.emulate_declared_target` forward to
-[Runtime target emulation](../../runtime/target_emulation.py). Runtime takes
-a target profile or extension declaration, invokes the target's legalization,
-routing, emission and conformance stages, then executes the compiled program
-on the local CPU and reports compilation evidence alongside the result.
+`flagquantum.compute.remote.emulation.emulate_declared_target` use
+[Runtime target emulation](../../runtime/target_emulation.py). The extension
+adapter validates declarations and converts them into target profiles. Runtime
+uses the profile to legalize, route, emit and verify the program, then executes
+it on the local CPU and reports compilation evidence alongside the result.
 
 The returned record keeps claims that are not the same kind of claim apart:
 
