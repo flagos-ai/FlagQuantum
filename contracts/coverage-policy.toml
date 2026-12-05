@@ -155,10 +155,9 @@ min = 85
 [packages."remote.qpu"]
 min = 78
 
+# The relocation ledger attributes the canonical Compute implementation here.
+# The removed remote.realtime alias contained only import forwarding.
 [packages.realtime]
-min = 94
-
-[packages."remote.realtime"]
 min = 94
 
 [packages.runtime]
