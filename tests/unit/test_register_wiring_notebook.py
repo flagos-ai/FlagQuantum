@@ -97,7 +97,9 @@ def test_complete_source_cells_and_native_execution(
 def test_every_eight_bit_signed_value_and_original_codec(
     original: dict[str, Any],
 ) -> None:
-    from flagquantum.simulation.classical_negation import negate_classical_value
+    from flagquantum.simulation.classical.arithmetic.negation import (
+        negate_classical_value,
+    )
     from flagquantum.simulation.encoding.integer_encoding import integer_to_bits
 
     for value in range(-128, 128):

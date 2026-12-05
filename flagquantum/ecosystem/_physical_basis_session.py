@@ -14,6 +14,9 @@ from typing import SupportsIndex, cast
 import numpy as np
 from numpy.typing import NDArray
 
+from flagquantum.simulation.basis._basis_trajectories import BasisTrajectories, Wire
+from flagquantum.simulation.basis.physical_basis_shots import BasisRecord
+
 from ..compiler.artifacts._array_views import checked_operand_array
 from ..compiler.artifacts._operand_views import OperandDomain
 from ..compiler.artifacts.operand_array import OperandArray
@@ -29,8 +32,6 @@ from ..compiler.registers.layout.operand_word import (
     is_operand_sequence,
 )
 from ..compiler.registers.primitives.operand_binding import identify_operand
-from ..simulation._basis_trajectories import BasisTrajectories, Wire
-from ..simulation.physical_basis_shots import BasisRecord
 from ._phase_angle import phase_angle_from_half_turns
 
 _BoolArray = NDArray[np.bool_]

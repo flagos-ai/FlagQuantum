@@ -13,8 +13,10 @@ try:
 except ModuleNotFoundError as error:
     unavailable_reference(error)
 
-from flagquantum.simulation.classical_distributions import draw_classical_value
-from flagquantum.simulation.classical_measurement import (
+from flagquantum.simulation.classical.components.distributions import (
+    draw_classical_value,
+)
+from flagquantum.simulation.classical.control.measurement import (
     MeasurementOutcomePhase,
     apply_classical_phase,
     assert_unit_classical_phase,
@@ -193,7 +195,7 @@ def test_rng_and_fixed_measurement_sequences_match_original_complete_leaf_graph(
 def test_phase_resolution_uses_exact_index_and_preserves_short_circuit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import flagquantum.simulation.classical_measurement as native
+    import flagquantum.simulation.classical.control.measurement as native
 
     index = (1, 2)
     descriptor = MeasurementOutcomePhase("out", index)
@@ -230,10 +232,10 @@ def test_controlled_measurement_retains_original_right_port_callback_failures(
     from qualtran._infra.controlled import Controlled
     from qualtran.bloqs.basic_gates import MeasureX
 
-    from flagquantum.simulation.classical_control_patterns import (
+    from flagquantum.simulation.classical.control.control_patterns import (
         normalize_control_patterns,
     )
-    from flagquantum.simulation.classical_controlled_values import (
+    from flagquantum.simulation.classical.control.controlled_values import (
         controlled_basis_phase,
     )
 

@@ -19,9 +19,15 @@ import pytest
 
 from flagquantum.core.ir.program.register_types import opaque_register_type
 from flagquantum.core.ir.program.registers import Register
-from flagquantum.simulation.bounded_integer_values import validate_bounded_integer_value
-from flagquantum.simulation.classical_domains import register_classical_domain
-from flagquantum.simulation.classical_registers import bind_opaque_register_values
+from flagquantum.simulation.classical.arithmetic.bounded_integer_values import (
+    validate_bounded_integer_value,
+)
+from flagquantum.simulation.classical.components.domains import (
+    register_classical_domain,
+)
+from flagquantum.simulation.classical.components.registers import (
+    bind_opaque_register_values,
+)
 from flagquantum.simulation.encoding.bounded_integer_encoding import (
     bounded_integer_to_bits,
 )

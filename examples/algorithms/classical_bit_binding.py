@@ -14,14 +14,14 @@ from flagquantum.compiler.registers.layout.register_bits import (
 )
 from flagquantum.compiler.registers.layout.register_cast import RegisterCast
 from flagquantum.core.ir import CircuitIR, Instruction
-from flagquantum.simulation.classical_bit_binding import (
+from flagquantum.simulation.classical.components.bit_binding import (
     allocate_classical_value,
     cast_classical_value,
     free_classical_value,
     join_classical_value,
     split_classical_value,
 )
-from flagquantum.simulation.classical_pauli_values import x_classical_value
+from flagquantum.simulation.classical.control.pauli_values import x_classical_value
 from flagquantum.simulation.encoding.integer_encoding import (
     integer_from_bits,
     integer_to_bits,

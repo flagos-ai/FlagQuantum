@@ -13,7 +13,9 @@ try:
 except ModuleNotFoundError as error:
     unavailable_reference(error)
 
-from flagquantum.simulation.bounded_integer_values import bounded_integer_domain
+from flagquantum.simulation.classical.arithmetic.bounded_integer_values import (
+    bounded_integer_domain,
+)
 from flagquantum.simulation.encoding.bounded_integer_encoding import (
     bounded_integer_array_from_bits,
     bounded_integer_array_to_bits,

@@ -26,12 +26,12 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
 from flagquantum.compiler.registers.component_graph import iter_component_calls
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
 from flagquantum.core.ir.program.registers import Register
-from flagquantum.simulation.classical_bit_binding import (
+from flagquantum.simulation.classical.components.bit_binding import (
     allocate_classical_value,
     free_classical_value,
     split_classical_value,
 )
-from flagquantum.simulation.component_classical_state import ComponentClassicalState
+from flagquantum.simulation.classical.components.state import ComponentClassicalState
 from flagquantum.simulation.encoding.integer_encoding import (
     integer_from_bits,
     integer_to_bits,

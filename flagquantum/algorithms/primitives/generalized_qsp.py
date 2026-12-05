@@ -13,6 +13,11 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from typing import TYPE_CHECKING
 
+from flagquantum.simulation.numerics.value_dimensions import (
+    SymbolicArrayShape,
+    value_length,
+)
+
 from ...circuit import Circuit
 from ...compiler._component_trace.resource_generalization import (
     RotationCall,
@@ -31,7 +36,6 @@ from ...core.value_parameters import is_symbolic_value
 from ...simulation.numerics.qsp_complement import qsp_complementary_polynomial
 from ...simulation.numerics.qsp_grid import assert_is_qsp_polynomial
 from ...simulation.numerics.qsp_phases import qsp_phase_factors
-from ...simulation.value_dimensions import SymbolicArrayShape, value_length
 
 if TYPE_CHECKING:
     import numpy as np

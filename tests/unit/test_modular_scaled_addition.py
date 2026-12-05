@@ -19,7 +19,7 @@ from flagquantum.compiler.registers.modular.modular_scaled_addition import (
     controlled_modular_scaled_add_ir,
     modular_scaled_requirements,
 )
-from flagquantum.simulation.classical_modular_scaled_addition import (
+from flagquantum.simulation.classical.arithmetic.modular_scaled_addition import (
     controlled_modular_scaled_add_classical_values,
 )
 from tests.unit.measurement_checks import certified_and_channel_map, forced_branch

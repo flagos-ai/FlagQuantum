@@ -52,7 +52,7 @@ A numerical bit identity can retain a valid float representation:
 ```python
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.simulation.component_classical_state import ComponentClassicalState
+from flagquantum.simulation.classical.components.state import ComponentClassicalState
 
 signature = Signature.build(x=1)
 leaf_builder = ComponentProgramBuilder(signature, name="identity")

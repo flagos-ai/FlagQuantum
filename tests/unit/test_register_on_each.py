@@ -37,8 +37,8 @@ from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import FunctionRecord, verify_program_record
 from flagquantum.core.ir.program.register_types import unsigned_register_type
 from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.simulation.classical_on_each import on_each_classical_value
-from flagquantum.simulation.classical_pauli_values import x_classical_value
+from flagquantum.simulation.classical.components.on_each import on_each_classical_value
+from flagquantum.simulation.classical.control.pauli_values import x_classical_value
 from flagquantum.simulation.encoding.integer_encoding import (
     integer_from_bits,
     integer_to_bits,

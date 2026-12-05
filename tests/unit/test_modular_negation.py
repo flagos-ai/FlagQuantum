@@ -20,7 +20,7 @@ from flagquantum.compiler.registers.modular.modular_negation import (
     modular_negate_ir,
     modular_negation_requirements,
 )
-from flagquantum.simulation.classical_modular_negation import (
+from flagquantum.simulation.classical.arithmetic.modular_negation import (
     controlled_modular_negate_classical_values,
     modular_negate_classical_value,
 )

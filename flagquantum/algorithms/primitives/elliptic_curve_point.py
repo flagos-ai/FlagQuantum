@@ -9,9 +9,12 @@ from dataclasses import dataclass
 from operator import index
 from typing import SupportsIndex, cast
 
+from flagquantum.simulation.classical.arithmetic.elliptic_curve_values import (
+    affine_point_add_values,
+)
+
 from ...core.value_math import SymbolicInt
 from ...core.value_parameters import is_symbolic_value
-from ...simulation.elliptic_curve_values import affine_point_add_values
 
 
 @dataclass(frozen=True)

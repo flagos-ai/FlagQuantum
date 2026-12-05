@@ -17,8 +17,8 @@ import sympy
 
 from flagquantum.core import value_math as native
 from flagquantum.core.value_parameters import is_symbolic_value
-from flagquantum.simulation import value_math as numerical
-from flagquantum.simulation.value_dimensions import (
+from flagquantum.simulation.numerics import value_math as numerical
+from flagquantum.simulation.numerics.value_dimensions import (
     SymbolicArrayShape,
     value_length,
 )

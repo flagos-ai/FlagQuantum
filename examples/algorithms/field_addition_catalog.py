@@ -21,7 +21,7 @@ from flagquantum.core.ir.program.signatures import Signature
 from flagquantum.drawer.call_graph import render_call_graph_svg
 from flagquantum.drawer.register_graph_table import signature_instance_table
 from flagquantum.drawer.register_score import RegisterStep
-from flagquantum.simulation.finite_field_addition import binary_field_encoding
+from flagquantum.simulation.classical.finite_field.addition import binary_field_encoding
 
 FieldExample = tuple[str, Signature, dict[CliffordCall, SymbolicInt]]
 

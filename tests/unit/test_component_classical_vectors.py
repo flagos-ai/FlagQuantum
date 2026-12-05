@@ -242,7 +242,9 @@ def test_measured_add_all_inputs_histories_work_and_resource_accounts(
 def test_automatic_outputs_compose_existing_native_classical_evaluator(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from flagquantum.simulation.component_classical_state import ComponentClassicalState
+    from flagquantum.simulation.classical.components.state import (
+        ComponentClassicalState,
+    )
 
     record = identity_record(())
     inputs = {"x": 1}

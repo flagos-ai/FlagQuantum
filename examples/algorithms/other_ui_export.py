@@ -17,6 +17,10 @@ from pathlib import Path
 from typing import TypeAlias
 
 import numpy as np
+from flagquantum_validation.component_examples import (
+    ComponentDocumentation,
+    ComponentExample,
+)
 from sympy import Symbol, symbols
 
 from examples.algorithms.alias_preparation_catalog import (
@@ -63,11 +67,7 @@ from flagquantum.core.ir.program.registers import Register
 from flagquantum.core.ir.program.signatures import Signature
 from flagquantum.core.value_math import ceil, log2
 from flagquantum.simulation.numerics.qsp_complement import qsp_complementary_polynomial
-from flagquantum.simulation.value_dimensions import SymbolicSequenceLength
-from flagquantum_validation.component_examples import (
-    ComponentDocumentation,
-    ComponentExample,
-)
+from flagquantum.simulation.numerics.value_dimensions import SymbolicSequenceLength
 from tools.development.component_ui_export import (
     component_filename,
     export_component_ui,

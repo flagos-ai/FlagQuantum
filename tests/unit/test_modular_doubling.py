@@ -21,7 +21,7 @@ from flagquantum.compiler.registers.modular.modular_doubling import (
     modular_double_outputs,
     modular_double_requirements,
 )
-from flagquantum.simulation.classical_modular_multiplication import (
+from flagquantum.simulation.classical.arithmetic.modular_multiplication import (
     modular_double_classical_value,
 )
 from tests.unit.measurement_checks import certified_and_channel_map, forced_branch

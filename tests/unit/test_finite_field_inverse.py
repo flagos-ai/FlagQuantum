@@ -13,8 +13,10 @@ except ModuleNotFoundError as _reference_import_error:
     unavailable_reference(_reference_import_error)
 import pytest
 
-from flagquantum.simulation.finite_field_addition import binary_field_encoding
-from flagquantum.simulation.finite_field_inverse import field_inverse_classical_values
+from flagquantum.simulation.classical.finite_field.addition import binary_field_encoding
+from flagquantum.simulation.classical.finite_field.inverse import (
+    field_inverse_classical_values,
+)
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 

@@ -20,7 +20,7 @@ from flagquantum.compiler.registers.modular.modular_constant_addition import (
     controlled_modular_add_constant_ir,
     modular_constant_requirements,
 )
-from flagquantum.simulation.classical_modular_constant_addition import (
+from flagquantum.simulation.classical.arithmetic.modular_constant_addition import (
     controlled_modular_add_constant_classical_values,
 )
 from tests.unit.measurement_checks import certified_and_channel_map, forced_branch

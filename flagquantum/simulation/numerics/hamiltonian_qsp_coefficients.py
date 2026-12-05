@@ -8,9 +8,10 @@ from __future__ import annotations
 
 from typing import cast
 
+from flagquantum.simulation.numerics.value_dimensions import SymbolicArrayShape
+
 from ...core.value_math import SymbolicInt, SymbolicReal
 from ...core.value_parameters import is_symbolic_value
-from ..value_dimensions import SymbolicArrayShape
 from .jacobi_anger_coefficients import approx_exp_cos_by_jacobi_anger
 from .jacobi_anger_degree import degree_jacobi_anger_approximation
 from .qsp_grid import scale_down_to_qsp_polynomial

@@ -23,7 +23,7 @@ from flagquantum.ecosystem.kmx_sampled_counts import (
     sampled_operation_counts,
 )
 from flagquantum.runtime.dynamic.execution import run_dynamic
-from flagquantum.simulation.physical_basis_shots import sample_basis_batch
+from flagquantum.simulation.basis.physical_basis_shots import sample_basis_batch
 
 pytestmark = pytest.mark.unit
 

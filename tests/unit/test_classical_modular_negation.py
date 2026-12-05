@@ -12,7 +12,7 @@ try:
 except ModuleNotFoundError as _reference_import_error:
     unavailable_reference(_reference_import_error)
 
-from flagquantum.simulation.classical_modular_negation import (
+from flagquantum.simulation.classical.arithmetic.modular_negation import (
     controlled_modular_negate_classical_values,
     modular_negate_classical_value,
 )

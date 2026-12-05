@@ -13,11 +13,13 @@ try:
 except ModuleNotFoundError as error:
     unavailable_reference(error)
 
-from flagquantum.simulation.classical_distributions import (
+from flagquantum.simulation.classical.components.distributions import (
     ClassicalDistribution,
     draw_classical_value,
 )
-from flagquantum.simulation.classical_registers import bind_integer_register_values
+from flagquantum.simulation.classical.components.registers import (
+    bind_integer_register_values,
+)
 from tests.unit.test_classical_comparison import same_value
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
@@ -208,7 +210,7 @@ def test_banned_sampling_and_missing_fixed_instance_match_original() -> None:
 def test_binding_calls_resolver_then_shared_validator_once_without_rechecking_symbolic(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import flagquantum.simulation.classical_registers as native
+    import flagquantum.simulation.classical.components.registers as native
 
     distribution, value = ClassicalDistribution(2), sympy.Integer(1)
     seen: list[object] = []
@@ -237,14 +239,16 @@ def test_dispatch_sample_bind_collect_and_phase_match_original_measurement_leaf_
     from qualtran.bloqs.basic_gates import MeasureX
     from qualtran.simulation.classical_sim import do_phased_classical_simulation
 
-    from flagquantum.simulation.classical_action import evaluate_classical_action
-    from flagquantum.simulation.classical_measurement import (
+    from flagquantum.simulation.classical.components.action import (
+        evaluate_classical_action,
+    )
+    from flagquantum.simulation.classical.components.registers import (
+        collect_integer_register_value,
+    )
+    from flagquantum.simulation.classical.control.measurement import (
         apply_classical_phase,
         measure_x_basis_phase,
         measure_x_classical_values,
-    )
-    from flagquantum.simulation.classical_registers import (
-        collect_integer_register_value,
     )
 
     source_rng, native_rng = np.random.default_rng(seed), np.random.default_rng(seed)

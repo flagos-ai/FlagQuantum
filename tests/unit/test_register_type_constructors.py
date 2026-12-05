@@ -412,7 +412,9 @@ def test_constructed_integer_words_reuse_existing_codecs(construct_integer_type,
 
 def test_ones_complement_consumers_share_core_guard_identity():
     from flagquantum.core.ir.program import register_types
-    from flagquantum.simulation import classical_signed_truncation
+    from flagquantum.simulation.classical.arithmetic import (
+        signed_truncation as classical_signed_truncation,
+    )
     from flagquantum.simulation.encoding import ones_complement_encoding
 
     assert (

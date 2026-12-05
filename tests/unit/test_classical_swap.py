@@ -13,7 +13,7 @@ try:
 except ModuleNotFoundError as error:
     unavailable_reference(error)
 
-from flagquantum.simulation.classical_swap import (
+from flagquantum.simulation.classical.arithmetic.swap import (
     controlled_swap_classical_values,
     swap_classical_values,
 )

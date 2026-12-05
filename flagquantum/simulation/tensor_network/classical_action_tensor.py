@@ -13,10 +13,14 @@ import numpy as np
 import torch
 from numpy.typing import NDArray
 
+from flagquantum.simulation.classical.components.action import ClassicalValueCallback
+from flagquantum.simulation.classical.components.register_codec import (
+    decode_register_bits,
+    encode_register_bits,
+)
+
 from ...core.ir.program.registers import Register
 from ...core.ir.program.signatures import Signature
-from ..classical_action import ClassicalValueCallback
-from ..classical_register_codec import decode_register_bits, encode_register_bits
 from .models import TensorNetworkNode
 from .register_axis_groups import register_tensor_label_groups
 from .register_tensor import register_tensor_shape

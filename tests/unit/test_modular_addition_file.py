@@ -223,7 +223,7 @@ def test_native_append_coherent_port_layout(kind: Any, source_module: Any) -> No
 
 
 def test_original_large_controlled_classical_grid(source_module: Any) -> None:
-    from flagquantum.simulation.classical_modular_addition import (
+    from flagquantum.simulation.classical.arithmetic.modular_addition import (
         controlled_modular_add_classical_values,
     )
 
@@ -244,10 +244,10 @@ def test_original_large_controlled_classical_grid(source_module: Any) -> None:
 def test_original_large_constant_and_scaled_classical_grids(
     prime: int, source_module: Any
 ) -> None:
-    from flagquantum.simulation.classical_modular_constant_addition import (
+    from flagquantum.simulation.classical.arithmetic.modular_constant_addition import (
         controlled_modular_add_constant_classical_values,
     )
-    from flagquantum.simulation.classical_modular_scaled_addition import (
+    from flagquantum.simulation.classical.arithmetic.modular_scaled_addition import (
         controlled_modular_scaled_add_classical_values,
     )
 

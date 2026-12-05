@@ -11,7 +11,7 @@ try:
 except ModuleNotFoundError as error:
     unavailable_reference(error)
 
-from flagquantum.simulation.classical_partition import (
+from flagquantum.simulation.classical.components.partition import (
     PartitionValuePort,
     partition_classical_value,
     unpartition_classical_values,
@@ -135,7 +135,7 @@ def test_all_small_words_round_trip_and_declared_port_order(kind):
 
 
 def test_unpartition_reuses_shared_join_boundary_and_replacement(monkeypatch):
-    import flagquantum.simulation.classical_partition as module
+    import flagquantum.simulation.classical.components.partition as module
 
     _, ports, _, decode = configuration("uint", (2,))
     seen = []

@@ -15,11 +15,11 @@ import torch
 from numpy.typing import NDArray
 
 from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.simulation.numerics.value_dimensions import SymbolicArrayShape
 from flagquantum.simulation.tensor_network.controlled_tensor import (
     controlled_register_tensor,
 )
 from flagquantum.simulation.tensor_network.models import ContractionGraph
-from flagquantum.simulation.value_dimensions import SymbolicArrayShape
 from tests.unit.test_register_tensor import native_signature
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

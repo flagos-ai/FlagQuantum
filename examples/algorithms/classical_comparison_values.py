@@ -10,16 +10,16 @@ import torch
 from examples.algorithms.register_equality import Equality
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.experimental.dynamic import run_dynamic
-from flagquantum.simulation.classical_comparison import (
+from flagquantum.simulation.classical.arithmetic.comparison import (
     equal_classical_values,
     less_equal_classical_values,
     less_than_constant_classical_values,
 )
-from flagquantum.simulation.classical_greater_comparison import (
+from flagquantum.simulation.classical.arithmetic.greater_comparison import (
     controlled_linear_greater_classical_values,
     linear_greater_classical_values,
 )
-from flagquantum.simulation.classical_half_comparison import (
+from flagquantum.simulation.classical.arithmetic.half_comparison import (
     half_comparison_classical_values,
 )
 

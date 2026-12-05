@@ -26,7 +26,7 @@ from flagquantum.compiler._component_trace.resource_generalization import (
 from flagquantum.compiler.registers.primitives.identity import register_identity_ir
 from flagquantum.core.ir import Instruction
 from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.simulation.classical_truth_table import (
+from flagquantum.simulation.classical.components.truth_table import (
     format_classical_truth_table,
     register_classical_truth_table,
 )

@@ -13,10 +13,11 @@ from typing import TYPE_CHECKING, Any, cast
 import numpy as np
 from numpy.typing import NDArray
 
-from ..bounded_integer_values import (
+from flagquantum.simulation.classical.arithmetic.bounded_integer_values import (
     validate_bounded_integer_shape,
     validate_bounded_integer_value,
 )
+
 from .integer_encoding import integer_from_bits, integer_to_bits
 from .value_encoding import decode_value_array, encode_value_array
 

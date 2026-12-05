@@ -7,6 +7,10 @@
 
 from dataclasses import dataclass
 
+from flagquantum.simulation.classical.arithmetic.elliptic_curve_values import (
+    addition_flags_values,
+)
+
 from ...circuit import Circuit
 from ...compiler.registers.comparison.equality import equality_ir
 from ...compiler.registers.control.multi_control import multi_control_x_ir
@@ -23,7 +27,6 @@ from ...core.ir.program.registers import Register, RegisterSide
 from ...core.ir.program.signatures import Signature
 from ...core.value_math import SymbolicInt
 from ...dynamic import DynamicCircuit
-from ...simulation.elliptic_curve_values import addition_flags_values
 
 _FLAG_NAMES = ("f1", "f2", "f3", "f4", "ctrl")
 _COORDINATE_NAMES = ("a", "b", "x", "y")

@@ -17,7 +17,9 @@ from typing import Any
 import pytest
 
 from flagquantum.compiler.registers.lookup.qrom_declaration import QromDeclaration
-from flagquantum.simulation.classical_lookup import source_lookup_classical_values
+from flagquantum.simulation.classical.lookup.lookup import (
+    source_lookup_classical_values,
+)
 from tests._reference_dependencies import unavailable_reference
 
 try:

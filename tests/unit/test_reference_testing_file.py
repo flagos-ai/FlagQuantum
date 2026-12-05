@@ -34,7 +34,9 @@ from flagquantum.core.ir.program.register_types import (
     unsigned_register_type,
 )
 from flagquantum.core.ir.program.registers import Register
-from flagquantum.simulation.classical_addition import register_add_classical_values
+from flagquantum.simulation.classical.arithmetic.addition import (
+    register_add_classical_values,
+)
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.register_example_checks import (
     CHECKS,

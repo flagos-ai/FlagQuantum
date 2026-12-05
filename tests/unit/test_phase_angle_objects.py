@@ -17,7 +17,7 @@ from flagquantum.compiler.formats._physical_operation_statistics import (
 from flagquantum.compiler.formats.kmb import KmxRecord, encode_kmb
 from flagquantum.compiler.formats.kmx_circuit import KmxCircuit, read_circuit_file
 from flagquantum.ecosystem._phase_angle import phase_angle_from_half_turns
-from flagquantum.simulation.physical_basis_shots import (
+from flagquantum.simulation.basis.physical_basis_shots import (
     PackedBasisState,
     apply_packed_basis_records,
 )

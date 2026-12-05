@@ -12,7 +12,7 @@ try:
 except ModuleNotFoundError as error:
     unavailable_reference(error)
 
-from flagquantum.simulation.classical_bit_binding import (
+from flagquantum.simulation.classical.components.bit_binding import (
     allocate_classical_value,
     cast_classical_value,
     free_classical_value,

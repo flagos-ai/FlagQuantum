@@ -21,10 +21,10 @@ from flagquantum.compiler.registers.modular.modular_addition import (
     modular_add_ir,
     modular_add_requirements,
 )
-from flagquantum.simulation.classical_modular_addition import (
+from flagquantum.simulation.classical.arithmetic.modular_addition import (
     modular_add_classical_values,
 )
-from flagquantum.simulation.classical_modular_subtraction import (
+from flagquantum.simulation.classical.arithmetic.modular_subtraction import (
     modular_subtract_classical_values,
 )
 from tests.unit.measurement_checks import forced_branch

@@ -24,7 +24,7 @@ from flagquantum.qec.resources.fifteen_to_one import FifteenToOneFactory
 from flagquantum.qec.resources.magic_state_factory import MagicStateFactory
 from flagquantum.qec.resources.parallel_factory import ParallelFactory
 from flagquantum.simulation.density_matrix import density_matrix_from_ir
-from flagquantum.simulation.density_reduction import _pairwise_complex_trace
+from flagquantum.simulation.density_matrix.reduction import _pairwise_complex_trace
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 

@@ -8,6 +8,11 @@
 from dataclasses import dataclass
 from functools import cached_property
 
+from flagquantum.simulation.classical.arithmetic.montgomery_values import (
+    integer_to_montgomery_value,
+    montgomery_to_integer_value,
+)
+
 from ...circuit import Circuit
 from ...compiler._component_trace.call_graph import (
     SymbolicCallGraph,
@@ -24,10 +29,6 @@ from ...compiler.registers.lookup.source_qroam_clean import (
 from ...core.ir import CircuitIR, Instruction
 from ...core.ir.program.signatures import Signature
 from ...dynamic import DynamicCircuit
-from ...simulation.montgomery_values import (
-    integer_to_montgomery_value,
-    montgomery_to_integer_value,
-)
 from .elliptic_curve_addition import EllipticCurveAddition
 from .elliptic_curve_fixed_point import fixed_point_addition_signature
 from .elliptic_curve_point import ECPoint

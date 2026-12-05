@@ -16,7 +16,7 @@ except ModuleNotFoundError:
 
 from flagquantum.compiler.registers.control.control_predicate import ControlRegister
 from flagquantum.core.ir.program.registers import Register
-from flagquantum.simulation.classical_register_codec import (
+from flagquantum.simulation.classical.components.register_codec import (
     decode_register_bits,
     encode_register_value,
 )

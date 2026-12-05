@@ -27,11 +27,11 @@ from flagquantum.core.ir import Instruction
 from flagquantum.core.ir.program.signatures import Signature
 from flagquantum.ecosystem.cirq import to_cirq
 from flagquantum.ecosystem.pennylane import from_pennylane, to_pennylane
-from flagquantum.simulation.classical_pauli_values import x_classical_value
-from flagquantum.simulation.classical_truth_table import (
+from flagquantum.simulation.classical.components.truth_table import (
     format_classical_truth_table,
     register_classical_truth_table,
 )
+from flagquantum.simulation.classical.control.pauli_values import x_classical_value
 from flagquantum.simulation.tensor_network.entrypoints import (
     tensor_network_basis_effect,
     tensor_network_basis_measurement,

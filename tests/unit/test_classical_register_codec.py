@@ -18,7 +18,7 @@ from flagquantum.core.ir.program import register_types as types
 from flagquantum.core.ir.program import verify_program_record
 from flagquantum.core.ir.program.registers import Register, RegisterType
 from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.simulation.classical_register_codec import (
+from flagquantum.simulation.classical.components.register_codec import (
     decode_register_bits,
     encode_register_bits,
 )
@@ -296,7 +296,7 @@ def test_default_tensor_codecs_match_add_gates_all_complex_branches(depth: int) 
     )
 
     from flagquantum.compiler.registers.register_binding import bind_register_program
-    from flagquantum.simulation.component_pure_evaluation import (
+    from flagquantum.simulation.classical.components.pure_evaluation import (
         simulate_pure_component_calls,
     )
     from tests.unit.measurement_checks import forced_branch

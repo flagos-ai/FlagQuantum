@@ -66,7 +66,7 @@ from flagquantum.simulation.numerics.hamiltonian_qsp_coefficients import (
 )
 from flagquantum.simulation.numerics.qsp_complement import qsp_complementary_polynomial
 from flagquantum.simulation.numerics.qsp_phases import qsp_phase_factors
-from flagquantum.simulation.value_dimensions import SymbolicArrayShape
+from flagquantum.simulation.numerics.value_dimensions import SymbolicArrayShape
 from tests.unit.test_chebyshev_component import assert_all_small_raw_histories
 from tests.unit.test_component_hierarchy_control import compare_layers
 from tests.unit.test_controlled_su2_source import locked_su2_source as locked_su2_source

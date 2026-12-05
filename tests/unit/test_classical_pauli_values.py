@@ -12,7 +12,7 @@ try:
 except ModuleNotFoundError as error:
     unavailable_reference(error)
 
-from flagquantum.simulation.classical_pauli_values import (
+from flagquantum.simulation.classical.control.pauli_values import (
     cz_basis_phase,
     diagonal_classical_values,
     x_classical_value,

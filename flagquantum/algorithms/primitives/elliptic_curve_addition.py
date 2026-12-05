@@ -8,6 +8,10 @@
 from collections.abc import Hashable
 from dataclasses import dataclass
 
+from flagquantum.simulation.classical.arithmetic.elliptic_curve_values import (
+    elliptic_curve_addition_values,
+)
+
 from ...circuit import Circuit
 from ...compiler._component_trace.call_graph import (
     SymbolicCallGraph,
@@ -19,7 +23,6 @@ from ...core.ir.program.registers import Register
 from ...core.ir.program.signatures import Signature
 from ...core.value_math import SymbolicInt
 from ...dynamic import DynamicCircuit
-from ...simulation.elliptic_curve_values import elliptic_curve_addition_values
 from .elliptic_curve_addition_cleanup import EllipticCurveAdditionCleanup
 from .elliptic_curve_addition_coordinates import EllipticCurveAdditionCoordinates
 from .elliptic_curve_addition_finish import EllipticCurveAdditionFinish

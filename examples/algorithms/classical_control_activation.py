@@ -12,7 +12,7 @@ from flagquantum.compiler.registers.primitives.pauli_gate import pauli_gate_ir
 from flagquantum.core.ir import CircuitIR
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.experimental.dynamic import run_dynamic
-from flagquantum.simulation.classical_control_activation import (
+from flagquantum.simulation.classical.control.control_activation import (
     classical_controls_active,
 )
 

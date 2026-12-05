@@ -3,7 +3,7 @@
 import pytest
 import torch
 
-from flagquantum.simulation.density_reduction import (
+from flagquantum.simulation.density_matrix.reduction import (
     _complex_projection_product,
     _pairwise_complex_trace,
 )

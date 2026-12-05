@@ -37,11 +37,13 @@ from flagquantum.compiler.registers.primitives.broadcast_binding import broadcas
 from flagquantum.core.classical_dataflow import ClassicalXor
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic.execution import run_dynamic
-from flagquantum.simulation.physical_basis_shots import (
+from flagquantum.simulation.basis.physical_basis_shots import (
     PackedBasisState,
     apply_packed_basis_records,
 )
-from flagquantum.simulation.physical_operation_counters import PhysicalOperationCounters
+from flagquantum.simulation.basis.physical_operation_counters import (
+    PhysicalOperationCounters,
+)
 from tests.unit.fixtures.generate_operand_arrays import ArrayConsumer
 
 pytestmark = pytest.mark.unit

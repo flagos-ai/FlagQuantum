@@ -21,7 +21,7 @@ from flagquantum.compiler.registers.register_binding import (
 )
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.ir.program.registers import RegisterType
-from flagquantum.simulation._clean_releases import require_zero_releases
+from flagquantum.simulation.basis._clean_releases import require_zero_releases
 
 
 @dataclass(frozen=True)

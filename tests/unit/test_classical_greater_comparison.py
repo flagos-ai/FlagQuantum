@@ -13,7 +13,7 @@ try:
 except ModuleNotFoundError as error:
     unavailable_reference(error)
 
-from flagquantum.simulation.classical_greater_comparison import (
+from flagquantum.simulation.classical.arithmetic.greater_comparison import (
     controlled_linear_greater_classical_values,
     linear_greater_classical_values,
 )

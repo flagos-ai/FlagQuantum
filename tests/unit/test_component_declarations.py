@@ -120,7 +120,9 @@ def test_physical_entry_points_refuse_missing_bodies(unreachable: bool) -> None:
 
 
 def test_explicit_classical_action_is_required_for_declared_leaf() -> None:
-    from flagquantum.simulation.component_classical_state import ComponentClassicalState
+    from flagquantum.simulation.classical.components.state import (
+        ComponentClassicalState,
+    )
 
     record = declared_program()
     seen: list[str] = []

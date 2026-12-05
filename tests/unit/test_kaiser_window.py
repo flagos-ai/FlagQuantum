@@ -19,7 +19,7 @@ import torch
 from flagquantum.algorithms.primitives.kaiser_window import KaiserWindowState
 from flagquantum.core.ir import CircuitIR
 from flagquantum.dynamic import DynamicCircuit
-from flagquantum.simulation.value_dimensions import SymbolicSequenceLength
+from flagquantum.simulation.numerics.value_dimensions import SymbolicSequenceLength
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_first_quantization_resource_model import assert_source_model
 from tests.unit.test_register_subtraction import assert_source

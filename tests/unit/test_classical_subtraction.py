@@ -17,7 +17,7 @@ from flagquantum.compiler.registers.arithmetic.subtraction import (
     subtract_from_ir,
     subtract_ir,
 )
-from flagquantum.simulation.classical_subtraction import (
+from flagquantum.simulation.classical.arithmetic.subtraction import (
     subtract_classical_values,
     subtract_from_classical_values,
 )

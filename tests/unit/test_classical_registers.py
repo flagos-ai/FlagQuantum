@@ -15,7 +15,7 @@ try:
 except ModuleNotFoundError as error:
     unavailable_reference(error)
 
-from flagquantum.simulation.classical_registers import (
+from flagquantum.simulation.classical.components.registers import (
     bind_integer_register_values,
     collect_integer_register_value,
 )
@@ -182,7 +182,9 @@ def test_bound_two_dimensional_words_keep_all_complex_amplitudes_and_source_xor_
     from examples.algorithms.binary_field_arithmetic import FieldOperation
     from flagquantum.circuit import Circuit
     from flagquantum.compiler.registers.bits.bitwise import xor_constant_ir
-    from flagquantum.simulation.classical_bitwise import xor_constant_classical_value
+    from flagquantum.simulation.classical.arithmetic.bitwise import (
+        xor_constant_classical_value,
+    )
 
     source = XorK(QUInt(2), 1)
     data = torch.arange(512, dtype=torch.int64)

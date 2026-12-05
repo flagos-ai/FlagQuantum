@@ -13,7 +13,7 @@ try:
 except ModuleNotFoundError as error:
     unavailable_reference(error)
 
-from flagquantum.simulation.classical_half_comparison import (
+from flagquantum.simulation.classical.arithmetic.half_comparison import (
     half_comparison_classical_values,
 )
 from tests.unit.test_classical_comparison import PAIRS, compare_calls
@@ -135,7 +135,7 @@ def test_forward_outputs_must_be_absent_after_difference_arithmetic(
 def test_shared_add_replacement_retains_integer_operand_casts_and_symbolic_width(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import flagquantum.simulation.classical_half_comparison as native
+    import flagquantum.simulation.classical.arithmetic.half_comparison as native
 
     marker = np.int64(7)
     calls: list[tuple[int, int, Any, bool]] = []

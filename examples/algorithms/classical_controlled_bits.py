@@ -10,7 +10,7 @@ import torch
 import flagquantum as fq
 from flagquantum.compiler.registers.bits.bitwise import fanout_ir
 from flagquantum.core.ir import CircuitIR, Instruction
-from flagquantum.simulation.classical_controlled_bits import (
+from flagquantum.simulation.classical.control.controlled_bits import (
     cnot_classical_values,
     fanout_classical_values,
     toffoli_classical_values,

@@ -29,7 +29,7 @@ from flagquantum.core.ir.program.register_types import (
 )
 from flagquantum.core.ir.program.registers import Register
 from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.simulation.value_dimensions import SymbolicArrayShape
+from flagquantum.simulation.numerics.value_dimensions import SymbolicArrayShape
 from tests.unit.test_generalized_qsp_factory import _unitary
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

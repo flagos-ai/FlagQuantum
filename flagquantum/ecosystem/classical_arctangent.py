@@ -9,7 +9,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ..simulation.classical_arctangent import normalized_arctangent_value
+from flagquantum.simulation.classical.arithmetic.arctangent import (
+    normalized_arctangent_value,
+)
+
 from .fixed_point import fixed_point_real_to_integer
 
 if TYPE_CHECKING:

@@ -13,7 +13,7 @@ try:
 except ModuleNotFoundError as error:
     unavailable_reference(error)
 
-from flagquantum.simulation.classical_on_each import on_each_classical_value
+from flagquantum.simulation.classical.components.on_each import on_each_classical_value
 from flagquantum.simulation.encoding.integer_encoding import (
     integer_from_bits,
     integer_to_bits,
@@ -52,7 +52,7 @@ def original_child(kind="xz", inverse=False):
 
 def native_child(kind="xz", inverse=False):
     from examples.algorithms.classical_on_each_values import bit_xz
-    from flagquantum.simulation.classical_pauli_values import (
+    from flagquantum.simulation.classical.control.pauli_values import (
         x_classical_value,
         z_basis_phase,
     )
@@ -65,7 +65,9 @@ def native_child(kind="xz", inverse=False):
 
 
 def codec_pair(kind, width):
-    from flagquantum.simulation.classical_registers import bind_integer_register_values
+    from flagquantum.simulation.classical.components.registers import (
+        bind_integer_register_values,
+    )
     from flagquantum.simulation.encoding.ones_complement_encoding import (
         ones_complement_from_bits,
         ones_complement_to_bits,
@@ -303,7 +305,7 @@ def test_bit_results_retain_source_float_type_until_uint8_join_collection(monkey
     from qualtran.bloqs.basic_gates import OnEach
     from qualtran.simulation.classical_sim import PhasedClassicalSimState
 
-    import flagquantum.simulation.classical_on_each as native
+    import flagquantum.simulation.classical.components.on_each as native
 
     class FloatIdentity(Bloq):
         @property

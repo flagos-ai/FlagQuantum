@@ -9,10 +9,11 @@ import sys
 from pathlib import Path
 from time import perf_counter_ns
 
+from flagquantum.simulation.basis.physical_basis_spin import spin_basis
+
 from ..compiler.formats._binary_streams import write_binary_result
 from ..compiler.formats.kmx_circuit import read_circuit_file
 from ..compiler.formats.kmx_spin_report import format_spin_report
-from ..simulation.physical_basis_spin import spin_basis
 from ._command_numbers import parse_int64
 
 _MODES = tuple(

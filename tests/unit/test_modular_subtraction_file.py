@@ -21,11 +21,11 @@ from sympy import symbols
 
 from examples.algorithms.modular_subtraction_catalog import modular_subtraction_examples
 from flagquantum.dynamic import DynamicCircuit
-from flagquantum.simulation.classical_modular_negation import (
+from flagquantum.simulation.classical.arithmetic.modular_negation import (
     controlled_modular_negate_classical_values,
     modular_negate_classical_value,
 )
-from flagquantum.simulation.classical_modular_subtraction import (
+from flagquantum.simulation.classical.arithmetic.modular_subtraction import (
     controlled_modular_subtract_classical_values,
     modular_subtract_classical_values,
 )

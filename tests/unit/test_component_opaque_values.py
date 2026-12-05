@@ -18,9 +18,13 @@ from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.core.ir.program.register_types import opaque_register_type
 from flagquantum.core.ir.program.registers import Register
 from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.simulation.classical_distributions import ClassicalDistribution
-from flagquantum.simulation.classical_registers import bind_opaque_register_values
-from flagquantum.simulation.component_classical_state import ComponentClassicalState
+from flagquantum.simulation.classical.components.distributions import (
+    ClassicalDistribution,
+)
+from flagquantum.simulation.classical.components.registers import (
+    bind_opaque_register_values,
+)
+from flagquantum.simulation.classical.components.state import ComponentClassicalState
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 

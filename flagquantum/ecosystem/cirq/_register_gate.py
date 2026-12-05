@@ -276,7 +276,9 @@ class RegisterCirqGate(Gate):
                     for op in self._body.instructions
                 )
                 if dynamic:
-                    from ...simulation._feedback_unitary import _feedback_unitary
+                    from flagquantum.simulation.statevector._feedback_unitary import (
+                        _feedback_unitary,
+                    )
 
                     matrix = _feedback_unitary(self._body, len(self._labels), borrowed)
                 else:

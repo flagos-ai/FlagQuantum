@@ -73,7 +73,7 @@ def test_original_four_wire_split_flip_join_values_and_zero_gate_rebinding() -> 
 
     from examples.algorithms.binary_field_arithmetic import FieldOperation
     from flagquantum.core.ir import Instruction
-    from flagquantum.simulation.classical_bit_binding import (
+    from flagquantum.simulation.classical.components.bit_binding import (
         allocate_classical_value,
         join_classical_value,
         split_classical_value,
@@ -121,8 +121,10 @@ def test_original_split_keeps_numpy_scalar_values_and_range_failures() -> None:
 
     from flagquantum.core.ir.program.register_types import quantum_bit_type
     from flagquantum.core.ir.program.registers import Register
-    from flagquantum.simulation.classical_bit_binding import split_classical_value
-    from flagquantum.simulation.classical_typed_values import (
+    from flagquantum.simulation.classical.components.bit_binding import (
+        split_classical_value,
+    )
+    from flagquantum.simulation.classical.components.typed_values import (
         collect_typed_register_value,
     )
     from flagquantum.simulation.encoding.integer_encoding import integer_to_bits

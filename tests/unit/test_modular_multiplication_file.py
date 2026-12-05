@@ -37,7 +37,7 @@ from flagquantum.compiler.registers.modular.single_window_mod_mul import (
     single_window_qroam_table,
 )
 from flagquantum.dynamic import DynamicCircuit
-from flagquantum.simulation.classical_modular_multiplication import (
+from flagquantum.simulation.classical.arithmetic.modular_multiplication import (
     controlled_modular_multiply_constant_classical_values,
     modular_double_classical_value,
 )

@@ -16,7 +16,7 @@ from flagquantum.compiler._component_trace.resource_generalization import Cliffo
 from flagquantum.core.ir.program.signatures import Signature
 from flagquantum.drawer.register_score import RegisterStep, layout_register_score
 from flagquantum.drawer.register_score_data import MusicalScoreData, register_score_data
-from flagquantum.simulation.classical_truth_table import (
+from flagquantum.simulation.classical.components.truth_table import (
     format_classical_truth_table,
     register_classical_truth_table,
 )

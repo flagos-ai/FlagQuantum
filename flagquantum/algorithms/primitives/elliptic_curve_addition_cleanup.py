@@ -7,6 +7,10 @@
 
 from dataclasses import dataclass
 
+from flagquantum.simulation.classical.arithmetic.elliptic_curve_values import (
+    addition_cleanup_values,
+)
+
 from ...circuit import Circuit
 from ...compiler.registers.bits.controlled_register_xor import grouped_controlled_xor_ir
 from ...compiler.registers.control.control_predicate import ControlRegister
@@ -35,7 +39,6 @@ from ...core.ir.program.registers import Register, RegisterSide
 from ...core.ir.program.signatures import Signature
 from ...core.value_math import SymbolicInt
 from ...dynamic import DynamicCircuit
-from ...simulation.elliptic_curve_values import addition_cleanup_values
 from .elliptic_curve_window_product import CurveWindowProduct
 
 

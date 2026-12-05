@@ -56,8 +56,10 @@ from flagquantum.core.ir.program.register_types import (
 )
 from flagquantum.core.ir.program.registers import Register
 from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.simulation.classical_bitwise import IntegerValue
-from flagquantum.simulation.classical_swap import swap_with_zero_classical_values
+from flagquantum.simulation.classical.arithmetic.bitwise import IntegerValue
+from flagquantum.simulation.classical.arithmetic.swap import (
+    swap_with_zero_classical_values,
+)
 
 
 def relative_swap_call_graph(width: SymbolicInt) -> SymbolicCallGraph[str]:
@@ -101,9 +103,11 @@ class RelativeSwapExample:
                 Register(
                     "ctrl2",
                     quantum_bit_type(),
-                    shape=(len(controls),)
-                    if isinstance(self.extra_controls, tuple)
-                    else (),
+                    shape=(
+                        (len(controls),)
+                        if isinstance(self.extra_controls, tuple)
+                        else ()
+                    ),
                 ),
             )
             if controls

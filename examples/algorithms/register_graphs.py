@@ -35,8 +35,8 @@ from flagquantum.drawer.register_graph_table import (
     signature_instance_table,
 )
 from flagquantum.drawer.register_score import RegisterStep
-from flagquantum.simulation.classical_and import and_classical_values
-from flagquantum.simulation.component_classical_state import ComponentClassicalState
+from flagquantum.simulation.classical.arithmetic.conjunction import and_classical_values
+from flagquantum.simulation.classical.components.state import ComponentClassicalState
 
 
 def parallel_program() -> ProgramRecord:

@@ -23,12 +23,14 @@ from flagquantum.core.ir.program import (
 )
 from flagquantum.core.ir.program.registers import Register, RegisterType
 from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.simulation.classical_distributions import ClassicalDistribution
-from flagquantum.simulation.classical_field_registers import (
+from flagquantum.simulation.classical.components.distributions import (
+    ClassicalDistribution,
+)
+from flagquantum.simulation.classical.components.state import ComponentClassicalState
+from flagquantum.simulation.classical.finite_field.field_registers import (
     bind_field_register_values,
     collect_field_register_value,
 )
-from flagquantum.simulation.component_classical_state import ComponentClassicalState
 from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
 from tests.unit.register_source_graph import source_line_qubit_index
 
@@ -168,8 +170,8 @@ def test_missing_collection_index_is_not_filled_with_zero() -> None:
 def test_shared_traversal_is_the_replaced_owner_for_both_domains(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import flagquantum.simulation.classical_field_registers as fields
-    import flagquantum.simulation.classical_registers as integers
+    import flagquantum.simulation.classical.components.registers as integers
+    import flagquantum.simulation.classical.finite_field.field_registers as fields
 
     field = FiniteFieldEncoding(2, 2)
     bound: dict[tuple[int, ...], object] = {(): field.gf_type(1)}
@@ -280,7 +282,9 @@ def test_binary_field_graph_full_table_matrix_and_append(width: int) -> None:
     from examples.algorithms.binary_field_arithmetic import FieldOperation
     from flagquantum.circuit import Circuit
     from flagquantum.compiler.registers.register_binding import bind_register_program
-    from flagquantum.simulation.classical_truth_table import classical_truth_table
+    from flagquantum.simulation.classical.components.truth_table import (
+        classical_truth_table,
+    )
 
     field = FiniteFieldEncoding(2, width)
     dtype = field.register_type()

@@ -24,8 +24,10 @@ from flagquantum.compiler.registers.finite_field.linear_resource_model import (
 from flagquantum.core.ir.program.registers import Register, RegisterSide
 from flagquantum.core.ir.program.signatures import Signature
 from flagquantum.core.value_parameters import is_symbolic_value
-from flagquantum.simulation.finite_field_addition import binary_field_encoding
-from flagquantum.simulation.finite_field_frobenius import field_frobenius_matrix
+from flagquantum.simulation.classical.finite_field.addition import binary_field_encoding
+from flagquantum.simulation.classical.finite_field.frobenius import (
+    field_frobenius_matrix,
+)
 
 InverseExample = tuple[str, Signature, dict[Hashable, SymbolicInt]]
 

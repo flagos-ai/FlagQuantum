@@ -17,9 +17,9 @@ from flagquantum.compiler.artifacts.phase_angle import PhaseAngle128
 from flagquantum.compiler.formats.kmb import KmxRegister
 from flagquantum.compiler.formats.kmx_builder import KmxCircuitBuilder
 from flagquantum.core._fixed_width_integer import FixedWidthInteger
-from flagquantum.simulation import _basis_simulation as module
-from flagquantum.simulation.physical_basis_rng import _mt19937_64
-from flagquantum.simulation.physical_basis_shots import (
+from flagquantum.simulation.basis import _basis_simulation as module
+from flagquantum.simulation.basis.physical_basis_rng import _mt19937_64
+from flagquantum.simulation.basis.physical_basis_shots import (
     BasisRecord,
     PackedBasisState,
     apply_packed_basis_records,

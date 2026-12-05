@@ -33,7 +33,9 @@ from flagquantum.core.ir.program.register_types import (
 )
 from flagquantum.core.ir.program.registers import Register, RegisterType
 from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.simulation.classical_register_codec import encode_register_value
+from flagquantum.simulation.classical.components.register_codec import (
+    encode_register_value,
+)
 from tests.unit.test_program_classical_registers import identity
 
 pytestmark = pytest.mark.unit

@@ -15,7 +15,7 @@ try:
 except ModuleNotFoundError as error:
     unavailable_reference(error)
 
-from flagquantum.simulation.classical_sorted_duplicates import (
+from flagquantum.simulation.classical.arithmetic.sorted_duplicates import (
     sorted_duplicates_classical_values,
 )
 from tests.unit.test_classical_comparison import same_value

@@ -46,7 +46,7 @@ from flagquantum.compiler.registers.component_builder import ComponentProgramBui
 from flagquantum.core.ir.program.registers import Register
 from flagquantum.core.ir.program.signatures import Signature
 from flagquantum.simulation.encoding.binary_field_encoding import resolve_binary_field_encoding
-from flagquantum.simulation.component_classical_state import ComponentClassicalState
+from flagquantum.simulation.classical.components.state import ComponentClassicalState
 from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
 
 dtype = FiniteFieldEncoding(2, 3).register_type()

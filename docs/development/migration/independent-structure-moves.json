@@ -34511,6 +34511,856 @@
       ],
       "group": "encoding-metadata-ownership",
       "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/density_reduction.py",
+      "new": "flagquantum/simulation/density_matrix/reduction.py",
+      "symbols": [
+        "_pairwise_complex_sum",
+        "_pairwise_complex_trace"
+      ],
+      "group": "density-matrix-package",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/_basis_simulation.py",
+      "new": "flagquantum/simulation/basis/_basis_simulation.py",
+      "symbols": [
+        "_Circuit",
+        "PackedBasisSimulation"
+      ],
+      "group": "basis-execution-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/_basis_trajectories.py",
+      "new": "flagquantum/simulation/basis/_basis_trajectories.py",
+      "symbols": [
+        "BasisTrajectories"
+      ],
+      "group": "basis-execution-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/physical_basis_shots.py",
+      "new": "flagquantum/simulation/basis/physical_basis_shots.py",
+      "symbols": [
+        "_Angle",
+        "BasisRecord",
+        "RegisterInitialization",
+        "BasisInput",
+        "BasisBatch",
+        "_apply_initialization",
+        "PackedBasisState",
+        "apply_packed_basis_records",
+        "sample_basis_batch"
+      ],
+      "group": "basis-execution-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/physical_basis_rng.py",
+      "new": "flagquantum/simulation/basis/physical_basis_rng.py",
+      "symbols": [
+        "_mt19937_64",
+        "_mt19937_64_seed_sequence",
+        "_MersenneTwister64",
+        "_mt19937_64_state",
+        "packed_words",
+        "packed_chacha8"
+      ],
+      "group": "basis-execution-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/physical_basis_spin.py",
+      "new": "flagquantum/simulation/basis/physical_basis_spin.py",
+      "symbols": [
+        "spin_basis"
+      ],
+      "group": "basis-execution-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_addition.py",
+      "new": "flagquantum/simulation/classical/arithmetic/addition.py",
+      "symbols": [
+        "add_integer_values",
+        "register_add_classical_values",
+        "add_constant_classical_value",
+        "out_of_place_sum_classical_values"
+      ],
+      "group": "classical-arithmetic-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_subtraction.py",
+      "new": "flagquantum/simulation/classical/arithmetic/subtraction.py",
+      "symbols": [
+        "subtract_classical_values",
+        "subtract_from_classical_values"
+      ],
+      "group": "classical-arithmetic-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_negation.py",
+      "new": "flagquantum/simulation/classical/arithmetic/negation.py",
+      "symbols": [
+        "negate_classical_value"
+      ],
+      "group": "classical-arithmetic-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_controlled_addition.py",
+      "new": "flagquantum/simulation/classical/arithmetic/controlled_addition.py",
+      "symbols": [
+        "controlled_add_classical_values"
+      ],
+      "group": "classical-arithmetic-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_modular_addition.py",
+      "new": "flagquantum/simulation/classical/arithmetic/modular_addition.py",
+      "symbols": [
+        "modular_add_classical_values",
+        "controlled_modular_add_classical_values"
+      ],
+      "group": "classical-arithmetic-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_modular_constant_addition.py",
+      "new": "flagquantum/simulation/classical/arithmetic/modular_constant_addition.py",
+      "symbols": [
+        "modular_add_constant_classical_values",
+        "controlled_modular_add_constant_classical_values"
+      ],
+      "group": "classical-arithmetic-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_modular_multiplication.py",
+      "new": "flagquantum/simulation/classical/arithmetic/modular_multiplication.py",
+      "symbols": [
+        "modular_double_classical_value",
+        "controlled_modular_multiply_constant_classical_values"
+      ],
+      "group": "classical-arithmetic-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_modular_negation.py",
+      "new": "flagquantum/simulation/classical/arithmetic/modular_negation.py",
+      "symbols": [
+        "modular_negate_classical_value",
+        "controlled_modular_negate_classical_values"
+      ],
+      "group": "classical-arithmetic-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_modular_scaled_addition.py",
+      "new": "flagquantum/simulation/classical/arithmetic/modular_scaled_addition.py",
+      "symbols": [
+        "controlled_modular_scaled_add_classical_values"
+      ],
+      "group": "classical-arithmetic-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_modular_subtraction.py",
+      "new": "flagquantum/simulation/classical/arithmetic/modular_subtraction.py",
+      "symbols": [
+        "modular_subtract_classical_values",
+        "controlled_modular_subtract_classical_values"
+      ],
+      "group": "classical-arithmetic-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_montgomery_multiplication.py",
+      "new": "flagquantum/simulation/classical/arithmetic/montgomery_multiplication.py",
+      "symbols": [
+        "_parameters",
+        "_inversion_data",
+        "_window_values",
+        "montgomery_window_classical_values",
+        "montgomery_multiply_classical_values"
+      ],
+      "group": "classical-arithmetic-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_montgomery_window.py",
+      "new": "flagquantum/simulation/classical/arithmetic/montgomery_window.py",
+      "symbols": [
+        "montgomery_window_bits_classical_values"
+      ],
+      "group": "classical-arithmetic-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_product_accumulation.py",
+      "new": "flagquantum/simulation/classical/arithmetic/product_accumulation.py",
+      "symbols": [
+        "accumulate_product_classical_values"
+      ],
+      "group": "classical-arithmetic-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_square.py",
+      "new": "flagquantum/simulation/classical/arithmetic/square.py",
+      "symbols": [
+        "square_classical_values"
+      ],
+      "group": "classical-arithmetic-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_power.py",
+      "new": "flagquantum/simulation/classical/arithmetic/power.py",
+      "symbols": [
+        "power_classical_values"
+      ],
+      "group": "classical-arithmetic-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_arcsine.py",
+      "new": "flagquantum/simulation/classical/arithmetic/arcsine.py",
+      "symbols": [
+        "source_arcsine_classical_values"
+      ],
+      "group": "classical-arithmetic-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_arctangent.py",
+      "new": "flagquantum/simulation/classical/arithmetic/arctangent.py",
+      "symbols": [
+        "normalized_arctangent_value"
+      ],
+      "group": "classical-arithmetic-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_swap.py",
+      "new": "flagquantum/simulation/classical/arithmetic/swap.py",
+      "symbols": [
+        "swap_classical_values",
+        "controlled_swap_classical_values",
+        "swap_with_zero_classical_values"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_and.py",
+      "new": "flagquantum/simulation/classical/arithmetic/conjunction.py",
+      "symbols": [
+        "and_classical_values",
+        "multi_and_classical_values"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_bitwise.py",
+      "new": "flagquantum/simulation/classical/arithmetic/bitwise.py",
+      "symbols": [
+        "xor_classical_values",
+        "xor_constant_classical_value",
+        "bitwise_not_classical_value"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_comparison.py",
+      "new": "flagquantum/simulation/classical/arithmetic/comparison.py",
+      "symbols": [
+        "less_than_constant_classical_values",
+        "less_equal_classical_values",
+        "equal_classical_values"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_contiguous_index.py",
+      "new": "flagquantum/simulation/classical/arithmetic/contiguous_index.py",
+      "symbols": [
+        "contiguous_index_classical_values"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_greater_comparison.py",
+      "new": "flagquantum/simulation/classical/arithmetic/greater_comparison.py",
+      "symbols": [
+        "linear_greater_classical_values",
+        "controlled_linear_greater_classical_values"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_half_comparison.py",
+      "new": "flagquantum/simulation/classical/arithmetic/half_comparison.py",
+      "symbols": [
+        "_comparison",
+        "half_comparison_classical_values"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_signed_truncation.py",
+      "new": "flagquantum/simulation/classical/arithmetic/signed_truncation.py",
+      "symbols": [
+        "signed_truncate_classical_value"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_sorted_duplicates.py",
+      "new": "flagquantum/simulation/classical/arithmetic/sorted_duplicates.py",
+      "symbols": [
+        "sorted_duplicates_classical_values"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_control_activation.py",
+      "new": "flagquantum/simulation/classical/control/control_activation.py",
+      "symbols": [
+        "classical_controls_active"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_control_patterns.py",
+      "new": "flagquantum/simulation/classical/control/control_patterns.py",
+      "symbols": [
+        "normalize_control_patterns"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_controlled_bits.py",
+      "new": "flagquantum/simulation/classical/control/controlled_bits.py",
+      "symbols": [
+        "cnot_classical_values",
+        "toffoli_classical_values",
+        "fanout_classical_values"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_controlled_values.py",
+      "new": "flagquantum/simulation/classical/control/controlled_values.py",
+      "symbols": [
+        "_controlled_inputs",
+        "controlled_classical_values",
+        "controlled_basis_phase"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_measurement.py",
+      "new": "flagquantum/simulation/classical/control/measurement.py",
+      "symbols": [
+        "MeasurementOutcomePhase",
+        "measure_x_classical_values",
+        "measure_x_basis_phase",
+        "assert_unit_classical_phase",
+        "apply_classical_phase"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_pauli_values.py",
+      "new": "flagquantum/simulation/classical/control/pauli_values.py",
+      "symbols": [
+        "x_classical_value",
+        "diagonal_classical_values",
+        "z_basis_phase",
+        "cz_basis_phase"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_lookup.py",
+      "new": "flagquantum/simulation/classical/lookup/lookup.py",
+      "symbols": [
+        "lookup_classical_values",
+        "source_lookup_classical_values",
+        "_lookup_values"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_field_registers.py",
+      "new": "flagquantum/simulation/classical/finite_field/field_registers.py",
+      "symbols": [
+        "bind_field_register_values",
+        "collect_field_register_value"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_action.py",
+      "new": "flagquantum/simulation/classical/components/action.py",
+      "symbols": [
+        "ClassicalValueCallback",
+        "evaluate_classical_action"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_auto_partition.py",
+      "new": "flagquantum/simulation/classical/components/auto_partition.py",
+      "symbols": [
+        "PackedValueBinding",
+        "auto_partition_classical_values"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_basis_vectors.py",
+      "new": "flagquantum/simulation/classical/components/basis_vectors.py",
+      "symbols": [
+        "bit_basis_classical_values",
+        "_validate_integer_vector",
+        "integer_basis_classical_values"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_bit_binding.py",
+      "new": "flagquantum/simulation/classical/components/bit_binding.py",
+      "symbols": [
+        "allocate_classical_value",
+        "free_classical_value",
+        "split_classical_value",
+        "join_classical_value",
+        "cast_classical_value"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_distributions.py",
+      "new": "flagquantum/simulation/classical/components/distributions.py",
+      "symbols": [
+        "ClassicalDistribution",
+        "draw_classical_value"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_domains.py",
+      "new": "flagquantum/simulation/classical/components/domains.py",
+      "symbols": [
+        "register_classical_domain"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_on_each.py",
+      "new": "flagquantum/simulation/classical/components/on_each.py",
+      "symbols": [
+        "_split_bits",
+        "on_each_classical_value"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_partition.py",
+      "new": "flagquantum/simulation/classical/components/partition.py",
+      "symbols": [
+        "PartitionValuePort",
+        "partition_classical_value",
+        "unpartition_classical_values"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_register_codec.py",
+      "new": "flagquantum/simulation/classical/components/register_codec.py",
+      "symbols": [
+        "decode_register_bits",
+        "encode_register_bits",
+        "encode_register_value"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_register_metadata.py",
+      "new": "flagquantum/simulation/classical/components/register_metadata.py",
+      "symbols": [
+        "_register_parameters",
+        "concrete_register_metadata",
+        "value_register_metadata"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_registers.py",
+      "new": "flagquantum/simulation/classical/components/registers.py",
+      "symbols": [
+        "bind_opaque_register_values",
+        "bind_integer_register_values",
+        "bind_classical_register_values",
+        "_validate_shape",
+        "collect_integer_register_value",
+        "collect_classical_register_value"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_truth_table.py",
+      "new": "flagquantum/simulation/classical/components/truth_table.py",
+      "symbols": [
+        "classical_truth_table",
+        "format_classical_truth_table",
+        "register_classical_truth_table"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_typed_values.py",
+      "new": "flagquantum/simulation/classical/components/typed_values.py",
+      "symbols": [
+        "bind_typed_register_values",
+        "collect_typed_register_value"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/classical_updates.py",
+      "new": "flagquantum/simulation/classical/components/updates.py",
+      "symbols": [
+        "commit_classical_outputs",
+        "commit_phased_classical_outputs"
+      ],
+      "group": "classical-value-ownership",
+      "compatibility": "none"
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/finite_field_addition.py",
+      "new": "flagquantum/simulation/classical/finite_field/addition.py",
+      "compatibility": "none",
+      "symbols": [
+        "binary_field_encoding",
+        "field_add_classical_values",
+        "field_add_constant_classical_value"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/finite_field_frobenius.py",
+      "new": "flagquantum/simulation/classical/finite_field/frobenius.py",
+      "compatibility": "none",
+      "symbols": [
+        "field_frobenius_matrix",
+        "field_frobenius_classical_value"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/finite_field_inverse.py",
+      "new": "flagquantum/simulation/classical/finite_field/inverse.py",
+      "compatibility": "none",
+      "symbols": [
+        "field_inverse_classical_values"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/finite_field_multiplication.py",
+      "new": "flagquantum/simulation/classical/finite_field/multiplication.py",
+      "compatibility": "none",
+      "symbols": [
+        "field_product_classical_values",
+        "field_scale_classical_value",
+        "field_shift_classical_value",
+        "field_scale_matrix",
+        "binary_linear_classical_value",
+        "binary_polynomial_product_classical_values"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/finite_field_polynomial_addition.py",
+      "new": "flagquantum/simulation/classical/finite_field/polynomial_addition.py",
+      "compatibility": "none",
+      "symbols": [
+        "validate_polynomial_constant",
+        "polynomial_add_classical_values",
+        "polynomial_add_constant_classical_value"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/integer_values.py",
+      "new": "flagquantum/simulation/classical/arithmetic/integer_values.py",
+      "compatibility": "none",
+      "same_import_path": false,
+      "symbols": [
+        "integer_word_domain",
+        "validate_integer_word_value",
+        "validate_integer_word_array",
+        "_word_bounds"
+      ]
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/bounded_integer_values.py",
+      "new": "flagquantum/simulation/classical/arithmetic/bounded_integer_values.py",
+      "compatibility": "none",
+      "same_import_path": false,
+      "symbols": [
+        "bounded_integer_default_bound",
+        "validate_bounded_integer_shape",
+        "bounded_integer_domain",
+        "validate_bounded_integer_value",
+        "validate_bounded_integer_array"
+      ]
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/montgomery_values.py",
+      "new": "flagquantum/simulation/classical/arithmetic/montgomery_values.py",
+      "compatibility": "none",
+      "same_import_path": false,
+      "symbols": [
+        "montgomery_value_domain",
+        "_modulus",
+        "integer_to_montgomery_value",
+        "montgomery_to_integer_value",
+        "montgomery_product_values",
+        "montgomery_inverse_value"
+      ]
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/binary_field_scalar.py",
+      "new": "flagquantum/simulation/classical/finite_field/binary_field_scalar.py",
+      "compatibility": "none",
+      "same_import_path": false,
+      "symbols": [
+        "binary_field_operand",
+        "binary_field_sum",
+        "binary_field_power",
+        "binary_field_frobenius"
+      ]
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/elliptic_curve_values.py",
+      "new": "flagquantum/simulation/classical/arithmetic/elliptic_curve_values.py",
+      "compatibility": "none",
+      "same_import_path": false,
+      "symbols": [
+        "affine_point_add_values",
+        "addition_flags_values",
+        "addition_slope_values",
+        "addition_coordinates_values",
+        "addition_products_values",
+        "addition_cleanup_values",
+        "addition_finish_values",
+        "elliptic_curve_addition_values"
+      ]
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/value_dimensions.py",
+      "new": "flagquantum/simulation/numerics/value_dimensions.py",
+      "compatibility": "none",
+      "same_import_path": false,
+      "symbols": [
+        "SymbolicArrayShape",
+        "SymbolicSequenceLength",
+        "value_length",
+        "value_shape"
+      ]
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/value_math.py",
+      "new": "flagquantum/simulation/numerics/value_math.py",
+      "compatibility": "none",
+      "same_import_path": false,
+      "symbols": [
+        "ceil",
+        "floor",
+        "pi",
+        "sexp",
+        "sarg",
+        "acos",
+        "sconj",
+        "bit_length"
+      ]
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/fixed_width_sampling.py",
+      "new": "flagquantum/simulation/numerics/fixed_width_sampling.py",
+      "compatibility": "none",
+      "same_import_path": false,
+      "symbols": [
+        "sample_fixed_width",
+        "sample_fixed_width_modulo",
+        "sample_striped_modulo",
+        "_sample_striped_modulo_into",
+        "sample_modular_integer"
+      ]
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/component_classical_state.py",
+      "new": "flagquantum/simulation/classical/components/state.py",
+      "compatibility": "none",
+      "same_import_path": false,
+      "symbols": [
+        "ComponentClassicalState",
+        "simulate_phased_component_calls",
+        "_simulate_stored_component_calls"
+      ]
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/component_pure_evaluation.py",
+      "new": "flagquantum/simulation/classical/components/pure_evaluation.py",
+      "compatibility": "none",
+      "same_import_path": false,
+      "symbols": [
+        "simulate_pure_component_calls"
+      ]
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/_packed_word.py",
+      "new": "flagquantum/simulation/basis/_packed_word.py",
+      "compatibility": "none",
+      "same_import_path": false,
+      "symbols": [
+        "_lane_mask",
+        "word_mask",
+        "_check_word",
+        "pack_lanes",
+        "unpack_lanes",
+        "broadcast_u32",
+        "add_lanes",
+        "shift_lanes",
+        "equal_u32",
+        "set_word_bit",
+        "random_word",
+        "format_word"
+      ]
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/_packed_chacha.py",
+      "new": "flagquantum/simulation/basis/_packed_chacha.py",
+      "compatibility": "none",
+      "same_import_path": false,
+      "symbols": [
+        "_rotate32",
+        "_quarter",
+        "_block",
+        "PackedChaCha"
+      ]
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/_register_buffer.py",
+      "new": "flagquantum/simulation/basis/_register_buffer.py",
+      "compatibility": "none",
+      "same_import_path": false,
+      "symbols": [
+        "_Register",
+        "pack_register_buffer",
+        "unpack_register_buffer",
+        "_validate_buffer"
+      ]
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/physical_operation_counters.py",
+      "new": "flagquantum/simulation/basis/physical_operation_counters.py",
+      "compatibility": "none",
+      "same_import_path": false,
+      "symbols": [
+        "PhysicalOperationCounters"
+      ]
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/_feedback_unitary.py",
+      "new": "flagquantum/simulation/statevector/_feedback_unitary.py",
+      "compatibility": "none",
+      "symbols": [
+        "_Branch",
+        "_split_effect",
+        "_unitary_from_branches",
+        "_feedback_unitary"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/_clean_releases.py",
+      "new": "flagquantum/simulation/basis/_clean_releases.py",
+      "compatibility": "none",
+      "symbols": [
+        "require_zero_releases"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "simulation",
+      "old": "flagquantum/simulation/fermionic_fourier.py",
+      "new": "flagquantum/simulation/numerics/fermionic_fourier.py",
+      "compatibility": "none",
+      "symbols": [
+        "two_bit_fermionic_fourier_matrix"
+      ],
+      "same_import_path": false
     }
   ],
   "retired_namespace_parents": [

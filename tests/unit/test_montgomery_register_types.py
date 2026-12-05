@@ -144,7 +144,7 @@ def test_existing_numeric_consumers_accept_replaced_descriptor(
 ):
     from math import gcd
 
-    from flagquantum.simulation.montgomery_values import (
+    from flagquantum.simulation.classical.arithmetic.montgomery_values import (
         integer_to_montgomery_value,
         montgomery_inverse_value,
         montgomery_product_values,
@@ -186,7 +186,9 @@ def test_existing_numeric_consumers_accept_replaced_descriptor(
 def test_symbolic_modulus_construction_precedes_numeric_failure(
     construct_type, classical
 ):
-    from flagquantum.simulation.montgomery_values import integer_to_montgomery_value
+    from flagquantum.simulation.classical.arithmetic.montgomery_values import (
+        integer_to_montgomery_value,
+    )
 
     descriptor = construct_type(classical, 3, P)
     assert descriptor.parameters[-1] == ("modulus", P)

@@ -18,12 +18,14 @@ from flagquantum.compiler.formats.kmb import KmxRecord
 from flagquantum.compiler.formats.kmx_circuit import read_kmx_circuit
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic.execution import run_dynamic
-from flagquantum.simulation.physical_basis_shots import (
+from flagquantum.simulation.basis.physical_basis_shots import (
     PackedBasisState,
     apply_packed_basis_records,
     sample_basis_batch,
 )
-from flagquantum.simulation.physical_operation_counters import PhysicalOperationCounters
+from flagquantum.simulation.basis.physical_operation_counters import (
+    PhysicalOperationCounters,
+)
 from tests.unit.circuit_asset_fixtures import instructions
 from tests.unit.fixtures.generate_operation_statistics import snapshot
 

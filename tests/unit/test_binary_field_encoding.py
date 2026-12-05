@@ -18,7 +18,7 @@ from flagquantum.compiler.registers.component_builder import ComponentProgramBui
 from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.core.ir.program.registers import Register, RegisterType
 from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.simulation.component_classical_state import ComponentClassicalState
+from flagquantum.simulation.classical.components.state import ComponentClassicalState
 from flagquantum.simulation.encoding.binary_field_encoding import (
     resolve_binary_field_encoding,
 )
@@ -199,7 +199,7 @@ def fixture(field: FiniteFieldEncoding) -> ProgramRecord:
 def test_graph_resolves_once_per_dtype_and_explicit_override_remains_authoritative(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import flagquantum.simulation.component_classical_state as owner
+    import flagquantum.simulation.classical.components.state as owner
 
     field = FiniteFieldEncoding(2, 3)
     record = fixture(field)
@@ -241,7 +241,7 @@ def test_graph_resolves_once_per_dtype_and_explicit_override_remains_authoritati
 def test_integer_graph_does_not_request_a_field_codec(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import flagquantum.simulation.component_classical_state as owner
+    import flagquantum.simulation.classical.components.state as owner
     from tests.unit.test_component_classical_state import add_values, order
     from tests.unit.test_component_hierarchy_adjoint import wrapped_add
 
@@ -283,7 +283,9 @@ def test_automatic_field_graph_matches_source_full_matrix_gate_stream_and_append
     from examples.algorithms.binary_field_arithmetic import FieldOperation
     from flagquantum.circuit import Circuit
     from flagquantum.compiler.registers.register_binding import bind_register_program
-    from flagquantum.simulation.classical_truth_table import classical_truth_table
+    from flagquantum.simulation.classical.components.truth_table import (
+        classical_truth_table,
+    )
 
     poly = (
         None

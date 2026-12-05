@@ -14,6 +14,11 @@ from functools import partial
 from pathlib import Path
 from typing import TypeAlias
 
+from flagquantum_validation.component_examples import (
+    ComponentDocumentation,
+    ComponentExample,
+)
+
 from flagquantum.algorithms.kikuchi_adjacency import (
     KikuchiNonZeroIndex,
     example_kikuchi_nonzero_index,
@@ -44,11 +49,7 @@ from flagquantum.algorithms.kxor_loading import (
     symbolic_scope_loader,
 )
 from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.simulation.value_dimensions import SymbolicSequenceLength
-from flagquantum_validation.component_examples import (
-    ComponentDocumentation,
-    ComponentExample,
-)
+from flagquantum.simulation.numerics.value_dimensions import SymbolicSequenceLength
 from tools.development.component_ui_export import (
     component_filename,
     export_component_ui,

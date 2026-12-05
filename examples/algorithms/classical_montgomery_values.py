@@ -16,15 +16,22 @@ from flagquantum.core.ir.program.register_types import (
     montgomery_register_type,
 )
 from flagquantum.dynamic import DynamicCircuit
-from flagquantum.simulation.classical_modular_multiplication import (
+from flagquantum.simulation.classical.arithmetic.modular_multiplication import (
     controlled_modular_multiply_constant_classical_values,
     modular_double_classical_value,
 )
-from flagquantum.simulation.classical_montgomery_multiplication import (
+from flagquantum.simulation.classical.arithmetic.montgomery_multiplication import (
     montgomery_multiply_classical_values,
     montgomery_window_classical_values,
 )
-from flagquantum.simulation.classical_montgomery_window import (
+from flagquantum.simulation.classical.arithmetic.montgomery_values import (
+    integer_to_montgomery_value,
+    montgomery_inverse_value,
+    montgomery_product_values,
+    montgomery_to_integer_value,
+    montgomery_value_domain,
+)
+from flagquantum.simulation.classical.arithmetic.montgomery_window import (
     montgomery_window_bits_classical_values,
 )
 from flagquantum.simulation.encoding.integer_encoding import (
@@ -32,13 +39,6 @@ from flagquantum.simulation.encoding.integer_encoding import (
     integer_to_bits,
     vectorized_integer_array_from_bits,
     vectorized_integer_array_to_bits,
-)
-from flagquantum.simulation.montgomery_values import (
-    integer_to_montgomery_value,
-    montgomery_inverse_value,
-    montgomery_product_values,
-    montgomery_to_integer_value,
-    montgomery_value_domain,
 )
 
 

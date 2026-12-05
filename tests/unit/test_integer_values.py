@@ -13,7 +13,7 @@ try:
 except ModuleNotFoundError as error:
     unavailable_reference(error)
 
-from flagquantum.simulation.integer_values import (
+from flagquantum.simulation.classical.arithmetic.integer_values import (
     validate_integer_word_array,
     validate_integer_word_value,
 )

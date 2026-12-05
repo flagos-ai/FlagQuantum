@@ -19,17 +19,21 @@ from examples.algorithms.classical_controlled_values import (
 )
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.experimental.dynamic import run_dynamic
-from flagquantum.simulation.classical_action import evaluate_classical_action
-from flagquantum.simulation.classical_control_patterns import normalize_control_patterns
-from flagquantum.simulation.classical_controlled_values import (
-    controlled_basis_phase,
-    controlled_classical_values,
-)
-from flagquantum.simulation.classical_registers import (
+from flagquantum.simulation.classical.components.action import evaluate_classical_action
+from flagquantum.simulation.classical.components.registers import (
     bind_integer_register_values,
     collect_integer_register_value,
 )
-from flagquantum.simulation.classical_updates import commit_phased_classical_outputs
+from flagquantum.simulation.classical.components.updates import (
+    commit_phased_classical_outputs,
+)
+from flagquantum.simulation.classical.control.control_patterns import (
+    normalize_control_patterns,
+)
+from flagquantum.simulation.classical.control.controlled_values import (
+    controlled_basis_phase,
+    controlled_classical_values,
+)
 
 
 def _no_phase(**values: object) -> complex | None:

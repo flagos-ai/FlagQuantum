@@ -186,7 +186,9 @@ def test_default_numerics_use_stored_decomposition_and_native_leaf_actions() -> 
     from examples.algorithms.adjoint_programs import serial_atoms, tutorial_adjoint
     from flagquantum.compiler.registers.component_graph import iter_component_calls
     from flagquantum.core.ir.program import FunctionRecord
-    from flagquantum.simulation.component_classical_state import ComponentClassicalState
+    from flagquantum.simulation.classical.components.state import (
+        ComponentClassicalState,
+    )
     from tests.unit.test_register_adjoint_tutorial import _dense
 
     signature = SourceSignature.build(reg=1)

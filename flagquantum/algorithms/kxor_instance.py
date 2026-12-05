@@ -22,10 +22,13 @@ import sympy
 from attrs import evolve, field, frozen
 from numpy.typing import NDArray
 
+from flagquantum.simulation.numerics.value_dimensions import (
+    SymbolicSequenceLength as HasLength,
+)
+from flagquantum.simulation.numerics.value_dimensions import value_length as slen
+
 from ..core.value_math import SymbolicInt, bit_length, ceil, log2
 from ..core.value_parameters import is_symbolic_value as is_symbolic
-from ..simulation.value_dimensions import SymbolicSequenceLength as HasLength
-from ..simulation.value_dimensions import value_length as slen
 
 # A subset of variables.
 Scope: TypeAlias = tuple[int, ...] | HasLength

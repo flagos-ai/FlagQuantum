@@ -11,7 +11,7 @@ from flagquantum.ecosystem.binary_fields import (
     binary_polynomial_value,
     resolve_binary_field,
 )
-from flagquantum.simulation.binary_field_scalar import (
+from flagquantum.simulation.classical.finite_field.binary_field_scalar import (
     binary_field_frobenius,
     binary_field_operand,
     binary_field_power,

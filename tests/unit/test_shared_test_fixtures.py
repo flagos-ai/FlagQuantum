@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from flagquantum.simulation.physical_basis_rng import (
+from flagquantum.simulation.basis.physical_basis_rng import (
     _mt19937_64,
     _mt19937_64_seed_sequence,
 )

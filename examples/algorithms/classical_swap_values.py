@@ -12,7 +12,9 @@ from flagquantum.compiler.registers.primitives.relative_controlled_swap import (
     relative_controlled_swap_ir,
 )
 from flagquantum.core.ir import CircuitIR
-from flagquantum.simulation.classical_swap import controlled_swap_classical_values
+from flagquantum.simulation.classical.arithmetic.swap import (
+    controlled_swap_classical_values,
+)
 
 
 @dataclass(frozen=True)

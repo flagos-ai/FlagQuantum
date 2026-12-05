@@ -32,10 +32,10 @@ from flagquantum.core.ir.program import (
 from flagquantum.core.ir.program.register_types import quantum_bit_type
 from flagquantum.core.ir.program.registers import Register, RegisterSide
 from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.simulation.component_classical_state import ComponentClassicalState
-from flagquantum.simulation.component_pure_evaluation import (
+from flagquantum.simulation.classical.components.pure_evaluation import (
     simulate_pure_component_calls,
 )
+from flagquantum.simulation.classical.components.state import ComponentClassicalState
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
@@ -411,7 +411,7 @@ def test_original_exhaustive_add_assertions_with_native_arithmetic(
 ) -> None:
     import qualtran.simulation.classical_sim_test as source
 
-    from flagquantum.simulation.classical_addition import add_integer_values
+    from flagquantum.simulation.classical.arithmetic.addition import add_integer_values
 
     visits: list[tuple[int, int]] = []
 
@@ -439,7 +439,9 @@ def test_original_distribution_assertions_with_native_state(
 ) -> None:
     import qualtran.simulation.classical_sim_test as source
 
-    from flagquantum.simulation.classical_measurement import measure_x_basis_phase
+    from flagquantum.simulation.classical.control.measurement import (
+        measure_x_basis_phase,
+    )
     from tests.unit.test_component_classical_state import (
         measurement_record,
         measurement_values,
@@ -520,7 +522,9 @@ def test_original_validation_input_cases_through_native_binding(case: str) -> No
     from qualtran.simulation.classical_sim import ClassicalSimState
 
     from flagquantum.core.ir.program.register_types import opaque_register_type
-    from flagquantum.simulation.classical_typed_values import bind_typed_register_values
+    from flagquantum.simulation.classical.components.typed_values import (
+        bind_typed_register_values,
+    )
 
     pairs = [
         (
@@ -586,7 +590,7 @@ def test_original_composed_phasing_assertions_with_stored_native_bodies(
 ) -> None:
     import qualtran.simulation.classical_sim_test as source
 
-    from flagquantum.simulation.component_classical_state import (
+    from flagquantum.simulation.classical.components.state import (
         simulate_phased_component_calls,
     )
     from tests.unit.test_component_phased_evaluation import (
@@ -619,7 +623,9 @@ def test_cnot_assignment_storage_has_explicit_native_identity_mapping(
     from qualtran.bloqs.basic_gates.cnot import CNOT
     from qualtran.simulation.classical_sim import _get_in_vals, call_cbloq_classically
 
-    from flagquantum.simulation.classical_controlled_bits import cnot_classical_values
+    from flagquantum.simulation.classical.control.controlled_bits import (
+        cnot_classical_values,
+    )
 
     signature = Signature(
         [Register("ctrl", quantum_bit_type()), Register("target", quantum_bit_type())]

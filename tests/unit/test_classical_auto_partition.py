@@ -12,11 +12,11 @@ try:
 except ModuleNotFoundError as error:
     unavailable_reference(error)
 
-from flagquantum.simulation.classical_auto_partition import (
+from flagquantum.simulation.classical.components.auto_partition import (
     PackedValueBinding,
     auto_partition_classical_values,
 )
-from flagquantum.simulation.classical_partition import PartitionValuePort
+from flagquantum.simulation.classical.components.partition import PartitionValuePort
 from tests.unit.test_classical_comparison import same_value
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
@@ -85,7 +85,9 @@ def configuration(kind):
 
 
 def add_child(values):
-    from flagquantum.simulation.classical_addition import register_add_classical_values
+    from flagquantum.simulation.classical.arithmetic.addition import (
+        register_add_classical_values,
+    )
 
     left, right = register_add_classical_values(values["a"], values["b"], 2)
     return {"a": left, "b": right}
@@ -112,7 +114,7 @@ def test_all_small_original_composite_classical_values_and_unused_preservation(k
 
 
 def test_partition_child_restore_order_and_real_component_replacement(monkeypatch):
-    import flagquantum.simulation.classical_auto_partition as module
+    import flagquantum.simulation.classical.components.auto_partition as module
 
     _, bindings, _ = configuration("separate")
     events = []
@@ -151,7 +153,7 @@ def test_partition_child_restore_order_and_real_component_replacement(monkeypatc
 
 
 def test_left_only_returns_child_outputs_without_repacking(monkeypatch):
-    import flagquantum.simulation.classical_auto_partition as module
+    import flagquantum.simulation.classical.components.auto_partition as module
 
     _, bindings, _ = configuration("left_only")
     marker = {"a": 7, "b": 9}

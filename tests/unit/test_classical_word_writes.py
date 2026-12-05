@@ -534,7 +534,7 @@ def test_stored_append_path_is_independent_of_numerical_callback_and_flat_wrappe
         raise AssertionError("owned write execution must use the stored binding path")
 
     monkeypatch.setattr(
-        "flagquantum.simulation.classical_controlled_values.controlled_classical_values",
+        "flagquantum.simulation.classical.control.controlled_values.controlled_classical_values",
         unexpected,
     )
     monkeypatch.setattr(

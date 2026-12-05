@@ -10,7 +10,7 @@ try:
 except ModuleNotFoundError as error:
     unavailable_reference(error)
 
-from flagquantum.simulation.classical_montgomery_multiplication import (
+from flagquantum.simulation.classical.arithmetic.montgomery_multiplication import (
     montgomery_multiply_classical_values,
     montgomery_window_classical_values,
 )
@@ -168,7 +168,7 @@ def test_original_forward_auxiliary_assertions_and_weak_reverse_diagnostics(
 
 
 def test_lazy_table_cache_and_replaceable_window_dependency(monkeypatch):
-    import flagquantum.simulation.classical_montgomery_multiplication as module
+    import flagquantum.simulation.classical.arithmetic.montgomery_multiplication as module
 
     original_data = module._inversion_data
     seen = []

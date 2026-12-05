@@ -20,18 +20,20 @@ from flagquantum.compiler.registers.primitives.measurement import measure_x_clea
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.experimental.dynamic import run_dynamic
-from flagquantum.simulation.classical_distributions import draw_classical_value
-from flagquantum.simulation.classical_measurement import (
-    measure_x_basis_phase,
-    measure_x_classical_values,
+from flagquantum.simulation.classical.components.distributions import (
+    draw_classical_value,
 )
-from flagquantum.simulation.classical_registers import (
+from flagquantum.simulation.classical.components.registers import (
     bind_integer_register_values,
     collect_integer_register_value,
 )
-from flagquantum.simulation.classical_updates import (
+from flagquantum.simulation.classical.components.updates import (
     commit_classical_outputs,
     commit_phased_classical_outputs,
+)
+from flagquantum.simulation.classical.control.measurement import (
+    measure_x_basis_phase,
+    measure_x_classical_values,
 )
 
 

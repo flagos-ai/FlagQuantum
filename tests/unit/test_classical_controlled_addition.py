@@ -15,7 +15,7 @@ except ModuleNotFoundError as error:
 from flagquantum.compiler.registers.arithmetic.controlled_addition import (
     controlled_add_ir,
 )
-from flagquantum.simulation.classical_controlled_addition import (
+from flagquantum.simulation.classical.arithmetic.controlled_addition import (
     controlled_add_classical_values,
 )
 from tests.unit.measurement_checks import forced_branch

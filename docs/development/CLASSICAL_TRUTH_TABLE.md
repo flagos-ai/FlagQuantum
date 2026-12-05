@@ -46,8 +46,8 @@ from collections.abc import Sequence
 
 from flagquantum.core.ir.program.signatures import Signature
 from flagquantum.simulation.encoding.bit_encoding import bit_value_domain
-from flagquantum.simulation.classical_controlled_bits import cnot_classical_values
-from flagquantum.simulation.classical_truth_table import (
+from flagquantum.simulation.classical.control.controlled_bits import cnot_classical_values
+from flagquantum.simulation.classical.components.truth_table import (
     classical_truth_table, format_classical_truth_table,
 )
 

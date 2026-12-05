@@ -39,7 +39,7 @@ from flagquantum.compiler._component_trace.resource_model import (
 )
 from flagquantum.compiler.registers.lookup.qrom_table import QromTable
 from flagquantum.core.ir import Instruction
-from flagquantum.simulation.value_dimensions import SymbolicSequenceLength
+from flagquantum.simulation.numerics.value_dimensions import SymbolicSequenceLength
 from tests.unit.measurement_checks import certified_and_channel_map, forced_branch
 from tests.unit.test_register_constant_addition import reference_arithmetic_gates
 from tests.unit.test_register_subtraction import assert_source

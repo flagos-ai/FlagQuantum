@@ -11,12 +11,12 @@ import torch
 import flagquantum as fq
 from flagquantum.compiler.registers.layout.partition import partition_register
 from flagquantum.core.ir import CircuitIR, Instruction
-from flagquantum.simulation.classical_partition import (
+from flagquantum.simulation.classical.components.partition import (
     PartitionValuePort,
     partition_classical_value,
     unpartition_classical_values,
 )
-from flagquantum.simulation.classical_pauli_values import x_classical_value
+from flagquantum.simulation.classical.control.pauli_values import x_classical_value
 from flagquantum.simulation.encoding.bit_encoding import (
     bit_array_from_bits,
     bit_array_to_bits,

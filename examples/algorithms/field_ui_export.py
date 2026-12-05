@@ -60,11 +60,11 @@ from examples.algorithms.field_square_catalog import field_square_examples
 from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.core.ir.program.signatures import Signature
 from flagquantum.core.value_math import SymbolicInt
+from flagquantum.simulation.classical.finite_field.addition import binary_field_encoding
 from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
 from flagquantum.simulation.encoding.finite_field_polynomial_encoding import (
     FiniteFieldPolynomialEncoding,
 )
-from flagquantum.simulation.finite_field_addition import binary_field_encoding
 from tools.development.component_ui_export import (
     component_filename,
     export_component_ui,

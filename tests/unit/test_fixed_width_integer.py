@@ -16,11 +16,11 @@ from flagquantum.core._fixed_width_modular import (
     negate_modulo,
     remainder_into,
 )
-from flagquantum.simulation.fixed_width_sampling import (
+from flagquantum.simulation.basis.physical_basis_rng import _mt19937_64
+from flagquantum.simulation.numerics.fixed_width_sampling import (
     sample_fixed_width,
     sample_fixed_width_modulo,
 )
-from flagquantum.simulation.physical_basis_rng import _mt19937_64
 from tests.unit.fixtures.fixed_width_reference import IntegerCase, read_cases
 
 pytestmark = pytest.mark.unit

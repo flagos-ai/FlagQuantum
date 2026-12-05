@@ -23,7 +23,7 @@ from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program.physical_codec import native_program_to_dict
 from flagquantum.core.ir.program.register_types import unsigned_register_type
 from flagquantum.errors import SerializationError
-from flagquantum.simulation.finite_field_addition import binary_field_encoding
+from flagquantum.simulation.classical.finite_field.addition import binary_field_encoding
 from tests.unit.register_source_graph import source_line_qubit_index
 from tests.unit.test_register_subtraction import assert_source
 

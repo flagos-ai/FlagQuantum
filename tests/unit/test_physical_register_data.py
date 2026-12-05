@@ -26,11 +26,13 @@ from flagquantum.compiler.lowering.reversible_phase import lower_reversible_phas
 from flagquantum.compiler.registers.primitives.broadcast_binding import broadcast_cx_ir
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic.execution import run_dynamic
-from flagquantum.simulation.physical_basis_shots import (
+from flagquantum.simulation.basis.physical_basis_shots import (
     PackedBasisState,
     apply_packed_basis_records,
 )
-from flagquantum.simulation.physical_operation_counters import PhysicalOperationCounters
+from flagquantum.simulation.basis.physical_operation_counters import (
+    PhysicalOperationCounters,
+)
 
 pytestmark = pytest.mark.unit
 _DATA = json.loads(

@@ -11,14 +11,15 @@ from pathlib import Path
 from random import Random
 from typing import Literal, TextIO
 
+from flagquantum.simulation.basis.physical_basis_shots import (
+    PHYSICAL_SAMPLE_BATCH_SIZE,
+    sample_basis_batch,
+)
+
 from ..compiler.artifacts.phase_angle import PhaseAngle128
 from ..compiler.formats._binary_streams import write_binary_result
 from ..compiler.formats.kmx_circuit import KmxCircuit, read_circuit_file
 from ..compiler.formats.kmx_sample_report import RegisterSample, format_sample_report
-from ..simulation.physical_basis_shots import (
-    PHYSICAL_SAMPLE_BATCH_SIZE,
-    sample_basis_batch,
-)
 from ._command_numbers import parse_int64
 from .kmx_sampling_init import parse_register_initialization
 

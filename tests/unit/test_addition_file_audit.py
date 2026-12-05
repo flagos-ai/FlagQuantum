@@ -242,7 +242,9 @@ def test_original_four_bit_mixed_classical_assertions(
     from qualtran._infra.data_types import QInt, QUInt
     from qualtran.bloqs.arithmetic.addition import Add
 
-    from flagquantum.simulation.classical_addition import register_add_classical_values
+    from flagquantum.simulation.classical.arithmetic.addition import (
+        register_add_classical_values,
+    )
 
     source = Add(
         (QInt if signed_left else QUInt)(4), (QInt if signed_right else QUInt)(4)
@@ -260,8 +262,10 @@ def test_original_32_bit_classical_and_control_conversion_assertions() -> None:
     from qualtran._infra.data_types import QInt, QUInt
     from qualtran.bloqs.arithmetic.addition import Add
 
-    from flagquantum.simulation.classical_addition import register_add_classical_values
-    from flagquantum.simulation.classical_controlled_addition import (
+    from flagquantum.simulation.classical.arithmetic.addition import (
+        register_add_classical_values,
+    )
+    from flagquantum.simulation.classical.arithmetic.controlled_addition import (
         controlled_add_classical_values,
     )
 
@@ -281,7 +285,7 @@ def test_original_32_bit_classical_and_control_conversion_assertions() -> None:
 def test_original_out_of_place_classical_assertions(width: int) -> None:
     from qualtran.bloqs.arithmetic.addition import OutOfPlaceAdder
 
-    from flagquantum.simulation.classical_addition import (
+    from flagquantum.simulation.classical.arithmetic.addition import (
         out_of_place_sum_classical_values,
     )
 

@@ -22,12 +22,14 @@ from flagquantum.core.ir.program import ProgramRecord, verify_program_record
 from flagquantum.core.ir.program.register_bindings import RegisterBinding
 from flagquantum.core.ir.program.registers import Register, RegisterType
 from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.simulation.classical_addition import register_add_classical_values
-from flagquantum.simulation.classical_controlled_bits import (
+from flagquantum.simulation.classical.arithmetic.addition import (
+    register_add_classical_values,
+)
+from flagquantum.simulation.classical.control.controlled_bits import (
     cnot_classical_values,
     toffoli_classical_values,
 )
-from flagquantum.simulation.classical_pauli_values import x_classical_value
+from flagquantum.simulation.classical.control.pauli_values import x_classical_value
 from tests.unit.register_binding_fixtures import allocated_circuit
 
 KINDS = ("xgate", "cnot", "toffoli", "add")

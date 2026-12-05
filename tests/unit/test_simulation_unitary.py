@@ -395,7 +395,7 @@ def test_the_ceiling_is_exported_so_a_caller_can_check_before_allocating() -> No
 
 
 def test_feedback_unitary_certifies_branch_phase_and_borrowed_identity() -> None:
-    from flagquantum.simulation._feedback_unitary import _feedback_unitary
+    from flagquantum.simulation.statevector._feedback_unitary import _feedback_unitary
 
     body = CircuitIR(
         3,
@@ -415,7 +415,7 @@ def test_feedback_unitary_certifies_branch_phase_and_borrowed_identity() -> None
 
 
 def test_feedback_unitary_refuses_leakage_incomplete_branches_and_budget() -> None:
-    from flagquantum.simulation._feedback_unitary import _feedback_unitary
+    from flagquantum.simulation.statevector._feedback_unitary import _feedback_unitary
 
     measure = Instruction(
         "measure", (1,), metadata={"is_dynamic": True, "classical_bit": 0}

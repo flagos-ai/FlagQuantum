@@ -17,7 +17,7 @@ from flagquantum.compiler.registers.arithmetic.addition import add_ir
 from flagquantum.compiler.registers.arithmetic.out_of_place_addition import (
     out_of_place_add_ir,
 )
-from flagquantum.simulation.classical_addition import (
+from flagquantum.simulation.classical.arithmetic.addition import (
     add_constant_classical_value,
     add_integer_values,
     out_of_place_sum_classical_values,

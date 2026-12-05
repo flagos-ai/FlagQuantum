@@ -12,7 +12,7 @@ try:
 except ModuleNotFoundError as error:
     unavailable_reference(error)
 
-from flagquantum.simulation.classical_square import square_classical_values
+from flagquantum.simulation.classical.arithmetic.square import square_classical_values
 from tests.unit.test_classical_product_accumulation import same_value
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

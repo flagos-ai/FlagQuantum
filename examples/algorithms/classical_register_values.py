@@ -8,8 +8,10 @@ import torch
 import flagquantum as fq
 from flagquantum.compiler.registers.bits.bitwise import xor_constant_ir
 from flagquantum.core.ir import CircuitIR
-from flagquantum.simulation.classical_bitwise import xor_constant_classical_value
-from flagquantum.simulation.classical_registers import (
+from flagquantum.simulation.classical.arithmetic.bitwise import (
+    xor_constant_classical_value,
+)
+from flagquantum.simulation.classical.components.registers import (
     bind_integer_register_values,
     collect_integer_register_value,
 )

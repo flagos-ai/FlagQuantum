@@ -38,10 +38,10 @@ from flagquantum.compiler.registers.finite_field.field_polynomial_addition impor
 from flagquantum.compiler.registers.finite_field.field_polynomial_layout import (
     FieldPolynomialLayout,
 )
+from flagquantum.simulation.classical.finite_field.addition import binary_field_encoding
 from flagquantum.simulation.encoding.finite_field_polynomial_encoding import (
     FiniteFieldPolynomialEncoding,
 )
-from flagquantum.simulation.finite_field_addition import binary_field_encoding
 from tests.unit.register_source_graph import source_line_qubit_index
 from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 

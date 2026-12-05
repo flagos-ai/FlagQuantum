@@ -14,13 +14,17 @@ import pytest
 
 from flagquantum.core.ir.program.registers import Register, RegisterType
 from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.simulation.classical_domains import register_classical_domain
-from flagquantum.simulation.classical_truth_table import (
+from flagquantum.simulation.classical.arithmetic.integer_values import (
+    integer_word_domain,
+)
+from flagquantum.simulation.classical.components.domains import (
+    register_classical_domain,
+)
+from flagquantum.simulation.classical.components.truth_table import (
     classical_truth_table,
     format_classical_truth_table,
     register_classical_truth_table,
 )
-from flagquantum.simulation.integer_values import integer_word_domain
 from tests.unit.test_classical_register_codec import KINDS, pair
 from tests.unit.test_finite_field_metadata import CASES, field_pair
 

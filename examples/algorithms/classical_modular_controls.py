@@ -27,13 +27,13 @@ from flagquantum.compiler.registers.modular.modular_scaled_addition import (
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.experimental.dynamic import run_dynamic
-from flagquantum.simulation.classical_modular_constant_addition import (
+from flagquantum.simulation.classical.arithmetic.modular_constant_addition import (
     controlled_modular_add_constant_classical_values,
 )
-from flagquantum.simulation.classical_modular_negation import (
+from flagquantum.simulation.classical.arithmetic.modular_negation import (
     modular_negate_classical_value,
 )
-from flagquantum.simulation.classical_modular_scaled_addition import (
+from flagquantum.simulation.classical.arithmetic.modular_scaled_addition import (
     controlled_modular_scaled_add_classical_values,
 )
 

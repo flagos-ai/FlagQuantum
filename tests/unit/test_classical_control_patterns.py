@@ -13,14 +13,16 @@ try:
 except ModuleNotFoundError as error:
     unavailable_reference(error)
 
-from flagquantum.simulation.classical_control_activation import (
+from flagquantum.simulation.classical.control.control_activation import (
     classical_controls_active,
 )
-from flagquantum.simulation.classical_control_patterns import normalize_control_patterns
-from flagquantum.simulation.classical_controlled_values import (
+from flagquantum.simulation.classical.control.control_patterns import (
+    normalize_control_patterns,
+)
+from flagquantum.simulation.classical.control.controlled_values import (
     controlled_classical_values,
 )
-from flagquantum.simulation.value_dimensions import (
+from flagquantum.simulation.numerics.value_dimensions import (
     SymbolicArrayShape,
     SymbolicSequenceLength,
 )

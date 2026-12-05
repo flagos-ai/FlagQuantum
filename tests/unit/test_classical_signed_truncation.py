@@ -10,7 +10,7 @@ try:
 except ModuleNotFoundError as error:
     unavailable_reference(error)
 
-from flagquantum.simulation.classical_signed_truncation import (
+from flagquantum.simulation.classical.arithmetic.signed_truncation import (
     signed_truncate_classical_value,
 )
 from tests.unit.test_integer_encoding import compare_call
@@ -112,7 +112,7 @@ def test_metadata_failure_precedes_value_integer_conversion(ones):
 def test_codec_replacement_preserves_value_cast_and_unconverted_width(
     ones, monkeypatch
 ):
-    import flagquantum.simulation.classical_signed_truncation as native
+    import flagquantum.simulation.classical.arithmetic.signed_truncation as native
 
     calls = []
 
@@ -144,7 +144,7 @@ def test_codec_replacement_preserves_value_cast_and_unconverted_width(
 
 @pytest.mark.parametrize("ones", [False, True])
 def test_prefix_mismatch_fails_before_output_decoder(ones, monkeypatch):
-    import flagquantum.simulation.classical_signed_truncation as native
+    import flagquantum.simulation.classical.arithmetic.signed_truncation as native
 
     def unexpected(*args, **kwargs):
         pytest.fail("A nonredundant sign prefix must not be decoded")

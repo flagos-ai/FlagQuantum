@@ -18,7 +18,7 @@ except ModuleNotFoundError as _reference_import_error:
 from flagquantum.simulation.numerics.hamiltonian_qsp_coefficients import (
     hamiltonian_qsp_coefficients,
 )
-from flagquantum.simulation.value_dimensions import SymbolicArrayShape
+from flagquantum.simulation.numerics.value_dimensions import SymbolicArrayShape
 from tests.unit.test_controlled_hamiltonian_gqsp_source import (
     locked_hamiltonian_source as locked_hamiltonian_source,
 )

@@ -3,9 +3,10 @@
 
 """Resolve physical register initialization for packed sampling commands."""
 
+from flagquantum.simulation.basis.physical_basis_shots import RegisterInitialization
+
 from ..compiler.formats._register_initialization import parse_initializations
 from ..compiler.formats.kmx_circuit import KmxCircuit
-from ..simulation.physical_basis_shots import RegisterInitialization
 
 
 def parse_register_initialization(

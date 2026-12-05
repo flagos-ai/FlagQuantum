@@ -33,8 +33,8 @@ from flagquantum.drawer.classical_component_graph import (
 )
 from flagquantum.drawer.component_score import component_register_score
 from flagquantum.drawer.register_graph import register_connections
-from flagquantum.simulation.classical_and import and_classical_values
-from flagquantum.simulation.component_classical_state import ComponentClassicalState
+from flagquantum.simulation.classical.arithmetic.conjunction import and_classical_values
+from flagquantum.simulation.classical.components.state import ComponentClassicalState
 from tests.unit.test_graphviz_notebook import normalized_table
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
@@ -203,7 +203,7 @@ def test_through_edges_use_producer_not_overwritten_consumer_and_no_execution(
     from qualtran.bloqs.basic_gates import XGate
     from qualtran.drawing.classical_sim_graph import ClassicalSimGraphDrawer
 
-    from flagquantum.simulation.classical_pauli_values import x_classical_value
+    from flagquantum.simulation.classical.control.pauli_values import x_classical_value
 
     record = twice_x()
 

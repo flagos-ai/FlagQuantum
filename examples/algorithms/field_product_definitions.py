@@ -42,11 +42,13 @@ from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.core.ir.program.registers import RegisterSide, RegisterType
 from flagquantum.core.ir.program.signatures import Signature
 from flagquantum.core.value_parameters import is_symbolic_value
+from flagquantum.simulation.classical.finite_field.multiplication import (
+    field_scale_matrix,
+)
 from flagquantum.simulation.encoding.finite_field_metadata import (
     resolve_finite_field_encoding,
     resolve_quantum_field_storage,
 )
-from flagquantum.simulation.finite_field_multiplication import field_scale_matrix
 
 
 def field_product_catalog_program(

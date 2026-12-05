@@ -15,7 +15,7 @@ to write `circuit.append(op)` for physical execution.
 ```python
 from flagquantum.core.ir.program.register_types import fixed_point_register_type
 from flagquantum.core.ir.program.registers import Register
-from flagquantum.simulation.classical_typed_values import (
+from flagquantum.simulation.classical.components.typed_values import (
     bind_typed_register_values,
     collect_typed_register_value,
 )

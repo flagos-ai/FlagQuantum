@@ -16,7 +16,7 @@ from flagquantum.circuit import Circuit
 from flagquantum.compiler.formats.kmb import decode_kmb, encode_kmb
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic.execution import run_dynamic
-from flagquantum.simulation.physical_basis_shots import (
+from flagquantum.simulation.basis.physical_basis_shots import (
     PackedBasisState,
     apply_packed_basis_records,
 )

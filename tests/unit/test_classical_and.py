@@ -12,7 +12,7 @@ try:
 except ModuleNotFoundError as error:
     unavailable_reference(error)
 
-from flagquantum.simulation.classical_and import (
+from flagquantum.simulation.classical.arithmetic.conjunction import (
     and_classical_values,
     multi_and_classical_values,
 )

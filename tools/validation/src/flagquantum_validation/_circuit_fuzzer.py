@@ -18,8 +18,8 @@ from flagquantum.compiler.formats.kmx_builder import KmxCircuitBuilder
 from flagquantum.compiler.formats.kmx_circuit import KmxCircuit
 from flagquantum.core._fixed_width_integer import FixedWidthInteger
 from flagquantum.drawer.reversible_phase_diagram import render_circuit_text
-from flagquantum.simulation._basis_simulation import PackedBasisSimulation
-from flagquantum.simulation.fixed_width_sampling import sample_fixed_width
+from flagquantum.simulation.basis._basis_simulation import PackedBasisSimulation
+from flagquantum.simulation.numerics.fixed_width_sampling import sample_fixed_width
 
 
 class InputSample:

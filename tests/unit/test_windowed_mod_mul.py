@@ -22,10 +22,12 @@ from flagquantum.compiler.registers.modular.single_window_mod_mul import (
 )
 from flagquantum.compiler.registers.modular.windowed_mod_mul import windowed_mod_mul_ir
 from flagquantum.core.ir import CircuitIR, Instruction
-from flagquantum.simulation.classical_montgomery_multiplication import (
+from flagquantum.simulation.classical.arithmetic.montgomery_multiplication import (
     montgomery_multiply_classical_values,
 )
-from flagquantum.simulation.montgomery_values import montgomery_product_values
+from flagquantum.simulation.classical.arithmetic.montgomery_values import (
+    montgomery_product_values,
+)
 from tests.unit.measurement_checks import certified_and_channel_map
 from tests.unit.register_source_graph import (
     SourcePorts,

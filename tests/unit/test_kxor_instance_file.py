@@ -18,7 +18,7 @@ from qualtran.bloqs.optimization.k_xor_sat import kxor_instance as source
 from qualtran.symbolics import HasLength
 
 from flagquantum.algorithms import kxor_instance as native
-from flagquantum.simulation.value_dimensions import SymbolicSequenceLength
+from flagquantum.simulation.numerics.value_dimensions import SymbolicSequenceLength
 
 _BLOBS = {
     "kxor_instance.py": "70f08821a68cb1c708f6544ba7cf5170dc223e0e",

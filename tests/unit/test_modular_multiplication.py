@@ -19,7 +19,7 @@ from flagquantum.compiler.registers.modular.modular_multiplication import (
     controlled_modular_multiply_constant_ir,
     modular_multiplication_requirements,
 )
-from flagquantum.simulation.classical_modular_multiplication import (
+from flagquantum.simulation.classical.arithmetic.modular_multiplication import (
     controlled_modular_multiply_constant_classical_values,
 )
 from tests.unit.measurement_checks import certified_and_channel_map, forced_branch

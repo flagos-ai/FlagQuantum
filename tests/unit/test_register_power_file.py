@@ -263,7 +263,7 @@ def test_power_owners_import_in_fresh_process() -> None:
             sys.executable,
             "-c",
             "import flagquantum.compiler.registers.component_power; "
-            "import flagquantum.simulation.classical_power; import flagquantum.drawer.power_symbols",
+            "import flagquantum.simulation.classical.arithmetic.power; import flagquantum.drawer.power_symbols",
         ],
         cwd=Path(__file__).resolve().parents[2],
         check=True,

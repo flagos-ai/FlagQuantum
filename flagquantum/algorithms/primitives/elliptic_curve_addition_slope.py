@@ -7,6 +7,10 @@
 
 from dataclasses import dataclass
 
+from flagquantum.simulation.classical.arithmetic.elliptic_curve_values import (
+    addition_slope_values,
+)
+
 from ...circuit import Circuit
 from ...compiler.registers.bits.controlled_register_xor import controlled_xor_ir
 from ...compiler.registers.comparison.equality import equality_ir
@@ -29,7 +33,6 @@ from ...core.ir.program.registers import Register, RegisterSide
 from ...core.ir.program.signatures import Signature
 from ...core.value_math import SymbolicInt
 from ...dynamic import DynamicCircuit
-from ...simulation.elliptic_curve_values import addition_slope_values
 from .elliptic_curve_window_product import CurveWindowProduct
 
 

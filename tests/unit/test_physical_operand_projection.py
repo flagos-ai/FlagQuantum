@@ -27,11 +27,13 @@ from flagquantum.compiler.registers.comparison.equality_binding import (
 from flagquantum.core.classical_dataflow import ClassicalXor
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic.execution import run_dynamic
-from flagquantum.simulation.physical_basis_shots import (
+from flagquantum.simulation.basis.physical_basis_shots import (
     PackedBasisState,
     apply_packed_basis_records,
 )
-from flagquantum.simulation.physical_operation_counters import PhysicalOperationCounters
+from flagquantum.simulation.basis.physical_operation_counters import (
+    PhysicalOperationCounters,
+)
 
 pytestmark = pytest.mark.unit
 _DATA = json.loads(

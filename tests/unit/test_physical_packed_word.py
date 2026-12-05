@@ -10,8 +10,8 @@ from pathlib import Path
 import pytest
 
 from flagquantum.compiler.formats.kmx_circuit import read_kmx_circuit
-from flagquantum.simulation._packed_chacha import PackedChaCha
-from flagquantum.simulation._packed_word import (
+from flagquantum.simulation.basis._packed_chacha import PackedChaCha
+from flagquantum.simulation.basis._packed_word import (
     add_lanes,
     broadcast_u32,
     equal_u32,
@@ -23,14 +23,16 @@ from flagquantum.simulation._packed_word import (
     unpack_lanes,
     word_mask,
 )
-from flagquantum.simulation.physical_basis_rng import _mt19937_64, packed_words
-from flagquantum.simulation.physical_basis_shots import (
+from flagquantum.simulation.basis.physical_basis_rng import _mt19937_64, packed_words
+from flagquantum.simulation.basis.physical_basis_shots import (
     BasisRecord,
     PackedBasisState,
     apply_packed_basis_records,
 )
-from flagquantum.simulation.physical_basis_spin import spin_basis
-from flagquantum.simulation.physical_operation_counters import PhysicalOperationCounters
+from flagquantum.simulation.basis.physical_basis_spin import spin_basis
+from flagquantum.simulation.basis.physical_operation_counters import (
+    PhysicalOperationCounters,
+)
 from tests.unit.fixtures.generate_operand_arrays import ArrayConsumer
 from tests.unit.test_operand_array_views import (
     test_transformed_array_append_matches_original_execution as verify_array_execution,
@@ -147,13 +149,13 @@ def test_existing_rng_and_chacha_replace_packing_without_consumer_changes(
         return value * sum(1 << offset for offset in range(0, width, 32))
 
     monkeypatch.setattr(
-        "flagquantum.simulation.physical_basis_rng.pack_lanes", original_pack
+        "flagquantum.simulation.basis.physical_basis_rng.pack_lanes", original_pack
     )
     monkeypatch.setattr(
-        "flagquantum.simulation._packed_chacha.pack_lanes", original_pack
+        "flagquantum.simulation.basis._packed_chacha.pack_lanes", original_pack
     )
     monkeypatch.setattr(
-        "flagquantum.simulation._packed_chacha.broadcast_u32", original_broadcast
+        "flagquantum.simulation.basis._packed_chacha.broadcast_u32", original_broadcast
     )
     assert consumer() == actual
 
@@ -235,7 +237,7 @@ def test_spin_entry_replacement_preserves_feedback_exact_phases_and_lane_counts(
 
         with monkeypatch.context() as context:
             context.setattr(
-                "flagquantum.simulation.physical_basis_spin.apply_packed_basis_records",
+                "flagquantum.simulation.basis.physical_basis_spin.apply_packed_basis_records",
                 capture,
             )
             result = spin_basis(circuit.records, 4, 2, shots=width * 2 + 1, width=width)
@@ -250,13 +252,13 @@ def test_spin_entry_replacement_preserves_feedback_exact_phases_and_lane_counts(
         return value * sum(1 << offset for offset in range(0, width, 32))
 
     monkeypatch.setattr(
-        "flagquantum.simulation.physical_basis_rng.pack_lanes", original_pack
+        "flagquantum.simulation.basis.physical_basis_rng.pack_lanes", original_pack
     )
     monkeypatch.setattr(
-        "flagquantum.simulation._packed_chacha.pack_lanes", original_pack
+        "flagquantum.simulation.basis._packed_chacha.pack_lanes", original_pack
     )
     monkeypatch.setattr(
-        "flagquantum.simulation._packed_chacha.broadcast_u32", original_broadcast
+        "flagquantum.simulation.basis._packed_chacha.broadcast_u32", original_broadcast
     )
     expected_hash, expected_states = consumer()
     assert actual_hash == expected_hash

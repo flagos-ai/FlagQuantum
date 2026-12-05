@@ -22,7 +22,7 @@ from flagquantum.compiler.registers.modular.single_window_mod_mul import (
     single_window_qroam_table,
 )
 from flagquantum.core.ir import CircuitIR, Instruction
-from flagquantum.simulation.classical_montgomery_window import (
+from flagquantum.simulation.classical.arithmetic.montgomery_window import (
     montgomery_window_bits_classical_values,
 )
 from tests.unit.measurement_checks import certified_and_channel_map, forced_branch

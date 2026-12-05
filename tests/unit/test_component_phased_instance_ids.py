@@ -25,10 +25,10 @@ from flagquantum.core.ir.program.register_types import (
 )
 from flagquantum.core.ir.program.registers import Register, RegisterSide
 from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.simulation.classical_measurement import measure_x_basis_phase
-from flagquantum.simulation.component_classical_state import (
+from flagquantum.simulation.classical.components.state import (
     simulate_phased_component_calls,
 )
+from flagquantum.simulation.classical.control.measurement import measure_x_basis_phase
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_component_classical_state import (
     measurement_record,

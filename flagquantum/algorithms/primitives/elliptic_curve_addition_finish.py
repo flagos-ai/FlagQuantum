@@ -7,6 +7,10 @@
 
 from dataclasses import dataclass
 
+from flagquantum.simulation.classical.arithmetic.elliptic_curve_values import (
+    addition_finish_values,
+)
+
 from ...circuit import Circuit
 from ...compiler.registers.bits.bitwise import fanout_ir
 from ...compiler.registers.bits.controlled_register_xor import controlled_xor_ir
@@ -25,7 +29,6 @@ from ...core.ir.program.registers import Register, RegisterSide
 from ...core.ir.program.signatures import Signature
 from ...core.value_math import SymbolicInt
 from ...dynamic import DynamicCircuit
-from ...simulation.elliptic_curve_values import addition_finish_values
 
 
 def addition_finish_signature(width: SymbolicInt) -> Signature:

@@ -17,8 +17,8 @@ import pytest
 
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.core.ir.program import FunctionRecord
-from flagquantum.simulation.classical_measurement import MeasurementOutcomePhase
-from flagquantum.simulation.component_classical_state import ComponentClassicalState
+from flagquantum.simulation.classical.components.state import ComponentClassicalState
+from flagquantum.simulation.classical.control.measurement import MeasurementOutcomePhase
 from tests.unit.test_component_bit_values import identity_record
 from tests.unit.test_component_classical_state import order
 

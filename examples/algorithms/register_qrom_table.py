@@ -12,12 +12,12 @@ import torch
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.compiler.registers.lookup.qrom_table import QromTable
 from flagquantum.dynamic import DynamicCircuit
+from flagquantum.experimental.dynamic import run_dynamic
 from flagquantum.qec.resources.estimation import (
     estimate_ftqc_resources,
     estimate_symbolic_ftqc_resources,
 )
-from flagquantum.experimental.dynamic import run_dynamic
-from flagquantum.simulation.classical_lookup import lookup_classical_values
+from flagquantum.simulation.classical.lookup.lookup import lookup_classical_values
 
 
 def main(*, symbolic: bool = False) -> None:

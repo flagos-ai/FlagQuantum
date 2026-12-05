@@ -33,7 +33,9 @@ from flagquantum.compiler._component_trace.resource_width import (
 from flagquantum.core.ir import Instruction
 from flagquantum.core.ir.program.signatures import Signature
 from flagquantum.dynamic import DynamicCircuit
-from flagquantum.simulation.classical_controlled_bits import fanout_classical_values
+from flagquantum.simulation.classical.control.controlled_bits import (
+    fanout_classical_values,
+)
 from flagquantum.simulation.tensor_network.controlled_tensor import (
     controlled_register_tensor,
 )

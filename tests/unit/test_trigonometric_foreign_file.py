@@ -117,7 +117,9 @@ def test_arcsine_preserves_original_missing_physical_body_and_scalar_overflow(
     from qualtran import DecomposeNotImplementedError
     from qualtran.bloqs.arithmetic.trigonometric import ArcSin
 
-    from flagquantum.simulation.classical_arcsine import source_arcsine_classical_values
+    from flagquantum.simulation.classical.arithmetic.arcsine import (
+        source_arcsine_classical_values,
+    )
 
     source = ArcSin(4, fraction)
     with pytest.raises(DecomposeNotImplementedError):

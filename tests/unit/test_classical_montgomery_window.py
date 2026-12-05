@@ -12,7 +12,7 @@ try:
 except ModuleNotFoundError as error:
     unavailable_reference(error)
 
-from flagquantum.simulation.classical_montgomery_window import (
+from flagquantum.simulation.classical.arithmetic.montgomery_window import (
     montgomery_window_bits_classical_values,
 )
 from flagquantum.simulation.encoding.integer_encoding import integer_to_bits
@@ -154,7 +154,7 @@ def test_source_diagnostic_values_and_construction_failures(kind):
 
 
 def test_codecs_and_table_are_actual_replaceable_dependencies(monkeypatch):
-    import flagquantum.simulation.classical_montgomery_window as module
+    import flagquantum.simulation.classical.arithmetic.montgomery_window as module
 
     calls = []
     decode, encode, table = (

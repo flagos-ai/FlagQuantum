@@ -12,7 +12,7 @@ try:
 except ModuleNotFoundError as error:
     unavailable_reference(error)
 
-from flagquantum.simulation.classical_contiguous_index import (
+from flagquantum.simulation.classical.arithmetic.contiguous_index import (
     contiguous_index_classical_values,
 )
 from tests.unit.test_classical_comparison import compare_calls

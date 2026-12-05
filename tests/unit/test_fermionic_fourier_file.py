@@ -31,7 +31,9 @@ from flagquantum.compiler._component_trace.resource_generalization import (
     RotationCall,
 )
 from flagquantum.core.ir.program.registers import RegisterSide
-from flagquantum.simulation.fermionic_fourier import two_bit_fermionic_fourier_matrix
+from flagquantum.simulation.numerics.fermionic_fourier import (
+    two_bit_fermionic_fourier_matrix,
+)
 
 pytestmark = pytest.mark.unit
 

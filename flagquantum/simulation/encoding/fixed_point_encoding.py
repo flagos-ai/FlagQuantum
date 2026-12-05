@@ -13,8 +13,11 @@ from typing import TYPE_CHECKING, Any, cast
 import numpy as np
 from numpy.typing import NDArray
 
+from flagquantum.simulation.classical.arithmetic.integer_values import (
+    validate_integer_word_value,
+)
+
 from ...core.ir.program.register_types import validate_fixed_point_parameters
-from ..integer_values import validate_integer_word_value
 from .integer_encoding import integer_from_bits, integer_to_bits
 from .value_encoding import decode_value_array, encode_value_array
 

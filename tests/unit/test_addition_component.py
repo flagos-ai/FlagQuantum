@@ -35,7 +35,9 @@ from flagquantum.compiler.registers.register_binding import bind_register_progra
 from flagquantum.core.ir.program import (
     verify_program_record,
 )
-from flagquantum.simulation.classical_addition import register_add_classical_values
+from flagquantum.simulation.classical.arithmetic.addition import (
+    register_add_classical_values,
+)
 from flagquantum.simulation.tensor_network.component_dense import (
     contract_component_tensors,
 )

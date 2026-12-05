@@ -19,6 +19,8 @@ from typing import Literal, TypeVar
 import numpy as np
 from numpy.typing import NDArray
 
+from flagquantum.simulation.numerics.value_dimensions import SymbolicSequenceLength
+
 from ..compiler._component_trace.call_graph import (
     SymbolicCallGraph,
     symbolic_call_graph,
@@ -49,7 +51,6 @@ from ..core.ir.program.registers import Register, RegisterSide, RegisterType
 from ..core.ir.program.signatures import Signature
 from ..core.value_math import SymbolicInt, ceil, log2
 from ..core.value_parameters import is_symbolic_value
-from ..simulation.value_dimensions import SymbolicSequenceLength
 from .kxor_instance import Constraint, KXorInstance
 from .primitives._block_binding import _BoundBlockOperation, _validate_block_work
 

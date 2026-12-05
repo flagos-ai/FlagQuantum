@@ -17,8 +17,13 @@ import torch
 
 from flagquantum.core.ir.program.registers import Register, RegisterSide
 from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.simulation.bounded_integer_values import bounded_integer_domain
-from flagquantum.simulation.classical_truth_table import (
+from flagquantum.simulation.classical.arithmetic.bounded_integer_values import (
+    bounded_integer_domain,
+)
+from flagquantum.simulation.classical.arithmetic.montgomery_values import (
+    montgomery_value_domain,
+)
+from flagquantum.simulation.classical.components.truth_table import (
     TruthTable,
     classical_truth_table,
     format_classical_truth_table,
@@ -28,7 +33,6 @@ from flagquantum.simulation.encoding.fixed_point_encoding import fixed_point_dom
 from flagquantum.simulation.encoding.ones_complement_encoding import (
     ones_complement_domain,
 )
-from flagquantum.simulation.montgomery_values import montgomery_value_domain
 from tests.unit.test_classical_action_tensor import signature_from_source
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
@@ -308,7 +312,9 @@ def test_table_evaluator_uses_native_graph_and_complete_measured_branches() -> N
     from qualtran.resource_counting._costing import get_cost_value
 
     from flagquantum.compiler.registers.register_binding import bind_register_program
-    from flagquantum.simulation.component_classical_state import ComponentClassicalState
+    from flagquantum.simulation.classical.components.state import (
+        ComponentClassicalState,
+    )
     from tests.unit.classical_source_callbacks import (
         source_truth_table as get_classical_truth_table,
     )

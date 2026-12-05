@@ -15,7 +15,7 @@ try:
 except ModuleNotFoundError as error:
     unavailable_reference(error)
 
-from flagquantum.simulation.classical_comparison import (
+from flagquantum.simulation.classical.arithmetic.comparison import (
     equal_classical_values,
     less_equal_classical_values,
     less_than_constant_classical_values,

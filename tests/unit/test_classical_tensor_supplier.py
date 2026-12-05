@@ -19,7 +19,9 @@ from flagquantum.core.ir.program.register_types import (
 )
 from flagquantum.core.ir.program.registers import Register, RegisterSide
 from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.simulation.classical_addition import register_add_classical_values
+from flagquantum.simulation.classical.arithmetic.addition import (
+    register_add_classical_values,
+)
 from flagquantum.simulation.tensor_network.classical_action_tensor import (
     classical_action_tensor_node,
 )

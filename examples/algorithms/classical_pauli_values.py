@@ -9,7 +9,7 @@ import torch
 import flagquantum as fq
 from flagquantum.compiler.registers.primitives.pauli_gate import pauli_gate_ir
 from flagquantum.core.ir import CircuitIR
-from flagquantum.simulation.classical_pauli_values import (
+from flagquantum.simulation.classical.control.pauli_values import (
     cz_basis_phase,
     diagonal_classical_values,
     x_classical_value,

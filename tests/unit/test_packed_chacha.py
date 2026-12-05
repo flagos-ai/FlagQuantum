@@ -10,8 +10,12 @@ from pathlib import Path
 
 import pytest
 
-from flagquantum.simulation._packed_chacha import PackedChaCha, _quarter, _rotate32
-from flagquantum.simulation.physical_basis_rng import (
+from flagquantum.simulation.basis._packed_chacha import (
+    PackedChaCha,
+    _quarter,
+    _rotate32,
+)
+from flagquantum.simulation.basis.physical_basis_rng import (
     _mt19937_64,
     packed_chacha8,
     packed_words,

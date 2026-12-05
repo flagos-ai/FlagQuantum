@@ -47,11 +47,11 @@ from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
 from flagquantum.core.ir.program.registers import Register
 from flagquantum.core.ir.program.signatures import Signature
 from flagquantum.ecosystem.cirq._register_import import import_cirq_register_gate
-from flagquantum.simulation.classical_addition import (
+from flagquantum.simulation.classical.arithmetic.addition import (
     add_constant_classical_value,
     add_integer_values,
 )
-from flagquantum.simulation.classical_controlled_values import (
+from flagquantum.simulation.classical.control.controlled_values import (
     controlled_classical_values,
 )
 from tests.unit.measurement_checks import forced_branch

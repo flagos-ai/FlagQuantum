@@ -24,7 +24,7 @@ from flagquantum.core.ir.program.register_types import (
     signed_register_type,
     unsigned_register_type,
 )
-from flagquantum.simulation.classical_sorted_duplicates import (
+from flagquantum.simulation.classical.arithmetic.sorted_duplicates import (
     sorted_duplicates_classical_values,
 )
 from tests.unit.source_example_protocols import source_example_protocols

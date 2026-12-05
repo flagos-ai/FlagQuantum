@@ -18,7 +18,7 @@ from flagquantum.core.ir import Instruction
 from flagquantum.core.ir.program.register_types import quantum_bit_type
 from flagquantum.core.ir.program.registers import Register, RegisterSide
 from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.simulation.classical_bitwise import xor_classical_values
+from flagquantum.simulation.classical.arithmetic.bitwise import xor_classical_values
 from flagquantum.simulation.tensor_network.classical_action_tensor import (
     classical_action_tensor_node,
 )

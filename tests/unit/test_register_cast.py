@@ -61,7 +61,9 @@ def test_original_cast_add_cast_has_only_the_add_stream_and_restores_work():
         source_add_cost,
     )
     from flagquantum.dynamic import DynamicCircuit
-    from flagquantum.simulation.classical_addition import register_add_classical_values
+    from flagquantum.simulation.classical.arithmetic.addition import (
+        register_add_classical_values,
+    )
     from flagquantum.simulation.encoding.fixed_point_encoding import (
         fixed_point_real_value,
     )

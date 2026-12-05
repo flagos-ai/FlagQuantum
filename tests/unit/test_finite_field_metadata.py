@@ -14,7 +14,7 @@ import pytest
 
 from flagquantum.core.ir.program.register_verifier import executable_register_width
 from flagquantum.core.ir.program.registers import Register, RegisterType
-from flagquantum.simulation.classical_register_codec import (
+from flagquantum.simulation.classical.components.register_codec import (
     decode_register_bits,
     encode_register_bits,
 )
