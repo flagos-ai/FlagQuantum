@@ -155,26 +155,6 @@ class TextDrawer:
 
         return list(wire_order)
 
-    def _is_parameterized_gate(self, name: str) -> bool:
-        """Check if the gate has trainable parameters"""
-        return name in [
-            "rx",
-            "ry",
-            "rz",
-            "p",
-            "phase",
-            "u1",
-            "u2",
-            "u3",
-            "crx",
-            "cry",
-            "crz",
-            "cphase",
-            "rxx",
-            "ryy",
-            "rzz",
-        ]
-
     def _create_layers(self) -> list[list[dict[str, Any]]]:
         """
         Layering algorithm

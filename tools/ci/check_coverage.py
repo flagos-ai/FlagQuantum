@@ -14,6 +14,7 @@ import argparse
 import ast
 import xml.etree.ElementTree as ET
 from collections import defaultdict
+from collections.abc import Mapping
 from pathlib import Path
 
 try:
@@ -21,7 +22,7 @@ try:
 except ModuleNotFoundError:  # pragma: no cover - Python 3.10 compatibility
     import tomli as tomllib
 
-from tools.architecture.source_relocations import source_identity
+from tools.architecture.source_relocations import source_identities
 
 ROOT = Path(__file__).resolve().parents[2]
 POLICY = ROOT / "contracts" / "coverage-policy.toml"
@@ -41,17 +42,16 @@ def _package_name(source: str) -> str:
 
 
 def _line_scopes(
-    source: Path, repository: Path
+    source: Path, repository: Path, identities: Mapping[tuple[str, str], str]
 ) -> tuple[str, list[tuple[int, int, str]]]:
     """Keep measured implementations under their original policy directories."""
     relative = source.relative_to(repository).as_posix()
     tree = ast.parse(source.read_text(encoding="utf-8"), filename=relative)
-    package_root = repository / "flagquantum"
-    default = _package_name(source_identity(package_root, relative, "<module>"))
+    default = _package_name(identities.get((relative, "<module>"), relative))
     scopes: list[tuple[int, int, str]] = []
     for node in tree.body:
         if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
-            owner = _package_name(source_identity(package_root, relative, node.name))
+            owner = _package_name(identities.get((relative, node.name), relative))
             start = (
                 min(node.lineno, *(item.lineno for item in node.decorator_list))
                 if node.decorator_list
@@ -80,6 +80,7 @@ def parse_coverage(
     or merged implementation and are not used as substitute measurements.
     """
     document = ET.parse(path).getroot()
+    identities = source_identities(repository)
     global_rate = float(document.get("line-rate", "0")) * 100.0
     counts: dict[str, list[int]] = defaultdict(lambda: [0, 0])
     seen: set[tuple[str, int]] = set()
@@ -92,7 +93,7 @@ def parse_coverage(
         if not relative.parts or relative.parts[0] != "flagquantum":
             relative = Path("flagquantum") / relative
         source = repository / relative
-        default, scopes = _line_scopes(source, repository)
+        default, scopes = _line_scopes(source, repository, identities)
         for line in entry.findall("./lines/line"):
             number = int(line.get("number", "0"))
             hits = int(line.get("hits", "0"))

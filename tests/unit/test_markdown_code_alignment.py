@@ -30,6 +30,28 @@ LEGACY_CODE_PATTERNS = {
 FENCE = re.compile(r"^```[^\n]*\n(.*?)^```", re.MULTILINE | re.DOTALL)
 
 
+def test_current_architecture_maps_use_existing_package_paths() -> None:
+    package = ROOT / "flagquantum"
+    architecture = (ROOT / "ARCHITECTURE.md").read_text(encoding="utf-8")
+    tree = architecture.split("flagquantum/\n", 1)[1].split("\n\n", 1)[0]
+    packages = set(re.findall(r"^[├└]── (\w+)/", tree, re.MULTILINE))
+    assert packages == {
+        path.name
+        for path in package.iterdir()
+        if path.is_dir() and (path / "__init__.py").is_file()
+    }
+
+    dependencies = (ROOT / "docs/architecture/ARCHITECTURE_DEPENDENCIES.md").read_text(
+        encoding="utf-8"
+    )
+    table = dependencies.split("## Enforced Package Surfaces", 1)[1]
+    modules = re.findall(r"`(flagquantum(?:\.\w+)+)", table)
+    assert modules
+    for module in modules:
+        path = ROOT.joinpath(*module.split("."))
+        assert path.with_suffix(".py").is_file() or path.is_dir(), module
+
+
 def _code_blocks(path: Path) -> tuple[str, ...]:
     return tuple(FENCE.findall(path.read_text(encoding="utf-8")))
 
