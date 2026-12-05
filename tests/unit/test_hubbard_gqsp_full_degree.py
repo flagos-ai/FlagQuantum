@@ -596,10 +596,12 @@ def verify_retained_qpe_channel(
     """Verify every phase sector, preserving the complete retained-junk state."""
     import cirq
 
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from flagquantum.compiler.registers.phase.textbook_qft_component import (
         textbook_qft_program,
     )
-    from flagquantum.compiler.registers.register_binding import bind_register_program
 
     native_orbit = [initial]
     source_orbit = [initial]

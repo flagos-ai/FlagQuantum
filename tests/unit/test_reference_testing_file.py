@@ -28,8 +28,8 @@ from flagquantum.compiler.lowering.register_program import lower_register_progra
 from flagquantum.compiler.registers.arithmetic.addition import add_ir
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import ProgramRecord, ValueRef, program_to_circuit
+from flagquantum.core.types.fixed_point import fixed_point_register_type
 from flagquantum.core.types.register_types import (
-    fixed_point_register_type,
     signed_register_type,
     unsigned_register_type,
 )

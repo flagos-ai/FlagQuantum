@@ -24,12 +24,12 @@ from flagquantum.compiler.registers.layout.auto_partition import AutoPartition
 from flagquantum.compiler.registers.layout.component_auto_partition import (
     auto_partition_component_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
-from flagquantum.core.ir.program.register_bindings import RegisterBinding
+from flagquantum.core.types.bindings import RegisterBinding
+from flagquantum.core.types.fixed_point import fixed_point_register_type
 from flagquantum.core.types.register_types import (
     bounded_unsigned_register_type,
-    fixed_point_register_type,
     montgomery_register_type,
     quantum_bit_type,
 )

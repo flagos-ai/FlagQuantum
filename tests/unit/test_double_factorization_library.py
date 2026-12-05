@@ -31,8 +31,8 @@ from flagquantum.compiler.registers.component_graph import (
     _elements,
     iter_component_calls,
 )
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.primitives.identity import register_identity_program
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
 from flagquantum.ecosystem._double_factorization_library import (
     double_factorization_factories,

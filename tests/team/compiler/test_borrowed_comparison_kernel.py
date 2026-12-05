@@ -8,8 +8,8 @@ import torch
 
 import flagquantum as fq
 from flagquantum.compiler.construction.codegen.arithmetic import schedule_arithmetic
-from flagquantum.compiler.frontends._structured.verifier import HybridVerificationError
 from flagquantum.compiler.frontends.python.python import capture
+from flagquantum.compiler.frontends.structured.verifier import HybridVerificationError
 from flagquantum.compiler.registers.arithmetic._arithmetic_kernels import (
     borrowed_less_xor,
 )

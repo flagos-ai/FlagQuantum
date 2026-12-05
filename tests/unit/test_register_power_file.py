@@ -27,8 +27,8 @@ from flagquantum.compiler.registers.component_power import (
     binary_power_program,
     power_word_program,
 )
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.primitives.power import register_power_ir
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import (
     FunctionRecord,

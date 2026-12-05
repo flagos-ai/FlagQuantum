@@ -5,7 +5,6 @@ from __future__ import annotations
 import ast
 from typing import TYPE_CHECKING
 
-from flagquantum.compiler.frontends._structured.model import Value
 from flagquantum.compiler.frontends.python.classical import bind_helper
 from flagquantum.compiler.frontends.python.numeric import (
     has_numeric,
@@ -18,6 +17,7 @@ from flagquantum.compiler.frontends.python.views import (
     packed_locations,
     static_integer,
 )
+from flagquantum.compiler.frontends.structured.model import Value
 
 if TYPE_CHECKING:
     from flagquantum.compiler.frontends.python.program import _Body

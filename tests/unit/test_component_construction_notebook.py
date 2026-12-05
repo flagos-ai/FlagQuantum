@@ -12,7 +12,7 @@ from unittest.mock import patch
 import pytest
 import torch
 
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
 from flagquantum.drawer.resources import call_graph
 from flagquantum.simulation.unitary import get_unitary

@@ -15,14 +15,14 @@ from flagquantum.compiler.construction.analysis.ranges import (
     bitwise_width,
     unsigned_width,
 )
-from flagquantum.compiler.frontends._structured.model import (
+from flagquantum.compiler.frontends.structured.model import (
     INDEX,
     HybridProgram,
     IRType,
     Operation,
     ValueId,
 )
-from flagquantum.compiler.frontends._structured.verifier import (
+from flagquantum.compiler.frontends.structured.verifier import (
     Diagnostic,
     HybridVerificationError,
 )

@@ -11,9 +11,9 @@ from typing import Any
 import numpy as np
 import torch
 
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.lookup.qrom_component import qrom_program
 from flagquantum.compiler.registers.lookup.qrom_table import QromTable
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import verify_program_record
 from tests.unit.test_component_hierarchy_control import compare_layers
 from tests.unit.test_multi_control_component import atomic_leaves

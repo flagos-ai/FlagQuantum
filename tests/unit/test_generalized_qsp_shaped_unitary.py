@@ -36,7 +36,7 @@ from flagquantum.compiler.registers.component_rebindings import (
     split_word_function,
 )
 from flagquantum.compiler.registers.control.control_predicate import ControlRegister
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import Instruction
 from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.core.types.register_types import (
@@ -107,7 +107,7 @@ def shaped_unitary(
     )
     native_words = np.asarray(native.inputs["word"], dtype=object)
     source_words = np.asarray(source["word"], dtype=object)
-    from flagquantum.core.ir.program.register_bindings import RegisterBinding
+    from flagquantum.core.types.bindings import RegisterBinding
 
     native_bits: list[RegisterBinding] = []
     source_bits: list[Soquet] = []

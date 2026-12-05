@@ -9,10 +9,10 @@
 import numpy as np
 from numpy.typing import NDArray
 
+from flagquantum.core.types.bindings import RegisterBinding
 from flagquantum.core.types.registers import RegisterType
 
 from ....core.ir.program import ProgramRecord
-from ....core.ir.program.register_bindings import RegisterBinding
 from ..bits.bitwise_component import bitwise_word_program
 from ..bits.hamming_weight_component import hamming_weight_program
 from ..comparison.equality_component import equality_constant_program, equality_program

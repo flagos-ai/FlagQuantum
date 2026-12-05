@@ -19,12 +19,12 @@ from flagquantum.algorithms.estimation.mean_estimation_operator import (
     CodeForRandomVariable,
 )
 from flagquantum.compiler.formats.legacy_component_arguments import ControlSpecification
-from flagquantum.compiler.registers.lookup.arctan_lookup_component import (
-    arctan_lookup_program,
-)
-from flagquantum.compiler.registers.register_binding import (
+from flagquantum.compiler.registers.layout.register_binding import (
     BoundRegisterProgram,
     bind_register_program,
+)
+from flagquantum.compiler.registers.lookup.arctan_lookup_component import (
+    arctan_lookup_program,
 )
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
 from flagquantum.core.types.register_types import (

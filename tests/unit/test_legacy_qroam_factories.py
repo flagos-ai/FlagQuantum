@@ -18,6 +18,7 @@ import pytest
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.lookup.qroam_clean_component import (
     qroam_clean_program,
 )
@@ -25,7 +26,6 @@ from flagquantum.compiler.registers.lookup.qroam_resource_model import (
     source_qroam_measurement_erase_cost,
 )
 from flagquantum.compiler.registers.lookup.source_qroam_clean import QroamCleanTable
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import verify_program_record
 from flagquantum.ecosystem.legacy.qroam_factories import qroam_factories
 from flagquantum.ecosystem.legacy.word_factories import _rename_program

@@ -10,12 +10,12 @@ from flagquantum.compiler.construction.codegen.registers import (
 from flagquantum.compiler.construction.verification.register_profile import (
     verify_register_program,
 )
-from flagquantum.compiler.frontends._structured.model import (
+from flagquantum.compiler.frontends.structured.model import (
     Block,
     HybridProgram,
     Region,
 )
-from flagquantum.compiler.frontends._structured.verifier import HybridVerificationError
+from flagquantum.compiler.frontends.structured.verifier import HybridVerificationError
 from tests.register_program_cases import Registers
 
 pytestmark = pytest.mark.unit

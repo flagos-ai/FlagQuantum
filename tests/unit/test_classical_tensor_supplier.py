@@ -148,7 +148,9 @@ def test_complex_amplitudes_work_branch_roundtrip_and_append() -> None:
     from flagquantum.compiler.registers.component_tensor_expansion import (
         expand_components_for_tensor,
     )
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from tests.unit.measurement_checks import forced_branch
     from tests.unit.test_component_hierarchy_adjoint import wrapped_add
     from tests.unit.test_component_tensor_expansion import (

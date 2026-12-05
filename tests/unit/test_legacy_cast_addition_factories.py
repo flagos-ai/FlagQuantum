@@ -16,7 +16,7 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
 from flagquantum.compiler.registers.layout.cast_addition import cast_add_fixture
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import verify_program_record
 from flagquantum.ecosystem.legacy.cast_addition_factories import (
     cast_addition_factories,

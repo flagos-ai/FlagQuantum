@@ -18,7 +18,7 @@ from flagquantum import Circuit
 from flagquantum.compiler.registers.finite_field.addition_component import (
     field_addition_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program.physical_codec import native_program_to_dict
 from flagquantum.core.types.register_types import unsigned_register_type

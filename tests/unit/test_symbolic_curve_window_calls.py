@@ -29,7 +29,7 @@ from flagquantum.compiler.formats.legacy_component_library import (
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.ecosystem._elliptic_curve_window_library import (
     elliptic_curve_window_factories,
 )

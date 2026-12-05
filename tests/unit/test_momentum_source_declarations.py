@@ -31,7 +31,7 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
 from flagquantum.compiler.registers.component_definition_match import _named_definitions
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
 from flagquantum.ecosystem._nu_preparation_library import nu_preparation_factories
 from flagquantum.ecosystem._potential_preparation_library import (

@@ -23,7 +23,7 @@ from flagquantum.compiler.registers.finite_field.field_polynomial_component impo
 from flagquantum.compiler.registers.finite_field.field_polynomial_layout import (
     FieldPolynomialLayout,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import verify_program_record
 from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature
@@ -136,7 +136,7 @@ def test_nominal_coefficient_field_identity_and_mismatches() -> None:
 
 
 def test_consumed_polynomial_handle_cannot_be_reused() -> None:
-    from flagquantum.core.ir.program.register_bindings import RegisterBinding
+    from flagquantum.core.types.bindings import RegisterBinding
 
     packed = polynomial_type(1, 2)
     builder = ComponentProgramBuilder(Signature((Register("p", packed),)))

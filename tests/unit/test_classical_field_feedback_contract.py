@@ -21,7 +21,7 @@ from flagquantum.compiler.registers.component_classical_control import (
 from flagquantum.compiler.registers.component_feedback import (
     classical_bit_feedback_function,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.core.types.register_types import (

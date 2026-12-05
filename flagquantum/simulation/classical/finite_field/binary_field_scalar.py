@@ -6,7 +6,7 @@
 
 from typing import SupportsIndex, SupportsInt
 
-from flagquantum.core.types._binary_field import BinaryField
+from flagquantum.core.types.finite_field import BinaryField
 
 
 def binary_field_operand(value: object) -> int:

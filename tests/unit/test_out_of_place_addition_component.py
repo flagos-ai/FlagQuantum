@@ -22,7 +22,7 @@ from flagquantum.compiler.registers.arithmetic.out_of_place_add_resource_model i
 from flagquantum.compiler.registers.arithmetic.out_of_place_addition_component import (
     out_of_place_addition_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
 from flagquantum.core.types.signatures import Signature

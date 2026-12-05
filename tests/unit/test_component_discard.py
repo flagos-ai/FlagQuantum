@@ -23,8 +23,8 @@ from flagquantum.compiler.registers.component_tensor_expansion import (
     expand_component_root_for_tensor,
     expand_components_for_tensor,
 )
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.primitives.measurement import discard_qubit_ir
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import (
     FunctionRecord,

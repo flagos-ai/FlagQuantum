@@ -19,6 +19,7 @@ from flagquantum.compiler.registers.arithmetic.sparse_index_component import (
     banded_index_program,
     top_left_index_program,
 )
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.lookup.matrix_entry_component import (
     explicit_entry_program,
     uniform_entry_program,
@@ -26,7 +27,6 @@ from flagquantum.compiler.registers.lookup.matrix_entry_component import (
 from flagquantum.compiler.registers.preparation.sparse_matrix_component import (
     sparse_matrix_component_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
 from tests.unit.test_component_hierarchy_control import compare_layers
 from tests.unit.test_multi_control_component import atomic_leaves

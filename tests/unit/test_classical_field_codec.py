@@ -165,7 +165,9 @@ def test_typed_field_codecs_full_add_matrix_exact_gates_and_complex_append(
 
     from examples.algorithms.binary_field_arithmetic import FieldOperation
     from flagquantum.circuit import Circuit
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from tests.unit.test_binary_field_encoding import fixture
 
     field, dtype = field_pair(width, mode)

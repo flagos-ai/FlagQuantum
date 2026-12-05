@@ -8,8 +8,8 @@ import pytest
 
 from examples.synthesis.synthesis_offline_deployment import bell
 from flagquantum import synth
-from flagquantum.compiler.frontends._structured.model import HybridProgram
 from flagquantum.compiler.frontends.python.python import _QuantumFunction
+from flagquantum.compiler.frontends.structured.model import HybridProgram
 
 pytestmark = pytest.mark.unit
 CONSTRUCTION = "flagquantum.compiler.construction"

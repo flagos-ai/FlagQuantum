@@ -19,7 +19,7 @@ from flagquantum.compiler.registers.component_classical_vectors import (
     flank_component_with_classical_vectors,
 )
 from flagquantum.compiler.registers.component_graph import iter_component_calls
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import (
     ProgramRecord,
     verify_program_record,

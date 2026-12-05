@@ -37,7 +37,7 @@ from flagquantum.compiler.registers.comparison.linear_component import (
 from flagquantum.compiler.registers.comparison.ordering_component import (
     less_equal_program,
 )
-from flagquantum.compiler.registers.register_binding import (
+from flagquantum.compiler.registers.layout.register_binding import (
     BoundRegisterProgram,
     bind_register_program,
 )

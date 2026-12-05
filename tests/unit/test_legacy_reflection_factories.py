@@ -34,10 +34,10 @@ from flagquantum.compiler.registers.component_definition_match import (
     matches_component_definition,
 )
 from flagquantum.compiler.registers.component_gate_function import bit_gate_function
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.preparation.prepared_reflection_component import (
     prepared_reflection_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
 from flagquantum.core.types.register_types import quantum_bit_type

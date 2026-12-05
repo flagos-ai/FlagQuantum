@@ -33,7 +33,7 @@ from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.compiler.registers.arithmetic.addition_component import (
     addition_component_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.dynamic import DynamicCircuit
 
 record = addition_component_program(2)

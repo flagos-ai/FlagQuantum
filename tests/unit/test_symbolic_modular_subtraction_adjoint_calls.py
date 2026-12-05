@@ -13,7 +13,7 @@ except ModuleNotFoundError as _dependency_error:
 import pytest
 import sympy
 
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.types.register_types import montgomery_register_type
 from flagquantum.ecosystem.legacy.symbolic_modular_controls import (
     symbolic_modular_subtraction_program,

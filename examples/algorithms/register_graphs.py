@@ -19,7 +19,7 @@ from flagquantum.compiler.registers.control.control_predicate import ControlRegi
 from flagquantum.compiler.registers.control.multi_control import multi_and_stages
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
-from flagquantum.core.ir.program.register_bindings import RegisterBinding
+from flagquantum.core.types.bindings import RegisterBinding
 from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
 from flagquantum.core.types.signatures import Signature
 from flagquantum.drawer.components.classical_component_graph import (

@@ -215,7 +215,7 @@ def preflight_deployment(
 ) -> DeploymentPreflightReport:
     """Build and identity-check a deployment package without submitting it."""
 
-    from flagquantum.compute.remote.packages import validate_deployment_package
+    from flagquantum.compute.remote.package import validate_deployment_package
     from flagquantum.runtime.planner.deployment import create_deployment_package
 
     validation = _validate(circuit_or_ir, backend=backend)

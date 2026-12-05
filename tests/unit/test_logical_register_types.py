@@ -16,10 +16,8 @@ from flagquantum.core.ir.program.register_verifier import (
     executable_register_width,
     logical_register_width,
 )
-from flagquantum.core.types.register_types import (
-    bounded_unsigned_register_type,
-    fixed_point_register_type,
-)
+from flagquantum.core.types.fixed_point import fixed_point_register_type
+from flagquantum.core.types.register_types import bounded_unsigned_register_type
 from flagquantum.core.types.registers import Register, RegisterType
 
 pytestmark = [pytest.mark.unit]

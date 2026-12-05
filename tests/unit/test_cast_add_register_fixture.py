@@ -23,7 +23,7 @@ import torch
 from flagquantum.compiler.registers.layout.cast_addition import (
     cast_add_fixture as cast_add_fixture,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 
 
 @pytest.mark.unit

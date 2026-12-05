@@ -36,10 +36,10 @@ from flagquantum.compiler.registers.layout.component_workspace import (
     allocate_word_function,
     free_word_function,
 )
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.primitives.controlled_not import (
     cnot_with_controls_ir,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.core.types.register_types import quantum_bit_type

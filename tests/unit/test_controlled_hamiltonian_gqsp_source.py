@@ -545,6 +545,9 @@ def test_original_degree127_controlled_pair_and_retained_qpe_graph(
     from flagquantum.compiler.registers.control.hubbard_select_component import (
         hubbard_select_program,
     )
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from flagquantum.compiler.registers.phase.hamiltonian_gqsp_component import (
         retained_hamiltonian_gqsp_pair,
     )
@@ -560,7 +563,6 @@ def test_original_degree127_controlled_pair_and_retained_qpe_graph(
     from flagquantum.compiler.registers.preparation.hubbard_prepare_component import (
         hubbard_prepare_program,
     )
-    from flagquantum.compiler.registers.register_binding import bind_register_program
     from flagquantum.core.ir.program import verify_program_record
     from flagquantum.ecosystem._hubbard_walk_component_library import (
         capture_hubbard_walk_context,

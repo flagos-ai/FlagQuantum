@@ -12,7 +12,7 @@ from numbers import Integral
 from types import MappingProxyType
 from typing import Literal
 
-from flagquantum.compiler.frontends._structured import (
+from flagquantum.compiler.frontends.structured import (
     INDEX,
     capture_source,
     lower_dynamic_program,

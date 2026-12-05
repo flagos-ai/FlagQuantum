@@ -22,7 +22,7 @@ from flagquantum.compiler.registers.component_expansion import (
     expand_component_calls,
     expand_component_calls_once,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import (
     BlockRecord,
     FunctionRecord,
@@ -497,7 +497,7 @@ def test_composite_free_wrapper_keeps_current_layer_priority() -> None:
     signature = Signature([Register("reg", quantum_bit_type(), side=RegisterSide.LEFT)])
     builder = ComponentProgramBuilder(signature, name="free_wrapper")
     word = builder.inputs["reg"]
-    from flagquantum.core.ir.program.register_bindings import RegisterBinding
+    from flagquantum.core.types.bindings import RegisterBinding
 
     assert isinstance(word, RegisterBinding)
     builder.free(word)

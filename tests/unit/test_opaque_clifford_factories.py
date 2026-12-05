@@ -23,7 +23,7 @@ from flagquantum.compiler._component_trace.resource_generalization import (
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import verify_program_record
 from tests.unit.test_cirq_decomposition_file import locked_source as locked_source
 from tests.unit.test_legacy_arithmetic_factories import _factories, _library

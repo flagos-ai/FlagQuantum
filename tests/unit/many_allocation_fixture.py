@@ -11,7 +11,7 @@ from flagquantum.compiler.registers.component_builder import ComponentProgramBui
 from flagquantum.compiler.registers.component_gate_function import bit_gate_function
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
-from flagquantum.core.ir.program.register_bindings import RegisterBinding
+from flagquantum.core.types.bindings import RegisterBinding
 from flagquantum.core.types.register_types import quantum_bit_type
 from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature

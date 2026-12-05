@@ -16,16 +16,16 @@ from flagquantum.compiler.construction.verification.profile import uint_type
 from flagquantum.compiler.construction.verification.register_profile import (
     register_width,
 )
-from flagquantum.compiler.frontends._structured.model import (
+from flagquantum.compiler.frontends.python.ports import _Port
+from flagquantum.compiler.frontends.python.python import _error
+from flagquantum.compiler.frontends.python.views import _require_builtin, locations
+from flagquantum.compiler.frontends.structured.model import (
     INDEX,
     HybridProgram,
     Operation,
     Value,
     ValueId,
 )
-from flagquantum.compiler.frontends.python.ports import _Port
-from flagquantum.compiler.frontends.python.python import _error
-from flagquantum.compiler.frontends.python.views import _require_builtin, locations
 
 if TYPE_CHECKING:
     from flagquantum.compiler.frontends.python.program import _Body

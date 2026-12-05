@@ -508,8 +508,10 @@ def test_gate_workspace_context_replays_native_leases(
     from qualtran.bloqs.basic_gates import CNOT
 
     from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
-    from flagquantum.compiler.registers.register_binding import bind_register_program
-    from flagquantum.core.ir.program.register_bindings import RegisterBinding
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
+    from flagquantum.core.types.bindings import RegisterBinding
     from flagquantum.ecosystem.cirq._register_gate import RegisterCirqGate
     from tests.unit.test_register_program_lowering import packed_circuit
 
@@ -614,7 +616,7 @@ def test_gate_transfers_only_final_right_output_lease(
         integer_basis_function,
     )
     from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
-    from flagquantum.compiler.registers.register_binding import (
+    from flagquantum.compiler.registers.layout.register_binding import (
         WorkspaceEvent,
         bind_register_program,
     )
@@ -731,7 +733,7 @@ def test_gate_releases_left_input_without_freeing_caller_qid(
     from flagquantum.compiler.registers.component_basis_vectors import (
         integer_basis_function,
     )
-    from flagquantum.compiler.registers.register_binding import (
+    from flagquantum.compiler.registers.layout.register_binding import (
         WorkspaceEvent,
         bind_register_program,
     )
@@ -850,7 +852,7 @@ def test_cirq_feedback_replays_each_and_branch(
     import torch
     from qualtran.bloqs.mcmt import And
 
-    from flagquantum.compiler.registers.register_binding import (
+    from flagquantum.compiler.registers.layout.register_binding import (
         BoundRegisterProgram,
         WorkspaceEvent,
     )
@@ -1026,7 +1028,7 @@ def test_gate_feedback_snapshots_xor_and_remaps_workspace_offsets(cirq: Any) -> 
 
     import torch
 
-    from flagquantum.compiler.registers.register_binding import (
+    from flagquantum.compiler.registers.layout.register_binding import (
         BoundRegisterProgram,
         WorkspaceEvent,
     )
@@ -1113,7 +1115,7 @@ def test_cirq_guarded_measurement_preserves_the_inactive_instrument(cirq: Any) -
 
     import torch
 
-    from flagquantum.compiler.registers.register_binding import (
+    from flagquantum.compiler.registers.layout.register_binding import (
         BoundRegisterProgram,
         WorkspaceEvent,
     )
@@ -1460,7 +1462,7 @@ def test_cirq_register_value_identity_includes_workspace_instruction_offsets(
 ) -> None:
     from dataclasses import replace
 
-    from flagquantum.compiler.registers.register_binding import (
+    from flagquantum.compiler.registers.layout.register_binding import (
         BoundRegisterProgram,
         WorkspaceEvent,
     )
@@ -1485,7 +1487,7 @@ def test_cirq_dynamic_workspace_unitary_matches_frozen_cleanup_tensor(
 
     from qualtran.cirq_interop._bloq_to_cirq_test import ComputeUncompute
 
-    from flagquantum.compiler.registers.register_binding import (
+    from flagquantum.compiler.registers.layout.register_binding import (
         BoundRegisterProgram,
         WorkspaceEvent,
     )

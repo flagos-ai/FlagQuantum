@@ -19,7 +19,7 @@ from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.circuit import Circuit
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.component_classical import discard_word_function
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import FunctionRecord, Operation, ProgramRecord
 from flagquantum.core.types.register_types import (
     classical_bit_type,

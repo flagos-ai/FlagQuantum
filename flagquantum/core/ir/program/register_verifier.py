@@ -10,13 +10,13 @@ from collections.abc import Mapping
 from dataclasses import replace
 from typing import cast
 
+from flagquantum.core.types.fixed_point import fixed_point_register_type
 from flagquantum.core.types.register_compatibility import (
     check_register_types_consistent,
 )
 from flagquantum.core.types.register_types import (
     bounded_unsigned_register_type,
     classical_bit_type,
-    fixed_point_register_type,
     montgomery_register_type,
     ones_complement_register_type,
     quantum_bit_type,

@@ -15,7 +15,7 @@ from flagquantum.compiler.registers.comparison.equality_component import (
     equality_constant_program,
     equality_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.types.register_types import unsigned_register_type
 from flagquantum.dynamic import DynamicCircuit

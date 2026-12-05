@@ -34,7 +34,7 @@ from flagquantum.compiler.registers.comparison.controlled_linear_component impor
 from flagquantum.compiler.registers.component_definition_match import (
     matches_component_definition,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import verify_program_record
 from flagquantum.core.types.register_types import (
     signed_register_type,

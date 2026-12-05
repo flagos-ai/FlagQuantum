@@ -11,7 +11,7 @@ from flagquantum.compiler.construction.verification.profile import (
     _width,
     verify_construction,
 )
-from flagquantum.compiler.frontends._structured.model import HybridProgram, ValueId
+from flagquantum.compiler.frontends.structured.model import HybridProgram, ValueId
 
 OutputMode = Literal["value", "phase"]
 

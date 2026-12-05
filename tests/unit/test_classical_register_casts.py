@@ -23,7 +23,7 @@ from flagquantum.compiler.registers.component_classical_control import (
     classical_control_component_program,
 )
 from flagquantum.compiler.registers.layout.component_cast import cast_word_function
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import (
     BlockRecord,
     ConditionRef,

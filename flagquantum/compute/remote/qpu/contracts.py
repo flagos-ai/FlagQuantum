@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from typing import get_type_hints as _class_type_hints
 
-from flagquantum.compute.remote.packages import (
+from flagquantum.compute.remote.package import (
     CloudBackendProfile,
     DeploymentPackage,
     DeploymentPackageIdentityError,

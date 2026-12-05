@@ -17,7 +17,7 @@ from flagquantum.compiler.registers.layout.auto_partition import AutoPartition
 from flagquantum.compiler.registers.layout.controlled_auto_partition_component import (
     controlled_auto_partition_pair,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import verify_program_record
 from flagquantum.core.types.register_types import (
     opaque_register_type,

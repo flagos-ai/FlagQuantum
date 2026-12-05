@@ -23,6 +23,7 @@ from flagquantum.compiler._component_trace.resource_model import (
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.phase.hamming_weight_phasing import (
     source_hamming_weight_gradient_phasing_cost,
     source_hamming_weight_phasing_cost,
@@ -33,7 +34,6 @@ from flagquantum.compiler.registers.phase.phase_gradient import (
     source_phase_gradient_unitary_cost,
     source_symbolic_phase_gradient_cost,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import verify_program_record
 from flagquantum.ecosystem.legacy.hamming_phase_factories import (
     hamming_phase_factories,

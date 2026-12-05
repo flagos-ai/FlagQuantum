@@ -15,13 +15,13 @@ from math import sqrt
 
 import pytest
 
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.modular.montgomery_multiplication_component import (
     montgomery_multiplication_program,
 )
 from flagquantum.compiler.registers.modular.windowed_multiplication_component import (
     windowed_multiplication_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
 from tests.unit.sparse_register_execution import execute_sparse_register
 from tests.unit.test_component_hierarchy_control import compare_layers

@@ -18,11 +18,11 @@ import torch
 from flagquantum.compiler.registers.layout.packed_oracle_component import (
     packed_oracle_component_program,
 )
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.preparation.linear_combination_component import (
     linear_combination_component_program,
     linear_combination_signature,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
 from flagquantum.core.types.signatures import Signature
 from tests.unit.test_component_hierarchy_control import compare_layers

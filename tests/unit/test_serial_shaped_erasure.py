@@ -21,7 +21,7 @@ from flagquantum.compiler._component_trace.program_call_graph import (
 )
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.component_expansion import expand_component_calls
-from flagquantum.compiler.registers.register_binding import (
+from flagquantum.compiler.registers.layout.register_binding import (
     BoundRegisterProgram,
     bind_register_program,
 )

@@ -9,10 +9,8 @@ from typing import TypeAlias
 
 from sympy import pi, sqrt
 
-from flagquantum.core.types.register_types import (
-    fixed_point_register_type,
-    unsigned_register_type,
-)
+from flagquantum.core.types.fixed_point import fixed_point_register_type
+from flagquantum.core.types.register_types import unsigned_register_type
 from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature
 

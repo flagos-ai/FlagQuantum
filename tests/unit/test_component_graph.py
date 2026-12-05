@@ -26,7 +26,7 @@ from flagquantum.core.ir.program import (
     ProgramRecord,
     verify_program_record,
 )
-from flagquantum.core.ir.program.register_bindings import RegisterBinding
+from flagquantum.core.types.bindings import RegisterBinding
 from flagquantum.core.types.registers import Register, RegisterType
 from flagquantum.core.types.signatures import Signature
 from tests.unit.test_register_rebinding_contract import SourceRebindings
@@ -217,7 +217,9 @@ def test_traversal_and_copy_reject_outside_profile_before_results(failure: str) 
 def test_copy_keeps_directional_lifetimes_and_source_visitation(width: int) -> None:
     from qualtran import QUInt
 
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
 
     signature = Signature([Register("word", RegisterType("uint", width))])
     native = ComponentProgramBuilder(signature)

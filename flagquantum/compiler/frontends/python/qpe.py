@@ -12,12 +12,12 @@ from flagquantum.compiler.construction.semantics.qpe_control import (
 from flagquantum.compiler.construction.verification.register_profile import (
     register_width,
 )
-from flagquantum.compiler.frontends._structured.model import Operation, Value
 from flagquantum.compiler.frontends.python.evolution import flush_evolutions
 from flagquantum.compiler.frontends.python.phase import capture_polynomial_phase
 from flagquantum.compiler.frontends.python.ports import _resolve
 from flagquantum.compiler.frontends.python.python import _error
 from flagquantum.compiler.frontends.python.storage import require_root_storage
+from flagquantum.compiler.frontends.structured.model import Operation, Value
 
 if TYPE_CHECKING:
     from flagquantum.compiler.frontends.python.program import _Body

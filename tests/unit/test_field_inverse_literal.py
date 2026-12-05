@@ -31,7 +31,7 @@ from flagquantum.compiler.registers.finite_field.karatsuba_component import (
 from flagquantum.compiler.registers.finite_field.square_component import (
     field_square_decomposition_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.types.signatures import Signature
 from tests.unit.field_product_checks import product_source_stream
 from tests.unit.test_field_frobenius_component import dtype

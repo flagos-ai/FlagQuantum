@@ -20,7 +20,7 @@ from flagquantum.compiler.registers.comparison.less_equal import (
 from flagquantum.compiler.registers.comparison.ordering_component import (
     less_equal_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.qec.resources.estimation import estimate_ftqc_resources

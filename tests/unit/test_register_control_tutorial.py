@@ -26,7 +26,7 @@ from flagquantum.compiler.registers.control.control_predicate import ControlRegi
 from flagquantum.compiler.registers.control.controlled_component_resource_model import (
     controlled_component_cost,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import Instruction
 from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.core.types.signatures import Signature

@@ -13,7 +13,7 @@ import flagquantum as fq
 import flagquantum.deployment as deployment
 import flagquantum.errors as fqe
 from flagquantum.compiler import CouplingMap
-from flagquantum.compute.remote.packages import CloudBackendProfile
+from flagquantum.compute.remote.package import CloudBackendProfile
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.experimental.controlled_pauli import (

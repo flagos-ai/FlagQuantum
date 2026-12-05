@@ -29,7 +29,7 @@ from flagquantum.compiler.registers.layout.component_workspace import (
     allocate_word_function,
     free_word_function,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import (
     FunctionRecord,
     ProgramRecord,
@@ -40,10 +40,10 @@ from flagquantum.core.ir.program.register_verifier import (
     executable_classical_register_width,
     executable_register_width,
 )
+from flagquantum.core.types.fixed_point import fixed_point_register_type
 from flagquantum.core.types.register_types import (
     bounded_unsigned_register_type,
     classical_bounded_unsigned_register_type,
-    fixed_point_register_type,
     montgomery_register_type,
     opaque_register_type,
 )

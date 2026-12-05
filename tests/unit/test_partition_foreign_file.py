@@ -31,7 +31,7 @@ from flagquantum.compiler.registers.layout.component_partition import (
     partition_component_program,
     partition_signature,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import (
     FunctionRecord,
     ProgramRecord,

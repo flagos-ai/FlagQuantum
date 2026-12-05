@@ -24,7 +24,7 @@ from flagquantum.compiler._component_trace.program_call_graph import (
 from flagquantum.compiler.registers.arithmetic.conditional_addition_component import (
     conditional_addition_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
 from flagquantum.core.types.registers import RegisterSide, RegisterType

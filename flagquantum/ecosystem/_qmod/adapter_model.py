@@ -12,7 +12,7 @@ from typing import NoReturn
 from flagquantum.compiler.construction.semantics.numeric_expression import (
     WordExpression,
 )
-from flagquantum.compiler.frontends._structured.model import (
+from flagquantum.compiler.frontends.structured.model import (
     HybridProgram,
 )
 

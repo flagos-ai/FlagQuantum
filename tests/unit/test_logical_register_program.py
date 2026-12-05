@@ -16,25 +16,23 @@ import numpy as np
 import pytest
 
 from flagquantum.compiler.lowering.register_program import lower_register_program
-from flagquantum.compiler.registers.component_bindings import RegisterBindingError
+from flagquantum.compiler.registers.bindings import RegisterBindingError
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.component_expansion import expand_component_calls
 from flagquantum.compiler.registers.component_graph import (
     copy_component_program,
     iter_component_calls,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import (
     BlockRecord,
     FunctionRecord,
     ValueRef,
     verify_program_record,
 )
-from flagquantum.core.ir.program.register_bindings import RegisterBinding
-from flagquantum.core.types.register_types import (
-    bounded_unsigned_register_type,
-    fixed_point_register_type,
-)
+from flagquantum.core.types.bindings import RegisterBinding
+from flagquantum.core.types.fixed_point import fixed_point_register_type
+from flagquantum.core.types.register_types import bounded_unsigned_register_type
 from flagquantum.core.types.registers import Register, RegisterType
 from flagquantum.core.types.signatures import Signature
 from tests.unit.test_component_graph import _native_trace, _source_trace

@@ -14,9 +14,9 @@ except ModuleNotFoundError as _reference_import_error:
 import pytest
 import sympy
 
-from flagquantum.compiler.registers.component_bindings import create_register_bindings
+from flagquantum.compiler.registers.bindings import create_register_bindings
 from flagquantum.core.ir.program.model import ValueRef
-from flagquantum.core.ir.program.register_bindings import RegisterBinding
+from flagquantum.core.types.bindings import RegisterBinding
 from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
 from flagquantum.core.value_math import SymbolicInt
 from tests.unit.test_register_bindings import (
@@ -61,7 +61,7 @@ def create_source(
 def create_native(
     register: Register, available: set[RegisterBinding] | None = None
 ) -> RegisterBinding | NDArray[np.object_]:
-    from flagquantum.compiler.registers.component_bindings import (
+    from flagquantum.compiler.registers.bindings import (
         create_register_bindings,
     )
 
@@ -180,7 +180,7 @@ def test_allocator_visits_exactly_the_same_elements_and_preserves_fixed_identity
 
 
 def test_allocator_failure_retains_prior_definitions_and_availability() -> None:
-    from flagquantum.compiler.registers.component_bindings import (
+    from flagquantum.compiler.registers.bindings import (
         create_register_bindings,
     )
 

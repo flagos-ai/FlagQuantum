@@ -14,10 +14,7 @@ from flagquantum.compiler.registers.phase.phase_gradient import (
     phase_gradient_unitary_ir,
 )
 from flagquantum.core.ir import CircuitIR, Instruction
-from flagquantum.core.types.register_types import (
-    classical_fixed_point_register_type,
-    fixed_point_register_type,
-)
+from flagquantum.core.types.fixed_point import classical_fixed_point_register_type, fixed_point_register_type
 from flagquantum.simulation.encoding.fixed_point_encoding import (
     fixed_point_array_from_bits,
     fixed_point_array_to_bits,

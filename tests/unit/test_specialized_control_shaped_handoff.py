@@ -22,14 +22,14 @@ from flagquantum.compiler.registers.control.specialized_component_control import
     multi_controlled_component_program,
     specialized_component_control_system,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import (
     FunctionRecord,
     ProgramRecord,
     verify_program_record,
 )
-from flagquantum.core.ir.program.register_bindings import RegisterBinding
+from flagquantum.core.types.bindings import RegisterBinding
 from flagquantum.core.types.register_types import quantum_bit_type
 from flagquantum.core.types.registers import Register, RegisterType
 from flagquantum.core.types.signatures import Signature
@@ -442,7 +442,7 @@ def test_signed_fixed_target_executes_approved_storage_and_all_erasure_branches(
     from qualtran.resource_counting._bloq_counts import QECGatesCost
     from qualtran.resource_counting._costing import get_cost_value
 
-    from flagquantum.core.types.register_types import fixed_point_register_type
+    from flagquantum.core.types.fixed_point import fixed_point_register_type
 
     dtype = fixed_point_register_type(3, 1, signed=True)
     positive, original_positive = shaped_positive(dtype, QFxp(3, 1, signed=True), shape)
@@ -597,7 +597,7 @@ def test_full_array_partition_dependency_original_stream_and_logical_aliases(
     elif profile.startswith(("signed_fixed", "empty_fixed")):
         from qualtran._infra.data_types import QFxp
 
-        from flagquantum.core.types.register_types import fixed_point_register_type
+        from flagquantum.core.types.fixed_point import fixed_point_register_type
 
         signed = profile.startswith("signed_")
         fraction = int(

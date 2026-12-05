@@ -223,7 +223,9 @@ def test_actual_phase_bearing_component_provider_and_append_path(
     from flagquantum.compiler.registers.component_tensor_expansion import (
         expand_components_for_tensor,
     )
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from flagquantum.core.ir import CircuitIR, Instruction
     from flagquantum.core.ir.program import FunctionRecord
     from flagquantum.simulation.tensor_network.component_dense import (

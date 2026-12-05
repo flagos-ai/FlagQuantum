@@ -24,7 +24,7 @@ from flagquantum.compiler.registers.layout.packed_block_component import (
     tensor_product_block_component_program,
     unitary_block_component_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
 from flagquantum.ecosystem.legacy.unitary_block_factories import (
     unitary_block_factories,

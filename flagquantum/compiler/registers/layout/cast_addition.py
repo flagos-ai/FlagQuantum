@@ -5,10 +5,8 @@
 
 """Compose fixed-point bit storage casts around the shared unsigned adder."""
 
-from flagquantum.core.types.register_types import (
-    fixed_point_register_type,
-    unsigned_register_type,
-)
+from flagquantum.core.types.fixed_point import fixed_point_register_type
+from flagquantum.core.types.register_types import unsigned_register_type
 from flagquantum.core.types.signatures import Signature
 
 from ....core.ir.program import ProgramRecord

@@ -11,7 +11,7 @@ from flagquantum.compiler.construction.semantics.qpe_control import (
 from flagquantum.compiler.construction.verification.register_profile import (
     register_width,
 )
-from flagquantum.compiler.frontends._structured.model import Operation, Value
+from flagquantum.compiler.frontends.structured.model import Operation, Value
 
 from .angles import REAL_LITERAL
 from .syntax import Expression, Function, Statement, Token, reject

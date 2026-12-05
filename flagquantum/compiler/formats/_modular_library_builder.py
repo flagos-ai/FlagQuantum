@@ -11,6 +11,7 @@ from dataclasses import replace
 import numpy as np
 from numpy.typing import NDArray
 
+from flagquantum.core.types.bindings import RegisterBinding
 from flagquantum.core.types.register_types import (
     opaque_register_type,
     quantum_bit_type,
@@ -19,7 +20,6 @@ from flagquantum.core.types.registers import Register, RegisterSide, RegisterTyp
 from flagquantum.core.types.signatures import Signature
 
 from ...core.ir.program import FunctionRecord, ProgramRecord
-from ...core.ir.program.register_bindings import RegisterBinding
 from ...core.value_math import SymbolicInt
 from ..registers.component_builder import BindingCollection, ComponentProgramBuilder
 from .legacy_component_arguments import (

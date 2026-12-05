@@ -20,7 +20,7 @@ import flagquantum as fq
 from flagquantum.algorithms import HamiltonianTerm, VQEResult
 from flagquantum.compute.local import registry
 from flagquantum.compute.local.contracts import MemorySnapshot
-from flagquantum.compute.remote.packages import CloudBackendProfile, DeploymentPackage
+from flagquantum.compute.remote.package import CloudBackendProfile, DeploymentPackage
 from flagquantum.core.operators.registry import OperatorRegistry
 from flagquantum.runtime.results.counts import PauliMeasurementPlan
 from flagquantum.runtime.results.trajectories import MPSMonteCarloResult
@@ -394,7 +394,7 @@ sys.meta_path[:] = [finder for finder in sys.meta_path
                     if not getattr(finder, "__module__", "").startswith("__editable___flagquantum")]
 pairs = (
     ('flagquantum.compiler._torch', 'flagquantum.compiler.frontends.torch'),
-    ('flagquantum.compiler._hybrid', 'flagquantum.compiler.frontends._structured'),
+    ('flagquantum.compiler._hybrid', 'flagquantum.compiler.frontends.structured'),
     ('flagquantum.core._gate_methods', 'flagquantum.compiler.construction.gate_methods'),
     ('flagquantum.core._composition', 'flagquantum.compiler.construction.composition'),
     ('flagquantum.simulation.jax', 'flagquantum.simulation.numerics.jax'),

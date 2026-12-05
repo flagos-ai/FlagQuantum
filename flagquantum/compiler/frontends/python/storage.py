@@ -6,7 +6,6 @@ import ast
 from typing import TYPE_CHECKING
 
 from flagquantum.compiler.construction.program_types import QArray, QBit, QNum
-from flagquantum.compiler.frontends._structured.model import Operation
 from flagquantum.compiler.frontends.python.ports import (
     _annotation_node,
     _resolve,
@@ -14,6 +13,7 @@ from flagquantum.compiler.frontends.python.ports import (
 )
 from flagquantum.compiler.frontends.python.python import _error
 from flagquantum.compiler.frontends.python.views import gate_target
+from flagquantum.compiler.frontends.structured.model import Operation
 
 if TYPE_CHECKING:
     from flagquantum.compiler.frontends.python.program import _Body

@@ -35,7 +35,7 @@ from flagquantum.compiler.registers.arithmetic.grid_potential_signature import (
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.lookup.qrom_table import QromTable
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
-from flagquantum.core.ir.program.register_bindings import RegisterBinding
+from flagquantum.core.types.bindings import RegisterBinding
 from flagquantum.core.types.register_types import (
     bounded_unsigned_register_type,
     opaque_register_type,

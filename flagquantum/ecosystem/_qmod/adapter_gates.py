@@ -9,7 +9,7 @@ from flagquantum.compiler.construction.verification.register_profile import (
     euler_rotation,
     register_width,
 )
-from flagquantum.compiler.frontends._structured.model import (
+from flagquantum.compiler.frontends.structured.model import (
     Value,
 )
 

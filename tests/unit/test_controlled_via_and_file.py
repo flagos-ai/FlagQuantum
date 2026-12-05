@@ -25,7 +25,7 @@ from flagquantum.compiler.registers.component_control import quantum_control_sig
 from flagquantum.compiler.registers.control.controlled_component_resource_model import (
     controlled_component_cost,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import Instruction
 from flagquantum.core.types.register_types import (
     classical_bit_type,
@@ -264,7 +264,9 @@ def test_original_nested_x_uses_one_predicate_and_preserves_all_branches() -> No
         extend_component_control_system,
     )
     from flagquantum.compiler.registers.control.control_predicate import ControlRegister
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from flagquantum.core.ir import CircuitIR
 
     bit = quantum_bit_type()

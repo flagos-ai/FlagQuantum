@@ -3,7 +3,7 @@
 from collections import Counter
 from typing import Any
 
-from flagquantum.compiler.registers.register_binding import (
+from flagquantum.compiler.registers.layout.register_binding import (
     BoundRegisterProgram,
     bind_register_program,
 )

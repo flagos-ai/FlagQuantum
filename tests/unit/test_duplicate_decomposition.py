@@ -20,7 +20,7 @@ from examples.algorithms.duplicate_decomposition import (
     duplicate_catalog_program,
     duplicate_score,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.sorting.sorted_duplicates_component import (
     sorted_duplicates_program,
 )

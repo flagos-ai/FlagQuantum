@@ -21,8 +21,8 @@ from examples.algorithms.binary_field_arithmetic import FieldOperation
 from examples.algorithms.controlled_programs import controlled_x_program
 from flagquantum.circuit import Circuit
 from flagquantum.compiler.registers.control.control_predicate import ControlRegister
-from flagquantum.compiler.registers.register_binding import bind_register_program
-from flagquantum.core.types.register_types import fixed_point_register_type
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
+from flagquantum.core.types.fixed_point import fixed_point_register_type
 from flagquantum.core.types.registers import Register, RegisterType
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

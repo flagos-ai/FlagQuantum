@@ -30,7 +30,7 @@ from flagquantum.compiler.registers.arithmetic.constant_addition_component impor
 from flagquantum.compiler.registers.component_definition_match import (
     matches_component_definition,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.core.value_math import SymbolicInt
 from flagquantum.ecosystem._elliptic_curve_control_library import (

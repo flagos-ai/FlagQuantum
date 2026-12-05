@@ -9,12 +9,12 @@ from flagquantum.compiler.construction.verification.register_profile import (
     _verify_borrowed_effects,
     register_width,
 )
-from flagquantum.compiler.frontends._structured.model import Value
 from flagquantum.compiler.frontends.python.callback_effects import emit_callback_effects
 from flagquantum.compiler.frontends.python.classical import bind_helper
 from flagquantum.compiler.frontends.python.ports import program_ports
 from flagquantum.compiler.frontends.python.python import _error, _QuantumFunction
 from flagquantum.compiler.frontends.python.views import locations, packed_locations
+from flagquantum.compiler.frontends.structured.model import Value
 
 if TYPE_CHECKING:
     from flagquantum.compiler.frontends.python.program import _Body

@@ -22,25 +22,15 @@ This migration starts at merge commit `97eb9e9a27353f94da9806b2e31ef775b86c36ea`
 
 ## Layout comparison with the plan
 
-The product tree at `a3cecfe774ba02aa0fb653ab36014c8b543ca91a` contains 223 of the 238 literal paths listed in the plan. All twelve planned capability directories are present. The nine additional top-level packages (`deployment`, `lindblad`, `noise`, `observables`, `operators`, `realtime`, `remote`, `services`, and `testing`) provide historical imports or serialization locators. Their implementations are owned by the destination modules. The compatibility ledger records the exceptions and retirement conditions.
+The tree at `a3cecfe774ba02aa0fb653ab36014c8b543ca91a` contained 223 of the 238 literal paths listed under `flagquantum/` in the plan. The follow-up now matches 234 paths and retains all twelve planned capability directories.
 
-Paths in this table are relative to `flagquantum/`.
+The follow-up places logical bindings, integers, fixed-point metadata and finite fields in Core Types. Compiler Registers separates component port binding from physical layout, and the structured frontend uses its own `structured/` package. Simulation owns the shared random streams and packed words, Clifford propagation, and numerical Rydberg trajectories. Remote deployment packages live under `compute/remote/package.py`, QEC rotation costs under `qec/resources/rotation_cost.py`, and the synthesis workflow's numeric decoding under `synth/_numeric_readout.py`. The former `synth/_readout.py` remains retired, and generic distributions stay under `runtime/results/readout.py`. The superseded private files and imports are recorded in the relocation manifest.
 
-| Planned path | Current ownership |
-| --- | --- |
-| `core/types/bindings.py` | `core/ir/program/register_bindings.py` owns IR register bindings. |
-| `core/types/integers.py`, `core/types/fixed_point.py`, `core/types/finite_field.py` | `core/types/register_types.py` exposes the type families and uses the existing private fixed-width and binary-field modules. |
-| `compiler/frontends/python.py`, `compiler/frontends/structured.py` | `compiler/frontends/python/` and `compiler/frontends/_structured/` own the multi-module frontends. |
-| `compiler/registers/bindings.py` | `compiler/registers/register_binding.py` owns program parameter binding. |
-| `simulation/pauli_propagation/` | Existing Pauli operations live in `simulation/pauli.py` and backend-specific simulation code. A separate propagation package was not introduced by the migration. |
-| `simulation/dynamics/trajectories/` | `runtime/trajectories/` owns trajectory streams, distribution, and checkpoints. State update and sampling stay with the simulation backends. |
-| `simulation/_rng.py`, `simulation/_bit_packing.py` | `runtime/trajectories/rng.py` owns trajectory seeds. Physical basis streams and packed words are in `simulation/basis/physical_basis_rng.py` and `simulation/basis/_packed_word.py`. |
-| `compute/remote/package.py` | `compute/remote/packages.py` owns deployment packages and their validation. |
-| `runtime/executors/remote.py` | `compute/remote/` owns provider submission and execution. Runtime handles dynamic remote preflight and package sealing under `runtime/dynamic/`. |
-| `qec/resources/rotation_cost.py` | `qec/resources/rotation_synthesis.py` owns the rotation cost models. |
-| `synth/_readout.py` | The synthesis workflow uses the shared readout implementation in `runtime/results/readout.py`. |
+Two planned frontend files are packages (`compiler/frontends/python/` and `compiler/frontends/structured/`), as the plan allows for multi-module families. Provider submission and execution live under `compute/remote/`. Runtime owns remote preflight and package sealing under `runtime/dynamic/`. The current routing has no separate generic `runtime/executors/remote.py`.
 
-`Circuit.compose` and `Circuit.power` use the same Compiler Construction helper to create fresh instructions. The public wrappers still delegate execution and check their construction contracts, including the frozen composition refusal messages and qubit relabelling ownership.
+The nine additional top-level packages (`deployment`, `lindblad`, `noise`, `observables`, `operators`, `realtime`, `remote`, `services`, and `testing`) serve historical imports and serialization locators. The frozen public API records qualified names such as `flagquantum.noise.model.NoiseModel` and `flagquantum.deployment.cloud.deploy_circuit`. Retirement of a protected path needs an approved compatibility change under the plan's public API rules.
+
+`Circuit.compose` and `Circuit.power` use the same Compiler Construction helper to create fresh instructions. The public wrappers still check their construction contracts, including the frozen composition refusal messages and qubit relabelling ownership.
 
 ## Local qualification
 

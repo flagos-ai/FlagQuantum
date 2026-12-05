@@ -19,7 +19,7 @@ from flagquantum.compiler.registers.arithmetic.constant_addition_component impor
 )
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.component_power import binary_power_program
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.core.types.register_types import unsigned_register_type
 from flagquantum.core.types.signatures import Signature

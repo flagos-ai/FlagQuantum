@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from flagquantum.core.types._binary_field import BinaryField
+from flagquantum.core.types.finite_field import BinaryField
 from flagquantum.ecosystem.binary_fields import (
     binary_field_value,
     binary_polynomial_value,

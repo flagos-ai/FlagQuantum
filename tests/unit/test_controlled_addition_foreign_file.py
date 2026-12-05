@@ -34,7 +34,7 @@ from flagquantum.compiler.registers.component_graph import _namespace_helpers
 from flagquantum.compiler.registers.control.specialized_component_control import (
     multi_controlled_component_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
 from flagquantum.core.types.registers import Register, RegisterType

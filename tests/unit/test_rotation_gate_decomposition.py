@@ -20,6 +20,7 @@ from examples.algorithms import rotations_ui_export as native
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum import Circuit
 from flagquantum.compiler.registers.component_graph import copy_component_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.primitives.controlled_rotation import (
     controlled_rz_ir,
     controlled_z_power_ir,
@@ -28,7 +29,6 @@ from flagquantum.compiler.registers.primitives.controlled_rotation_component imp
     controlled_rz_program,
     controlled_z_power_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.parameters import Parameter
 from tests.unit.measurement_checks import forced_branch

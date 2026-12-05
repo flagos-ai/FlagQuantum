@@ -28,13 +28,13 @@ from flagquantum.compiler.registers.component_power import (
     power_word_program,
 )
 from flagquantum.compiler.registers.component_wire_graph import qubit_component_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.phase.qubitization_phase_estimation_component import (
     qubitization_phase_estimation_program,
 )
 from flagquantum.compiler.registers.phase.textbook_qft_component import (
     textbook_qft_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
 from flagquantum.core.types.register_types import (

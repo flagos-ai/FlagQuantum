@@ -17,10 +17,10 @@ from flagquantum.core.ir.program.register_verifier import (
     executable_classical_register_width,
     register_port_types,
 )
+from flagquantum.core.types.fixed_point import classical_fixed_point_register_type
 from flagquantum.core.types.register_types import (
     classical_bit_type,
     classical_bounded_unsigned_register_type,
-    classical_fixed_point_register_type,
     classical_montgomery_register_type,
     classical_ones_complement_register_type,
     classical_signed_register_type,

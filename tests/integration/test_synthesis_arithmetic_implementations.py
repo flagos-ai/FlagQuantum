@@ -21,8 +21,8 @@ from flagquantum.compiler.construction.codegen.arithmetic import (
     schedule_arithmetic,
 )
 from flagquantum.compiler.construction.codegen.registers import RegisterCandidate
-from flagquantum.compiler.frontends._structured.verifier import HybridVerificationError
 from flagquantum.compiler.frontends.python.python import capture
+from flagquantum.compiler.frontends.structured.verifier import HybridVerificationError
 from tests.synthesis_workflow_helpers import check_state
 
 pytestmark = pytest.mark.integration

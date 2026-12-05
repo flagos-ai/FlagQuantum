@@ -5,7 +5,7 @@ from dataclasses import replace
 import pytest
 
 from flagquantum.core.ir.program.register_verifier import executable_register_width
-from flagquantum.core.types.register_types import fixed_point_register_type
+from flagquantum.core.types.fixed_point import fixed_point_register_type
 from flagquantum.core.types.registers import RegisterType
 
 pytestmark = [pytest.mark.unit]

@@ -106,7 +106,9 @@ def test_source_ordered_copy_full_isometry_and_all_erasure_histories(
         )
         return record if adjoint else copy_component_program(record)
 
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
 
     inputs = (tuple(range(width)), tuple(range(width, 2 * width)))
     clean = tuple(range(3 * width + int(include_msb) - 1, 2 * width - 1, -1))

@@ -19,7 +19,7 @@ from flagquantum.compiler.registers.arithmetic.integer_square import integer_squ
 from flagquantum.compiler.registers.arithmetic.integer_square_component import (
     integer_square_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_register_subtraction import assert_source
 from tests.unit.test_weighted_columns_component import normalized_feedback

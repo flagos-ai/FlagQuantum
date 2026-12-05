@@ -14,12 +14,12 @@ from collections import Counter
 
 import pytest
 
-from flagquantum.compiler.registers.modular.modular_inverse_component import (
-    modular_inverse_program,
-)
-from flagquantum.compiler.registers.register_binding import (
+from flagquantum.compiler.registers.layout.register_binding import (
     BoundRegisterProgram,
     bind_register_program,
+)
+from flagquantum.compiler.registers.modular.modular_inverse_component import (
+    modular_inverse_program,
 )
 from flagquantum.core.ir import CircuitIR
 from tests.unit.inverse_component_checks import inverse_source_stream

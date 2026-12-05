@@ -16,7 +16,7 @@ from flagquantum.compiler.registers.modular.single_window_mod_mul import (
 from flagquantum.compiler.registers.modular.windowed_multiplication_component import (
     windowed_multiplication_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
 from flagquantum.dynamic import DynamicCircuit
 

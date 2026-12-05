@@ -31,7 +31,7 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
     ComponentFactory,
     resolve_component_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
 from flagquantum.ecosystem.legacy.bookkeeping_factories import (
     bookkeeping_factories,

@@ -26,11 +26,11 @@ from flagquantum.compiler.registers.arithmetic.constant_addition_component impor
 from flagquantum.compiler.registers.component_definition_match import (
     matches_component_definition,
 )
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.modular.additional_control_component import (
     additional_modular_addition_program,
     additional_modular_subtraction_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.core.types.register_types import (
     montgomery_register_type,

@@ -71,7 +71,7 @@ from flagquantum.compiler.registers.sorting.sorted_duplicates_resource_model imp
 )
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
-from flagquantum.core.ir.program.register_bindings import RegisterBinding
+from flagquantum.core.types.bindings import RegisterBinding
 from flagquantum.core.types.register_types import (
     opaque_register_type,
     quantum_bit_type,

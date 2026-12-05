@@ -16,7 +16,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from flagquantum.compute.remote.packages import CloudBackendProfile, DeploymentPackage
+from flagquantum.compute.remote.package import CloudBackendProfile, DeploymentPackage
 
 from .contracts import (
     DeploymentResult,

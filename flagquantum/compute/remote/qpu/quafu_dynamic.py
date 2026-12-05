@@ -14,7 +14,7 @@ from dataclasses import replace
 from datetime import datetime
 from typing import Any
 
-from flagquantum.compute.remote.packages import CloudBackendProfile
+from flagquantum.compute.remote.package import CloudBackendProfile
 from flagquantum.core.target_capabilities import (
     CapabilityFact,
     FactExposure,

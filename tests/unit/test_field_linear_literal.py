@@ -38,7 +38,7 @@ from flagquantum.compiler.registers.finite_field.monomial_component import (
     monomial_decomposition_program,
     monomial_multiplication_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.types._binary_matrix import BinaryMatrix
 from flagquantum.simulation.unitary import get_unitary
 from tests.unit.test_binary_linear_component import SourceCalls

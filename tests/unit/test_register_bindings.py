@@ -19,7 +19,7 @@ import pytest
 import sympy
 
 from flagquantum.core.ir.program.model import ValueRef
-from flagquantum.core.ir.program.register_bindings import RegisterBinding
+from flagquantum.core.types.bindings import RegisterBinding
 from flagquantum.core.types.registers import Register, RegisterType
 from flagquantum.core.value_math import SymbolicInt
 
@@ -141,7 +141,7 @@ class SourceContract:
 class NativeContract:
     @staticmethod
     def binding(register: Register, index: int | Index = ()) -> RegisterBinding:
-        from flagquantum.core.ir.program.register_bindings import RegisterBinding
+        from flagquantum.core.types.bindings import RegisterBinding
 
         return RegisterBinding(ValueRef("entry", 0, "qubit"), register, index)
 
@@ -159,7 +159,7 @@ class NativeContract:
         bindings: Mapping[str, object],
         visit: Callable[[RegisterBinding, BindingPort, Index], None],
     ) -> None:
-        from flagquantum.compiler.registers.component_bindings import (
+        from flagquantum.compiler.registers.bindings import (
             process_register_bindings,
         )
 
@@ -351,7 +351,7 @@ def test_real_builder_initial_bindings_match_native_port_trace(
 
 
 def test_native_binding_preserves_ssa_identity_without_mutation() -> None:
-    from flagquantum.core.ir.program.register_bindings import RegisterBinding
+    from flagquantum.core.types.bindings import RegisterBinding
 
     register = Register("word", RegisterType("uint", 3), (2,))
     value = ValueRef("entry", 7, "qubit")
@@ -440,7 +440,7 @@ def test_direction_is_selected_by_caller_not_binding_traversal(
 def test_shared_type_policy_is_called_after_actual_callback(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from flagquantum.compiler.registers import component_bindings
+    from flagquantum.compiler.registers import bindings
 
     register = Register("word", RegisterType("uint", 3))
     binding = NativeContract.binding(register)
@@ -450,8 +450,8 @@ def test_shared_type_policy_is_called_after_actual_callback(
         events.append((left, right))
         return False
 
-    monkeypatch.setattr(component_bindings, "check_register_types_consistent", reject)
-    with pytest.raises(component_bindings.RegisterBindingError):
+    monkeypatch.setattr(bindings, "check_register_types_consistent", reject)
+    with pytest.raises(bindings.RegisterBindingError):
         NativeContract.process(
             [register], {"word": binding}, lambda *args: events.append("visited")
         )

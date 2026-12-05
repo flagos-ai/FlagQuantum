@@ -22,7 +22,7 @@ from flagquantum.compiler.registers.finite_field.field_polynomial_layout import 
     FieldPolynomialLayout,
 )
 from flagquantum.compiler.registers.layout.partition import partition_register
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
 from flagquantum.ecosystem.cirq._register_emitter import import_register_emitter
 from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding

@@ -35,6 +35,7 @@ from flagquantum.algorithms.primitives.qft_phase_gradient import (
     qft_phase_gradient_requirements,
 )
 from flagquantum.compiler.registers.component_graph import copy_component_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.phase.approximate_qft_component import (
     approximate_qft_program,
 )
@@ -44,7 +45,6 @@ from flagquantum.compiler.registers.phase.gradient_qft_component import (
 from flagquantum.compiler.registers.phase.textbook_qft_component import (
     textbook_qft_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.ir.program import Operation, ProgramRecord
 from flagquantum.core.types.signatures import Signature

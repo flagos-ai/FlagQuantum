@@ -1,6 +1,6 @@
 """Quantum cloud deployment interfaces for FlagQuantum."""
 
-from flagquantum.compute.remote.packages import (
+from flagquantum.compute.remote.package import (
     CloudBackendProfile,
     DeploymentPackage,
     DeploymentPackageIdentityError,

@@ -11,10 +11,10 @@ from flagquantum.compiler.construction.semantics.cnf_phase import Clause, Locati
 from flagquantum.compiler.construction.verification.register_profile import (
     register_type,
 )
-from flagquantum.compiler.frontends._structured.model import Operation, Value, ValueId
 from flagquantum.compiler.frontends.python.phase import capture_polynomial_phase
 from flagquantum.compiler.frontends.python.python import _error
 from flagquantum.compiler.frontends.python.views import gate_target
+from flagquantum.compiler.frontends.structured.model import Operation, Value, ValueId
 
 if TYPE_CHECKING:
     from flagquantum.compiler.frontends.python.program import _Body

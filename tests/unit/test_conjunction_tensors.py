@@ -27,7 +27,7 @@ from flagquantum.compiler.registers.control.conjunction_program import (
     conjunction_program,
 )
 from flagquantum.compiler.registers.control.multi_control import multi_and_ir
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import FunctionRecord
 from flagquantum.core.types.signatures import Signature
 from flagquantum.drawer.tensor_network import tensor_index_occurrences

@@ -1,13 +1,13 @@
 """Published deployment imports and historical class/pickle locators."""
 
-from flagquantum.compute.remote.packages import (
+from flagquantum.compute.remote.package import (
     CloudBackendProfile as CloudBackendProfile,
 )
-from flagquantum.compute.remote.packages import DeploymentPackage as DeploymentPackage
-from flagquantum.compute.remote.packages import (
+from flagquantum.compute.remote.package import DeploymentPackage as DeploymentPackage
+from flagquantum.compute.remote.package import (
     DeploymentPackageIdentityError as DeploymentPackageIdentityError,
 )
-from flagquantum.compute.remote.packages import (
+from flagquantum.compute.remote.package import (
     validate_deployment_package as validate_deployment_package,
 )
 from flagquantum.runtime.planner.deployment import (

@@ -105,7 +105,9 @@ def test_array_edges_partial_direct_ports_and_original_dense(
 
     import flagquantum as fq
     from examples.algorithms.binary_field_arithmetic import FieldOperation
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
 
     record, source = fixture(width, shape)
     nodes, incoming, outgoing = component_tensor_nodes(
@@ -400,7 +402,9 @@ def test_fanin_and_disjoint_call_order_match_original_connections() -> None:
     from qualtran.simulation.tensor._dense import quimb_to_dense
     from qualtran.simulation.tensor._quimb import cbloq_to_quimb
 
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from flagquantum.core.ir.program import BlockRecord, Operation, ValueRef
 
     values = tuple(ValueRef("entry", i, "register") for i in range(4))

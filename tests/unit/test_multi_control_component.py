@@ -22,7 +22,7 @@ from flagquantum.compiler.registers.control.multi_control_component import (
     multi_control_x_program,
     multi_control_z_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import Instruction
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
 from flagquantum.core.types.registers import RegisterSide

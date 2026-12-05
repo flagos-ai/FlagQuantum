@@ -12,7 +12,7 @@ import flagquantum as fq
 from flagquantum.compiler.registers.finite_field.frobenius_component import (
     field_frobenius_program,
 )
-from flagquantum.compiler.registers.register_binding import (
+from flagquantum.compiler.registers.layout.register_binding import (
     BoundRegisterProgram,
     bind_register_program,
 )

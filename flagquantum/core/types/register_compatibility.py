@@ -8,7 +8,7 @@
 from enum import Enum
 from typing import cast
 
-from flagquantum.core.types.register_types import validate_fixed_point_parameters
+from flagquantum.core.types.fixed_point import validate_fixed_point_parameters
 from flagquantum.core.types.registers import RegisterType
 from flagquantum.core.value_math import SymbolicInt
 

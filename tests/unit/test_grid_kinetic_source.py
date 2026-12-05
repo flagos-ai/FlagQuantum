@@ -25,7 +25,7 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
 from flagquantum.compiler.registers.arithmetic.grid_kinetic_signature import (
     grid_kinetic_signature,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import (
     FunctionRecord,
     ProgramRecord,

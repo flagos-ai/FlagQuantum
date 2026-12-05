@@ -281,7 +281,9 @@ def test_binary_field_graph_full_table_matrix_and_append(width: int) -> None:
 
     from examples.algorithms.binary_field_arithmetic import FieldOperation
     from flagquantum.circuit import Circuit
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from flagquantum.simulation.classical.components.truth_table import (
         classical_truth_table,
     )

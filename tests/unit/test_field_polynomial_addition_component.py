@@ -32,7 +32,7 @@ from flagquantum.compiler.registers.finite_field.field_polynomial_layout import 
 from flagquantum.compiler.registers.finite_field.polynomial_addition_component import (
     field_polynomial_addition_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.types.registers import RegisterType
 from tests.unit.test_packed_field_polynomial_program import polynomial_type
 

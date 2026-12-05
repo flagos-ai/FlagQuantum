@@ -9,11 +9,11 @@ from flagquantum.compiler.construction.program_types import reset
 from flagquantum.compiler.construction.semantics.reset_cycles import (
     reset_cycle_template,
 )
-from flagquantum.compiler.frontends._structured.unitary_effects import PURE_EFFECTS
-from flagquantum.compiler.frontends._structured.verifier import HybridVerificationError
 from flagquantum.compiler.frontends.python.evolution import flush_evolutions
 from flagquantum.compiler.frontends.python.ports import _resolve
 from flagquantum.compiler.frontends.python.python import _error, _QuantumFunction
+from flagquantum.compiler.frontends.structured.unitary_effects import PURE_EFFECTS
+from flagquantum.compiler.frontends.structured.verifier import HybridVerificationError
 
 if TYPE_CHECKING:
     from flagquantum.compiler.frontends.python.program import _Body

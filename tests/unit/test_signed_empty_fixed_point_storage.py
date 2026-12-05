@@ -17,11 +17,11 @@ import torch
 
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.layout.component_cast import cast_word_function
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import verify_program_record
-from flagquantum.core.ir.program.register_bindings import RegisterBinding
 from flagquantum.core.ir.program.register_verifier import executable_register_width
-from flagquantum.core.types.register_types import fixed_point_register_type
+from flagquantum.core.types.bindings import RegisterBinding
+from flagquantum.core.types.fixed_point import fixed_point_register_type
 from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
 from flagquantum.core.types.signatures import Signature
 

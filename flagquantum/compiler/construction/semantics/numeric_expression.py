@@ -13,7 +13,7 @@ from flagquantum.compiler.construction.analysis.ranges import (
     unsigned_width,
 )
 from flagquantum.compiler.construction.verification.profile import uint_type
-from flagquantum.compiler.frontends._structured.model import (
+from flagquantum.compiler.frontends.structured.model import (
     INDEX,
     Block,
     HybridProgram,

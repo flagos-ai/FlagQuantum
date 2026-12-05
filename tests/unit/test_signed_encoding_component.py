@@ -26,7 +26,7 @@ from flagquantum.compiler.registers.bits.signed_encoding_component import (
 )
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.component_expansion import expand_component_calls
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import verify_program_record
 from flagquantum.core.types.registers import RegisterType
 from flagquantum.core.types.signatures import Signature

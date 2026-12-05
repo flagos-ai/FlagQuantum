@@ -7,12 +7,12 @@
 
 import numpy as np
 
+from flagquantum.core.types.bindings import RegisterBinding
 from flagquantum.core.types.register_types import quantum_bit_type
 from flagquantum.core.types.registers import RegisterType
 from flagquantum.core.types.signatures import Signature
 
 from ....core.ir.program import ProgramRecord
-from ....core.ir.program.register_bindings import RegisterBinding
 from ....core.ir.program.register_verifier import executable_register_width
 from ..arithmetic.constant_addition_component import constant_addition_program
 from ..bits.fanout_component import fanout_component_program

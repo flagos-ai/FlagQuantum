@@ -20,6 +20,7 @@ import pytest
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.lookup.qrom_declaration import QromDeclaration
 from flagquantum.compiler.registers.lookup.select_swap_callees import (
     SelectSwapRouteCall,
@@ -28,7 +29,6 @@ from flagquantum.compiler.registers.lookup.select_swap_callees import (
 from flagquantum.compiler.registers.lookup.select_swap_declaration import (
     SelectSwapDeclaration,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import verify_program_record
 from flagquantum.ecosystem.legacy.select_swap_factories import (
     select_swap_factories,

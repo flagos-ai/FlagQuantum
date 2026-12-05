@@ -29,6 +29,7 @@ from flagquantum.compiler.registers.component_rebindings import (
     adjoint_word_rebinding,
     split_word_function,
 )
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.phase.phase_gradient_component import (
     phase_gradient_unitary_program,
 )
@@ -38,7 +39,6 @@ from flagquantum.compiler.registers.phase.textbook_qft_component import (
 from flagquantum.compiler.registers.primitives.controlled_rotation_component import (
     controlled_rz_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
 from flagquantum.core.types.registers import Register, RegisterType
 from tests.unit.test_component_graph import _native_trace, _source_trace

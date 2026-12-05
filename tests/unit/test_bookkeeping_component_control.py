@@ -19,7 +19,7 @@ try:
 except ModuleNotFoundError as _reference_import_error:
     unavailable_reference(_reference_import_error)
 
-from flagquantum.compiler.registers.component_bindings import RegisterBindingError
+from flagquantum.compiler.registers.bindings import RegisterBindingError
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.component_rebindings import (
     join_word_function,
@@ -36,7 +36,7 @@ from flagquantum.compiler.registers.layout.component_workspace import (
     allocate_word_function,
     free_word_function,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.classical.dataflow import parse_classical_xor
 from flagquantum.core.ir.program import BlockRecord, FunctionRecord, ProgramRecord
 from flagquantum.core.types.register_types import (

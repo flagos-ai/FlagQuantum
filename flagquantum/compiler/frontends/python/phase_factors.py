@@ -24,8 +24,8 @@ from flagquantum.compiler.construction.verification.register_profile import (
     register_type,
     register_width,
 )
-from flagquantum.compiler.frontends._structured.model import Operation, Value, ValueId
 from flagquantum.compiler.frontends.python.python import _error
+from flagquantum.compiler.frontends.structured.model import Operation, Value, ValueId
 
 if TYPE_CHECKING:
     from flagquantum.compiler.frontends.python.program import _Body

@@ -7,11 +7,11 @@
 from collections import Counter
 from typing import Literal
 
+from flagquantum.simulation._rng import _mt19937_64_seed_sequence
 from flagquantum.simulation.basis._basis_simulation import (
     PackedBasisSimulation,
     _Circuit,
 )
-from flagquantum.simulation.basis.physical_basis_rng import _mt19937_64_seed_sequence
 
 WireKind = Literal["q", "b", "bool"]
 Wire = tuple[WireKind, int]

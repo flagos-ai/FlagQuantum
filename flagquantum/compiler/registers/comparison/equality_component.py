@@ -5,6 +5,7 @@
 
 """Retain integer views and literal multi-control equality calls."""
 
+from flagquantum.core.types.bindings import RegisterBinding
 from flagquantum.core.types.register_types import (
     quantum_bit_type,
     unsigned_register_type,
@@ -13,7 +14,6 @@ from flagquantum.core.types.registers import RegisterType
 from flagquantum.core.types.signatures import Signature
 
 from ....core.ir.program import ProgramRecord
-from ....core.ir.program.register_bindings import RegisterBinding
 from ....core.ir.program.register_verifier import executable_register_width
 from ..bits.bitwise_component import bitwise_word_program
 from ..component_adjoint import adjoint_component_calls

@@ -32,7 +32,7 @@ from flagquantum.compiler.registers.arithmetic.negation_component import (
     negation_program,
 )
 from flagquantum.compiler.registers.component_graph import _namespace_helpers
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
 from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature

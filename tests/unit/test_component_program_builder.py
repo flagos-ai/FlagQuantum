@@ -11,7 +11,7 @@ except ModuleNotFoundError as error:
 import pytest
 
 from flagquantum.compiler.lowering.register_program import lower_register_program
-from flagquantum.compiler.registers.component_bindings import (
+from flagquantum.compiler.registers.bindings import (
     RegisterBindingError,
 )
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder

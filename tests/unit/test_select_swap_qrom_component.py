@@ -19,11 +19,11 @@ from pathlib import Path
 import pytest
 import torch
 
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.lookup.select_swap_qrom_component import (
     select_swap_qrom_program,
 )
 from flagquantum.compiler.registers.lookup.source_qroam_clean import QroamCleanTable
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import Instruction
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_multi_control_component import MeasurementSlots

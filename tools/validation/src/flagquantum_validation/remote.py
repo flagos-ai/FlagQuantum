@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from flagquantum.circuit import Circuit
-from flagquantum.compute.remote.packages import (
+from flagquantum.compute.remote.package import (
     CloudBackendProfile,
     DeploymentPackage,
     validate_deployment_package,

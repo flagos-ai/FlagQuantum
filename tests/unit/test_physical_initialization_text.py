@@ -12,7 +12,7 @@ from flagquantum.compiler.formats.kmx.initialization import (
     parse_initializations,
 )
 from flagquantum.compiler.formats.kmx.kmx_circuit import read_kmx_circuit
-from flagquantum.core.types._fixed_width_integer import FixedWidthInteger
+from flagquantum.core.types.integers import FixedWidthInteger
 from flagquantum.ecosystem import kmx_sampling_init
 from flagquantum.simulation.basis.physical_basis_shots import sample_basis_batch
 

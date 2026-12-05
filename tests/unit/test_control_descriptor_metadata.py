@@ -17,7 +17,7 @@ from examples.algorithms.binary_field_arithmetic import FieldOperation
 from examples.algorithms.controlled_programs import controlled_x_program
 from flagquantum.circuit import Circuit
 from flagquantum.compiler.registers.control.control_predicate import ControlRegister
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.types.register_types import (
     classical_bit_type,
     classical_unsigned_register_type,

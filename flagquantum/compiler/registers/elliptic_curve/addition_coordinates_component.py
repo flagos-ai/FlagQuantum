@@ -4,10 +4,10 @@
 
 """Compose the controlled coordinate differences and erase the tripling word."""
 
+from flagquantum.core.types.bindings import RegisterBinding
 from flagquantum.core.types.signatures import Signature
 
 from ....core.ir.program import ProgramRecord
-from ....core.ir.program.register_bindings import RegisterBinding
 from ..component_builder import ComponentProgramBuilder
 from ._word_copy import copy_word
 

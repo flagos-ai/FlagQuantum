@@ -26,7 +26,7 @@ from flagquantum.compiler.registers.comparison.compare_exchange_component import
 from flagquantum.compiler.registers.comparison.parallel_comparison_component import (
     parallel_comparison_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.sorting.bitonic_merge_component import (
     bitonic_merge_program,
 )

@@ -35,7 +35,7 @@ the three-bit two's-complement encoding of -1 is pattern 7.
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum import Circuit
 from flagquantum.compiler.registers.bits.bitwise_component import bitwise_word_program
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.types.registers import RegisterType
 
 program = bitwise_word_program(RegisterType("signed", 3), "xor_constant", pattern=7)

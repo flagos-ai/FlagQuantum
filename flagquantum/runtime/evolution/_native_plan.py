@@ -79,7 +79,9 @@ def native_request(
             "flagos",
         }:
             raise CapabilityError("presence dynamics requires CPU complex128")
-        from flagquantum.simulation.dynamics.rydberg_presence import _presence_model
+        from flagquantum.simulation.dynamics.trajectories.rydberg_presence import (
+            _presence_model,
+        )
 
         numeric, bindings, _ = _presence_model(
             record, times, parameter_values=parameter_values, device=device

@@ -79,9 +79,9 @@ from typing import Literal
 
 import torch
 
-from flagquantum.compiler.frontends._structured import INDEX as INDEX
-from flagquantum.compiler.frontends._structured import capture_source as capture_source
-from flagquantum.compiler.frontends._structured import (
+from flagquantum.compiler.frontends.structured import INDEX as INDEX
+from flagquantum.compiler.frontends.structured import capture_source as capture_source
+from flagquantum.compiler.frontends.structured import (
     lower_dynamic_program as lower_dynamic_program,
 )
 from flagquantum.core.ir.circuit import CircuitIR, Instruction

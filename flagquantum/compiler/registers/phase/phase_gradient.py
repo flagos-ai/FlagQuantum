@@ -11,10 +11,8 @@ from math import isfinite, pi
 from typing import cast
 
 from flagquantum.core.ir.circuit import Instruction
-from flagquantum.core.types.register_types import (
-    fixed_point_register_type,
-    quantum_bit_type,
-)
+from flagquantum.core.types.fixed_point import fixed_point_register_type
+from flagquantum.core.types.register_types import quantum_bit_type
 from flagquantum.core.types.registers import Register, RegisterSide
 from flagquantum.core.types.signatures import Signature
 

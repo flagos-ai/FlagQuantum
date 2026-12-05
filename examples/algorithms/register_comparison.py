@@ -17,7 +17,7 @@ from flagquantum.compiler.registers.comparison.constant_component import (
 from flagquantum.compiler.registers.comparison.less_than import (
     less_than_constant_workspace_size,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.experimental.dynamic import run_dynamic

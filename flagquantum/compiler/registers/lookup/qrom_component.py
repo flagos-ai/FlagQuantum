@@ -8,10 +8,10 @@ from typing import cast
 
 import numpy as np
 
+from flagquantum.core.types.bindings import RegisterBinding
 from flagquantum.core.types.register_types import unsigned_register_type
 
 from ....core.ir.program import FunctionRecord, ProgramRecord
-from ....core.ir.program.register_bindings import RegisterBinding
 from ..bits.bitwise_component import bitwise_word_program
 from ..bits.bitwise_component_control import controlled_bitwise_word_program
 from ..component_builder import BindingCollection, ComponentProgramBuilder

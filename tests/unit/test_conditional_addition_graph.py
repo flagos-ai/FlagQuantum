@@ -17,7 +17,7 @@ from flagquantum.compiler.registers.arithmetic.conditional_addition_graph import
 )
 from flagquantum.compiler.registers.bits.bitwise_component import bitwise_word_program
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.types.register_types import (
     quantum_bit_type,
     unsigned_register_type,

@@ -8,7 +8,7 @@ import torch
 from flagquantum.compiler.construction.semantics.clean_unitary_proof import (
     verify_clean_unitary,
 )
-from flagquantum.compiler.frontends._structured.model import HybridProgram
+from flagquantum.compiler.frontends.structured.model import HybridProgram
 
 from .syntax import Expression, Function, Statement, Token, reject
 from .unary_selection_proof import _calls, _reachable

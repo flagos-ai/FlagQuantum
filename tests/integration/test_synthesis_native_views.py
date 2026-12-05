@@ -10,8 +10,8 @@ import torch
 
 import flagquantum as fq
 from flagquantum import synth
-from flagquantum.compiler.frontends._structured.verifier import HybridVerificationError
 from flagquantum.compiler.frontends.python.python import _QuantumFunction
+from flagquantum.compiler.frontends.structured.verifier import HybridVerificationError
 from flagquantum.synth import (
     CRX,
     CX,

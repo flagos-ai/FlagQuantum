@@ -17,7 +17,7 @@ from flagquantum.compiler.registers.control.control_predicate import ControlRegi
 from flagquantum.compiler.registers.control.controlled_predicate_component import (
     positive_controlled_predicate_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.types.register_types import (
     quantum_bit_type,
     unsigned_register_type,

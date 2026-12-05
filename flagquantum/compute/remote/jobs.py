@@ -28,7 +28,7 @@ from .qpu.quafu import QuafuProvider
 
 if TYPE_CHECKING:
     from flagquantum.circuit import Circuit
-    from flagquantum.compute.remote.packages import DeploymentPackage
+    from flagquantum.compute.remote.package import DeploymentPackage
     from flagquantum.core.ir.circuit import CircuitIR
     from flagquantum.core.measurement import OutputRequest
 
@@ -467,7 +467,7 @@ def _prepare_quafu_package(
     name: str | None,
     collection: bool = False,
 ) -> tuple[DeploymentPackage, tuple[int, ...], str | None]:
-    from flagquantum.compute.remote.packages import CloudBackendProfile
+    from flagquantum.compute.remote.package import CloudBackendProfile
     from flagquantum.runtime.planner.deployment import create_deployment_package
 
     from .qpu.execution import validate_quafu_output

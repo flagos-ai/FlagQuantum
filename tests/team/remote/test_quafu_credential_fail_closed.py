@@ -8,7 +8,7 @@ import pytest
 
 import flagquantum as fq
 import flagquantum.deployment as fqd
-from flagquantum.compute.remote.packages import CloudBackendProfile
+from flagquantum.compute.remote.package import CloudBackendProfile
 from flagquantum.compute.remote.qpu import _quafu_sdk
 from flagquantum.compute.remote.qpu.contracts import ProviderTaskHandle
 from flagquantum.compute.remote.qpu.quafu import QuafuProvider

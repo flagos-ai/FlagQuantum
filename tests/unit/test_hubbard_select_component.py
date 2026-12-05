@@ -23,7 +23,7 @@ from flagquantum.algorithms.many_body.hubbard.spin_up import HubbardSpinUpZ
 from flagquantum.algorithms.many_body.hubbard.spin_up_component import (
     hubbard_spin_up_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
 from tests.unit.test_component_hierarchy_control import compare_layers

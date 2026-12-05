@@ -54,7 +54,7 @@ from flagquantum.compiler.topology.directed_topology import (
     DirectedCouplingMap,
     route_to_directed_topology,
 )
-from flagquantum.compute.remote.packages import CloudBackendProfile
+from flagquantum.compute.remote.package import CloudBackendProfile
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic import (
     create_dynamic_deployment_package,

@@ -33,7 +33,7 @@ from flagquantum.compiler.construction.verification.register_profile import (
     unitary_matrix,
     verify_operation_attributes,
 )
-from flagquantum.compiler.frontends._structured.model import (
+from flagquantum.compiler.frontends.structured.model import (
     QUANTUM_EFFECT,
     HybridProgram,
     Operation,

@@ -26,7 +26,7 @@ from flagquantum.compiler.registers.component_graph import (
     _elements,
     iter_component_calls,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import verify_program_record
 from flagquantum.ecosystem._single_factorization_library import (
     single_factorization_factories,

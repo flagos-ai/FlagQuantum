@@ -19,7 +19,7 @@ import flagquantum.compute.remote as fqr
 import flagquantum.deployment as fqd
 import flagquantum.runtime as fqrt
 from flagquantum.compute.remote import HttpQuantumProvider, QuafuProvider
-from flagquantum.compute.remote.packages import CloudBackendProfile
+from flagquantum.compute.remote.package import CloudBackendProfile
 from flagquantum.ecosystem.extensions import ProviderExtension
 from flagquantum.runtime.results import ExecutionResult
 from flagquantum.runtime.target_execution import TargetExecutionResult

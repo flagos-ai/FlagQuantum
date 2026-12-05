@@ -59,7 +59,7 @@ from ...construction.verification.register_profile import (
     register_width,
     verify_register_program,
 )
-from .._structured.model import (
+from ..structured.model import (
     QUANTUM_EFFECT,
     Block,
     HybridProgram,

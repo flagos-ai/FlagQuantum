@@ -4,7 +4,7 @@ import pytest
 
 from flagquantum.compiler.construction.codegen.arithmetic import lower_arithmetic
 from flagquantum.compiler.construction.verification.profile import uint_type
-from flagquantum.compiler.frontends._structured.model import (
+from flagquantum.compiler.frontends.structured.model import (
     INDEX,
     Block,
     HybridProgram,
@@ -14,7 +14,7 @@ from flagquantum.compiler.frontends._structured.model import (
     Value,
     ValueId,
 )
-from flagquantum.compiler.frontends._structured.verifier import HybridVerificationError
+from flagquantum.compiler.frontends.structured.verifier import HybridVerificationError
 from flagquantum.compiler.registers.arithmetic._arithmetic_kernels import (
     multiply_accumulate,
 )

@@ -11,8 +11,8 @@ from flagquantum import synth
 from flagquantum.compiler.construction.verification.register_profile import (
     verify_register_program,
 )
-from flagquantum.compiler.frontends._structured.verifier import HybridVerificationError
 from flagquantum.compiler.frontends.python.program import capture_program
+from flagquantum.compiler.frontends.structured.verifier import HybridVerificationError
 from flagquantum.errors import PlanningError
 from tests.integration.test_synthesis_native_exact_numbers import definition
 

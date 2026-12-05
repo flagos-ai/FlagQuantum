@@ -40,7 +40,7 @@ from flagquantum.compiler.registers.control.conjunction_program import (
     conjunction_program,
 )
 from flagquantum.compiler.registers.control.control_predicate import ControlRegister
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
 from flagquantum.core.types.register_types import unsigned_register_type
 from flagquantum.core.types.registers import Register

@@ -6,11 +6,11 @@
 
 from collections.abc import Callable
 
+from flagquantum.core.types.bindings import RegisterBinding
 from flagquantum.core.types.registers import RegisterType
 from flagquantum.core.types.signatures import Signature
 
 from ....core.ir.program import ProgramRecord
-from ....core.ir.program.register_bindings import RegisterBinding
 from ..component_builder import BindingCollection, ComponentProgramBuilder
 
 

@@ -14,6 +14,12 @@ from typing import TYPE_CHECKING
 import numpy as np
 from numpy.typing import NDArray
 
+from flagquantum.compiler.registers.bindings import (
+    RegisterBindingError,
+    create_register_bindings,
+    process_register_bindings,
+)
+from flagquantum.core.types.bindings import RegisterBinding
 from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
 from flagquantum.core.types.signatures import Signature
 
@@ -25,13 +31,7 @@ from ...core.ir.program import (
     ValueRef,
     verify_program_record,
 )
-from ...core.ir.program.register_bindings import RegisterBinding
 from ...core.ir.program.register_verifier import register_port_types
-from .component_bindings import (
-    RegisterBindingError,
-    create_register_bindings,
-    process_register_bindings,
-)
 from .component_imports import prepare_component_import
 from .component_rebindings import join_word_function, split_word_function
 from .component_signature import infer_output_registers

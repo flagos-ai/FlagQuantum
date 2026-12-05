@@ -29,7 +29,7 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
 )
 from flagquantum.compiler.formats.legacy_registers import deserialize_register
 from flagquantum.compiler.registers.component_graph import _namespace_helpers
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
 from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature

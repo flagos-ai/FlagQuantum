@@ -22,7 +22,7 @@ from flagquantum.compiler.registers.finite_field.product_erasure_program import 
 from flagquantum.compiler.registers.layout.classical_storage import (
     bind_classical_scratch,
 )
-from flagquantum.compiler.registers.register_binding import (
+from flagquantum.compiler.registers.layout.register_binding import (
     BoundRegisterProgram,
     bind_register_program,
 )

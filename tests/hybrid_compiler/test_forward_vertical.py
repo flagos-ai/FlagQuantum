@@ -4,7 +4,7 @@ import pytest
 import torch
 
 import flagquantum as fq
-from flagquantum.compiler.frontends._structured import (
+from flagquantum.compiler.frontends.structured import (
     SpecializationError,
     capture_source,
     specialize_and_lower,

@@ -231,7 +231,9 @@ def test_shared_binding_guards_do_not_disappear_with_opaque_validation() -> None
 def test_physical_identity_full_matrix_append_and_clean_spectator(width: int) -> None:
     from examples.algorithms.binary_field_arithmetic import FieldOperation
     from flagquantum.circuit import Circuit
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
 
     record = identity_record(width)
     matrix = np.zeros((2**width, 2**width), dtype=complex)

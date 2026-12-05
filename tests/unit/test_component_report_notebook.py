@@ -29,7 +29,7 @@ from flagquantum_validation.notebook_execution import execute_notebook_node
 
 from examples.algorithms.register_component_tutorial import WordSwap
 from flagquantum.circuit import Circuit
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from tests.unit.test_development_tools import REFERENCE
 from tests.unit.test_notebook_execution import configure_kernel_environment
 from tools.ci.ftqc_source_inputs import FTQC_SOURCE_INVENTORY

@@ -10,8 +10,8 @@ from typing import Literal
 from flagquantum.compiler.formats.kmx.kmx_circuit import KmxCircuit
 from flagquantum.core.types._binary_matrix import BinaryMatrix
 from flagquantum.simulation.basis._basis_simulation import PackedBasisSimulation
-from flagquantum.simulation.basis._packed_word import pack_lanes
-from flagquantum.simulation.basis.physical_basis_rng import _mt19937_64
+from flagquantum.simulation._bit_packing import pack_lanes
+from flagquantum.simulation._rng import _mt19937_64
 
 SimulationWorkload = Literal["sample", "counting", "populates"]
 

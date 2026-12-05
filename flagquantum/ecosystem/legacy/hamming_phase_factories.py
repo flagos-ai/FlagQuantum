@@ -23,10 +23,8 @@ from flagquantum.compiler.registers.phase.qvr_phase_gradient import (
     source_qvr_gradient_bound,
 )
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
-from flagquantum.core.types.register_types import (
-    fixed_point_register_type,
-    unsigned_register_type,
-)
+from flagquantum.core.types.fixed_point import fixed_point_register_type
+from flagquantum.core.types.register_types import unsigned_register_type
 from flagquantum.core.types.registers import Register
 from flagquantum.ecosystem.legacy.modular_addition_factories import _integer
 from flagquantum.ecosystem.legacy.qvr_factories import qvr_factories

@@ -35,7 +35,7 @@ from flagquantum.compiler.registers.sorting.symmetric_difference_declaration imp
     source_symmetric_difference_resource_formula,
 )
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
-from flagquantum.core.ir.program.register_bindings import RegisterBinding
+from flagquantum.core.types.bindings import RegisterBinding
 from flagquantum.core.types.register_types import (
     quantum_bit_type,
     unsigned_register_type,

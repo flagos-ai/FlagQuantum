@@ -20,7 +20,7 @@ from flagquantum.compiler.registers.component_rebindings import (
     join_word_function,
     split_word_function,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.types.register_types import (
     opaque_register_type,
     quantum_bit_type,

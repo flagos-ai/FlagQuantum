@@ -16,7 +16,7 @@ from flagquantum.compiler.registers.arithmetic.subtraction_component import (
     subtract_from_program,
     subtraction_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.types.registers import RegisterType
 from flagquantum.dynamic import DynamicCircuit

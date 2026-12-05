@@ -21,7 +21,7 @@ from flagquantum.compiler.construction.verification.profile import (
     _positive_integer,
     verify_construction,
 )
-from flagquantum.compiler.frontends._structured.model import (
+from flagquantum.compiler.frontends.structured.model import (
     QUANTUM_EFFECT,
     Block,
     HybridProgram,

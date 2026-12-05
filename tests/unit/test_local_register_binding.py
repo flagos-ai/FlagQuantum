@@ -15,14 +15,14 @@ from typing import Any
 
 import pytest
 
-from flagquantum.compiler.registers._local_register_binding import (
-    _bind_local_register_program,
-)
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.component_gate_function import bit_gate_function
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout._local_register_binding import (
+    _bind_local_register_program,
+)
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR, Instruction
-from flagquantum.core.ir.program.register_bindings import RegisterBinding
+from flagquantum.core.types.bindings import RegisterBinding
 from flagquantum.core.types.register_types import quantum_bit_type
 from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature
@@ -33,8 +33,8 @@ pytestmark = pytest.mark.unit
 def test_repeated_quantum_calls_keep_only_live_physical_bindings(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from flagquantum.compiler.registers import register_binding
     from flagquantum.compiler.registers.component_power import binary_power_program
+    from flagquantum.compiler.registers.layout import register_binding
     from flagquantum.core.ir.program import ProgramRecord
 
     observed: list[int] = []
@@ -200,10 +200,10 @@ def test_registerless_scalar_export_replays_its_clean_lease() -> None:
 
 @pytest.mark.parametrize("dirty", [False, True])
 def test_shared_allocation_capacity_reuses_released_storage(dirty: bool) -> None:
-    from flagquantum.compiler.registers._local_register_binding import (
+    from flagquantum.compiler.registers.component_power import binary_power_program
+    from flagquantum.compiler.registers.layout._local_register_binding import (
         _allocation_capacity,
     )
-    from flagquantum.compiler.registers.component_power import binary_power_program
 
     bit = quantum_bit_type()
     builder = ComponentProgramBuilder(Signature((Register("data", bit),)))
@@ -219,10 +219,10 @@ def test_shared_allocation_capacity_reuses_released_storage(dirty: bool) -> None
 
 @pytest.mark.parametrize("dirty", [False, True])
 def test_shared_capacity_bounds_literal_expanded_allocation_sum(dirty: bool) -> None:
-    from flagquantum.compiler.registers._local_register_binding import (
+    from flagquantum.compiler.registers.component_power import binary_power_program
+    from flagquantum.compiler.registers.layout._local_register_binding import (
         _allocation_capacity,
     )
-    from flagquantum.compiler.registers.component_power import binary_power_program
     from flagquantum.core.ir.program.register_verifier import executable_register_width
 
     bit = quantum_bit_type()
@@ -250,7 +250,7 @@ def test_shared_capacity_bounds_literal_expanded_allocation_sum(dirty: bool) -> 
 
 
 def test_local_capacity_retains_unreleased_call_outputs() -> None:
-    from flagquantum.compiler.registers._local_register_binding import (
+    from flagquantum.compiler.registers.layout._local_register_binding import (
         _allocation_capacity,
     )
     from flagquantum.core.types.registers import RegisterSide
@@ -287,9 +287,11 @@ def test_local_capacity_returns_mixed_word_to_original_pools(dirty: bool) -> Non
 def test_local_dense_binding_reuses_materialized_stream(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from flagquantum.compiler.registers import _local_register_binding as local
     from flagquantum.compiler.registers.component_power import binary_power_program
-    from flagquantum.compiler.registers.register_binding import BoundRegisterProgram
+    from flagquantum.compiler.registers.layout import _local_register_binding as local
+    from flagquantum.compiler.registers.layout.register_binding import (
+        BoundRegisterProgram,
+    )
     from flagquantum.core.ir.program import ProgramRecord
 
     captured: list[BoundRegisterProgram] = []
@@ -318,8 +320,8 @@ def test_local_dense_binding_reuses_materialized_stream(
 def test_sparse_compaction_retains_unchanged_instruction_and_event_objects(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from flagquantum.compiler.registers import _local_register_binding as local
-    from flagquantum.compiler.registers.register_binding import (
+    from flagquantum.compiler.registers.layout import _local_register_binding as local
+    from flagquantum.compiler.registers.layout.register_binding import (
         BoundRegisterProgram,
         WorkspaceEvent,
     )

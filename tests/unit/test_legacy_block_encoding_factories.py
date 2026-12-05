@@ -28,13 +28,13 @@ from flagquantum.compiler.registers.component_builder import (
     ComponentProgramBuilder,
 )
 from flagquantum.compiler.registers.component_control import ControlAdder
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.primitives.controlled_rotation_component import (
     controlled_z_power_program,
 )
 from flagquantum.compiler.registers.primitives.pauli_rotation_component import (
     z_power_function,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import (
     FunctionRecord,
     ProgramRecord,

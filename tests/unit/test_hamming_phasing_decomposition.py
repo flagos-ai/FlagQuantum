@@ -24,10 +24,10 @@ from examples.algorithms.binary_field_arithmetic import FieldOperation
 from examples.algorithms.hamming_phasing_catalog import HammingPhasingExample
 from examples.algorithms.hamming_phasing_decomposition import hamming_phase_child
 from flagquantum.compiler.registers.component_graph import copy_component_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.phase.hamming_phasing_component import (
     hamming_phasing_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.ecosystem.cirq._register_emitter import import_register_emitter

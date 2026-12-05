@@ -14,7 +14,7 @@ import torch
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.circuit import Circuit
 from flagquantum.compiler.registers.component_measurement import measure_x_word_function
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.simulation.matrices import H_MATRIX
 from flagquantum.simulation.tensor_network.conjugate_pairs import tensor_conjugate_pairs

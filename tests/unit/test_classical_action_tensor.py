@@ -328,7 +328,9 @@ def test_size_refusal_precedes_action_and_allocation() -> None:
 def test_measured_add_supplier_replacement_full_branches_and_work() -> None:
     from itertools import product
 
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from tests.unit.measurement_checks import forced_branch
     from tests.unit.test_component_hierarchy_adjoint import wrapped_add
     from tests.unit.test_component_tensor_expansion import (

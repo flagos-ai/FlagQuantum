@@ -93,7 +93,9 @@ def test_selected_catalog_program_normal_append_full_complex_isometry(
 
     from examples.algorithms.binary_field_arithmetic import FieldOperation
     from flagquantum import Circuit
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from flagquantum.core.types.registers import RegisterSide
 
     record = native.decomposition(identifier)

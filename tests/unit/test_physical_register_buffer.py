@@ -6,7 +6,7 @@ import pytest
 
 from flagquantum.compiler.formats.kmb import KmxRegister
 from flagquantum.compiler.formats.kmx.kmx_circuit import read_kmx_circuit
-from flagquantum.core.types._fixed_width_integer import FixedWidthInteger
+from flagquantum.core.types.integers import FixedWidthInteger
 from flagquantum.simulation.basis._register_buffer import (
     pack_register_buffer,
     unpack_register_buffer,

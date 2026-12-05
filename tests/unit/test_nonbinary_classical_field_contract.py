@@ -18,7 +18,7 @@ import pytest
 from flagquantum.compiler.registers.component_classical_control import (
     classical_control_component_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from tests.unit.test_classical_field_feedback import fixture
 from tests.unit.test_classical_field_feedback_contract import existing_artifacts
 from tests.unit.test_component_classical_control import hierarchy

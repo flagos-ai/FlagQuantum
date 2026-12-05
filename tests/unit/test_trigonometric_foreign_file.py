@@ -30,6 +30,7 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
 from flagquantum.compiler.registers.fixed_point.arcsine_declaration import (
     ArcsineDeclaration,
 )
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.lookup.arctan_lookup import (
     arctan_lookup_ir,
     arctan_lookup_requirements,
@@ -37,7 +38,6 @@ from flagquantum.compiler.registers.lookup.arctan_lookup import (
 from flagquantum.compiler.registers.lookup.arctangent_declaration import (
     ArctangentDeclaration,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import FunctionRecord
 from flagquantum.core.types.registers import Register
 from flagquantum.dynamic import DynamicCircuit

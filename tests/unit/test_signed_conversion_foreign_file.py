@@ -20,7 +20,7 @@ from flagquantum.compiler.registers.bits.signed_encoding_component import (
     signed_encoding_program,
 )
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.core.types.registers import Register, RegisterSide, RegisterType

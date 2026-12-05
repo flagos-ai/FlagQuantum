@@ -8,13 +8,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from flagquantum.core.types._fixed_width_integer import FixedWidthInteger
 from flagquantum.core.types._fixed_width_modular import (
     double_modulo,
     halve_modulo,
     remainder_into,
 )
 from flagquantum.core.types._word_operations import WORD_MASK
+from flagquantum.core.types.integers import FixedWidthInteger
 
 
 @dataclass(frozen=True, eq=False)

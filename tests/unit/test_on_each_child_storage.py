@@ -23,16 +23,16 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
 )
 from flagquantum.compiler.registers.bits.on_each import on_each_word_program
 from flagquantum.compiler.registers.component_gate_function import bit_gate_function
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import (
     FunctionRecord,
     verify_program_record,
 )
+from flagquantum.core.types.fixed_point import fixed_point_register_type
 from flagquantum.core.types.register_types import (
     bounded_unsigned_register_type,
     classical_bit_type,
-    fixed_point_register_type,
     montgomery_register_type,
     opaque_register_type,
     signed_register_type,

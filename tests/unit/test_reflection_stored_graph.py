@@ -25,8 +25,8 @@ from flagquantum.compiler.registers.component_graph import copy_component_progra
 from flagquantum.compiler.registers.control.multi_control_component import (
     multi_control_z_program,
 )
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.primitives.identity import register_identity_program
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import verify_program_record
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_component_hierarchy_control import compare_layers

@@ -28,7 +28,7 @@ from flagquantum.compiler._component_trace.resource_model import (
     GateCost,
     ModeledResources,
 )
-from flagquantum.qec.resources import beverland, physical_search, rotation_synthesis
+from flagquantum.qec.resources import beverland, physical_search, rotation_cost
 from flagquantum.qec.resources.ccz_to_t_factory import CCZToTFactory
 from flagquantum.qec.resources.data_layout import SquareDataLayout
 from flagquantum.qec.resources.error_model import LogicalErrorModel, SurfaceCodeScheme
@@ -75,7 +75,7 @@ _MAGIC_FACTORIES = {
     "GidneyFowlerCCZ": CCZToTFactory(),
 }
 _ROTATION_MODELS = dict(
-    get_objects([rotation_synthesis], rotation_synthesis.RotationCostModel)
+    get_objects([rotation_cost], rotation_cost.RotationCostModel)
 )
 
 _GIDNEY_FOWLER_MODEL = "GidneyFowler (arxiv:1812.01238)"
@@ -499,7 +499,7 @@ def create_runtime_plot(
     qec: SurfaceCodeScheme,
     magic_factory: MagicStateFactory,
     magic_count: int,
-    rotation_model: rotation_synthesis.RotationCostModel,
+    rotation_model: rotation_cost.RotationCostModel,
     n_logical_gates: GateCost,
     rotation_layers: int | None = None,
 ) -> tuple[dict[str, str], Any]:
@@ -681,7 +681,7 @@ def min_num_factories(
     error_budget: float,
     estimation_model: str,
     algorithm: ModeledResources,
-    rotation_model: rotation_synthesis.RotationCostModel,
+    rotation_model: rotation_cost.RotationCostModel,
     magic_factory: MagicStateFactory,
     n_logical_gates: GateCost,
     rotation_layers: int | None = None,
@@ -709,7 +709,7 @@ def compute_duration(
     error_budget: float,
     estimation_model: str,
     algorithm: ModeledResources,
-    rotation_model: rotation_synthesis.RotationCostModel,
+    rotation_model: rotation_cost.RotationCostModel,
     magic_count: int,
     n_logical_gates: GateCost,
 ) -> tuple[dict[str, str], str]:

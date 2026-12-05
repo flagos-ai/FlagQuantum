@@ -18,7 +18,7 @@ import torch
 from flagquantum.compiler.registers.bits.sign_extension_component import (
     sign_extension_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.types.register_types import signed_register_type
 from flagquantum.core.types.registers import RegisterType
 from tests.unit.measurement_checks import forced_branch

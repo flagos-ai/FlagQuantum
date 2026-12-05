@@ -13,13 +13,13 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from flagquantum.compiler.registers.layout.register_binding import BoundRegisterProgram
 from flagquantum.core.classical.control import is_classical_control_instruction
 from flagquantum.core.ir.circuit import CircuitIR, IRSerializationError
 from flagquantum.core.types.registers import Register, RegisterSide
 from flagquantum.core.types.signatures import Signature
 
 from ...compiler.registers.primitives.power import register_power_ir
-from ...compiler.registers.register_binding import BoundRegisterProgram
 from ._gate_metadata import cirq_wire_label
 from ._register_export import _register_shape
 from ._register_workspace import bind_workspace_operations

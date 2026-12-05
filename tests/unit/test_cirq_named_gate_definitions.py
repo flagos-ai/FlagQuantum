@@ -17,10 +17,10 @@ from typing import Any
 import pytest
 import torch
 
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.primitives.controlled_rotation_component import (
     controlled_z_power_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import Instruction
 from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.core.types.register_types import quantum_bit_type

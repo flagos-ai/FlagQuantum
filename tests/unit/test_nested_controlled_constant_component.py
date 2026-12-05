@@ -55,7 +55,7 @@ from flagquantum.compiler.registers.component_control import quantum_control_sig
 from flagquantum.compiler.registers.component_definition_match import (
     matches_component_definition,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
 from flagquantum.core.types.register_types import quantum_bit_type
 from flagquantum.core.types.registers import Register, RegisterSide, RegisterType

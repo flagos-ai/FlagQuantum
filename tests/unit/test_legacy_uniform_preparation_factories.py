@@ -26,13 +26,13 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
 from flagquantum.compiler.registers.component_definition_match import (
     matches_component_definition,
 )
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.preparation.uniform_preparation import (
     source_uniform_preparation_cost,
 )
 from flagquantum.compiler.registers.preparation.uniform_preparation_component import (
     uniform_preparation_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import verify_program_record
 from flagquantum.ecosystem.legacy.uniform_preparation_factories import (
     uniform_preparation_factories,

@@ -48,7 +48,7 @@ from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.compiler.formats.legacy_component_library import deserialize_component_library
 from flagquantum.compiler.formats.legacy_component_resolution import resolve_component_program
 from flagquantum.ecosystem.legacy.fixed_gate_factories import fixed_gate_factories
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 
 library = deserialize_component_library(library_bytes)
 program = resolve_component_program(library, 0, fixed_gate_factories())

@@ -13,13 +13,13 @@ except ModuleNotFoundError as _dependency_error:
 import pytest
 import torch
 
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.lookup.matrix_entry_component import (
     uniform_entry_program,
 )
 from flagquantum.compiler.registers.preparation.hermitian_sparse_matrix_component import (
     hermitian_sparse_matrix_component_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import verify_program_record
 from tests.unit.test_component_hierarchy_control import compare_layers
 from tests.unit.test_multi_control_component import atomic_leaves

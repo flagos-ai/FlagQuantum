@@ -1,6 +1,6 @@
 """Shared physical replacement configuration for owned constructor libraries."""
 
-from flagquantum.compiler.registers.register_binding import (
+from flagquantum.compiler.registers.layout.register_binding import (
     BoundRegisterProgram,
     bind_register_program,
 )

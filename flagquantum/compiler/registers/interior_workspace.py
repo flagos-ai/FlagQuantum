@@ -8,12 +8,12 @@
 from __future__ import annotations
 
 from flagquantum.core.ir.circuit import CircuitIR
+from flagquantum.core.types.bindings import RegisterBinding
 from flagquantum.core.types.register_types import opaque_register_type, quantum_bit_type
 from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature
 
 from ...core.ir.program import FunctionRecord, ProgramRecord
-from ...core.ir.program.register_bindings import RegisterBinding
 from ...core.value_math import SymbolicInt
 from .component_builder import ComponentProgramBuilder
 from .component_gate_function import bit_gate_function

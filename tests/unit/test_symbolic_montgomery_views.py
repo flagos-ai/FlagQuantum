@@ -22,11 +22,11 @@ except ModuleNotFoundError as error:
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import FunctionRecord
+from flagquantum.core.types.fixed_point import fixed_point_register_type
 from flagquantum.core.types.register_types import (
     bounded_unsigned_register_type,
-    fixed_point_register_type,
     montgomery_register_type,
 )
 from flagquantum.core.types.signatures import Signature

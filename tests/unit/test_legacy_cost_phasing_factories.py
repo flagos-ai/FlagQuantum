@@ -24,6 +24,7 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
 from flagquantum.compiler.registers.arithmetic.integer_square_component import (
     integer_square_program,
 )
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.phase.cost_function_component import (
     cost_function_phase_program,
 )
@@ -31,7 +32,6 @@ from flagquantum.compiler.registers.phase.qvr_component import (
     qvr_phase_gradient_program,
     qvr_zpow_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import (
     FunctionRecord,
     ProgramRecord,
@@ -151,7 +151,7 @@ def test_injected_square_owner_reuses_accepted_exact_execution(
 
 
 def test_constructor_refuses_unowned_oracles() -> None:
-    from flagquantum.core.types.register_types import fixed_point_register_type
+    from flagquantum.core.types.fixed_point import fixed_point_register_type
 
     factory = cost_phasing_factories()[_PHASING]
     cost = Register("cost", fixed_point_register_type(2, 2))
@@ -164,7 +164,7 @@ def test_constructor_refuses_unowned_oracles() -> None:
 
 
 def test_external_phase_metadata_and_exact_evaluator_ownership() -> None:
-    from flagquantum.core.types.register_types import fixed_point_register_type
+    from flagquantum.core.types.fixed_point import fixed_point_register_type
 
     evaluate = replace(integer_square_program(2).functions[0], name="evaluation")
     phase = replace(

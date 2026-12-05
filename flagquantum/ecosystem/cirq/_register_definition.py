@@ -3,9 +3,11 @@
 from collections.abc import Hashable, Iterable, Mapping
 from typing import Any
 
+from flagquantum.compiler.registers.layout._local_register_binding import (
+    _bind_local_register_program,
+)
 from flagquantum.core.types.signatures import Signature
 
-from ...compiler.registers._local_register_binding import _bind_local_register_program
 from ...core.ir.program import FunctionRecord, ProgramRecord
 from ._register_gate import RegisterCirqGate
 from .conversion import _cirq

@@ -19,7 +19,7 @@ from flagquantum.compiler.artifacts.routing_evidence import (
 )
 from flagquantum.compiler.qcis import emit_qcis
 from flagquantum.compute.remote import validate_deployment_result
-from flagquantum.compute.remote.packages import (
+from flagquantum.compute.remote.package import (
     CloudBackendProfile,
     DeploymentPackageIdentityError,
     validate_deployment_package,

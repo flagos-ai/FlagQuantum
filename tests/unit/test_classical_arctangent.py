@@ -115,10 +115,12 @@ def test_callback_operator_matches_append_every_small_branch_and_zero_work(
     import torch
 
     from examples.algorithms.binary_field_arithmetic import FieldOperation
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from flagquantum.compiler.registers.lookup.arctan_lookup_component import (
         arctan_lookup_program,
     )
-    from flagquantum.compiler.registers.register_binding import bind_register_program
     from flagquantum.dynamic import DynamicCircuit
     from tests.unit.measurement_checks import forced_branch
 
@@ -171,9 +173,11 @@ def test_generic_owned_qrom_covers_source_operator_beyond_lookup_profile(
     from qualtran.bloqs.data_loading.qrom import QROM
 
     from examples.algorithms.binary_field_arithmetic import FieldOperation
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from flagquantum.compiler.registers.lookup.qrom_component import qrom_program
     from flagquantum.compiler.registers.lookup.qrom_table import QromTable
-    from flagquantum.compiler.registers.register_binding import bind_register_program
     from flagquantum.dynamic import DynamicCircuit
     from tests.unit.measurement_checks import certified_and_channel_map
     from tests.unit.sparse_register_execution import execute_sparse_register

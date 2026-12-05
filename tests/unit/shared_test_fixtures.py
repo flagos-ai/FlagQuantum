@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import BinaryIO
 
-from flagquantum.simulation.basis.physical_basis_rng import _mt19937_64_seed_sequence
+from flagquantum.simulation._rng import _mt19937_64_seed_sequence
 
 
 def externally_seeded_rng(entropy: Iterator[int]) -> Iterator[int]:

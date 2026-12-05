@@ -284,7 +284,9 @@ def test_symbolic_width_inverse_control_parents_keep_available_source_calls(
     import sympy
     from qualtran import DecomposeNotImplementedError, DecomposeTypeError
 
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from tests.unit.test_multi_control_component import atomic_leaves
 
     width = sympy.Symbol("n")

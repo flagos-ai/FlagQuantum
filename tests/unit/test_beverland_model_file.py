@@ -21,7 +21,7 @@ from flagquantum.compiler._component_trace.resource_model import (
 )
 from flagquantum.qec.resources import beverland
 from flagquantum.qec.resources.error_model import SurfaceCodeScheme
-from flagquantum.qec.resources.rotation_synthesis import (
+from flagquantum.qec.resources.rotation_cost import (
     BEVERLAND_ROTATION_COST,
     SEVEN_BIT_PHASE_GRADIENT_COST,
     LogarithmicRotationCost,

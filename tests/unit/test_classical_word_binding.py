@@ -12,7 +12,7 @@ except ModuleNotFoundError:
 
 from flagquantum.compiler.registers.classical_word_storage import classical_word_bits
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.classical.dataflow import parse_classical_xor
 from flagquantum.core.ir.program import (
     BlockRecord,
@@ -22,9 +22,9 @@ from flagquantum.core.ir.program import (
     ProgramRecord,
     ValueRef,
 )
+from flagquantum.core.types.fixed_point import classical_fixed_point_register_type
 from flagquantum.core.types.register_types import (
     classical_bounded_unsigned_register_type,
-    classical_fixed_point_register_type,
     classical_montgomery_register_type,
     classical_ones_complement_register_type,
     classical_signed_register_type,

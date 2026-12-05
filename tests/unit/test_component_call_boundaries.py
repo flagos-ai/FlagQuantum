@@ -15,9 +15,9 @@ import pytest
 import torch
 
 from flagquantum.compiler.lowering.register_program import lower_register_program
-from flagquantum.compiler.registers.component_bindings import RegisterBindingError
+from flagquantum.compiler.registers.bindings import RegisterBindingError
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import FunctionRecord, verify_program_record
 from flagquantum.core.types.register_types import classical_bit_type
 from flagquantum.core.types.registers import Register, RegisterSide, RegisterType

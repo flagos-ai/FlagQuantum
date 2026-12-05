@@ -3,6 +3,311 @@
   "pr1084_head": "9b1a8cd196f9d8b8427b382c404f66705cc57840",
   "moves": [
     {
+      "group": "post-1084-layout",
+      "old": "flagquantum/simulation/stabilizer/engine.py",
+      "new": "flagquantum/simulation/pauli_propagation/clifford.py",
+      "symbols": [
+        "_multiply_paulis",
+        "_conjugate_step"
+      ],
+      "partial": true,
+      "compatibility": "Private numerical helpers moved. The stabilizer engine consumes the same conjugation implementation.",
+      "public_compatibility_symbols": []
+    },
+    {
+      "group": "post-1084-layout",
+      "old": "flagquantum/simulation/dynamics/rydberg_presence.py",
+      "new": "flagquantum/simulation/dynamics/trajectories/rydberg_presence.py",
+      "compatibility": "none",
+      "symbols": [
+        "_presence_output_expectation"
+      ]
+    },
+    {
+      "group": "post-1084-layout",
+      "old": "flagquantum/core/ir/program/register_bindings.py",
+      "new": "flagquantum/core/types/bindings.py",
+      "compatibility": "none",
+      "symbols": [
+        "RegisterBinding"
+      ]
+    },
+    {
+      "group": "post-1084-layout",
+      "old": "flagquantum/compiler/frontends/_structured/IMPLEMENTATION.md",
+      "new": "flagquantum/compiler/frontends/structured/IMPLEMENTATION.md",
+      "compatibility": "none",
+      "symbols": []
+    },
+    {
+      "group": "post-1084-layout",
+      "old": "flagquantum/compiler/frontends/_structured/README.md",
+      "new": "flagquantum/compiler/frontends/structured/README.md",
+      "compatibility": "none",
+      "symbols": []
+    },
+    {
+      "group": "post-1084-layout",
+      "old": "flagquantum/compiler/frontends/_structured/__init__.py",
+      "new": "flagquantum/compiler/frontends/structured/__init__.py",
+      "compatibility": "none",
+      "symbols": []
+    },
+    {
+      "group": "post-1084-layout",
+      "old": "flagquantum/compiler/frontends/_structured/analysis.py",
+      "new": "flagquantum/compiler/frontends/structured/analysis.py",
+      "compatibility": "none",
+      "symbols": []
+    },
+    {
+      "group": "post-1084-layout",
+      "old": "flagquantum/compiler/frontends/_structured/capture.py",
+      "new": "flagquantum/compiler/frontends/structured/capture.py",
+      "compatibility": "none",
+      "symbols": []
+    },
+    {
+      "group": "post-1084-layout",
+      "old": "flagquantum/compiler/frontends/_structured/diagnostics.py",
+      "new": "flagquantum/compiler/frontends/structured/diagnostics.py",
+      "compatibility": "none",
+      "symbols": []
+    },
+    {
+      "group": "post-1084-layout",
+      "old": "flagquantum/compiler/frontends/_structured/dynamic/README.md",
+      "new": "flagquantum/compiler/frontends/structured/dynamic/README.md",
+      "compatibility": "none",
+      "symbols": []
+    },
+    {
+      "group": "post-1084-layout",
+      "old": "flagquantum/compiler/frontends/_structured/dynamic/__init__.py",
+      "new": "flagquantum/compiler/frontends/structured/dynamic/__init__.py",
+      "compatibility": "none",
+      "symbols": []
+    },
+    {
+      "group": "post-1084-layout",
+      "old": "flagquantum/compiler/frontends/_structured/dynamic/expressions.py",
+      "new": "flagquantum/compiler/frontends/structured/dynamic/expressions.py",
+      "compatibility": "none",
+      "symbols": []
+    },
+    {
+      "group": "post-1084-layout",
+      "old": "flagquantum/compiler/frontends/_structured/dynamic/program.py",
+      "new": "flagquantum/compiler/frontends/structured/dynamic/program.py",
+      "compatibility": "none",
+      "symbols": []
+    },
+    {
+      "group": "post-1084-layout",
+      "old": "flagquantum/compiler/frontends/_structured/dynamic_lowering.py",
+      "new": "flagquantum/compiler/frontends/structured/dynamic_lowering.py",
+      "compatibility": "none",
+      "symbols": []
+    },
+    {
+      "group": "post-1084-layout",
+      "old": "flagquantum/compiler/frontends/_structured/frontend/README.md",
+      "new": "flagquantum/compiler/frontends/structured/frontend/README.md",
+      "compatibility": "none",
+      "symbols": []
+    },
+    {
+      "group": "post-1084-layout",
+      "old": "flagquantum/compiler/frontends/_structured/frontend/__init__.py",
+      "new": "flagquantum/compiler/frontends/structured/frontend/__init__.py",
+      "compatibility": "none",
+      "symbols": []
+    },
+    {
+      "group": "post-1084-layout",
+      "old": "flagquantum/compiler/frontends/_structured/frontend/control.py",
+      "new": "flagquantum/compiler/frontends/structured/frontend/control.py",
+      "compatibility": "none",
+      "symbols": []
+    },
+    {
+      "group": "post-1084-layout",
+      "old": "flagquantum/compiler/frontends/_structured/frontend/diagnostics.py",
+      "new": "flagquantum/compiler/frontends/structured/frontend/diagnostics.py",
+      "compatibility": "none",
+      "symbols": []
+    },
+    {
+      "group": "post-1084-layout",
+      "old": "flagquantum/compiler/frontends/_structured/frontend/expressions.py",
+      "new": "flagquantum/compiler/frontends/structured/frontend/expressions.py",
+      "compatibility": "none",
+      "symbols": []
+    },
+    {
+      "group": "post-1084-layout",
+      "old": "flagquantum/compiler/frontends/_structured/frontend/program.py",
+      "new": "flagquantum/compiler/frontends/structured/frontend/program.py",
+      "compatibility": "none",
+      "symbols": []
+    },
+    {
+      "group": "post-1084-layout",
+      "old": "flagquantum/compiler/frontends/_structured/frontend/quantum.py",
+      "new": "flagquantum/compiler/frontends/structured/frontend/quantum.py",
+      "compatibility": "none",
+      "symbols": []
+    },
+    {
+      "group": "post-1084-layout",
+      "old": "flagquantum/compiler/frontends/_structured/frontend/source.py",
+      "new": "flagquantum/compiler/frontends/structured/frontend/source.py",
+      "compatibility": "none",
+      "symbols": []
+    },
+    {
+      "group": "post-1084-layout",
+      "old": "flagquantum/compiler/frontends/_structured/lowering.py",
+      "new": "flagquantum/compiler/frontends/structured/lowering.py",
+      "compatibility": "none",
+      "symbols": []
+    },
+    {
+      "group": "post-1084-layout",
+      "old": "flagquantum/compiler/frontends/_structured/model.py",
+      "new": "flagquantum/compiler/frontends/structured/model.py",
+      "compatibility": "none",
+      "symbols": []
+    },
+    {
+      "group": "post-1084-layout",
+      "old": "flagquantum/compiler/frontends/_structured/passes.py",
+      "new": "flagquantum/compiler/frontends/structured/passes.py",
+      "compatibility": "none",
+      "symbols": []
+    },
+    {
+      "group": "post-1084-layout",
+      "old": "flagquantum/compiler/frontends/_structured/rewrites.py",
+      "new": "flagquantum/compiler/frontends/structured/rewrites.py",
+      "compatibility": "none",
+      "symbols": []
+    },
+    {
+      "group": "post-1084-layout",
+      "old": "flagquantum/compiler/frontends/_structured/runtime_inputs.py",
+      "new": "flagquantum/compiler/frontends/structured/runtime_inputs.py",
+      "compatibility": "none",
+      "symbols": []
+    },
+    {
+      "group": "post-1084-layout",
+      "old": "flagquantum/compiler/frontends/_structured/schemas.py",
+      "new": "flagquantum/compiler/frontends/structured/schemas.py",
+      "compatibility": "none",
+      "symbols": []
+    },
+    {
+      "group": "post-1084-layout",
+      "old": "flagquantum/compiler/frontends/_structured/specialize.py",
+      "new": "flagquantum/compiler/frontends/structured/specialize.py",
+      "compatibility": "none",
+      "symbols": []
+    },
+    {
+      "group": "post-1084-layout",
+      "old": "flagquantum/compiler/frontends/_structured/transforms.py",
+      "new": "flagquantum/compiler/frontends/structured/transforms.py",
+      "compatibility": "none",
+      "symbols": []
+    },
+    {
+      "group": "post-1084-layout",
+      "old": "flagquantum/compiler/frontends/_structured/unitary_effects.py",
+      "new": "flagquantum/compiler/frontends/structured/unitary_effects.py",
+      "compatibility": "none",
+      "symbols": []
+    },
+    {
+      "group": "post-1084-layout",
+      "old": "flagquantum/compiler/frontends/_structured/verifier.py",
+      "new": "flagquantum/compiler/frontends/structured/verifier.py",
+      "compatibility": "none",
+      "symbols": []
+    },
+    {
+      "group": "post-1084-layout",
+      "old": "flagquantum/simulation/basis/_packed_word.py",
+      "new": "flagquantum/simulation/_bit_packing.py",
+      "compatibility": "none",
+      "symbols": []
+    },
+    {
+      "group": "post-1084-layout",
+      "old": "flagquantum/core/types/_fixed_width_integer.py",
+      "new": "flagquantum/core/types/integers.py",
+      "compatibility": "none",
+      "symbols": []
+    },
+    {
+      "group": "post-1084-layout",
+      "old": "flagquantum/core/types/_binary_field.py",
+      "new": "flagquantum/core/types/finite_field.py",
+      "compatibility": "none",
+      "symbols": []
+    },
+    {
+      "group": "post-1084-layout",
+      "old": "flagquantum/qec/resources/rotation_synthesis.py",
+      "new": "flagquantum/qec/resources/rotation_cost.py",
+      "compatibility": "none",
+      "symbols": [
+        "RotationCostModel",
+        "LogarithmicRotationCost",
+        "PhaseGradientRotationCost"
+      ]
+    },
+    {
+      "group": "post-1084-layout",
+      "old": "flagquantum/compute/remote/packages.py",
+      "new": "flagquantum/compute/remote/package.py",
+      "compatibility": "none",
+      "symbols": []
+    },
+    {
+      "group": "post-1084-layout",
+      "old": "flagquantum/compiler/registers/component_bindings.py",
+      "new": "flagquantum/compiler/registers/bindings.py",
+      "compatibility": "none",
+      "symbols": [
+        "RegisterBindingError",
+        "create_register_bindings",
+        "process_register_bindings"
+      ]
+    },
+    {
+      "group": "post-1084-layout",
+      "old": "flagquantum/compiler/registers/_local_register_binding.py",
+      "new": "flagquantum/compiler/registers/layout/_local_register_binding.py",
+      "compatibility": "none",
+      "symbols": [
+        "_bind_local_register_program",
+        "_allocation_capacity"
+      ]
+    },
+    {
+      "group": "post-1084-layout",
+      "old": "flagquantum/compiler/registers/register_binding.py",
+      "new": "flagquantum/compiler/registers/layout/register_binding.py",
+      "compatibility": "none",
+      "symbols": [
+        "WorkspaceEvent",
+        "BoundRegisterProgram",
+        "bind_register_program",
+        "_PhysicalBinding"
+      ]
+    },
+    {
       "group": "compute",
       "old": "flagquantum/compute/_memory.py",
       "new": "flagquantum/compute/local/_memory.py",
@@ -3781,7 +4086,7 @@
     {
       "group": "frontends",
       "old": "flagquantum/compiler/_hybrid/rewrites.py",
-      "new": "flagquantum/compiler/frontends/_structured/rewrites.py",
+      "new": "flagquantum/compiler/frontends/structured/rewrites.py",
       "symbols": [
         "clone_inline_block",
         "fresh_value",
@@ -3797,7 +4102,7 @@
     {
       "group": "frontends",
       "old": "flagquantum/compiler/_hybrid/transforms.py",
-      "new": "flagquantum/compiler/frontends/_structured/transforms.py",
+      "new": "flagquantum/compiler/frontends/structured/transforms.py",
       "symbols": [
         "BoundedLoopUnrollPass",
         "ConstantFoldPass",
@@ -3812,7 +4117,7 @@
     {
       "group": "frontends",
       "old": "flagquantum/compiler/_hybrid/analysis.py",
-      "new": "flagquantum/compiler/frontends/_structured/analysis.py",
+      "new": "flagquantum/compiler/frontends/structured/analysis.py",
       "symbols": [
         "HybridProgramAnalysis",
         "analyze_program",
@@ -3828,7 +4133,7 @@
     {
       "group": "frontends",
       "old": "flagquantum/compiler/_hybrid/diagnostics.py",
-      "new": "flagquantum/compiler/frontends/_structured/diagnostics.py",
+      "new": "flagquantum/compiler/frontends/structured/diagnostics.py",
       "symbols": [
         "SpecializationError"
       ],
@@ -3839,7 +4144,7 @@
     {
       "group": "frontends",
       "old": "flagquantum/compiler/_hybrid/lowering.py",
-      "new": "flagquantum/compiler/frontends/_structured/lowering.py",
+      "new": "flagquantum/compiler/frontends/structured/lowering.py",
       "symbols": [
         "CircuitStructureCache",
         "LoweredHybridProgram",
@@ -3854,7 +4159,7 @@
     {
       "group": "frontends",
       "old": "flagquantum/compiler/_hybrid/__init__.py",
-      "new": "flagquantum/compiler/frontends/_structured/__init__.py",
+      "new": "flagquantum/compiler/frontends/structured/__init__.py",
       "symbols": [],
       "same_import_path": false,
       "compatibility": "none"
@@ -3862,7 +4167,7 @@
     {
       "group": "frontends",
       "old": "flagquantum/compiler/_hybrid/model.py",
-      "new": "flagquantum/compiler/frontends/_structured/model.py",
+      "new": "flagquantum/compiler/frontends/structured/model.py",
       "symbols": [
         "Block",
         "HybridProgram",
@@ -3883,7 +4188,7 @@
     {
       "group": "frontends",
       "old": "flagquantum/compiler/_hybrid/capture.py",
-      "new": "flagquantum/compiler/frontends/_structured/capture.py",
+      "new": "flagquantum/compiler/frontends/structured/capture.py",
       "symbols": [],
       "same_import_path": false,
       "compatibility": "none",
@@ -3892,7 +4197,7 @@
     {
       "group": "frontends",
       "old": "flagquantum/compiler/_hybrid/dynamic_lowering.py",
-      "new": "flagquantum/compiler/frontends/_structured/dynamic_lowering.py",
+      "new": "flagquantum/compiler/frontends/structured/dynamic_lowering.py",
       "symbols": [],
       "same_import_path": false,
       "compatibility": "none",
@@ -3901,7 +4206,7 @@
     {
       "group": "frontends",
       "old": "flagquantum/compiler/_hybrid/schemas.py",
-      "new": "flagquantum/compiler/frontends/_structured/schemas.py",
+      "new": "flagquantum/compiler/frontends/structured/schemas.py",
       "symbols": [
         "OperationSchema"
       ],
@@ -3912,7 +4217,7 @@
     {
       "group": "frontends",
       "old": "flagquantum/compiler/_hybrid/unitary_effects.py",
-      "new": "flagquantum/compiler/frontends/_structured/unitary_effects.py",
+      "new": "flagquantum/compiler/frontends/structured/unitary_effects.py",
       "symbols": [
         "_inverse_specs",
         "inverse_effects",
@@ -3925,7 +4230,7 @@
     {
       "group": "frontends",
       "old": "flagquantum/compiler/_hybrid/runtime_inputs.py",
-      "new": "flagquantum/compiler/frontends/_structured/runtime_inputs.py",
+      "new": "flagquantum/compiler/frontends/structured/runtime_inputs.py",
       "symbols": [
         "_input_descriptor",
         "_input_signature",
@@ -3940,7 +4245,7 @@
     {
       "group": "frontends",
       "old": "flagquantum/compiler/_hybrid/specialize.py",
-      "new": "flagquantum/compiler/frontends/_structured/specialize.py",
+      "new": "flagquantum/compiler/frontends/structured/specialize.py",
       "symbols": [
         "SpecializedTrace",
         "TraceGate",
@@ -3954,7 +4259,7 @@
     {
       "group": "frontends",
       "old": "flagquantum/compiler/_hybrid/passes.py",
-      "new": "flagquantum/compiler/frontends/_structured/passes.py",
+      "new": "flagquantum/compiler/frontends/structured/passes.py",
       "symbols": [
         "HybridOptimizationResult",
         "HybridProgramPass",
@@ -3968,7 +4273,7 @@
     {
       "group": "frontends",
       "old": "flagquantum/compiler/_hybrid/verifier.py",
-      "new": "flagquantum/compiler/frontends/_structured/verifier.py",
+      "new": "flagquantum/compiler/frontends/structured/verifier.py",
       "symbols": [
         "Diagnostic",
         "HybridVerificationError",
@@ -3983,7 +4288,7 @@
     {
       "group": "frontends",
       "old": "flagquantum/compiler/_hybrid/dynamic/expressions.py",
-      "new": "flagquantum/compiler/frontends/_structured/dynamic/expressions.py",
+      "new": "flagquantum/compiler/frontends/structured/dynamic/expressions.py",
       "symbols": [
         "_ClassicalPredicate",
         "_ConditionalValue",
@@ -4011,7 +4316,7 @@
     {
       "group": "frontends",
       "old": "flagquantum/compiler/_hybrid/dynamic/__init__.py",
-      "new": "flagquantum/compiler/frontends/_structured/dynamic/__init__.py",
+      "new": "flagquantum/compiler/frontends/structured/dynamic/__init__.py",
       "symbols": [],
       "same_import_path": false,
       "compatibility": "none",
@@ -4020,7 +4325,7 @@
     {
       "group": "frontends",
       "old": "flagquantum/compiler/_hybrid/dynamic/program.py",
-      "new": "flagquantum/compiler/frontends/_structured/dynamic/program.py",
+      "new": "flagquantum/compiler/frontends/structured/dynamic/program.py",
       "symbols": [
         "LoweredDynamicProgram",
         "_DynamicLowerer",
@@ -4033,7 +4338,7 @@
     {
       "group": "frontends",
       "old": "flagquantum/compiler/_hybrid/frontend/diagnostics.py",
-      "new": "flagquantum/compiler/frontends/_structured/frontend/diagnostics.py",
+      "new": "flagquantum/compiler/frontends/structured/frontend/diagnostics.py",
       "symbols": [
         "CaptureDiagnostic",
         "HybridCaptureError"
@@ -4045,7 +4350,7 @@
     {
       "group": "frontends",
       "old": "flagquantum/compiler/_hybrid/frontend/control.py",
-      "new": "flagquantum/compiler/frontends/_structured/frontend/control.py",
+      "new": "flagquantum/compiler/frontends/structured/frontend/control.py",
       "symbols": [
         "bind_loop_target",
         "capture_branch_region",
@@ -4065,7 +4370,7 @@
     {
       "group": "frontends",
       "old": "flagquantum/compiler/_hybrid/frontend/expressions.py",
-      "new": "flagquantum/compiler/frontends/_structured/frontend/expressions.py",
+      "new": "flagquantum/compiler/frontends/structured/frontend/expressions.py",
       "symbols": [
         "_TensorView",
         "_call_name",
@@ -4090,7 +4395,7 @@
     {
       "group": "frontends",
       "old": "flagquantum/compiler/_hybrid/frontend/__init__.py",
-      "new": "flagquantum/compiler/frontends/_structured/frontend/__init__.py",
+      "new": "flagquantum/compiler/frontends/structured/frontend/__init__.py",
       "symbols": [],
       "same_import_path": false,
       "compatibility": "none",
@@ -4099,7 +4404,7 @@
     {
       "group": "frontends",
       "old": "flagquantum/compiler/_hybrid/frontend/program.py",
-      "new": "flagquantum/compiler/frontends/_structured/frontend/program.py",
+      "new": "flagquantum/compiler/frontends/structured/frontend/program.py",
       "symbols": [
         "_Capture"
       ],
@@ -4110,7 +4415,7 @@
     {
       "group": "frontends",
       "old": "flagquantum/compiler/_hybrid/frontend/quantum.py",
-      "new": "flagquantum/compiler/frontends/_structured/frontend/quantum.py",
+      "new": "flagquantum/compiler/frontends/structured/frontend/quantum.py",
       "symbols": [
         "capture_quantum_call",
         "capture_return",
@@ -4123,7 +4428,7 @@
     {
       "group": "frontends",
       "old": "flagquantum/compiler/_hybrid/frontend/source.py",
-      "new": "flagquantum/compiler/frontends/_structured/frontend/source.py",
+      "new": "flagquantum/compiler/frontends/structured/frontend/source.py",
       "symbols": [
         "_function_node",
         "capture_function",
@@ -4173,27 +4478,27 @@
     {
       "group": "frontends",
       "old": "flagquantum/compiler/_hybrid/IMPLEMENTATION.md",
-      "new": "flagquantum/compiler/frontends/_structured/IMPLEMENTATION.md",
+      "new": "flagquantum/compiler/frontends/structured/IMPLEMENTATION.md",
       "compatibility": "none",
       "retirement": "internal path removed; consumers use authoritative owner"
     },
     {
       "group": "frontends",
       "old": "flagquantum/compiler/_hybrid/README.md",
-      "new": "flagquantum/compiler/frontends/_structured/README.md",
+      "new": "flagquantum/compiler/frontends/structured/README.md",
       "compatibility": "none"
     },
     {
       "group": "frontends",
       "old": "flagquantum/compiler/_hybrid/dynamic/README.md",
-      "new": "flagquantum/compiler/frontends/_structured/dynamic/README.md",
+      "new": "flagquantum/compiler/frontends/structured/dynamic/README.md",
       "compatibility": "none",
       "retirement": "internal path removed; consumers use authoritative owner"
     },
     {
       "group": "frontends",
       "old": "flagquantum/compiler/_hybrid/frontend/README.md",
-      "new": "flagquantum/compiler/frontends/_structured/frontend/README.md",
+      "new": "flagquantum/compiler/frontends/structured/frontend/README.md",
       "compatibility": "none",
       "retirement": "internal path removed; consumers use authoritative owner"
     },
@@ -7694,7 +7999,7 @@
     {
       "group": "deployment",
       "old": "flagquantum/deployment/cloud.py",
-      "new": "flagquantum/compute/remote/packages.py",
+      "new": "flagquantum/compute/remote/package.py",
       "split_symbols": [
         "CloudBackendProfile",
         "DeploymentPackage",
@@ -9176,7 +9481,7 @@
     {
       "group": "physical-dynamics",
       "old": "flagquantum/simulation/rydberg_presence.py",
-      "new": "flagquantum/simulation/dynamics/rydberg_presence.py",
+      "new": "flagquantum/simulation/dynamics/trajectories/rydberg_presence.py",
       "symbols": [
         "_presence_model",
         "_presence_operators",
@@ -9922,7 +10227,7 @@
     {
       "group": "runtime-observable-numerics",
       "old": "flagquantum/runtime/_rydberg_presence.py",
-      "new": "flagquantum/simulation/dynamics/rydberg_presence.py",
+      "new": "flagquantum/simulation/dynamics/trajectories/rydberg_presence.py",
       "symbols": [],
       "partial": true,
       "same_import_path": false,
@@ -34562,15 +34867,24 @@
       "old": "flagquantum/simulation/physical_basis_rng.py",
       "new": "flagquantum/simulation/basis/physical_basis_rng.py",
       "symbols": [
-        "_mt19937_64",
-        "_mt19937_64_seed_sequence",
-        "_MersenneTwister64",
-        "_mt19937_64_state",
         "packed_words",
         "packed_chacha8"
       ],
       "group": "basis-execution-ownership",
       "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/physical_basis_rng.py",
+      "new": "flagquantum/simulation/_rng.py",
+      "symbols": [
+        "_mt19937_64",
+        "_mt19937_64_seed_sequence",
+        "_MersenneTwister64",
+        "_mt19937_64_state"
+      ],
+      "group": "basis-execution-ownership",
+      "compatibility": "none",
+      "partial": true
     },
     {
       "old": "flagquantum/simulation/physical_basis_spin.py",
@@ -35275,7 +35589,7 @@
     {
       "group": "simulation",
       "old": "flagquantum/simulation/_packed_word.py",
-      "new": "flagquantum/simulation/basis/_packed_word.py",
+      "new": "flagquantum/simulation/_bit_packing.py",
       "compatibility": "none",
       "same_import_path": false,
       "symbols": [
@@ -35425,13 +35739,22 @@
         "classical_ones_complement_register_type",
         "classical_bounded_unsigned_register_type",
         "montgomery_register_type",
-        "classical_montgomery_register_type",
+        "classical_montgomery_register_type"
+      ],
+      "group": "core-types-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/core/ir/program/register_types.py",
+      "new": "flagquantum/core/types/fixed_point.py",
+      "symbols": [
         "validate_fixed_point_parameters",
         "fixed_point_register_type",
         "classical_fixed_point_register_type"
       ],
       "group": "core-types-ownership",
-      "compatibility": "none"
+      "compatibility": "none",
+      "partial": true
     },
     {
       "old": "flagquantum/core/ir/program/signatures.py",
@@ -35699,7 +36022,7 @@
     },
     {
       "old": "flagquantum/core/_binary_field.py",
-      "new": "flagquantum/core/types/_binary_field.py",
+      "new": "flagquantum/core/types/finite_field.py",
       "symbols": [
         "_polynomial",
         "BinaryField"
@@ -35762,7 +36085,7 @@
     },
     {
       "old": "flagquantum/core/_fixed_width_integer.py",
-      "new": "flagquantum/core/types/_fixed_width_integer.py",
+      "new": "flagquantum/core/types/integers.py",
       "symbols": [
         "FixedWidthInteger"
       ],
@@ -39069,6 +39392,7 @@
     }
   ],
   "retired_namespace_parents": [
+    "flagquantum.compiler.frontends._structured",
     "flagquantum.core.algebra",
     "flagquantum.simulation.jax",
     "flagquantum.simulation.native_cpu",
@@ -39077,6 +39401,7 @@
     "flagquantum.core._composition"
   ],
   "retired_directories": [
+    "flagquantum/compiler/frontends/_structured",
     "flagquantum/kernels",
     "flagquantum/simulation/jax",
     "flagquantum/core/algebra",

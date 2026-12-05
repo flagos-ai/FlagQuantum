@@ -5,7 +5,7 @@ from collections.abc import Mapping, Sequence
 import torch
 
 from flagquantum.compiler.construction.semantics.unitary import unitary_instructions
-from flagquantum.compiler.frontends._structured.model import Operation, ValueId
+from flagquantum.compiler.frontends.structured.model import Operation, ValueId
 from flagquantum.core.ir.circuit import Instruction
 
 

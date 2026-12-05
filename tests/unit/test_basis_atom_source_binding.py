@@ -51,8 +51,10 @@ def test_actual_x_basis_foreign_factories_and_native_consumers(
         resolve_component_program,
     )
     from flagquantum.compiler.registers.component_graph import _namespace_helpers
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from flagquantum.compiler.registers.primitives.basis_state import basis_state_ir
-    from flagquantum.compiler.registers.register_binding import bind_register_program
     from flagquantum.ecosystem.cirq._register_import import import_cirq_register_optree
     from flagquantum.simulation.tensor_network.entrypoints import (
         tensor_network_basis_effect,

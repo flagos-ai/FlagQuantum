@@ -25,6 +25,7 @@ from examples.algorithms.phase_gradient_rotation_decomposition import (
     phase_rotation_child,
 )
 from flagquantum.compiler.registers.component_graph import copy_component_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.phase.rz_phase_gradient import (
     rz_via_phase_gradient_ir,
 )
@@ -37,9 +38,8 @@ from flagquantum.compiler.registers.phase.zpow_phase_gradient import (
 from flagquantum.compiler.registers.phase.zpow_phase_gradient_component import (
     zpow_via_phase_gradient_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR, Instruction
-from flagquantum.core.types.register_types import fixed_point_register_type
+from flagquantum.core.types.fixed_point import fixed_point_register_type
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic.execution import run_dynamic
 from tests.unit.measurement_checks import forced_branch

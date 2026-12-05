@@ -33,8 +33,8 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
 from flagquantum.compiler.registers.component_definition_match import (
     matches_component_definition,
 )
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.phase import fermionic_fourier as shared
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import Instruction
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
 from flagquantum.core.types.registers import Register
@@ -192,7 +192,7 @@ sys.meta_path.insert(0,Reject())
 from flagquantum.compiler.formats.legacy_component_library import deserialize_component_library
 from flagquantum.compiler.formats.legacy_component_resolution import resolve_component_program
 from flagquantum.ecosystem.legacy.fermionic_fourier_factories import fermionic_fourier_factories
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 library=deserialize_component_library(base64.b64decode(sys.stdin.buffer.read()))
 record=resolve_component_program(library,0,fermionic_fourier_factories())
 bound=bind_register_program(record,((2,),(0,)))

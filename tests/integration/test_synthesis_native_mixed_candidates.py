@@ -15,9 +15,9 @@ from flagquantum.compiler.construction.codegen.boolean import BooleanCandidateEr
 from flagquantum.compiler.construction.scheduling.selection import (
     select_register_program,
 )
-from flagquantum.compiler.frontends._structured.verifier import HybridVerificationError
 from flagquantum.compiler.frontends.python.program import capture_program
 from flagquantum.compiler.frontends.python.python import _QuantumFunction
+from flagquantum.compiler.frontends.structured.verifier import HybridVerificationError
 from flagquantum.errors import PlanningError
 from tests.integration.test_synthesis_native_exact_numbers import definition
 

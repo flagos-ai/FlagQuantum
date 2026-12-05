@@ -16,11 +16,11 @@ from math import prod
 import pytest
 import torch
 
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.lookup.swap_with_zero import swap_with_zero_ir
 from flagquantum.compiler.registers.lookup.swap_with_zero_component import (
     swap_with_zero_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.types.signatures import Signature
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_component_graph import _native_trace, _source, _source_trace

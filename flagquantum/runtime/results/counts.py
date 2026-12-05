@@ -12,7 +12,7 @@ from typing import get_type_hints as _class_type_hints
 import torch
 
 from flagquantum.algorithms.primitives.hamiltonian import Hamiltonian
-from flagquantum.compute.remote.packages import DeploymentPackage
+from flagquantum.compute.remote.package import DeploymentPackage
 from flagquantum.runtime.parallel import ObservableGroup
 
 

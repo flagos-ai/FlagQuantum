@@ -34,7 +34,7 @@ from flagquantum.compiler.registers.phase.zpow_phase_gradient_component import (
     zpow_via_phase_gradient_program,
 )
 from flagquantum.core.ir.program import ProgramRecord
-from flagquantum.core.types.register_types import fixed_point_register_type
+from flagquantum.core.types.fixed_point import fixed_point_register_type
 from flagquantum.core.types.registers import Register
 from flagquantum.drawer.components.component_score import component_register_score
 from flagquantum.drawer.registers.register_score import RegisterStep

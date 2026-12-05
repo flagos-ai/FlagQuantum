@@ -6,7 +6,7 @@
 
 from math import floor
 
-from flagquantum.core.types._fixed_width_integer import FixedWidthInteger
+from flagquantum.core.types.integers import FixedWidthInteger
 
 
 def add_modulo(

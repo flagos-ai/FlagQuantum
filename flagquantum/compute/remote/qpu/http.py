@@ -9,7 +9,7 @@ from typing import Any, Protocol, cast
 from typing import get_type_hints as _class_type_hints
 from urllib import parse, request
 
-from flagquantum.compute.remote.packages import (
+from flagquantum.compute.remote.package import (
     CloudBackendProfile,
     DeploymentPackage,
     validate_deployment_package,

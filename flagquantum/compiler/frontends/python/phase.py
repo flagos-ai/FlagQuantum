@@ -12,8 +12,6 @@ from flagquantum.compiler.construction.semantics._phase_polynomial import (
     Polynomial,
     expand_phase,
 )
-from flagquantum.compiler.frontends._structured.model import Value
-from flagquantum.compiler.frontends._structured.verifier import HybridVerificationError
 from flagquantum.compiler.frontends.python.numeric import has_numeric_reads
 from flagquantum.compiler.frontends.python.phase_factors import (
     capture_sparse_predicate_phase,
@@ -22,6 +20,8 @@ from flagquantum.compiler.frontends.python.phase_factors import (
 )
 from flagquantum.compiler.frontends.python.python import _error
 from flagquantum.compiler.frontends.python.views import locations
+from flagquantum.compiler.frontends.structured.model import Value
+from flagquantum.compiler.frontends.structured.verifier import HybridVerificationError
 
 if TYPE_CHECKING:
     from flagquantum.compiler.frontends.python.program import _Body

@@ -11,7 +11,7 @@ from flagquantum.compiler.construction.semantics.pauli_rotation import (
 from flagquantum.compiler.construction.verification.register_profile import (
     register_width,
 )
-from flagquantum.compiler.frontends._structured.model import Operation, Value
+from flagquantum.compiler.frontends.structured.model import Operation, Value
 
 
 def emit_controlled_effect(

@@ -36,6 +36,7 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
     ResolvedArgument,
     resolve_component_program,
 )
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.primitives.controlled_rotation_component import (
     controlled_rz_program,
     controlled_z_power_program,
@@ -45,7 +46,6 @@ from flagquantum.compiler.registers.primitives.pauli_rotation import (
     pauli_power_ir,
     pauli_rotation_ir,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import (
     FunctionRecord,

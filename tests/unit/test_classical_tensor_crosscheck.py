@@ -16,7 +16,7 @@ from examples.algorithms import classical_tensor_crosscheck as example
 from flagquantum.compiler.registers.component_classical_vectors import (
     flank_component_with_classical_vectors,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from tests.unit.measurement_checks import forced_branch
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

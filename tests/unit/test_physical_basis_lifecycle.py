@@ -8,9 +8,9 @@ import pytest
 
 from flagquantum.compiler.artifacts.phase_angle import PhaseAngle128
 from flagquantum.compiler.formats.kmx.kmx_circuit import read_kmx_circuit
-from flagquantum.core.types._fixed_width_integer import FixedWidthInteger
+from flagquantum.core.types.integers import FixedWidthInteger
+from flagquantum.simulation._rng import _mt19937_64
 from flagquantum.simulation.basis._basis_simulation import PackedBasisSimulation
-from flagquantum.simulation.basis.physical_basis_rng import _mt19937_64
 from flagquantum.simulation.basis.physical_basis_shots import BasisRecord
 
 pytestmark = pytest.mark.unit

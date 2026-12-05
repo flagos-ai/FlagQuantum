@@ -30,7 +30,7 @@ from flagquantum.compiler.registers.finite_field.polynomial_addition_component i
     field_polynomial_addition_program,
     logical_field_polynomial_addition_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import verify_program_record
 from flagquantum.core.ir.program.register_verifier import (
     executable_register_width,

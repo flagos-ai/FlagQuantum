@@ -22,7 +22,7 @@ from examples.synthesis.applications.finance.autocallable_options.quantum_autoca
     predicate_bounds,
 )
 from flagquantum import synth
-from flagquantum.compiler.frontends._structured.verifier import HybridVerificationError
+from flagquantum.compiler.frontends.structured.verifier import HybridVerificationError
 from flagquantum.compiler.resource_estimation import ResourceEstimate
 from flagquantum.errors import PlanningError
 from flagquantum.synth._workflow import _synthesize

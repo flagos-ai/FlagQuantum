@@ -2,7 +2,7 @@
 
 Propagate each requested parity backwards through the measurement channel, not
 a sampled trajectory. Integer Pauli masks replace amplitudes; the existing
-engine's local conjugation rules remain the authority for every Clifford gate.
+Pauli propagation module's conjugation rules remain the authority for every Clifford gate.
 """
 
 from __future__ import annotations
@@ -13,12 +13,14 @@ from numbers import Integral
 from flagquantum.core.ir.circuit import CircuitIR, Instruction, ensure_circuit_ir
 from flagquantum.core.operators.channels import KrausChannel
 from flagquantum.core.operators.schema import canonical_opcode, get_operator_schema
+from flagquantum.simulation.pauli_propagation.clifford import (
+    _ADJOINT_GATES,
+    _conjugate_step,
+)
 
 from ...errors import CapabilityError
 from .engine import (
-    _ADJOINT_GATES,
     _GATE_NAMES,
-    _conjugate_step,
     _declares_channel,
     _frame_weights,
 )

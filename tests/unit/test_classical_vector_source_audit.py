@@ -324,7 +324,9 @@ def test_numpy_boolean_vectors_match_source_execution_and_owned_cleanup(
     import flagquantum as fq
     from examples.algorithms.binary_field_arithmetic import FieldOperation
     from flagquantum.compiler.registers.component_gate_function import bit_gate_function
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from flagquantum.core.ir import CircuitIR, Instruction
 
     signature = Signature([Register("q", RegisterType("bit", 1))])

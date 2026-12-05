@@ -31,7 +31,7 @@ from flagquantum.compiler.registers.bits.bit_compression import (
     weighted_column_components,
 )
 from flagquantum.compiler.registers.component_expansion import expand_component_calls
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.ir.program import verify_program_record
 from flagquantum.dynamic import DynamicCircuit

@@ -14,7 +14,7 @@ from flagquantum.compiler.artifacts.routing_evidence import (
     validate_deployment_routing_plan,
 )
 from flagquantum.compiler.topology.directed_topology import DirectedCouplingMap
-from flagquantum.compute.remote.packages import CloudBackendProfile
+from flagquantum.compute.remote.package import CloudBackendProfile
 
 pytestmark = pytest.mark.unit
 

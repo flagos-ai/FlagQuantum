@@ -9,11 +9,11 @@ from typing import Literal
 
 import numpy as np
 
+from flagquantum.core.types.bindings import RegisterBinding
 from flagquantum.core.types.registers import Register, RegisterType
 from flagquantum.core.types.signatures import Signature
 
 from ....core.ir.program import ProgramRecord
-from ....core.ir.program.register_bindings import RegisterBinding
 from ..bits.bitwise_component import bitwise_word_program
 from ..bits.bitwise_component_control import controlled_bitwise_word_program
 from ..comparison.equality_component import equality_constant_program, equality_program

@@ -5,7 +5,7 @@
 
 """Typed fractional square retains both source input ports and owned output."""
 
-from flagquantum.core.types.register_types import fixed_point_register_type
+from flagquantum.core.types.fixed_point import fixed_point_register_type
 from flagquantum.core.types.registers import Register
 
 from ....core.ir.program import ProgramRecord

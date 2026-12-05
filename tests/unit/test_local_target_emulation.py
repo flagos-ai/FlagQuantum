@@ -25,7 +25,7 @@ from flagquantum.compute.remote.emulation import (
     TargetEmulationError,
     emulate,
 )
-from flagquantum.compute.remote.packages import CloudBackendProfile
+from flagquantum.compute.remote.package import CloudBackendProfile
 from flagquantum.core.target_capabilities import (
     CAPABILITY_NAMES,
     EvidenceLevel,

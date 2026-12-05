@@ -25,7 +25,7 @@ from flagquantum.algorithms.primitives.packed_prepare_component import (
 from flagquantum.compiler.formats.legacy_component_resolution import (
     resolve_component_program,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import verify_program_record
 from flagquantum.ecosystem._packed_oracle_component_library import (
     packed_oracle_library_factories,

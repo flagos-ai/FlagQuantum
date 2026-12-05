@@ -23,7 +23,7 @@ from flagquantum.compiler.registers.component_classical_vectors import (
     _add_classical_kets,
 )
 from flagquantum.compiler.registers.component_graph import copy_component_program
-from flagquantum.compiler.registers.register_binding import bind_register_program
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord, ValueRef, verify_program_record
 from flagquantum.core.types.register_types import opaque_register_type
 from flagquantum.core.types.registers import Register, RegisterSide

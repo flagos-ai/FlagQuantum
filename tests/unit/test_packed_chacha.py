@@ -10,16 +10,13 @@ from pathlib import Path
 
 import pytest
 
+from flagquantum.simulation._rng import _mt19937_64
 from flagquantum.simulation.basis._packed_chacha import (
     PackedChaCha,
     _quarter,
     _rotate32,
 )
-from flagquantum.simulation.basis.physical_basis_rng import (
-    _mt19937_64,
-    packed_chacha8,
-    packed_words,
-)
+from flagquantum.simulation.basis.physical_basis_rng import packed_chacha8, packed_words
 
 pytestmark = pytest.mark.unit
 

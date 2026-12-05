@@ -169,7 +169,9 @@ def test_symbolic_controlled_global_phase_through_register_import(
 ) -> None:
     np = pytest.importorskip("numpy")
 
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from flagquantum.ecosystem.cirq._register_import import import_cirq_register_optree
 
     cirq = pytest.importorskip("cirq")
@@ -249,7 +251,9 @@ def test_frozen_composite_nonlinear_leaf_and_symbolic_scalar_workflow(
 
     np = pytest.importorskip("numpy")
 
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from flagquantum.ecosystem.cirq._register_import import import_cirq_register_optree
     from tests.unit.test_nonlinear_sdk_parameters import _sympy
 

@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 
 from flagquantum.compiler.construction.verification.profile import _fail
-from flagquantum.compiler.frontends._structured.model import (
+from flagquantum.compiler.frontends.structured.model import (
     HybridProgram,
     IRType,
     Operation,

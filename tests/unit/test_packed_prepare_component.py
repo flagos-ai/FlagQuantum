@@ -117,7 +117,9 @@ def test_packed_program_copy_append_and_serialization_preserve_child_execution(
     )
     from flagquantum.algorithms.primitives.alias_sampling import AliasSamplingTable
     from flagquantum.compiler.registers.component_graph import copy_component_program
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from flagquantum.core.ir import CircuitIR
 
     if kind == "hubbard":

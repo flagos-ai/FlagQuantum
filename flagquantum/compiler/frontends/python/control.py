@@ -20,7 +20,6 @@ from flagquantum.compiler.construction.verification.register_profile import (
     register_type,
     register_width,
 )
-from flagquantum.compiler.frontends._structured.model import Operation, Value, ValueId
 from flagquantum.compiler.frontends.python.callback_controls import (
     capture_predicate_x,
     scalar_comparison,
@@ -47,6 +46,7 @@ from flagquantum.compiler.frontends.python.predicate_views import (
 )
 from flagquantum.compiler.frontends.python.python import _error, _QuantumFunction
 from flagquantum.compiler.frontends.python.views import gate_target, locations
+from flagquantum.compiler.frontends.structured.model import Operation, Value, ValueId
 
 if TYPE_CHECKING:
     from flagquantum.compiler.frontends.python.program import _Body

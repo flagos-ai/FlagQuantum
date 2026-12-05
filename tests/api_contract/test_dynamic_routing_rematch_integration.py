@@ -10,7 +10,7 @@ import pytest
 import flagquantum as fq
 import flagquantum.deployment as deployment
 from flagquantum.compiler import CouplingMap
-from flagquantum.compute.remote.packages import CloudBackendProfile
+from flagquantum.compute.remote.package import CloudBackendProfile
 from flagquantum.core.target_capabilities import (
     CapabilityFact,
     FactExposure,

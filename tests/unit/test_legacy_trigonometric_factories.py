@@ -22,13 +22,13 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
 from flagquantum.compiler.registers.fixed_point.arcsine_declaration import (
     ArcsineDeclaration,
 )
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.lookup.arctan_lookup_component import (
     arctan_lookup_program,
 )
 from flagquantum.compiler.registers.lookup.arctangent_declaration import (
     ArctangentDeclaration,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir.program import verify_program_record
 from flagquantum.ecosystem.legacy.trigonometric_factories import (
     arctan_lookup_factory,

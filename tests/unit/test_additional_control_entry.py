@@ -16,10 +16,10 @@ from flagquantum.compiler.registers.comparison._component_gates import (
     comparison_bit_functions,
 )
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.modular.additional_control_component import (
     _control_calls,
 )
-from flagquantum.compiler.registers.register_binding import bind_register_program
 from flagquantum.core.ir import Instruction
 from flagquantum.core.ir.program import verify_program_record
 from flagquantum.core.types.signatures import Signature

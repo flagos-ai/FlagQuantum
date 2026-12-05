@@ -11,12 +11,12 @@ import numpy as np
 import sympy
 
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
+from flagquantum.core.types.bindings import RegisterBinding
 from flagquantum.core.types.register_types import quantum_bit_type
 from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
 from flagquantum.core.types.signatures import Signature
 
 from ....core.ir.program import ProgramRecord
-from ....core.ir.program.register_bindings import RegisterBinding
 from ....core.value_math import SymbolicInt
 from ..component_adjoint import adjoint_component_program
 from ..component_builder import BindingCollection, ComponentProgramBuilder

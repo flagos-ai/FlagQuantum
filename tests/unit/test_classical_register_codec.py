@@ -15,6 +15,7 @@ except ModuleNotFoundError as _reference_import_error:
     unavailable_reference(_reference_import_error)
 
 from flagquantum.core.ir.program import verify_program_record
+from flagquantum.core.types import fixed_point
 from flagquantum.core.types import register_types as types
 from flagquantum.core.types.registers import Register, RegisterType
 from flagquantum.core.types.signatures import Signature
@@ -61,17 +62,17 @@ def pair(kind: str) -> tuple[RegisterType, Any]:
             lambda: types.classical_bounded_unsigned_register_type(2, 3),
             lambda: q.BCUInt(2, 3),
         ),
-        "fxp": (lambda: types.fixed_point_register_type(2, 1), lambda: q.QFxp(2, 1)),
+        "fxp": (lambda: fixed_point.fixed_point_register_type(2, 1), lambda: q.QFxp(2, 1)),
         "cfxp": (
-            lambda: types.classical_fixed_point_register_type(2, 1),
+            lambda: fixed_point.classical_fixed_point_register_type(2, 1),
             lambda: q.CFxp(2, 1),
         ),
         "sfxp": (
-            lambda: types.fixed_point_register_type(2, 1, True),
+            lambda: fixed_point.fixed_point_register_type(2, 1, True),
             lambda: q.QFxp(2, 1, True),
         ),
         "csfxp": (
-            lambda: types.classical_fixed_point_register_type(2, 1, True),
+            lambda: fixed_point.classical_fixed_point_register_type(2, 1, True),
             lambda: q.CFxp(2, 1, True),
         ),
         "mont": (
@@ -271,13 +272,15 @@ def test_logical_fixed_point_storage_respects_approved_physical_admission(
     from dataclasses import replace
 
     record = identity_record(2)
-    register = Register("x", types.fixed_point_register_type(2, 1, signed=signed))
+    register = Register("x", fixed_point.fixed_point_register_type(2, 1, signed=signed))
     changed = replace(
         record,
         functions=tuple(replace(f, registers=(register,)) for f in record.functions),
     )
     assert verify_program_record(changed) == ()
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
 
     # Proposals 115 and 116 admit unsigned and signed raw storage respectively.
     assert bind_register_program(changed, ((0, 1),)) == bind_register_program(
@@ -295,7 +298,9 @@ def test_default_tensor_codecs_match_add_gates_all_complex_branches(depth: int) 
         bloq_to_dense_via_classical_action,
     )
 
-    from flagquantum.compiler.registers.register_binding import bind_register_program
+    from flagquantum.compiler.registers.layout.register_binding import (
+        bind_register_program,
+    )
     from flagquantum.simulation.classical.components.pure_evaluation import (
         simulate_pure_component_calls,
     )

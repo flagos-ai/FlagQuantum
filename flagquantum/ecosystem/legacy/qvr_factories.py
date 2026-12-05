@@ -29,7 +29,7 @@ from flagquantum.compiler.registers.phase.qvr_zpow import (
     symbolic_qvr_zpow_schedule,
 )
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
-from flagquantum.core.types.register_types import fixed_point_register_type
+from flagquantum.core.types.fixed_point import fixed_point_register_type
 from flagquantum.core.types.registers import Register, RegisterSide
 from flagquantum.ecosystem.legacy.rotation_factories import _real_argument
 from flagquantum.ecosystem.legacy.word_factories import _rename_program

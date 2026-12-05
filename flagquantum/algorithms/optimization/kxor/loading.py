@@ -49,9 +49,9 @@ from flagquantum.compiler.registers.lookup.qrom_table import QromTable
 from flagquantum.compiler.registers.resources.symbolic_resource_model import (
     source_controlled_add_or_subtract_resource_formula,
 )
+from flagquantum.core.types.fixed_point import fixed_point_register_type
 from flagquantum.core.types.register_types import (
     bounded_unsigned_register_type,
-    fixed_point_register_type,
     opaque_register_type,
     quantum_bit_type,
 )
