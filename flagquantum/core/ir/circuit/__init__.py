@@ -850,7 +850,7 @@ def _reject_native_circuit_input(program: Any) -> None:
         isinstance(program, ProgramRecord) and is_physical_record(program)
     ):
         raise CapabilityError(
-            "native Rydberg timelines cannot execute as circuits; use flagquantum.lindblad"
+            "native Rydberg timelines cannot execute as circuits; use flagquantum.runtime.evolution"
         )
 
 

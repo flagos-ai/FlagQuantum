@@ -12,7 +12,7 @@ from collections.abc import Mapping
 import torch
 
 import flagquantum as fq
-import flagquantum.lindblad as fql
+import flagquantum.runtime.evolution as fql
 from examples.simulation.driven_three_level import initial_controls
 from flagquantum.core.operators.boson import annihilate
 

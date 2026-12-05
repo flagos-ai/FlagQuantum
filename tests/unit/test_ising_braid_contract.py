@@ -18,14 +18,14 @@ import pytest
 import torch
 
 import flagquantum as fq
-import flagquantum.lindblad as fql
+import flagquantum.runtime.evolution as fql
 from flagquantum._api import plan as plan_native
 from flagquantum._api import run as run_native
 from flagquantum.core.ising import IsingBraidProgram
 from flagquantum.core.measurement import OutputRequest
+from flagquantum.core.operators.superoperator import SuperOperator
 from flagquantum.errors import CapabilityError
 from flagquantum.experimental.simulation import RydbergProgram
-from flagquantum.operators import SuperOperator
 from flagquantum.runtime import execution_plan_contract as plan_contract
 from flagquantum.runtime import sample_terminal
 from flagquantum.runtime.execution_plan import CircuitAnalysis, ExecutionPlan

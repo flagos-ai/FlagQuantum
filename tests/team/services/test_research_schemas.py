@@ -4,20 +4,26 @@ from dataclasses import asdict
 
 import pytest
 
-from flagquantum.services import (
-    ComplexAmplitude,
+from flagquantum.algorithms.optimization._research_capabilities import (
     EnergyVarianceRequest,
     ExactGroundStateRequest,
+    describe_research_capability,
+    search_research_capabilities,
+)
+from flagquantum.algorithms.optimization._research_execution import (
+    ResearchCapabilityError,
+    execute_research_capability,
+)
+from flagquantum.algorithms.optimization._research_schemas import (
+    describe_research_schema,
+    list_research_schemas,
+)
+from flagquantum.algorithms.optimization.ground_state import (
+    ComplexAmplitude,
     GroundStateVQERequest,
     PauliSum,
     PauliSumTerm,
-    ResearchCapabilityError,
     StatevectorEvidence,
-    describe_research_capability,
-    describe_research_schema,
-    execute_research_capability,
-    list_research_schemas,
-    search_research_capabilities,
 )
 
 pytestmark = pytest.mark.unit

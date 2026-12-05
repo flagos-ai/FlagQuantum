@@ -300,7 +300,9 @@ def run(
             ir = import_module(".core.ir.circuit", __package__).ensure_circuit_ir(
                 program_or_plan
             )
-            measurements = import_module(".observables", __package__).lower_outputs(
+            measurements = import_module(
+                ".core.measurement", __package__
+            ).lower_outputs(
                 outputs,
                 # ``lower_outputs`` took the qubit spelling; ``CircuitIR.n_wires``
                 # keeps the old one because it is a frozen payload key.
@@ -731,7 +733,7 @@ def plan(
 
         return plan_ising(program, options=options, outputs=outputs)
     ir = import_module(".core.ir.circuit", __package__).ensure_circuit_ir(program)
-    measurements = import_module(".observables", __package__).lower_outputs(
+    measurements = import_module(".core.measurement", __package__).lower_outputs(
         outputs,
         n_qubits=ir.n_wires,
         shots=getattr(options, "shots", None),
@@ -812,6 +814,3 @@ def capabilities(*, refresh: bool = False) -> dict[str, Any]:
         },
         "ground_state_vqe": ground_state_vqe_capability(),
     }
-
-
-capabilities.__module__ = "flagquantum.services.preflight"

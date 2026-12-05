@@ -864,7 +864,7 @@ def test_admission_errors_are_both_extension_and_capability_errors():
 
 
 def test_an_admitted_capability_record_is_serializable_without_the_route(admitted):
-    from flagquantum.services import preflight
+    from flagquantum.runtime.planner import preflight
 
     handle, capabilities = admitted(REFERENCE.ReferenceStatevectorBackend())
     try:

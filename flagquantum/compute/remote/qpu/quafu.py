@@ -615,9 +615,3 @@ class QuafuProvider(HttpQuantumProvider):
 
 
 __all__ = ["QuafuProvider"]
-
-
-# Preserve historical import identities for pickles and public introspection.
-for _identity_export in (QuafuProvider,):
-    _identity_export.__module__ = "flagquantum.remote.qpu.quafu"
-del _identity_export

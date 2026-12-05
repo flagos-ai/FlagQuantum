@@ -7,7 +7,7 @@ import math
 import pytest
 import torch
 
-import flagquantum.lindblad as fql
+import flagquantum.runtime.evolution as fql
 from examples.simulation.spin_mode_convergence import (
     FINAL_TIME,
     THERMAL_RATIO,

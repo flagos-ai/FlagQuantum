@@ -6,7 +6,8 @@ from collections.abc import Callable
 
 import pytest
 
-import flagquantum.deployment as deployment
+import flagquantum.compute.remote.package as deployment_package
+import flagquantum.runtime.planner.deployment as deployment_deployment
 from flagquantum.algorithms.primitives.hamiltonian import Hamiltonian, pauli_term
 from flagquantum.errors import CapabilityError
 from flagquantum.experimental.simulation import RydbergProgram
@@ -46,13 +47,15 @@ def test_package_intake_refuses_before_target_compilation_and_emission(
         "flagquantum.runtime.planner.deployment.emit_openqasm", forbidden
     )
     monkeypatch.setattr("flagquantum.runtime.planner.deployment.emit_qcis", forbidden)
-    monkeypatch.setattr(deployment.CloudBackendProfile, "simulator", forbidden)
+    monkeypatch.setattr(deployment_package.CloudBackendProfile, "simulator", forbidden)
     source = program.to_ir() if as_record else program
     if measurement_plan:
-        entry: Callable[..., object] = deployment.create_pauli_measurement_plan
-        with pytest.raises(CapabilityError, match="flagquantum.lindblad"):
+        entry: Callable[..., object] = (
+            deployment_deployment.create_pauli_measurement_plan
+        )
+        with pytest.raises(CapabilityError, match="flagquantum.runtime.evolution"):
             entry(source, Hamiltonian([pauli_term(1.0, "Z", (0,))]))
     else:
-        package: Callable[..., object] = deployment.create_deployment_package
-        with pytest.raises(CapabilityError, match="flagquantum.lindblad"):
+        package: Callable[..., object] = deployment_deployment.create_deployment_package
+        with pytest.raises(CapabilityError, match="flagquantum.runtime.evolution"):
             package(source)

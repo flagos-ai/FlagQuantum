@@ -12,8 +12,8 @@ import torch
 from flagquantum.core.geometry import same_time
 from flagquantum.core.ir.program.model import ProgramRecord
 from flagquantum.core.ir.program.physical import RydbergContext, RydbergPresence
+from flagquantum.core.operators.superoperator import SuperOperator
 from flagquantum.errors import CapabilityError, ExecutionError
-from flagquantum.operators import SuperOperator
 from flagquantum.simulation.dynamics.integrators import DEFAULT_INTEGRATOR
 from flagquantum.simulation.dynamics.lindblad import _evolve_density_matrix
 from flagquantum.simulation.dynamics.problem import _require_density_matrices

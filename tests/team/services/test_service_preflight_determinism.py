@@ -5,7 +5,7 @@ from copy import deepcopy
 import pytest
 
 from flagquantum.core.ir import CircuitIR, Instruction
-from flagquantum.services import preflight_execution
+from flagquantum.runtime.planner.preflight import preflight_execution
 
 pytestmark = pytest.mark.unit
 

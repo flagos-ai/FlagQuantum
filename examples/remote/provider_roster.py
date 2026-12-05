@@ -16,7 +16,7 @@ test can prove, so this example does not claim it.
 from __future__ import annotations
 
 import flagquantum as fq
-import flagquantum.deployment as fqd
+import flagquantum.runtime.planner.deployment as fqd_deployment
 from flagquantum.compute.remote.qpu import (
     IonQProvider,
     IQMProvider,
@@ -63,7 +63,7 @@ def main() -> None:
         (IQMProvider(), iqm, 3.0),
         (QuantinuumProvider(machine="H2-1E"), quantinuum, 2.0),
     ):
-        package = fqd.create_deployment_package(
+        package = fqd_deployment.create_deployment_package(
             circuit, backend=profile, shots=100, qasm_version=qasm_version
         )
         preview = provider.dry_run(package)
@@ -72,7 +72,7 @@ def main() -> None:
 
     # A Quantinuum machine will not accept the QASM 3 package the other two
     # accept, and the adapter refuses it before a paid job exists.
-    package = fqd.create_deployment_package(
+    package = fqd_deployment.create_deployment_package(
         circuit, backend=quantinuum, shots=100, qasm_version=3.0
     )
     refused = QuantinuumProvider(machine="H2-1E").dry_run(package)

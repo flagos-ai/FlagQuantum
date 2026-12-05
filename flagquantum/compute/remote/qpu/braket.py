@@ -315,13 +315,3 @@ class AmazonBraketProvider(QuantumProvider):
         handle = self.submit(package)
         result = self.fetch_result(handle)
         return validate_deployment_result(result)
-
-
-# Preserve historical import identities for pickles and public introspection.
-for _identity_export in (
-    BraketSubmissionPreview,
-    braket_backend_profile,
-    AmazonBraketProvider,
-):
-    _identity_export.__module__ = "flagquantum.remote.qpu.braket"
-del _identity_export

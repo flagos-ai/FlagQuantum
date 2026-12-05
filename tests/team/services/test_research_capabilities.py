@@ -10,21 +10,23 @@ try:
 except ModuleNotFoundError:  # pragma: no cover - Python 3.10 compatibility
     import tomli as tomllib
 
-from flagquantum.services import (
-    ComplexAmplitude,
+from flagquantum.algorithms.optimization._research_capabilities import (
     EnergyVarianceRequest,
     ExactGroundStateRequest,
+    ResearchCapabilityQuery,
+    describe_research_capability,
+    estimate_research_capability,
+    search_research_capabilities,
+    validate_research_capability_input,
+)
+from flagquantum.algorithms.optimization.ground_state import (
+    ComplexAmplitude,
     GroundStateVQERequest,
     PauliSum,
     PauliSumTerm,
-    ResearchCapabilityQuery,
     StatevectorEvidence,
-    describe_research_capability,
     energy_variance_reference,
-    estimate_research_capability,
     run_ground_state_vqe,
-    search_research_capabilities,
-    validate_research_capability_input,
 )
 
 pytestmark = pytest.mark.unit

@@ -10,7 +10,7 @@ import pytest
 import torch
 
 import flagquantum as fq
-import flagquantum.lindblad as fql
+import flagquantum.runtime.evolution as fql
 from flagquantum.experimental.simulation import IsingBraidProgram, RydbergProgram
 from flagquantum.runtime import sample_terminal
 from flagquantum.simulation.dynamics.lindblad import EvolutionResult
@@ -214,7 +214,7 @@ def test_cold_plan_replay_activates_provider(native: bool, tmp_path: Path) -> No
 import sys
 from pathlib import Path
 import torch
-import flagquantum.lindblad as fql
+import flagquantum.runtime.evolution as fql
 assert 'torch_fl' not in sys.modules
 plan = fql.LindbladPlan.from_json(Path(sys.argv[1]).read_text())
 result = fql.run(plan)

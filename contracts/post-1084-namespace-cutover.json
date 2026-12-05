@@ -1,0 +1,219 @@
+{
+  "schema_version": "1.0",
+  "implementation_authorized": true,
+  "proposal": "docs/development/migration/post-1084-structure-qualification.md",
+  "approval": "Direct namespace cutover authorized by the user on 2026-12-05 for PR #1384.",
+  "module_replacements": {
+    "flagquantum.deployment": [
+      "flagquantum.compute.remote.package",
+      "flagquantum.runtime.planner.deployment",
+      "flagquantum.runtime.results.counts"
+    ],
+    "flagquantum.deployment.cloud": [
+      "flagquantum.compute.remote.package",
+      "flagquantum.runtime.planner.deployment",
+      "flagquantum.runtime.results.counts"
+    ],
+    "flagquantum.lindblad": [
+      "flagquantum.runtime.evolution"
+    ],
+    "flagquantum.lindblad._plan": [
+      "flagquantum.runtime.evolution._plan"
+    ],
+    "flagquantum.noise": [
+      "flagquantum.core.noise",
+      "flagquantum.core.noise_profile",
+      "flagquantum.core.operators.channels",
+      "flagquantum.runtime.noise_registry"
+    ],
+    "flagquantum.noise.channels": [
+      "flagquantum.core.operators.channels"
+    ],
+    "flagquantum.noise.device_profile": [
+      "flagquantum.core.noise_profile"
+    ],
+    "flagquantum.noise.model": [
+      "flagquantum.core.noise"
+    ],
+    "flagquantum.observables": [
+      "flagquantum.core.ir.circuit",
+      "flagquantum.core.measurement",
+      "flagquantum.core.operators.fermion",
+      "flagquantum.core.operators.observable"
+    ],
+    "flagquantum.observables.boson": [
+      "flagquantum.core.operators.boson"
+    ],
+    "flagquantum.observables.fermion": [
+      "flagquantum.core.operators.fermion"
+    ],
+    "flagquantum.operators": [
+      "flagquantum.compiler.construction.operator_registration",
+      "flagquantum.core.operators.registry",
+      "flagquantum.core.operators.schema",
+      "flagquantum.core.operators.superoperator"
+    ],
+    "flagquantum.operators.registry": [
+      "flagquantum.compiler.construction.operator_registration",
+      "flagquantum.core.operators.registry"
+    ],
+    "flagquantum.operators.superoperator": [
+      "flagquantum.core.operators.superoperator"
+    ],
+    "flagquantum.realtime": [
+      "flagquantum.compute.realtime"
+    ],
+    "flagquantum.realtime.channels": [
+      "flagquantum.compute.realtime.channels"
+    ],
+    "flagquantum.realtime.payload": [
+      "flagquantum.compute.realtime.payload"
+    ],
+    "flagquantum.realtime.protocol": [
+      "flagquantum.compute.realtime.protocol"
+    ],
+    "flagquantum.realtime.service": [
+      "flagquantum.compute.realtime.service"
+    ],
+    "flagquantum.realtime.session": [
+      "flagquantum.compute.realtime.session"
+    ],
+    "flagquantum.remote": [
+      "flagquantum.compute.remote"
+    ],
+    "flagquantum.remote.compute": [
+      "flagquantum.compute.remote.compute"
+    ],
+    "flagquantum.remote.compute.jiuding": [
+      "flagquantum.compute.remote.compute.jiuding"
+    ],
+    "flagquantum.remote.emulation": [
+      "flagquantum.compute.remote.emulation"
+    ],
+    "flagquantum.remote.jobs": [
+      "flagquantum.compute.remote.jobs"
+    ],
+    "flagquantum.remote.kaiwu": [
+      "flagquantum.compute.remote.kaiwu"
+    ],
+    "flagquantum.remote.kaiwu.client": [
+      "flagquantum.compute.remote.kaiwu.client"
+    ],
+    "flagquantum.remote.kaiwu.contracts": [
+      "flagquantum.compute.remote.kaiwu.contracts"
+    ],
+    "flagquantum.remote.kaiwu.jobs": [
+      "flagquantum.compute.remote.kaiwu.jobs"
+    ],
+    "flagquantum.remote.kaiwu.sdk": [
+      "flagquantum.compute.remote.kaiwu.sdk"
+    ],
+    "flagquantum.remote.qpu": [
+      "flagquantum.compute.remote.qpu"
+    ],
+    "flagquantum.remote.qpu.azure": [
+      "flagquantum.compute.remote.qpu.azure"
+    ],
+    "flagquantum.remote.qpu.braket": [
+      "flagquantum.compute.remote.package",
+      "flagquantum.compute.remote.qpu.braket"
+    ],
+    "flagquantum.remote.qpu.calibration": [
+      "flagquantum.compute.remote.qpu.calibration"
+    ],
+    "flagquantum.remote.qpu.contracts": [
+      "flagquantum.compute.remote.qpu.contracts"
+    ],
+    "flagquantum.remote.qpu.http": [
+      "flagquantum.compute.remote.qpu.http"
+    ],
+    "flagquantum.remote.qpu.ionq": [
+      "flagquantum.compute.remote.qpu.ionq"
+    ],
+    "flagquantum.remote.qpu.iqm": [
+      "flagquantum.compute.remote.qpu.iqm"
+    ],
+    "flagquantum.remote.qpu.quafu": [
+      "flagquantum.compute.remote.qpu.quafu"
+    ],
+    "flagquantum.remote.qpu.quantinuum": [
+      "flagquantum.compute.remote.qpu.quantinuum"
+    ],
+    "flagquantum.remote.realtime": [
+      "flagquantum.compute.realtime"
+    ],
+    "flagquantum.services": [
+      "flagquantum._api",
+      "flagquantum.algorithms.optimization._research_capabilities",
+      "flagquantum.algorithms.optimization._research_execution",
+      "flagquantum.algorithms.optimization._research_options",
+      "flagquantum.algorithms.optimization._research_schemas",
+      "flagquantum.algorithms.optimization.ground_state",
+      "flagquantum.runtime.managed_simulator",
+      "flagquantum.runtime.planner.preflight"
+    ],
+    "flagquantum.services.ground_state": [
+      "flagquantum.algorithms.optimization.ground_state"
+    ],
+    "flagquantum.services.managed_simulator": [
+      "flagquantum.runtime.managed_simulator",
+      "flagquantum.runtime.results"
+    ],
+    "flagquantum.services.preflight": [
+      "flagquantum._api",
+      "flagquantum.runtime.planner.preflight"
+    ],
+    "flagquantum.services.research_capabilities": [
+      "flagquantum.algorithms.optimization._research_capabilities"
+    ],
+    "flagquantum.services.research_execution": [
+      "flagquantum.algorithms.optimization._research_capabilities",
+      "flagquantum.algorithms.optimization._research_execution"
+    ],
+    "flagquantum.services.research_options": [
+      "flagquantum.algorithms.optimization._research_options"
+    ],
+    "flagquantum.services.research_schemas": [
+      "flagquantum.algorithms.optimization._research_schemas"
+    ],
+    "flagquantum.services.synthesis": [
+      "flagquantum.synth._workflow"
+    ],
+    "flagquantum.testing": [
+      "flagquantum.runtime.observability.watchdog",
+      "flagquantum_validation"
+    ],
+    "flagquantum.testing.watchdog": [
+      "flagquantum.runtime.observability.watchdog"
+    ]
+  },
+  "root_qualified_name_changes": {
+    "NoiseModel": {
+      "before": "flagquantum.noise.model.NoiseModel",
+      "after": "flagquantum.core.noise.NoiseModel"
+    },
+    "PauliMeasurementPlan": {
+      "before": "flagquantum.deployment.cloud.PauliMeasurementPlan",
+      "after": "flagquantum.runtime.results.counts.PauliMeasurementPlan"
+    },
+    "create_deployment_package": {
+      "before": "flagquantum.deployment.cloud.create_deployment_package",
+      "after": "flagquantum.runtime.planner.deployment.create_deployment_package"
+    },
+    "create_pauli_measurement_plan": {
+      "before": "flagquantum.deployment.cloud.create_pauli_measurement_plan",
+      "after": "flagquantum.runtime.planner.deployment.create_pauli_measurement_plan"
+    },
+    "deploy_circuit": {
+      "before": "flagquantum.deployment.cloud.deploy_circuit",
+      "after": "flagquantum.runtime.planner.deployment.deploy_circuit"
+    },
+    "hamiltonian_expectation_from_grouped_counts": {
+      "before": "flagquantum.deployment.cloud.hamiltonian_expectation_from_grouped_counts",
+      "after": "flagquantum.runtime.results.counts.hamiltonian_expectation_from_grouped_counts"
+    }
+  },
+  "published_type_locator_changes": {
+    "flagquantum.services.synthesis.Program": "flagquantum.synth._workflow.Program"
+  }
+}

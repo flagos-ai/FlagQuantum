@@ -7,12 +7,12 @@ import math
 import pytest
 import torch
 
-import flagquantum.lindblad as fql
+import flagquantum.runtime.evolution as fql
 from examples.simulation.boson_interference import (
     counting_instrument,
     interference_plan,
 )
-from flagquantum.operators import SuperOperator
+from flagquantum.core.operators.superoperator import SuperOperator
 from flagquantum.runtime import sample_terminal
 
 pytestmark = pytest.mark.integration

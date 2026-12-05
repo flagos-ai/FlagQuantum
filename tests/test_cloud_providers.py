@@ -6,7 +6,7 @@ import pytest
 from flagquantum_validation import InMemoryRemoteTarget
 
 import flagquantum as fq
-import flagquantum.deployment as fqd
+import flagquantum.runtime.planner.deployment as fqd_deployment
 from flagquantum.compute.remote import (
     HttpQuantumProvider,
     ProviderCredentials,
@@ -86,7 +86,9 @@ def test_http_provider_submit_status_and_result() -> None:
     )
     circuit = fq.Circuit(2).h(0).cx(0, 1)
     backend = provider.list_devices(n_qubits=2)[0]
-    package = fqd.create_deployment_package(circuit, backend=backend, shots=8)
+    package = fqd_deployment.create_deployment_package(
+        circuit, backend=backend, shots=8
+    )
 
     result = provider.run(package)
 

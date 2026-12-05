@@ -371,9 +371,3 @@ __all__ = (
     "QuantinuumProvider",
     "quantinuum_backend_profile",
 )
-
-
-# Preserve historical import identities for pickles and public introspection.
-for _identity_export in (quantinuum_backend_profile, QuantinuumProvider):
-    _identity_export.__module__ = "flagquantum.remote.qpu.quantinuum"
-del _identity_export

@@ -210,7 +210,7 @@ def discover_z_parities(
 
     Examples:
         >>> from flagquantum.algorithms.fermion.encoding import encode_fermion
-        >>> from flagquantum.observables import annihilate, create
+        >>> from flagquantum.core.operators.fermion import annihilate, create
         >>> hop = create(0) * annihilate(1)
         >>> encoded = encode_fermion(hop + hop.dagger(), n_modes=2)
         >>> discover_z_parities(encoded)

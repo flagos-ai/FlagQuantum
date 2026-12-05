@@ -4,10 +4,10 @@ import pytest
 import torch
 
 import flagquantum as fq
-import flagquantum.deployment as deployment
+import flagquantum.compute.remote.package as deployment_package
+from flagquantum._api import capabilities
 from flagquantum.compute.remote.package import CloudBackendProfile
-from flagquantum.services import (
-    capabilities,
+from flagquantum.runtime.planner.preflight import (
     preflight_deployment,
     preflight_execution,
 )
@@ -60,7 +60,9 @@ def test_deployment_preflight_builds_and_seals_package() -> None:
 
     assert report.approved_for_submission
     assert report.package is not None
-    assert deployment.validate_deployment_package(report.package) is report.package
+    assert (
+        deployment_package.validate_deployment_package(report.package) is report.package
+    )
     assert "package" not in report.to_dict()
 
 

@@ -17,7 +17,7 @@ with their owning domains.
 ## Implementation and public imports
 
 Implementations live in `flagquantum/compute/remote/`. The examples below retain
-the published `flagquantum.remote` imports; those facades preserve existing
+the published `flagquantum.compute.remote` imports; those facades preserve existing
 entry points and serialized identities, rather than a second implementation.
 Change adapter behavior here. The
 [compatibility record](../../../docs/development/migration/internal-forwarder-retirement.md)
@@ -31,19 +31,19 @@ algorithms in Simulation.
 
 ## Choose an adapter
 
-- [QPU adapters](qpu): import providers from `flagquantum.remote.qpu` for
+- [QPU adapters](qpu): import providers from `flagquantum.compute.remote.qpu` for
   quantum submissions, counts, and provider evidence.
 - [Remote compute](compute/README.md): import `JiudingClient` from
-  `flagquantum.remote.compute` for batch jobs and reusable Jiuding workspaces.
+  `flagquantum.compute.remote.compute` for batch jobs and reusable Jiuding workspaces.
 - [Local target emulation](emulation.py): import `emulate` from
-  `flagquantum.remote.emulation` to compile a program for a declared target and
+  `flagquantum.compute.remote.emulation` to compile a program for a declared target and
   run the compiled program here, without submitting anything.
 - [Quafu guide](../../../docs/guides/QUAFU_BACKEND.md): compiler, token, and hardware setup.
 - [Jiuding guide](../../../docs/guides/JIUDING.md): jobs, workspace execution, and recovery.
 
 ## Submit one program to several targets
 
-`flagquantum.remote.jobs.submit_to_targets` takes one program and a sequence of
+`flagquantum.compute.remote.jobs.submit_to_targets` takes one program and a sequence of
 targets, submits concurrently, and returns without waiting. Each target gets its
 own `RemoteJob` -- its own status, result, cancel, and receipt -- and the report
 lists the targets in the order the caller named them, not the order the network
@@ -61,17 +61,17 @@ streams is what this is for; capacity expansion is not.
 
 Offline evidence is `tests/api_contract/test_remote_job_fanout.py`, which drives
 the fan-out through a transport double. The function is not re-exported from
-`flagquantum.remote`: reach it by module path so it cannot be mistaken for a
+`flagquantum.compute.remote`: reach it by module path so it cannot be mistaken for a
 single submission.
 
 ## Emulate a target without submitting
 
-`flagquantum.remote.emulation.emulate` takes the same `CloudBackendProfile` an
+`flagquantum.compute.remote.emulation.emulate` takes the same `CloudBackendProfile` an
 adapter would submit against. It builds a `TargetCapabilitySnapshot` from that
 declaration, runs the target's own legalization, routing, emission, and
 conformance passes, executes the compiled program on the local CPU, and returns
 the compilation evidence next to the result. It never contacts a provider and is
-not re-exported from `flagquantum.remote`, so a caller reaches it by module path
+not re-exported from `flagquantum.compute.remote`, so a caller reaches it by module path
 and cannot mistake it for a submission.
 
 The returned record keeps claims that are not the same kind of claim apart:

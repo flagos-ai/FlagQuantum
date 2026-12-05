@@ -4,7 +4,7 @@ This module owns the ansatz half of a chemistry workload: which excitations exis
 for a given number of electrons and spin orbitals, the fermionic generator each
 excitation exponentially evolves, the exact circuit that realizes that
 exponential, and the Trotterized product that is UCCSD. It composes the
-fermionic algebra in :mod:`flagquantum.observables.fermion` with the public
+fermionic algebra in :mod:`flagquantum.core.operators.fermion` with the public
 :class:`flagquantum.Circuit`; the circuit is the only thing it returns, and every
 identity it relies on is checked against that fermionic algebra in the tests
 rather than asserted here.
@@ -228,7 +228,7 @@ def excitation_operator(
         virtual: One or two virtual spin orbitals.
 
     Returns:
-        The :class:`~flagquantum.observables.fermion.FermionOperator` ``T``.
+        The :class:`~flagquantum.core.operators.fermion.FermionOperator` ``T``.
 
     Raises:
         ValueError: If the two collections have different sizes, if either has
@@ -237,7 +237,7 @@ def excitation_operator(
 
     Examples:
         >>> from flagquantum.algorithms.chemistry import excitation_operator
-        >>> from flagquantum.observables.fermion import jordan_wigner
+        >>> from flagquantum.core.operators.fermion import jordan_wigner
         >>> generator = excitation_operator((0,), (1,))
         >>> [(term.coefficient, term.factors) for term in jordan_wigner(1j * generator, n_modes=2).terms]
         [(0.5, ((0, 'x'), (1, 'y'))), (-0.5, ((0, 'y'), (1, 'x')))]

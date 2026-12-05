@@ -4,7 +4,7 @@ Three properties are pinned here, and each is the one a caller would be misled b
 if it were only true in prose.
 
 Registration is a value, not a write. It returns a new
-:class:`flagquantum.operators.OperatorRegistry` and leaves the built-in
+:class:`flagquantum.registry.OperatorRegistry` and leaves the built-in
 :data:`flagquantum.core.operator_schema.OPERATOR_SCHEMAS` byte-identical, so a
 registration cannot leak into an already imported module, cannot make the
 checked-in ``docs/operator_manifest.json`` depend on which tests ran first, and
@@ -27,15 +27,17 @@ from __future__ import annotations
 import pytest
 
 import flagquantum as fq
-import flagquantum.operators as operators
+from flagquantum.compiler.construction import operator_registration
+from flagquantum.compiler.construction.operator_registration import register_operator
 from flagquantum.compiler.operator_lowering import (
     BACKENDS,
     DEFAULT_LOWERING_REGISTRY,
     UnsupportedLoweringError,
 )
 from flagquantum.core.ir import IRValidationError
+from flagquantum.core.operators import registry
+from flagquantum.core.operators.registry import OperatorRegistry
 from flagquantum.core.operators.schema import OPERATOR_SCHEMAS, get_operator_schema
-from flagquantum.operators import OperatorRegistry, register_operator
 
 pytestmark = pytest.mark.unit
 
@@ -266,10 +268,8 @@ def test_the_registration_and_the_emission_are_two_steps_a_user_can_see() -> Non
 
 
 def test_the_new_names_stay_in_their_namespace_and_out_of_the_root() -> None:
-    assert operators.register_operator is register_operator
-    assert operators.OperatorRegistry is OperatorRegistry
-    assert "register_operator" in operators.__all__
-    assert "OperatorRegistry" in operators.__all__
+    assert operator_registration.register_operator is register_operator
+    assert registry.OperatorRegistry is OperatorRegistry
     assert not hasattr(fq, "register_operator")
     assert not hasattr(fq, "OperatorRegistry")
     assert "register_operator" not in fq.__all__

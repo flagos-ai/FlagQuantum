@@ -12,8 +12,8 @@ from typing import Literal
 import torch
 
 import flagquantum as fq
+from flagquantum.core.operators.superoperator import SuperOperator
 from flagquantum.experimental.simulation import IsingBraidProgram
-from flagquantum.operators import SuperOperator
 from flagquantum.runtime import sample_terminal
 
 

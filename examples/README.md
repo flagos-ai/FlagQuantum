@@ -378,13 +378,13 @@ The workshop support scripts use their lesson-specific interfaces: `cloud_lesson
   `python -m examples.simulation.absorptive_photon_counting`; it retains measured-mode vacuum
   coordinates and makes no detector-event or hardware claim.
 - [`simulation/boson_interference.py`](simulation/boson_interference.py) — it uses the existing
-  `flagquantum.lindblad` namespace and boson algebra for two-photon interference
+  `flagquantum.runtime.evolution` namespace and boson algebra for two-photon interference
   and loss with explicit mode truncations. Run `python -m examples.simulation.boson_interference`.
   Unconditional probabilities, survival, plan replay and explicit QND number
   samples share the existing dynamics and Runtime paths; this is a bounded CPU model.
 - [`simulation/superoperator_channel_algebra.py`](simulation/superoperator_channel_algebra.py) — it
   reads one amplitude-damping channel as a superoperator through
-  `flagquantum.operators.SuperOperator`: the action, the dense map, the Choi
+  `flagquantum.core.operators.superoperator.SuperOperator`: the action, the dense map, the Choi
   matrix, the complete-positivity certificate, the two normalization registers,
   the Pauli transfer matrix, the local application to one qubit of a larger
   register, and the Kraus list read back off the map. Run
@@ -580,7 +580,7 @@ Lindblad planner and integrator. Expected output:
 ```text
 Leakage expectation: 0.11757891
 Coupling derivative: 0.32210884
-Circuit matrix output: refused; use flagquantum.lindblad
+Circuit matrix output: refused; use flagquantum.runtime.evolution
 ```
 
 ## Shared dynamics training and replay
@@ -1081,7 +1081,7 @@ Atom order: ('a', 'b')
 Product dimensions: (3, 3)
 Commanded b position at t=0.25: (3.0, 0.0)
 Survival effect shape: (9, 9)
-Circuit route: refused; use flagquantum.lindblad for native evolution
+Circuit route: refused; use flagquantum.runtime.evolution for native evolution
 ```
 
 This is the Core construction slice of proposal 081. Commanded positions are

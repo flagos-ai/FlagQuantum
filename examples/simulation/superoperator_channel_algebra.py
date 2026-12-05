@@ -2,7 +2,7 @@
 
 import torch
 
-from flagquantum.operators import SuperOperator
+from flagquantum.core.operators.superoperator import SuperOperator
 from flagquantum.simulation.pauli import normalized_pauli_basis
 
 dtype = torch.complex128

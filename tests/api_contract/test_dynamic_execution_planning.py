@@ -8,8 +8,8 @@ import pytest
 import torch
 
 import flagquantum as fq
+import flagquantum.core.noise as fqn_noise
 import flagquantum.errors as fqe
-import flagquantum.noise as fqn
 from flagquantum.core.operators.channels import bit_flip_channel
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.execution_plan_contract import (
@@ -169,7 +169,7 @@ def test_dynamic_planning_validates_classical_reads_before_option_resolution() -
 
 
 def test_dynamic_planning_keeps_noise_closed_until_execution_support_lands() -> None:
-    noise_model = fqn.NoiseModel().add("x", bit_flip_channel(0.1))
+    noise_model = fqn_noise.NoiseModel().add("x", bit_flip_channel(0.1))
 
     with pytest.raises(fqe.CapabilityError, match="does not yet support noise"):
         fq.plan(

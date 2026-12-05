@@ -161,11 +161,11 @@ a protocol that measures nothing cannot be read as a transport.
 Four rows moved from `unsupported` to `partial` in wave 6, when the matrix and
 the registry were reconciled against the tree and four modules that already
 existed turned out to have no entry and no row: `fermion_operator_algebra` now
-names [fermion.py](../../flagquantum/observables/fermion.py), whose Jordan-Wigner
+names [fermion.py](../../flagquantum/core/operators/fermion.py), whose Jordan-Wigner
 image is the `Observable` the existing execution path measures, with the
 Bravyi-Kitaev, parity, and ternary-tree encodings still absent;
 `boson_operator_algebra` now names
-[boson.py](../../flagquantum/observables/boson.py), whose dense value is a
+[boson.py](../../flagquantum/core/operators/boson.py), whose dense value is a
 reference with no bosonic backend behind it; `chemistry_domain_library` now names
 [chemistry.py](../../flagquantum/algorithms/chemistry/__init__.py), which is the ansatz
 half of the row and none of the integral driver; and `resource_estimation` now
@@ -243,7 +243,7 @@ exists" as the row, is the whole content of this move.
 `classical_control_flow` moved from `unsupported` to `partial` in the same
 wave, and three reasons beside it were corrected in the same change, because the
 `language_and_programming_model` domain was describing a repository that no longer
-existed. [capture.py](../../flagquantum/compiler/frontends/_structured/capture.py) has been a
+existed. [capture.py](../../flagquantum/compiler/frontends/structured/capture.py) has been a
 restricted Python AST bridge since before this document was written: it reads one
 selected synchronous function, carries classical values with real def-use through
 `Value`, `Operation`, `Block`, and `Region`, verifies them with an SSA pass that
@@ -387,7 +387,7 @@ adapters both hand back a job with its own status, result, cancellation, and
 private receipt -- so what CUDA-Q's asynchronous multi-QPU option adds is not
 asynchrony at all. It is the fan-out: one program, several targets, and streams
 that progress independently.
-[submit_to_targets](../../flagquantum/remote/jobs.py) supplies it. It materializes
+[submit_to_targets](../../flagquantum/compute/remote/jobs.py) supplies it. It materializes
 the program to an IR once before contacting anything, hands each target its own
 submission to a thread pool, and reports in the order the caller named the targets
 rather than the order the network answered. A target that refuses the program is

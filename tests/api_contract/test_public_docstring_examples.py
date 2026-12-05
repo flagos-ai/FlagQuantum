@@ -69,6 +69,7 @@ from flagquantum.algorithms.quantum_ml.encoding import (
     angular_encode,
 )
 from flagquantum.compiler import Layout, LinkErrorRates, optimize
+from flagquantum.compiler.construction.operator_registration import register_operator
 from flagquantum.compiler.openqasm_import import (
     import_openqasm,
     import_openqasm_to_ir,
@@ -83,6 +84,7 @@ from flagquantum.core.operators.fermion import (
     jordan_wigner,
     parity_encoding,
 )
+from flagquantum.core.operators.superoperator import SuperOperator
 from flagquantum.drawer import ClassicalLayer, LatexFigure, draw_hybrid, draw_latex
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.ecosystem.cirq import run as run_cirq
@@ -92,7 +94,6 @@ from flagquantum.ecosystem.qcis import import_qcis
 from flagquantum.ecosystem.qiskit import run as run_qiskit
 from flagquantum.ecosystem.simulators import recommend as recommend_simulator
 from flagquantum.experimental.qec import run_stim_matching_experiment
-from flagquantum.operators import SuperOperator, register_operator
 from flagquantum.qec import (
     BeliefPropagationOsdDecoder,
     CssCode,

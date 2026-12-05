@@ -80,7 +80,9 @@ def test_the_roster_is_the_set_the_row_names() -> None:
     # statement about the roster rather than about whatever else in the tree
     # happens to subclass the protocol.
     for name in DECLARED_PROVIDERS:
-        assert getattr(qpu, name).__module__.startswith("flagquantum.remote.qpu"), name
+        assert getattr(qpu, name).__module__.startswith(
+            "flagquantum.compute.remote.qpu"
+        ), name
 
     # ``QuafuProvider`` is the one adapter that reaches ``QuantumProvider`` through
     # another adapter rather than directly, which is why counting direct

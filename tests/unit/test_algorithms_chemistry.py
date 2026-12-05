@@ -3,7 +3,7 @@
 Every numeric assertion here compares a circuit's unitary against
 ``exp(i * theta / 2 * H)`` for ``H = jordan_wigner(1j * T)``, where ``T`` is the
 excitation generator rebuilt in this file.  The oracle therefore runs through the
-Jordan-Wigner image of :mod:`flagquantum.observables.fermion` -- which its own
+Jordan-Wigner image of :mod:`flagquantum.core.operators.fermion` -- which its own
 suite checks against a Fock-space matrix -- and through a dense Pauli product,
 and shares no code with the gate sequence under test.  An error in a basis
 change, in a conditional ladder, in the sign an exchanged index costs, or in the

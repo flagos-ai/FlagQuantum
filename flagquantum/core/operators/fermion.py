@@ -296,7 +296,7 @@ class FermionOperator:
 
     Examples:
         >>> import flagquantum as fq
-        >>> from flagquantum.observables import annihilate, create, jordan_wigner
+        >>> from flagquantum.core.operators.fermion import annihilate, create, jordan_wigner
         >>> hopping = create(0) * annihilate(1) + create(1) * annihilate(0)
         >>> observable = jordan_wigner(hopping, n_modes=2)
         >>> sorted(term.factors for term in observable.terms)
@@ -515,7 +515,7 @@ def jordan_wigner(operator: FermionOperator, *, n_modes: int) -> Observable:
     complex-coefficient representation this package does not have.
 
     Examples:
-        >>> from flagquantum.observables import annihilate, create, jordan_wigner
+        >>> from flagquantum.core.operators.fermion import annihilate, create, jordan_wigner
         >>> hopping = create(0) * annihilate(1) + create(1) * annihilate(0)
         >>> observable = jordan_wigner(hopping, n_modes=2)
         >>> [(term.coefficient, term.factors) for term in observable.terms]
@@ -552,7 +552,7 @@ def parity_encoding(operator: FermionOperator, *, n_modes: int) -> Observable:
     complex-coefficient representation this package does not have.
 
     Examples:
-        >>> from flagquantum.observables import annihilate, create, parity_encoding
+        >>> from flagquantum.core.operators.fermion import annihilate, create, parity_encoding
         >>> hopping = create(0) * annihilate(1) + create(1) * annihilate(0)
         >>> observable = parity_encoding(hopping, n_modes=2)
         >>> [(term.coefficient, term.factors) for term in observable.terms]
@@ -579,8 +579,7 @@ __all__ = (
 )
 
 
-# Preserve historical import identities for pickles and public introspection.
-# Resolve field types before preserving historical public class module names.
+# Resolve field types for public dataclass introspection.
 # Dataclass constructor/field contracts stay unchanged; introspection needs no facade import.
 for _public_hint_class in (
     FermionOperator,
@@ -591,15 +590,3 @@ for _public_hint_class in (
         name: _public_field_hints[name] for name in _public_hint_class.__annotations__
     }
 del _public_hint_class, _public_field_hints
-
-for _identity_export in (
-    FermionTerm,
-    FermionOperator,
-    create,
-    annihilate,
-    number,
-    jordan_wigner,
-    parity_encoding,
-):
-    _identity_export.__module__ = "flagquantum.observables.fermion"
-del _identity_export

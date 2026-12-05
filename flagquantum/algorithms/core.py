@@ -56,10 +56,10 @@ from flagquantum.algorithms.primitives.hamiltonian import (
     HamiltonianTerm as HamiltonianTerm,
 )
 from flagquantum.algorithms.primitives.hamiltonian import pauli_term as pauli_term
+from flagquantum.core.operators.observable import Observable as Observable
 
 from ..circuit import Circuit as Circuit
 from ..core.runtime_config import get_runtime_config as get_runtime_config
-from ..observables import Observable as Observable
 from ..simulation.mps.state import MPSState as MPSState
 from ..simulation.pauli import (
     infer_n_qubits_from_dense_state as infer_n_qubits_from_dense_state,

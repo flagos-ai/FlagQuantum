@@ -135,7 +135,7 @@ Private parents, receipt files, and checkpoint directories must also be owned
 by the current effective UID; restrictive mode bits on another user's object
 are not treated as authoritative recovery state in a privileged process.
 
-The package is not re-exported from `flagquantum.remote` while the Ising task
+The package is not re-exported from `flagquantum.compute.remote` while the Ising task
 and result contracts remain under architecture review. In addition to the
 credential helpers, its experimental entry points expose a Kaiwu-specific
 submit/status/result/wait/save/restore lifecycle. The lifecycle is tested with

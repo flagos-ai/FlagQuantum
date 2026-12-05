@@ -10,7 +10,7 @@ from typing import get_type_hints
 import pytest
 import torch
 
-import flagquantum.lindblad as fql
+import flagquantum.runtime.evolution as fql
 from flagquantum.simulation.numerics.matrix_free.hamiltonian import (
     PauliSum,
     PauliSumTerm,

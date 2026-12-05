@@ -1037,10 +1037,7 @@
       "new": "flagquantum/compute/remote/__init__.py",
       "symbols": [],
       "same_import_path": false,
-      "required_private_annotation_or_payload_globals": [
-        "_Any",
-        "_import_module"
-      ]
+      "compatibility": "none"
     },
     {
       "group": "remote",
@@ -1059,21 +1056,13 @@
         "submit_to_targets"
       ],
       "same_import_path": false,
-      "public_compatibility_symbols": [
-        "MultiTargetSubmission",
-        "RemoteJob",
-        "TargetSubmission",
-        "restore_job",
-        "submit",
-        "submit_to_targets"
-      ],
-      "required_private_annotation_or_payload_globals": [],
       "retired_private_members": [
         "_Receipt",
         "_normalize",
         "_prepare_quafu_package",
         "_submit_quafu"
-      ]
+      ],
+      "compatibility": "none"
     },
     {
       "group": "remote",
@@ -1102,18 +1091,14 @@
         "iqm_backend_profile"
       ],
       "same_import_path": false,
-      "public_compatibility_symbols": [
-        "IQMProvider",
-        "iqm_backend_profile"
-      ],
-      "required_private_annotation_or_payload_globals": [],
       "retired_private_members": [
         "_CONNECTIVITY_NAMES",
         "_DEVICE_TYPE_NAMES",
         "_IQM_STATUS",
         "_SIMULATOR_TYPES",
         "_iqm_outcome"
-      ]
+      ],
+      "compatibility": "none"
     },
     {
       "group": "remote",
@@ -1163,10 +1148,6 @@
         "_validate_quafu_shots"
       ],
       "same_import_path": false,
-      "public_compatibility_symbols": [
-        "QuafuProvider"
-      ],
-      "required_private_annotation_or_payload_globals": [],
       "retired_private_members": [
         "_MAX_SHOTS",
         "_QREG_DECLARATION",
@@ -1177,7 +1158,8 @@
         "_service_options",
         "_submission_options",
         "_validate_quafu_shots"
-      ]
+      ],
+      "compatibility": "none"
     },
     {
       "group": "remote",
@@ -1208,12 +1190,6 @@
         "azure_backend_profile"
       ],
       "same_import_path": false,
-      "public_compatibility_symbols": [
-        "AzureQuantumProvider",
-        "AzureSubmissionPreview",
-        "azure_backend_profile"
-      ],
-      "required_private_annotation_or_payload_globals": [],
       "retired_private_members": [
         "_BIT",
         "_attribute",
@@ -1221,7 +1197,8 @@
         "_bitstring",
         "_job_id",
         "_probabilities_to_counts"
-      ]
+      ],
+      "compatibility": "none"
     },
     {
       "group": "remote",
@@ -1229,10 +1206,7 @@
       "new": "flagquantum/compute/remote/qpu/__init__.py",
       "symbols": [],
       "same_import_path": false,
-      "required_private_annotation_or_payload_globals": [
-        "_Any",
-        "_import_module"
-      ]
+      "compatibility": "none"
     },
     {
       "group": "remote",
@@ -1264,18 +1238,14 @@
         "quantinuum_backend_profile"
       ],
       "same_import_path": false,
-      "public_compatibility_symbols": [
-        "QuantinuumProvider",
-        "quantinuum_backend_profile"
-      ],
-      "required_private_annotation_or_payload_globals": [],
       "retired_private_members": [
         "_QUANTINUUM_STATUS",
         "_SIMULATOR_MARKERS",
         "_language",
         "_quantinuum_counts",
         "_quantinuum_outcome"
-      ]
+      ],
+      "compatibility": "none"
     },
     {
       "group": "remote",
@@ -1334,7 +1304,7 @@
         "UrllibTransport"
       ],
       "same_import_path": false,
-      "required_private_annotation_or_payload_globals": []
+      "compatibility": "none"
     },
     {
       "group": "remote",
@@ -1367,7 +1337,7 @@
         "validate_deployment_result"
       ],
       "same_import_path": false,
-      "required_private_annotation_or_payload_globals": []
+      "compatibility": "none"
     },
     {
       "group": "remote",
@@ -1402,18 +1372,14 @@
         "ionq_backend_profile"
       ],
       "same_import_path": false,
-      "public_compatibility_symbols": [
-        "IonQProvider",
-        "ionq_backend_profile"
-      ],
-      "required_private_annotation_or_payload_globals": [],
       "retired_private_members": [
         "_CONNECTIVITY_NAMES",
         "_IONQ_STATUS",
         "_SIMULATOR_MARKERS",
         "_ionq_outcome",
         "_program_format"
-      ]
+      ],
+      "compatibility": "none"
     },
     {
       "group": "remote",
@@ -1424,13 +1390,10 @@
         "quafu_noise_model_from_chip_info"
       ],
       "same_import_path": false,
-      "public_compatibility_symbols": [
-        "quafu_noise_model_from_chip_info"
-      ],
-      "required_private_annotation_or_payload_globals": [],
       "retired_private_members": [
         "_captured_at"
-      ]
+      ],
+      "compatibility": "none"
     },
     {
       "group": "remote",
@@ -1446,18 +1409,13 @@
         "braket_backend_profile"
       ],
       "same_import_path": false,
-      "public_compatibility_symbols": [
-        "AmazonBraketProvider",
-        "BraketSubmissionPreview",
-        "braket_backend_profile"
-      ],
-      "required_private_annotation_or_payload_globals": [],
       "retired_private_members": [
         "_braket_coupling_map",
         "_braket_dynamic_groups",
         "_first_property",
         "_property_value"
-      ]
+      ],
+      "compatibility": "none"
     },
     {
       "group": "remote",
@@ -1475,20 +1433,12 @@
         "initialize_kaiwu_license"
       ],
       "same_import_path": false,
-      "public_compatibility_symbols": [
-        "KaiwuLicenseInitializationError",
-        "KaiwuSDKEnvironment",
-        "KaiwuSDKError",
-        "KaiwuSDKUnavailableError",
-        "KaiwuSDKVersionError",
-        "initialize_kaiwu_license"
-      ],
-      "required_private_annotation_or_payload_globals": [],
       "retired_private_members": [
         "_initialize_preflighted_kaiwu_license",
         "_load_kaiwu_module",
         "_preflight_kaiwu_sdk"
-      ]
+      ],
+      "compatibility": "none"
     },
     {
       "group": "remote",
@@ -1511,10 +1461,6 @@
         "KaiwuSDKClient"
       ],
       "same_import_path": false,
-      "public_compatibility_symbols": [
-        "KaiwuSDKClient"
-      ],
-      "required_private_annotation_or_payload_globals": [],
       "retired_private_members": [
         "_MAX_SCHEMA_DIMENSIONS",
         "_MAX_SCHEMA_FIELDS",
@@ -1522,7 +1468,8 @@
         "_PINNED_1_3_1_TASK_MODES",
         "_PINNED_SDK_VERSION",
         "_SAFE_SCHEMA_NAME"
-      ]
+      ],
+      "compatibility": "none"
     },
     {
       "group": "remote",
@@ -1530,10 +1477,7 @@
       "new": "flagquantum/compute/remote/kaiwu/__init__.py",
       "symbols": [],
       "same_import_path": false,
-      "required_private_annotation_or_payload_globals": [
-        "_Any",
-        "_import_module"
-      ]
+      "compatibility": "none"
     },
     {
       "group": "remote",
@@ -1561,13 +1505,6 @@
         "submit_kaiwu_task"
       ],
       "same_import_path": false,
-      "public_compatibility_symbols": [
-        "KaiwuRemoteJob",
-        "new_receipt",
-        "restore_kaiwu_job",
-        "submit_kaiwu_task"
-      ],
-      "required_private_annotation_or_payload_globals": [],
       "retired_private_members": [
         "_MAX_PRIVATE_JSON_BYTES",
         "_MAX_RECEIPT_CLOCK_SKEW",
@@ -1587,7 +1524,8 @@
         "_validate_result",
         "_verify_open_directory_binding",
         "_write_private_json_exclusive"
-      ]
+      ],
+      "compatibility": "none"
     },
     {
       "group": "remote",
@@ -1599,7 +1537,7 @@
         "KaiwuTaskResult"
       ],
       "same_import_path": false,
-      "required_private_annotation_or_payload_globals": []
+      "compatibility": "none"
     },
     {
       "group": "remote",
@@ -1726,10 +1664,7 @@
       "new": "flagquantum/compute/remote/compute/__init__.py",
       "symbols": [],
       "same_import_path": false,
-      "required_private_annotation_or_payload_globals": [
-        "_Any",
-        "_import_module"
-      ]
+      "compatibility": "none"
     },
     {
       "group": "remote",
@@ -1812,16 +1747,13 @@
         "_measurement_program"
       ],
       "same_import_path": false,
-      "public_compatibility_symbols": [
-        "JiudingClient"
-      ],
-      "required_private_annotation_or_payload_globals": [],
       "retired_private_members": [
         "_MAX_BATCH_ITEMS",
         "_NoRedirect",
         "_SUPPORTED_RESIDENT_MEASUREMENTS",
         "_measurement_program"
-      ]
+      ],
+      "compatibility": "none"
     },
     {
       "group": "remote",
@@ -1848,18 +1780,10 @@
         "_as_results"
       ],
       "same_import_path": false,
-      "public_compatibility_symbols": [
-        "DeviceCallService",
-        "DeviceCallSession",
-        "FunctionEntry",
-        "FunctionTableService",
-        "FunctionTableSession",
-        "RealtimeHandlerError"
-      ],
-      "required_private_annotation_or_payload_globals": [],
       "retired_private_members": [
         "_as_results"
-      ]
+      ],
+      "compatibility": "none"
     },
     {
       "group": "remote",
@@ -1879,18 +1803,6 @@
         "read_response"
       ],
       "same_import_path": false,
-      "public_compatibility_symbols": [
-        "RPCHeader",
-        "RPCResponse",
-        "RealtimeCallError",
-        "RealtimeProtocolError",
-        "frame_request",
-        "frame_response",
-        "function_id",
-        "read_request",
-        "read_response"
-      ],
-      "required_private_annotation_or_payload_globals": [],
       "retired_private_members": [
         "_FNV_MASK",
         "_FNV_OFFSET_BASIS",
@@ -1899,7 +1811,8 @@
         "_RESPONSE",
         "_require_room",
         "_require_slot_size"
-      ]
+      ],
+      "compatibility": "none"
     },
     {
       "group": "remote",
@@ -1909,7 +1822,7 @@
         "RealtimeSession"
       ],
       "same_import_path": false,
-      "required_private_annotation_or_payload_globals": []
+      "compatibility": "none"
     },
     {
       "group": "remote",
@@ -1917,10 +1830,7 @@
       "new": "flagquantum/compute/realtime/__init__.py",
       "symbols": [],
       "same_import_path": false,
-      "required_private_annotation_or_payload_globals": [
-        "_Any",
-        "_import_module"
-      ]
+      "compatibility": "none"
     },
     {
       "group": "remote",
@@ -1942,16 +1852,6 @@
         "encode_results"
       ],
       "same_import_path": false,
-      "public_compatibility_symbols": [
-        "HandlerSchema",
-        "PayloadType",
-        "TypeDescriptor",
-        "decode_arguments",
-        "decode_results",
-        "encode_arguments",
-        "encode_results"
-      ],
-      "required_private_annotation_or_payload_globals": [],
       "retired_private_members": [
         "_ELEMENT_FORMAT",
         "_ELEMENT_WIDTH",
@@ -1966,7 +1866,8 @@
         "_encode_array",
         "_encode_one",
         "_encode_scalar"
-      ]
+      ],
+      "compatibility": "none"
     },
     {
       "group": "remote",
@@ -1981,7 +1882,7 @@
         "loopback_channel"
       ],
       "same_import_path": false,
-      "required_private_annotation_or_payload_globals": []
+      "compatibility": "none"
     },
     {
       "group": "remote",
@@ -2011,15 +1912,6 @@
         "emulate_declared_target"
       ],
       "same_import_path": false,
-      "public_compatibility_symbols": [
-        "EmulatedExecutionRecord",
-        "LocalTargetEmulation",
-        "TargetCompilationDiagnostic",
-        "TargetEmulationError",
-        "emulate",
-        "emulate_declared_target"
-      ],
-      "required_private_annotation_or_payload_globals": [],
       "retired_private_members": [
         "_APPROXIMATE_REPRESENTATION",
         "_EMULATED_DEFAULT_MAXIMUM_OPERATIONS",
@@ -2041,37 +1933,44 @@
         "_select_declared_device",
         "_select_emission_profile",
         "_target_snapshot"
-      ]
+      ],
+      "compatibility": "none"
     },
     {
       "group": "remote",
       "old": "flagquantum/remote/README.md",
-      "new": "flagquantum/compute/remote/README.md"
+      "new": "flagquantum/compute/remote/README.md",
+      "compatibility": "none"
     },
     {
       "group": "remote",
       "old": "flagquantum/remote/AGENTS.md",
-      "new": "flagquantum/compute/remote/AGENTS.md"
+      "new": "flagquantum/compute/remote/AGENTS.md",
+      "compatibility": "none"
     },
     {
       "group": "remote",
       "old": "flagquantum/remote/qpu/README.md",
-      "new": "flagquantum/compute/remote/qpu/README.md"
+      "new": "flagquantum/compute/remote/qpu/README.md",
+      "compatibility": "none"
     },
     {
       "group": "remote",
       "old": "flagquantum/remote/kaiwu/README.md",
-      "new": "flagquantum/compute/remote/kaiwu/README.md"
+      "new": "flagquantum/compute/remote/kaiwu/README.md",
+      "compatibility": "none"
     },
     {
       "group": "remote",
       "old": "flagquantum/remote/compute/README.md",
-      "new": "flagquantum/compute/remote/compute/README.md"
+      "new": "flagquantum/compute/remote/compute/README.md",
+      "compatibility": "none"
     },
     {
       "group": "remote",
       "old": "flagquantum/realtime/README.md",
-      "new": "flagquantum/compute/realtime/README.md"
+      "new": "flagquantum/compute/realtime/README.md",
+      "compatibility": "none"
     },
     {
       "group": "dynamics",
@@ -2491,14 +2390,11 @@
         "OperatorRegistry"
       ],
       "same_import_path": false,
-      "public_compatibility_symbols": [
-        "OperatorRegistry"
-      ],
-      "required_private_annotation_or_payload_globals": [],
       "retired_private_members": [
         "_install_circuit_methods",
         "_spelling_surface"
-      ]
+      ],
+      "compatibility": "none"
     },
     {
       "group": "core",
@@ -2517,11 +2413,6 @@
         "_same_factor"
       ],
       "same_import_path": false,
-      "public_compatibility_symbols": [
-        "OperatorFactor",
-        "SuperOperator"
-      ],
-      "required_private_annotation_or_payload_globals": [],
       "retired_private_members": [
         "_BASIS_TOLERANCE_IN_EPSILON",
         "_CHOI_TOLERANCE_IN_EPSILON",
@@ -2534,7 +2425,8 @@
         "_factor_dimension",
         "_factor_dtype",
         "_same_factor"
-      ]
+      ],
+      "compatibility": "none"
     },
     {
       "group": "core",
@@ -2561,22 +2453,6 @@
         "y_flip_channel"
       ],
       "same_import_path": false,
-      "public_compatibility_symbols": [
-        "KrausChannel",
-        "UnitaryMixture",
-        "amplitude_damping_channel",
-        "bit_flip_channel",
-        "channel_from_parameters",
-        "coherent_overrotation_channel",
-        "depolarizing_channel",
-        "phase_damping_channel",
-        "phase_flip_channel",
-        "reset_error_channel",
-        "thermal_relaxation_channel",
-        "two_qubit_depolarizing_channel",
-        "y_flip_channel"
-      ],
-      "required_private_annotation_or_payload_globals": [],
       "retired_private_members": [
         "_UNITARY_TOLERANCE",
         "_as_probability",
@@ -2584,7 +2460,8 @@
         "_pauli_basis",
         "_real_dtype",
         "_scaled_unitary"
-      ]
+      ],
+      "compatibility": "none"
     },
     {
       "group": "core",
@@ -2599,17 +2476,10 @@
         "_decode_readout_error"
       ],
       "same_import_path": false,
-      "public_compatibility_symbols": [
-        "CorrelatedReadoutError",
-        "NoiseModel",
-        "NoiseRule",
-        "ReadoutError",
-        "ReadoutRule"
-      ],
-      "required_private_annotation_or_payload_globals": [],
       "retired_private_members": [
         "_decode_readout_error"
-      ]
+      ],
+      "compatibility": "none"
     },
     {
       "group": "core",
@@ -2621,7 +2491,7 @@
         "QubitNoiseCalibration"
       ],
       "same_import_path": false,
-      "required_private_annotation_or_payload_globals": []
+      "compatibility": "none"
     },
     {
       "group": "core",
@@ -2643,21 +2513,6 @@
         "_selected_qubit"
       ],
       "same_import_path": false,
-      "public_compatibility_symbols": [
-        "I",
-        "Observable",
-        "X",
-        "Y",
-        "Z",
-        "_PauliTerm",
-        "__getattr__"
-      ],
-      "required_private_annotation_or_payload_globals": [
-        "_FERMION_EXPORTS",
-        "_PauliTerm",
-        "_SUBMODULES",
-        "_import_module"
-      ],
       "retired_private_members": [
         "_DEFAULT_MAX_PAULI_SAMPLE_WIRES",
         "_optional_qubits",
@@ -2669,7 +2524,8 @@
         "_sampled_pauli_term",
         "_selected_qubit",
         "_selection_alias"
-      ]
+      ],
+      "compatibility": "none"
     },
     {
       "group": "core",
@@ -2698,16 +2554,6 @@
         "parity_encoding"
       ],
       "same_import_path": false,
-      "public_compatibility_symbols": [
-        "FermionOperator",
-        "FermionTerm",
-        "annihilate",
-        "create",
-        "jordan_wigner",
-        "number",
-        "parity_encoding"
-      ],
-      "required_private_annotation_or_payload_globals": [],
       "retired_private_members": [
         "_ANNIHILATION_IMAGE",
         "_CREATION_IMAGE",
@@ -2728,7 +2574,8 @@
         "_multiply_pauli",
         "_order_key",
         "_parity_factor"
-      ]
+      ],
+      "compatibility": "none"
     },
     {
       "group": "core",
@@ -2756,17 +2603,6 @@
         "position"
       ],
       "same_import_path": false,
-      "public_compatibility_symbols": [
-        "BosonOperator",
-        "BosonTerm",
-        "annihilate",
-        "create",
-        "identity",
-        "momentum",
-        "number",
-        "position"
-      ],
-      "required_private_annotation_or_payload_globals": [],
       "retired_private_members": [
         "_DEFAULT_TRUNCATION_DIMENSION",
         "_Factor",
@@ -2783,7 +2619,8 @@
         "_levels",
         "_term_matrix",
         "_truncation"
-      ]
+      ],
+      "compatibility": "none"
     },
     {
       "group": "core",
@@ -2816,22 +2653,6 @@
         "vn_entropy"
       ],
       "same_import_path": false,
-      "public_compatibility_symbols": [
-        "OutputRequest",
-        "counts",
-        "density_matrix",
-        "expectation",
-        "lower_outputs",
-        "probabilities",
-        "samples",
-        "vn_entropy"
-      ],
-      "required_private_annotation_or_payload_globals": [
-        "_FERMION_EXPORTS",
-        "_PauliTerm",
-        "_SUBMODULES",
-        "_import_module"
-      ],
       "retired_private_members": [
         "_DEFAULT_MAX_PAULI_SAMPLE_WIRES",
         "_optional_qubits",
@@ -2843,7 +2664,8 @@
         "_sampled_pauli_term",
         "_selected_qubit",
         "_selection_alias"
-      ]
+      ],
+      "compatibility": "none"
     },
     {
       "group": "core",
@@ -2860,14 +2682,11 @@
         "register_operator"
       ],
       "same_import_path": false,
-      "public_compatibility_symbols": [
-        "register_operator"
-      ],
-      "required_private_annotation_or_payload_globals": [],
       "retired_private_members": [
         "_install_circuit_methods",
         "_spelling_surface"
-      ]
+      ],
+      "compatibility": "none"
     },
     {
       "group": "core",
@@ -2925,22 +2744,13 @@
         "run"
       ],
       "same_import_path": false,
-      "public_compatibility_symbols": [
-        "adjoint_gradient",
-        "amplitude_damping",
-        "plan",
-        "run"
-      ],
-      "required_private_annotation_or_payload_globals": [
-        "_Any",
-        "_import_module"
-      ],
       "retired_private_members": [
         "_MISSING",
         "_execution_settings",
         "_infer_n_qubits",
         "_observables"
-      ]
+      ],
+      "compatibility": "none"
     },
     {
       "group": "evolution",
@@ -2959,10 +2769,6 @@
         "build_lindblad_plan"
       ],
       "same_import_path": false,
-      "public_compatibility_symbols": [
-        "LindbladPlan"
-      ],
-      "required_private_annotation_or_payload_globals": [],
       "retired_private_members": [
         "_canonical_json",
         "_complex_tensor",
@@ -2972,7 +2778,8 @@
         "_request_hamiltonian_matrix",
         "_serialized_basis_labels",
         "_summary"
-      ]
+      ],
+      "compatibility": "none"
     },
     {
       "group": "evolution",
@@ -2991,7 +2798,8 @@
     {
       "group": "evolution",
       "old": "flagquantum/lindblad/README.md",
-      "new": "flagquantum/runtime/evolution/README.md"
+      "new": "flagquantum/runtime/evolution/README.md",
+      "compatibility": "none"
     },
     {
       "group": "algorithms",
@@ -4524,21 +4332,14 @@
         "synthesize"
       ],
       "same_import_path": false,
-      "public_compatibility_symbols": [
-        "InputState",
-        "Program",
-        "SynthesisError",
-        "UInt",
-        "synthesize"
-      ],
-      "required_private_annotation_or_payload_globals": [],
       "retired_private_members": [
         "_DEFAULT_BUDGET",
         "_LINE_BASIS",
         "_complete",
         "_synthesize",
         "_target"
-      ]
+      ],
+      "compatibility": "none"
     },
     {
       "group": "services",
@@ -4642,29 +4443,6 @@
         "validate_ground_state_vqe_request"
       ],
       "same_import_path": false,
-      "public_compatibility_symbols": [
-        "ComplexAmplitude",
-        "ConvergencePoint",
-        "EnergyVarianceReference",
-        "ExactSectorReference",
-        "ExecutionProvenance",
-        "GroundStateAnsatz",
-        "GroundStateOptimizer",
-        "GroundStateResources",
-        "GroundStateVQERequest",
-        "GroundStateVQEResult",
-        "PauliExpectationEvidence",
-        "PauliSum",
-        "PauliSumTerm",
-        "StatevectorEvidence",
-        "UnsupportedCapability",
-        "energy_variance_reference",
-        "exact_sector_reference",
-        "ground_state_vqe_capability",
-        "run_ground_state_vqe",
-        "validate_ground_state_vqe_request"
-      ],
-      "required_private_annotation_or_payload_globals": [],
       "retired_private_members": [
         "_ANSATZ_NAME",
         "_BASIS_CONVENTION",
@@ -4679,7 +4457,8 @@
         "_provenance",
         "_unsupported_reason",
         "_unsupported_vqe_result"
-      ]
+      ],
+      "compatibility": "none"
     },
     {
       "group": "services",
@@ -4706,23 +4485,6 @@
         "validate_research_capability_input"
       ],
       "same_import_path": false,
-      "public_compatibility_symbols": [
-        "EnergyVarianceRequest",
-        "ExactGroundStateRequest",
-        "ResearchCapabilityCandidate",
-        "ResearchCapabilityManifest",
-        "ResearchCapabilityQuery",
-        "ResearchResourceEstimate",
-        "ResearchValidationIssue",
-        "ResearchValidationReport",
-        "describe_research_capability",
-        "estimate_research_capability",
-        "search_research_capabilities",
-        "validate_research_capability_input"
-      ],
-      "required_private_annotation_or_payload_globals": [
-        "_import_module"
-      ],
       "retired_private_members": [
         "_EXACT_ID",
         "_MANIFESTS",
@@ -4736,7 +4498,8 @@
         "_pauli_sum_from_mapping",
         "_statevector_from_mapping",
         "_unsupported_report"
-      ]
+      ],
+      "compatibility": "none"
     },
     {
       "group": "services",
@@ -4779,17 +4542,6 @@
         "validate_research_evidence"
       ],
       "same_import_path": false,
-      "public_compatibility_symbols": [
-        "ResearchCapabilityAttempt",
-        "ResearchCapabilityError",
-        "ResearchCapabilityEvidenceBundle",
-        "ResearchCapabilityRef",
-        "execute_research_capability",
-        "validate_research_evidence"
-      ],
-      "required_private_annotation_or_payload_globals": [
-        "_import_module"
-      ],
       "retired_private_members": [
         "_CONVERGENCE_TOLERANCE",
         "_CONVERGENCE_WINDOW",
@@ -4814,7 +4566,8 @@
         "_route_vqe",
         "_scientific_report",
         "_unsigned_payload"
-      ]
+      ],
+      "compatibility": "none"
     },
     {
       "group": "services",
@@ -4825,9 +4578,7 @@
         "validate_research_execution_options"
       ],
       "same_import_path": false,
-      "required_private_annotation_or_payload_globals": [
-        "_import_module"
-      ]
+      "compatibility": "none"
     },
     {
       "group": "services",
@@ -4860,14 +4611,6 @@
         "list_research_schemas"
       ],
       "same_import_path": false,
-      "public_compatibility_symbols": [
-        "ResearchSchemaDocument",
-        "describe_research_schema",
-        "list_research_schemas"
-      ],
-      "required_private_annotation_or_payload_globals": [
-        "_import_module"
-      ],
       "retired_private_members": [
         "_COMPLEX_AMPLITUDE",
         "_DIALECT",
@@ -4894,7 +4637,8 @@
         "_document",
         "_entry",
         "_nullable"
-      ]
+      ],
+      "compatibility": "none"
     },
     {
       "group": "services",
@@ -4911,19 +4655,11 @@
         "preflight_execution"
       ],
       "same_import_path": false,
-      "public_compatibility_symbols": [
-        "DeploymentPreflightReport",
-        "ExecutionPreflightReport",
-        "ValidationIssue",
-        "ValidationReport",
-        "preflight_deployment",
-        "preflight_execution"
-      ],
-      "required_private_annotation_or_payload_globals": [],
       "retired_private_members": [
         "_issue",
         "_validate"
-      ]
+      ],
+      "compatibility": "none"
     },
     {
       "group": "services",
@@ -4936,16 +4672,10 @@
         "run_managed_quafu_simulator"
       ],
       "same_import_path": false,
-      "public_compatibility_symbols": [
-        "ManagedSimulatorExecution",
-        "ManagedSimulatorReceipt",
-        "managed_quafu_simulator_device",
-        "run_managed_quafu_simulator"
-      ],
-      "required_private_annotation_or_payload_globals": [],
       "retired_private_members": [
         "_QUAFU_MANAGED_SIMULATORS"
-      ]
+      ],
+      "compatibility": "none"
     },
     {
       "group": "services",
@@ -4958,14 +4688,11 @@
         "capabilities"
       ],
       "same_import_path": false,
-      "public_compatibility_symbols": [
-        "capabilities"
-      ],
-      "required_private_annotation_or_payload_globals": [],
       "retired_private_members": [
         "_issue",
         "_validate"
-      ]
+      ],
+      "compatibility": "none"
     },
     {
       "group": "tools/validation",
@@ -8015,21 +7742,13 @@
         "validate_deployment_package"
       ],
       "same_import_path": false,
-      "public_compatibility_symbols": [
-        "CloudBackendProfile",
-        "DeploymentPackage",
-        "DeploymentPackageIdentityError",
-        "validate_deployment_package"
-      ],
-      "required_private_annotation_or_payload_globals": [
-        "_import_module"
-      ],
       "retired_private_members": [
         "_grouped_hamiltonian_statistics",
         "_measured_coefficient",
         "_native_program",
         "_validate_count_histogram"
-      ]
+      ],
+      "compatibility": "none"
     },
     {
       "group": "deployment",
@@ -8046,20 +7765,13 @@
         "deploy_circuit"
       ],
       "same_import_path": false,
-      "public_compatibility_symbols": [
-        "create_deployment_package",
-        "create_pauli_measurement_plan",
-        "deploy_circuit"
-      ],
-      "required_private_annotation_or_payload_globals": [
-        "_import_module"
-      ],
       "retired_private_members": [
         "_grouped_hamiltonian_statistics",
         "_measured_coefficient",
         "_native_program",
         "_validate_count_histogram"
-      ]
+      ],
+      "compatibility": "none"
     },
     {
       "group": "deployment",
@@ -8084,21 +7796,13 @@
         "hamiltonian_expectation_from_grouped_counts"
       ],
       "same_import_path": false,
-      "public_compatibility_symbols": [
-        "PauliMeasurementPlan",
-        "expectation_z_from_counts",
-        "hamiltonian_expectation_from_counts",
-        "hamiltonian_expectation_from_grouped_counts"
-      ],
-      "required_private_annotation_or_payload_globals": [
-        "_import_module"
-      ],
       "retired_private_members": [
         "_grouped_hamiltonian_statistics",
         "_measured_coefficient",
         "_native_program",
         "_validate_count_histogram"
-      ]
+      ],
+      "compatibility": "none"
     },
     {
       "group": "deployment",
@@ -10444,7 +10148,7 @@
         "StallDiagnosis",
         "PhaseAwareWatchdog"
       ],
-      "compatibility": "existing public type and method pickle locators only",
+      "compatibility": "none",
       "source_kind": "original complete phase-watchdog classes; logic and fields unchanged",
       "public_identity": "flagquantum.testing.watchdog; original21-object pickle includes3classes,3instances,oneboundmethod and14class-owned functions",
       "owner": "Runtime + Integration",
@@ -39392,29 +39096,47 @@
     }
   ],
   "retired_namespace_parents": [
+    "flagquantum.compiler._hybrid",
     "flagquantum.compiler.frontends._structured",
+    "flagquantum.core._composition",
+    "flagquantum.core._gate_methods",
     "flagquantum.core.algebra",
+    "flagquantum.deployment",
+    "flagquantum.lindblad",
+    "flagquantum.noise",
+    "flagquantum.observables",
+    "flagquantum.operators",
+    "flagquantum.realtime",
+    "flagquantum.remote",
+    "flagquantum.services",
     "flagquantum.simulation.jax",
     "flagquantum.simulation.native_cpu",
-    "flagquantum.compiler._hybrid",
-    "flagquantum.core._gate_methods",
-    "flagquantum.core._composition"
+    "flagquantum.testing"
   ],
   "retired_directories": [
-    "flagquantum/compiler/frontends/_structured",
-    "flagquantum/kernels",
-    "flagquantum/simulation/jax",
-    "flagquantum/core/algebra",
-    "flagquantum/compiler/_torch",
-    "flagquantum/compiler/_hybrid/frontend",
-    "flagquantum/compiler/_hybrid/dynamic",
-    "benchmarks/results",
-    "assets",
     "artifacts/development",
+    "assets",
+    "benchmarks/results",
     "docs/development/evidence",
-    "flagquantum/simulation/native_cpu",
-    "flagquantum/compiler/_hybrid",
     "flagquantum/benchmarking",
-    "flagquantum/compiler/_construction"
+    "flagquantum/compiler/_construction",
+    "flagquantum/compiler/_hybrid",
+    "flagquantum/compiler/_hybrid/dynamic",
+    "flagquantum/compiler/_hybrid/frontend",
+    "flagquantum/compiler/_torch",
+    "flagquantum/compiler/frontends/_structured",
+    "flagquantum/core/algebra",
+    "flagquantum/deployment",
+    "flagquantum/kernels",
+    "flagquantum/lindblad",
+    "flagquantum/noise",
+    "flagquantum/observables",
+    "flagquantum/operators",
+    "flagquantum/realtime",
+    "flagquantum/remote",
+    "flagquantum/services",
+    "flagquantum/simulation/jax",
+    "flagquantum/simulation/native_cpu",
+    "flagquantum/testing"
   ]
 }

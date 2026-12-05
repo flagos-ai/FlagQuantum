@@ -111,15 +111,12 @@ owns = [
     "flagquantum/core/**",
     "flagquantum/circuit.py",
     "flagquantum/experimental/**",
-    "flagquantum/noise/**",
-    "flagquantum/observables/**",
     "flagquantum/qec/**",
     # Top-level package modules owned by core: the backend-neutral exception
     # vocabulary, the stable operator face over `core/operator_schema.py`, and
     # the parameter-shift utilities that operate on `core/ir/` programs.
     "flagquantum/errors.py",
     "flagquantum/gradients.py",
-    "flagquantum/operators/**",
 ]
 
 [teams.compiler]
@@ -146,7 +143,6 @@ branch = "refactor/vnext-team-simulation"
 worktree = "FlagQuantum-vNext-simulation"
 owns = [
     "flagquantum/simulation/**",
-    "flagquantum/lindblad/**",
     "flagquantum/runtime/executors/**",
 ]
 
@@ -164,9 +160,6 @@ worktree = "FlagQuantum-vNext-execution"
 owns = [
     "flagquantum/compute/remote/**",
     "flagquantum/compute/realtime/**",
-    "flagquantum/realtime/**",
-    "flagquantum/remote/**",
-    "flagquantum/deployment/**",
     "flagquantum/runtime/target_execution.py",
 ]
 
@@ -181,7 +174,6 @@ owns = [
 branch = "refactor/vnext-team-agent-services"
 worktree = "FlagQuantum-vNext-agent"
 owns = [
-    "flagquantum/services/**",
     "flagquantum/synth/**",
 ]
 
@@ -201,5 +193,4 @@ worktree = "FlagQuantum-vNext-verification"
 owns = [
     "benchmarks/src/flagquantum_benchmarks/**",
     "tools/validation/src/flagquantum_validation/**",
-    "flagquantum/testing/**",
 ]

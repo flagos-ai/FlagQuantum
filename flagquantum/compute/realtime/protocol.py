@@ -273,8 +273,7 @@ def _require_room(slot: bytes, needed: int, *, owner: str) -> None:
         )
 
 
-# Preserve historical import identities for pickles and public introspection.
-# Resolve field types before preserving historical public class module names.
+# Resolve field types for public dataclass introspection.
 # Dataclass constructor/field contracts stay unchanged; introspection needs no facade import.
 for _public_hint_class in (
     RPCHeader,
@@ -285,17 +284,3 @@ for _public_hint_class in (
         name: _public_field_hints[name] for name in _public_hint_class.__annotations__
     }
 del _public_hint_class, _public_field_hints
-
-for _identity_export in (
-    RealtimeProtocolError,
-    RealtimeCallError,
-    RPCHeader,
-    RPCResponse,
-    function_id,
-    frame_request,
-    read_request,
-    frame_response,
-    read_response,
-):
-    _identity_export.__module__ = "flagquantum.realtime.protocol"
-del _identity_export

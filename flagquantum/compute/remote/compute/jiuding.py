@@ -1238,8 +1238,3 @@ class JiudingClient(_ProgramSubmissionMixin):
                 self._request(
                     "/api/v1/job/cancel", {"jobIds": [job["id"]]}, self._headers()
                 )
-
-
-# Preserve public provider serialization identities.
-_NoRedirect.__module__ = "flagquantum.remote.compute.jiuding"
-JiudingClient.__module__ = "flagquantum.remote.compute.jiuding"

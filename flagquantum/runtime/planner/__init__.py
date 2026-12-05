@@ -822,7 +822,7 @@ def _validated_plan_program(
 
         if not isinstance(noise_model, NoiseModel):
             raise TypeError(
-                "noise_model must be a flagquantum.noise.NoiseModel or None"
+                "noise_model must be a flagquantum.core.noise.NoiseModel or None"
             )
     return source_ir
 

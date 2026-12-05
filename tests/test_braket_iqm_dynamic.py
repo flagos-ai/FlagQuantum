@@ -4,7 +4,7 @@ from math import pi
 import pytest
 
 import flagquantum as fq
-import flagquantum.deployment as deployment
+import flagquantum.compute.remote.package as deployment_package
 import flagquantum.errors as fqe
 from flagquantum.compute.remote.package import CloudBackendProfile
 from flagquantum.dynamic import DynamicCircuit
@@ -138,7 +138,7 @@ def test_braket_iqm_deployment_is_dialect_sealed() -> None:
         circuit, backend=_iqm_backend(n_qubits=2), shots=25
     )
 
-    assert deployment.validate_deployment_package(package) is package
+    assert deployment_package.validate_deployment_package(package) is package
     assert package.metadata["dynamic_dialect"] == "braket_iqm"
     assert package.metadata["mid_circuit_measurements_returned"] is False
     assert package.metadata["dynamic_backend_compatibility"]["dynamic_dialect"] == (
@@ -147,5 +147,5 @@ def test_braket_iqm_deployment_is_dialect_sealed() -> None:
 
     generic_backend = replace(package.backend, dynamic_dialect=None)
     tampered = replace(package, backend=generic_backend)
-    with pytest.raises(deployment.DeploymentPackageIdentityError, match="QASM"):
-        deployment.validate_deployment_package(tampered)
+    with pytest.raises(deployment_package.DeploymentPackageIdentityError, match="QASM"):
+        deployment_package.validate_deployment_package(tampered)

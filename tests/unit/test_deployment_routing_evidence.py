@@ -3,7 +3,8 @@ from copy import deepcopy
 import pytest
 
 import flagquantum as fq
-import flagquantum.deployment as fqd
+import flagquantum.compute.remote.package as fqd_package
+import flagquantum.runtime.planner.deployment as fqd_deployment
 from flagquantum.compiler import CouplingMap
 from flagquantum.compiler import compile as compile_circuit
 from flagquantum.compiler.artifacts.routing_evidence import (
@@ -23,7 +24,7 @@ def _routing_plan() -> tuple[dict, CouplingMap]:
     circuit = fq.Circuit(5)
     circuit.cx(0, 4).h(4).cx(0, 4)
     coupling = CouplingMap.line(5)
-    package = fqd.create_deployment_package(
+    package = fqd_deployment.create_deployment_package(
         circuit,
         backend=CloudBackendProfile(
             provider="local",
@@ -296,7 +297,7 @@ def test_an_ordered_backend_carries_the_ordering_through_a_whole_package() -> No
     circuit.ry(0, theta=0.37)
     circuit.cx(0, 1)
     device = DirectedCouplingMap(2, ((1, 0),))
-    package = fqd.create_deployment_package(
+    package = fqd_deployment.create_deployment_package(
         circuit,
         backend=CloudBackendProfile(
             provider="local",
@@ -322,7 +323,7 @@ def test_an_ordered_backend_carries_the_ordering_through_a_whole_package() -> No
     # package identity is verified against the same plan.
     assert package.qasm.count("swap") == plan["inserted_swap_count"]
     assert package.ir.metadata["routing"]["direction_swap_count"] == 1
-    assert fqd.validate_deployment_package(package) is package
+    assert fqd_package.validate_deployment_package(package) is package
     assert (
         package.metadata["routing_evidence"]["routing_plan"]
         == package.metadata["routing_plan"]

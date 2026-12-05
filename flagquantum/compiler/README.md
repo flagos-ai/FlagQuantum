@@ -5,8 +5,8 @@ share `CircuitIR` where their entry points require it.
 
 | Stage | Implementation | Output |
 | --- | --- | --- |
-| Source capture and adaptation | [`frontends/python/`](frontends/python/) and [`frontends/_structured/`](frontends/_structured/) | Internal `HybridProgram` |
-| Circuit construction and lowering | [`construction/codegen/`](construction/codegen/README.md) and [`frontends/_structured/`](frontends/_structured/) | `CircuitIR` or a template with bindings |
+| Source capture and adaptation | [`frontends/python/`](frontends/python/) and [`frontends/structured/`](frontends/structured/) | Internal `HybridProgram` |
+| Circuit construction and lowering | [`construction/codegen/`](construction/codegen/README.md) and [`frontends/structured/`](frontends/structured/) | `CircuitIR` or a template with bindings |
 | Circuit optimization | [`optimization/`](optimization/) | Optimized `CircuitIR` |
 | Target adaptation | [`lowering/`](lowering/) and [`topology/`](topology/) | Target-legal circuit and scheduling evidence, as required by the selected path |
 | Code generation and interchange | [`formats/`](formats/) | OpenQASM, QCIS, or QIR text |
@@ -22,7 +22,7 @@ private imports and their authoritative replacements are listed in the
 [construction migration](construction/PROFILE.md#retired-private-imports).
 Documented compiler entry modules remain
 importable at their existing paths. Deployment packaging is owned by
-[`flagquantum.deployment`](../deployment/). Bounded Pauli products and
+[`flagquantum.deployment`](../compute/remote/). Bounded Pauli products and
 product-formula schedules are implemented in [`lowering/`](lowering/).
 
 `optimization/local_unitary_synthesis.py` composes existing Euler/KAK, exact
@@ -143,12 +143,12 @@ The private hybrid stages also have explicit implementation owners.
 
 | Existing hybrid entry or helper | Implementation owner |
 | --- | --- |
-| `frontends._structured.specialize.specialize_program`, `TraceGate`, `SpecializedTrace` | [frontends/_structured/specialize.py](frontends/_structured/specialize.py) |
-| `frontends._structured.specialize` input metadata and signature helpers | [frontends/_structured/runtime_inputs.py](frontends/_structured/runtime_inputs.py) |
-| `frontends._structured.SpecializationError`, `frontends._structured.specialize.SpecializationError` | [frontends/_structured/diagnostics.py](frontends/_structured/diagnostics.py) |
-| `frontends._structured.lower_dynamic_program` | [frontends/_structured/dynamic/program.py](frontends/_structured/dynamic/program.py) |
+| `frontends._structured.specialize.specialize_program`, `TraceGate`, `SpecializedTrace` | [frontends/structured/specialize.py](frontends/structured/specialize.py) |
+| `frontends._structured.specialize` input metadata and signature helpers | [frontends/structured/runtime_inputs.py](frontends/structured/runtime_inputs.py) |
+| `frontends._structured.SpecializationError`, `frontends._structured.specialize.SpecializationError` | [frontends/structured/diagnostics.py](frontends/structured/diagnostics.py) |
+| `frontends._structured.lower_dynamic_program` | [frontends/structured/dynamic/program.py](frontends/structured/dynamic/program.py) |
 
-The [hybrid contributor guide](frontends/_structured/README.md#input-validation-and-specialization-ownership)
+The [hybrid contributor guide](frontends/structured/README.md#input-validation-and-specialization-ownership)
 describes the shared input boundary and its local accepted/rejected workflow.
 
 ## Reusable Module frontend
@@ -306,9 +306,9 @@ python -m pytest -q tests/integration/test_routed_artifact_preflight_example.py 
 | Dependency scheduling | [schedule_legalization.py](lowering/schedule_legalization.py) |
 | Emission and round-trip checks | [target_emission.py](formats/target_emission.py), [target_conformance.py](artifacts/target_conformance.py) |
 | OpenQASM interchange | [openqasm.py](formats/openqasm.py), [openqasm_gates.py](formats/openqasm_gates.py), [openqasm_import.py](formats/openqasm_import.py) |
-| Structured hybrid programs | [frontends/_structured/](frontends/_structured/README.md) |
-| Measurement-feedback traversal and CircuitIR emission | [frontends/_structured/dynamic/program.py](frontends/_structured/dynamic/program.py) |
-| Measurement predicates and condition-partitioned values | [frontends/_structured/dynamic/expressions.py](frontends/_structured/dynamic/expressions.py) |
+| Structured hybrid programs | [frontends/structured/](frontends/structured/README.md) |
+| Measurement-feedback traversal and CircuitIR emission | [frontends/structured/dynamic/program.py](frontends/structured/dynamic/program.py) |
+| Measurement predicates and condition-partitioned values | [frontends/structured/dynamic/expressions.py](frontends/structured/dynamic/expressions.py) |
 | Static resource estimation | [resource_estimation.py](optimization/resource_estimation.py) |
 | QIR base-profile emission | [qir.py](formats/qir.py) |
 

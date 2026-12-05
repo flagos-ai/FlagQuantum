@@ -348,9 +348,3 @@ __all__ = (
     "IonQProvider",
     "ionq_backend_profile",
 )
-
-
-# Preserve historical import identities for pickles and public introspection.
-for _identity_export in (ionq_backend_profile, IonQProvider):
-    _identity_export.__module__ = "flagquantum.remote.qpu.ionq"
-del _identity_export

@@ -15,7 +15,7 @@ Runtime orchestration, numerical state evolution, resource selection and
 provider SDKs belong to their existing domains.
 
 Public entry points remain `fq.Circuit` construction/composition methods and
-`flagquantum.operators.register_operator`. The two retired private Core modules
+`flagquantum.compiler.construction.operator_registration.register_operator`. The two retired private Core modules
 have no forwarding files. Static and dynamic construction share the existing
 fluent methods and retain their public class identities and MRO.
 

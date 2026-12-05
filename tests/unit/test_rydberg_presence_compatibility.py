@@ -10,7 +10,7 @@ import pytest
 import torch
 
 import flagquantum as fq
-import flagquantum.lindblad as fql
+import flagquantum.runtime.evolution as fql
 from examples.training.train_rydberg_controls import control_plan, moving_pair_program
 from flagquantum.core.ir.program.physical_codec import (
     native_program_from_dict,

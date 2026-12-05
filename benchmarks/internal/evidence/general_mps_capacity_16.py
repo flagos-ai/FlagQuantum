@@ -22,11 +22,11 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-import flagquantum as fq  # noqa: E402
-import flagquantum.experimental.distributed as fqxd  # noqa: E402
-import flagquantum.runtime.executors.mps.records as fqxm  # noqa: E402
+import flagquantum as fq
+import flagquantum.experimental.distributed as fqxd
+import flagquantum.runtime.executors.mps.records as fqxm
 
-from flagquantum.testing import require_general_mps_capacity  # noqa: E402
+from flagquantum_validation import require_general_mps_capacity
 
 N_SITES = 24_576
 MAX_BOND = 768
@@ -36,16 +36,13 @@ TRUNCATION_BUDGET = 0.1
 
 def bond_dimensions(n_sites: int, max_bond: int) -> tuple[int, ...]:
     return tuple(
-        min(max_bond, 1 << min(index, n_sites - index))
-        for index in range(n_sites + 1)
+        min(max_bond, 1 << min(index, n_sites - index)) for index in range(n_sites + 1)
     )
 
 
 def logical_mps_bytes(n_sites: int, max_bond: int) -> int:
     bonds = bond_dimensions(n_sites, max_bond)
-    return sum(
-        bonds[wire] * 2 * bonds[wire + 1] * 8 for wire in range(n_sites)
-    )
+    return sum(bonds[wire] * 2 * bonds[wire + 1] * 8 for wire in range(n_sites))
 
 
 def rank_owned_initial_mps(
@@ -92,9 +89,7 @@ def cleanup_within_budget(
     allocated_bytes: int, baseline_bytes: int, peak_bytes: int
 ) -> tuple[bool, int]:
     runtime_cache_floor = 32 << 20
-    limit = baseline_bytes + max(
-        runtime_cache_floor, min(64 << 20, peak_bytes // 1000)
-    )
+    limit = baseline_bytes + max(runtime_cache_floor, min(64 << 20, peak_bytes // 1000))
     return allocated_bytes <= limit, limit
 
 
@@ -141,8 +136,7 @@ def _placement(arguments: argparse.Namespace, world: int) -> tuple[int, int]:
 
 def target_boundaries() -> tuple[int, ...]:
     return tuple(
-        (rank + 1) * N_SITES // TARGET_WORLD - 1
-        for rank in range(TARGET_WORLD - 1)
+        (rank + 1) * N_SITES // TARGET_WORLD - 1 for rank in range(TARGET_WORLD - 1)
     )
 
 
@@ -300,9 +294,7 @@ def main() -> None:
             compile_site_kernels=True,
             svd_driver="gesvda",
             reverse_checkpoint_policy=fqxm.MPSReverseCheckpointPolicy(
-                max_saved_bytes=reverse_checkpoint_capacity_bytes(
-                    logical_bytes, world
-                )
+                max_saved_bytes=reverse_checkpoint_capacity_bytes(logical_bytes, world)
             ),
         )
         torch.cuda.synchronize(device)

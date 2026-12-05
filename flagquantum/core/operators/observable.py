@@ -256,8 +256,7 @@ def __getattr__(name: str) -> Any:
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
-# Preserve historical import identities for pickles and public introspection.
-# Resolve field types before preserving historical public class module names.
+# Resolve field types for public dataclass introspection.
 # Dataclass constructor/field contracts stay unchanged; introspection needs no facade import.
 for _public_hint_class in (Observable,):
     _public_field_hints = _class_type_hints(_public_hint_class, include_extras=True)
@@ -265,7 +264,3 @@ for _public_hint_class in (Observable,):
         name: _public_field_hints[name] for name in _public_hint_class.__annotations__
     }
 del _public_hint_class, _public_field_hints
-
-for _identity_export in (_PauliTerm, Observable, I, X, Y, Z):
-    _identity_export.__module__ = "flagquantum.observables"
-del _identity_export

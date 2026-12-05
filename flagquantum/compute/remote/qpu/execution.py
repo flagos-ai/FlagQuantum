@@ -37,7 +37,7 @@ def _pauli_output_observable(output: OutputRequest) -> Observable | None:
     observable = output.observable
     if observable is not None and not isinstance(observable, Observable):
         raise CapabilityError(
-            "Dense matrix expectations currently require flagquantum.lindblad; "
+            "Dense matrix expectations currently require flagquantum.runtime.evolution; "
             "remote circuit outputs support Pauli observables"
         )
     return observable

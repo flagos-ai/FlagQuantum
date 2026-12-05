@@ -155,7 +155,7 @@ def test_density_and_operation_budgets_refuse() -> None:
 
 
 def test_reset_is_exported_and_not_a_host_operation() -> None:
-    import flagquantum.services.synthesis as services
+    import flagquantum.synth._workflow as services
 
     assert synth.RESET is services.RESET is RESET
     assert "RESET" in synth.__all__

@@ -369,7 +369,12 @@ def supersedes(name: str, replacement: str) -> bool:
 def is_public_module(path: Path, package_root: Path) -> bool:
     """Whether `path` belongs to the package's public import surface."""
 
-    for component in path.relative_to(package_root).parts:
+    parts = path.relative_to(package_root).parts
+    # The structured frontend package contains compiler implementation details.
+    # The published entry points remain on flagquantum.compiler.
+    if parts[:3] == ("compiler", "frontends", "structured"):
+        return False
+    for component in parts:
         if not component.startswith("_"):
             continue
         if component == "__init__.py":

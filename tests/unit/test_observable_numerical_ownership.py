@@ -9,7 +9,7 @@ import pytest
 import torch
 
 import flagquantum as fq
-import flagquantum.lindblad as fql
+import flagquantum.runtime.evolution as fql
 from examples.training.train_rydberg_controls import moving_pair_program
 from flagquantum.core.ising import IsingBraidProgram
 from flagquantum.runtime.executors.jax.statevector import records as sv_records

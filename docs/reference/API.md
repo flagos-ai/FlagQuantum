@@ -33,7 +33,7 @@ tests, and rendered in the
 | Train | `fq.train` | `fq.TrainingResult` |
 | Differentiate a program and report the method | `fq.gradient` | Derivative, method, exactness, step |
 | Differentiate several outputs at once | `fq.jacobian`, `fq.jvp`, `fq.vjp` | Every partial derivative, or one directional product |
-| Package for a target | `flagquantum.deployment.create_deployment_package` | Sealed deployment package |
+| Package for a target | `flagquantum.runtime.planner.deployment.create_deployment_package` | Sealed deployment package |
 
 ## Build and execute
 
@@ -158,7 +158,7 @@ that decide whether it runs, and the same sub-program undone is placed after it.
 
 `fq.run(...) -> fq.ExecutionResult` is the single recommended execution entry
 point. `ExecutionOptions` owns backend-neutral execution configuration;
-measurement requests and an optional `flagquantum.noise.NoiseModel` are semantic
+measurement requests and an optional `flagquantum.core.noise.NoiseModel` are semantic
 program inputs. Unknown keywords fail before planning. `Circuit.run(...)` and
 `fq.run(circuit, ...)` are equivalent.
 
@@ -630,7 +630,7 @@ typed result path. Unsupported output kinds and missing shot counts fail before
 execution.
 
 For finite-dimensional CPU dynamics, the same `fq.expectation` factory accepts
-a full-space dense tensor. Pass it through `flagquantum.lindblad.plan/run` with
+a full-space dense tensor. Pass it through `flagquantum.runtime.evolution.plan/run` with
 the existing `dimensions=` or `basis_labels=` declaration. Numeric shape,
 finiteness and Hermiticity are checked by the existing dynamics normalizer;
 live plans copy matrix values without detaching gradients. Circuit/remote
@@ -712,7 +712,7 @@ specifies the physical, rounding and failure boundaries.
 
 ## Noise
 
-Stable noisy execution accepts a `flagquantum.noise.NoiseModel` during planning:
+Stable noisy execution accepts a `flagquantum.core.noise.NoiseModel` during planning:
 
 ```python
 import flagquantum.noise as fqn

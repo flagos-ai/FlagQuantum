@@ -294,12 +294,3 @@ def deploy_circuit(
         metadata=metadata,
     )
     return provider.run(package)
-
-
-for _identity in (
-    create_deployment_package,
-    create_pauli_measurement_plan,
-    deploy_circuit,
-):
-    _identity.__module__ = "flagquantum.deployment.cloud"
-del _identity

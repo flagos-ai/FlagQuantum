@@ -6,7 +6,7 @@ import torch
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.circuit import Circuit
 from flagquantum.core.ir import Instruction
-from flagquantum.noise.channels import amplitude_damping_channel
+from flagquantum.core.operators.channels import amplitude_damping_channel
 from flagquantum.simulation.density_matrix import density_matrix_from_ir
 
 pytestmark = pytest.mark.unit

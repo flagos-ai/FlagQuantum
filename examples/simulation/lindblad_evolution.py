@@ -3,7 +3,7 @@
 import torch
 
 import flagquantum as fq
-import flagquantum.lindblad as fql
+import flagquantum.runtime.evolution as fql
 
 # H = (X + 0.2 Z) / 2 in one shared inverse-time unit.
 hamiltonian = 0.5 * fq.X(0) + 0.1 * fq.Z(0)

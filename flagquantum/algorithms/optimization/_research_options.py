@@ -84,8 +84,7 @@ def validate_research_execution_options(
 __all__ = ("ResearchExecutionOptions", "validate_research_execution_options")
 
 
-# Preserve historical import identities for pickles and public introspection.
-# Resolve field types before preserving historical public class module names.
+# Resolve field types for public dataclass introspection.
 # Dataclass constructor/field contracts stay unchanged; introspection needs no facade import.
 for _public_hint_class in (ResearchExecutionOptions,):
     _public_field_hints = _class_type_hints(_public_hint_class, include_extras=True)
@@ -93,10 +92,3 @@ for _public_hint_class in (ResearchExecutionOptions,):
         name: _public_field_hints[name] for name in _public_hint_class.__annotations__
     }
 del _public_hint_class, _public_field_hints
-
-for _identity_export in (
-    ResearchExecutionOptions,
-    validate_research_execution_options,
-):
-    _identity_export.__module__ = "flagquantum.services.research_options"
-del _identity_export

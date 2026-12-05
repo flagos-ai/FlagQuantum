@@ -11,9 +11,9 @@ import math
 
 import torch
 
-import flagquantum.lindblad as fql
+import flagquantum.runtime.evolution as fql
 from examples.simulation.boson_interference import interference_plan
-from flagquantum.operators import SuperOperator
+from flagquantum.core.operators.superoperator import SuperOperator
 from flagquantum.runtime import sample_terminal
 
 

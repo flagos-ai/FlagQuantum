@@ -46,7 +46,7 @@ def test_root_qpu_routes_refuse_before_provider(
     monkeypatch.setattr(
         "flagquantum.compute.remote.qpu.execution.AzureQuantumProvider", _unexpected
     )
-    with pytest.raises(CapabilityError, match="flagquantum.lindblad"):
+    with pytest.raises(CapabilityError, match="flagquantum.runtime.evolution"):
         fq.run(
             fq.Circuit(1),
             outputs=fq.expectation(torch.eye(2)),
@@ -122,7 +122,7 @@ import sys
 import flagquantum as fq
 assert 'torch' not in sys.modules
 from typing import get_type_hints
-from flagquantum.observables import OutputRequest, expectation
+from flagquantum.core.measurement import OutputRequest, expectation
 import torch
 assert fq.expectation is expectation
 assert get_type_hints(expectation)['observable'] == fq.Observable | torch.Tensor

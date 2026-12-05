@@ -8,8 +8,8 @@ import pytest
 import flagquantum
 import flagquantum.compiler as compiler
 import flagquantum.core as core
-import flagquantum.deployment as deployment
 import flagquantum.runtime as runtime
+from flagquantum.runtime.planner import deployment
 
 pytestmark = pytest.mark.unit
 

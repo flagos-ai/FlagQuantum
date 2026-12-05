@@ -14,7 +14,8 @@ import torch
 import torch.distributed as dist
 
 import flagquantum as fq
-import flagquantum.noise as fqn
+import flagquantum.core.noise as fqn_noise
+import flagquantum.core.operators.channels as fqn_channels
 
 
 def _circuit(n_wires: int, depth: int, *, device: torch.device) -> fq.Circuit:
@@ -54,9 +55,9 @@ def main() -> None:
     world_size = dist.get_world_size()
     circuit = _circuit(args.n_wires, args.depth, device=device)
     noise = (
-        fqn.NoiseModel()
-        .add("ry", fqn.amplitude_damping_channel(0.002))
-        .add("cx", fqn.depolarizing_channel(0.005))
+        fqn_noise.NoiseModel()
+        .add("ry", fqn_channels.amplitude_damping_channel(0.002))
+        .add("cx", fqn_channels.depolarizing_channel(0.005))
     )
     if args.inject_failure_rank == rank:
         noisy_backend = importlib.import_module(

@@ -4,7 +4,7 @@ Owns the existing evolution workflow, preparation and native plan composition. N
 
 Allowed dependencies: Core models, Runtime planning and Simulation dynamics interfaces.
 
-Published entry points: Existing flagquantum.lindblad workflow exports. Historical import paths are forwarding facades;
+Published entry points: Existing flagquantum.runtime.evolution workflow exports. Historical import paths are forwarding facades;
 the implementation in this directory is authoritative. See the
 [relocation ledger](../../../docs/development/INDEPENDENT_STRUCTURE_MIGRATION.md)
 for compatibility ownership and removal gates.

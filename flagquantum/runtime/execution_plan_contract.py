@@ -665,7 +665,9 @@ def _noise_extension(noise_model: Any) -> dict[str, object]:
     from flagquantum.core.noise import NoiseModel
 
     if not isinstance(noise_model, NoiseModel):
-        raise TypeError("noise_model must be a flagquantum.noise.NoiseModel or None")
+        raise TypeError(
+            "noise_model must be a flagquantum.core.noise.NoiseModel or None"
+        )
     return {
         "namespace": NOISE_EXTENSION_NAMESPACE,
         "kind": NOISE_EXTENSION_KIND,

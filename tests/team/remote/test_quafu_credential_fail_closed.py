@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 import flagquantum as fq
-import flagquantum.deployment as fqd
+import flagquantum.runtime.planner.deployment as fqd_deployment
 from flagquantum.compute.remote.package import CloudBackendProfile
 from flagquantum.compute.remote.qpu import _quafu_sdk
 from flagquantum.compute.remote.qpu.contracts import ProviderTaskHandle
@@ -41,7 +41,7 @@ class SpyTransport:
 
 def _package() -> Any:
     backend = CloudBackendProfile(provider="quafu", name="Baihua", n_qubits=156)
-    return fqd.create_deployment_package(
+    return fqd_deployment.create_deployment_package(
         fq.Circuit(2).h(0).cx(0, 1),
         backend=backend,
         shots=1024,

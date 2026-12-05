@@ -13,7 +13,7 @@ import argparse
 import torch
 
 import flagquantum as fq
-import flagquantum.lindblad as fql
+import flagquantum.runtime.evolution as fql
 from examples.simulation.terminal_instrument_reference import presence_reference
 from flagquantum.experimental.simulation import RydbergProgram
 from flagquantum.runtime import sample_terminal

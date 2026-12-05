@@ -136,11 +136,11 @@ def test_both_dense_results_reduce_to_the_same_marginal(mode: str) -> None:
 def test_a_noisy_density_matrix_marginal_applies_readout_confusion() -> None:
     """The readout step stays in the shared path, so both arms keep it."""
 
-    import flagquantum.noise as fqn
+    import flagquantum.core.noise as fqn_noise
 
-    noise = fqn.NoiseModel().add_readout(
+    noise = fqn_noise.NoiseModel().add_readout(
         0,
-        fqn.ReadoutError(((0.75, 0.25), (0.25, 0.75))),
+        fqn_noise.ReadoutError(((0.75, 0.25), (0.25, 0.75))),
     )
     circuit = fq.Circuit(2).x(0).h(1)
     options = fq.ExecutionOptions(mode="density_matrix")

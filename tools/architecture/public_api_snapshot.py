@@ -29,6 +29,7 @@ import inspect
 import json
 import re
 from enum import Enum
+from importlib import import_module
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -36,6 +37,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = ROOT / "docs" / "public_api_v1.json"
 BASELINE = ROOT / "contracts" / "public-api-v0.2-baseline.json"
+NAMESPACE_CUTOVER = ROOT / "contracts" / "post-1084-namespace-cutover.json"
 EXECUTION_OPTIONS_CONTRACT = ROOT / "contracts" / "execution-options-v1-candidate.json"
 EXECUTION_PLAN_CONTRACT = ROOT / "contracts" / "execution-plan-v1-candidate.json"
 EXECUTION_RESULT_CONTRACT = ROOT / "contracts" / "execution-result-v1-candidate.json"
@@ -306,6 +308,18 @@ def validate() -> tuple[str, ...]:
         "exports": {name: actual_exports[name] for name in compared_names},
     }
     errors: list[str] = []
+    cutover = json.loads(NAMESPACE_CUTOVER.read_text())
+    if cutover["implementation_authorized"] is True:
+        for name, change in cutover["root_qualified_name_changes"].items():
+            if historical_exports[name]["qualified_name"] != change["before"]:
+                errors.append(f"namespace cutover baseline did not match {name}")
+                continue
+            owner, _, symbol = change["after"].rpartition(".")
+            current = describe(getattr(import_module(owner), symbol))
+            if current["qualified_name"] != change["after"]:
+                errors.append(f"namespace cutover qualified name differs for {name}")
+            if name in compared_names:
+                expected["exports"][name]["qualified_name"] = change["after"]
     if expected != compared_actual:
         difference = "".join(
             difflib.unified_diff(
@@ -973,8 +987,12 @@ def _validate_authorized_synthesis_run(contract: dict[str, Any]) -> list[str]:
         getattr(synth, name, None) is not getattr(synthesis, name, None)
         for name in active_exports
     ):
-        errors.append("synthesis facade must reuse the canonical Services symbols")
-    if synth.Program.__module__ != "flagquantum.services.synthesis" or hasattr(
+        errors.append("synthesis facade must reuse the workflow symbols")
+    cutover = json.loads(NAMESPACE_CUTOVER.read_text())
+    current_owner = expected["type_owner"]
+    if cutover["implementation_authorized"] is True:
+        current_owner = cutover["published_type_locator_changes"][current_owner]
+    if describe(synth.Program)["qualified_name"] != current_owner or hasattr(
         synth.Program, "to_ir"
     ):
         errors.append("synthesis Program owner/coercion differs from admission")

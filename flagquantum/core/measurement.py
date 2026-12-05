@@ -171,7 +171,7 @@ def expectation(
 ) -> OutputRequest:
     """Request a Pauli or full-space dense matrix expectation.
 
-    Dense matrices use the existing CPU ``flagquantum.lindblad`` path. They
+    Dense matrices use the existing CPU ``flagquantum.runtime.evolution`` path. They
     follow the declared state-space basis and do not accept local selectors.
     Circuit and remote outputs refuse them before execution or submission.
 
@@ -340,7 +340,7 @@ def lower_outputs(
         raise TypeError("outputs must be an OutputRequest or a non-empty sequence")
     if any(isinstance(request.observable, torch.Tensor) for request in requests):
         raise CapabilityError(
-            "Dense matrix expectations currently require the Lindblad path (flagquantum.lindblad); "
+            "Dense matrix expectations currently require the Lindblad path (flagquantum.runtime.evolution); "
             "CircuitIR 1.0 cannot represent full-space matrix outputs"
         )
     names = tuple(request.name for request in requests if request.name is not None)
@@ -442,8 +442,7 @@ __all__ = (
 )
 
 
-# Preserve historical import identities for pickles and public introspection.
-# Resolve field types before preserving historical public class module names.
+# Resolve field types for public dataclass introspection.
 # Dataclass constructor/field contracts stay unchanged; introspection needs no facade import.
 for _public_hint_class in (OutputRequest,):
     _public_field_hints = _class_type_hints(_public_hint_class, include_extras=True)
@@ -451,16 +450,3 @@ for _public_hint_class in (OutputRequest,):
         name: _public_field_hints[name] for name in _public_hint_class.__annotations__
     }
 del _public_hint_class, _public_field_hints
-
-for _identity_export in (
-    OutputRequest,
-    expectation,
-    probabilities,
-    density_matrix,
-    vn_entropy,
-    samples,
-    counts,
-    lower_outputs,
-):
-    _identity_export.__module__ = "flagquantum.observables"
-del _identity_export

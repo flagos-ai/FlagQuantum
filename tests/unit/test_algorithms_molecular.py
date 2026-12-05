@@ -3,7 +3,7 @@
 This file checks the second half of the chemistry entry point -- the
 Hartree-Fock solve, the molecular-orbital transformation, the active-space
 selection, and the second-quantised Hamiltonian that
-:func:`flagquantum.observables.jordan_wigner` maps onto qubits. The first half,
+:func:`flagquantum.core.operators.fermion.jordan_wigner` maps onto qubits. The first half,
 the atomic-orbital integrals, has its own companion file.
 
 Very little here compares the code under test with itself. The reference
@@ -34,7 +34,7 @@ What this file proves
    pairing is off by tens of hartree and the test asserts that.
 5. The Hartree-Fock determinant's expectation, read off the diagonal of the
    Jordan-Wigner image through the convention that
-   :func:`flagquantum.observables.jordan_wigner` itself is checked against,
+   :func:`flagquantum.core.operators.fermion.jordan_wigner` itself is checked against,
    equals the Hartree-Fock energy.
 6. ``exact_ground_state_energy`` returns the lowest eigenvalue of the same
    operator built from explicit Pauli matrix factors, for H2 over the full
@@ -647,7 +647,7 @@ def _coefficients(operator) -> dict[tuple[tuple[int, ...], tuple[int, ...]], com
 def test_the_image_of_the_hamiltonian_has_real_pauli_coefficients() -> None:
     """A Hermitian operator maps onto a real-coefficient Pauli sum, and this one does.
 
-    :func:`flagquantum.observables.jordan_wigner` raises when a term's image has a
+    :func:`flagquantum.core.operators.fermion.jordan_wigner` raises when a term's image has a
     coefficient with an imaginary part above its tolerance, so reaching a result
     at all is most of the claim; the rest is that the coefficients are floats.
     """
@@ -665,7 +665,7 @@ def test_the_returned_operator_is_a_hermitian_fixed_point() -> None:
 
     The assembled one-body coefficients satisfy ``c(a^dag_P a_Q) = conj(c(a^dag_Q
     a_P))`` only to the arithmetic's own rounding, so the raw assembly is not
-    exactly Hermitian and :func:`flagquantum.observables.jordan_wigner` would
+    exactly Hermitian and :func:`flagquantum.core.operators.fermion.jordan_wigner` would
     refuse it. The raw assembly is not reachable from outside
     :func:`second_quantized_hamiltonian`, so what this test can check is the
     contract on the outside of it, and it checks all three parts: what comes

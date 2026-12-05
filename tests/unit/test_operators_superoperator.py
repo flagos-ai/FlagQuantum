@@ -22,7 +22,10 @@ import pytest
 import torch
 
 from flagquantum.core.operators.embedding import expand_operator
-from flagquantum.operators import DEFAULT_DENSE_MATRIX_BYTES, SuperOperator
+from flagquantum.core.operators.superoperator import (
+    DEFAULT_DENSE_MATRIX_BYTES,
+    SuperOperator,
+)
 from flagquantum.simulation.density_matrix import apply_kraus_density
 from flagquantum.simulation.dynamics.generator import Liouvillian
 
@@ -133,25 +136,13 @@ def _dissipator(
     return applied, plain
 
 
-def test_the_package_reexports_the_operator_schema_and_the_superoperator() -> None:
-    import flagquantum.operators as operators
+def test_superoperator_module_exports_its_public_contract() -> None:
+    from flagquantum.core.operators import superoperator
 
-    # The two names the shim this package replaces already exported must keep
-    # working by the same import line, because two test modules use them.
-    assert operators.gate_info("x").name == "x"
-    assert operators.GateInfo is not None
-    assert operators.SuperOperator is SuperOperator
-    assert operators.DEFAULT_DENSE_MATRIX_BYTES == DEFAULT_DENSE_MATRIX_BYTES
-    assert set(operators.__all__) == {
-        "DEFAULT_DENSE_MATRIX_BYTES",
-        "GateInfo",
-        "OperatorRegistry",
-        "SuperOperator",
-        "gate_info",
-        "register_operator",
-    }
-    for name in operators.__all__:
-        assert getattr(operators, name) is not None
+    assert superoperator.SuperOperator is SuperOperator
+    assert superoperator.DEFAULT_DENSE_MATRIX_BYTES == DEFAULT_DENSE_MATRIX_BYTES
+    assert "SuperOperator" in superoperator.__all__
+    assert "DEFAULT_DENSE_MATRIX_BYTES" in superoperator.__all__
 
 
 def test_the_repr_names_the_term_count_the_dimension_and_the_dtype() -> None:
@@ -2307,8 +2298,9 @@ def test_the_parity_row_no_longer_denies_the_subsystem_route() -> None:
     assert capability["public_apis"]
     for api in capability["public_apis"]:
         assert api.startswith("flagquantum.operators"), api
-    assert "flagquantum.operators.SuperOperator.apply_to_subsystem" in (
-        capability["public_apis"]
+    assert (
+        "flagquantum.core.operators.superoperator.SuperOperator.apply_to_subsystem"
+        in (capability["public_apis"])
     )
 
     # The consumer keeps its own rows and its own entry, so the flip moved this

@@ -286,7 +286,7 @@ class SuperOperator:
 
     Examples:
         >>> import torch
-        >>> from flagquantum.operators import SuperOperator
+        >>> from flagquantum.core.operators.superoperator import SuperOperator
         >>> lowering = torch.tensor(
         ...     [[0.0, 1.0], [0.0, 0.0]], dtype=torch.complex128
         ... )
@@ -345,7 +345,7 @@ class SuperOperator:
         Trace preservation is deliberately not checked. ``sum_k k^dag k == I`` is
         a claim about one family of maps rather than about the algebra, and a list
         that fails it still denotes a linear map on matrices this algebra carries.
-        :class:`flagquantum.noise.KrausChannel` is the type that owns that check.
+        :class:`flagquantum.core.operators.channels.KrausChannel` is the type that owns that check.
 
         Args:
             operators: The Kraus operators, in order, all of one shared square
@@ -363,7 +363,7 @@ class SuperOperator:
             superposition while preserving its populations:
 
             >>> import torch
-            >>> from flagquantum.operators import SuperOperator
+            >>> from flagquantum.core.operators.superoperator import SuperOperator
             >>> zero = torch.tensor([[1.0, 0.0], [0.0, 0.0]], dtype=torch.complex128)
             >>> one = torch.tensor([[0.0, 0.0], [0.0, 1.0]], dtype=torch.complex128)
             >>> dephasing = SuperOperator.from_kraus((zero, one))
@@ -615,7 +615,7 @@ class SuperOperator:
             ``|01>`` while the first qubit stays in ``|0>``:
 
             >>> import torch
-            >>> from flagquantum.operators import SuperOperator
+            >>> from flagquantum.core.operators.superoperator import SuperOperator
             >>> x = torch.tensor([[0.0, 1.0], [1.0, 0.0]], dtype=torch.complex128)
             >>> i = torch.eye(2, dtype=torch.complex128)
             >>> flip = SuperOperator.from_kraus(
@@ -758,7 +758,7 @@ class SuperOperator:
             two at one qubit, and the reshape is the whole transform:
 
             >>> import torch
-            >>> from flagquantum.operators import SuperOperator
+            >>> from flagquantum.core.operators.superoperator import SuperOperator
             >>> flip = torch.tensor([[0.0, 1.0], [1.0, 0.0]], dtype=torch.complex128)
             >>> bit_flip = SuperOperator.from_kraus((flip,))
             >>> bit_flip.choi().shape
@@ -826,7 +826,7 @@ class SuperOperator:
             unital:
 
             >>> import torch
-            >>> from flagquantum.operators import SuperOperator
+            >>> from flagquantum.core.operators.superoperator import SuperOperator
             >>> flip = torch.tensor([[0.0, 1.0], [1.0, 0.0]], dtype=torch.complex128)
             >>> bit_flip = SuperOperator.from_kraus((flip,))
             >>> bit_flip.partial_trace("input").tolist()
@@ -894,7 +894,7 @@ class SuperOperator:
             dephasing channel built from its two projectors is one:
 
             >>> import torch
-            >>> from flagquantum.operators import SuperOperator
+            >>> from flagquantum.core.operators.superoperator import SuperOperator
             >>> zero = torch.tensor([[1.0, 0.0], [0.0, 0.0]], dtype=torch.complex128)
             >>> one = torch.tensor([[0.0, 0.0], [0.0, 1.0]], dtype=torch.complex128)
             >>> SuperOperator.from_kraus((zero, one)).is_completely_positive()
@@ -961,7 +961,7 @@ class SuperOperator:
             operators: its two projectors, each with weight one.
 
             >>> import torch
-            >>> from flagquantum.operators import SuperOperator
+            >>> from flagquantum.core.operators.superoperator import SuperOperator
             >>> zero = torch.tensor([[1.0, 0.0], [0.0, 0.0]], dtype=torch.complex128)
             >>> one = torch.tensor([[0.0, 0.0], [0.0, 1.0]], dtype=torch.complex128)
             >>> dephasing = SuperOperator.from_kraus((zero, one))
@@ -1102,9 +1102,3 @@ class SuperOperator:
             f"SuperOperator(terms={len(self._terms)}, dimension={self._dimension}, "
             f"dtype={self._dtype})"
         )
-
-
-# Preserve historical import identities for pickles and public introspection.
-for _identity_export in (OperatorFactor, SuperOperator):
-    _identity_export.__module__ = "flagquantum.operators.superoperator"
-del _identity_export

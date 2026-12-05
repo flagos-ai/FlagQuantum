@@ -28,7 +28,22 @@ The follow-up places logical bindings, integers, fixed-point metadata and finite
 
 Two planned frontend files are packages (`compiler/frontends/python/` and `compiler/frontends/structured/`), as the plan allows for multi-module families. Provider submission and execution live under `compute/remote/`. Runtime owns remote preflight and package sealing under `runtime/dynamic/`. The current routing has no separate generic `runtime/executors/remote.py`.
 
-The nine additional top-level packages (`deployment`, `lindblad`, `noise`, `observables`, `operators`, `realtime`, `remote`, `services`, and `testing`) serve historical imports and serialization locators. The frozen public API records qualified names such as `flagquantum.noise.model.NoiseModel` and `flagquantum.deployment.cloud.deploy_circuit`. Retirement of a protected path needs an approved compatibility change under the plan's public API rules.
+## Direct namespace cutover
+
+PR #1384 removes the nine historical top-level packages `deployment`, `lindblad`, `noise`, `observables`, `operators`, `realtime`, `remote`, `services`, and `testing`. The user explicitly authorized a direct cutover on 2026-12-05. The [cutover contract](../../../contracts/post-1084-namespace-cutover.json) lists the replacement modules and the six root API qualified names that change. Root export names, signatures, numerical behavior and versioned wire schema identifiers retain their existing contracts.
+
+| Old import family | Replacement |
+| --- | --- |
+| `deployment` | `compute.remote.package`, `runtime.planner.deployment`, `runtime.results.counts` |
+| `lindblad` | `runtime.evolution` |
+| `noise` | `core.noise`, `core.noise_profile`, `core.operators.channels`, `runtime.noise_registry` |
+| `observables` and `operators` | `core.measurement`, `core.operators` submodules and `compiler.construction.operator_registration` |
+| `realtime` and `remote.realtime` | `compute.realtime` |
+| `remote` providers and jobs | `compute.remote` |
+| `services` | Workflow owners in `algorithms.optimization`, `runtime` and `synth` |
+| `testing` | `runtime.observability.watchdog` and the optional Validation distribution |
+
+New pickles use the defining modules. Python pickle payloads that name a deleted module cannot be read directly after the cutover. Use the previous release to load affected payloads before moving their data to a supported interchange format where available.
 
 `Circuit.compose` and `Circuit.power` use the same Compiler Construction helper to create fresh instructions. The public wrappers still check their construction contracts, including the frozen composition refusal messages and qubit relabelling ownership.
 
