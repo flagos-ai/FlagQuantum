@@ -30,6 +30,7 @@ LEGACY_CODE_PATTERNS = {
 FENCE = re.compile(r"^```[^\n]*\n(.*?)^```", re.MULTILINE | re.DOTALL)
 
 
+@pytest.mark.unit
 def test_current_architecture_maps_use_existing_package_paths() -> None:
     package = ROOT / "flagquantum"
     architecture = (ROOT / "ARCHITECTURE.md").read_text(encoding="utf-8")
