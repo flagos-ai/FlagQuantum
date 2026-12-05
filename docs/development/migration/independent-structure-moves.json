@@ -1899,7 +1899,7 @@
     {
       "group": "remote",
       "old": "flagquantum/remote/emulation.py",
-      "new": "flagquantum/compute/remote/emulation.py",
+      "new": "flagquantum/runtime/target_emulation.py",
       "symbols": [
         "EmulatedExecutionRecord",
         "LocalTargetEmulation",
@@ -1947,6 +1947,52 @@
         "_target_snapshot"
       ],
       "compatibility": "none"
+    },
+    {
+      "group": "remote",
+      "old": "flagquantum/compute/remote/emulation.py",
+      "new": "flagquantum/runtime/target_emulation.py",
+      "symbols": [],
+      "partial": true,
+      "public_compatibility_symbols": [
+        "EMULATED_TARGET_ADAPTER_VERSION",
+        "EMULATED_TARGET_CLASS",
+        "EMULATED_TARGET_DECLARATION_SOURCE_KIND",
+        "EMULATED_TARGET_PROVIDER",
+        "EmulatedExecutionRecord",
+        "LOCAL_TARGET_EMULATION_SCHEMA",
+        "LocalTargetEmulation",
+        "NOISE_SOURCE_CALLER_MODEL",
+        "NOISE_SOURCE_DEVICE_PROFILE",
+        "NOISE_SOURCE_NONE",
+        "TargetCompilationDiagnostic",
+        "TargetEmulationError",
+        "emulate",
+        "emulate_declared_target"
+      ],
+      "retired_private_members": [
+        "_APPROXIMATE_REPRESENTATION",
+        "_EMULATED_DEFAULT_MAXIMUM_OPERATIONS",
+        "_EMULATED_DEFAULT_MAXIMUM_SHOTS",
+        "_EMULATED_RESULT_FORMATS",
+        "_SUPPORTED_REQUEST_KINDS",
+        "_declaration_digest",
+        "_declared_emission_profile",
+        "_declared_limits",
+        "_declared_native_gates",
+        "_declared_target_profile",
+        "_execute",
+        "_local_counts",
+        "_prepare_program",
+        "_record_payload",
+        "_requested_kind",
+        "_require_declared_request_kinds",
+        "_require_profile_coverage",
+        "_select_declared_device",
+        "_select_emission_profile",
+        "_target_snapshot"
+      ],
+      "compatibility": "Documented imports forward to Runtime without a second implementation."
     },
     {
       "group": "remote",

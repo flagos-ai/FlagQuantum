@@ -566,7 +566,7 @@ def test_the_callers_dialect_is_honoured_name_for_name():
     assert padded.emission_profile == "openqasm-2.0"
     # And the profile the declaration became states exactly that dialect, because
     # it is the emulated target's own emission capability and not a preference.
-    from flagquantum.compute.remote.emulation import _declared_target_profile
+    from flagquantum.runtime.target_emulation import _declared_target_profile
 
     (description,) = check_target_description(device)
     qcis_profile = _declared_target_profile(description, emission_profile="qcis-1.0")

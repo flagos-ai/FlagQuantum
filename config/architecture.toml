@@ -78,6 +78,8 @@ runtime_compiler_import_allowed = [
     # Existing checked synthesis-plan composition relocated from Services.
     "flagquantum/runtime/planner/synthesis.py",
     "flagquantum/runtime/planner/deployment.py",
+    # Existing target compilation stages invoked by local emulation.
+    "flagquantum/runtime/target_emulation.py",
     "flagquantum/runtime/dynamic/routing_rematch.py",
     "flagquantum/runtime/dynamic/deployment.py",
     "flagquantum/runtime/dynamic/remote_sealing.py",
