@@ -18,7 +18,7 @@ allowed_top_level_directories = [
 ]
 
 [boundaries]
-core_forbidden = ["runtime_stack", "deployment", "drawer", "simulation", "ops"]
+core_forbidden = ["runtime", "simulation", "compute", "ecosystem", "drawer"]
 compiler_forbidden = ["_compiler", "compilation", "runtime", "deployment", "simulation", "compute", "remote"]
 noise_forbidden = ["circuit", "compilation", "deployment", "runtime", "simulation"]
 trajectory_runtime_forbidden = ["circuit", "simulation", "deployment"]

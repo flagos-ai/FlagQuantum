@@ -47,6 +47,34 @@ def test_checked_architecture_boundaries_pass():
     assert architecture_errors() == ()
 
 
+def test_core_boundary_rejects_current_layers_and_root_package_aliases(monkeypatch):
+    import tools.architecture.check_architecture as checker
+
+    original = checker._imports
+
+    def with_reverse_imports(path):
+        imports = original(path)
+        if path == ROOT / "flagquantum/core/target_capabilities.py":
+            return imports + (
+                ("flagquantum.runtime.execution", "run"),
+                ("flagquantum.compute.remote.jobs", "deploy_circuit"),
+                ("flagquantum", "ecosystem"),
+            )
+        return imports
+
+    monkeypatch.setattr(checker, "_imports", with_reverse_imports)
+    errors = architecture_errors()
+    for layer in (
+        "flagquantum.runtime.execution",
+        "flagquantum.compute.remote.jobs",
+        "flagquantum.ecosystem",
+    ):
+        assert (
+            f"flagquantum/core/target_capabilities.py: core imports forbidden layer {layer}"
+            in errors
+        )
+
+
 @pytest.mark.parametrize("prefix", ("", "flagquantum."))
 def test_training_compilation_permission_is_one_lifecycle_entry(prefix):
     importer = "flagquantum/runtime/training/__init__.py"

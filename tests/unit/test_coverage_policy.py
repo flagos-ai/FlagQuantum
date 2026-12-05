@@ -130,7 +130,9 @@ def test_parse_coverage_reads_the_measured_source_root(tmp_path: Path):
     assert packages == {"runtime": pytest.approx(50.0)}
 
 
-def test_moved_code_keeps_its_original_floor_and_counts_public_facade_lines(tmp_path):
+def test_moved_code_keeps_its_original_floor_and_counts_public_facade_lines(
+    tmp_path, monkeypatch
+):
     xml = _measurement(
         tmp_path,
         {
@@ -145,8 +147,19 @@ def test_moved_code_keeps_its_original_floor_and_counts_public_facade_lines(tmp_
             }
         ],
     )
+    read_bytes = Path.read_bytes
+    manifest_reads = 0
+
+    def count_manifest_reads(path):
+        nonlocal manifest_reads
+        if path.name == "independent-structure-moves.json":
+            manifest_reads += 1
+        return read_bytes(path)
+
+    monkeypatch.setattr(Path, "read_bytes", count_manifest_reads)
     global_rate, packages = parse_coverage(xml, tmp_path)
     assert global_rate == pytest.approx(200 / 3)
+    assert manifest_reads == 1
     assert packages == {"old": pytest.approx(200 / 3)}
     policy = {
         "schema": EXPECTED_SCHEMA,

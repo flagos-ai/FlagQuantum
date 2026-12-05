@@ -11,6 +11,7 @@ from flagquantum.core.ir.circuit import Instruction
 from flagquantum.simulation.kernels.dispatch import _opt_in_environment_flag
 
 from ...core.runtime_config import get_runtime_config
+from .._sample_counts import _counts_from_indices
 from ..gate_matrix import gate_matrix, parameter_tensor
 from ..matrices import GATE_MAT_DICT
 from ..statevector.operations import _apply_matrix
@@ -747,18 +748,7 @@ class MPSState(MPSPlanningMixin):
         if format not in ("bin", "int"):
             raise ValueError("counts format must be 'bin' or 'int'.")
         samples = self.sample(shots, generator=generator, format="index")
-        outputs: list[dict[str | int, int]] = []
-        for row in samples:
-            unique, counts = torch.unique(row, return_counts=True)
-            batch_counts: dict[str | int, int] = {}
-            for key, count in zip(unique.tolist(), counts.tolist(), strict=True):
-                index = int(key)
-                out_key: str | int = (
-                    index if format == "int" else f"{index:0{self.n_qubits}b}"
-                )
-                batch_counts[out_key] = int(count)
-            outputs.append(batch_counts)
-        return outputs
+        return _counts_from_indices(samples, self.n_qubits, format)
 
     def apply_instruction(
         self,

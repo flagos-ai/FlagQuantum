@@ -10,6 +10,7 @@ from __future__ import annotations
 import ast
 import hashlib
 import json
+from collections.abc import Mapping
 from functools import lru_cache
 from importlib.util import resolve_name
 from pathlib import Path
@@ -46,13 +47,17 @@ def _identities(payload: bytes) -> dict[tuple[str, str], str]:
     return identities
 
 
+def source_identities(repository_root: Path) -> Mapping[tuple[str, str], str]:
+    """Load the historical owner index for a fixed repository snapshot."""
+    manifest = repository_root / _MANIFEST
+    return _identities(manifest.read_bytes()) if manifest.is_file() else {}
+
+
 def source_identity(package_root: Path, path: str, qualname: str) -> str:
     """Return the historical owner of one explicitly relocated definition."""
-    manifest = package_root.parent / _MANIFEST
-    if not manifest.is_file():
-        return path
-    mapping = _identities(manifest.read_bytes())
-    return mapping.get((path, qualname.split(".", 1)[0]), path)
+    return source_identities(package_root.parent).get(
+        (path, qualname.split(".", 1)[0]), path
+    )
 
 
 @lru_cache(maxsize=8)
