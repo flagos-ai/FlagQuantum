@@ -10,10 +10,10 @@ Owns Lindblad generators, physical program numerical assembly and actions, probl
 
 Allowed dependencies: Core operator and measurement semantics plus tensor numerics.
 
-Published entry points: Existing evolution entry points; runtime.evolution composes user workflows. Historical import paths are forwarding facades;
-the implementation in this directory is authoritative. See the
-[relocation ledger](../../../docs/development/INDEPENDENT_STRUCTURE_MIGRATION.md)
-for compatibility ownership and removal gates.
+The package-level Simulation exports resolve to the defining modules in this
+directory, and Runtime Evolution composes user workflows. See the
+[Simulation namespace cutover](../../../docs/development/migration/simulation-namespace-cutover.md)
+for removed import paths and pickle identities.
 
 ## Ten-minute contributor path
 
@@ -53,7 +53,7 @@ action and inspect the corresponding probabilities before modifying a kernel.
 Import private normalization helpers directly from that module. `lindblad.py`
 consumes the helpers it actually uses and owns evolution composition; it does
 not re-export unused private helpers for tests. Its seven declared public
-exports retain their historical API and serialization identities.
+exports keep their call interfaces and use their defining modules for pickle.
 
 Run `tests/unit/test_lindblad_matrix_free_hamiltonian.py`,
 `tests/unit/test_lindblad_vectorized_generator.py`,
