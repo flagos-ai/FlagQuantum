@@ -29,7 +29,7 @@ from flagquantum.simulation.classical_field_registers import (
     collect_field_register_value,
 )
 from flagquantum.simulation.component_classical_state import ComponentClassicalState
-from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
+from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
 from tests.unit.register_source_graph import source_line_qubit_index
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

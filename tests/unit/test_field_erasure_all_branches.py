@@ -116,7 +116,9 @@ def test_actual_append_measured_adjoint_preserves_prior_classical_snapshot(
     from flagquantum.core.classical_dataflow import ClassicalXor
     from flagquantum.core.ir import CircuitIR, Instruction
     from flagquantum.core.ir.program.signatures import Signature
-    from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
+    from flagquantum.simulation.encoding.finite_field_encoding import (
+        FiniteFieldEncoding,
+    )
     from tests.unit.measurement_checks import forced_branch
 
     encoding = FiniteFieldEncoding(2, width)
@@ -196,7 +198,9 @@ def test_erasure_keeps_nominal_descriptor_and_rejects_conflicting_modulus() -> N
     from flagquantum.compiler.registers.finite_field.product_erasure_program import (
         product_erasure_program,
     )
-    from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
+    from flagquantum.simulation.encoding.finite_field_encoding import (
+        FiniteFieldEncoding,
+    )
 
     full = FiniteFieldEncoding(2, 3).register_type()
     word_type = replace(

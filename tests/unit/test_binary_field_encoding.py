@@ -18,9 +18,11 @@ from flagquantum.compiler.registers.component_builder import ComponentProgramBui
 from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.core.ir.program.registers import Register, RegisterType
 from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.simulation.binary_field_encoding import resolve_binary_field_encoding
 from flagquantum.simulation.component_classical_state import ComponentClassicalState
-from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
+from flagquantum.simulation.encoding.binary_field_encoding import (
+    resolve_binary_field_encoding,
+)
+from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
 from tests.unit.register_source_graph import source_line_qubit_index
 from tests.unit.test_classical_field_registers import field_add_function
 
@@ -133,8 +135,8 @@ def test_nondefault_binary_modulus_preserves_source_multiplication(
 def test_core_admission_precedes_any_optional_library_import(
     defect: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import flagquantum.simulation.binary_field_encoding as owner
-    import flagquantum.simulation.finite_field_metadata as metadata
+    import flagquantum.simulation.encoding.binary_field_encoding as owner
+    import flagquantum.simulation.encoding.finite_field_metadata as metadata
 
     field = FiniteFieldEncoding(2, 3)
     dtype = field.register_type()

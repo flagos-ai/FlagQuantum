@@ -98,7 +98,7 @@ def test_every_eight_bit_signed_value_and_original_codec(
     original: dict[str, Any],
 ) -> None:
     from flagquantum.simulation.classical_negation import negate_classical_value
-    from flagquantum.simulation.integer_encoding import integer_to_bits
+    from flagquantum.simulation.encoding.integer_encoding import integer_to_bits
 
     for value in range(-128, 128):
         assert negate_classical_value(value, 8, signed=True) == (

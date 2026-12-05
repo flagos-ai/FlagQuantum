@@ -12,7 +12,7 @@ boundary. Shifts and each fixed-width operation retain truncation/saturation.
 
 import numpy as np
 
-from flagquantum.simulation.fixed_point_encoding import fixed_point_real_value
+from flagquantum.simulation.encoding.fixed_point_encoding import fixed_point_real_value
 
 
 def fxp(x: float, d: int, *, d_word: int | None = None) -> int:

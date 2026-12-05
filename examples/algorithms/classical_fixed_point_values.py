@@ -18,7 +18,7 @@ from flagquantum.core.ir.program.register_types import (
     classical_fixed_point_register_type,
     fixed_point_register_type,
 )
-from flagquantum.simulation.fixed_point_encoding import (
+from flagquantum.simulation.encoding.fixed_point_encoding import (
     fixed_point_array_from_bits,
     fixed_point_array_to_bits,
     fixed_point_domain,

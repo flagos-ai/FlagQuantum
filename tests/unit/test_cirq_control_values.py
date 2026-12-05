@@ -214,8 +214,10 @@ def test_transported_values_control_actual_appended_program() -> None:
 def test_field_and_polynomial_transport(
     polynomial: bool, shape: tuple[int, ...]
 ) -> None:
-    from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
-    from flagquantum.simulation.finite_field_polynomial_encoding import (
+    from flagquantum.simulation.encoding.finite_field_encoding import (
+        FiniteFieldEncoding,
+    )
+    from flagquantum.simulation.encoding.finite_field_polynomial_encoding import (
         FiniteFieldPolynomialEncoding,
     )
 

@@ -76,7 +76,7 @@ def test_signed_source_codec_and_split_join(width: int) -> None:
     from qualtran import QInt
     from qualtran.bloqs.bookkeeping import Join, Split
 
-    from flagquantum.simulation.integer_encoding import (
+    from flagquantum.simulation.encoding.integer_encoding import (
         integer_from_bits,
         integer_to_bits,
     )

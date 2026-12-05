@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, cast
 import numpy as np
 from numpy.typing import NDArray
 
-from .bounded_integer_values import (
+from ..bounded_integer_values import (
     validate_bounded_integer_shape,
     validate_bounded_integer_value,
 )

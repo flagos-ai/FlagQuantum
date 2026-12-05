@@ -22,7 +22,10 @@ from flagquantum.simulation.classical_bit_binding import (
     split_classical_value,
 )
 from flagquantum.simulation.classical_pauli_values import x_classical_value
-from flagquantum.simulation.integer_encoding import integer_from_bits, integer_to_bits
+from flagquantum.simulation.encoding.integer_encoding import (
+    integer_from_bits,
+    integer_to_bits,
+)
 
 
 @dataclass(frozen=True)

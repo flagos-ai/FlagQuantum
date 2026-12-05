@@ -5,8 +5,8 @@ projection reconstructs numerical objects only on demand; it does not expand
 executable type admission or select a backend.
 """
 
-from ..core.ir.program.register_verifier import executable_register_width
-from ..core.ir.program.registers import RegisterType
+from ...core.ir.program.register_verifier import executable_register_width
+from ...core.ir.program.registers import RegisterType
 from .finite_field_encoding import FiniteFieldEncoding
 from .finite_field_metadata import resolve_finite_field_encoding
 

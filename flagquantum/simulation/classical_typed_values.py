@@ -13,8 +13,27 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
+from flagquantum.simulation.encoding.bit_encoding import (
+    validate_bit_array,
+    validate_bit_value,
+)
+from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
+from flagquantum.simulation.encoding.finite_field_metadata import (
+    resolve_finite_field_encoding,
+)
+from flagquantum.simulation.encoding.finite_field_polynomial_metadata import (
+    resolve_finite_field_polynomial_encoding,
+)
+from flagquantum.simulation.encoding.fixed_point_encoding import (
+    validate_fixed_point_array,
+    validate_fixed_point_value,
+)
+from flagquantum.simulation.encoding.ones_complement_encoding import (
+    validate_ones_complement_array,
+    validate_ones_complement_value,
+)
+
 from ..core.ir.program.registers import Register
-from .bit_encoding import validate_bit_array, validate_bit_value
 from .bounded_integer_values import (
     validate_bounded_integer_array,
     validate_bounded_integer_value,
@@ -31,14 +50,6 @@ from .classical_registers import (
     bind_opaque_register_values,
     collect_classical_register_value,
     collect_integer_register_value,
-)
-from .finite_field_encoding import FiniteFieldEncoding
-from .finite_field_metadata import resolve_finite_field_encoding
-from .finite_field_polynomial_metadata import resolve_finite_field_polynomial_encoding
-from .fixed_point_encoding import validate_fixed_point_array, validate_fixed_point_value
-from .ones_complement_encoding import (
-    validate_ones_complement_array,
-    validate_ones_complement_value,
 )
 
 

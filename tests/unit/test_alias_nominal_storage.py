@@ -52,7 +52,7 @@ from flagquantum.core.ir.program.register_types import (
 from flagquantum.core.ir.program.registers import Register, RegisterType
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.errors import SerializationError
-from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
+from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_component_graph import _native_trace, _source_trace
 from tests.unit.test_legacy_arithmetic_factories import _library

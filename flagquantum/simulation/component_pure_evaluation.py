@@ -9,11 +9,12 @@ from collections.abc import Callable, Mapping
 
 import numpy as np
 
+from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
+
 from ..core.ir.program import FunctionRecord, ProgramRecord
 from ..core.ir.program.registers import RegisterType
 from .classical_measurement import MeasurementOutcomePhase
 from .component_classical_state import _simulate_stored_component_calls
-from .finite_field_encoding import FiniteFieldEncoding
 
 # The source helper owns one default handler for its entire process lifetime.
 # Pure recursion calls that helper without forwarding the parent's handler.

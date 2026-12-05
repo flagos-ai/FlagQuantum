@@ -41,8 +41,8 @@ from flagquantum.compiler.registers.finite_field.product_erasure_program import 
 )
 from flagquantum.core.ir.program.register_types import quantum_bit_type
 from flagquantum.core.ir.program.registers import Register
-from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
-from flagquantum.simulation.finite_field_polynomial_encoding import (
+from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
+from flagquantum.simulation.encoding.finite_field_polynomial_encoding import (
     FiniteFieldPolynomialEncoding,
 )
 

@@ -23,7 +23,6 @@ from flagquantum.compiler.registers.component_rebindings import (
 from flagquantum.core.ir.program import FunctionRecord
 from flagquantum.core.ir.program.registers import Register, RegisterType
 from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.simulation.bit_encoding import bit_value_domain
 from flagquantum.simulation.classical_addition import register_add_classical_values
 from flagquantum.simulation.classical_and import and_classical_values
 from flagquantum.simulation.classical_bit_binding import (
@@ -41,6 +40,7 @@ from flagquantum.simulation.classical_truth_table import (
     format_classical_truth_table,
 )
 from flagquantum.simulation.component_classical_state import ComponentClassicalState
+from flagquantum.simulation.encoding.bit_encoding import bit_value_domain
 from flagquantum.simulation.integer_values import integer_word_domain
 
 if TYPE_CHECKING:

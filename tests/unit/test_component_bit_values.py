@@ -313,14 +313,14 @@ def test_bit_dispatch_reuses_shared_traversal_and_existing_validators(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import flagquantum.simulation.classical_typed_values as owner
-    from flagquantum.simulation.bit_encoding import (
-        validate_bit_array,
-        validate_bit_value,
-    )
     from flagquantum.simulation.classical_registers import (
         bind_classical_register_values,
     )
     from flagquantum.simulation.component_classical_state import ComponentClassicalState
+    from flagquantum.simulation.encoding.bit_encoding import (
+        validate_bit_array,
+        validate_bit_value,
+    )
 
     bind = Mock(wraps=bind_classical_register_values)
     monkeypatch.setattr(owner, "bind_classical_register_values", bind)

@@ -26,7 +26,9 @@ def register_cases():
     import qualtran as source
 
     from flagquantum.core.ir.program import register_types as native
-    from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
+    from flagquantum.simulation.encoding.finite_field_encoding import (
+        FiniteFieldEncoding,
+    )
 
     cases = []
     factories = [
@@ -244,7 +246,9 @@ def test_source_native_consistency_replacement_in_append_consumer(check, severit
     from flagquantum.core.ir.program.register_types import fixed_point_register_type
     from flagquantum.core.ir.program.registers import Register
     from flagquantum.core.ir.program.signatures import Signature
-    from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
+    from flagquantum.simulation.encoding.finite_field_encoding import (
+        FiniteFieldEncoding,
+    )
     from tests.unit.test_field_multiplication import (
         assert_gate_streams,
         reference_gates,

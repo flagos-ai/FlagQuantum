@@ -10,8 +10,9 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
+from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
+
 from ..core.value_parameters import is_symbolic_value
-from .finite_field_encoding import FiniteFieldEncoding
 
 
 def field_product_classical_values(

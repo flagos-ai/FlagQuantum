@@ -38,16 +38,16 @@ from flagquantum.drawer.register_score_data import (
     SymbolClass,
     register_score_data,
 )
-from flagquantum.simulation.finite_field_addition import binary_field_encoding
-from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
-from flagquantum.simulation.finite_field_polynomial_addition import (
-    validate_polynomial_constant,
-)
-from flagquantum.simulation.finite_field_polynomial_encoding import (
+from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
+from flagquantum.simulation.encoding.finite_field_polynomial_encoding import (
     FiniteFieldPolynomialEncoding,
 )
-from flagquantum.simulation.finite_field_polynomial_metadata import (
+from flagquantum.simulation.encoding.finite_field_polynomial_metadata import (
     resolve_finite_field_polynomial_encoding,
+)
+from flagquantum.simulation.finite_field_addition import binary_field_encoding
+from flagquantum.simulation.finite_field_polynomial_addition import (
+    validate_polynomial_constant,
 )
 
 

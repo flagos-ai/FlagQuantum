@@ -27,12 +27,12 @@ pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 def codecs(kind, width):
     from qualtran import QBit, QFxp, QInt, QMontgomeryUInt, QUInt
 
-    from flagquantum.simulation.bit_encoding import bit_from_bits, bit_to_bits
-    from flagquantum.simulation.fixed_point_encoding import (
+    from flagquantum.simulation.encoding.bit_encoding import bit_from_bits, bit_to_bits
+    from flagquantum.simulation.encoding.fixed_point_encoding import (
         fixed_point_from_bits,
         fixed_point_to_bits,
     )
-    from flagquantum.simulation.integer_encoding import (
+    from flagquantum.simulation.encoding.integer_encoding import (
         integer_from_bits,
         integer_to_bits,
     )

@@ -6,8 +6,11 @@
 
 from typing import Any
 
+from flagquantum.simulation.encoding.finite_field_polynomial_encoding import (
+    FiniteFieldPolynomialEncoding,
+)
+
 from ..core.value_parameters import is_symbolic_value
-from .finite_field_polynomial_encoding import FiniteFieldPolynomialEncoding
 
 
 def validate_polynomial_constant(

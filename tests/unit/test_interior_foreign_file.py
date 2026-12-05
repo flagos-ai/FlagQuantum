@@ -36,7 +36,7 @@ from flagquantum.simulation.classical_bit_binding import (
 )
 from flagquantum.simulation.classical_swap import swap_classical_values
 from flagquantum.simulation.component_classical_state import ComponentClassicalState
-from flagquantum.simulation.integer_encoding import integer_from_bits
+from flagquantum.simulation.encoding.integer_encoding import integer_from_bits
 from flagquantum.simulation.tensor_network.component_dense import (
     contract_component_tensors,
 )

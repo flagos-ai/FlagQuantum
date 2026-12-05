@@ -355,7 +355,9 @@ def test_admitted_mixed_partition_preserves_word_types_and_physical_bindings() -
         unsigned_register_type,
     )
     from flagquantum.core.ir.program.registers import Register
-    from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
+    from flagquantum.simulation.encoding.finite_field_encoding import (
+        FiniteFieldEncoding,
+    )
 
     field = FiniteFieldEncoding(2, 2)
     native = (

@@ -30,7 +30,7 @@ from flagquantum.core.ir.program.signatures import Signature
 from flagquantum.drawer.component_score import component_register_score
 from flagquantum.drawer.partition_symbols import split_join_qubit_symbol
 from flagquantum.drawer.register_score_data import register_score_data
-from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
+from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
 from tests.unit.test_drawer_component_score import assert_source_geometry
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

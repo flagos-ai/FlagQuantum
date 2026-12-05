@@ -10,7 +10,7 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
-from .finite_field_encoding import FiniteFieldEncoding
+from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
 
 
 def field_frobenius_matrix(

@@ -142,8 +142,10 @@ def test_integer_subclass_symbolic_protocol_reaches_all_numerical_consumers():
     from flagquantum.simulation.classical_montgomery_window import (
         montgomery_window_bits_classical_values,
     )
-    from flagquantum.simulation.fixed_point_encoding import fixed_point_integer_width
-    from flagquantum.simulation.integer_encoding import integer_to_bits
+    from flagquantum.simulation.encoding.fixed_point_encoding import (
+        fixed_point_integer_width,
+    )
+    from flagquantum.simulation.encoding.integer_encoding import integer_to_bits
     from flagquantum.simulation.montgomery_values import (
         integer_to_montgomery_value,
         montgomery_value_domain,
@@ -188,7 +190,7 @@ def test_integer_subclass_symbolic_protocol_reaches_all_numerical_consumers():
 
 
 def test_concrete_native_codec_does_not_require_optional_sympy(monkeypatch):
-    from flagquantum.simulation.integer_encoding import (
+    from flagquantum.simulation.encoding.integer_encoding import (
         integer_array_to_bits,
         integer_to_bits,
     )

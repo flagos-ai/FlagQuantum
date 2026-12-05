@@ -56,7 +56,7 @@ from flagquantum.core.ir.program.registers import Register, RegisterSide, Regist
 from flagquantum.core.ir.program.signatures import Signature
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic.execution import run_dynamic
-from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
+from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_classical_word_binding import CASES
 from tests.unit.test_classical_word_write_contract import FIELD_TYPES, write_function

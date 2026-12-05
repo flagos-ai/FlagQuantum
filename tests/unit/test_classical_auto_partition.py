@@ -23,7 +23,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
 
 def native_port(name, width):
-    from flagquantum.simulation.integer_encoding import (
+    from flagquantum.simulation.encoding.integer_encoding import (
         integer_array_from_bits,
         integer_array_to_bits,
         integer_from_bits,
@@ -47,7 +47,7 @@ def configuration(kind):
     from flagquantum.compiler.registers.layout.auto_partition import (
         AutoPartition as NativeAutoPartition,
     )
-    from flagquantum.simulation.integer_encoding import (
+    from flagquantum.simulation.encoding.integer_encoding import (
         integer_from_bits,
         integer_to_bits,
     )

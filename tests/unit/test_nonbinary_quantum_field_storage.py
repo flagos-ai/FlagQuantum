@@ -39,8 +39,8 @@ from flagquantum.core.ir.program.register_types import quantum_bit_type
 from flagquantum.core.ir.program.register_verifier import executable_register_width
 from flagquantum.core.ir.program.registers import Register
 from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
-from flagquantum.simulation.finite_field_polynomial_encoding import (
+from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
+from flagquantum.simulation.encoding.finite_field_polynomial_encoding import (
     FiniteFieldPolynomialEncoding,
 )
 from tools.architecture.check_dependency_policy import load_toml

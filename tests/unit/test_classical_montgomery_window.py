@@ -15,7 +15,7 @@ except ModuleNotFoundError as error:
 from flagquantum.simulation.classical_montgomery_window import (
     montgomery_window_bits_classical_values,
 )
-from flagquantum.simulation.integer_encoding import integer_to_bits
+from flagquantum.simulation.encoding.integer_encoding import integer_to_bits
 from tests.unit.test_classical_product_accumulation import same_value
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

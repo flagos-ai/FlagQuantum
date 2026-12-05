@@ -19,8 +19,10 @@ from flagquantum.core.ir.program.register_verifier import (
     executable_classical_register_width,
     executable_register_width,
 )
-from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
-from flagquantum.simulation.finite_field_metadata import resolve_quantum_field_storage
+from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
+from flagquantum.simulation.encoding.finite_field_metadata import (
+    resolve_quantum_field_storage,
+)
 
 np = pytest.importorskip("numpy")
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

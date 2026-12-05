@@ -35,8 +35,8 @@ from flagquantum.compiler.registers.register_binding import bind_register_progra
 from flagquantum.core.ir import Instruction
 from flagquantum.core.ir.program import verify_program_record
 from flagquantum.core.ir.program.signatures import Signature
+from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
 from flagquantum.simulation.finite_field_addition import field_add_classical_values
-from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
 from tests.unit.test_field_multiplication import assert_gate_streams, reference_gates
 
 np = pytest.importorskip("numpy")

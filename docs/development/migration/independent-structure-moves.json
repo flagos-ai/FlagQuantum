@@ -34377,6 +34377,140 @@
       ],
       "compatibility": "none",
       "same_import_path": false
+    },
+    {
+      "old": "flagquantum/simulation/bit_encoding.py",
+      "new": "flagquantum/simulation/encoding/bit_encoding.py",
+      "symbols": [
+        "bit_value_domain",
+        "validate_bit_value",
+        "validate_bit_array",
+        "bit_to_bits",
+        "bit_from_bits",
+        "bit_array_to_bits",
+        "bit_array_from_bits"
+      ],
+      "group": "numerical-encoding-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/bounded_integer_encoding.py",
+      "new": "flagquantum/simulation/encoding/bounded_integer_encoding.py",
+      "symbols": [
+        "_encode",
+        "_decode",
+        "bounded_integer_to_bits",
+        "bounded_integer_from_bits",
+        "bounded_integer_array_to_bits",
+        "bounded_integer_array_from_bits"
+      ],
+      "group": "numerical-encoding-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/finite_field_encoding.py",
+      "new": "flagquantum/simulation/encoding/finite_field_encoding.py",
+      "symbols": [
+        "_DefaultPolynomial",
+        "FiniteFieldEncoding"
+      ],
+      "group": "numerical-encoding-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/fixed_point_encoding.py",
+      "new": "flagquantum/simulation/encoding/fixed_point_encoding.py",
+      "symbols": [
+        "validate_fixed_point_shape",
+        "fixed_point_integer_width",
+        "fixed_point_domain",
+        "validate_fixed_point_value",
+        "validate_fixed_point_array",
+        "fixed_point_to_bits",
+        "fixed_point_from_bits",
+        "fixed_point_array_to_bits",
+        "fixed_point_array_from_bits",
+        "fixed_point_real_value"
+      ],
+      "group": "numerical-encoding-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/binary_field_encoding.py",
+      "new": "flagquantum/simulation/encoding/binary_field_encoding.py",
+      "symbols": [
+        "resolve_binary_field_encoding"
+      ],
+      "group": "numerical-encoding-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/integer_encoding.py",
+      "new": "flagquantum/simulation/encoding/integer_encoding.py",
+      "symbols": [
+        "integer_to_bits",
+        "integer_from_bits",
+        "vectorized_integer_array_to_bits",
+        "vectorized_integer_array_from_bits",
+        "integer_array_to_bits",
+        "integer_array_from_bits"
+      ],
+      "group": "numerical-encoding-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/finite_field_polynomial_encoding.py",
+      "new": "flagquantum/simulation/encoding/finite_field_polynomial_encoding.py",
+      "symbols": [
+        "FiniteFieldPolynomialEncoding"
+      ],
+      "group": "numerical-encoding-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/ones_complement_encoding.py",
+      "new": "flagquantum/simulation/encoding/ones_complement_encoding.py",
+      "symbols": [
+        "ones_complement_domain",
+        "validate_ones_complement_value",
+        "validate_ones_complement_array",
+        "ones_complement_to_bits",
+        "ones_complement_from_bits",
+        "ones_complement_array_to_bits",
+        "ones_complement_array_from_bits"
+      ],
+      "group": "numerical-encoding-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/value_encoding.py",
+      "new": "flagquantum/simulation/encoding/value_encoding.py",
+      "symbols": [
+        "encode_value_array",
+        "decode_value_array"
+      ],
+      "group": "numerical-encoding-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/finite_field_metadata.py",
+      "new": "flagquantum/simulation/encoding/finite_field_metadata.py",
+      "symbols": [
+        "_field_parameters",
+        "resolve_finite_field_encoding",
+        "resolve_quantum_field_storage"
+      ],
+      "group": "encoding-metadata-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "flagquantum/simulation/finite_field_polynomial_metadata.py",
+      "new": "flagquantum/simulation/encoding/finite_field_polynomial_metadata.py",
+      "symbols": [
+        "resolve_finite_field_polynomial_encoding"
+      ],
+      "group": "encoding-metadata-ownership",
+      "compatibility": "none"
     }
   ],
   "retired_namespace_parents": [

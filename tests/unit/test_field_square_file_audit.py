@@ -36,8 +36,8 @@ from flagquantum.compiler.registers.finite_field.field_multiplication import (
 from flagquantum.compiler.registers.finite_field.linear_resource_model import (
     source_binary_linear_resource_formula,
 )
+from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
 from flagquantum.simulation.finite_field_addition import binary_field_encoding
-from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
 from flagquantum.simulation.finite_field_frobenius import (
     field_frobenius_classical_value,
     field_frobenius_matrix,

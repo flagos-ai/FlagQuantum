@@ -18,7 +18,9 @@ from flagquantum.core.ir.program.signatures import Signature
 from flagquantum.core.value_parameters import is_symbolic_value
 from flagquantum.drawer.component_score import component_register_score
 from flagquantum.drawer.register_score_data import MusicalScoreData, register_score_data
-from flagquantum.simulation.finite_field_metadata import resolve_quantum_field_storage
+from flagquantum.simulation.encoding.finite_field_metadata import (
+    resolve_quantum_field_storage,
+)
 
 
 def field_addition_catalog_program(

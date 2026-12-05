@@ -36,7 +36,7 @@ separately from the numerical helper behavior and analytical resource model.
 
 ```python
 import numpy as np
-from flagquantum.simulation.bounded_integer_encoding import (
+from flagquantum.simulation.encoding.bounded_integer_encoding import (
     bounded_integer_array_from_bits,
     bounded_integer_array_to_bits,
 )

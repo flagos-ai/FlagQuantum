@@ -118,7 +118,9 @@ def test_original_binary_field_projection_and_split_join(width: int) -> None:
     from qualtran.bloqs.bookkeeping.join import Join
     from qualtran.bloqs.bookkeeping.split import Split
 
-    from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
+    from flagquantum.simulation.encoding.finite_field_encoding import (
+        FiniteFieldEncoding,
+    )
 
     field = FiniteFieldEncoding(2, width)
     dtype = field.register_type()

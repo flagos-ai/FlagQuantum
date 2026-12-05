@@ -226,7 +226,7 @@ def test_signed_field_is_not_queried_for_symbolism(classical, signed):
 def test_existing_numerical_consumers_accept_replaced_metadata(
     construct_type, classical, signed, width, fractional_width
 ):
-    from flagquantum.simulation.fixed_point_encoding import (
+    from flagquantum.simulation.encoding.fixed_point_encoding import (
         fixed_point_array_from_bits,
         fixed_point_array_to_bits,
         fixed_point_domain,

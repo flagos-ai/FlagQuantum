@@ -41,7 +41,7 @@ domain arithmetic remains lazy, as with source construction followed by iteratio
 
 ```python
 import numpy as np
-from flagquantum.simulation.fixed_point_encoding import (
+from flagquantum.simulation.encoding.fixed_point_encoding import (
     fixed_point_array_from_bits,
     fixed_point_array_to_bits,
     fixed_point_real_value,

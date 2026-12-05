@@ -31,7 +31,7 @@ from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_c
 from flagquantum.compiler.registers.primitives.controlled_not import (
     cnot_with_controls_ir,
 )
-from flagquantum.simulation.bit_encoding import validate_bit_value
+from flagquantum.simulation.encoding.bit_encoding import validate_bit_value
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 SOURCE = (

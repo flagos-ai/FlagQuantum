@@ -25,17 +25,17 @@ def configuration(kind, shape):
     from qualtran import QBit, QFxp, QInt, QUInt, Register
     from qualtran.bloqs.bookkeeping.partition import Partition
 
-    from flagquantum.simulation.bit_encoding import (
+    from flagquantum.simulation.encoding.bit_encoding import (
         bit_array_from_bits,
         bit_array_to_bits,
         bit_from_bits,
     )
-    from flagquantum.simulation.fixed_point_encoding import (
+    from flagquantum.simulation.encoding.fixed_point_encoding import (
         fixed_point_array_from_bits,
         fixed_point_array_to_bits,
         fixed_point_from_bits,
     )
-    from flagquantum.simulation.integer_encoding import (
+    from flagquantum.simulation.encoding.integer_encoding import (
         integer_array_from_bits,
         integer_array_to_bits,
         integer_from_bits,

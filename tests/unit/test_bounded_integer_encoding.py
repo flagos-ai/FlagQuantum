@@ -13,13 +13,13 @@ try:
 except ModuleNotFoundError as error:
     unavailable_reference(error)
 
-from flagquantum.simulation.bounded_integer_encoding import (
+from flagquantum.simulation.bounded_integer_values import bounded_integer_domain
+from flagquantum.simulation.encoding.bounded_integer_encoding import (
     bounded_integer_array_from_bits,
     bounded_integer_array_to_bits,
     bounded_integer_from_bits,
     bounded_integer_to_bits,
 )
-from flagquantum.simulation.bounded_integer_values import bounded_integer_domain
 from tests.unit.test_bounded_integer_values import SHAPES, source
 from tests.unit.test_integer_encoding import compare_call
 
@@ -104,7 +104,7 @@ def test_symbolic_literal_bound_does_not_add_a_decoder_width_guard():
 
 
 def test_bounded_array_calls_shared_scalar_owners_and_default_vectorizer(monkeypatch):
-    import flagquantum.simulation.bounded_integer_encoding as native
+    import flagquantum.simulation.encoding.bounded_integer_encoding as native
 
     calls = []
 

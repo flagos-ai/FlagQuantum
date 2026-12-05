@@ -23,7 +23,10 @@ from flagquantum.simulation.classical_pauli_values import (
     z_basis_phase,
 )
 from flagquantum.simulation.classical_registers import bind_integer_register_values
-from flagquantum.simulation.integer_encoding import integer_from_bits, integer_to_bits
+from flagquantum.simulation.encoding.integer_encoding import (
+    integer_from_bits,
+    integer_to_bits,
+)
 
 
 @dataclass(frozen=True)

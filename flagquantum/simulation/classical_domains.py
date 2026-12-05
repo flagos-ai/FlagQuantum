@@ -8,16 +8,23 @@
 
 from collections.abc import Iterable
 
+from flagquantum.simulation.encoding.bit_encoding import bit_value_domain
+from flagquantum.simulation.encoding.finite_field_metadata import (
+    resolve_finite_field_encoding,
+)
+from flagquantum.simulation.encoding.finite_field_polynomial_metadata import (
+    resolve_finite_field_polynomial_encoding,
+)
+from flagquantum.simulation.encoding.fixed_point_encoding import fixed_point_domain
+from flagquantum.simulation.encoding.ones_complement_encoding import (
+    ones_complement_domain,
+)
+
 from ..core.ir.program.registers import Register
-from .bit_encoding import bit_value_domain
 from .bounded_integer_values import bounded_integer_domain
 from .classical_register_metadata import value_register_metadata
-from .finite_field_metadata import resolve_finite_field_encoding
-from .finite_field_polynomial_metadata import resolve_finite_field_polynomial_encoding
-from .fixed_point_encoding import fixed_point_domain
 from .integer_values import integer_word_domain
 from .montgomery_values import montgomery_value_domain
-from .ones_complement_encoding import ones_complement_domain
 
 
 def register_classical_domain(register: Register) -> Iterable[object]:

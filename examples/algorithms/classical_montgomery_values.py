@@ -27,7 +27,7 @@ from flagquantum.simulation.classical_montgomery_multiplication import (
 from flagquantum.simulation.classical_montgomery_window import (
     montgomery_window_bits_classical_values,
 )
-from flagquantum.simulation.integer_encoding import (
+from flagquantum.simulation.encoding.integer_encoding import (
     integer_from_bits,
     integer_to_bits,
     vectorized_integer_array_from_bits,

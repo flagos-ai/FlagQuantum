@@ -254,7 +254,9 @@ def test_erasure_traversal_and_copy_match_original_owned_classical_graph(
     from flagquantum.compiler.registers.finite_field.product_erasure_program import (
         product_erasure_program,
     )
-    from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
+    from flagquantum.simulation.encoding.finite_field_encoding import (
+        FiniteFieldEncoding,
+    )
 
     source = _source(Signature([]))
     composite = GF2MulMBUC(QGF(2, width)).decompose_bloq()

@@ -39,7 +39,10 @@ from flagquantum.core.ir.program.register_types import unsigned_register_type
 from flagquantum.core.ir.program.signatures import Signature
 from flagquantum.simulation.classical_on_each import on_each_classical_value
 from flagquantum.simulation.classical_pauli_values import x_classical_value
-from flagquantum.simulation.integer_encoding import integer_from_bits, integer_to_bits
+from flagquantum.simulation.encoding.integer_encoding import (
+    integer_from_bits,
+    integer_to_bits,
+)
 from flagquantum.simulation.unitary import get_unitary
 from tests.unit.register_source_graph import (
     SourcePorts,

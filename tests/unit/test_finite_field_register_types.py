@@ -71,7 +71,9 @@ def source_projection(classical, characteristic, degree, polynomial=OMITTED):
 
 
 def native_projection(classical, characteristic, degree, polynomial=OMITTED):
-    from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
+    from flagquantum.simulation.encoding.finite_field_encoding import (
+        FiniteFieldEncoding,
+    )
 
     field = (
         FiniteFieldEncoding(characteristic, degree)
@@ -183,7 +185,9 @@ def test_polynomial_and_coefficient_field_nominal_identity(project, classical):
 
 
 def test_projection_does_not_resolve_target_field_or_recompute_width():
-    from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
+    from flagquantum.simulation.encoding.finite_field_encoding import (
+        FiniteFieldEncoding,
+    )
 
     field = FiniteFieldEncoding(4, 2, None)
     assert field.register_type().num_bits == 4
@@ -230,7 +234,7 @@ def test_symbolic_protocol_uses_characteristic_then_cached_order(
 
 
 def test_projection_keeps_library_objects_inside_simulation(monkeypatch):
-    import flagquantum.simulation.finite_field_encoding as native
+    import flagquantum.simulation.encoding.finite_field_encoding as native
 
     field = native.FiniteFieldEncoding(2, 3)
 

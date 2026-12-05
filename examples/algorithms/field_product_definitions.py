@@ -42,7 +42,7 @@ from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.core.ir.program.registers import RegisterSide, RegisterType
 from flagquantum.core.ir.program.signatures import Signature
 from flagquantum.core.value_parameters import is_symbolic_value
-from flagquantum.simulation.finite_field_metadata import (
+from flagquantum.simulation.encoding.finite_field_metadata import (
     resolve_finite_field_encoding,
     resolve_quantum_field_storage,
 )

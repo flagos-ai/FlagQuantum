@@ -281,7 +281,9 @@ def test_literal_quadratic_keeps_declared_left_right_identity_with_equal_bodies(
         field_multiplication_decomposition_program,
     )
     from flagquantum.core.ir.program.signatures import Signature
-    from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
+    from flagquantum.simulation.encoding.finite_field_encoding import (
+        FiniteFieldEncoding,
+    )
 
     encoding = FiniteFieldEncoding(characteristic, degree)
     parameters: dict[str, object] = {"plus_equal_prod": True}

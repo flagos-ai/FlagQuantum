@@ -32,7 +32,10 @@ from flagquantum.simulation.classical_bit_binding import (
     split_classical_value,
 )
 from flagquantum.simulation.component_classical_state import ComponentClassicalState
-from flagquantum.simulation.integer_encoding import integer_from_bits, integer_to_bits
+from flagquantum.simulation.encoding.integer_encoding import (
+    integer_from_bits,
+    integer_to_bits,
+)
 from tests.unit.composition_fixtures import Mode, composition_fixture
 from tests.unit.test_composition_fixtures import (
     assert_composition_port_actions_and_projection,

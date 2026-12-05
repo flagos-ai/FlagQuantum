@@ -18,7 +18,7 @@ from flagquantum.simulation.classical_register_codec import (
     decode_register_bits,
     encode_register_bits,
 )
-from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
+from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
 from flagquantum.simulation.tensor_network.classical_action_tensor import (
     classical_action_tensor,
 )

@@ -61,8 +61,10 @@ def test_field_and_polynomial_scalar_composition(
 ) -> None:
     from qualtran import CGF, QGF, CGFPoly, QGFPoly
 
-    from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
-    from flagquantum.simulation.finite_field_polynomial_encoding import (
+    from flagquantum.simulation.encoding.finite_field_encoding import (
+        FiniteFieldEncoding,
+    )
+    from flagquantum.simulation.encoding.finite_field_polynomial_encoding import (
         FiniteFieldPolynomialEncoding,
     )
 

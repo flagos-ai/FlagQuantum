@@ -10,7 +10,7 @@ try:
 except ModuleNotFoundError as error:
     unavailable_reference(error)
 
-from flagquantum.simulation.ones_complement_encoding import (
+from flagquantum.simulation.encoding.ones_complement_encoding import (
     ones_complement_array_from_bits,
     ones_complement_array_to_bits,
     ones_complement_domain,
@@ -179,7 +179,7 @@ def test_endpoint_validation_and_negative_zero_are_not_silently_canonicalized():
 
 
 def test_array_codecs_use_shared_replaceable_boundary(monkeypatch):
-    import flagquantum.simulation.ones_complement_encoding as native
+    import flagquantum.simulation.encoding.ones_complement_encoding as native
 
     marker = np.array([9], dtype=np.uint8)
     calls = []

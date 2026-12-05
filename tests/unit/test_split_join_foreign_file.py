@@ -280,8 +280,10 @@ def test_binary_field_source_sdk_and_native_bodies_preserve_original_wire_refusa
     from qualtran.bloqs.bookkeeping.split import Split
     from qualtran.serialization.bloq import bloqs_to_proto
 
-    from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
-    from flagquantum.simulation.finite_field_polynomial_encoding import (
+    from flagquantum.simulation.encoding.finite_field_encoding import (
+        FiniteFieldEncoding,
+    )
+    from flagquantum.simulation.encoding.finite_field_polynomial_encoding import (
         FiniteFieldPolynomialEncoding,
     )
 

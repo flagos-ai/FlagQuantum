@@ -19,7 +19,7 @@ from flagquantum.simulation.classical_auto_partition import (
     auto_partition_classical_values,
 )
 from flagquantum.simulation.classical_partition import PartitionValuePort
-from flagquantum.simulation.integer_encoding import (
+from flagquantum.simulation.encoding.integer_encoding import (
     integer_array_from_bits,
     integer_array_to_bits,
     integer_from_bits,

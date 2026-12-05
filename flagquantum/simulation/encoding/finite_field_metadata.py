@@ -5,9 +5,9 @@ from importlib import import_module
 from operator import index
 from typing import SupportsIndex
 
-from ..core.ir.program.register_verifier import executable_register_width
-from ..core.ir.program.registers import RegisterType
-from ..core.value_parameters import is_symbolic_value
+from ...core.ir.program.register_verifier import executable_register_width
+from ...core.ir.program.registers import RegisterType
+from ...core.value_parameters import is_symbolic_value
 from .finite_field_encoding import FiniteFieldEncoding
 
 

@@ -370,16 +370,16 @@ def test_classical_bound_default_precedes_symbolic_guard(construct_integer_type)
 
 @pytest.mark.parametrize("kind", INTEGER_KINDS)
 def test_constructed_integer_words_reuse_existing_codecs(construct_integer_type, kind):
-    from flagquantum.simulation.bit_encoding import bit_from_bits, bit_to_bits
-    from flagquantum.simulation.bounded_integer_encoding import (
+    from flagquantum.simulation.encoding.bit_encoding import bit_from_bits, bit_to_bits
+    from flagquantum.simulation.encoding.bounded_integer_encoding import (
         bounded_integer_from_bits,
         bounded_integer_to_bits,
     )
-    from flagquantum.simulation.integer_encoding import (
+    from flagquantum.simulation.encoding.integer_encoding import (
         integer_from_bits,
         integer_to_bits,
     )
-    from flagquantum.simulation.ones_complement_encoding import (
+    from flagquantum.simulation.encoding.ones_complement_encoding import (
         ones_complement_from_bits,
         ones_complement_to_bits,
     )
@@ -412,10 +412,8 @@ def test_constructed_integer_words_reuse_existing_codecs(construct_integer_type,
 
 def test_ones_complement_consumers_share_core_guard_identity():
     from flagquantum.core.ir.program import register_types
-    from flagquantum.simulation import (
-        classical_signed_truncation,
-        ones_complement_encoding,
-    )
+    from flagquantum.simulation import classical_signed_truncation
+    from flagquantum.simulation.encoding import ones_complement_encoding
 
     assert (
         ones_complement_encoding.validate_ones_complement_width

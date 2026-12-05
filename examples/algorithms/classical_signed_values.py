@@ -16,14 +16,17 @@ from flagquantum.compiler.registers.bits.signed_encoding import (
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.experimental.dynamic import run_dynamic
-from flagquantum.simulation.bit_encoding import (
+from flagquantum.simulation.encoding.bit_encoding import (
     bit_array_from_bits,
     bit_array_to_bits,
     bit_from_bits,
     bit_to_bits,
 )
-from flagquantum.simulation.integer_encoding import integer_from_bits, integer_to_bits
-from flagquantum.simulation.ones_complement_encoding import (
+from flagquantum.simulation.encoding.integer_encoding import (
+    integer_from_bits,
+    integer_to_bits,
+)
+from flagquantum.simulation.encoding.ones_complement_encoding import (
     ones_complement_array_from_bits,
     ones_complement_array_to_bits,
     ones_complement_from_bits,

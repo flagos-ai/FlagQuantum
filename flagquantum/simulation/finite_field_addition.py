@@ -9,8 +9,9 @@
 from importlib import import_module
 from typing import Any
 
+from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
+
 from ..core.value_parameters import is_symbolic_value
-from .finite_field_encoding import FiniteFieldEncoding
 
 
 def binary_field_encoding(value: Any) -> FiniteFieldEncoding:

@@ -10,29 +10,31 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
-from ..core.ir.program.registers import Register
-from .bit_encoding import (
+from flagquantum.simulation.encoding.bit_encoding import (
     bit_array_from_bits,
     bit_array_to_bits,
     bit_from_bits,
     bit_to_bits,
 )
-from .bounded_integer_encoding import (
+from flagquantum.simulation.encoding.bounded_integer_encoding import (
     bounded_integer_array_from_bits,
     bounded_integer_array_to_bits,
     bounded_integer_from_bits,
     bounded_integer_to_bits,
 )
-from .classical_register_metadata import concrete_register_metadata
-from .finite_field_metadata import resolve_finite_field_encoding
-from .finite_field_polynomial_metadata import resolve_finite_field_polynomial_encoding
-from .fixed_point_encoding import (
+from flagquantum.simulation.encoding.finite_field_metadata import (
+    resolve_finite_field_encoding,
+)
+from flagquantum.simulation.encoding.finite_field_polynomial_metadata import (
+    resolve_finite_field_polynomial_encoding,
+)
+from flagquantum.simulation.encoding.fixed_point_encoding import (
     fixed_point_array_from_bits,
     fixed_point_array_to_bits,
     fixed_point_from_bits,
     fixed_point_to_bits,
 )
-from .integer_encoding import (
+from flagquantum.simulation.encoding.integer_encoding import (
     integer_array_from_bits,
     integer_array_to_bits,
     integer_from_bits,
@@ -40,12 +42,15 @@ from .integer_encoding import (
     vectorized_integer_array_from_bits,
     vectorized_integer_array_to_bits,
 )
-from .ones_complement_encoding import (
+from flagquantum.simulation.encoding.ones_complement_encoding import (
     ones_complement_array_from_bits,
     ones_complement_array_to_bits,
     ones_complement_from_bits,
     ones_complement_to_bits,
 )
+
+from ..core.ir.program.registers import Register
+from .classical_register_metadata import concrete_register_metadata
 
 
 def decode_register_bits(register: Register, bits: NDArray[Any]) -> object:

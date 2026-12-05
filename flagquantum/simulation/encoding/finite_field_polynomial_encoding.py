@@ -15,8 +15,8 @@ from typing import Any, cast
 import numpy as np
 from numpy.typing import NDArray
 
-from ..core.ir.program.registers import RegisterType, TypeParameter
-from ..core.value_math import SymbolicInt
+from ...core.ir.program.registers import RegisterType, TypeParameter
+from ...core.value_math import SymbolicInt
 from .finite_field_encoding import FiniteFieldEncoding
 from .value_encoding import decode_value_array, encode_value_array
 

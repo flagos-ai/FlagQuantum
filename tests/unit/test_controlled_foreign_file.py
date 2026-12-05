@@ -88,8 +88,10 @@ def test_fixed_point_sdk_control_complete_stored_domain(
 def test_field_sdk_control_complete_legal_domain(
     prime: int, degree: int, polynomial: bool
 ) -> None:
-    from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
-    from flagquantum.simulation.finite_field_polynomial_encoding import (
+    from flagquantum.simulation.encoding.finite_field_encoding import (
+        FiniteFieldEncoding,
+    )
+    from flagquantum.simulation.encoding.finite_field_polynomial_encoding import (
         FiniteFieldPolynomialEncoding,
     )
 

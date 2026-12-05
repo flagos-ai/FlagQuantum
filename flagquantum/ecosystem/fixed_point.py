@@ -11,12 +11,13 @@ from collections.abc import Iterator, Sequence
 from importlib import import_module
 from typing import TYPE_CHECKING, Any
 
-from ..core.value_parameters import is_symbolic_value
-from ..simulation.fixed_point_encoding import (
+from flagquantum.simulation.encoding.fixed_point_encoding import (
     fixed_point_domain,
     validate_fixed_point_shape,
 )
-from ..simulation.integer_encoding import integer_from_bits
+from flagquantum.simulation.encoding.integer_encoding import integer_from_bits
+
+from ..core.value_parameters import is_symbolic_value
 
 if TYPE_CHECKING:
     from sympy import Expr

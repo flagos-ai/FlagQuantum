@@ -18,7 +18,7 @@ from flagquantum.core.ir.program.register_compatibility import (
     check_register_types_consistent,
 )
 from flagquantum.core.ir.program.register_types import fixed_point_register_type
-from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
+from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
 
 
 def main() -> None:

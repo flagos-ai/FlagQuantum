@@ -22,8 +22,8 @@ from flagquantum.compiler.registers.bits.signed_encoding import (
     signed_encoding_workspace_size,
 )
 from flagquantum.core.ir import Instruction
-from flagquantum.simulation.integer_encoding import integer_to_bits
-from flagquantum.simulation.ones_complement_encoding import (
+from flagquantum.simulation.encoding.integer_encoding import integer_to_bits
+from flagquantum.simulation.encoding.ones_complement_encoding import (
     ones_complement_domain,
     ones_complement_from_bits,
     ones_complement_to_bits,

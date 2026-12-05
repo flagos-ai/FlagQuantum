@@ -13,7 +13,7 @@ try:
 except ModuleNotFoundError as error:
     unavailable_reference(error)
 
-from flagquantum.simulation.integer_encoding import (
+from flagquantum.simulation.encoding.integer_encoding import (
     integer_array_from_bits,
     integer_array_to_bits,
     vectorized_integer_array_from_bits,
@@ -91,7 +91,7 @@ def test_montgomery_default_array_decode_is_not_the_unsigned_fast_contract(
 def test_existing_signed_and_wide_unsigned_paths_use_replaceable_shared_helpers(
     monkeypatch: pytest.MonkeyPatch, signed: bool, width: int
 ) -> None:
-    import flagquantum.simulation.integer_encoding as module
+    import flagquantum.simulation.encoding.integer_encoding as module
 
     marker = np.array([9], dtype=np.uint8)
     calls: list[tuple[str, NDArray[Any], int, bool]] = []

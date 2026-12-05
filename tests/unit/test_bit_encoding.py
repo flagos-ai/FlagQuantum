@@ -9,7 +9,7 @@ try:
 except ModuleNotFoundError as error:
     unavailable_reference(error)
 
-from flagquantum.simulation.bit_encoding import (
+from flagquantum.simulation.encoding.bit_encoding import (
     bit_array_from_bits,
     bit_array_to_bits,
     bit_from_bits,
@@ -157,7 +157,7 @@ def test_all_bit_words_full_complex_cnot_tensor_and_spectator_with_no_work():
 
 
 def test_array_codecs_use_shared_replaceable_boundary(monkeypatch):
-    import flagquantum.simulation.bit_encoding as native
+    import flagquantum.simulation.encoding.bit_encoding as native
 
     marker = np.array([9], dtype=np.uint8)
     calls = []

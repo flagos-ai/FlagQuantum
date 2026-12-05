@@ -9,7 +9,10 @@ try:
 except ModuleNotFoundError as error:
     unavailable_reference(error)
 
-from flagquantum.simulation.value_encoding import decode_value_array, encode_value_array
+from flagquantum.simulation.encoding.value_encoding import (
+    decode_value_array,
+    encode_value_array,
+)
 from tests.unit.test_integer_encoding import compare_call
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
@@ -60,7 +63,7 @@ def test_original_default_decoder_dtype_and_scalar_result_inference(kind, bits):
 
 
 def test_integer_consumer_uses_replaceable_array_boundary(monkeypatch):
-    import flagquantum.simulation.integer_encoding as integer
+    import flagquantum.simulation.encoding.integer_encoding as integer
 
     marker = np.array([9], dtype=np.uint8)
     calls = []

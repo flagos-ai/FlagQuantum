@@ -51,7 +51,9 @@ def fixture(
     dtype = source_dtype(port)
     bit = case[0][3][0]
     value = dtype.from_bits([bit])
-    from flagquantum.simulation.fixed_point_encoding import fixed_point_real_value
+    from flagquantum.simulation.encoding.fixed_point_encoding import (
+        fixed_point_real_value,
+    )
 
     fraction = int(case[0][0].removeprefix("QFxp"))
     real_value = bit / (2**fraction)

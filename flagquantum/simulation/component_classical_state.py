@@ -9,6 +9,11 @@ from collections.abc import Callable, Iterable, Mapping
 
 import numpy as np
 
+from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
+from flagquantum.simulation.encoding.finite_field_metadata import (
+    resolve_finite_field_encoding,
+)
+
 from ..core.ir.program import (
     FunctionRecord,
     ProgramRecord,
@@ -26,8 +31,6 @@ from .classical_typed_values import (
     collect_typed_register_value,
 )
 from .classical_updates import commit_classical_outputs, commit_phased_classical_outputs
-from .finite_field_encoding import FiniteFieldEncoding
-from .finite_field_metadata import resolve_finite_field_encoding
 
 _ValueAction = Callable[[FunctionRecord, dict[str, object]], object]
 _PhaseAction = Callable[

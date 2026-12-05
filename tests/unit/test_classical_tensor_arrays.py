@@ -21,8 +21,12 @@ from flagquantum.core.ir.program import FunctionRecord
 from flagquantum.core.ir.program.register_types import quantum_bit_type
 from flagquantum.core.ir.program.registers import Register, RegisterSide
 from flagquantum.core.ir.program.signatures import Signature
-from flagquantum.simulation.bit_encoding import bit_from_bits, bit_to_bits
 from flagquantum.simulation.classical_bitwise import bitwise_not_classical_value
+from flagquantum.simulation.encoding.bit_encoding import bit_from_bits, bit_to_bits
+from flagquantum.simulation.encoding.value_encoding import (
+    decode_value_array,
+    encode_value_array,
+)
 from flagquantum.simulation.tensor_network.classical_action_tensor import (
     classical_action_tensor_node,
 )
@@ -34,7 +38,6 @@ from flagquantum.simulation.tensor_network.register_tensor_binding import (
     bind_register_tensor,
     contract_register_tensors,
 )
-from flagquantum.simulation.value_encoding import decode_value_array, encode_value_array
 from tests.unit.test_classical_action_tensor import decode, encode
 from tests.unit.test_component_expansion import _hierarchy
 

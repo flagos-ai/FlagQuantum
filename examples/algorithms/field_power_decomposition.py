@@ -41,7 +41,7 @@ from flagquantum.drawer.register_score_data import (
     SymbolClass,
     register_score_data,
 )
-from flagquantum.simulation.finite_field_metadata import (
+from flagquantum.simulation.encoding.finite_field_metadata import (
     resolve_finite_field_encoding,
     resolve_quantum_field_storage,
 )

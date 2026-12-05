@@ -20,12 +20,14 @@ from flagquantum.simulation.classical_register_codec import (
     decode_register_bits,
     encode_register_value,
 )
-from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
-from flagquantum.simulation.finite_field_metadata import resolve_finite_field_encoding
-from flagquantum.simulation.finite_field_polynomial_encoding import (
+from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
+from flagquantum.simulation.encoding.finite_field_metadata import (
+    resolve_finite_field_encoding,
+)
+from flagquantum.simulation.encoding.finite_field_polynomial_encoding import (
     FiniteFieldPolynomialEncoding,
 )
-from flagquantum.simulation.finite_field_polynomial_metadata import (
+from flagquantum.simulation.encoding.finite_field_polynomial_metadata import (
     resolve_finite_field_polynomial_encoding,
 )
 from tests.unit import test_component_control_extension as extension

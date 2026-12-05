@@ -290,7 +290,9 @@ def _wrapped_erasure(width: int, depth: int) -> tuple[ProgramRecord, Any]:
     from flagquantum.compiler.registers.finite_field.product_erasure_program import (
         product_erasure_program,
     )
-    from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
+    from flagquantum.simulation.encoding.finite_field_encoding import (
+        FiniteFieldEncoding,
+    )
 
     base = product_erasure_program(FiniteFieldEncoding(2, width).register_type())
     registers = base.functions[0].registers

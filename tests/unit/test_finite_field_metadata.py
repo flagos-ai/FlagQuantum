@@ -14,13 +14,17 @@ import pytest
 
 from flagquantum.core.ir.program.register_verifier import executable_register_width
 from flagquantum.core.ir.program.registers import Register, RegisterType
-from flagquantum.simulation.binary_field_encoding import resolve_binary_field_encoding
 from flagquantum.simulation.classical_register_codec import (
     decode_register_bits,
     encode_register_bits,
 )
-from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
-from flagquantum.simulation.finite_field_metadata import resolve_finite_field_encoding
+from flagquantum.simulation.encoding.binary_field_encoding import (
+    resolve_binary_field_encoding,
+)
+from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
+from flagquantum.simulation.encoding.finite_field_metadata import (
+    resolve_finite_field_encoding,
+)
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 CASES = [
@@ -205,7 +209,7 @@ def test_bad_projection_is_rejected_before_optional_import(
 ) -> None:
     import sympy
 
-    import flagquantum.simulation.finite_field_metadata as owner
+    import flagquantum.simulation.encoding.finite_field_metadata as owner
 
     dtype = FiniteFieldEncoding(3, 2).register_type()
     parameters = dtype.parameters
@@ -249,7 +253,7 @@ def test_bad_projection_is_rejected_before_optional_import(
 def test_binary_admission_reuses_the_same_numerical_resolver(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import flagquantum.simulation.binary_field_encoding as binary
+    import flagquantum.simulation.encoding.binary_field_encoding as binary
 
     field = FiniteFieldEncoding(2, 3)
     dtype = field.register_type()

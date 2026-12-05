@@ -7,12 +7,13 @@
 
 from collections.abc import Callable, Mapping
 
+from flagquantum.simulation.encoding.finite_field_encoding import FiniteFieldEncoding
+
 from .classical_distributions import ClassicalDistribution
 from .classical_registers import (
     bind_classical_register_values,
     collect_classical_register_value,
 )
-from .finite_field_encoding import FiniteFieldEncoding
 
 
 def bind_field_register_values(

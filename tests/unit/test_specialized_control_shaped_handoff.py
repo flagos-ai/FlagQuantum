@@ -365,8 +365,10 @@ def test_symbolic_target_declarations_retain_source_graph_and_explicit_binding_r
     if width_case in ("field", "polynomial"):
         from qualtran._infra.data_types import QGF, QGFPoly
 
-        from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
-        from flagquantum.simulation.finite_field_polynomial_encoding import (
+        from flagquantum.simulation.encoding.finite_field_encoding import (
+            FiniteFieldEncoding,
+        )
+        from flagquantum.simulation.encoding.finite_field_polynomial_encoding import (
             FiniteFieldPolynomialEncoding,
         )
 
@@ -581,7 +583,9 @@ def test_full_array_partition_dependency_original_stream_and_logical_aliases(
     if profile.startswith("nonbinary"):
         from qualtran._infra.data_types import QGF
 
-        from flagquantum.simulation.finite_field_encoding import FiniteFieldEncoding
+        from flagquantum.simulation.encoding.finite_field_encoding import (
+            FiniteFieldEncoding,
+        )
 
         characteristic, degree = {
             "nonbinary3": (3, 1),
