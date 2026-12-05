@@ -62,7 +62,10 @@ def pair(kind: str) -> tuple[RegisterType, Any]:
             lambda: types.classical_bounded_unsigned_register_type(2, 3),
             lambda: q.BCUInt(2, 3),
         ),
-        "fxp": (lambda: fixed_point.fixed_point_register_type(2, 1), lambda: q.QFxp(2, 1)),
+        "fxp": (
+            lambda: fixed_point.fixed_point_register_type(2, 1),
+            lambda: q.QFxp(2, 1),
+        ),
         "cfxp": (
             lambda: fixed_point.classical_fixed_point_register_type(2, 1),
             lambda: q.CFxp(2, 1),

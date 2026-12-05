@@ -84,7 +84,9 @@ def register_cases():
                     ),
                     (
                         source.CFxp(width, fractional),
-                        fixed_point.classical_fixed_point_register_type(width, fractional),
+                        fixed_point.classical_fixed_point_register_type(
+                            width, fractional
+                        ),
                     ),
                 ]
             )
@@ -98,7 +100,9 @@ def register_cases():
                     ),
                     (
                         source.CFxp(width, 1, signed),
-                        fixed_point.classical_fixed_point_register_type(width, 1, signed),
+                        fixed_point.classical_fixed_point_register_type(
+                            width, 1, signed
+                        ),
                     ),
                 ]
             )
@@ -131,7 +135,10 @@ def register_cases():
         )
     for signed in (None, np.bool_(False), np.bool_(True)):
         cases.append(
-            (source.QFxp(3, 0, signed), fixed_point.fixed_point_register_type(3, 0, signed))
+            (
+                source.QFxp(3, 0, signed),
+                fixed_point.fixed_point_register_type(3, 0, signed),
+            )
         )
     return cases
 
