@@ -22,8 +22,8 @@ from flagquantum.simulation import (
     evolve_density_matrix,
     plan_density_matrix_evolution,
 )
-from flagquantum.simulation.dynamics.generator import Liouvillian
 from flagquantum.simulation.dynamics.integrators import advance_interval
+from flagquantum.simulation.dynamics.lindblad.generator import Liouvillian
 from flagquantum.simulation.dynamics.problem import (
     _normalize_collapse_operators,
     _normalize_hamiltonian,

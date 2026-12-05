@@ -5,10 +5,10 @@
   "proposal": "docs/development/migration/simulation-namespace-cutover.md",
   "module_replacements": {
     "flagquantum.simulation.lindblad": [
-      "flagquantum.simulation.dynamics.lindblad"
+      "flagquantum.simulation.dynamics.lindblad.evolution"
     ],
     "flagquantum.simulation.lindblad_adjoint": [
-      "flagquantum.simulation.dynamics.adjoint"
+      "flagquantum.simulation.dynamics.lindblad.adjoint"
     ],
     "flagquantum.simulation.lindblad_request": [
       "flagquantum.simulation.dynamics.problem"

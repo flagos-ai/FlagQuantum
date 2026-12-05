@@ -15,7 +15,7 @@ from flagquantum.core.ir.state_space import ExplicitBasisSpace, ProductStateSpac
 from flagquantum.core.parameters import Parameter
 from flagquantum.errors import CapabilityError, SerializationError
 from flagquantum.simulation.dynamics.integrators import DEFAULT_INTEGRATOR
-from flagquantum.simulation.dynamics.lindblad import (
+from flagquantum.simulation.dynamics.lindblad.evolution import (
     EvolutionPlan,
     _plan_density_matrix_evolution,
     plan_density_matrix_evolution,

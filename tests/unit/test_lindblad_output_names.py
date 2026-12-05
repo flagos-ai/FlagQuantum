@@ -5,7 +5,7 @@ import torch
 
 import flagquantum as fq
 import flagquantum.runtime.evolution as fql
-from flagquantum.simulation.dynamics.lindblad import EvolutionValidationError
+from flagquantum.simulation.dynamics.lindblad.evolution import EvolutionValidationError
 
 pytestmark = pytest.mark.unit
 

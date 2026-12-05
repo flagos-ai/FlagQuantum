@@ -3,11 +3,13 @@
 The user approved removing four forwarding modules and using the existing
 numerical owners directly. The package-level exports in `flagquantum.simulation`
 and the numerical and wire-format contracts keep their existing interfaces.
+The [dynamics layout](../../../flagquantum/simulation/dynamics/README.md) groups
+Lindblad, Rydberg, and Ising implementations in their own packages.
 
 | Removed module | Defining module |
 | --- | --- |
-| `flagquantum.simulation.lindblad` | `flagquantum.simulation.dynamics.lindblad` |
-| `flagquantum.simulation.lindblad_adjoint` | `flagquantum.simulation.dynamics.adjoint` |
+| `flagquantum.simulation.lindblad` | `flagquantum.simulation.dynamics.lindblad.evolution` |
+| `flagquantum.simulation.lindblad_adjoint` | `flagquantum.simulation.dynamics.lindblad.adjoint` |
 | `flagquantum.simulation.lindblad_request` | `flagquantum.simulation.dynamics.problem` |
 | `flagquantum.simulation.matrix_free_hamiltonian` | `flagquantum.simulation.numerics.matrix_free.hamiltonian` |
 

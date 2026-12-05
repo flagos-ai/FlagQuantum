@@ -101,7 +101,7 @@ def test_changed_torch_build_refuses_reader_and_preflight_before_draw(
             "flagquantum.simulation.density_matrix._draw_probability_indices"
         ) as draw,
         patch(
-            "flagquantum.simulation.dynamics.ising_braid._ising_sampled_prefix"
+            "flagquantum.simulation.dynamics.ising.braid._ising_sampled_prefix"
         ) as prefix,
     ):
         calls: tuple[Callable[[], object], ...] = (
@@ -170,7 +170,7 @@ def test_rehashed_sampling_controls_remain_explicit(
 def test_explicit_seed_limits_and_resource_preflight(seed: int) -> None:
     source = _source()
     with patch(
-        "flagquantum.simulation.dynamics.ising_braid._ising_sampled_prefix"
+        "flagquantum.simulation.dynamics.ising.braid._ising_sampled_prefix"
     ) as prefix:
         with pytest.raises(CapabilityError):
             fq.plan(
@@ -251,7 +251,7 @@ def test_shared_dense_ceiling_is_checked_before_prefix() -> None:
     with (
         patch("flagquantum.runtime._ising_plan.DEFAULT_DENSE_MATRIX_BYTES", 215),
         patch(
-            "flagquantum.simulation.dynamics.ising_braid._ising_sampled_prefix"
+            "flagquantum.simulation.dynamics.ising.braid._ising_sampled_prefix"
         ) as prefix,
     ):
         with pytest.raises(CapabilityError):
@@ -278,7 +278,7 @@ def test_sampled_profiles_keep_noise_cost_and_distributed_exits_closed() -> None
             return_value=SimpleNamespace(effective_world_size=2),
         ),
         patch(
-            "flagquantum.simulation.dynamics.ising_braid._ising_sampled_prefix"
+            "flagquantum.simulation.dynamics.ising.braid._ising_sampled_prefix"
         ) as prefix,
     ):
         with pytest.raises(CapabilityError):

@@ -14,24 +14,24 @@ from flagquantum.core.parameters import Parameter
 from flagquantum.errors import CapabilityError
 from flagquantum.runtime.evolution._plan import LindbladPlan, build_lindblad_plan
 from flagquantum.runtime.options import ExecutionOptions
-from flagquantum.simulation.dynamics.adjoint import (
-    adjoint_gradient as _adjoint_gradient,
-)
 from flagquantum.simulation.dynamics.integrators import (
     DEFAULT_INTEGRATOR,
     INTEGRATOR_NAMES,
 )
-from flagquantum.simulation.dynamics.lindblad import (
+from flagquantum.simulation.dynamics.lindblad.adjoint import (
+    adjoint_gradient as _adjoint_gradient,
+)
+from flagquantum.simulation.dynamics.lindblad.evolution import (
     CollapseOperator,
     EvolutionResult,
     EvolutionValidationError,
     _evolve_density_matrix,
     evolve_density_matrix,
 )
-from flagquantum.simulation.dynamics.lindblad import (
+from flagquantum.simulation.dynamics.lindblad.evolution import (
     amplitude_damping as _amplitude_damping,
 )
-from flagquantum.simulation.dynamics.rydberg import native_record
+from flagquantum.simulation.dynamics.rydberg.model import native_record
 
 _MISSING = object()
 
@@ -410,7 +410,7 @@ def adjoint_gradient(
     record = native_record(hamiltonian)
     if record is not None:
         from flagquantum.runtime.evolution._native_plan import native_request
-        from flagquantum.simulation.dynamics.adjoint import (
+        from flagquantum.simulation.dynamics.lindblad.adjoint import (
             _adjoint_gradient as prebound_adjoint,
         )
 

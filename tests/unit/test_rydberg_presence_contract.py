@@ -19,7 +19,7 @@ from flagquantum.core.ir import IRValidationError
 from flagquantum.errors import CapabilityError, ExecutionError
 from flagquantum.runtime.results import ExecutionResult
 from flagquantum.simulation import density_matrix as _density_simulation
-from flagquantum.simulation.dynamics.lindblad import EvolutionValidationError
+from flagquantum.simulation.dynamics.lindblad.evolution import EvolutionValidationError
 
 pytestmark = pytest.mark.unit
 DTYPE = torch.complex128

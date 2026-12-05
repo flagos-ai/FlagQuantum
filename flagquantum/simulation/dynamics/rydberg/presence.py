@@ -15,9 +15,10 @@ from flagquantum.core.ir.program.physical import RydbergContext, RydbergPresence
 from flagquantum.core.operators.superoperator import SuperOperator
 from flagquantum.errors import CapabilityError, ExecutionError
 from flagquantum.simulation.dynamics.integrators import DEFAULT_INTEGRATOR
-from flagquantum.simulation.dynamics.lindblad import _evolve_density_matrix
+from flagquantum.simulation.dynamics.lindblad.evolution import _evolve_density_matrix
 from flagquantum.simulation.dynamics.problem import _require_density_matrices
-from flagquantum.simulation.dynamics.rydberg import native_model, native_record
+
+from .model import native_model, native_record
 
 
 def _presence_model(

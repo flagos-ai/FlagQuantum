@@ -318,7 +318,7 @@ def test_historical_pickles_observe_the_namespace_cutover() -> None:
     "owner,names",
     (
         (
-            "flagquantum.simulation.dynamics.lindblad",
+            "flagquantum.simulation.dynamics.lindblad.evolution",
             (
                 "EvolutionPlan",
                 "EvolutionResult",
@@ -327,7 +327,7 @@ def test_historical_pickles_observe_the_namespace_cutover() -> None:
                 "plan_density_matrix_evolution",
             ),
         ),
-        ("flagquantum.simulation.dynamics.adjoint", ("adjoint_gradient",)),
+        ("flagquantum.simulation.dynamics.lindblad.adjoint", ("adjoint_gradient",)),
         (
             "flagquantum.simulation.dynamics.problem",
             ("CollapseOperator", "EvolutionValidationError"),
@@ -357,8 +357,10 @@ def test_simulation_dynamics_aliases_and_new_collapse_pickle() -> None:
     assert simulation.lindblad is importlib.import_module(
         "flagquantum.simulation.dynamics.lindblad"
     )
+    for name in simulation.lindblad.__all__:
+        assert getattr(simulation.lindblad, name) is getattr(simulation, name)
     assert simulation.lindblad_adjoint is importlib.import_module(
-        "flagquantum.simulation.dynamics.adjoint"
+        "flagquantum.simulation.dynamics.lindblad.adjoint"
     )
     operator = simulation.amplitude_damping(0.2, 0)
     current = pickle.dumps(operator, protocol=4)

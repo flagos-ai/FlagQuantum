@@ -12,8 +12,8 @@ framework dependency, public API or native ABI is introduced.
 | Runtime caller | Simulation owner | Runtime responsibility retained |
 | --- | --- | --- |
 | JAX Statevector/TensorNetwork result `probabilities` / `expectation_z` | `numerics/probabilities.py` | Optional Torch admission, invalid-qubit validation, state reconstruction/cache, public aliases and result identity |
-| `_ising_plan.execute_ising_plan` | `dynamics/ising_braid.py` | Plan/source admission, operator device placement, output naming and result/evidence |
-| `_rydberg_presence.execute_presence_plan` | `dynamics/rydberg_presence.py` | Replay, seeded trajectory lifecycle, operator placement, time axis and result/evidence |
+| `_ising_plan.execute_ising_plan` | `dynamics/ising/braid.py` | Plan/source admission, operator device placement, output naming and result/evidence |
+| `_rydberg_presence.execute_presence_plan` | `dynamics/rydberg/presence.py` | Replay, seeded trajectory lifecycle, operator placement, time axis and result/evidence |
 | Statevector `_local_expectation_z_hamiltonian_and_weights` | `statevector/adjoint.py` | Weight-cache key/admission, bounded memory/LRU, allocation, ownership and rollback |
 
 ## Exact numerical boundary

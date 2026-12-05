@@ -1,5 +1,14 @@
 # Dynamics numerics
 
+| Package | Numerical responsibility |
+| --- | --- |
+| [`lindblad/`](lindblad/) | Continuous-time density-matrix evolution, the Liouvillian generator, and adjoint gradients |
+| [`rydberg/`](rydberg/) | Rydberg Hamiltonian assembly and presence trajectories, with Lindblad evolution between presence events |
+| [`ising/`](ising/) | Discrete Ising F/R actions, braiding, and sampling |
+
+`problem.py` provides the shared problem types and normalization. `integrators/`
+provides the shared time-integration methods.
+
 Time integration policy and interval dispatch live in `integrators/__init__.py`.
 The Runge-Kutta, Crank-Nicolson and Krylov numerical implementations live in
 `integrators/runge_kutta.py`, `integrators/crank_nicolson.py` and
@@ -31,9 +40,9 @@ distributed capacity require their separate evidence gates.
 
 ## Physical program evolution
 
-`rydberg.py` assembles the numerical Hamiltonian from verified Core physical
-records. `rydberg_presence.py` applies the existing presence segments and
-continuations. `ising_braid.py` executes verified F/R actions and sampled
+`rydberg/model.py` assembles the numerical Hamiltonian from verified Core physical
+records. `rydberg/presence.py` applies the existing presence segments and
+continuations. `ising/braid.py` executes verified F/R actions and sampled
 continuations. Core keeps program semantics and physical records; Runtime owns
 planning, result assembly and trajectory lifecycle. These numerical modules
 do not select resources or admit unsupported programs.
@@ -50,7 +59,7 @@ action and inspect the corresponding probabilities before modifying a kernel.
 ## Problem normalization
 
 `problem.py` owns request, matrix, physical-state and operator normalization.
-Import private normalization helpers directly from that module. `lindblad.py`
+Import private normalization helpers directly from that module. `lindblad/evolution.py`
 consumes the helpers it actually uses and owns evolution composition; it does
 not re-export unused private helpers for tests. Its seven declared public
 exports keep their call interfaces and use their defining modules for pickle.
@@ -63,7 +72,7 @@ These scenarios preserve the independent dense, stencil and adjoint references.
 
 ## Physical output contraction
 
-`ising_braid.py` and `rydberg_presence.py` own their respective final observable
+`ising/braid.py` and `rydberg/presence.py` own their respective final observable
 contractions, preserving the original Einstein index literals and real output.
 Runtime still owns operator device placement, plan/replay policy and output
 metadata. These numerical helpers do not construct circuits or choose resources.

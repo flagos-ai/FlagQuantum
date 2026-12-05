@@ -46,25 +46,25 @@ import torch
 from flagquantum.core.ir.state_space import ProductStateSpace
 from flagquantum.core.parameters import Parameter
 
-from .generator import Liouvillian
-from .integrators import (
+from ..integrators import (
     DEFAULT_INTEGRATOR,
     advance_interval,
-)
-from .lindblad import (
-    EvolutionValidationError,
-    _evolve_density_matrix,
 )
 
 # The request normalizers are read from the module that owns them, so this file
 # never relies on `lindblad` re-exporting a name it does not define.
-from .problem import (
+from ..problem import (
     _normalize_collapse_operators,
     _normalize_hamiltonians,
     _resolve_state_space,
     _solve_max_iterations,
     _solve_tolerance,
 )
+from .evolution import (
+    EvolutionValidationError,
+    _evolve_density_matrix,
+)
+from .generator import Liouvillian
 
 __all__ = ("adjoint_gradient",)
 

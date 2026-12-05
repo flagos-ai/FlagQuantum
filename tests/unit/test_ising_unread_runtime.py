@@ -100,7 +100,7 @@ def test_unread_keeps_existing_cpu_options_and_allocation_refusals(
     constructor: Callable[..., fq.ExecutionOptions] = fq.ExecutionOptions
     with (
         patch(
-            "flagquantum.simulation.dynamics.ising_braid.evolve_ising_braid"
+            "flagquantum.simulation.dynamics.ising.braid.evolve_ising_braid"
         ) as kernel,
         pytest.raises(CapabilityError),
     ):
@@ -116,7 +116,7 @@ def test_unread_planning_and_saved_execution_refuse_a_distributed_environment() 
             return_value=SimpleNamespace(effective_world_size=2),
         ),
         patch(
-            "flagquantum.simulation.dynamics.ising_braid.evolve_ising_braid"
+            "flagquantum.simulation.dynamics.ising.braid.evolve_ising_braid"
         ) as kernel,
     ):
         with pytest.raises(CapabilityError):
