@@ -13,9 +13,9 @@ import pytest
 
 from tests.unit.test_development_tools import REFERENCE
 from tests.unit.test_documentation_commands import original_command
+from tools.ci.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 from tools.development import documentation_cleanup as native
 from tools.development.notebook_publication import publish_notebooks
-from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 
 pytestmark = [
     pytest.mark.unit,

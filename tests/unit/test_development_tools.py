@@ -13,8 +13,8 @@ from typing import Any
 
 import pytest
 
+from tools.ci.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 from tools.development import files, process, repository
-from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 
 pytestmark = [
     pytest.mark.unit,

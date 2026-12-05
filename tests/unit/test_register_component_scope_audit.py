@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from tools.audit_register_component_scope import audit_program_scope
+from tools.validation.audit_register_component_scope import audit_program_scope
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]

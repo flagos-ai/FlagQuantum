@@ -29,7 +29,7 @@ from flagquantum.compiler.registers.bits.hamming_weight import (
     hamming_weight_requirements,
 )
 from tests.unit.measurement_checks import forced_branch
-from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
+from tools.ci.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 CASES = (

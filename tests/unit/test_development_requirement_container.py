@@ -10,9 +10,9 @@ from pathlib import Path
 import pytest
 
 from tests.unit.test_development_tools import REFERENCE
+from tools.ci.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 from tools.development.requirement_lock_container import compile_container_locks
 from tools.development.requirement_locks import PROFILES
-from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 
 pytestmark = pytest.mark.unit
 

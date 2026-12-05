@@ -30,9 +30,9 @@ from nbformat import NotebookNode
 
 from examples.algorithms.register_component_tutorial import WordSwap
 from tests.unit.test_development_tools import REFERENCE, load_source
+from tools.ci.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 from tools.development import notebook_autogen as native
 from tools.development import notebook_cleaning as cleaning
-from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 
 # nbformat exposes untyped optional I/O; validate nodes at this boundary.
 nbformat = import_module("nbformat")

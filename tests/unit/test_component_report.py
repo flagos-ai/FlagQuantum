@@ -31,8 +31,8 @@ from flagquantum_validation.example_checks import (
 
 from tests.unit.test_library_call_graph import load_reference
 from tests.unit.test_reference_testing_file import lower_fixture, parallel_example
+from tools.ci.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 from tools.development import component_report as native
-from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 

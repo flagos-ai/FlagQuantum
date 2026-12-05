@@ -32,7 +32,7 @@ from flagquantum.drawer.resources.call_graph import (
     export_resource_call_graph_dot,
 )
 from tests.unit import test_addition_resource_width as addition_tests
-from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
+from tools.ci.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 
 addition_source_key = addition_tests.source_key
 

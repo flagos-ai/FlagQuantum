@@ -19,7 +19,7 @@ import pytest
 
 from tests.unit.test_development_tools import REFERENCE
 from tests.unit.test_reference_page_renderers import original as original
-from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
+from tools.ci.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 
 if TYPE_CHECKING:
     import griffe

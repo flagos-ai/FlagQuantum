@@ -29,8 +29,8 @@ from flagquantum.compiler.registers.primitives.operand_binding import (
     identify_operand,
 )
 from flagquantum.ecosystem._physical_basis_session import PhysicalBasisSession
+from tools.ci.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 from tools.development.docstrings import get_markdown_docstring_lines
-from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 
 pytestmark = pytest.mark.unit
 _DATA = json.loads(

@@ -24,8 +24,8 @@ from flagquantum_validation.notebook_execution import execute_notebook_node
 
 from tests.unit.test_development_tools import REFERENCE
 from tests.unit.test_notebook_execution import configure_kernel_environment
+from tools.ci.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 from tools.development import component_discovery, docstrings
-from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 ROOT = Path(__file__).resolve().parents[2]

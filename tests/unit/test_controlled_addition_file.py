@@ -39,7 +39,7 @@ from tests.unit.test_register_constant_addition import reference_arithmetic_gate
 from tests.unit.test_register_controlled_addition import layout
 from tests.unit.test_register_subtraction import assert_source
 from tests.unit.test_register_tensor import native_signature
-from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
+from tools.ci.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 

@@ -10,10 +10,10 @@ from typing import Any
 import pytest
 
 from tests.unit.test_development_tools import REFERENCE, load_source
+from tools.ci.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 from tools.development import incremental_coverage as coverage
 from tools.development import process
 from tools.development.environment import PreparedEnvironment
-from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 
 pytestmark = [
     pytest.mark.unit,

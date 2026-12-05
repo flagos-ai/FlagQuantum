@@ -51,7 +51,7 @@ The global policy still fails on the remaining545 findings. No policy rule,
 comparison assertion, resource model or numerical path is weakened.
 
 Integration owns source acquisition and validation through
-`tools/ftqc_source_inputs.py`. Verification consumers read the existing native
+`tools/ci/ftqc_source_inputs.py`. Verification consumers read the existing native
 `docs/development/ftqc_source_inventory.csv`; it is the sole source of file IDs,
 paths, revisions and Git blob identities. The personal migration-progress CSV is
 not a test dependency. Its 1,280 ordered ID/path/blob rows compare exactly with
@@ -84,7 +84,7 @@ independent of Torch, Qualtran, Kickmix and optional developer SDK installation.
 From a prepared source checkout, the standalone command is:
 
 ```console
-python tools/ftqc_source_inputs.py \
+python tools/ci/ftqc_source_inputs.py \
   --archive-cache /tmp/fq-reference-archives \
   --destination /tmp/fq-reference-sources
 ```

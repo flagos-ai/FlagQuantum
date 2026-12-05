@@ -493,7 +493,7 @@ def test_browser_tests_fetch_only_their_frozen_assets() -> None:
         "f2094bbf6141b359722c4fe454eb6c4b0f0e42cc10cc7af921fc158fceb86539",
     ):
         assert digest in action_text
-    assert "tools/ftqc_source_inputs.py" not in action_text
+    assert "tools/ci/ftqc_source_inputs.py" not in action_text
     assert "repomix" not in action_text
 
     assert "browser-tests" in _document("ci.yml")["jobs"]["ci-complete"]["needs"]

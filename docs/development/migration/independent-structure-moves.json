@@ -39036,6 +39036,36 @@
       ],
       "group": "circuit-ir-ownership",
       "compatibility": "Frozen core.ir public export bindings and historical qualified names; no private forwarding."
+    },
+    {
+      "old": "tools/audit_register_component_scope.py",
+      "new": "tools/validation/audit_register_component_scope.py",
+      "symbols": [
+        "_operation_probe",
+        "_finite_call_probe",
+        "_register_rebinding_probe",
+        "_round_trip",
+        "audit_program_scope",
+        "main"
+      ],
+      "group": "ftqc-tool-ownership",
+      "compatibility": "none"
+    },
+    {
+      "old": "tools/ftqc_source_inputs.py",
+      "new": "tools/ci/ftqc_source_inputs.py",
+      "symbols": [
+        "SourceFile",
+        "read_inventory",
+        "git_blob",
+        "verify_sources",
+        "_copy_archive",
+        "prepare_sources",
+        "download_archive",
+        "main"
+      ],
+      "group": "ftqc-tool-ownership",
+      "compatibility": "none"
     }
   ],
   "retired_namespace_parents": [

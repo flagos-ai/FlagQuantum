@@ -16,7 +16,7 @@ from pathlib import Path, PurePosixPath
 from urllib.request import urlopen
 
 FTQC_SOURCE_INVENTORY = (
-    Path(__file__).resolve().parents[1] / "docs/development/ftqc_source_inventory.csv"
+    Path(__file__).resolve().parents[2] / "docs/development/ftqc_source_inventory.csv"
 )
 _MAX_ARCHIVE_BYTES = 64 * 1024 * 1024
 _MAX_SOURCE_BYTES = 512 * 1024 * 1024

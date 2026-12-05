@@ -52,7 +52,7 @@ from flagquantum.simulation.tensor_network.component_dense import (
 )
 from tests.unit.test_constant_addition_resource_width import source_key as add_key
 from tests.unit.test_out_of_place_resource_width import source_key as oop_key
-from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
+from tools.ci.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 ROOT = Path(__file__).resolve().parents[2]

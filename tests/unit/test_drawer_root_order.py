@@ -30,7 +30,7 @@ from flagquantum.drawer.registers.register_score_data import register_score_data
 from tests._reference_dependencies import unavailable_reference
 from tests.unit.test_drawer_component_score import assert_source_geometry
 from tests.unit.test_program_classical_registers import identity
-from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
+from tools.ci.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 ORDERS = [(0, 1), (1, 0), *permutations(range(3)), (3, 1, 0, 2), (3, 2, 1, 0)]

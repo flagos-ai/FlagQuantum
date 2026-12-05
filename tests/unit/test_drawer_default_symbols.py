@@ -36,7 +36,7 @@ from tests._reference_dependencies import unavailable_reference
 from tests.unit.test_drawer_component_score import assert_source_geometry
 from tests.unit.test_drawer_custom_symbols import assert_pixels
 from tests.unit.test_program_classical_registers import identity
-from tools.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
+from tools.ci.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 

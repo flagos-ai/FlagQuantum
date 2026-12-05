@@ -1,6 +1,6 @@
 """Inspect the existing Program IR boundary before adding register components.
 
-Run from the checkout with ``python -m tools.audit_register_component_scope``.
+Run from the checkout with ``python -m tools.validation.audit_register_component_scope``.
 This is a read-only capability audit, not a second IR or a replacement verifier.
 """
 
@@ -186,7 +186,7 @@ def audit_program_scope(root: Path) -> dict[str, object]:
 def main() -> None:
     """Print evidence to stdout; the caller chooses whether to save it."""
     print(
-        json.dumps(audit_program_scope(Path(__file__).resolve().parents[1]), indent=2)
+        json.dumps(audit_program_scope(Path(__file__).resolve().parents[2]), indent=2)
     )
 
 
