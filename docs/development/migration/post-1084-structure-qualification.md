@@ -20,6 +20,28 @@ This migration starts at merge commit `97eb9e9a27353f94da9806b2e31ef775b86c36ea`
 | [Physical relocation manifest](independent-structure-moves.json) | Whole-file and split ownership records used by the architecture and vocabulary checks. |
 | [Developer compatibility ledger](developer-distribution-public-compatibility.csv) | Historical developer entry points and their installed implementation owners. |
 
+## Layout comparison with the plan
+
+The product tree at `a3cecfe774ba02aa0fb653ab36014c8b543ca91a` contains 223 of the 238 literal paths listed in the plan. All twelve planned capability directories are present. The nine additional top-level packages (`deployment`, `lindblad`, `noise`, `observables`, `operators`, `realtime`, `remote`, `services`, and `testing`) provide historical imports or serialization locators. Their implementations are owned by the destination modules. The compatibility ledger records the exceptions and retirement conditions.
+
+Paths in this table are relative to `flagquantum/`.
+
+| Planned path | Current ownership |
+| --- | --- |
+| `core/types/bindings.py` | `core/ir/program/register_bindings.py` owns IR register bindings. |
+| `core/types/integers.py`, `core/types/fixed_point.py`, `core/types/finite_field.py` | `core/types/register_types.py` exposes the type families and uses the existing private fixed-width and binary-field modules. |
+| `compiler/frontends/python.py`, `compiler/frontends/structured.py` | `compiler/frontends/python/` and `compiler/frontends/_structured/` own the multi-module frontends. |
+| `compiler/registers/bindings.py` | `compiler/registers/register_binding.py` owns program parameter binding. |
+| `simulation/pauli_propagation/` | Existing Pauli operations live in `simulation/pauli.py` and backend-specific simulation code. A separate propagation package was not introduced by the migration. |
+| `simulation/dynamics/trajectories/` | `runtime/trajectories/` owns trajectory streams, distribution, and checkpoints. State update and sampling stay with the simulation backends. |
+| `simulation/_rng.py`, `simulation/_bit_packing.py` | `runtime/trajectories/rng.py` owns trajectory seeds. Physical basis streams and packed words are in `simulation/basis/physical_basis_rng.py` and `simulation/basis/_packed_word.py`. |
+| `compute/remote/package.py` | `compute/remote/packages.py` owns deployment packages and their validation. |
+| `runtime/executors/remote.py` | `compute/remote/` owns provider submission and execution. Runtime handles dynamic remote preflight and package sealing under `runtime/dynamic/`. |
+| `qec/resources/rotation_cost.py` | `qec/resources/rotation_synthesis.py` owns the rotation cost models. |
+| `synth/_readout.py` | The synthesis workflow uses the shared readout implementation in `runtime/results/readout.py`. |
+
+`Circuit.compose` and `Circuit.power` use the same Compiler Construction helper to create fresh instructions. The public wrappers still delegate execution and check their construction contracts, including the frozen composition refusal messages and qubit relabelling ownership.
+
 ## Local qualification
 
 - An implementation comparison verified the main baseline syntax trees outside imports, module paths and the Drawer docstring example for all 379 moved product modules. Circuit IR qualified names have an additional installed pickle round trip.
