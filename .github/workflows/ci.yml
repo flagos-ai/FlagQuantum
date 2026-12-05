@@ -827,7 +827,7 @@ jobs:
 
   cpu-core:
     needs: prepare-source
-    runs-on: ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('["self-hosted","linux","x64","flagquantum-cpu","{0}"]', fromJSON('{"3.10":"fq-bw1100-11-cpu14-validation","3.11":"fq-bw1100-12-cpu13-validation"}')[matrix.python-version]) || '["ubuntu-latest"]') }}
+    runs-on: ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-core-qualified"]' || '["ubuntu-latest"]') }}
     permissions:
       actions: read
       contents: read
@@ -905,6 +905,11 @@ jobs:
           GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git clean -ffdx
           test "$(GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git rev-parse HEAD)" = "$GITHUB_SHA"
           echo "GIT_INDEX_FILE=$FQ_CI_INDEX_FILE" >> "$GITHUB_ENV"
+      - name: Verify the selected Core pool recipient qualification
+        if: runner.environment == 'self-hosted'
+        env:
+          FQ_CPU_PROFILE: core-py${{ matrix.python-version }}
+        run: python3 -I tools/ci/ci_cpu_cache_qualification.py --profile "$FQ_CPU_PROFILE"
       - uses: ./.github/actions/offline-cpu
         with:
           profile: core-py${{ matrix.python-version }}
@@ -968,7 +973,7 @@ jobs:
 
   cpu-core-integration-tests:
     needs: prepare-source
-    runs-on: ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('["self-hosted","linux","x64","flagquantum-cpu","{0}"]', matrix.runner) || '["ubuntu-latest"]') }}
+    runs-on: ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-core-qualified"]' || '["ubuntu-latest"]') }}
     permissions:
       actions: read
       contents: read
@@ -986,70 +991,70 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {python-version: "3.10", shard: 0, runner: fq-bw1100-11-cpu15-validation}
-          - {python-version: "3.10", shard: 1, runner: fq-bw1100-12-cpu15-validation}
-          - {python-version: "3.10", shard: 2, runner: fq-bw1100-14-cpu14-validation}
-          - {python-version: "3.10", shard: 3, runner: fq-bw1100-15-cpu15-validation}
-          - {python-version: "3.11", shard: 0, runner: fq-bw1100-14-cpu15-validation}
-          - {python-version: "3.11", shard: 1, runner: fq-bw1100-16-cpu14-validation}
-          - {python-version: "3.11", shard: 2, runner: fq-bw1100-17-cpu15-validation}
-          - {python-version: "3.11", shard: 3, runner: fq-bw1100-2-cpu13-validation}
-          - {python-version: "3.10", shard: 4, runner: fq-bw1100-11-cpu15-validation}
-          - {python-version: "3.10", shard: 5, runner: fq-bw1100-12-cpu15-validation}
-          - {python-version: "3.10", shard: 6, runner: fq-bw1100-14-cpu14-validation}
-          - {python-version: "3.10", shard: 7, runner: fq-bw1100-15-cpu15-validation}
-          - {python-version: "3.11", shard: 4, runner: fq-bw1100-14-cpu15-validation}
-          - {python-version: "3.11", shard: 5, runner: fq-bw1100-16-cpu14-validation}
-          - {python-version: "3.11", shard: 6, runner: fq-bw1100-17-cpu15-validation}
-          - {python-version: "3.11", shard: 7, runner: fq-bw1100-2-cpu13-validation}
-          - {python-version: "3.10", shard: 8, runner: fq-bw1100-11-cpu15-validation}
-          - {python-version: "3.10", shard: 9, runner: fq-bw1100-12-cpu15-validation}
-          - {python-version: "3.10", shard: 10, runner: fq-bw1100-14-cpu14-validation}
-          - {python-version: "3.10", shard: 11, runner: fq-bw1100-15-cpu15-validation}
-          - {python-version: "3.11", shard: 8, runner: fq-bw1100-14-cpu15-validation}
-          - {python-version: "3.11", shard: 9, runner: fq-bw1100-16-cpu14-validation}
-          - {python-version: "3.11", shard: 10, runner: fq-bw1100-17-cpu15-validation}
-          - {python-version: "3.11", shard: 11, runner: fq-bw1100-2-cpu13-validation}
-          - {python-version: "3.10", shard: 12, runner: fq-bw1100-11-cpu15-validation}
-          - {python-version: "3.10", shard: 13, runner: fq-bw1100-12-cpu15-validation}
-          - {python-version: "3.10", shard: 14, runner: fq-bw1100-14-cpu14-validation}
-          - {python-version: "3.10", shard: 15, runner: fq-bw1100-15-cpu15-validation}
-          - {python-version: "3.11", shard: 12, runner: fq-bw1100-14-cpu15-validation}
-          - {python-version: "3.11", shard: 13, runner: fq-bw1100-16-cpu14-validation}
-          - {python-version: "3.11", shard: 14, runner: fq-bw1100-17-cpu15-validation}
-          - {python-version: "3.11", shard: 15, runner: fq-bw1100-2-cpu13-validation}
-          - {python-version: "3.10", shard: 16, runner: fq-bw1100-11-cpu15-validation}
-          - {python-version: "3.10", shard: 17, runner: fq-bw1100-12-cpu15-validation}
-          - {python-version: "3.10", shard: 18, runner: fq-bw1100-14-cpu14-validation}
-          - {python-version: "3.10", shard: 19, runner: fq-bw1100-15-cpu15-validation}
-          - {python-version: "3.11", shard: 16, runner: fq-bw1100-14-cpu15-validation}
-          - {python-version: "3.11", shard: 17, runner: fq-bw1100-16-cpu14-validation}
-          - {python-version: "3.11", shard: 18, runner: fq-bw1100-17-cpu15-validation}
-          - {python-version: "3.11", shard: 19, runner: fq-bw1100-2-cpu13-validation}
-          - {python-version: "3.10", shard: 20, runner: fq-bw1100-11-cpu15-validation}
-          - {python-version: "3.10", shard: 21, runner: fq-bw1100-12-cpu15-validation}
-          - {python-version: "3.10", shard: 22, runner: fq-bw1100-14-cpu14-validation}
-          - {python-version: "3.10", shard: 23, runner: fq-bw1100-15-cpu15-validation}
-          - {python-version: "3.11", shard: 20, runner: fq-bw1100-14-cpu15-validation}
-          - {python-version: "3.11", shard: 21, runner: fq-bw1100-16-cpu14-validation}
-          - {python-version: "3.11", shard: 22, runner: fq-bw1100-17-cpu15-validation}
-          - {python-version: "3.11", shard: 23, runner: fq-bw1100-2-cpu13-validation}
-          - {python-version: "3.10", shard: 24, runner: fq-bw1100-11-cpu15-validation}
-          - {python-version: "3.10", shard: 25, runner: fq-bw1100-12-cpu15-validation}
-          - {python-version: "3.10", shard: 26, runner: fq-bw1100-14-cpu14-validation}
-          - {python-version: "3.10", shard: 27, runner: fq-bw1100-15-cpu15-validation}
-          - {python-version: "3.11", shard: 24, runner: fq-bw1100-14-cpu15-validation}
-          - {python-version: "3.11", shard: 25, runner: fq-bw1100-16-cpu14-validation}
-          - {python-version: "3.11", shard: 26, runner: fq-bw1100-17-cpu15-validation}
-          - {python-version: "3.11", shard: 27, runner: fq-bw1100-2-cpu13-validation}
-          - {python-version: "3.10", shard: 28, runner: fq-bw1100-11-cpu15-validation}
-          - {python-version: "3.10", shard: 29, runner: fq-bw1100-12-cpu15-validation}
-          - {python-version: "3.10", shard: 30, runner: fq-bw1100-14-cpu14-validation}
-          - {python-version: "3.10", shard: 31, runner: fq-bw1100-15-cpu15-validation}
-          - {python-version: "3.11", shard: 28, runner: fq-bw1100-14-cpu15-validation}
-          - {python-version: "3.11", shard: 29, runner: fq-bw1100-16-cpu14-validation}
-          - {python-version: "3.11", shard: 30, runner: fq-bw1100-17-cpu15-validation}
-          - {python-version: "3.11", shard: 31, runner: fq-bw1100-2-cpu13-validation}
+          - {python-version: "3.10", shard: 0}
+          - {python-version: "3.10", shard: 1}
+          - {python-version: "3.10", shard: 2}
+          - {python-version: "3.10", shard: 3}
+          - {python-version: "3.11", shard: 0}
+          - {python-version: "3.11", shard: 1}
+          - {python-version: "3.11", shard: 2}
+          - {python-version: "3.11", shard: 3}
+          - {python-version: "3.10", shard: 4}
+          - {python-version: "3.10", shard: 5}
+          - {python-version: "3.10", shard: 6}
+          - {python-version: "3.10", shard: 7}
+          - {python-version: "3.11", shard: 4}
+          - {python-version: "3.11", shard: 5}
+          - {python-version: "3.11", shard: 6}
+          - {python-version: "3.11", shard: 7}
+          - {python-version: "3.10", shard: 8}
+          - {python-version: "3.10", shard: 9}
+          - {python-version: "3.10", shard: 10}
+          - {python-version: "3.10", shard: 11}
+          - {python-version: "3.11", shard: 8}
+          - {python-version: "3.11", shard: 9}
+          - {python-version: "3.11", shard: 10}
+          - {python-version: "3.11", shard: 11}
+          - {python-version: "3.10", shard: 12}
+          - {python-version: "3.10", shard: 13}
+          - {python-version: "3.10", shard: 14}
+          - {python-version: "3.10", shard: 15}
+          - {python-version: "3.11", shard: 12}
+          - {python-version: "3.11", shard: 13}
+          - {python-version: "3.11", shard: 14}
+          - {python-version: "3.11", shard: 15}
+          - {python-version: "3.10", shard: 16}
+          - {python-version: "3.10", shard: 17}
+          - {python-version: "3.10", shard: 18}
+          - {python-version: "3.10", shard: 19}
+          - {python-version: "3.11", shard: 16}
+          - {python-version: "3.11", shard: 17}
+          - {python-version: "3.11", shard: 18}
+          - {python-version: "3.11", shard: 19}
+          - {python-version: "3.10", shard: 20}
+          - {python-version: "3.10", shard: 21}
+          - {python-version: "3.10", shard: 22}
+          - {python-version: "3.10", shard: 23}
+          - {python-version: "3.11", shard: 20}
+          - {python-version: "3.11", shard: 21}
+          - {python-version: "3.11", shard: 22}
+          - {python-version: "3.11", shard: 23}
+          - {python-version: "3.10", shard: 24}
+          - {python-version: "3.10", shard: 25}
+          - {python-version: "3.10", shard: 26}
+          - {python-version: "3.10", shard: 27}
+          - {python-version: "3.11", shard: 24}
+          - {python-version: "3.11", shard: 25}
+          - {python-version: "3.11", shard: 26}
+          - {python-version: "3.11", shard: 27}
+          - {python-version: "3.10", shard: 28}
+          - {python-version: "3.10", shard: 29}
+          - {python-version: "3.10", shard: 30}
+          - {python-version: "3.10", shard: 31}
+          - {python-version: "3.11", shard: 28}
+          - {python-version: "3.11", shard: 29}
+          - {python-version: "3.11", shard: 30}
+          - {python-version: "3.11", shard: 31}
     steps:
       - *source_job_stage
       - *source_transport_1
@@ -1110,6 +1115,11 @@ jobs:
           GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git clean -ffdx
           test "$(GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git rev-parse HEAD)" = "$GITHUB_SHA"
           echo "GIT_INDEX_FILE=$FQ_CI_INDEX_FILE" >> "$GITHUB_ENV"
+      - name: Verify the selected Core pool recipient qualification
+        if: runner.environment == 'self-hosted'
+        env:
+          FQ_CPU_PROFILE: core-py${{ matrix.python-version }}
+        run: python3 -I tools/ci/ci_cpu_cache_qualification.py --profile "$FQ_CPU_PROFILE"
       - uses: ./.github/actions/offline-cpu
         with:
           profile: core-py${{ matrix.python-version }}
@@ -1173,7 +1183,7 @@ jobs:
 
   cpu-core-3-12-tests:
     needs: prepare-source
-    runs-on: ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('["self-hosted","linux","x64","flagquantum-cpu","{0}"]', fromJSON('{"0":"fq-bw1100-14-cpu13-validation","1":"fq-bw1100-15-cpu14-validation","2":"fq-bw1100-16-cpu13-validation","3":"fq-bw1100-17-cpu14-validation","4":"fq-bw1100-14-cpu13-validation","5":"fq-bw1100-15-cpu14-validation","6":"fq-bw1100-17-cpu16-validation","7":"fq-bw1100-17-cpu14-validation"}')[format('{0}', matrix.shard)]) || '["ubuntu-latest"]') }}
+    runs-on: ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-core-qualified"]' || '["ubuntu-latest"]') }}
     permissions:
       actions: read
       contents: read
@@ -1251,6 +1261,9 @@ jobs:
           GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git clean -ffdx
           test "$(GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git rev-parse HEAD)" = "$GITHUB_SHA"
           echo "GIT_INDEX_FILE=$FQ_CI_INDEX_FILE" >> "$GITHUB_ENV"
+      - name: Verify the selected Core pool recipient qualification
+        if: runner.environment == 'self-hosted'
+        run: python3 -I tools/ci/ci_cpu_cache_qualification.py --profile core-py3.12
       - uses: ./.github/actions/offline-cpu
         with:
           profile: core-py3.12
@@ -3926,7 +3939,7 @@ jobs:
       ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
       && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]'
       || '["ubuntu-latest"]') }}
-    timeout-minutes: 10
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
