@@ -143,12 +143,12 @@
       "flagquantum.compute.realtime"
     ],
     "flagquantum.services": [
-      "flagquantum._api",
       "flagquantum.algorithms.optimization._research_capabilities",
       "flagquantum.algorithms.optimization._research_execution",
       "flagquantum.algorithms.optimization._research_options",
       "flagquantum.algorithms.optimization._research_schemas",
       "flagquantum.algorithms.optimization.ground_state",
+      "flagquantum.runtime.capabilities",
       "flagquantum.runtime.managed_simulator",
       "flagquantum.runtime.planner.preflight"
     ],
@@ -160,7 +160,7 @@
       "flagquantum.runtime.results"
     ],
     "flagquantum.services.preflight": [
-      "flagquantum._api",
+      "flagquantum.runtime.capabilities",
       "flagquantum.runtime.planner.preflight"
     ],
     "flagquantum.services.research_capabilities": [
@@ -215,5 +215,12 @@
   },
   "published_type_locator_changes": {
     "flagquantum.services.synthesis.Program": "flagquantum.synth._workflow.Program"
+  },
+  "runtime_exports": {
+    "describe_runtime_capabilities": "flagquantum.runtime.capabilities.describe_runtime_capabilities",
+    "create_deployment_package": "flagquantum.runtime.planner.deployment.create_deployment_package",
+    "deploy_circuit": "flagquantum.runtime.planner.deployment.deploy_circuit",
+    "hamiltonian_expectation_from_counts": "flagquantum.runtime.results.counts.hamiltonian_expectation_from_counts",
+    "noisy_density_matrix": "flagquantum.runtime.noise_registry.noisy_density_matrix"
   }
 }

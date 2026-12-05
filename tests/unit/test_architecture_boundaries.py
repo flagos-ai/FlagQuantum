@@ -228,17 +228,20 @@ def test_non_jax_backend_import_check_resolves_relative_and_absolute_imports(
 
 def test_top_level_package_layout_is_explicitly_frozen():
     allowed = set(CONFIG["package_layout"]["allowed_top_level_directories"])
-    assert {
-        "core",
+    assert allowed == {
+        "algorithms",
         "compiler",
-        "runtime",
-        "realtime",
-        "simulation",
         "compute",
-        "remote",
-    } <= allowed
-    assert {"providers", "kernels"}.isdisjoint(allowed)
-    assert {"ops", "numerics", "compilation", "_compiler"}.isdisjoint(allowed)
+        "core",
+        "drawer",
+        "ecosystem",
+        "experimental",
+        "qec",
+        "runtime",
+        "simulation",
+        "synth",
+        "twin",
+    }
 
 
 def test_stable_root_import_is_lazy_and_does_not_initialize_runtimes():

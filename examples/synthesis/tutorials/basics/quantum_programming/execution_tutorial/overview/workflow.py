@@ -12,7 +12,6 @@ from examples.synthesis.tutorials.basics.quantum_programming.execution_tutorial.
     main as square_plus_one,
 )
 from flagquantum import synth
-from flagquantum._api import capabilities
 from flagquantum.compiler.basis_conversion import convert_basis
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.noise import NoiseModel, ReadoutError
@@ -20,6 +19,7 @@ from flagquantum.core.operators.channels import (
     depolarizing_channel,
     two_qubit_depolarizing_channel,
 )
+from flagquantum.runtime import describe_runtime_capabilities
 from flagquantum.synth import CX, H, Output, QArray, QBit, allocate, qfunc
 
 SEED = 7
@@ -152,4 +152,6 @@ def mps_counts(program: synth.Program) -> dict[str | int, int]:
 
 
 def backend_names() -> tuple[str, ...]:
-    return tuple(sorted(cast(dict[str, object], capabilities()["backends"])))
+    return tuple(
+        sorted(cast(dict[str, object], describe_runtime_capabilities()["backends"]))
+    )

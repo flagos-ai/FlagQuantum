@@ -2,7 +2,7 @@
 
 from flagquantum.compiler import CouplingMap, translate
 from flagquantum.compute.remote.package import CloudBackendProfile, DeploymentPackage
-from flagquantum.runtime.planner.deployment import create_deployment_package
+from flagquantum.runtime import create_deployment_package
 from flagquantum.synth import CX, H, Output, QBit, allocate, qfunc, synthesize
 
 

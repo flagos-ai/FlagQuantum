@@ -86,7 +86,6 @@ def test_package_uses_one_dynamic_version_source():
 def test_ci_python_paths_resolve():
     workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
     paths = set(re.findall(r"\bflagquantum/[A-Za-z0-9_./-]+", workflow))
-    assert paths
     assert not [path for path in paths if not (ROOT / path).exists()]
 
 

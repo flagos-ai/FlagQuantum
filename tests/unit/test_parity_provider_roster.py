@@ -210,7 +210,7 @@ def test_the_row_still_names_the_roster_and_cites_this_test() -> None:
 
     evidence = row["evidence"]
     assert evidence, "the row must not claim breadth without an evidence list"
-    assert "flagquantum/remote/qpu" in evidence
+    assert "flagquantum/compute/remote/qpu" in evidence
     assert "tests/unit/test_parity_provider_roster.py" in evidence
 
     reason = row["reason"]

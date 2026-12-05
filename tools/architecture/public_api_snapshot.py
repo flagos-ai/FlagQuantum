@@ -1982,7 +1982,17 @@ def _validate_terminal_instrument_admission(admission: Any) -> list[str]:
     if not isinstance(prefix, list) or not all(isinstance(x, str) for x in prefix):
         return [*errors, "terminal instrument Runtime prefix must be a name list"]
     entry = "sample_terminal"
-    expected = tuple(prefix) + ((entry,) if required else ())
+    cutover = json.loads(NAMESPACE_CUTOVER.read_text())
+    relocated = (
+        cutover["runtime_exports"]
+        if cutover["implementation_authorized"] is True
+        else {}
+    )
+    expected = tuple(prefix) + ((entry,) if required else ()) + tuple(relocated)
+    for name, qualified_name in relocated.items():
+        owner, _, symbol = qualified_name.rpartition(".")
+        if getattr(runtime, name, None) is not getattr(import_module(owner), symbol):
+            errors.append(f"Runtime namespace cutover binding differs for {name}")
     if entry in prefix or tuple(runtime.__all__) != expected:
         errors.append(
             "Runtime exports differ from the approved terminal instrument stage"

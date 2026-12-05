@@ -10,7 +10,7 @@ from numpy.typing import NDArray
 import flagquantum as fq
 from flagquantum.core.noise import NoiseModel
 from flagquantum.core.operators.channels import KrausChannel
-from flagquantum.runtime.noise_registry import noisy_density_matrix
+from flagquantum.runtime import noisy_density_matrix
 
 from .noise import Parameters
 

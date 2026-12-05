@@ -5,7 +5,6 @@ import torch
 
 import flagquantum as fq
 import flagquantum.compute.remote.package as deployment_package
-from flagquantum._api import capabilities
 from flagquantum.compute.remote.package import CloudBackendProfile
 from flagquantum.runtime.planner.preflight import (
     preflight_deployment,
@@ -76,7 +75,9 @@ def test_deployment_preflight_fails_closed_for_invalid_shots() -> None:
 
 
 def test_capability_manifest_is_versioned() -> None:
-    manifest = capabilities()
+    from flagquantum.runtime import describe_runtime_capabilities
+
+    manifest = describe_runtime_capabilities()
 
     assert manifest["schema"] == "flagquantum_service_capabilities_v1"
     assert manifest["version"] == fq.__version__

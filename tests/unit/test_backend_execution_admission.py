@@ -864,7 +864,9 @@ def test_admission_errors_are_both_extension_and_capability_errors():
 
 
 def test_an_admitted_capability_record_is_serializable_without_the_route(admitted):
-    from flagquantum._api import capabilities as describe_capabilities
+    from flagquantum.runtime import (
+        describe_runtime_capabilities as describe_capabilities,
+    )
 
     handle, capabilities = admitted(REFERENCE.ReferenceStatevectorBackend())
     try:

@@ -20,13 +20,15 @@ from flagquantum_validation import InMemoryRemoteTarget
 from flagquantum.algorithms.optimization.vqe import run_vqe
 from flagquantum.algorithms.primitives.hamiltonian import Hamiltonian, pauli_term
 from flagquantum.compiler import CouplingMap
-from flagquantum.runtime.results.counts import hamiltonian_expectation_from_counts
+from flagquantum.runtime import (
+    create_deployment_package,
+    hamiltonian_expectation_from_counts,
+)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import flagquantum as fq
 import flagquantum.compute.remote.package as fqd_package
-import flagquantum.runtime.planner.deployment as fqd_deployment
 
 PARAMETERS = (fq.Parameter("theta_0"), fq.Parameter("theta_1"), fq.Parameter("theta_2"))
 
@@ -88,7 +90,7 @@ def main() -> None:
         coupling_map=CouplingMap.line(2),
         is_simulator=True,
     )
-    package = fqd_deployment.create_deployment_package(
+    package = create_deployment_package(
         trained_circuit,
         backend=backend,
         name="trained_parameterized_inference",
