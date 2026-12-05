@@ -16,7 +16,7 @@ Runtime owns those decisions and calls the appropriate numerical primitives.
 | MPS updates, factorization, and truncation | [mps/](mps/README.md) |
 | Contraction, slicing, and pullbacks | [tensor_network/](tensor_network/README.md) |
 | Exact noisy evolution | [density_matrix.py](density_matrix/) |
-| Continuous-time Lindblad evolution | [lindblad.py](lindblad.py) |
+| Continuous-time Lindblad evolution | [dynamics/lindblad.py](dynamics/lindblad.py) |
 | Clifford sampling beyond an amplitude store | [stabilizer/](stabilizer/README.md) |
 | Classical XOR lookup values and checked target erasure | [classical_lookup.py](classical/lookup/lookup.py) |
 | Classical register binding, output collection and scalar/array integer bounds | [classical_registers.py](classical/components/registers.py), [integer_values.py](classical/arithmetic/integer_values.py) |

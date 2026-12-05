@@ -1,6 +1,6 @@
 """The adjoint gradient, and what it is and is not allowed to claim.
 
-:mod:`flagquantum.simulation.lindblad_adjoint` returns the cotangent of a
+:mod:`flagquantum.simulation.dynamics.adjoint` returns the cotangent of a
 Lindblad trajectory by propagating the cost gradient backwards through the
 Hilbert--Schmidt adjoint of the generator on the same grid, instead of retaining
 the forward graph. Four separate claims are tested here, and each is written so

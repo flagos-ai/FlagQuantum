@@ -714,13 +714,3 @@ for _public_hint_class in (
         name: _public_field_hints[name] for name in _public_hint_class.__annotations__
     }
 del _public_hint_class, _public_field_hints
-
-for _identity_export in (
-    amplitude_damping,
-    EvolutionResult,
-    EvolutionPlan,
-    plan_density_matrix_evolution,
-    evolve_density_matrix,
-):
-    _identity_export.__module__ = "flagquantum.simulation.lindblad"
-del _identity_export

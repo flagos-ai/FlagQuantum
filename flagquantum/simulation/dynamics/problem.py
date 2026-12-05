@@ -1176,8 +1176,3 @@ def _normalize_parameter_mapping(
             field,
         )
     return values
-
-
-# Published class module names remain readable by historical pickle payloads.
-CollapseOperator.__module__ = "flagquantum.simulation.lindblad_request"
-EvolutionValidationError.__module__ = "flagquantum.simulation.lindblad_request"

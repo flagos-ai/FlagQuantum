@@ -2064,19 +2064,12 @@
         "plan_density_matrix_evolution"
       ],
       "same_import_path": false,
-      "public_compatibility_symbols": [
-        "EvolutionPlan",
-        "EvolutionResult",
-        "amplitude_damping",
-        "evolve_density_matrix",
-        "plan_density_matrix_evolution"
-      ],
-      "required_private_annotation_or_payload_globals": [],
       "retired_private_members": [
         "_complex_tensor_to_json",
         "_evolve_density_matrix",
         "_plan_density_matrix_evolution"
-      ]
+      ],
+      "compatibility": "none"
     },
     {
       "group": "dynamics",
@@ -2087,13 +2080,10 @@
         "adjoint_gradient"
       ],
       "same_import_path": false,
-      "public_compatibility_symbols": [
-        "adjoint_gradient"
-      ],
-      "required_private_annotation_or_payload_globals": [],
       "retired_private_members": [
         "_adjoint_gradient"
-      ]
+      ],
+      "compatibility": "none"
     },
     {
       "group": "dynamics",
@@ -2133,11 +2123,6 @@
         "_statevectors_to_density"
       ],
       "same_import_path": false,
-      "public_compatibility_symbols": [
-        "CollapseOperator",
-        "EvolutionValidationError"
-      ],
-      "required_private_annotation_or_payload_globals": [],
       "retired_private_members": [
         "_as_complex_matrix",
         "_dense_operator_terms",
@@ -2168,7 +2153,8 @@
         "_solve_max_iterations",
         "_solve_tolerance",
         "_statevectors_to_density"
-      ]
+      ],
+      "compatibility": "none"
     },
     {
       "group": "dynamics",
@@ -9222,17 +9208,13 @@
         "PauliSum"
       ],
       "same_import_path": false,
-      "public_compatibility_symbols": [
-        "PauliSum",
-        "PauliSumTerm"
-      ],
       "retired_private_members": [
         "_sign_vector"
       ],
       "retired_reexports": [
         "DEFAULT_COMMUTATOR_BLOCK_BYTES"
       ],
-      "required_private_annotation_or_payload_globals": []
+      "compatibility": "none"
     },
     {
       "group": "matrix-free-numerics",

@@ -309,9 +309,3 @@ def _adjoint_gradient(
             field="solve_tolerance",
         )
     return cotangent
-
-
-# Preserve historical import identities for pickles and public introspection.
-for _identity_export in (adjoint_gradient,):
-    _identity_export.__module__ = "flagquantum.simulation.lindblad_adjoint"
-del _identity_export
