@@ -51,7 +51,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from flagquantum.core.ir.circuit import CircuitIR, Instruction
+from ...core.ir import CircuitIR, Instruction
 
 # `reset` is not a declared opcode, so there is no alias table to consult and this
 # literal is the opcode itself rather than a spelling of it.

@@ -1,6 +1,7 @@
 """Compatibility entry point for the optional benchmark distribution."""
 
 import sys
+from typing import cast
 
 
 def main() -> int:
@@ -16,4 +17,4 @@ def main() -> int:
             file=sys.stderr,
         )
         return 2
-    return run()
+    return cast(int, run())

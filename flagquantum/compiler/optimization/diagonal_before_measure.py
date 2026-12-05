@@ -89,8 +89,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from flagquantum.core.ir.circuit import CircuitIR, Instruction
-
+from ...core.ir import CircuitIR, Instruction
 from .one_qubit_synthesis import is_diagonal_one_qubit
 
 #: `measure` is not a declared opcode, so there is no alias table to consult and
