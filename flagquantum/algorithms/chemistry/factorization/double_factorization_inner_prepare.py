@@ -38,7 +38,7 @@ from flagquantum.compiler.registers.primitives.controlled_swap import (
     controlled_swap_with_predicate_ir,
 )
 from flagquantum.core.classical.control import validate_classical_control
-from flagquantum.core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.dynamic import DynamicCircuit
 
 

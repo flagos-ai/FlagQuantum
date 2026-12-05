@@ -5,7 +5,8 @@ from __future__ import annotations
 from dataclasses import asdict, fields
 from typing import Any
 
-from ..core.ir import CircuitIR
+from flagquantum.core.ir.circuit import CircuitIR
+
 from ._component_trace.gate_budget import GateCategories, t_and_ccz_budget
 from ._component_trace.resource_comparison import count_emitted_instructions
 from ._component_trace.resource_model import ComponentCost, estimate_component_resources

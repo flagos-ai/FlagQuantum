@@ -32,7 +32,7 @@ from flagquantum.compiler.registers.modular.modular_inverse import (
 from flagquantum.compiler.registers.modular.modular_subtraction import (
     modular_subtract_ir,
 )
-from flagquantum.core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.types.register_types import (
     montgomery_register_type,
     quantum_bit_type,

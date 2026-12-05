@@ -10,7 +10,8 @@ from dataclasses import fields, replace
 from math import isclose, pi
 from typing import cast
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..._component_trace.resource_model import ComponentCost, CostCall, GateCost
 from ..._component_trace.symbolic_math import SymbolicInt, smax
 from ..bits.bitwise import _validate_wires

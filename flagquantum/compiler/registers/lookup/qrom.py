@@ -8,7 +8,8 @@
 
 from collections.abc import Sequence
 
-from ....core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
+
 from ..._component_trace.trace import ComponentTrace
 from .qroam import paired_lookup_ir
 from .unary_iteration import append_unary_iteration

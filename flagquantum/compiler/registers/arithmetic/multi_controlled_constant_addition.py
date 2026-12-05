@@ -6,7 +6,8 @@
 
 """Multi-bit activation around shared constant addition, with explicit clean work."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..._component_trace.resource_model import ComponentCost
 from ..._component_trace.symbolic_math import SymbolicInt
 from ..bits.bitwise import _validate_wires

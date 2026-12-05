@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from flagquantum.core.classical.dataflow import parse_classical_xor
-from flagquantum.core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
 from flagquantum.errors import ValidationError
 
 CLASSICAL_CONTROL_KEYS: tuple[str, ...] = (

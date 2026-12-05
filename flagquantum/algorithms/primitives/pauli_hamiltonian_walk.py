@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from math import isfinite, sqrt
 from typing import cast, overload
 
+from flagquantum.core.ir.circuit import Instruction
+
 from ...compiler._component_trace.qec_gate_cost import QECGateCost, query_qec_gate_cost
 from ...compiler._component_trace.resource_model import ComponentCost
 from ...compiler._component_trace.symbolic_math import SymbolicInt, SymbolicReal, smax
@@ -22,7 +24,6 @@ from ...compiler.registers.preparation.prepare_reflection import (
     prepare_reflection_requirements,
     source_uncontrolled_prepare_reflection_cost,
 )
-from ...core.ir import Instruction
 from ...core.value_parameters import is_symbolic_value
 from ..core import Hamiltonian
 from .alias_preparation import (

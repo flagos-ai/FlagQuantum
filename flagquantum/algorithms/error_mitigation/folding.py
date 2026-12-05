@@ -139,7 +139,7 @@ import torch
 from flagquantum.circuit import Circuit
 
 if TYPE_CHECKING:  # pragma: no cover - imported for annotations only
-    from flagquantum.core.ir import CircuitIR
+    from flagquantum.core.ir.circuit import CircuitIR
 
 __all__ = (
     "FOLDING_ASSUMPTIONS",
@@ -587,7 +587,7 @@ def fold_program(
         'body_order'
     """
 
-    from flagquantum.core.ir import CircuitIR, Instruction, ensure_circuit_ir
+    from flagquantum.core.ir.circuit import CircuitIR, Instruction, ensure_circuit_ir
 
     if not isinstance(program, (Circuit, CircuitIR)):
         raise TypeError(
@@ -982,7 +982,7 @@ def fold_noise_amplification(
         (2, 6, 3.0)
     """
 
-    from flagquantum.core.ir import CircuitIR, ensure_circuit_ir
+    from flagquantum.core.ir.circuit import CircuitIR, ensure_circuit_ir
 
     if not isinstance(body, (Circuit, CircuitIR)):
         raise TypeError(

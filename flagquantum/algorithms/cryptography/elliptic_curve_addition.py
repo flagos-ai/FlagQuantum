@@ -38,7 +38,7 @@ from flagquantum.compiler._component_trace.call_graph import (
     SymbolicCallGraph,
     symbolic_call_graph,
 )
-from flagquantum.core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.types.register_types import montgomery_register_type
 from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature

@@ -4,7 +4,8 @@
 
 """Binary-field division and measured erasure on fixed register qubits."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..._component_trace.trace import ComponentCall
 from ...artifacts.reversible_phase import ReversiblePhaseProgram
 from ..primitives.measurement import reset_x_register_ir

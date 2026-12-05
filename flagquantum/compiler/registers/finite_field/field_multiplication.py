@@ -9,10 +9,10 @@
 from dataclasses import dataclass
 from typing import Literal
 
+from flagquantum.core.ir.circuit import Instruction
 from flagquantum.core.types._binary_matrix import BinaryMatrix
 from flagquantum.core.types._binary_polynomial import remainder
 
-from ....core.ir import Instruction
 from ..primitives.swap import swap_bit_ir
 from .polynomial import _PolynomialEmitter, _validate_registers
 

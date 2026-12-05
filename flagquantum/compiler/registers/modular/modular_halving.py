@@ -6,7 +6,8 @@
 
 """Exact source modular-doubling adjoint without reversing measured primitives."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..arithmetic.addition import add_constant_adjoint_ir
 from ..arithmetic.controlled_addition import controlled_add_constant_adjoint_ir
 from .modular_doubling import _double_layout, _double_ports

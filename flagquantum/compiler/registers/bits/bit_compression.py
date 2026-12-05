@@ -8,7 +8,8 @@
 from collections import deque
 from collections.abc import Callable, Iterable
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..primitives.and_compute import and_compute_ir, and_uncompute_ir
 from .bit_compression_structure import CompressionComponent, compression_components
 from .bitwise import _validate_wires

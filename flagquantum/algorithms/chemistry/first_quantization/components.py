@@ -23,7 +23,7 @@ from flagquantum.compiler.registers.lookup.multiplexed_swap import (
     multiplexed_cswap_ir,
     source_multiplexed_cswap_cost,
 )
-from flagquantum.core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.types.register_types import (
     bounded_unsigned_register_type,
     opaque_register_type,

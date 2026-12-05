@@ -8,7 +8,8 @@
 from math import ceil, isfinite, ldexp, log2, pi, tau
 from typing import cast
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..._component_trace.resource_classification import classify_resource_gate
 from ..._component_trace.resource_generalization import RotationCall
 from ..._component_trace.resource_model import ComponentCost, GateCost

@@ -4,7 +4,8 @@
 
 """One widened fixed-point inverse-square-root update."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..arithmetic.integer_product import _product_terms, integer_product_requirements
 from ..arithmetic.integer_square import integer_square_ir, integer_square_workspace_size
 from ..arithmetic.product_accumulation import product_accumulation_ir

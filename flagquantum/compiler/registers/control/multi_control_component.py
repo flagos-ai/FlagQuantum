@@ -8,11 +8,11 @@
 from dataclasses import replace
 from typing import Literal
 
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.types.register_types import opaque_register_type, quantum_bit_type
 from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature
 
-from ....core.ir import CircuitIR, Instruction
 from ....core.ir.program import ProgramRecord
 from ..component_builder import BindingCollection, ComponentProgramBuilder
 from ..component_control import ControlAdder, control_component_via_predicate

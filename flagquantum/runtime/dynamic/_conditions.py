@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from flagquantum.core.ir.circuit import Instruction
+
 from ...core.classical.control import (
     validate_classical_control,
 )
-from ...core.ir import Instruction
 
 if TYPE_CHECKING:
     from flagquantum.dynamic import DynamicCircuit

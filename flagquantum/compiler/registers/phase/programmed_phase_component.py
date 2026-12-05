@@ -4,11 +4,11 @@
 
 """Prepare an owned phase resource through the original three typed calls."""
 
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.types.register_types import quantum_bit_type
 from flagquantum.core.types.registers import Register, RegisterSide
 from flagquantum.core.types.signatures import Signature
 
-from ....core.ir import CircuitIR, Instruction
 from ....core.ir.program import ProgramRecord
 from ..component_builder import ComponentProgramBuilder
 from ..component_gate_function import bit_gate_function

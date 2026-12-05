@@ -5,8 +5,8 @@
 """Two-clean-qubit mixed addition with measured intermediate carries."""
 
 from flagquantum.core.classical.dataflow import ClassicalXor
+from flagquantum.core.ir.circuit import Instruction
 
-from ....core.ir import Instruction
 from ..finite_field.coefficients import ClassicalFieldCoefficient
 from ..finite_field.polynomial import _validate_registers
 from ..primitives._mixed_gates import _flip

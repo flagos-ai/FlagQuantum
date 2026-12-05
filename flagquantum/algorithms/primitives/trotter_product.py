@@ -13,12 +13,12 @@ from math import isfinite
 from typing import Protocol, TypeAlias
 
 from flagquantum.compiler.construction.composition import inverted_instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.types.signatures import Signature
 
 from ...circuit import Circuit
 from ...compiler._component_trace.resource_model import ComponentCost, CostCall
 from ...compiler.registers.layout.partition import RegisterLayout, unpartition_register
-from ...core.ir import CircuitIR, Instruction
 from ...core.parameters import Parameter, ParameterExpression
 
 EvolutionAngle: TypeAlias = int | float | Parameter | ParameterExpression

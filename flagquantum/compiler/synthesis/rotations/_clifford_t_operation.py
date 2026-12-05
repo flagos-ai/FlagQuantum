@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 from flagquantum.compiler.registers.primitives.global_phase import scalar_phase_ir
 from flagquantum.compiler.synthesis.rotations._clifford_t_repr import to_sequence
-from flagquantum.core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
 
 if TYPE_CHECKING:
     from flagquantum.circuit import Circuit

@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from functools import cached_property
 from typing import cast
 
+from flagquantum.core.ir.circuit import Instruction
 from flagquantum.core.types.signatures import Signature
 
 from ...circuit import _CircuitOperation
@@ -36,7 +37,6 @@ from ...compiler.registers.layout.partition import partition_register
 from ...compiler.registers.preparation.linear_combination_component import (
     linear_combination_signature,
 )
-from ...core.ir import Instruction
 from ._block_binding import _BoundBlockOperation, _validate_block_work
 from ._block_metadata import _BlockMetadata
 from .black_box_prepare import BlackBoxPrepare, _identity_prepare

@@ -11,7 +11,7 @@ from flagquantum.core.classical.control import (
 from flagquantum.core.classical.control import (
     validate_disjunctive_clauses as _validate_disjunctive_clauses,
 )
-from flagquantum.core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
 from flagquantum.errors import ValidationError
 
 

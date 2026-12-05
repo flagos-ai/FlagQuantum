@@ -8,7 +8,8 @@
 from dataclasses import dataclass
 from typing import Literal
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..bits.bitwise import _validate_wires
 from .multi_control import multi_and_ir
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import replace
 
-from flagquantum.core.ir import CircuitIR
+from flagquantum.core.ir.circuit import CircuitIR
 from flagquantum.drawer.circuits.hybrid_layers import ClassicalLayer
 from flagquantum.drawer.circuits.latex_drawer import _circuit_body, _escape_text
 

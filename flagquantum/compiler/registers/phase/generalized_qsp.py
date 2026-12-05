@@ -7,7 +7,8 @@
 
 from collections.abc import Callable, Sequence
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..bits.bitwise import _validate_wires
 from .su2_rotation import su2_rotation_ir
 

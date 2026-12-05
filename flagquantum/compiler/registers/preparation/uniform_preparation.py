@@ -8,7 +8,8 @@
 
 from math import acos
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..._component_trace.compound_control_resource import CONTROLLED_HADAMARD_COST
 from ..._component_trace.resource_model import (
     ComponentCost,

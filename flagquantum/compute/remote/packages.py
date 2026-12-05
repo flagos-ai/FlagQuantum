@@ -16,7 +16,7 @@ from flagquantum.compiler.artifacts.routing_evidence import (
     stable_payload_sha256,
 )
 from flagquantum.compiler.formats.openqasm import emit_openqasm
-from flagquantum.core.ir import (
+from flagquantum.core.ir.circuit import (
     CircuitIR,
 )
 

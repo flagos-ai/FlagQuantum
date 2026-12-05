@@ -12,7 +12,8 @@ from cmath import phase
 from math import isfinite, pi
 from typing import TYPE_CHECKING, cast
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ....core.ir.program.scalar import scalar_literal_error
 from ....core.parameters import Parameter, ParameterExpression
 from ..._component_trace.symbolic_math import SymbolicReal

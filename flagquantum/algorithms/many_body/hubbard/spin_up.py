@@ -26,7 +26,7 @@ from flagquantum.compiler.registers.primitives.and_compute import (
     and_uncompute_ir,
 )
 from flagquantum.core.classical.control import validate_classical_control
-from flagquantum.core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.dynamic import DynamicCircuit
 
 

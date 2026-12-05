@@ -30,7 +30,7 @@ from flagquantum.compiler.registers.layout.partition import (
     RegisterLayout,
     unpartition_register,
 )
-from flagquantum.core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
 from flagquantum.core.types.signatures import Signature
 
 

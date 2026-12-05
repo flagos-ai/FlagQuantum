@@ -6,7 +6,8 @@
 
 """Register and constant equality through the same multi-controlled X primitive."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..._component_trace.resource_model import (
     ComponentCost,
     CostCall,

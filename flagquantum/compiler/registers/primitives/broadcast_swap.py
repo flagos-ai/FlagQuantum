@@ -4,7 +4,8 @@
 
 """Bind scalar and array operands to the existing physical swap dispatcher."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from .broadcast_binding import broadcast_operand_words
 from .swap import _broadcast_swap_ir
 

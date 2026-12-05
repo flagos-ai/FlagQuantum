@@ -6,7 +6,8 @@
 
 """Original linear comparison paths with measured carry cleanup."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..control.multi_control import multi_control_x_ir
 from ..primitives.and_compute import and_compute_ir, and_uncompute_ir
 

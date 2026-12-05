@@ -7,6 +7,7 @@
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
+from flagquantum.core.ir.circuit import Instruction
 from flagquantum.core.types.register_types import opaque_register_type
 from flagquantum.core.types.registers import Register, RegisterSide
 
@@ -14,7 +15,6 @@ from ...compiler.registers.preparation.identity_preparation_component import (
     identity_preparation_program,
 )
 from ...compiler.registers.primitives.identity import register_identity_ir
-from ...core.ir import Instruction
 from ...core.ir.program import ProgramRecord
 from ...core.value_math import SymbolicInt
 from .black_box_prepare import BlackBoxPrepare, PackedPrepareDeclaration

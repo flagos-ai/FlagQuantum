@@ -13,7 +13,7 @@ from flagquantum.compiler.formats.legacy_component_resolution import (
     ResolvedArgument,
 )
 from flagquantum.compiler.registers.component_gate_function import bit_gate_function
-from flagquantum.core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.ir.program import FunctionRecord
 from flagquantum.core.types.register_types import quantum_bit_type
 from flagquantum.core.types.registers import Register

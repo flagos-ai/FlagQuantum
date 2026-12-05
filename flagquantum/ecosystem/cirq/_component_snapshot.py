@@ -6,8 +6,9 @@ from typing import Any
 
 import numpy as np
 
+from flagquantum.core.ir.circuit import CircuitIR
+
 from ...compiler.registers.primitives.circuit_binding import restore_output_order_ir
-from ...core.ir import CircuitIR
 from ._feedback_import import (
     _has_explicit_matrix,
     _lower_feedback_gate,

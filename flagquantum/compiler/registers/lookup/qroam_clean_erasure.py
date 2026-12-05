@@ -5,7 +5,8 @@
 
 """Measurement-assisted erasure on matching signed clean-bank outputs."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..primitives.measurement import ParityPhase, measure_x_clear_ir
 from .source_qroam_clean import (
     QroamCleanTable,

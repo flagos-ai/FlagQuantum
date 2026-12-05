@@ -42,7 +42,7 @@ from flagquantum.compiler.registers.preparation.prepare_reflection import (
     source_uncontrolled_prepare_reflection_cost,
 )
 from flagquantum.core.classical.control import validate_classical_control
-from flagquantum.core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.types.signatures import Signature
 from flagquantum.runtime.dynamic.circuit import DynamicCircuit
 

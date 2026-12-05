@@ -51,7 +51,7 @@ from flagquantum.compiler.registers.arithmetic._arithmetic_kernels import (
     square_accumulate,
     xor_add_parts,
 )
-from flagquantum.core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 
 _WireValue = tuple[int, ...] | int
 Schedule = Literal["retain", "recompute"]

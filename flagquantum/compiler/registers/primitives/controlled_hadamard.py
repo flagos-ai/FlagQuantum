@@ -8,7 +8,8 @@
 from cmath import phase
 from math import pi
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ...optimization.controlled_unitary_synthesis import _phase, controlled_unitary_ir
 from ..bits.bitwise import _validate_wires
 from .global_phase import scalar_phase_ir

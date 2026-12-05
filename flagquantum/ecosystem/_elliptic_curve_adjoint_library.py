@@ -11,6 +11,7 @@ from itertools import product
 
 import sympy
 
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.types.register_types import (
     montgomery_register_type,
     unsigned_register_type,
@@ -55,7 +56,6 @@ from ..compiler.registers.modular.controlled_modular_subtraction_component impor
 from ..compiler.registers.modular.modular_subtraction_component import (
     modular_subtraction_program,
 )
-from ..core.ir import CircuitIR, Instruction
 from ..core.ir.program import FunctionRecord, ProgramRecord
 from ..core.value_math import SymbolicInt
 from ..errors import SerializationError

@@ -3,10 +3,10 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from flagquantum.core.ir.circuit import CircuitIR
 from flagquantum.core.types.signatures import Signature
 
 from ...compiler._component_trace.resource_model import ComponentCost
-from ...core.ir import CircuitIR
 from ...core.value_math import SymbolicReal
 from ._block_binding import _BoundBlockOperation
 from ._block_metadata import _packed_block_signature

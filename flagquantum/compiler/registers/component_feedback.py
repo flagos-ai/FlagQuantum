@@ -13,11 +13,11 @@ from itertools import count, product
 from math import prod
 
 from flagquantum.core.classical.control import is_classical_control_instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.types.register_types import classical_bit_type, quantum_bit_type
 from flagquantum.core.types.registers import Register, RegisterType
 from flagquantum.core.types.signatures import Signature
 
-from ...core.ir import CircuitIR, Instruction
 from ...core.ir.program import ConditionRef, FunctionRecord, Operation, ValueRef
 from ...core.ir.program.register_verifier import executable_classical_register_width
 from ...core.value_math import SymbolicInt

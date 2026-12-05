@@ -19,7 +19,7 @@ from flagquantum.compiler.topology.layout import (
 from flagquantum.core.classical.control import (
     is_classical_control_instruction as instruction_is_dynamic,
 )
-from flagquantum.core.ir import CircuitIR
+from flagquantum.core.ir.circuit import CircuitIR
 from flagquantum.core.operators.channels import amplitude_damping_channel
 from flagquantum.core.operators.schema import get_operator_schema
 from flagquantum.core.runtime_config import RuntimeConfig

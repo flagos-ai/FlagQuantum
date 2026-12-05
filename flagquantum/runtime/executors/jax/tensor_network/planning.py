@@ -6,9 +6,9 @@ from collections.abc import Sequence
 from itertools import product
 from typing import Any
 
+from flagquantum.core.ir.circuit import CircuitIR
 from flagquantum.runtime.distributed import placement as _placement
 
-from .....core.ir import CircuitIR
 from ....distributed.backend_policy import DistributedBackendPolicy
 from ..planning_core import JAXDistributedQuantumPlan
 

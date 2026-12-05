@@ -10,6 +10,7 @@ from typing import Any, cast
 
 import numpy as np
 
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.types.register_types import quantum_bit_type
 from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature
@@ -36,7 +37,6 @@ from ..compiler.registers.control.specialized_component_control import (
 from ..compiler.registers.lookup.pauli_select_component import (
     pauli_select_component_pair,
 )
-from ..core.ir import CircuitIR, Instruction
 from ..core.ir.program import ProgramRecord
 from ..errors import SerializationError
 from ._default_linear_combination_oracles import _signature

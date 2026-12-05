@@ -15,8 +15,8 @@ from flagquantum.compute.remote.qpu import (
     ProviderTaskHandle,
     validate_deployment_result,
 )
+from flagquantum.core.ir.circuit import ensure_circuit_ir
 
-from ..core.ir import ensure_circuit_ir
 from ._statistics import finite_shot_tv_radius
 from .evidence import TwinEvidenceEnvelope
 from .model import QPUDigitalTwin

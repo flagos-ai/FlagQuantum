@@ -9,7 +9,7 @@ from flagquantum.compiler.registers.fixed_point.register_polynomial import (
     register_polynomial_requirements,
 )
 from flagquantum.core.classical.control import validate_classical_control
-from flagquantum.core.ir import CircuitIR
+from flagquantum.core.ir.circuit import CircuitIR
 from flagquantum.dynamic import DynamicCircuit
 
 

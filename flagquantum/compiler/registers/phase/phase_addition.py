@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+from flagquantum.core.ir.circuit import Instruction
 from flagquantum.core.types.register_types import (
     fixed_point_register_type,
     quantum_bit_type,
@@ -15,7 +16,6 @@ from flagquantum.core.types.register_types import (
 from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature
 
-from ....core.ir import Instruction
 from ..._component_trace.symbolic_math import SymbolicInt, smax
 from ..arithmetic.addition import add_adjoint_ir, add_ir
 from ..arithmetic.controlled_addition import (

@@ -6,7 +6,8 @@
 
 from collections.abc import Callable
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..arithmetic.addition import add_adjoint_ir, add_ir
 from ..arithmetic.integer_product import _product_terms, integer_product_requirements
 from ..bits.bit_compression import with_weighted_columns_ir

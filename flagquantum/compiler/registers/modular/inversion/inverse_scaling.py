@@ -6,7 +6,8 @@
 
 """Cyclic division and modular coefficient scaling with original output roles."""
 
-from .....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ...bits.bitwise import _validate_wires
 from ...primitives.controlled_swap import controlled_swap_bit_ir
 from ..modular_doubling import modular_double_ir, modular_double_outputs

@@ -5,8 +5,8 @@ from flagquantum.core.classical.control import (
     validate_classical_control,
 )
 from flagquantum.core.classical.dataflow import ClassicalXor, parse_classical_xor
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 
-from ....core.ir import CircuitIR, Instruction
 from .swap import swap_bit_ir
 
 

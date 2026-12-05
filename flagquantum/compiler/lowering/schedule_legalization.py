@@ -8,7 +8,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
-from ...core.ir import CircuitIR, Instruction, ensure_circuit_ir
+from flagquantum.core.ir.circuit import CircuitIR, Instruction, ensure_circuit_ir
+
 from ...errors import CompilationError
 
 

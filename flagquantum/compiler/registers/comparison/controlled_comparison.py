@@ -6,7 +6,8 @@
 
 """Controlled signed/unsigned greater-than through the source sum path."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..arithmetic.out_of_place_addition import out_of_place_add_ir
 from ..bits.sign_extension import sign_extend_ir
 from ..control.multi_control import multi_control_x_ir

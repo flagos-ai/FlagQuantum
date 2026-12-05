@@ -15,7 +15,7 @@ from flagquantum.compiler.optimization.one_qubit_optimization import (
 from flagquantum.compiler.optimization.two_qubit_optimization import (
     _instruction_matrix as two_qubit_matrix,
 )
-from flagquantum.core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
 
 
 def _matrix(gate: Instruction) -> torch.Tensor | None:

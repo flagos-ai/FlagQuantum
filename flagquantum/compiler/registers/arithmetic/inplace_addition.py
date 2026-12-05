@@ -4,7 +4,8 @@
 
 """In-place quantum addition and subtraction with the locked carry schedule."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..finite_field.coefficients import ClassicalFieldCoefficient
 from ..finite_field.polynomial import _validate_registers
 from ..layout.workspace import GenerationWorkspace

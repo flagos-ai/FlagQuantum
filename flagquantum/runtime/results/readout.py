@@ -10,7 +10,7 @@ from typing import TypedDict
 
 import torch
 
-from flagquantum.core.ir import MeasurementNode
+from flagquantum.core.ir.circuit import MeasurementNode
 from flagquantum.runtime.measurements import execute_measurements
 from flagquantum.runtime.planner.synthesis import CheckedExecution
 from flagquantum.runtime.results import ExecutionResult

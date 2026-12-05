@@ -45,7 +45,7 @@ from flagquantum.compiler.registers.preparation.uniform_preparation import (
     uniform_preparation_requirements,
 )
 from flagquantum.compiler.registers.primitives.controlled_swap import controlled_swap_ir
-from flagquantum.core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.types.register_types import (
     quantum_bit_type,
 )

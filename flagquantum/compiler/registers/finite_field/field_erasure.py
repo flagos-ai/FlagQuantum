@@ -9,8 +9,8 @@
 from dataclasses import dataclass
 
 from flagquantum.core.classical.dataflow import ClassicalXor
+from flagquantum.core.ir.circuit import Instruction
 
-from ....core.ir import Instruction
 from ..primitives.measurement import ParityPhase, measure_x_clear_ir
 from .field_multiplication import _remainder, _validate_field
 from .polynomial import _validate_registers

@@ -3,8 +3,8 @@
 from math import pi
 
 from flagquantum.core.classical.dataflow import ClassicalXor
+from flagquantum.core.ir.circuit import Instruction
 
-from ...core.ir import Instruction
 from ..artifacts.reversible_phase import (
     ReversiblePhaseOperation,
     ReversiblePhaseProgram,

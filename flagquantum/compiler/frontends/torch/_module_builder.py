@@ -14,7 +14,7 @@ import torch
 from torch.fx import GraphModule, Interpreter, Node
 
 from flagquantum.circuit import Circuit
-from flagquantum.core.ir import (
+from flagquantum.core.ir.circuit import (
     CircuitIR,
     Instruction,
     IRSerializationError,

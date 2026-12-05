@@ -24,7 +24,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from ...core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..optimization.ordering_barrier import is_ordering_barrier
 
 # Operand semantics of native two-qubit instructions on an ordered physical

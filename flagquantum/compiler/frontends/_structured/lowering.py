@@ -15,7 +15,12 @@ from flagquantum.compiler.frontends._structured.specialize import (
     SpecializedTrace,
     specialize_program,
 )
-from flagquantum.core.ir import CircuitIR, Instruction, MeasurementNode, ObservableNode
+from flagquantum.core.ir.circuit import (
+    CircuitIR,
+    Instruction,
+    MeasurementNode,
+    ObservableNode,
+)
 from flagquantum.core.parameters import Parameter, bind_parameter_value
 
 

@@ -3,8 +3,9 @@
 from dataclasses import dataclass
 from functools import cached_property
 
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
+
 from ...compiler._component_trace.resource_model import ComponentCost
-from ...core.ir import CircuitIR, Instruction
 from ...core.value_math import SymbolicReal
 from ._circuit_snapshot import _emit, _model, _storage
 

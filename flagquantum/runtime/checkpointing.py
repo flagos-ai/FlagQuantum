@@ -18,7 +18,7 @@ from typing import get_type_hints as _class_type_hints
 import torch
 
 from flagquantum.compute.local import get_platform_runtime
-from flagquantum.core.ir import IR_VERSION, ensure_circuit_ir
+from flagquantum.core.ir.circuit import IR_VERSION, ensure_circuit_ir
 from flagquantum.errors import ExecutionError
 
 _LEGACY_TRAINING_STATE_VERSION = "flagquantum.training_state.v1"

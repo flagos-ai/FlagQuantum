@@ -7,7 +7,8 @@
 
 from typing import Literal
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..primitives.and_compute import and_compute_ir, and_uncompute_ir
 from .bitwise import _validate_wires, controlled_xor_constant_ir
 

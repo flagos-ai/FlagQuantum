@@ -6,11 +6,11 @@
 
 from dataclasses import replace
 
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.types.register_types import quantum_bit_type
 from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature
 
-from ....core.ir import CircuitIR, Instruction
 from ....core.ir.program import ProgramRecord
 from ..bits.on_each import on_each_word_program
 from ..comparison.ordering_component import less_equal_program

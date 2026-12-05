@@ -8,7 +8,7 @@ from math import isclose
 from types import MappingProxyType
 from typing import Any, cast
 
-from ...core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 
 # The opcodes the pipeline treats as their own inverse. `i` is deliberately absent
 # even though the operator schema declares it self-inverse: `remove_identity_gates`

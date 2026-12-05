@@ -25,7 +25,7 @@ from flagquantum.compiler.registers.phase.hamming_weight_phasing import (
 )
 from flagquantum.compiler.registers.primitives.global_phase import scalar_phase_ir
 from flagquantum.core.classical.control import validate_classical_control
-from flagquantum.core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.dynamic import DynamicCircuit
 
 

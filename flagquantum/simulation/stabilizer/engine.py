@@ -16,10 +16,10 @@ from typing import Any
 
 import torch
 
+from flagquantum.core.ir.circuit import CircuitIR, MeasurementNode, ensure_circuit_ir
 from flagquantum.core.operators.channels import KrausChannel
 from flagquantum.core.operators.schema import canonical_opcode, get_operator_schema
 
-from ...core.ir import CircuitIR, MeasurementNode, ensure_circuit_ir
 from ...errors import CapabilityError, FlagQuantumError, ValidationError
 from ._gate_expansions import GATE_EXPANSIONS, expand_gate
 from ._validation import (

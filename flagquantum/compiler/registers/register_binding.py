@@ -10,8 +10,8 @@ import torch
 from flagquantum.compiler.lowering.program_calls import _iter_expand
 from flagquantum.core.classical.control import validate_classical_control
 from flagquantum.core.classical.dataflow import ClassicalXor
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 
-from ...core.ir import CircuitIR, Instruction
 from ...core.ir.program import Operation, ProgramRecord, ValueRef, verify_program_record
 from ...core.ir.program.register_verifier import (
     executable_classical_register_width,

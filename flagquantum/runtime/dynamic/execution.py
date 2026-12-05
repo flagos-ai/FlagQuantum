@@ -6,6 +6,7 @@ from time import perf_counter
 import torch
 
 from flagquantum.core.classical.dataflow import parse_classical_xor
+from flagquantum.core.ir.circuit import Instruction
 from flagquantum.core.noise import NoiseModel
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.simulation.statevector import instruction as _statevector_instruction
@@ -14,7 +15,6 @@ from flagquantum.simulation.statevector import (
 )
 
 from ...core.classical.control import validate_classical_control
-from ...core.ir import Instruction
 from ...errors import ValidationError
 from ._conditions import classical_width, instruction_condition_clauses
 from ._feedback import (

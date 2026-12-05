@@ -5,6 +5,7 @@
 
 """Compose controlled cyclic division, modular doubling and parity cleanup."""
 
+from flagquantum.core.ir.circuit import CircuitIR
 from flagquantum.core.types.register_types import (
     montgomery_register_type,
     quantum_bit_type,
@@ -12,7 +13,6 @@ from flagquantum.core.types.register_types import (
 from flagquantum.core.types.registers import Register, RegisterType
 from flagquantum.core.types.signatures import Signature
 
-from .....core.ir import CircuitIR
 from .....core.ir.program import ProgramRecord
 from .....core.ir.program.register_bindings import RegisterBinding
 from ...comparison._component_gates import comparison_bit_functions

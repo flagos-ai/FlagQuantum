@@ -5,7 +5,8 @@
 
 """Emit the source's ordered multi-control and multi-target X ladder."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ...artifacts.reversible_phase import ReversiblePhaseProgram
 from ...lowering.physical_trace import (
     PhysicalTrace,

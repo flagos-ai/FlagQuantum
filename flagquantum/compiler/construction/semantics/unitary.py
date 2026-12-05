@@ -19,7 +19,7 @@ from flagquantum.compiler.optimization.one_qubit_synthesis import (
 from flagquantum.compiler.optimization.two_qubit_optimization import _block_product
 from flagquantum.compiler.optimization.two_qubit_synthesis import synthesize_two_qubit
 from flagquantum.core.controlled import _clean_mcx_instructions
-from flagquantum.core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
 
 
 def unitary_instructions(

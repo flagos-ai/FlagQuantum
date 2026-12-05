@@ -30,7 +30,7 @@ from flagquantum.compiler.registers.modular.modular_doubling import (
     modular_double_requirements,
 )
 from flagquantum.compiler.registers.modular.modular_halving import modular_half_ir
-from flagquantum.core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.types.register_types import (
     montgomery_register_type,
     quantum_bit_type,

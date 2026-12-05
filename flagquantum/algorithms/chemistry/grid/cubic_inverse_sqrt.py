@@ -22,7 +22,7 @@ from flagquantum.compiler.registers.lookup.source_qrom import (
     source_qrom_ir,
     source_qrom_workspace_size,
 )
-from flagquantum.core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
 
 _DELTA_LOW = Decimal("5.1642030908180720584e-9")
 _DELTA_HIGH = Decimal("3.6279794522852781448e-10")

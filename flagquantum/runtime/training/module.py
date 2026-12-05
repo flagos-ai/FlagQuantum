@@ -13,8 +13,9 @@ from typing import TYPE_CHECKING, Any
 import torch
 from torch.utils.hooks import RemovableHandle
 
+from flagquantum.core.ir.circuit import CircuitIR, ensure_circuit_ir
+
 from ...circuit import Circuit
-from ...core.ir import CircuitIR, ensure_circuit_ir
 from ...errors import (
     CapabilityError,
     ExecutionError,

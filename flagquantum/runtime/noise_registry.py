@@ -8,9 +8,9 @@ from typing import Any
 
 import torch
 
+from flagquantum.core.ir.circuit import CircuitIR
 from flagquantum.core.noise import NoiseModel
 
-from ..core.ir import CircuitIR
 from .execution_plan import (
     EvolutionSemantics,
     NoisyExecutionPlan,

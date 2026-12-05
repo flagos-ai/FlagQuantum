@@ -13,7 +13,7 @@ from flagquantum.algorithms.primitives.trotter_product import (
 )
 from flagquantum.compiler.construction.composition import inverted_instruction
 from flagquantum.compiler.registers.layout.partition import unpartition_register
-from flagquantum.core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
 
 
 def _routed_fourier(

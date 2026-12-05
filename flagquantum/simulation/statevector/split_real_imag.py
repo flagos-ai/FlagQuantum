@@ -8,7 +8,8 @@ from typing import Any
 
 import torch
 
-from ...core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
+
 from ...core.parameters import value_to_tensor
 from ..numerics.double_single import DoubleSingleTensor, double_single_dot
 

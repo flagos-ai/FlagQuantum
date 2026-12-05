@@ -8,6 +8,7 @@
 from dataclasses import dataclass, fields
 from typing import cast
 
+from flagquantum.core.ir.circuit import CircuitIR
 from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature
 
@@ -28,7 +29,6 @@ from ...compiler.registers.lookup.arctan_lookup import (
 from ...compiler.registers.resources.symbolic_resource_model import (
     SymbolicResourceFormula,
 )
-from ...core.ir import CircuitIR
 from ...core.value_math import SymbolicInt, smax
 from ._block_binding import _BoundBlockOperation, _capture_block, _validate_block_work
 

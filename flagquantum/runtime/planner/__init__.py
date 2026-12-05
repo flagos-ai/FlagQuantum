@@ -12,6 +12,7 @@ from flagquantum.compiler.lowering.select_lowering import (
     lower_select_program,
     supports_dynamic_select,
 )
+from flagquantum.core.ir.circuit import CircuitIR, MeasurementNode
 
 from ...compiler import compile as compile_program
 from ...compiler import lower_noise_model as lower_noise_model
@@ -20,7 +21,6 @@ from ...core.classical.control import (
     is_classical_control_instruction,
     validate_classical_control,
 )
-from ...core.ir import CircuitIR, MeasurementNode
 from ...core.ising import IsingBraidProgram
 from ...errors import CapabilityError, ValidationError
 from ..dynamic._final_outputs import (

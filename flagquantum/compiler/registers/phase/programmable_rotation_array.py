@@ -7,7 +7,8 @@
 
 from collections.abc import Callable, Iterator
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..bits.bitwise import _validate_wires
 from ..lookup.source_qrom import source_qrom_ir, source_qrom_workspace_size
 

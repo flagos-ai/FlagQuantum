@@ -5,7 +5,8 @@
 
 """Bounded modular constant addition across the full binary word domain."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..arithmetic.addition import add_constant_ir
 from ..arithmetic.controlled_addition import controlled_add_constant_ir
 from ..bits.bitwise import _validate_wires

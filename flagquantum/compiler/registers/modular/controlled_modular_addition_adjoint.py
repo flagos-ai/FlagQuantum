@@ -6,7 +6,8 @@
 
 """Literal controlled modular-addition adjoint, separate from source CModSub."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..arithmetic.addition import add_constant_adjoint_ir
 from ..arithmetic.controlled_addition import (
     controlled_add_adjoint_ir,

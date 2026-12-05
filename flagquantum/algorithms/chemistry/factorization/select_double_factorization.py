@@ -24,7 +24,7 @@ from flagquantum.compiler.registers.phase.phase_gradient import phase_gradient_s
 from flagquantum.compiler.registers.phase.programmed_givens import programmed_givens_ir
 from flagquantum.compiler.registers.primitives.controlled_swap import controlled_swap_ir
 from flagquantum.core.classical.control import validate_classical_control
-from flagquantum.core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.dynamic import DynamicCircuit
 
 

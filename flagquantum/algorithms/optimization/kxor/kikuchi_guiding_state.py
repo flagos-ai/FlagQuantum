@@ -69,7 +69,7 @@ from flagquantum.compiler.registers.sorting.sorted_duplicates_component import (
 from flagquantum.compiler.registers.sorting.sorted_duplicates_resource_model import (
     source_sorted_duplicates_gate_cost,
 )
-from flagquantum.core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
 from flagquantum.core.ir.program.register_bindings import RegisterBinding
 from flagquantum.core.types.register_types import (

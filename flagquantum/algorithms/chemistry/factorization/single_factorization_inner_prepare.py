@@ -35,7 +35,7 @@ from flagquantum.compiler.registers.sorting.contiguous_index import (
     contiguous_index_columns_workspace_size,
 )
 from flagquantum.core.classical.control import validate_classical_control
-from flagquantum.core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.dynamic import DynamicCircuit
 
 

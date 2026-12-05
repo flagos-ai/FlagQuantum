@@ -12,11 +12,11 @@ from typing import Any
 
 from flagquantum.core.classical.control import validate_classical_control
 from flagquantum.core.classical.dataflow import ClassicalXor
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 
 from ...compiler.registers.primitives.global_phase import (
     scalar_phase_ir,
 )
-from ...core.ir import CircuitIR, Instruction
 from ._channel import _channel_instruction
 from .conversion import (
     _check_cirq_symbol_identity,

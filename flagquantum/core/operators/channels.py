@@ -14,7 +14,7 @@ from typing import get_type_hints as _class_type_hints
 
 import torch
 
-from flagquantum.core.ir import _normalize_angle
+from flagquantum.core.ir.circuit import _normalize_angle
 from flagquantum.core.runtime_config import get_runtime_config
 from flagquantum.errors import ValidationError
 

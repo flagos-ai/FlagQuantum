@@ -10,8 +10,8 @@
 from __future__ import annotations
 
 from flagquantum.core.classical.dataflow import ClassicalXor
+from flagquantum.core.ir.circuit import Instruction
 
-from ....core.ir import Instruction
 from ..._component_trace.symbolic_math import SymbolicInt
 from ..bits.bitwise import _validate_wires
 from ..finite_field.coefficients import ClassicalFieldCoefficient

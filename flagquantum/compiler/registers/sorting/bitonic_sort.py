@@ -6,7 +6,8 @@
 
 """Original recursive bitonic sort over shared merge and compare/exchange."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..comparison.compare_exchange import compare_exchange_ir
 from ..comparison.comparison_layout import validate_comparison_layout
 from .bitonic_merge import bitonic_merge_ir

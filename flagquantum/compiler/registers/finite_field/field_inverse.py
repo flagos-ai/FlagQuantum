@@ -6,7 +6,8 @@
 
 """Itoh--Tsujii inversion and explicit compute-copy-uncompute cleanup."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from .field_linear import _square
 from .field_multiplication import (
     FieldDecomposition,

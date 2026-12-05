@@ -29,7 +29,7 @@ from flagquantum.compiler.registers.component_control import (
 )
 from flagquantum.compiler.registers.component_gate_function import bit_gate_function
 from flagquantum.compiler.registers.primitives.pauli_rotation import pauli_power_ir
-from flagquantum.core.ir import CircuitIR
+from flagquantum.core.ir.circuit import CircuitIR
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
 from flagquantum.core.types.register_types import quantum_bit_type
 from flagquantum.core.types.registers import Register

@@ -5,7 +5,8 @@ from typing import Any
 import numpy as np
 import torch
 
-from ...core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ...core.ir.program.kraus import kraus_error
 from .conversion import _cirq
 

@@ -28,7 +28,7 @@ from flagquantum.compiler.registers.lookup.source_qroam_clean import (
     optimal_qroam_clean_log_block_size,
     source_qroam_clean_ir,
 )
-from flagquantum.core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.types.signatures import Signature
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.simulation.classical.arithmetic.montgomery_values import (

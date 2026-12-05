@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from functools import reduce
 from operator import xor
 
-from flagquantum.core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
 from flagquantum.errors import ValidationError
 
 

@@ -6,6 +6,8 @@ import hashlib
 import json
 from dataclasses import dataclass, field
 
+from flagquantum.core.ir.circuit import CircuitIR
+
 from ...core._compilation_evidence import CouplingEvidence, MappingTransitionEvidence
 from ...core._compilation_evidence_v4 import (
     BlockRewriteEvidence,
@@ -13,7 +15,6 @@ from ...core._compilation_evidence_v4 import (
     PhysicalInstructionEvidenceV4,
     PhysicalPlanEvidenceV4,
 )
-from ...core.ir import CircuitIR
 from ...errors import CompilationError
 from ..lowering.native_block_optimization import _identity as _block_identity
 from ..lowering.schedule_legalization import (

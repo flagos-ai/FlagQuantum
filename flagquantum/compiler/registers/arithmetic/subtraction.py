@@ -7,7 +7,8 @@
 
 """Two subtraction directions using the shared measured register adder."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..bits.sign_extension import sign_extend_ir
 from .addition import add_ir
 

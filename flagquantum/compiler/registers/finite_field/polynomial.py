@@ -7,7 +7,8 @@
 
 """Binary polynomial multiply-accumulate networks without field reduction."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..layout.workspace import RegisterWorkspace
 
 

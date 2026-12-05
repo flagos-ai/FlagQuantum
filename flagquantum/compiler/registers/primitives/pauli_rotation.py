@@ -8,7 +8,8 @@
 from math import pi
 from typing import Literal
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ....core.ir.program.scalar import scalar_literal_error
 from ....core.parameters import Parameter, ParameterExpression
 from ..bits.bitwise import _validate_wires

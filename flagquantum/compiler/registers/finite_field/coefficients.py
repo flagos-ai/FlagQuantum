@@ -14,8 +14,7 @@
 from dataclasses import dataclass, replace
 
 from flagquantum.core.classical.control import instruction_condition_clauses
-
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
 
 
 @dataclass(frozen=True)

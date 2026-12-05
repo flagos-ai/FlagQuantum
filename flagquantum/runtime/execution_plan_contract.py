@@ -10,13 +10,14 @@ from typing import TYPE_CHECKING, Any
 
 import torch
 
+from flagquantum.core.ir.circuit import IR_VERSION, CircuitIR, IRSerializationError
+
 from ..core.contracts import (
     CapabilityContract,
     EstimatedResources,
     RequestedExecution,
     RuntimePlanContract,
 )
-from ..core.ir import IR_VERSION, CircuitIR, IRSerializationError
 from ..errors import PlanningError
 from ..version import __version__
 

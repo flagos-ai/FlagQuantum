@@ -9,8 +9,8 @@ from typing import Any, Protocol
 import torch
 
 from flagquantum.compute.local import get_platform_runtime, resolve_platform_device
+from flagquantum.core.ir.circuit import ensure_circuit_ir
 
-from ....core.ir import ensure_circuit_ir
 from ....core.numerics import AccuracyRequirementContract, PrecisionPlanContract
 from ....core.parameters import Parameter
 from .split_real_imag import _parameter_occurrences

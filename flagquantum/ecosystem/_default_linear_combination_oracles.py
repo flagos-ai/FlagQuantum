@@ -8,6 +8,7 @@ from collections.abc import Callable
 from math import pi
 from typing import Any, cast
 
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.types.register_types import quantum_bit_type
 from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature
@@ -30,7 +31,6 @@ from ..compiler.registers.layout.packed_oracle_component import (
 from ..compiler.registers.phase.controlled_block_phase_component import (
     controlled_block_phase_program,
 )
-from ..core.ir import CircuitIR, Instruction
 from ..core.ir.program import FunctionRecord, ProgramRecord
 from ..errors import SerializationError
 from ._alias_preparation_component_library import capture_alias_preparation_pair

@@ -19,7 +19,7 @@ from flagquantum.compiler.artifacts.routing_evidence import (
 )
 from flagquantum.compiler.formats.openqasm import emit_openqasm
 from flagquantum.compiler.formats.qcis import emit_qcis
-from flagquantum.core.ir import (
+from flagquantum.core.ir.circuit import (
     CircuitIR,
     Instruction,
     MeasurementNode,

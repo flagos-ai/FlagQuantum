@@ -4,7 +4,8 @@
 
 """Bind ordered CCZ lanes and their exact phase reductions."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..layout.operand_word import bind_z_word
 from ._mixed_gates import _flip
 from .broadcast_binding import broadcast_operand_words

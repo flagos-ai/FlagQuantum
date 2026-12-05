@@ -5,7 +5,8 @@
 
 """Power-of-two starting estimate for fixed-point reciprocal iteration."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..bits.bitwise import _validate_wires
 from ..control.multi_control import multi_control_x_ir
 

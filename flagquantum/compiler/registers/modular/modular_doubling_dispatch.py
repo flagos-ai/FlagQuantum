@@ -8,8 +8,8 @@ from dataclasses import replace
 from math import ceil, inf, isnan
 
 from flagquantum.core.classical.dataflow import ClassicalXor
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 
-from ....core.ir import CircuitIR, Instruction
 from ..._component_trace.trace import ComponentCall, ComponentTrace
 from ...artifacts.reversible_phase import (
     ReversiblePhaseOperation,

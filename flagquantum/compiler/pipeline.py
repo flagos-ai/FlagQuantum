@@ -35,9 +35,9 @@ from flagquantum.compiler.topology.routing import (
 from flagquantum.compiler.topology.routing import (
     select_routing_strategy as select_routing_strategy,
 )
+from flagquantum.core.ir.circuit import CircuitIR
+from flagquantum.core.ir.circuit import ensure_circuit_ir as ensure_circuit_ir
 
-from ..core.ir import CircuitIR
-from ..core.ir import ensure_circuit_ir as ensure_circuit_ir
 from ..core.runtime_config import RuntimeConfig
 from ..core.runtime_config import get_runtime_config as get_runtime_config
 from .lowering.pipeline import compile_circuit as _compile_circuit

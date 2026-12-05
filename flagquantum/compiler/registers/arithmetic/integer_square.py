@@ -7,7 +7,8 @@
 
 from collections.abc import Iterator
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..bits.bit_compression import weighted_columns_xor_ir
 
 

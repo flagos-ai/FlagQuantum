@@ -68,7 +68,8 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from ...core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
+
 from ..optimization.ordering_barrier import is_ordering_barrier
 from ._layer_lookahead import choose_layer_swaps
 from .layout_restore import plan_restore_swaps as plan_restore_swaps

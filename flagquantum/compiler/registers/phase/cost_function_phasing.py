@@ -7,7 +7,8 @@
 
 from collections.abc import Callable, Mapping
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..bits.bitwise import _validate_wires
 
 RegisterPorts = Mapping[str, tuple[int, ...]]

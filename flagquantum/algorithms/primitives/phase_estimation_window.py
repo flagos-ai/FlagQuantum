@@ -10,6 +10,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import cached_property
 
+from flagquantum.core.ir.circuit import Instruction
 from flagquantum.core.types.register_types import (
     fixed_point_register_type,
 )
@@ -23,7 +24,6 @@ from ...compiler.registers.bits.bitwise import on_each_ir
 from ...compiler.registers.phase.window_component import (
     rectangular_window_program as _rectangular_window_program,
 )
-from ...core.ir import Instruction
 from ...core.ir.program import ProgramRecord
 from ...core.value_math import SymbolicInt, SymbolicReal, ceil, log2, pi
 from .black_box_prepare import BlackBoxPrepare, PackedPrepareDeclaration

@@ -8,6 +8,7 @@
 from collections.abc import Iterator
 from math import prod
 
+from flagquantum.core.ir.circuit import Instruction
 from flagquantum.core.types.register_types import (
     bounded_unsigned_register_type,
     opaque_register_type,
@@ -15,7 +16,6 @@ from flagquantum.core.types.register_types import (
 from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature
 
-from ....core.ir import Instruction
 from ....core.value_parameters import is_symbolic_value
 from ..._component_trace.symbolic_math import SymbolicInt
 from ..bits.bitwise import _validate_wires

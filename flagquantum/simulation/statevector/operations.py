@@ -7,9 +7,9 @@ from collections.abc import Sequence
 
 import torch
 
+from flagquantum.core.ir.circuit import Instruction
 from flagquantum.core.operators.schema import canonical_opcode
 
-from ...core.ir import Instruction
 from ..gate_matrix import (
     gate_matrix as _gate_matrix,
 )

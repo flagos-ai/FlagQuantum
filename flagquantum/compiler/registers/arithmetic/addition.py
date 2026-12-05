@@ -11,7 +11,8 @@
 
 """Register-level arithmetic decompositions."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..bits.bitwise import bitwise_not_ir, controlled_xor_constant_ir, xor_constant_ir
 from ..primitives.always import Always
 from ..primitives.and_compute import and_compute_ir, and_uncompute_ir

@@ -8,9 +8,9 @@ from typing import Any
 
 import torch
 
+from flagquantum.core.ir.circuit import Instruction
 from flagquantum.core.operators.schema import canonical_opcode
 
-from ...core.ir import Instruction
 from ..gate_matrix import gate_matrix
 from ..kernels.native_cpu.rotation import (
     fused_product_state_initialization_,

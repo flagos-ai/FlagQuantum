@@ -6,7 +6,8 @@
 
 """Conditional ordering flags for the original modular inverse iteration."""
 
-from .....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ...comparison.half_comparison import half_greater_ir
 from ...control.multi_control import multi_and_ir
 

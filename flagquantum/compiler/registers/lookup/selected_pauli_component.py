@@ -7,11 +7,11 @@
 from math import prod
 from typing import Literal
 
+from flagquantum.core.ir.circuit import Instruction
 from flagquantum.core.types.register_types import opaque_register_type
 from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature
 
-from ....core.ir import Instruction
 from ....core.ir.program import ProgramRecord
 from ..component_wire_graph import WireCall, qubit_component_program
 from ..control.conjunction_program import and_component_program

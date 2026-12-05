@@ -14,7 +14,7 @@ from flagquantum.compiler.construction.dynamic import (
     reset_instruction,
 )
 from flagquantum.core.classical.control import validate_classical_control
-from flagquantum.core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
 from flagquantum.errors import CapabilityError
 
 

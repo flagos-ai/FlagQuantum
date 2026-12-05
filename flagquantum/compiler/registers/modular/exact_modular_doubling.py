@@ -4,7 +4,8 @@
 
 """Exact modular doubling schedules with source-ordered carry cleanup."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..arithmetic.carry_parity import _Coefficient
 from ..bits.bit_rotation import bit_rotation_ir
 from ..finite_field.coefficients import ClassicalFieldCoefficient

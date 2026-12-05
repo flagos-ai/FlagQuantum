@@ -11,7 +11,8 @@ from math import atan2
 import numpy as np
 from numpy.typing import NDArray
 
-from ...core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..registers.bits.bitwise import _validate_wires
 from ..registers.primitives.controlled_rotation import controlled_rz_ir
 from ..registers.primitives.global_phase import scalar_phase_ir

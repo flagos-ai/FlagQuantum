@@ -7,6 +7,7 @@
 
 from dataclasses import dataclass
 
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature
 
@@ -17,7 +18,6 @@ from ...compiler.registers.layout.partition import RegisterLayout, partition_reg
 from ...compiler.registers.preparation.block_encoding_component import (
     lcu_block_signature,
 )
-from ...core.ir import CircuitIR, Instruction
 from ...core.value_math import SymbolicReal
 from .black_box_prepare import BlackBoxPrepare, _identity_prepare
 from .select_block_encoding import ControlledSelectEmitter, SelectBlockEncoding

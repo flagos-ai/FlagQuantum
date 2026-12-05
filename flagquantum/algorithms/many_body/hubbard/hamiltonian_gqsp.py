@@ -19,7 +19,7 @@ from flagquantum.compiler.registers.control.control_predicate import ControlRegi
 from flagquantum.compiler.registers.preparation.prepare_reflection import (
     prepare_reflection_requirements,
 )
-from flagquantum.core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
 
 
 @dataclass(frozen=True)

@@ -8,10 +8,10 @@ from dataclasses import replace
 
 import numpy as np
 
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.types.registers import Register, RegisterSide
 from flagquantum.core.types.signatures import Signature
 
-from ....core.ir import CircuitIR, Instruction
 from ....core.ir.program import ProgramRecord
 from ..bits.on_each import on_each_word_program
 from ..component_adjoint import adjoint_component_calls

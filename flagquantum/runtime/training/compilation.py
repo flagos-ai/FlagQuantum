@@ -13,7 +13,7 @@ import torch
 from torch.fx import GraphModule
 
 from flagquantum.circuit import Circuit
-from flagquantum.core.ir import ensure_circuit_ir
+from flagquantum.core.ir.circuit import ensure_circuit_ir
 from flagquantum.errors import ExecutionError, FlagQuantumError, ValidationError
 from flagquantum.runtime.builder_compilation import (
     can_defer_ir_snapshot,

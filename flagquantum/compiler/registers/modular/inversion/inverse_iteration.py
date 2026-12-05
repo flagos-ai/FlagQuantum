@@ -6,7 +6,8 @@
 
 """One original binary modular inverse iteration with exact reverse composition."""
 
-from .....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ...bits.bitwise import _validate_wires
 from .inverse_arithmetic import inverse_arithmetic_ir
 from .inverse_exchange import inverse_exchange_ir

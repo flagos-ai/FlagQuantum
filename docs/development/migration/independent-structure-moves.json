@@ -38991,6 +38991,51 @@
         "parse_initializations"
       ],
       "same_import_path": false
+    },
+    {
+      "old": "flagquantum/core/ir/__init__.py",
+      "new": "flagquantum/core/ir/circuit/__init__.py",
+      "symbols": [
+        "IRValidationError",
+        "IRSerializationError",
+        "_operand_shape",
+        "_normalize_wires",
+        "_normalize_dtype",
+        "_normalize_count",
+        "_normalize_shots",
+        "_dtype_holds_real_numbers",
+        "_is_being_traced",
+        "_holds_only_finite_values",
+        "_require_finite_angle",
+        "_normalize_angle",
+        "Instruction",
+        "ObservableNode",
+        "MeasurementNode",
+        "CircuitIR",
+        "_encode_value",
+        "_decode_value",
+        "_instruction_to_dict",
+        "_instruction_from_dict",
+        "_observable_to_dict",
+        "_observable_from_dict",
+        "_measurement_to_dict",
+        "_measurement_from_dict",
+        "from_engine_qir",
+        "_reject_native_circuit_input",
+        "ensure_circuit_ir"
+      ],
+      "public_compatibility_symbols": [
+        "IRValidationError",
+        "IRSerializationError",
+        "Instruction",
+        "ObservableNode",
+        "MeasurementNode",
+        "CircuitIR",
+        "from_engine_qir",
+        "ensure_circuit_ir"
+      ],
+      "group": "circuit-ir-ownership",
+      "compatibility": "Frozen core.ir public export bindings and historical qualified names; no private forwarding."
     }
   ],
   "retired_namespace_parents": [

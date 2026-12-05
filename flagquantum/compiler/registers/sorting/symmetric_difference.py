@@ -8,7 +8,8 @@
 from dataclasses import dataclass
 from itertools import islice
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..bits.bitwise import _validate_wires, xor_ir
 from ..bits.hamming_weight import hamming_weight_ir, hamming_weight_requirements
 from ..comparison.comparison_layout import comparison_network_requirements

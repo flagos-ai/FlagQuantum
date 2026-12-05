@@ -8,10 +8,10 @@
 
 from dataclasses import replace
 
+from flagquantum.core.ir.circuit import CircuitIR
 from flagquantum.core.types.register_types import quantum_bit_type
 from flagquantum.core.types.registers import Register
 
-from ...core.ir import CircuitIR
 from ...core.ir.program import FunctionRecord, Operation, ValueRef
 from ...core.ir.program.lowering import _lower_instructions
 

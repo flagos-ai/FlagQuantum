@@ -6,7 +6,8 @@
 
 """In-place sorting of distinct unsigned words with permutation output."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..bits.bitwise import _validate_wires, xor_ir
 from ..comparison.comparison_layout import comparison_network_requirements
 from .bitonic_sort import bitonic_sort_history_count, bitonic_sort_ir

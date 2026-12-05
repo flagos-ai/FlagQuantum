@@ -29,7 +29,7 @@ from flagquantum.compiler.registers.lookup.source_qroam_clean import (
     source_qroam_clean_ir,
     source_qroam_clean_uncompute_ir,
 )
-from flagquantum.core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
 
 
 @dataclass(frozen=True)

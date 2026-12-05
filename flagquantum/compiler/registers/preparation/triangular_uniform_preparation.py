@@ -2,7 +2,8 @@
 
 from math import acos, pi, sin, sqrt
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..bits.bitwise import _validate_wires
 from ..comparison.less_equal import less_equal_ir, less_equal_requirements
 from ..comparison.less_than import (

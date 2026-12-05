@@ -27,7 +27,7 @@ from flagquantum.compiler.registers.primitives.identity import (
 )
 from flagquantum.compiler.registers.primitives.swap import swap_bit_ir
 from flagquantum.compiler.registers.primitives.swap_component import SwapDeclaration
-from flagquantum.core.ir import CircuitIR
+from flagquantum.core.ir.circuit import CircuitIR
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
 from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature

@@ -9,7 +9,7 @@ from typing import Any, cast
 
 import torch
 
-from flagquantum.core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.operators.channels import KrausChannel
 from flagquantum.core.operators.embedding import (
     _validate_qubits as _validate_qubits,

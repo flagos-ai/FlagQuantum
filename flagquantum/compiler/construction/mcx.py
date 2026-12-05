@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 
-from flagquantum.core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
 
 
 def _dirty_mcx(

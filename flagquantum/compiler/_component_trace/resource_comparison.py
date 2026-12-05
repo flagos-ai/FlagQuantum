@@ -5,8 +5,8 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 from flagquantum.core.classical.control import instruction_condition_clauses
+from flagquantum.core.ir.circuit import CircuitIR
 
-from ...core.ir import CircuitIR
 from .resource_model import (
     ComponentCost,
     ModeledResources,

@@ -7,7 +7,8 @@
 
 from typing import Literal
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..._component_trace.resource_generalization import (
     CliffordCall,
     arbitrary_clifford_cost_key,

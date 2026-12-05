@@ -6,7 +6,8 @@
 
 """Controlled modular addition through the original conditional sign correction."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..arithmetic.addition import add_constant_ir
 from ..arithmetic.controlled_addition import (
     controlled_add_constant_ir,

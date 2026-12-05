@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 import torch
 
-from flagquantum.core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.operators.schema import get_operator_schema
 from flagquantum.core.parameters import Parameter, ParameterExpression
 from flagquantum.drawer.circuits.latex_figure import LatexFigure, _document

@@ -8,8 +8,8 @@ from dataclasses import replace
 from math import ceil, inf, isnan
 
 from flagquantum.core.classical.dataflow import ClassicalXor
+from flagquantum.core.ir.circuit import Instruction
 
-from ....core.ir import Instruction
 from ..._component_trace.trace import ComponentCall
 from ...lowering.physical_trace import PhysicalTrace
 from ..finite_field.coefficients import ClassicalFieldCoefficient

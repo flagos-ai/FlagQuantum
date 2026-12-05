@@ -16,7 +16,7 @@ from flagquantum.compiler.registers.bits.bitwise import _validate_wires
 from flagquantum.compiler.registers.phase.grid_qvr_declaration import (
     GridVariableRotationDeclaration,
 )
-from flagquantum.core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
 from flagquantum.core.types.signatures import Signature
 
 

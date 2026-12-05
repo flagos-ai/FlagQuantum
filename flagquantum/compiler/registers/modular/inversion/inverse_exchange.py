@@ -6,7 +6,8 @@
 
 """Conditional word/coefficient exchanges for the modular inverse iteration."""
 
-from .....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ...bits.bitwise import _validate_wires
 from ...primitives.controlled_swap import controlled_swap_ir
 

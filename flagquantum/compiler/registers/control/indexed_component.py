@@ -10,7 +10,8 @@ from collections.abc import Callable
 from math import prod
 from typing import Literal
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..bits.bitwise import _validate_wires
 from ..lookup.unary_iteration import append_nested_bounded_unary_tree
 from .multi_control import multi_and_ir

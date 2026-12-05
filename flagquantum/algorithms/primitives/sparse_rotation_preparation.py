@@ -16,13 +16,14 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
+from flagquantum.core.ir.circuit import Instruction
+
 from ...compiler.registers.bits.bitwise import _validate_wires
 from ...compiler.registers.layout.partition import split_register_pair
 from ...compiler.registers.sorting.permutation import (
     complete_partial_permutation,
     permutation_ir,
 )
-from ...core.ir import Instruction
 from .rotation_preparation import RotationPreparation
 
 

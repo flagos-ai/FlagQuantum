@@ -6,7 +6,7 @@ from flagquantum.compiler.registers.modular.single_window_mod_mul import (
     single_window_qroam_table,
 )
 from flagquantum.compiler.registers.modular.windowed_mod_mul import windowed_mod_mul_ir
-from flagquantum.core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
 
 
 @dataclass(frozen=True)

@@ -7,8 +7,8 @@
 from math import inf, isnan
 
 from flagquantum.core.classical.dataflow import ClassicalXor
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 
-from ....core.ir import CircuitIR, Instruction
 from ...artifacts.reversible_phase import (
     ReversiblePhaseOperation,
     ReversiblePhaseProgram,

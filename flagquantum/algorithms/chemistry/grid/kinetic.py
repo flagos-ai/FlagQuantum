@@ -23,7 +23,7 @@ from flagquantum.compiler.registers.arithmetic.integer_square import (
 )
 from flagquantum.compiler.registers.layout.partition import unpartition_register
 from flagquantum.core.classical.control import validate_classical_control
-from flagquantum.core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.types.signatures import Signature
 from flagquantum.dynamic import DynamicCircuit
 

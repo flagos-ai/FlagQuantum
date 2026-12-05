@@ -12,6 +12,7 @@ from math import ceil, gcd, log2
 
 from numpy.random import RandomState
 
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.types.register_types import unsigned_register_type
 from flagquantum.core.types.registers import Register, RegisterSide
 from flagquantum.core.types.signatures import Signature
@@ -29,7 +30,6 @@ from ...compiler.registers.modular.modular_multiplication import (
     modular_multiplication_requirements,
 )
 from ...compiler.registers.register_binding import bind_register_program
-from ...core.ir import CircuitIR, Instruction
 from ...core.value_math import SymbolicInt
 from ...core.value_parameters import is_symbolic_value
 from ...dynamic import DynamicCircuit

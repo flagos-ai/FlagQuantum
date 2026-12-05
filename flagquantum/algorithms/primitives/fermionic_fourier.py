@@ -5,6 +5,7 @@
 
 """Two-qubit fermionic Fourier operations through shared Compiler owners."""
 
+from flagquantum.core.ir.circuit import Instruction
 from flagquantum.core.types.signatures import Signature
 
 from ...compiler._component_trace.resource_generalization import (
@@ -16,7 +17,6 @@ from ...compiler._component_trace.resource_model import ComponentCost
 from ...compiler._component_trace.symbolic_math import SymbolicReal
 from ...compiler.registers.phase import fermionic_fourier as _fourier
 from ...compiler.registers.resources import fermionic_fourier_model as _model
-from ...core.ir import Instruction
 from ...core.ir.program import ProgramRecord
 
 

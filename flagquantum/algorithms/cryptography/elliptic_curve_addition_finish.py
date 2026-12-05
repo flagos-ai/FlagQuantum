@@ -24,7 +24,7 @@ from flagquantum.compiler.registers.modular.controlled_modular_addition import (
 from flagquantum.compiler.registers.modular.controlled_modular_subtraction import (
     controlled_modular_subtract_ir,
 )
-from flagquantum.core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.types.register_types import (
     montgomery_register_type,
     quantum_bit_type,

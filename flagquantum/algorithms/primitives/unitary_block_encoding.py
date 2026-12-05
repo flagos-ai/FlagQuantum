@@ -11,6 +11,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from typing import cast
 
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.types.signatures import Signature
 
 from ...circuit import Circuit
@@ -33,7 +34,6 @@ from ...compiler.registers.layout.partition import (
 from ...compiler.registers.resources.symbolic_resource_model import (
     SymbolicResourceFormula,
 )
-from ...core.ir import CircuitIR, Instruction
 from ._block_binding import _BoundBlockOperation, _validate_block_work
 from ._block_metadata import _packed_block_signature
 from .black_box_prepare import BlackBoxPrepare, _identity_prepare

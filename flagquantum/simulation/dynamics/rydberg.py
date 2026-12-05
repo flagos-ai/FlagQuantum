@@ -11,7 +11,7 @@ from typing import Any, Literal
 import torch
 
 from flagquantum.core.geometry import same_time
-from flagquantum.core.ir import IRValidationError
+from flagquantum.core.ir.circuit import IRValidationError
 from flagquantum.core.ir.program.model import ProgramRecord
 from flagquantum.core.ir.program.physical import (
     RydbergContext,

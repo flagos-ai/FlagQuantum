@@ -11,8 +11,7 @@
 """Shared register bit permutations without hidden work or dtype conversion."""
 
 from flagquantum.core.classical.control import is_classical_control_instruction
-
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
 
 
 def _validate_wires(qubits: tuple[int, ...]) -> None:

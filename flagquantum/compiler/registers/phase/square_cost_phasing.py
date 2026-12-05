@@ -1,6 +1,7 @@
 """Phase an input using its unsigned integer square as the QVR cost."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..arithmetic.integer_square import integer_square_ir
 from .cost_function_phasing import BoundStage, RegisterPorts, cost_function_phasing_ir
 from .qvr_phase_gradient import qvr_phase_gradient_ir

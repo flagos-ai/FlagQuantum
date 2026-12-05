@@ -14,7 +14,7 @@ from flagquantum.compiler.registers.modular.modular_negation import (
     modular_negate_ir,
     modular_negation_requirements,
 )
-from flagquantum.core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.types.register_types import (
     montgomery_register_type,
     quantum_bit_type,

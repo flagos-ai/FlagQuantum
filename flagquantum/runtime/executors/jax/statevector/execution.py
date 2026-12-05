@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from typing import Any
 
-from flagquantum.core.ir import ensure_circuit_ir
+from flagquantum.core.ir.circuit import ensure_circuit_ir
 from flagquantum.simulation.statevector.jax import kernels as _statevector_numerics
 
 from ....distributed.backend_policy import DistributedBackendPolicy

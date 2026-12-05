@@ -390,7 +390,8 @@ class ProgramArtifactV2:
     version: str = PROGRAM_ARTIFACT_V2_VERSION
 
     def __post_init__(self) -> None:
-        from .ir import CircuitIR
+        from flagquantum.core.ir.circuit import CircuitIR
+
         from .target_capabilities import RequirementSet
 
         if self.version != PROGRAM_ARTIFACT_V2_VERSION:
@@ -620,7 +621,7 @@ class ProgramArtifactV2:
 
     @classmethod
     def from_circuit_ir(cls, circuit_ir: Any, *, producer: str) -> "ProgramArtifactV2":
-        from .ir import CircuitIR
+        from flagquantum.core.ir.circuit import CircuitIR
 
         if not isinstance(circuit_ir, CircuitIR):
             raise TypeError("circuit_ir must be a CircuitIR")
@@ -920,7 +921,8 @@ def bind_circuit_artifact(
 ) -> CircuitArtifactBindingResult:
     """Bind a symbolic circuit artifact using finite Python real scalars only."""
 
-    from .ir import CircuitIR
+    from flagquantum.core.ir.circuit import CircuitIR
+
     from .parameters import bind_parameter_value
 
     if not isinstance(artifact, ProgramArtifactV2):
@@ -1040,7 +1042,7 @@ def read_program_artifact_json(
 def migrate_v1_circuit_artifact(artifact: ProgramArtifact) -> ProgramArtifactV2:
     """Migrate only the approved unambiguous v1 circuit subset."""
 
-    from .ir import CircuitIR
+    from flagquantum.core.ir.circuit import CircuitIR
 
     if not isinstance(artifact, ProgramArtifact):
         raise TypeError("v1 circuit migration requires a ProgramArtifact")

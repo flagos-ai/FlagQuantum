@@ -19,7 +19,7 @@ from flagquantum.compiler._component_trace.call_graph import (
     SymbolicCallGraph,
     symbolic_call_graph,
 )
-from flagquantum.core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.types.signatures import Signature
 from flagquantum.core.value_math import SymbolicInt
 from flagquantum.dynamic import DynamicCircuit

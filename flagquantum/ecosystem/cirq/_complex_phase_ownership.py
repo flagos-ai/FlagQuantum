@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.types.register_types import quantum_bit_type
 from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature
@@ -40,7 +41,6 @@ from ...compiler.registers.control.controlled_predicate_component import (
 from ...compiler.registers.control.multi_control_component import (
     merged_pauli_control_program,
 )
-from ...core.ir import CircuitIR, Instruction
 from ...core.ir.program import FunctionRecord, ProgramRecord
 from ...errors import SerializationError
 

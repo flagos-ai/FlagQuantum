@@ -7,7 +7,8 @@
 
 """Resolve scalar and explicit register widths before gate emission."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..layout.operand_word import bind_operand_word, bind_z_word, is_operand_sequence
 from ._mixed_gates import (
     _broadcast_cx,

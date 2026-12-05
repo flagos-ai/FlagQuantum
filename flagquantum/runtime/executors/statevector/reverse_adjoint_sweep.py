@@ -11,6 +11,7 @@ import torch
 import torch.distributed as dist
 
 from flagquantum.compute.local import get_platform_runtime
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.runtime.distributed import placement as _placement
 from flagquantum.runtime.executors.statevector.reverse_adjoint_kernels import (
     _apply_matrix_gate,
@@ -24,7 +25,6 @@ from flagquantum.simulation.statevector.adjoint import (
     _fused_single_process_cpu_reversible_vjp,
 )
 
-from ....core.ir import CircuitIR, Instruction
 from ....core.runtime_config import get_runtime_config, runtime_config
 from ....simulation.kernels.native_cpu import (
     fused_hadamard_block_adjoint_,

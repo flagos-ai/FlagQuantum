@@ -27,13 +27,13 @@ from flagquantum.compiler.construction.composition import (
     powered_instructions,
 )
 from flagquantum.compiler.construction.gate_methods import install_gate_method
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.operators.schema import (
     MAX_POWER_REPEATS,
     OPERATOR_ALIASES,
     OPERATOR_SCHEMAS,
 )
 
-from .core.ir import CircuitIR, Instruction
 from .core.qubit_mapping import normalize_qubits, qubit_map_from, remap_qubits
 from .core.runtime_config import RuntimeConfig, get_runtime_config
 from .errors import ValidationError

@@ -8,6 +8,7 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.types.register_types import opaque_register_type
 from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature
@@ -32,7 +33,6 @@ from ...compiler.registers.preparation.prepare_reflection import (
 from ...compiler.registers.preparation.qubitization_walk_component import (
     qubitization_walk_signature,
 )
-from ...core.ir import CircuitIR, Instruction
 from ...core.value_math import SymbolicReal
 from .black_box_prepare import BlackBoxPrepare
 from .lcu_block_encoding import LCUBlockEncoding

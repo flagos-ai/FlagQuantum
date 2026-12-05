@@ -20,7 +20,7 @@ from flagquantum.compiler.registers.lookup.source_qroam_clean import (
     source_qroam_clean_uncompute_ir,
 )
 from flagquantum.core.classical.control import validate_classical_control
-from flagquantum.core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.dynamic import DynamicCircuit
 
 

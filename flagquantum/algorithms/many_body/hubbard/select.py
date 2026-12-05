@@ -30,7 +30,7 @@ from flagquantum.compiler.registers.layout.partition import (
 from flagquantum.compiler.registers.primitives.controlled_swap import controlled_swap_ir
 from flagquantum.compiler.registers.primitives.global_phase import scalar_phase_ir
 from flagquantum.core.classical.control import validate_classical_control
-from flagquantum.core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.dynamic import DynamicCircuit
 
 

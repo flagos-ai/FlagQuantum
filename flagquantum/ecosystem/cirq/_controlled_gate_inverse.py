@@ -6,6 +6,7 @@
 
 from typing import Any
 
+from flagquantum.core.ir.circuit import CircuitIR
 from flagquantum.core.types.register_types import quantum_bit_type
 from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature
@@ -23,7 +24,6 @@ from ...compiler.registers.primitives.controlled_rotation_component import (
     controlled_rz_program,
 )
 from ...compiler.registers.primitives.global_phase import scalar_phase_ir
-from ...core.ir import CircuitIR
 from ...core.ir.program import FunctionRecord, ProgramRecord
 from ._control_values import import_control_values
 from ._feedback_import import (

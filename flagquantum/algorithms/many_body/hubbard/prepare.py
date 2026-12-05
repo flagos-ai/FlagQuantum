@@ -42,7 +42,7 @@ from flagquantum.compiler.registers.preparation.uniform_preparation import (
 )
 from flagquantum.compiler.registers.primitives.controlled_swap import controlled_swap_ir
 from flagquantum.core.classical.control import validate_classical_control
-from flagquantum.core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.types.register_types import (
     opaque_register_type,
 )

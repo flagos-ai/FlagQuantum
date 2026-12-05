@@ -5,6 +5,7 @@
 
 """Compose finite-width comparison trees with directional flag ownership."""
 
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.types.register_types import (
     quantum_bit_type,
     unsigned_register_type,
@@ -12,7 +13,6 @@ from flagquantum.core.types.register_types import (
 from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature
 
-from ....core.ir import CircuitIR, Instruction
 from ....core.ir.program import ProgramRecord
 from ..component_builder import ComponentProgramBuilder
 from ..component_gate_function import bit_gate_function

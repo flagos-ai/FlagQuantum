@@ -12,6 +12,7 @@ from functools import cached_property
 from math import sqrt
 from typing import Protocol, cast
 
+from flagquantum.core.ir.circuit import Instruction
 from flagquantum.core.types.signatures import Signature
 
 from ...compiler._component_trace.resource_model import (
@@ -46,7 +47,6 @@ from ...compiler.registers.primitives.swap import (
 from ...compiler.registers.resources.symbolic_resource_model import (
     SymbolicResourceFormula,
 )
-from ...core.ir import Instruction
 from ._block_binding import _BoundBlockOperation, _validate_block_work
 from .black_box_prepare import BlackBoxPrepare, _identity_prepare
 from .sparse_matrix_block_encoding import _source_sparse_diffusion_resource_formula

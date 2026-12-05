@@ -1,9 +1,9 @@
 """Shared one-bit leaves for the comparison component owners."""
 
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.types.register_types import quantum_bit_type
 from flagquantum.core.types.registers import Register
 
-from ....core.ir import CircuitIR, Instruction
 from ....core.ir.program import FunctionRecord
 from ..component_gate_function import bit_gate_function
 

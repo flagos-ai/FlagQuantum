@@ -6,7 +6,8 @@
 
 from dataclasses import replace
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ...artifacts.operand_identity import OperandIdentity
 from ..finite_field.coefficients import ClassicalFieldCoefficient
 from ._mixed_gates import _Control, _XBasisTarget

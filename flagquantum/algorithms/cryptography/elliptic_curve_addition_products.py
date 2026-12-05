@@ -18,7 +18,7 @@ from flagquantum.compiler.registers.modular.modular_addition import (
 from flagquantum.compiler.registers.modular.modular_subtraction import (
     modular_subtract_ir,
 )
-from flagquantum.core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.types.register_types import montgomery_register_type
 from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature

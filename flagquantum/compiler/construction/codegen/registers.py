@@ -96,7 +96,7 @@ from flagquantum.compiler.optimization.state_preparation_synthesis import (
 )
 from flagquantum.compiler.registers.phase._fourier_kernels import qft_instructions
 from flagquantum.compiler.registers.primitives.global_phase import scalar_phase_ir
-from flagquantum.core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.operators.channels import amplitude_damping_channel
 
 

@@ -2,7 +2,8 @@
 
 from math import acos, ldexp, sqrt, tau
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..bits.bitwise import _validate_wires
 from ..comparison.less_equal import less_equal_ir, less_equal_requirements
 from ..control.multi_control import multi_control_x_ir

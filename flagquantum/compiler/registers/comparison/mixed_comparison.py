@@ -10,7 +10,8 @@ from dataclasses import replace
 from math import ceil, inf, isnan
 from typing import cast
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..._component_trace.trace import ComponentCall
 from ...lowering.physical_trace import PhysicalTrace
 from ..finite_field.coefficients import ClassicalFieldCoefficient

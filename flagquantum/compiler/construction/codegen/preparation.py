@@ -3,7 +3,7 @@
 import math
 
 from flagquantum.compiler.construction.composition import controlled_instruction
-from flagquantum.core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
 
 
 def _uniform_interval(

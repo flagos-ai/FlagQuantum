@@ -1,6 +1,7 @@
 """Increment a bounded binary word while preserving its padding states."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..._component_trace.resource_model import ComponentCost, CostCall
 from ..bits.bitwise import _validate_wires, controlled_xor_constant_ir
 from ..comparison.less_than import less_than_constant_ir

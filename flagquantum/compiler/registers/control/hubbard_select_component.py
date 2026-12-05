@@ -6,7 +6,8 @@
 
 from math import pi
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ....core.ir.program import ProgramRecord
 from ..component_adjoint import adjoint_component_calls
 from ..component_wire_graph import WireCall, qubit_component_program

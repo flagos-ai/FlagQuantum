@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from typing import TYPE_CHECKING
 
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.types.register_types import opaque_register_type, quantum_bit_type
 from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature
@@ -30,7 +31,6 @@ from ...compiler.registers.bits.bitwise import _validate_wires
 from ...compiler.registers.layout.partition import RegisterLayout, partition_register
 from ...compiler.registers.phase.generalized_qsp import generalized_qsp_ir
 from ...compiler.registers.phase.su2_rotation import su2_rotation_calls
-from ...core.ir import CircuitIR, Instruction
 from ...core.value_math import SymbolicInt, SymbolicReal
 from ...core.value_parameters import is_symbolic_value
 from ...simulation.numerics.qsp_complement import qsp_complementary_polynomial

@@ -4,6 +4,7 @@
 
 """Own the shared dense/sparse five-call alias preparation graph."""
 
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.types.register_types import (
     quantum_bit_type,
     unsigned_register_type,
@@ -11,7 +12,6 @@ from flagquantum.core.types.register_types import (
 from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature
 
-from ....core.ir import CircuitIR, Instruction
 from ....core.ir.program import FunctionRecord, ProgramRecord
 from ....core.value_math import SymbolicInt
 from ..bits.on_each import on_each_word_program

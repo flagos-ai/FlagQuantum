@@ -11,7 +11,7 @@ from typing import get_type_hints as _class_type_hints
 
 import torch
 
-from flagquantum.core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
 from flagquantum.core.operators.channels import KrausChannel
 
 

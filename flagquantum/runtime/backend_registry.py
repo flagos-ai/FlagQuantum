@@ -22,8 +22,8 @@ from flagquantum.compute.local import (
     get_platform_runtime,
     resolve_platform_device,
 )
+from flagquantum.core.ir.circuit import CircuitIR
 
-from ..core.ir import CircuitIR
 from ..core.runtime_config import get_runtime_config
 from .audit.vocabulary import (
     INCOMPLETE_DISTRIBUTION_SEMANTICS,

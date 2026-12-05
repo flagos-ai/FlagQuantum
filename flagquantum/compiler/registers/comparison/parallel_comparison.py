@@ -6,7 +6,8 @@
 
 """Offset comparison blocks with independent logical histories and shared work."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from .compare_exchange import compare_exchange_ir
 from .comparison_layout import validate_comparison_layout
 

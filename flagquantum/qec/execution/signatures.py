@@ -17,8 +17,8 @@ from flagquantum.compiler.frontends._structured import (
     capture_source,
     lower_dynamic_program,
 )
+from flagquantum.core.ir.circuit import CircuitIR
 
-from ...core.ir import CircuitIR
 from ...runtime.dynamic.hybrid_session import (
     _validate_session_ir,
     execute_hybrid_dynamic_session,

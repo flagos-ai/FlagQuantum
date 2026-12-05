@@ -1,8 +1,8 @@
 """Legalize classical parity while retaining atomic conditional reads."""
 
 from flagquantum.core.classical.dataflow import parse_classical_xor
+from flagquantum.core.ir.circuit import Instruction
 
-from ...core.ir import Instruction
 from ..artifacts.reversible_phase import ReversiblePhaseOperation as Operation
 
 

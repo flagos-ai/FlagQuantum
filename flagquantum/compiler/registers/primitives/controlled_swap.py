@@ -8,7 +8,8 @@
 
 """Exact controlled bit/register exchange without relative-phase substitution."""
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..bits.bitwise import _validate_wires
 from ..control.control_predicate import ControlRegister, bind_control_registers
 from ..control.controlled_component import controlled_component_ir

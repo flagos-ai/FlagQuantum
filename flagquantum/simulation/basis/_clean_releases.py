@@ -1,6 +1,6 @@
 """Prove zero work at specified points of a phase-free permutation circuit."""
 
-from flagquantum.core.ir import CircuitIR
+from flagquantum.core.ir.circuit import CircuitIR
 
 # Bounds apply to exact symbolic analysis, never to accepted quantum values.
 _TERM_BUDGET = 100_000
