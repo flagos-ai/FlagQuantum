@@ -62,13 +62,13 @@ single submission.
 
 ## Emulate a target without submitting
 
-`flagquantum.compute.remote.emulation.emulate` takes the same `CloudBackendProfile` an
-adapter would submit against. It builds a `TargetCapabilitySnapshot` from that
-declaration, runs the target's own legalization, routing, emission, and
-conformance passes, executes the compiled program on the local CPU, and returns
-the compilation evidence next to the result. It never contacts a provider and is
-not re-exported from `flagquantum.compute.remote`, so a caller reaches it by module path
-and cannot mistake it for a submission.
+The documented entry points
+`flagquantum.compute.remote.emulation.emulate` and
+`flagquantum.compute.remote.emulation.emulate_declared_target` use
+[Runtime target emulation](../../runtime/target_emulation.py). The extension
+adapter validates declarations and converts them into target profiles. Runtime
+uses the profile to legalize, route, emit and verify the program, then executes
+it on the local CPU and reports compilation evidence alongside the result.
 
 The returned record keeps claims that are not the same kind of claim apart:
 
