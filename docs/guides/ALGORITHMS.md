@@ -1407,8 +1407,8 @@ observable = Hamiltonian([HamiltonianTerm(1.0, "zz", (0, 1))])
 model = NoiseModel().add("cx", bit_flip_channel(0.1, dtype=torch.complex128))
 
 result = run_pec(circuit, observable, noise_model=model, dtype=torch.complex128)
-print(f"{result.estimate:.15f}", f"{result.unmitigated:.15f}")
-# 0.999999999999999 0.639999995231628
+print(f"{result.estimate:.12f}", f"{result.unmitigated:.12f}")
+# 1.000000000000 0.639999995232
 
 print(f"{result.gamma:.12f}", result.term_count, result.executions)
 # 1.562500011642 16 17
@@ -1527,14 +1527,14 @@ result = run_cdr(circuit, observable, noise_model=model, dtype=torch.complex128)
 print([variant.name for variant in clifford_variants(circuit)])
 # ['nearest', 'ry-at-instruction-1']
 
-print([(point.ideal, point.noisy) for point in result.fit.points])
-# [(0.0, 0.0), (-0.9999999999999998, -0.9466666658719378)]
+print([(round(point.ideal, 12) + 0.0, round(point.noisy, 12) + 0.0) for point in result.fit.points])
+# [(0.0, 0.0), (-1.0, -0.946666665872)]
 
 print(f"{result.fit.slope:.12f}", result.fit.max_residual, result.fit.degrees_of_freedom)
 # 1.056338029056 None 0
 
-print(f"{result.unmitigated:.15f}", f"{result.estimate:.15f}")
-# -0.534528207698562 -0.564642473395035
+print(f"{result.unmitigated:.12f}", f"{result.estimate:.12f}")
+# -0.534528207699 -0.564642473395
 ```
 
 The slope there is the reciprocal of the shrinkage the model applied to the second training

@@ -532,10 +532,22 @@ def test_coverage_aggregation_uses_the_producers_locked_environment() -> None:
         )
         assert not any("pip install" in step.get("run", "") for step in steps)
     aggregate = jobs["coverage"]
-    assert aggregate["needs"] == ["prepare-source", "coverage-plan", "coverage-shard"]
+    assert aggregate["needs"] == [
+        "prepare-source",
+        "coverage-plan",
+        "coverage-shard",
+        "browser-tests",
+        "ftqc-reference",
+        "graphviz-render",
+    ]
     assert aggregate["timeout-minutes"] == 20
     commands = [step.get("run", "") for step in aggregate["steps"]]
-    assert "test '${{ needs.coverage-shard.result }}' = success" in commands
+    assert (
+        "test '${{ needs.coverage-shard.result }}' = success && "
+        "test '${{ needs.browser-tests.result }}' = success && "
+        "test '${{ needs.ftqc-reference.result }}' = success && "
+        "test '${{ needs.graphviz-render.result }}' = success"
+    ) in commands
     assert "python tools/ci/check_coverage.py" in commands
 
 
@@ -606,6 +618,65 @@ def test_docker_identity_consumes_complete_security_query_before_selection(
         assert result.returncode == 0, result.stderr
         expected = "1003:1004" if security == "rootful" else "0:0"
         assert result.stdout == expected
+
+
+@pytest.mark.parametrize("fault", [False, True])
+def test_offline_manifest_accepts_resource_metadata_but_checks_dependencies(
+    tmp_path: Path, fault: bool
+) -> None:
+    original = '[project]\nlicense = "Apache-2.0"\ndependencies = ["torch>=2.13"]\n'
+    image = tmp_path / "image.toml"
+    image.write_text(original)
+    checkout = tmp_path / "checkout.toml"
+    updated = original.replace('"Apache-2.0"', '"Apache-2.0 AND CDDL-1.0"')
+    updated += '[tool.setuptools.package-data]\nflagquantum = ["drawer/_assets/*.pl"]\n'
+    if fault:
+        updated = updated.replace("torch>=2.13", "torch>=2.14")
+    checkout.write_text(updated)
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / ".github/actions/offline-cpu/check_manifest.py"),
+            str(checkout),
+            str(image),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode == int(fault), result.stderr
+
+
+@pytest.mark.parametrize("runtime_change", [False, True])
+def test_offline_manifest_separates_static_tools_from_test_dependencies(
+    tmp_path: Path, runtime_change: bool
+) -> None:
+    original = (
+        '[project]\ndependencies = ["torch>=2.13"]\n'
+        "[project.optional-dependencies]\n"
+        'dev = ["ruff>=0.15.0", "black>=24.1.0", "mypy>=2.0.0", "pytest>=7"]\n'
+    )
+    image = tmp_path / "image.toml"
+    image.write_text(original)
+    updated = original.replace("ruff>=0.15.0", "ruff>=0.16.10")
+    updated = updated.replace("black>=24.1.0", "black>=26.10.1")
+    updated = updated.replace("mypy>=2.0.0", "mypy>=2.4.1")
+    if runtime_change:
+        updated = updated.replace("pytest>=7", "pytest>=9")
+    checkout = tmp_path / "checkout.toml"
+    checkout.write_text(updated)
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / ".github/actions/offline-cpu/check_manifest.py"),
+            str(checkout),
+            str(image),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode == int(runtime_change), result.stderr
 
 
 @pytest.mark.parametrize(

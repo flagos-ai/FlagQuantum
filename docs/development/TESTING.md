@@ -1,5 +1,20 @@
 # FlagQuantum Testing Manual
 
+The single `ftqc-reference-plan` job prepares the reference environment and
+collects the 32 exact test partitions. It publishes a wheelhouse and frozen
+source inputs bound to the source SHA, workflow run and attempt. Each reference
+job downloads the producer artifact by ID with digest mismatch treated as an
+error, verifies the manifest and file checksums, then installs its wheels with
+`--no-index --no-deps` into a fresh environment. Project editables come from the
+consumer checkout. Missing or changed inputs fail the job before pytest.
+
+Generated Python entry points in the source-tool targets are rebound to the
+consumer interpreter. Frozen reference sources remain byte-identical. The six
+browser drawing files run in `browser-tests`, with coverage included in the
+final coverage gate. Source preparation and wheel resolution happen once per
+run. The new runner path needs measured durations before any wall-clock
+improvement can be claimed.
+
 This is the human-facing testing entry point for FlagQuantum. It explains which
 tests to run for daily development, local runtime work, distributed CPU
 semantics, real accelerator work, multi-node work, and benchmark release
@@ -99,7 +114,8 @@ performance measurements or a guaranteed total time for the full CI workflow.
 
 ```bash
 python -m pytest -m "smoke or unit" -q
-python -m pytest -m "integration and not slow" -q
+python -m pytest -m "integration and not slow and not graphviz_render" -q
+python -m pytest -m "ftqc_reference and not graphviz_render" -q
 python -m pytest -m "distributed_cpu" -q
 python -m pytest -m "distributed_cpu or release_gate or benchmark_contract" -q
 python -m pytest -m "benchmark_contract or release_gate" -q
@@ -131,6 +147,9 @@ so the check is per test rather than per file.
 
 | Marker | Runtime Environment | Proves | Does Not Prove |
 | --- | --- | --- | --- |
+| `notebook` | Jupyter kernel and notebook dependencies. | Notebook execution and retained outputs. | Accelerator capacity or release scalability. |
+| `ftqc_reference` | Isolated pinned Qualtran, Kickmix and scientific reference environment. | Source graph, complex amplitude and resource comparisons. | Hardware performance or G3 acceptance. |
+| `graphviz_render` | Isolated environment with the pinned external Graphviz `dot` executable. | SVG rendering through the real Graphviz binary, including notebook display paths that render diagrams. | DOT/source generation alone, which remains a pure-Python dependency, or any QPU behavior. |
 | `smoke` | Fast local CPU; no subprocess, GPU, or benchmark run. | Importability, minimal `fq.Circuit`, expectation, and autograd health. | Planner completeness, distributed semantics, performance, or release readiness. |
 | `openfermion` | Isolated optional workflow with real OpenFermion 1.7.1 on Python 3.10/3.12. | Ordered operator conversion, matrix agreement and round trips at the explicit migration boundary. | Native dependency requirements, upstream execution support, or full OpenFermion compatibility. |
 | `unit` | Fast local CPU pure logic. | IR, planner, audit, metadata, helper, and schema logic in isolation. | Runtime integration, process-group behavior, accelerator execution, or benchmark truth. |
@@ -260,9 +279,11 @@ entry point for every change.
 python tools/ci/ci_tier.py pr-default
 ```
 
-This runs `smoke or unit`. It must stay fast, local, and free of torchrun, GPU,
-benchmark generation, or distributed setup. The baseline must not require torchrun, process groups, benchmark execution,
-GPU hardware, or distributed setup.
+This runs `(smoke or unit) and not ftqc_reference and not graphviz_render`. It
+must stay fast, local, and free of torchrun, GPU, benchmark generation, or
+distributed setup, and the external Graphviz binary. The baseline must not
+require torchrun, process groups, benchmark execution, GPU hardware, or
+distributed setup.
 
 ### Attributing A Failure To A Change
 
@@ -554,7 +575,7 @@ pushes run the installed-wheel acceptance job instead of another full matrix;
 manual full validation remains available. See [the PR and main policy](CI_MERGE_QUEUE.md).
 
 GPU and multi-node tiers must run on explicitly provisioned environments.
-The checked-in `ci.yml` defines thirty-four jobs:
+The checked-in `ci.yml` defines thirty-eight jobs:
 
 - `pre-commit`: source-file hygiene hooks, using the same action as the manual
   diagnostics workflow;
@@ -572,6 +593,7 @@ The checked-in `ci.yml` defines thirty-four jobs:
 - `quality-provenance`: the existing performance-evidence provenance tests;
 - `quality-evidence-origins`: recorded evidence revision origin validation.
   All four quality jobs retain full Git history for their existing checks;
+- `ftqc-reference`: locked-source comparisons and declared numerical dependencies in an isolated environment;
 - `native-fermion`: independent Ubuntu source installations on Python 3.10 and
   3.12, testing the native fermion workflow without optional science packages
   before installing PySCF and requiring three real RHF cases to pass;
@@ -643,12 +665,28 @@ The checked-in `ci.yml` defines thirty-four jobs:
 - `distributed-cpu-shard`: partitions of the `pr-distributed` tier — CPU
   distributed semantics and release-contract checks — run separately from the core matrix;
 - `coverage-plan`: one complete collection of the maintained coverage selection,
-  partitioned in bounded file batches into at most 256 nonempty shards, with hosted fork jobs retaining their existing admission buckets;
+  partitioned in bounded file batches into at most 128 nonempty shards, with
+  hosted fork jobs retaining their existing admission buckets;
 - `coverage-shard`: execute the explicit node list for each planned partition
   under the unchanged marker expression on separate runners;
+- `browser-tests`: the complete drawer browser comparison in a minimal
+  environment containing the project, CPU PyTorch, pytest, NumPy, locked
+  Qualtran and the browser. Tests that invoke the external `dot` executable
+  belong to the separate rendering lane, while the frozen reference environment
+  retains the Python `graphviz` package because its upstream notebooks import
+  it. This producer fetches only the three frozen Qualtran drawing assets and
+  pinned D3 library instead of preparing the complete reference-source and
+  source-tool profile;
+- `graphviz-render`: the isolated renderer for tests carrying
+  `graphviz_render`. It installs the pinned external Graphviz 14.1.2 binary
+  without root, verifies both `dot -V` and an SVG smoke render, then runs the
+  marked SVG and notebook rendering checks across six hosted-runner shards. The
+  shard count includes time for the shared environment restore and coverage
+  publication so that each job remains below the ten-minute job boundary;
 - `coverage`: the required aggregation gate, which combines all raw coverage
-  data files before enforcing the floors in `contracts/coverage-policy.toml`
-  with `tools/ci/check_coverage.py`;
+  data files from native, browser, reference and Graphviz-render producers
+  before enforcing the floors in `contracts/coverage-policy.toml` with
+  `tools/ci/check_coverage.py`;
 - `supply-chain`: `pip-audit`, `bandit`, and a validated CycloneDX SBOM;
 - `ci-complete`: the single required CI complete gate, which requires every other
   CI job to succeed, including source hygiene, optional SDK matrices, wheel builds
@@ -685,7 +723,7 @@ Trusted core and runtime suites use the qualified A800 image caches. The
 locked core images still prove the absence of NumPy and optional frameworks.
 Quality and online SDK downloads use hosted runners. Coverage and distributed
 CPU work use the locked coverage image on the generic CPU pool.
-Trusted manual CI runs use the same qualified CPU pool and 256-partition coverage
+Trusted manual CI runs use the same qualified CPU pool and 128-partition coverage
 plan as same-repository pull requests. Fork pull requests retain hosted runners
 and 16 partitions. Manual runs continue to include slow tests; the runner choice
 does not change the collected selection, time limits, or coverage thresholds.
@@ -790,6 +828,19 @@ route.
 `scheduled-hardware.yml` is the explicit self-hosted GPU and manual multi-node
 entrypoint. A skipped hardware test remains wiring information only, never
 execution proof.
+
+`cpu-nightly.yml` schedules the existing CPU nightly tier on weekdays at 11:00
+UTC and supports explicit maintainer dispatch. It uses a hosted Ubuntu runner,
+the existing isolated Python/CPU Torch actions, native test extras and the
+policy-owned FTQC references. Native reference imports are checked before
+execution; external Graphviz is excluded with `graphviz_render` and remains
+owned by the isolated PR rendering lane. Pytest runs serially with slow CPU
+cases included; the existing tier excludes benchmark contracts, scalability,
+hardware/multi-node tests and external Graphviz rendering. The 120-minute job
+and 90-minute test step are bounded. This independent entry adds no pull-request
+trigger or required check, and never cancels an older main reading. Its
+[source workflow audit](CPU_NIGHTLY_WORKFLOW_AUDIT.md) distinguishes local
+dispatch verification from an actual complete hosted-suite result.
 
 | CI Tier | Trigger Condition | Command | Blocks Ordinary PRs | Proof Boundary |
 | --- | --- | --- | --- | --- |
@@ -989,6 +1040,38 @@ recorded in `docker/ci/images.lock`. Successful cache qualification and CI on th
 updated revision remain merge prerequisites until their evidence is recorded.
 
 
+## FTQC compiler reference comparisons
+
+The `ftqc_reference` marker selects comparisons against Qualtran 0.7.0 and
+Kickmix 0.1.dev0, plus field arithmetic comparisons using galois 0.4.11.
+These packages are test dependencies only. Qualtran
+supplies independent source gate graphs and resource models. Kickmix runs the
+emitted KMX stream in an independent simulator. The compiler and its native
+tests retain their usual dependencies. The required hosted comparison job
+installs the pinned releases from PyPI on Python 3.12 and checks that both
+reference modules import before running the marked tests. Qualtran's published wheel
+metadata declares Cirq and NumPy; Kickmix declares NumPy.
+
+To run the comparison job locally with Python 3.12:
+
+```bash
+python -m pip install -e '.[dev]'
+python tools/architecture/check_dependency_policy.py --print-test-environment ftqc-reference > /tmp/fq-ftqc-reference.txt
+python -m pip install -r /tmp/fq-ftqc-reference.txt
+python tools/architecture/check_dependency_policy.py --print-test-environment ftqc-reference-tensor > /tmp/fq-tensor-reference.txt
+python -m pip install --no-deps --target ../ftqc-reference-env/tensor-reference-deps -r /tmp/fq-tensor-reference.txt
+python -m pytest -m ftqc_reference -q
+```
+
+The tensor diagonal, column and rank-reduction comparisons require their original
+Quimb 1.15.0 source. Their module-scoped fixture loads that isolated target and
+restores the prior Quimb modules afterward. Qualtran comparisons retain Quimb
+1.11.2. CI prepares both releases once in the shared reference artifact.
+
+The reference objects stay in test functions and helpers. Retiring either
+dependency requires replacing its corresponding source graph or execution
+checks with an independent oracle.
+
 ## CPU runner routing and reliability
 
 Trusted same-repository PRs run distributed and coverage suites on the
@@ -1110,8 +1193,9 @@ from replacing another job artifact.
 
 ### Filling the existing CPU allocation
 
-The `coverage-plan` job collects the original marker selection once, then assigns
-file batches of at most 16 tests by estimated duration to at most 256 nonempty shards.
+The `coverage-plan` job collects the original marker selection once on the large
+qualified BW1100 pool, then assigns file batches of at most 16 tests by estimated
+duration to at most 128 nonempty shards.
 Trusted PRs and manual runs use the admitted self-hosted pools; fork jobs use the
 existing bounded hosted buckets. Each selected node appears exactly once in the
 plan. Coverage data stays under the runner temporary directory, outside the
@@ -1239,7 +1323,7 @@ test workflows, and fork PRs cannot reach qualification on a self-hosted runner.
 
 ### Avoiding idle Runtime capacity and audit setup exhaustion
 
-Coverage has a collection dependency: its 256 matrix jobs are created only after
+Coverage has a collection dependency: its 128 matrix jobs are created only after
 the complete source-bound plan is published. A measured snapshot grew from about
 35 active jobs to 208 after this dependency completed; 35 is not a repository-wide
 self-hosted concurrency limit. Runtime previously queued all 128 partitions on
@@ -1247,7 +1331,7 @@ sixteen A800 registrations while the larger general CPU pool became idle again.
 
 The [per-registration cache record](migration/ci-cpu-cache-qualification.json)
 binds successful read-only probes to their workflow source and the current image
-lock. Runtime's 96 additional recipients are selected only from that record;
+lock. Runtime's 92 fixed recipients are selected only from that record. Six formerly offline fixed selections use the existing A800 pool, keeping Core's dedicated slots separate;
 o runner labels, services, CPU quotas or memory quotas change. Replay of the
 original 14,260-case inventory with the existing weights keeps all thirty actual
 sole-heavy Runtime selections inside the reserved first 32 A800 partitions.
@@ -1290,3 +1374,51 @@ checkout checks still gate every test. Standard YAML anchors reuse identical
 step definitions. The existing serial BW recipient for invalid embedding angles
 moves to the qualified BW2 cpu16 service after BW14 cpu16 became unavailable;
 the four-CPU/24-GiB admission and complete workload remain unchanged.
+
+The integrated FTQC release wheels measured on manylinux and macOS are about
+6.9 MB and 6.8 MB respectively. Distribution inspection enforces compressed-size
+budgets of 10,000,000 bytes
+for wheels and 8,000,000 bytes for source archives. It reports actual sizes,
+budgets and the five largest uncompressed members for growth review, while
+continuing to reject repository-only content and bundled PyTorch libraries.
+Locked CPU image reuse compares installation requirements and build settings.
+License metadata and package resource declarations come from the checkout's
+editable installation and do not require a new dependency image.
+
+The `ftqc-reference` matrix runs the tests carrying `ftqc_reference` that do not
+also require external Graphviz across 32 deterministic partitions on the
+trusted CPU pool. Each partition has a 90-minute limit and records line
+coverage. The six drawer browser files run as one separate minimal-environment
+producer, and `graphviz_render` runs in six further shards with the pinned
+external binary. This keeps Chrome, SVG rendering and their assets out of every
+reference partition while bounding each renderer job below ten minutes.
+Reference jobs cache pip/npm download bytes by dependency configuration and
+frozen source archives by source inventory. Isolated source-tool installations
+also reuse pip download bytes with pinned requirements and separate target
+directories. They still create private Python
+environments, install dependencies, run pip consistency checks, and verify
+source contents. Resource and per-test timing reports are retained for seven
+days, including failed runs. These caches reduce repeated setup work while the
+trusted CPU pool determines reference concurrency. Increasing the shard count
+still requires measuring the added setup overhead before changing capacity.
+Reference coverage also uses the Python 3.12 sysmon core. A Linux distillation
+reference witness recorded identical executed-line sets under ctrace and
+sysmon, across 2,413 measured files and 8,547 executed lines. Its pytest
+execution took 6.76 seconds with ctrace and 4.12 seconds with sysmon. This
+single-case measurement does not establish a full-suite speedup.
+Each reference partition invokes `python tools/ci/ci_tier.py pr-ftqc-reference`
+with `--plan-shard`, its shard count and index. The `ftqc-reference-plan` job
+collects the complete marker selection once and publishes all 32 manifests.
+Each executor verifies the manifest source SHA, shard coordinates, node count
+and content hash before collecting only its selected node IDs. This preserves
+the existing duration-balanced assignments while avoiding 32 full repository
+collections. Collection failures and original test outcomes remain failures.
+The planner starts after source publication, concurrently with native coverage
+planning. Its artifact is mandatory for every reference partition and the
+final CI gate. The full-pipeline latency reduction must be measured in CI.
+The coverage gate requires every native and reference partition to succeed and
+verifies their complete artifact inventory before combining measurements.
+The default native selection is
+`python -m pytest -m "(smoke or unit) and not ftqc_reference and not graphviz_render" -q`.
+
+Set `FLAGQUANTUM_CHROME` to a local Chrome executable to run the offline drawer browser integration tests.

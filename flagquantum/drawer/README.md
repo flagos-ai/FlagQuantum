@@ -5,6 +5,17 @@ never executes a model, compiles quantum gates, chooses devices or submits jobs.
 Circuit semantics come from Core IR and its operator schema. Existing legacy
 operation-history adaptation stays in `circuits/ir_adapter.py` for text/Matplotlib.
 
+Typed component graphs can also be inspected as generation-delimited text.
+This view lists every incoming and outgoing register connection and retains
+instance labels returned by selective expansion.
+
+```python
+from examples.algorithms.register_graphs import parallel_program
+from flagquantum.drawer.component_debug_text import format_component_debug_text
+
+print(format_component_debug_text(parallel_program()))
+```
+
 ## Existing workflows
 
 ```python
@@ -181,3 +192,298 @@ validation and composes that renderer. The owned flaghybrid.sty supplies separat
 TeX box registers. Font selection stays local to the generated hybrid figure,
 preserving the enclosing paper's sans-serif default; upstream
 yquant/PlotNeuralNet sources and licenses remain unmodified.
+
+## Declared resource call graphs
+
+Use the existing resource model to export a weighted call graph as Markdown
+or Graphviz DOT. A display depth limit still uses the full declared costs
+for the visible annotations.
+
+```python
+from pathlib import Path
+
+from flagquantum.algorithms.primitives.multiplexers.thc_resource_model import (
+    select_thc_cost,
+)
+from flagquantum.compiler._component_trace.call_graph import modeled_call_graph
+from flagquantum.drawer.call_graph import (
+    export_modeled_call_graph_dot,
+    format_call_graph_markdown,
+    render_call_graph_svg,
+)
+
+model = select_thc_cost(2, 4, 8, 1)
+graph = modeled_call_graph(model)
+print(format_call_graph_markdown(
+    graph.root, graph.direct_calls, graph.leaf_counts, title=lambda node: node.name
+))
+source = export_modeled_call_graph_dot(model, max_depth=1, aggregation="t_and_ccz")
+Path("thc.dot").write_text(source, encoding="utf-8")
+Path("thc.svg").write_bytes(render_call_graph_svg(source))
+```
+
+SVG rendering requires a local Graphviz `dot` executable. Supply an explicit
+path with `executable=` when it is outside PATH. The DOT and Markdown exports
+work independently of Graphviz. Symbolic resource graphs use the same
+formatting functions and preserve their expressions.
+
+## Register musical score layout
+
+Use a verified register construction to obtain logical register lifetimes and
+dependency columns. Each horizontal lane represents a register, including
+registers wider than one qubit. A local register starts at its declaration and
+ends at its release. The lowest free lane is reused for later allocations.
+
+```python
+from pathlib import Path
+
+from tools.synthesis_compiler_examples.local_registers.main import local_composition
+from flagquantum.drawer.register_score import register_program_score
+from flagquantum.drawer.register_score_data import (
+    export_register_score_json,
+    register_score_data,
+)
+from flagquantum.drawer.register_score_html import export_register_score_html
+from flagquantum.drawer.register_score_mpl import draw_register_score
+
+program, helpers = local_composition(overlapping=False, helpers=False)
+score = register_program_score(program, helpers)
+for column in score.columns:
+    print(column.sequence, column.generation, column.step.name, column.lanes)
+data = register_score_data(score)
+Path("register-score.json").write_text(export_register_score_json(data), encoding="utf-8")
+Path("register-score.html").write_text(export_register_score_html(data), encoding="utf-8")
+figure, axes = draw_register_score(data, unit_to_inches=1.1, max_width=18)
+figure.savefig("register-score.svg")
+```
+
+The sequence is the drawing order. Independent operations can share a
+dependency generation. This placement describes register connectivity and
+lifetimes, while the compiler still uses the verified effect order for
+execution. The JSON contains port symbols, vertical connectors, and
+horizontal lifetimes. Quantum registers are the default for plain layouts.
+Typed metadata automatically preserves classical lifetimes. The explicit
+`classical={...}` option marks additional display identities. With
+`flagquantum[viz]` installed, Matplotlib renders the sequential view from the
+same records and returns a caller-owned figure. Increase the figure width for
+dense scores or long register names.
+
+Open the HTML file directly in a browser to switch between sequential and
+dependency columns. Dependency view repacks lanes whose lifetimes overlap
+after projection. The HTML embeds its data and renderer and works offline.
+
+The locked musical-score notebook uses a four-control MultiAnd with one
+negative control. The native score uses the same ladder stages as the
+compiler. The prefix results appear as named output lanes. The instance graph
+shows which operation produced and consumed each register value.
+
+```python
+from pathlib import Path
+
+from flagquantum.drawer.call_graph import render_call_graph_svg
+from flagquantum.drawer.register_graph import export_register_graph_dot
+from flagquantum.drawer.register_score import multi_and_register_score
+from flagquantum.drawer.register_score_data import (
+    export_register_score_json,
+    register_score_data,
+)
+from flagquantum.drawer.register_score_html import export_register_score_html
+from flagquantum.drawer.register_score_mpl import draw_register_score
+
+score = multi_and_register_score((1, 1, 0, 1))
+source = export_register_graph_dot(score)
+Path("multi-and-graph.dot").write_text(source, encoding="utf-8")
+Path("multi-and-graph.svg").write_bytes(render_call_graph_svg(source))
+data = register_score_data(score)
+Path("multi-and.json").write_text(export_register_score_json(data), encoding="utf-8")
+Path("multi-and.html").write_text(export_register_score_html(data), encoding="utf-8")
+figure, _ = draw_register_score(data)
+figure.savefig("multi-and.svg")
+```
+
+Custom Matplotlib port presentation uses `draw_register_score(data,
+port_drawer=paint)`. The callback receives an Axes and the existing ScorePort
+record for every port. Delegate ordinary glyphs to `draw_register_score_port`.
+Records keep positive row y coordinates, with Matplotlib using their negation.
+The caller supplies the painter again after loading portable JSON. A runnable
+example and source pixel comparisons are in
+[REGISTER_SCORE_SYMBOL_ADJOINT.md](../../docs/development/REGISTER_SCORE_SYMBOL_ADJOINT.md).
+
+Connector label presentation uses `label_drawer(ax, connector)` on the same
+renderer. Delegate ordinary Text labels to `draw_register_score_label`. Nonempty
+labels run after their connector line and before every port. The Matplotlib
+label position is `(connector["x"], 0.5 - connector["bottom_y"])`. The linked
+symbol guide includes an executable label-painter example and source comparisons.
+
+## Typed component scores
+
+`component_score.component_register_score` projects existing Core typed calls into
+the register-score layout without executing or decomposing them. Optional step
+styles and wire-symbol suppliers belong to presentation. See the executable
+[component score workflow](../../docs/development/COMPONENT_REGISTER_SCORE.md)
+for ordering, lifetime ownership, locked-source comparisons and current limits.
+
+## Tensor-network incidence inspection
+
+`tensor_network.tensor_index_occurrences`, `export_tensor_network_dot` and
+`draw_tensor_network` consume existing Simulation tensor nodes and optional
+register-index names. They preserve each tensor axis, including trace axes,
+hyperedges and scalar vertices, without reading numerical data or contracting.
+See the [executable workflow and source comparisons](../../docs/development/TENSOR_NETWORK_INSPECTION.md).
+DOT export needs no external tool; plotting returns a caller-owned Matplotlib
+figure. This is topology inspection, with no Quimb layout/performance claim.
+
+
+The original browser example is checked in at
+`tests/fixtures/register_score/example.json`, with source attribution alongside.
+Its byte identity, pre-flavor horizontal lines and string connector labels are
+accepted through native JSON/HTML export and the browser HTTP form. Run
+`python -m pytest tests/unit/test_drawer_score_asset.py -q` for the offline check.
+REGISTER_SCORE_ANIMATION.md records frozen HTML/browser comparison and the
+separate structured Matplotlib boundary.
+
+
+Mixed component scores accept Core-owned CBit and quantum words, including
+zero-width quantum scalars. Empty arrays have no lanes. Completed lifetimes retain
+the storage flavor selected at allocation, including quantum-to-classical lane
+reuse. Classical integer metadata is supported by direct layout and remains
+outside Core executable admission. COMPONENT_REGISTER_SCORE.md contains a runnable
+measurement example, source comparisons and separate resource accounts.
+Source adjacency order and long-label overdraw now pass direct ordered/pixel
+comparisons, with only owned boundary text adapted. General foreign graph and
+arbitrary serialized-symbol admission remain open. Run `python -m pytest tests/unit/test_drawer_mixed_score.py -q`
+in the locked reference environment.
+
+
+Metadata-backed component scores now use declaration names and row-major indices
+in the default symbol path, including comma-space formatting for multidimensional
+indices. Long default titles follow the source eight-characters-plus-two-periods
+rule. Titles use native function names. Existing explicit styles and both symbol
+callbacks retain precedence. Run
+`python -m pytest tests/unit/test_drawer_default_symbols.py -q` in the locked
+reference environment. COMPONENT_REGISTER_SCORE.md records native naming
+adaptations and remaining foreign graph/serialized-symbol boundaries.
+
+
+Independent allocation roots now follow first connection encounter order.
+The same helper orders geometry and portable glyph traversal, including idle
+input boundaries at their source topological position. Run
+`python -m pytest tests/unit/test_drawer_root_order.py -q` in the locked reference
+environment for 130 cases. COMPONENT_REGISTER_SCORE.md records the native naming
+and isolated zero-port insertion adaptations plus remaining admission gaps.
+
+
+## Resource flame graph data
+
+`flame_graph.iter_flame_graph_data` streams ordered folded T-cost paths from the
+existing call graph and a full-subtree cost map. Repeated edges repeat entire
+subtrees, while visible depth cutoffs preserve full cost annotations. Compiler
+retains model evaluation and synthesis precision. The executable workflow,
+source definition table and separate primitive/model counts are in
+[RESOURCE_FLAME_GRAPH.md](../../docs/development/RESOURCE_FLAME_GRAPH.md).
+Run `python -m pytest tests/unit/test_drawer_flame_graph.py -q` with the locked
+reference environment for exact source row-order comparisons. Caller-supplied
+native names and explicit T-terminal recognition replace source class reflection.
+
+
+`iter_resource_flame_graph_data` now composes native declarations with full
+precision-sensitive terminal costs and source-equivalent default visible leaves.
+`render_flame_graph_svg` streams those rows into an explicit local FlameGraph
+executable, with a timeout and cleanup on every exit path. Callers own persistent
+files. Run `python -m pytest tests/unit/test_resource_flame_workflow.py tests/unit/test_drawer_flame_svg.py -q` in the locked reference environment.
+RESOURCE_FLAME_GRAPH.md records the native naming/executable adaptations,
+reference asset identities and pending interactive browser inspection.
+
+
+Automatic compound roots now use the same Compiler decomposition recipes as
+QEC costing. Exact/approximate register swaps, conjunctions, controlled phases,
+controlled rotations and predicate wrappers retain full precision costs under
+visible cutoffs. Run `python -m pytest
+tests/unit/test_resource_flame_decomposition.py -q` for 148 source-backed cases.
+RESOURCE_FLAME_GRAPH.md records the corrected previous zero-cost witnesses and
+separate physical/terminal/QEC resource conventions.
+
+
+Default resource flame titles now use compact native constructor fields,
+recursing through existing resource wrappers. Component names and custom string
+methods retain precedence. Tuple lengths, array shapes and two-digit float
+formatting follow the frozen source rules. The explicit title callback controls
+application labels. Run `python -m pytest tests/unit/test_resource_flame_labels.py -q`
+for naming, default-path row parity and collision/format validation.
+
+## Resource call-graph notebook
+
+`examples/notebooks/resource_call_graphs.ipynb` demonstrates the complete native
+symbolic graph, SVG-byte export and per-node annotation workflow. The standalone
+entry is `python -m examples.algorithms.resource_call_graphs`. Compiler supplies
+declarations and recursive costs. Drawer supplies DOT, title/annotation hooks
+and SVG rendering. The synthetic atomic declaration costs 100T and the root
+costs 100*n + 600T. Physical instruction counts are separate.
+[CALL_GRAPH_NOTEBOOK.md](../../docs/development/CALL_GRAPH_NOTEBOOK.md) records
+all seven source cells, native layout/name adaptations and real-kernel evidence.
+
+The full locked call-graph test file runs original assertions through native
+producers in `tests/unit/test_call_graph_source_tests.py`, alongside independent
+source-only executions. Test-boundary HTML presentation and declared-width
+fixture adaptations are documented in
+[CALL_GRAPH_SOURCE_TESTS.md](../../docs/development/CALL_GRAPH_SOURCE_TESTS.md).
+Generic production factory admission retains its separate scope.
+
+Existing concrete modeled call graphs and caller-supplied symbolic cost tables
+share `format_call_graph_cost_data`. It accepts existing Compiler metric keys,
+preserves annotation order and warns for unknown metrics. The source definition
+map, runnable example, native adaptations and acceptance evidence are recorded
+in [CALL_GRAPH_COST_DATA.md](../../docs/development/CALL_GRAPH_COST_DATA.md).
+
+`export_resource_call_graph_dot` composes typed Compiler resource recipes and
+QEC queries with an explicit peak-width provider. Display cutoffs retain full
+costs, and `None` preserves a sparse width query. Source-asset tests use this
+production entry for their cost annotations. The runnable workflow and source
+comparison are in
+[RESOURCE_CALL_GRAPH_FACTORY.md](../../docs/development/RESOURCE_CALL_GRAPH_FACTORY.md).
+
+Call-graph exporters accept `details` and `node_properties` callbacks. Details
+select the source rectangular title/detail label. Complete properties replace
+default labels and styles. Only visible nodes receive presentation callbacks.
+[CALL_GRAPH_NODE_PROPERTIES.md](../../docs/development/CALL_GRAPH_NODE_PROPERTIES.md)
+contains the runnable example and unchanged-source comparisons.
+
+Approximate exchange and fanout now use native automatic connection widths.
+The shared Compiler projection preserves idle-wire liveness, split/join views
+and direction-specific fanout identities. Width and QEC caches retain their
+independent visitation. See
+[APPROXIMATE_SWAP_WIDTH.md](../../docs/development/APPROXIMATE_SWAP_WIDTH.md)
+for the modern/legacy Fanout accounting difference, source fallback and
+`python -m pytest tests/unit/test_approximate_swap_width.py -q`.
+
+Addition presentation is owned by `addition_symbols.py`. Its callback plugs into
+`register_score_data` with explicit `add`, `out_of_place_add` and `constant_add`
+display steps. It preserves source port directions and sum labels. The catalog
+in `examples/algorithms/addition_catalog.py` and the register-addition notebook
+compose existing Core metadata, Compiler declarations and Drawer rendering.
+Execution continues through the existing addition append examples.
+
+Component summaries use `format_component_summary` from
+`flagquantum.drawer.component_debug_text`. For `parallel_program()` the result
+is `ComponentProgram([5 components...])`. The count describes the selected
+function body before expansion and counts repeated calls separately.
+
+`arithmetic_symbols.py` supplies multiplication formula labels to the existing
+register-score layout. It owns labels and lifetime arrows while Compiler owns
+the arithmetic. The complete eight-class source geometry comparisons are in
+`tests/unit/test_multiplication_foreign_file.py`.
+
+`subtraction_symbols.py` supplies typed `subtract` and `subtract_from` display
+labels to the register symbol supplier of `register_score_data`. It retains a/b
+formulas and directional glyphs. Compiler owns subtraction semantics and
+workspace. Run `python -m pytest tests/unit/test_subtraction_symbols.py -q` for
+original symbol and complete register-score geometry comparisons.
+
+## Symbolic register presentation
+
+Internal component scores preserve symbolic word widths as Core metadata.
+`component_register_score` lays out finite-shape logical calls, and the existing
+JSON, HTML and DOT exporters display those widths without allocating physical
+wires. `tests/unit/test_lifetime_symbols.py` compares actual pinned Allocate and
+Free factory geometry, width labels and closed lifetimes. Physical Program
+binding keeps its separate concrete descriptor validation.

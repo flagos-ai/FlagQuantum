@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable, Sequence
+from dataclasses import replace
 from typing import Any, cast
 
 import torch
@@ -173,11 +174,18 @@ def _channel_operators(
 def _read_classical_bits(ir: CircuitIR) -> frozenset[int]:
     """Return every classical bit some instruction conditions on."""
 
+    from flagquantum.core.classical_dataflow import parse_classical_xor
+
     return frozenset(
         bit
         for instruction in ir
         for clause in _condition_clauses(instruction)
         for bit, _value in clause
+    ) | frozenset(
+        bit
+        for instruction in ir
+        if instruction.name == "classical_xor"
+        for bit in parse_classical_xor(instruction).sources
     )
 
 
@@ -199,6 +207,13 @@ def _execute_density(ir: CircuitIR, rho: torch.Tensor) -> torch.Tensor:
     probability is discarded.
     """
 
+    if any(
+        instruction.name == "classical_xor" and _condition_clauses(instruction)
+        for instruction in ir
+    ):
+        from flagquantum.core.classical.control import validate_classical_control
+
+        validate_classical_control(ir.instructions, n_qubits=ir.n_wires)
     tracked = _read_classical_bits(ir)
     if tracked and rho.shape[0] > 1:
         # Two batch rows that measure the same qubit can record different bits, so
@@ -214,6 +229,14 @@ def _execute_density(ir: CircuitIR, rho: torch.Tensor) -> torch.Tensor:
     return _execute_density_ensemble(ir, rho, tracked)
 
 
+def _condition_holds(
+    record: dict[int, int], clauses: tuple[tuple[tuple[int, int], ...], ...]
+) -> bool:
+    return not clauses or any(
+        all(record.get(bit) == value for bit, value in clause) for clause in clauses
+    )
+
+
 def _execute_density_ensemble(
     ir: CircuitIR,
     rho: torch.Tensor,
@@ -226,13 +249,37 @@ def _execute_density_ensemble(
     for instruction in ir:
         metadata = instruction.metadata
         clauses = _condition_clauses(instruction)
+        if clauses:
+            for _item, record in ensemble:
+                for bit in {bit for clause in clauses for bit, _value in clause}:
+                    if bit not in record:
+                        raise ValueError(
+                            f"classical bit {bit} was read before measurement"
+                        )
+        if instruction.name == "classical_xor":
+            from flagquantum.core.classical_dataflow import parse_classical_xor
+
+            operation = parse_classical_xor(instruction)
+            ensemble = [
+                (
+                    (item, {**record, operation.target: operation.evaluate(record)})
+                    if _condition_holds(record, clauses)
+                    else (item, record)
+                )
+                for item, record in ensemble
+            ]
+            continue
         if metadata.get("is_dynamic") and instruction.name == "measure":
             bit = int(metadata.get("classical_bit", instruction.wires[0]))
             if bit not in tracked:
                 both = (_projector(0, dtype, device), _projector(1, dtype, device))
                 ensemble = [
                     (
-                        apply_kraus_density(item, both, instruction.wires, n_wires),
+                        (
+                            apply_kraus_density(item, both, instruction.wires, n_wires)
+                            if _condition_holds(record, clauses)
+                            else item
+                        ),
                         record,
                     )
                     for item, record in ensemble
@@ -240,6 +287,9 @@ def _execute_density_ensemble(
                 continue
             spread: list[tuple[torch.Tensor, dict[int, int]]] = []
             for item, record in ensemble:
+                if not _condition_holds(record, clauses):
+                    spread.append((item, record))
+                    continue
                 for outcome in (0, 1):
                     selected = apply_kraus_density(
                         item,
@@ -260,17 +310,32 @@ def _execute_density_ensemble(
             ).reshape(1, 2, 2)
             reset = (_projector(0, dtype, device), flip)
             ensemble = [
-                (apply_kraus_density(item, reset, instruction.wires, n_wires), record)
+                (
+                    (
+                        apply_kraus_density(item, reset, instruction.wires, n_wires)
+                        if _condition_holds(record, clauses)
+                        else item
+                    ),
+                    record,
+                )
+                for item, record in ensemble
+            ]
+            continue
+        if metadata.get("is_channel"):
+            operators = _channel_operators(instruction)
+            ensemble = [
+                (
+                    (
+                        apply_kraus_density(item, operators, instruction.wires, n_wires)
+                        if _condition_holds(record, clauses)
+                        else item
+                    ),
+                    record,
+                )
                 for item, record in ensemble
             ]
             continue
         if clauses:
-            for _item, record in ensemble:
-                for bit in {bit for clause in clauses for bit, _value in clause}:
-                    if bit not in record:
-                        raise ValueError(
-                            f"classical bit {bit} was read before measurement"
-                        )
             matrix = gate_matrix(
                 instruction, bsz=rho.shape[0], device=device, dtype=dtype
             )
@@ -280,20 +345,8 @@ def _execute_density_ensemble(
                         apply_unitary_density(item, matrix, instruction.wires, n_wires),
                         record,
                     )
-                    if any(
-                        all(record.get(b) == v for b, v in clause) for clause in clauses
-                    )
+                    if _condition_holds(record, clauses)
                     else (item, record)
-                )
-                for item, record in ensemble
-            ]
-            continue
-        if metadata.get("is_channel"):
-            operators = _channel_operators(instruction)
-            ensemble = [
-                (
-                    apply_kraus_density(item, operators, instruction.wires, n_wires),
-                    record,
                 )
                 for item, record in ensemble
             ]
@@ -345,10 +398,82 @@ def apply_kraus_density(
         full = expand_operator(op, qubits, n_qubits, dtype=rho.dtype, device=rho.device)
         if full.ndim == 2:
             full = full.expand(rho.shape[0], -1, -1)
-        out = out + _density_bmm(
-            _density_bmm(full, rho), torch.conj(full).transpose(-1, -2)
-        )
+        out = out + _kraus_sandwich(rho, full)
     return out
+
+
+def _kraus_sandwich(rho: torch.Tensor, operator: torch.Tensor) -> torch.Tensor:
+    """Preserve matrix-first complex products for constant CPU row-sparse maps."""
+    if (
+        operator.device.type == "cpu"
+        and operator.dtype in (torch.complex64, torch.complex128)
+        and not operator.requires_grad
+        and bool(torch.all(torch.count_nonzero(operator, dim=-1) <= 1))
+        and bool(torch.all(torch.isfinite(rho)))
+        and bool(torch.all(torch.isfinite(operator)))
+    ):
+        indices = operator.abs().argmax(dim=-1)
+        coefficients = operator.gather(-1, indices.unsqueeze(-1)).squeeze(-1)
+        dimension = rho.shape[-1]
+        selected = rho.gather(
+            -2, indices.unsqueeze(-1).expand(-1, -1, dimension)
+        ).gather(-1, indices.unsqueeze(-2).expand(-1, dimension, -1))
+        # The source contracts the conjugated matrix into the column axes.
+        # Reversing this complex product can change a later integer ceiling.
+        left = coefficients.unsqueeze(-1) * selected
+        return coefficients.conj().unsqueeze(-2) * left
+    return _density_bmm(_density_bmm(operator, rho), operator.conj().transpose(-1, -2))
+
+
+def _hadamard_density_axis(tensor: torch.Tensor, axis: int) -> torch.Tensor:
+    # Adapted from Cirq HPowGate._apply_unitary_, Copyright 2018 The Cirq Developers.
+    # Apache-2.0. Keep the source subtraction/scaling order on each density axis.
+    zero = tensor.select(axis, 0)
+    one = (tensor.select(axis, 1) - zero) * -0.5
+    return torch.stack((zero - one, one), dim=axis) * math.sqrt(2)
+
+
+def _product_density_prefix(
+    ir: CircuitIR, batch_size: int, dtype: torch.dtype, device: torch.device
+) -> tuple[int, torch.Tensor] | None:
+    """Execute independent leading one-qubit gates on explicit zero factors."""
+    if device.type != "cpu" or dtype not in (torch.complex64, torch.complex128):
+        return None
+    prefix = 0
+    for instruction in ir:
+        if (
+            len(instruction.wires) != 1
+            or instruction.metadata.get("is_channel")
+            or _is_dynamic_instruction(instruction)
+        ):
+            break
+        prefix += 1
+    if not prefix:
+        return None
+    zero = torch.zeros(batch_size, 2, 2, dtype=dtype, device=device)
+    zero[:, 0, 0] = 1
+    factors = [zero.clone() for _ in range(ir.n_wires)]
+    for instruction in ir.instructions[:prefix]:
+        wire = instruction.wires[0]
+        factor = factors[wire]
+        if (
+            instruction.name in {"h", "hadamard"}
+            and instruction.matrix is None
+            and not instruction.params
+        ):
+            factors[wire] = _hadamard_density_axis(_hadamard_density_axis(factor, 1), 2)
+        else:
+            matrix = gate_matrix(
+                instruction, bsz=batch_size, device=device, dtype=dtype
+            )
+            factors[wire] = apply_unitary_density(factor, matrix, (0,), 1)
+    product = factors[0]
+    for factor in factors[1:]:
+        dimension = product.shape[-1] * 2
+        product = (product[:, :, None, :, None] * factor[:, None, :, None, :]).reshape(
+            batch_size, dimension, dimension
+        )
+    return prefix, product
 
 
 def density_matrix_from_ir(
@@ -407,6 +532,21 @@ def density_matrix_from_ir(
     else:
         raise TypeError("density_matrix_from_ir expects a Circuit or CircuitIR.")
 
+    if (
+        state.device.type == "cpu"
+        and not state.requires_grad
+        and state.ndim == 2
+        and state.shape[-1] == 2**ir.n_wires
+        and bool(torch.all(state[:, 0] == 1))
+        and bool(torch.count_nonzero(state[:, 1:]) == 0)
+    ):
+        prepared = _product_density_prefix(
+            ir, state.shape[0], target_dtype, target_device
+        )
+        if prepared is not None:
+            prefix, rho = prepared
+            remaining = replace(ir, instructions=ir.instructions[prefix:])
+            return _execute_density(remaining, rho)
     rho = density_matrix(state)
     return _execute_density(ir, rho)
 

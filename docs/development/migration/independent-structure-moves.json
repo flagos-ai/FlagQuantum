@@ -9379,52 +9379,6 @@
       "remaining_imports": "module owners called directly; old private attributes removed; no compatibility facade"
     },
     {
-      "group": "density-instrument-numerics",
-      "old": "flagquantum/runtime/measurements.py",
-      "new": "flagquantum/simulation/density_matrix/__init__.py",
-      "symbols": [
-        "_draw_probability_indices",
-        "_DensityMatrixTarget"
-      ],
-      "split_symbols": [
-        "_draw_probability_indices",
-        "_DensityMatrixTarget"
-      ],
-      "partial": true,
-      "same_import_path": false,
-      "retired_reexports": [
-        "_draw_probability_indices",
-        "_DensityMatrixTarget"
-      ],
-      "retired_private_members": [
-        "_draw_probability_indices",
-        "_DensityMatrixTarget"
-      ],
-      "remaining_imports": "module owners called directly; numerical definitions and old private bindings removed",
-      "compatibility": "internal numerical definitions removed; Runtime keeps lifecycle and results"
-    },
-    {
-      "group": "density-instrument-numerics",
-      "old": "flagquantum/runtime/_terminal_instruments.py",
-      "new": "flagquantum/simulation/density_matrix/__init__.py",
-      "symbols": [
-        "_instrument_probabilities"
-      ],
-      "split_symbols": [
-        "_instrument_probabilities"
-      ],
-      "partial": true,
-      "same_import_path": false,
-      "retired_reexports": [
-        "_instrument_probabilities"
-      ],
-      "retired_private_members": [
-        "_instrument_probabilities"
-      ],
-      "remaining_imports": "module owners called directly; numerical definitions and old private bindings removed",
-      "compatibility": "internal numerical definitions removed; Runtime keeps lifecycle and results"
-    },
-    {
       "group": "dense-probability-numerics",
       "old": "flagquantum/runtime/measurements.py",
       "new": "flagquantum/simulation/numerics/probabilities.py",
@@ -32702,6 +32656,338 @@
       "retirement": "Developer documentation moved with its implementation."
     },
     {
+      "group": "developer-distributions",
+      "old": "flagquantum/testing/_component_count_checks.py",
+      "new": "tools/validation/src/flagquantum_validation/_component_count_checks.py",
+      "compatibility": "none",
+      "symbols": [
+        "check_component_counts",
+        "check_component_example_counts",
+        "counts"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/testing/notebook_execution.py",
+      "new": "tools/validation/src/flagquantum_validation/notebook_execution.py",
+      "compatibility": "none",
+      "symbols": [
+        "execute_notebook"
+      ],
+      "same_import_path": false,
+      "partial": true
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/testing/_physical_operand_cases.py",
+      "new": "tools/validation/src/flagquantum_validation/_physical_operand_cases.py",
+      "compatibility": "none",
+      "symbols": [
+        "broadcast_logic",
+        "read64",
+        "store64",
+        "x_cases_bc",
+        "x_cases_q",
+        "x_list_cases",
+        "z_cases",
+        "z_list_cases"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/testing/_example_protocol_checks.py",
+      "new": "tools/validation/src/flagquantum_validation/_example_protocol_checks.py",
+      "compatibility": "none",
+      "symbols": [
+        "check_component_example_decomposition"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/testing/_circuit_fuzzer.py",
+      "new": "tools/validation/src/flagquantum_validation/_circuit_fuzzer.py",
+      "compatibility": "none",
+      "symbols": [
+        "CircuitFuzzer",
+        "InputSample",
+        "OutputSample",
+        "__copy__",
+        "__deepcopy__",
+        "__enter__",
+        "__exit__",
+        "__getitem__",
+        "__init__",
+        "__setitem__",
+        "_batch",
+        "_failure_detail",
+        "_require_touched",
+        "_sample_lane",
+        "close",
+        "fuzz",
+        "fuzz_current_circuit",
+        "old",
+        "switch_to_new_circuit",
+        "use_circuit_builder",
+        "use_input_and_output_sampler",
+        "use_input_sampler",
+        "use_output_sampler"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/testing/_component_type_checks.py",
+      "new": "tools/validation/src/flagquantum_validation/_component_type_checks.py",
+      "compatibility": "none",
+      "symbols": [
+        "_edges",
+        "check_component_types"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/testing/_example_make.py",
+      "new": "tools/validation/src/flagquantum_validation/_example_make.py",
+      "compatibility": "none",
+      "symbols": [
+        "check_component_example_make"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/testing/example_checks.py",
+      "new": "tools/validation/src/flagquantum_validation/example_checks.py",
+      "compatibility": "none",
+      "symbols": [
+        "CheckResult",
+        "CheckStatus",
+        "RegisterExample",
+        "_check_counts",
+        "_check_types",
+        "check_example"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/testing/_wire_symbols.py",
+      "new": "tools/validation/src/flagquantum_validation/_wire_symbols.py",
+      "compatibility": "none",
+      "symbols": [
+        "assert_register_wire_symbols"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/testing/_component_graph_checks.py",
+      "new": "tools/validation/src/flagquantum_validation/_component_graph_checks.py",
+      "compatibility": "none",
+      "symbols": [
+        "assert_component_decomposition"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/testing/_example_serialization.py",
+      "new": "tools/validation/src/flagquantum_validation/_example_serialization.py",
+      "compatibility": "none",
+      "symbols": [
+        "check_component_example_serialization",
+        "check_component_serialization"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/testing/_component_connection_checks.py",
+      "new": "tools/validation/src/flagquantum_validation/_component_connection_checks.py",
+      "compatibility": "none",
+      "symbols": [
+        "assert_component_connections",
+        "assert_connection_boundaries",
+        "assert_connection_membership",
+        "assert_connection_types",
+        "assert_connection_uses",
+        "assert_connections_compatible"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/testing/_physical_register_fuzz.py",
+      "new": "tools/validation/src/flagquantum_validation/_physical_register_fuzz.py",
+      "compatibility": "none",
+      "symbols": [
+        "assert_fuzz_testing_acts_like",
+        "indentation_fix"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/testing/component_examples.py",
+      "new": "tools/validation/src/flagquantum_validation/component_examples.py",
+      "compatibility": "none",
+      "symbols": [
+        "ComponentDocumentation",
+        "ComponentExample",
+        "_Default",
+        "__call__",
+        "__init__",
+        "__post_init__",
+        "_identity",
+        "component_example",
+        "decorate",
+        "make"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/testing/_classical_action.py",
+      "new": "tools/validation/src/flagquantum_validation/_classical_action.py",
+      "compatibility": "none",
+      "symbols": [
+        "assert_classical_action"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/benchmarking/_adaptive_timing.py",
+      "new": "benchmarks/src/flagquantum_benchmarks/_adaptive_timing.py",
+      "compatibility": "none",
+      "symbols": [
+        "TimingCase",
+        "TimingSample",
+        "_next_repetitions",
+        "measure",
+        "measure_suite",
+        "with_goal",
+        "with_rate"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/benchmarking/_physical_basis_workloads.py",
+      "new": "benchmarks/src/flagquantum_benchmarks/_physical_basis_workloads.py",
+      "compatibility": "none",
+      "symbols": [
+        "body",
+        "simulation_workload",
+        "transpose_workload"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/benchmarking/_timing_report.py",
+      "new": "benchmarks/src/flagquantum_benchmarks/_timing_report.py",
+      "compatibility": "none",
+      "symbols": [
+        "_ratio",
+        "_rounded_si2",
+        "format_suite_timing",
+        "format_timing",
+        "select_benchmarks"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "developer-distributions",
+      "old": "flagquantum/benchmarking/_timing_suite.py",
+      "new": "benchmarks/src/flagquantum_benchmarks/_timing_suite.py",
+      "compatibility": "none",
+      "symbols": [
+        "TimingSuite",
+        "__call__",
+        "__init__",
+        "go",
+        "main",
+        "run",
+        "wrap"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "ecosystem",
+      "old": "flagquantum/testing/notebook_execution.py",
+      "new": "flagquantum/ecosystem/_notebook_execution.py",
+      "compatibility": "none",
+      "partial": true,
+      "symbols": [
+        "execute_notebook_node",
+        "locked_setup"
+      ],
+      "same_import_path": false
+    },
+    {
+      "group": "density-instrument-numerics",
+      "old": "flagquantum/runtime/measurements.py",
+      "new": "flagquantum/simulation/density_matrix/__init__.py",
+      "symbols": [
+        "_draw_probability_indices",
+        "_DensityMatrixTarget"
+      ],
+      "split_symbols": [
+        "_draw_probability_indices",
+        "_DensityMatrixTarget"
+      ],
+      "partial": true,
+      "same_import_path": false,
+      "retired_reexports": [
+        "_draw_probability_indices",
+        "_DensityMatrixTarget"
+      ],
+      "retired_private_members": [
+        "_draw_probability_indices",
+        "_DensityMatrixTarget"
+      ],
+      "remaining_imports": "module owners called directly; numerical definitions and old private bindings removed",
+      "compatibility": "internal numerical definitions removed; Runtime keeps lifecycle and results"
+    },
+    {
+      "group": "density-instrument-numerics",
+      "old": "flagquantum/runtime/_terminal_instruments.py",
+      "new": "flagquantum/simulation/density_matrix/__init__.py",
+      "symbols": [
+        "_instrument_probabilities"
+      ],
+      "split_symbols": [
+        "_instrument_probabilities"
+      ],
+      "partial": true,
+      "same_import_path": false,
+      "retired_reexports": [
+        "_instrument_probabilities"
+      ],
+      "retired_private_members": [
+        "_instrument_probabilities"
+      ],
+      "remaining_imports": "module owners called directly; numerical definitions and old private bindings removed",
+      "compatibility": "internal numerical definitions removed; Runtime keeps lifecycle and results"
+    },
+    {
+      "group": "runtime-direct-seam-retirement",
+      "old": "flagquantum/runtime/dynamic/_conditions.py",
+      "new": "flagquantum/core/classical/control.py",
+      "symbols": [],
+      "partial": true,
+      "retired_private_members": [
+        "instruction_is_dynamic"
+      ],
+      "source_kind": "Retired key-presence predicate delegation; condition validators remain.",
+      "retirement": "All operational callers use existing is_classical_control_instruction. Malformed condition metadata still gets a predicate answer before its later validation boundary."
+    },
+    {
       "group": "simulation/statevector",
       "old": "flagquantum/circuit.py",
       "new": "flagquantum/simulation/statevector/statistics.py",
@@ -34067,6 +34353,30 @@
       "symbols": [],
       "same_import_path": false,
       "compatibility": "none"
+    },
+    {
+      "group": "integration-merge-ownership",
+      "old": "flagquantum/algorithms/primitives/multiplexers/thc_resource_model.py",
+      "new": "flagquantum/algorithms/chemistry/factorization/thc_resource_model.py",
+      "symbols": [
+        "_spatial_orbitals",
+        "thc_rotations_signature",
+        "select_thc_signature",
+        "thc_rotations_cost",
+        "select_thc_cost"
+      ],
+      "compatibility": "none",
+      "same_import_path": false
+    },
+    {
+      "group": "integration-merge-ownership",
+      "old": "flagquantum/compiler/_construction/register_width_model.py",
+      "new": "flagquantum/compiler/construction/register_width_model.py",
+      "symbols": [
+        "estimate_register_program_width"
+      ],
+      "compatibility": "none",
+      "same_import_path": false
     }
   ],
   "retired_namespace_parents": [

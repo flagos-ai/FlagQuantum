@@ -112,6 +112,7 @@ def test_source_artifact_restores_the_exact_tree_and_rejects_another_commit(
         "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_CONFIG_GLOBAL": os.devnull,
         "RUNNER_TEMP": str(temporary),
+        "RUNNER_ENVIRONMENT": "github-hosted",
     }
 
     def git(
@@ -688,6 +689,7 @@ def test_multi_commit_pr_pack_completes_an_older_consumer_without_api(
     git("add", ".")
     git("commit", "-m", "shared baseline")
     git("checkout", "-b", "topic")
+    (source / "topic-payload.dat").write_bytes(large[::-1])
     (source / "cached.txt").write_text("previous published source\n")
     git("add", ".")
     git("commit", "-m", "previous published head")
@@ -698,6 +700,10 @@ def test_multi_commit_pr_pack_completes_an_older_consumer_without_api(
     git("add", ".")
     git("commit", "-m", "earlier unpublished change")
     newer = git("rev-parse", "HEAD").decode().strip()
+    for index in range(6):
+        (source / "recent.txt").write_text(f"recent revision {index}\n")
+        git("add", ".")
+        git("commit", "-m", f"recent repair {index}")
     (source / "late.txt").write_text("last unpublished change\n")
     git("add", ".")
     git("commit", "-m", "last unpublished change")
@@ -749,4 +755,5 @@ def test_multi_commit_pr_pack_completes_an_older_consumer_without_api(
     assert (target / "late.txt").read_text() == "last unpublished change\n"
     assert (target / "main.txt").read_text() == "target-side change\n"
     assert (target / "unchanged.dat").read_bytes() == large
+    assert (target / "topic-payload.dat").read_bytes() == large[::-1]
     assert git("status", "--porcelain", cwd=target).strip() == b""

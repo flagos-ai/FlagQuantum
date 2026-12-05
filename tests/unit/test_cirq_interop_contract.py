@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -10,7 +11,7 @@ pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def _inputs() -> tuple[dict, dict]:
+def _inputs() -> tuple[dict[str, Any], dict[str, Any]]:
     return (
         load_toml(ROOT / "contracts" / "cirq-interop-contract.toml"),
         load_toml(ROOT / "config" / "dependency-policy.toml"),
@@ -19,6 +20,16 @@ def _inputs() -> tuple[dict, dict]:
 
 def test_cirq_interop_contract_is_current() -> None:
     assert contract_errors(*_inputs()) == ()
+
+
+def test_controlled_hadamard_rejects_unapproved_control_contract_drift() -> None:
+    contract, policy = _inputs()
+    entry = next(op for op in contract["operations"] if op["flagquantum"] == "ch")
+    entry["cirq_form"] = "arbitrary_controls"
+    assert (
+        "Cirq controlled-Hadamard contract drifted from Proposal 122"
+        in contract_errors(contract, policy)
+    )
 
 
 def test_contract_rejects_public_api_and_version_drift() -> None:
@@ -32,7 +43,7 @@ def test_contract_rejects_public_api_and_version_drift() -> None:
 
 def test_contract_rejects_incomplete_opcode_partition() -> None:
     contract, policy = _inputs()
-    contract["unsupported"]["flagquantum_opcodes"].remove("sdg")
+    contract["unsupported"]["flagquantum_opcodes"].remove("sx")
     errors = contract_errors(contract, policy)
     assert any("Cirq opcode coverage drifted" in error for error in errors)
 
@@ -48,6 +59,14 @@ def test_symbolic_parameter_extension_is_implemented() -> None:
         "add",
         "mul",
         "neg",
+        "sin",
+        "cos",
+        "exp",
+        "log",
+        "pow",
+        "div",
+        "acos",
+        "floor",
     ]
     assert symbolic_parameters["external_object_retention"] is False
     assert "symbolic_parameters" not in contract["unsupported"]["cirq_features"]
@@ -186,3 +205,12 @@ def test_contract_requires_matrix_gates_to_stay_unsupported() -> None:
     contract["unsupported"]["cirq_features"].remove("matrix_gates")
     errors = contract_errors(contract, policy)
     assert "Cirq matrix gates must remain unsupported until implemented" in errors
+
+
+def test_controlled_y_rejects_unapproved_control_contract_drift() -> None:
+    contract, policy = _inputs()
+    entry = next(op for op in contract["operations"] if op["flagquantum"] == "cy")
+    entry["cirq_form"] = "arbitrary_controls"
+    assert "Cirq controlled-Y contract drifted from Proposal 127" in contract_errors(
+        contract, policy
+    )

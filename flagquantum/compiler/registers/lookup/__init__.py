@@ -1,1 +1,1 @@
-"""Register lookup instruction recipes."""
+"""Internal lookup register decompositions."""

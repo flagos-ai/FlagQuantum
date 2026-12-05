@@ -41,6 +41,7 @@ protected_paths = [
     # team owns these; a change here is coordinated by Integration.
     "docker/**",
     ".dockerignore",
+    ".editorconfig",
     ".env.example",
     ".gitattributes",
     ".gitignore",
@@ -55,9 +56,11 @@ protected_paths = [
     "CONTRIBUTING.md",
     "GOVERNANCE.md",
     "LICENSE",
+    "NOTICE",
     "MANIFEST.in",
     "README.md",
     "SECURITY.md",
+    "SUPPORT.md",
     "tests/conftest.py",
     # The declaration table `tools/release/check_evidence_revisions.py` reads. It records
     # which revisions of the checked-in evidence are obtainable and which are not,

@@ -7,8 +7,9 @@ a threshold the code passes gets reported as a regression. These rules are about
 the workflow's own job graph, which the workflow fully controls, rather than
 about the containers a neighbour happens to be running, which it does not.
 
-Pull requests may reach the explicitly provisioned A800 CPU and GPU jobs.
-Other self-hosted hardware remains available only through its existing triggers.
+Pull requests may reach explicitly provisioned BW1100 CPU jobs and explicitly
+provisioned A800 CPU and GPU jobs. Other self-hosted hardware remains available
+only through its existing triggers.
 """
 
 from __future__ import annotations
@@ -69,6 +70,12 @@ COVERAGE_CPU_ROUTE = (
     "  (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)\n"
     '  && \'["self-hosted","linux","x64","flagquantum-cpu"]\' || \'["ubuntu-latest"]\'\n'
     ") }}"
+)
+PROVISIONED_COVERAGE_CPU_ROUTE = COVERAGE_CPU_ROUTE.replace(
+    '"flagquantum-cpu"]', '"flagquantum-cpu","flagquantum-a800-cpu"]'
+)
+PROVISIONED_BW1100_CPU_ROUTE = COVERAGE_CPU_ROUTE.replace(
+    '"flagquantum-cpu"]', '"flagquantum-cpu","flagquantum-bw1100-cpu"]'
 )
 
 PROVISIONED_COVERAGE_CPU_ROUTE = COVERAGE_CPU_ROUTE.replace(
@@ -233,6 +240,7 @@ def _allows_untrusted_code(job: dict[str, object], reaching: frozenset[str]) -> 
             MC550_CPU_ROUTE,
             COVERAGE_CPU_ROUTE,
             PROVISIONED_COVERAGE_CPU_ROUTE,
+            PROVISIONED_BW1100_CPU_ROUTE,
             HEAVY_COVERAGE_CPU_ROUTE,
             QUALIFIED_RUNTIME_CPU_ROUTE,
             QUALIFIED_CORE_CPU_ROUTE,
@@ -460,6 +468,7 @@ def test_trigger_parsing_reads_both_ways_a_workflow_can_spell_on(
         PREINSTALLED_A800_CPU_ROUTE,
         COVERAGE_CPU_ROUTE,
         PROVISIONED_COVERAGE_CPU_ROUTE,
+        PROVISIONED_BW1100_CPU_ROUTE,
         HEAVY_COVERAGE_CPU_ROUTE,
         QUALIFIED_RUNTIME_CPU_ROUTE,
         QUALIFIED_CORE_CPU_ROUTE,
@@ -489,6 +498,9 @@ def test_cpu_route_rejects_missing_guards_and_other_untrusted_events(
 
 def test_dedicated_cpu_lanes_keep_fork_code_on_hosted_runners() -> None:
     jobs = _jobs(WORKFLOWS / "ci.yml")
+    planning = jobs["coverage-plan"]
+    assert planning["runs-on"] == PROVISIONED_BW1100_CPU_ROUTE
+    assert not _allows_untrusted_code(planning, frozenset({"pull_request"}))
     for name in ("cpu-core", "cpu-core-3-12-tests", "cpu-runtime"):
         assert jobs[name]["runs-on"] == (
             QUALIFIED_RUNTIME_CPU_ROUTE

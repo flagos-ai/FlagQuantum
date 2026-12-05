@@ -25,6 +25,48 @@ importable at their existing paths. Deployment packaging is owned by
 [`flagquantum.deployment`](../deployment/). Bounded Pauli products and
 product-formula schedules are implemented in [`lowering/`](lowering/).
 
+`optimization/local_unitary_synthesis.py` composes existing Euler/KAK, exact
+scalar and controlled-rotation owners for explicit one/two-qubit matrix leaves.
+It preserves absolute complex phase, including when the matrix is controlled,
+and emits named gates without matrix atoms or extra work. This is continuous
+rotation synthesis, not arbitrary Clifford+T approximation. Run
+`python -m examples.algorithms.local_rotation_array` for an SDK-free array
+consumer through `circuit.append(op)`, or
+`python -m pytest tests/unit/test_local_unitary_synthesis.py -q` for the local
+operator, wire-order, degeneracy and small-interaction checks. Larger local
+matrices still require a separately owned decomposition.
+
+The explicit fixed-unitary library constructors in
+`formats/legacy_fixed_gate_factories.py` feed the existing typed library resolver.
+Their source names are data identifiers and resolve to native gate functions.
+Run `python -m pytest tests/unit/test_legacy_fixed_gate_factories.py -q` in the
+locked reference environment to check the serialized-library-to-append path.
+`formats/legacy_bookkeeping_factories.py` supplies the existing Allocate, Free,
+Split, Join and Cast bodies through the same resolver. Its focused consumer is
+`tests/unit/test_legacy_bookkeeping_factories.py`, including explicit clean and
+borrowed ownership and full complex workspace restoration.
+`formats/legacy_exchange_factories.py` supplies Identity, bit/word Swap and
+CSwap through the same interface. Run `tests/unit/test_legacy_exchange_factories.py`
+to exercise exact synthesis, complex append execution and isolated helper names.
+`formats/legacy_rotation_factories.py` supplies all eight basic rotation
+constructors. Its focused consumer is `tests/unit/test_legacy_rotation_factories.py`.
+`formats/legacy_conjunction_factories.py` supplies And, MultiAnd and the latter's
+serialized Adjoint dependency. Create its explicit catalog per compilation, then
+use the existing resolver and `circuit.append(op)` consumer. Run
+`tests/unit/test_legacy_conjunction_factories.py` for exact source feedback, all
+small branch histories, complex amplitudes and live-output ownership.
+`formats/legacy_word_factories.py` supplies Xor, XorK, BitwiseNot and the
+self-contained OnEach dependency. Its constant encoder is supplied by the
+Ecosystem boundary, reusing the existing Simulation codec. Run
+`tests/unit/test_legacy_word_factories.py` for all original constructors, encoded
+constant boundaries, source-comparable bit order and complete coherent states.
+`formats/symbolic_parameters.py` shares owned expression conversion with the SDK
+adapter, while `registers/primitives/` retains angle and phase execution recipes.
+
+The internal [register package guide](registers/README.md) maps arithmetic,
+modular arithmetic, finite fields, lookup, control and the other register
+domains to their owning subpackages and focused tests.
+
 Transform quantum programs while preserving their numerical meaning,
 measurement behavior, and required gradients. The design direction is one
 verified path from quantum-classical source to target-legal output.
@@ -1281,6 +1323,397 @@ where the idle slots are a workspace that the inverse routing SWAPs clean.
 [Implementation details](IMPLEMENTATION.md) document stage ownership and
 migration constraints. [Testing policy](../../docs/development/TESTING.md)
 defines the additional checks for each change.
+
+[Classical vector wrappers](../../docs/development/COMPONENT_CLASSICAL_VECTORS.md) construct typed integer preparations/effects around an existing component, using the existing Program builder and an explicit classical evaluator callback; numerical contraction remains in Simulation.
+
+## Exact physical operation statistics
+
+`formats._physical_operation_statistics.PhysicalOperationStatistics` projects
+validated KMX records and native counter pairs into read-only primitive counts.
+It retains conditional opcode identity and all 129 exact rotation levels.
+`formats.kmx_operation_counts` reuses this projection for its existing CLI.
+These counts remain separate from analytical resource estimates.
+
+```python
+from flagquantum.compiler.formats.kmx_circuit import read_kmx_circuit
+from flagquantum.compiler.formats._physical_operation_statistics import PhysicalOperationStatistics
+
+counts = PhysicalOperationStatistics.from_circuit(
+    read_kmx_circuit("CCX q0 q1 q2\nZ_POW q0 0.25\n")
+)
+assert (counts.num_toffoli_like, counts.num_t_like) == (1, 1)
+```
+
+Run `tests/unit/test_physical_operation_statistics.py` and the existing
+`tests/unit/test_kmx_operation_counts.py` after a projection change. Simulation
+owns actual lane counters. Compiler receives primitive snapshots and performs
+no numerical execution. Full source disposition and acceptance are in
+`docs/development/OPERATION_STATISTICS_AUDIT.md`.
+
+### Scalar physical operand projections
+
+`artifacts.operand_identity` owns the single immutable physical identity.
+Its `physical_word` preserves the original 29-bit payload and high-three-bit
+family tag. Register identities keep their plain uint32 index.
+`diagnostic_text` leaves existing repr intact, and `conjugated_by_h()` exchanges
+classical Z/X identities and Boolean ket values with the same payload.
+`artifacts._operand_tags` supplies shared tag metadata and execution capacities.
+KMB and register format validators consume those declarations.
+
+```python
+from flagquantum.compiler.artifacts.operand_identity import OperandIdentity, OperandKind
+
+bit = OperandIdentity(OperandKind.CLASSICAL, 17)
+xbit = bit.conjugated_by_h()
+assert xbit.physical_word == (4 << 29) | 17
+assert xbit.diagnostic_text == "xb17"
+assert xbit.conjugated_by_h() == bit
+```
+
+Run `tests/unit/test_physical_operand_projection.py` with the existing identity,
+array, word, KMB and register tests after changes. The existing typed binders
+carry these identities to `circuit.append(op)`. Complete original-file mapping,
+source formatting adaptations, execution counts and remaining boundaries are
+in `docs/development/SCALAR_IDENTITY_AUDIT.md`.
+
+### Physical operand union domains
+
+Private `artifacts._operand_views` retains source union admission, constant
+restrictions, default sentinels, raw casts and context-dependent diagnostics.
+`OperandDomain` records the static context. Values remain existing
+`OperandIdentity` instances. Normal typed register binding reuses mixed-domain
+admission before dispatching to the existing emitters and `circuit.append(op)`.
+
+```python
+from flagquantum.compiler.artifacts._operand_views import (
+    OperandDomain, admit_operand_identity, cast_operand_word,
+)
+from flagquantum.compiler.artifacts.operand_identity import OperandIdentity, OperandKind
+
+qubit = OperandIdentity(OperandKind.QUANTUM, 17)
+assert admit_operand_identity(qubit, OperandDomain.Z_OPERAND) is qubit
+word = qubit.physical_word
+assert bool(cast_operand_word(word, OperandDomain.Z_OPERAND, OperandKind.BOOLEAN))
+assert not bool(cast_operand_word(word, OperandDomain.MIXED_OPERAND, OperandKind.BOOLEAN))
+```
+
+Run `tests/unit/test_operand_union_views.py` with the existing identity, array,
+broadcast, condition-scope and shared erasure regressions after changing this
+boundary. The complete fourteen-file mapping and raw/effective guard accounting
+are recorded in `docs/development/OPERAND_UNION_AUDIT.md`.
+
+### Physical operand array views
+
+`artifacts.operand_array.OperandArray` owns immutable physical identities and
+retains owners across range views. Reverse and clamped prefix/suffix transforms
+preserve static hints. `repeat_false` uses one cell with zero physical stride.
+Private `artifacts._array_views` owns source constructor contexts, truthful type
+hints, metadata recomputation, compact copying and checked family projections.
+The existing register binders consume these same values through normal append.
+
+```python
+from flagquantum.compiler.artifacts.operand_array import OperandArray
+from flagquantum.compiler.registers.layout.operand_word import bind_operand_array
+
+word = bind_operand_array(range(5)).reversed().skip(1).keep(2)
+assert [item.value for item in word] == [3, 2]
+assert len(OperandArray.repeat_false(1_000_000)._owner) == 1
+```
+
+Run `tests/unit/test_operand_array_views.py` with the existing operand/broadcast
+suite. `docs/development/OPERAND_ARRAY_VIEW_AUDIT.md` maps all twelve source files
+and distinguishes native ownership adaptation, source predicate defects, raw
+pointer casts, physical counts and analytical models.
+
+### Raw physical register diagnostics
+
+`formats.kmb.KmxRegister` owns the immutable name and ordered q/b members.
+Its `diagnostic_text` preserves literal field contents and order, independently
+of the escaped KMX wire encoding. Existing mutable builder columns and Program
+register declaration adapters retain their responsibilities.
+
+```python
+from flagquantum.compiler.formats.kmb import KmxRegister
+
+register = KmxRegister("word", (("q", 1), ("b", 0), ("q", 1)))
+assert register.diagnostic_text == 'KmxRegister{.name="word", .contents={q1, b0, q1, }}'
+```
+
+Run `tests/unit/test_physical_register_data.py`. The complete source mapping,
+raw untyped-sentinel boundary and resource evidence are recorded in
+`docs/development/REGISTER_DATA_AUDIT.md`.
+
+### Aligned physical word storage
+
+`artifacts._word_storage` owns bounded physical integer pointers and spans over
+aligned retained bytes. `artifacts._word_arena` owns growable stable chunks,
+reservations, rewinding, source-order copies and explicit moves. The ten KMB
+operand columns use these owners through the existing mutable circuit builder.
+Simulation owns numerical execution. Typed immutable operand identities and
+arrays retain their existing authority.
+
+Run `tests/unit/test_physical_word_storage.py` for the shortest contribution
+path. Include the KMX/KMB and mutable-builder tests for format changes.
+`docs/development/PHYSICAL_WORD_STORAGE_AUDIT.md` maps complete source methods,
+replacement tests, host-memory adaptations, resource observations and measured
+construction overhead.
+
+`formats/_register_initialization.py` owns unresolved physical initialization
+text, its uint32 register indices, declared-width Core values, normalized text
+and ordered comma grammar. Ecosystem binds those records to circuit registers.
+Simulation owns all random draws and numerical initialization. Run
+`tests/unit/test_physical_initialization_text.py` for complete locked-source
+format conformance and actual command-binding replacement.
+
+`formats/legacy_arithmetic_factories.py` binds complete addition and negation
+constructors to existing typed arithmetic owners. Bookkeeping Always retains
+the already resolved child closure. Run `tests/unit/test_legacy_arithmetic_factories.py`
+for source gate, phase, output ownership and measured erasure conformance.
+
+`formats/legacy_subtraction_factories.py` binds both subtraction declarations.
+`formats/legacy_fanout_factories.py` reuses the source fanout tree for signed
+prefix extension. Symbolic Cast metadata stays logical until physical binding.
+Run `tests/unit/test_legacy_subtraction_factories.py` for complete dependency checks.
+
+The same arithmetic catalogue resolves the complete CAdd constructor group
+through `registers/arithmetic/controlled_addition_component.py`. Its directly
+serialized And dependencies retain numeric binary control normalization at the
+format boundary. Run `tests/unit/test_legacy_controlled_addition_factories.py`
+for constructor, exact source stream, complex branch and resource checks.
+
+ControlledAddOrSubtract uses the same arithmetic catalogue and existing
+conditional addition owner. Its positive scalar Controlled(BitwiseNot) dependency
+uses exact per-catalogue child context and the existing controlled word owner.
+Run `tests/unit/test_legacy_conditional_addition_factories.py` and the word factory
+suite for the complete constructor closure and explicit generic-control limits.
+
+`formats/legacy_comparison_factories.py` binds the fourteen comparison constructors
+and their private half helper through existing comparison component owners.
+`legacy_sign_extension_factories.py` supplies signed directional prefix views.
+`legacy_multi_control_factories.py` supplies literal X/Z and the scoped scalar
+Pauli ControlledViaAnd dependency. Z/CZ reuse the fixed-gate factory. Run
+`tests/unit/test_legacy_comparison_factories.py` and the corresponding sign and
+multi-control factory tests. Full scope and retained source/admission gaps are in
+`docs/development/RESOLVER_COMPARISON_AUDIT.md`.
+
+Partition, Split2 and Join2 constructors use
+formats/legacy_partition_factories.py and existing storage views. Grouped
+CtrlSpecAnd constructors use formats/legacy_predicate_factories.py and the
+existing control predicate owner, composing the existing specialized adjoint
+resolver. Run tests/unit/test_legacy_partition_factories.py and
+tests/unit/test_legacy_predicate_factories.py for source gate/phase conformance.
+Proposal 120 preserves symbolic shapes only in logical declarations.
+See docs/development/RESOLVER_PARTITION_PREDICATE_AUDIT.md for complete scope,
+independent primitive/model accounts and original codec failures.
+
+Structured ControlledViaAnd constructor orchestration is owned by
+formats/legacy_controlled_factories.py. It delegates positive child semantics to
+an injected Program/ControlAdder provider and grouped predicates to the existing
+control owner. The default fixed X/Y/Z/H providers and nested constructor recipes
+retain exact source controls, phases and erasure. Run
+tests/unit/test_legacy_controlled_factories.py for provider replacement,
+name collisions, grouped controls and raw measurement branch checks. Generic
+serialized child dispatch remains partial. See
+docs/development/RESOLVER_CONTROLLED_AUDIT.md for scope and primitive/model
+resource separation.
+
+Atomic GlobalPhase library construction uses formats/legacy_scalar_factories.py.
+Its zero-port logical signature materializes through the existing scalar phase
+recipe on one owned clean carrier, then frees that carrier. Symbolic expressions
+reuse the approved parameter path. Its positive control is the existing ZPow
+constructor. Run tests/unit/test_legacy_scalar_factories.py and the existing
+source-binding and scalar primitive tests. Actual carrier gates/work and the
+original zero-cost model are separated in
+docs/development/RESOLVER_SCALAR_AUDIT.md.
+
+SU2RotationGate constructors use formats/legacy_su2_factories.py and the existing
+SU2 angle formulas, scalar owner and Rx/Rz constructors. The typed four-call
+chain retains exact global phase and symbolic parameters. Run
+tests/unit/test_legacy_su2_factories.py and the accepted SU2 geometry/source-binding
+suites. The original composite wire format loses isolated zero-port scalar
+occurrences. Native resolution rejects detectable nonzero counted omissions.
+Run tests/unit/test_legacy_disconnected_scalar.py for the unchanged source
+round-trip counterexample. See docs/development/RESOLVER_SU2_AUDIT.md.
+
+OnEach constructor adaptation references the resolver-owned real child closure.
+The existing component_graph namespace helper can retain external child names
+while isolating locally constructed Split/Join helpers. No child body or helper
+closure is copied into the wrapper. The final module verifier checks the complete
+closure. tests/unit/test_legacy_on_each_factories.py covers a full SU2 child,
+exact scalar phase, reversed bindings and restored carrier work. See
+docs/development/RESOLVER_ON_EACH_AUDIT.md for remaining signature/storage gaps.
+
+Power constructor adaptation uses formats/legacy_power_factories.py and the
+existing component_power owner. The wrapper retains every THRU register and
+repeated typed call while the resolver owns the real child and all helpers.
+Symbolic declarations and source wire normalization are checked independently
+from finite execution. tests/unit/test_legacy_power_factories.py covers nested
+word/SU2 children, zero-port scalar occurrences and every small CZPow history.
+See docs/development/RESOLVER_POWER_AUDIT.md for precise execution boundaries.
+
+The complete modular-addition constructor family delegates to the existing four
+modular component owners through formats/legacy_modular_addition_factories.py.
+ModAddK retains its source model-only declaration. Source ModAdd wire signatures
+lose Montgomery modulus metadata and remain explicitly refused at the existing
+signature check. Direct native ModAdd construction remains available. See
+RESOLVER_MODULAR_ADDITION_AUDIT.md and the complete original modular file audit
+for source-domain, phase, workspace and analytical-model boundaries.
+
+ModNeg, CModNeg, ModSub and CModSub constructor adaptation uses
+formats/legacy_modular_subtraction_factories.py and the four existing modular
+graph owners. It retains binary activation values, typed MSB ports, exact AddK
+adjoints and symbolic declarations. The complete source-loader and exterior-domain
+failures remain observable. See RESOLVER_MODULAR_SUBTRACTION_AUDIT.md and
+tests/unit/test_legacy_modular_subtraction_factories.py.
+
+`formats/legacy_modular_multiplication_factories.py` assigns the complete modular
+product constructor family to existing doubling, controlled multiplication,
+single-window, through-core and directional Montgomery graph owners. Symbolic
+constructors remain declarations. The original window wire loses modulus
+metadata and fails the exact signature check, as recorded in
+`docs/development/RESOLVER_MODULAR_MULTIPLICATION_AUDIT.md`.
+
+`formats/legacy_modular_inverse_factories.py` assigns the complete nine-class
+Kaliski chain to the existing six step owners, iteration, algorithm and wrapper.
+Constructor metadata preserves word ordering and retained history ownership.
+Steps 1 through 5 accept original wire descriptors. Modulus-bearing signatures
+retain the original codec mismatch and refuse it, as documented in
+`docs/development/RESOLVER_MODULAR_INVERSE_AUDIT.md`.
+
+`formats/legacy_product_model_factories.py` supplies all eight original integer
+and fixed-point product declarations. The unchanged roots lack primitive
+bodies, so physical lowering refuses these declarations. Existing executable
+paper constructions and independent cost owners retain their own evidence.
+`docs/development/RESOLVER_PRODUCT_MODELS_AUDIT.md` records the exact directional
+ports, symbolic codec limits and separate execution/model responsibilities.
+
+`formats/legacy_contiguous_index_factories.py` preserves the complete original
+THRU triangular-index declaration. The source root has no primitive body.
+Existing square/add construction and its independent cost model retain their
+own execution evidence. See `docs/development/RESOLVER_CONTIGUOUS_INDEX_AUDIT.md`.
+
+`formats/legacy_trigonometric_factories.py` reuses the existing arcsine and
+arctangent declaration owners for both complete source constructors. Original
+roots remain bodyless, with numerical, foreign and independent paper/lookup
+execution evidence retained by their existing owners. See
+`docs/development/RESOLVER_TRIGONOMETRIC_AUDIT.md`.
+
+`formats/legacy_permutation_factories.py` binds the complete cycle and permutation
+constructors through the sorting declaration and component owners. Original
+integer-array wire paths retain exact bounded MSB signatures and typed physical
+Programs. Symbolic dimensions retain declarations. Original Shaped/ragged-array
+codec failures remain explicit in `RESOLVER_PERMUTATION_AUDIT.md`.
+
+The complete sorting constructor adapter in formats/legacy_sorting_factories.py
+reuses comparison and sorting declaration/component owners. Source directional
+array ports and retained comparison histories survive wire import, and existing
+bound Programs support circuit.append(op). Symbolic and non-power-of-two merge
+declarations retain explicit execution refusal. See
+../../docs/development/RESOLVER_SORTING_AUDIT.md for physical/model costs and the
+remaining zero-length and zero-width identity gaps.
+
+The list constructor adapters independently own HasDuplicates, SortInPlace and
+SymmetricDifference metadata translation. They reuse existing sorting signatures
+and the literal duplicate graph. Source model-only roots retain bodyless
+Programs. Existing native physical sort/set networks keep their separate
+acceptance and measured inventories. See ../../docs/development/RESOLVER_LIST_AUDIT.md
+for exact ports, symbolic declarations and source erasure boundaries.
+
+formats/legacy_hamming_weight_factories.py reuses Hamming resource-width and
+compression-tree owners. Logical junk/output ownership, symbolic lower bounds
+and original empty-junk failures are recorded in
+../../docs/development/RESOLVER_HAMMING_WEIGHT_AUDIT.md. The concrete bound Program
+continues through the existing circuit.append(op) entry.
+The same table now resolves outer Adjoint through compilation-scoped exact
+Hamming recipes, with an optional explicit inverse owner for unrelated children.
+Empty logical junk ownership and source failures remain distinct; see
+../../docs/development/HAMMING_INVERSE_CONSTRUCTOR.md.
+
+
+`formats/legacy_grid_inverse_sqrt_factories.py` binds both original grid
+inverse-root declarations through `registers/fixed_point/grid_inverse_sqrt_signature.py`.
+Algorithms reuses that signature owner for concrete model calls; Ecosystem owns
+conversion of supplied coefficient banks. Original roots remain bodyless and
+cannot silently select independent polynomial/Newton execution. Focused checks:
+`python -m pytest tests/unit/test_legacy_grid_inverse_sqrt_factories.py`.
+See `docs/development/GRID_INVERSE_SQRT_SOURCE_BINDING.md` for complete source,
+complex branch, work ownership and separate measured/model evidence.
+
+
+`registers/phase/grid_qvr_declaration.py` retains the original grid QVR opaque
+word and fresh Rz(theta) resource child using the existing allocator and rotation
+record. `formats/legacy_grid_qvr_factories.py` binds its original source wire;
+it preserves a bodyless declaration instead of choosing a numerical phase.
+Algorithms keeps the separately selected absolute-phase emitter. Drawer retains
+the original root label. Run `python -m pytest tests/unit/test_grid_qvr_source.py`;
+see `docs/development/GRID_QVR_FILE_AUDIT.md` for the complete source disposition.
+
+
+`formats/legacy_grid_kinetic_factories.py` reconstructs the original per-electron
+SumOfSquares/QVR/Free chain from shallow metadata. Actual stored source graphs
+remain handled by the existing resolver. Both routes share typed signatures;
+the original bodyless leaves and clean Free semantics remain explicit.
+Algorithms retains its separately specified compute/phase/uncompute operation.
+Run `python -m pytest tests/unit/test_grid_kinetic_source.py tests/unit/test_grid_kinetic_branches.py`;
+see `docs/development/GRID_KINETIC_FILE_AUDIT.md` for whole-source and channel evidence.
+
+
+`formats/legacy_grid_potential_factories.py` reconstructs concrete original
+pair/total potential call chains and keeps data conversion at the Ecosystem
+boundary. Custom integer banks enter the existing QROM owner; source addition,
+Cast, bodyless polynomial/Newton/QVR and clean Free semantics are preserved.
+`formats/grid_potential_graph.py` uses the same recipe to retain symbolic
+coordinate/precision lookup bodies and their static banks in the existing
+ComponentLibrary input graph. Partial dimension bindings retain that graph;
+concrete bindings rebuild a Program through the existing resolver. Symbolic
+input graphs are not executable Programs. Symbolic resource-query coverage
+remains separate. See `docs/development/GRID_POTENTIAL_FILE_AUDIT.md`.
+Run `python -m pytest tests/unit/test_grid_potential_source.py tests/unit/test_grid_potential_branches.py`.
+
+### Ordered modular constructor metadata
+
+`formats/symbolic_modular_library.py` builds the complete ordered addition,
+constant/scaled addition, negation and subtraction root libraries. It reuses
+`ComponentProgramBuilder` and `component_entry_from_program`; private addition
+and subtraction recipes own their separate source formulas. The shared private
+builder pairs calls with constructor declarations rather than encoding symbols
+in function names or introducing another IR.
+
+Use `modular_component_library("CModAdd", unsigned_register_type(3), p)` to inspect
+a known-width symbolic root. Constructor expressions and port connections stay
+in the existing `ComponentLibrary`. An unbound library grants no physical
+execution, and the legacy Montgomery writer still refuses lost modulus fields.
+Concrete libraries use the existing modular factories and register binder.
+Normal application execution remains `circuit.append(op)`.
+
+Run `tests/unit/test_symbolic_modular_library.py` for source connections and
+physical owner replacement, and `test_modular_catalog_libraries.py` for operation
+object consumers. The complete domain and evidence boundary is documented in
+`docs/development/SYMBOLIC_MODULAR_GRAPH_AUDIT.md`.
+
+### Kaliski and product constructor graphs
+
+`formats/inverse_modular_library.py` retains the source-defined ordering,
+exchange, arithmetic, iteration, implementation and public inverse graphs.
+`formats/_inverse_iteration_library.py` owns the separate layer recipes.
+`formats/product_modular_library.py` retains word doubling and constant-product
+roots. These use the shared typed builder and metadata exporter; public inverse
+inlining and reversal reuse existing Compiler engines with explicit leaf maps.
+
+For example, `inverse_modular_component_library("KaliskiModInverse", 4, p)`
+preserves an unbound modulus in the existing ComponentLibrary. The `uncompute`
+direction takes matching logical history rather than claiming it is clean work.
+Concrete artifacts feed existing constructor factories and physical owners.
+Unbound declarations cannot execute. The symbolic product graph keeps the
+original positive reciprocal expression; rebuilding with bound integer values
+selects the original concrete negative-inverse branch. Constructor data is not
+encoded in function names, and model estimates do not become primitive counts.
+
+Run `test_inverse_modular_library.py` and `test_product_modular_library.py` for
+complete source endpoints, source generic adjoints/inlining and SDK-free native
+registry consumers. See `docs/development/INVERSE_PRODUCT_ORDERED_GRAPH_AUDIT.md`
+for source domain witnesses, missing original erasure recipes and the distinct
+resource accounts. The application entry remains `circuit.append(op)`.
 
 ## Bounded construction matrices
 

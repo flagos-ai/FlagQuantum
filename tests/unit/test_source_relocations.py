@@ -19,6 +19,10 @@ from tools.architecture.source_relocations import (
 pytestmark = pytest.mark.unit
 
 
+def test_repository_relocation_ledger_has_unique_current_owners() -> None:
+    assert relocation_errors(Path(__file__).resolve().parents[2]) == ()
+
+
 def test_whole_file_lookup_observes_manifest_changes_in_the_same_process(
     tmp_path: Path,
 ) -> None:

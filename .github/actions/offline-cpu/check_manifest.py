@@ -14,6 +14,17 @@ def offline_manifest(path: Path) -> dict[str, object]:
         config = tomllib.load(stream)
     # These fields only affect distribution contents and release-wheel testing.
     config["project"].pop("license-files", None)
+    config["project"].pop("license", None)
+    # Static gates install their own verified tool versions in isolated jobs.
+    # CPU images execute pytest and do not run these three development tools.
+    extras = config["project"].get("optional-dependencies", {})
+    for extra in ("dev", "all"):
+        if extra in extras:
+            extras[extra] = [
+                requirement
+                for requirement in extras[extra]
+                if not requirement.startswith(("ruff>=", "black>=", "mypy>="))
+            ]
     # This exact CLI moved to the independently installed benchmark distribution.
     # It changes no locked dependencies; unknown script changes remain checked.
     scripts = config["project"].get("scripts", {})
@@ -30,6 +41,12 @@ def offline_manifest(path: Path) -> dict[str, object]:
     # into the image. Project/build requirements and unknown tools stay checked.
     tools.pop("pytest", None)
     tools.pop("coverage", None)
+    # Editable installation reads resource declarations from the checkout.
+    # They do not change the dependency environment cached in the image.
+    setuptools = tools.get("setuptools", {})
+    setuptools.pop("package-data", None)
+    if "setuptools" in tools and not setuptools:
+        tools.pop("setuptools")
     if not tools:
         config.pop("tool", None)
     return config

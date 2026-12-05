@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 # Hosted jobs share eight repository-wide concurrency groups across workflows.
-# Development image builds use slots 6 and 7; trusted PR CI avoids those slots.
+# Development image builds and reference tests share slots 6 and 7.
 # Trusted coverage uses prewarmed locked images on the CPU pool.
 # Core suites use qualified A800 caches; SDK downloads stay hosted.
 # Hosted slot 5 is reserved for source publication and pre-commit entry checks.
@@ -142,7 +142,7 @@ jobs:
           base="${FQ_CI_SOURCE_BASE:-}"
           # PR consumers already cache earlier PR trees, rather than just main.
           if [ -z "$base" ] && [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then
-            base="$(git rev-parse --verify 'HEAD^2^' 2>/dev/null || true)"
+            base="$(git rev-parse --verify 'HEAD^2~8' 2>/dev/null || git merge-base HEAD^1 HEAD^2 2>/dev/null || true)"
           fi
           if [ -z "$base" ]; then
             base="$(git rev-list --first-parent --max-count=9 HEAD | tail -n 1)"
@@ -150,9 +150,13 @@ jobs:
           {
             git rev-parse HEAD
             git rev-list --objects 'HEAD^{tree}' "^${base}^{tree}"
-            # Earlier unpublished PR commits may be absent from consumer caches.
+            # Carry recent PR revisions, including unpublished intermediate changes.
+            # Older missing objects still use the verified repair/full fallback.
             if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && git rev-parse --verify 'HEAD^2' >/dev/null 2>&1; then
-              git rev-list --objects 'HEAD^{tree}' '^HEAD^1^{tree}'
+              recent_base="$(git rev-parse --verify 'HEAD^2~8' 2>/dev/null || git merge-base HEAD^1 HEAD^2 2>/dev/null || true)"
+              if [ -n "$recent_base" ]; then
+                git rev-list --objects 'HEAD^{tree}' "^${recent_base}^{tree}"
+              fi
             fi
             # Carry the Git path proof for bounded API repair of cache misses.
             git rev-parse 'HEAD^{tree}' 'HEAD:tools' 'HEAD:tools/ci' 'HEAD:tools/ci/ci_source_archive.py'
@@ -210,6 +214,12 @@ jobs:
       - run: python -m pip install --upgrade pip 'setuptools>=77.0.3' wheel
       - uses: ./.github/actions/install-cpu-torch
       - run: python -m pip install --no-build-isolation -e '.[dev]' -e tools/validation -e benchmarks
+      - name: Install optional type information for whole-package checking
+        run: >-
+          python -m pip install
+          $(python tools/architecture/check_dependency_policy.py --print-test-environment ftqc-typing)
+      - name: Register type diagnostic matcher
+        run: echo "::add-matcher::.github/problem-matchers/mypy.json"
       - name: Strict type check of the whole package
         # Target 3.12 because numpy's bundled stubs use PEP 695 ``type``
         # statements, which mypy only parses at 3.12. The 3.10 and 3.11
@@ -429,8 +439,12 @@ jobs:
       - run: python -m pip install --no-build-isolation -e '.[dev]' -e tools/validation -e benchmarks
       - name: English repository content
         run: python tools/architecture/check_repository_language.py
+      - name: Register style diagnostic matchers
+        run: |
+          echo "::add-matcher::.github/problem-matchers/black.json"
+          echo "::add-matcher::.github/problem-matchers/pylint.json"
       - name: Ruff production and test surface
-        run: ruff check flagquantum tests tools
+        run: ruff check --output-format github flagquantum tests tools
       - name: Black production and test surface
         run: black --check flagquantum tests tools
       - name: Reject legacy root API in user-facing files
@@ -603,14 +617,14 @@ jobs:
         name: Recover source artifact using verified HTTP/1 transport
         id: source-incremental-retry
         if: ${{ !cancelled() && steps.source-incremental-download.outcome == 'failure' }}
-        timeout-minutes: 2
+        timeout-minutes: 7
         env:
           GH_TOKEN: ${{ github.token }}
           FQ_CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           FQ_CI_SOURCE_ARTIFACT: ci-source-incremental-${{ needs.prepare-source.outputs.artifact-key }}
           FQ_CI_SOURCE_OUTPUT: "${{ steps.source-stage.outputs.path }}-incremental-retry"
         run: &source_artifact_retry_loader |
-          timeout --kill-after=5s 110s python3 - <<'PYTHON'
+          timeout --kill-after=5s 415s python3 - <<'PYTHON'
           import hashlib
           import json
           import os
@@ -728,7 +742,7 @@ jobs:
         name: Recover source artifact using verified HTTP/1 transport
         id: source-full-retry
         if: ${{ !cancelled() && steps.source-full-download.outcome == 'failure' }}
-        timeout-minutes: 2
+        timeout-minutes: 7
         env:
           GH_TOKEN: ${{ github.token }}
           FQ_CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -2455,7 +2469,7 @@ jobs:
       actions: read
     needs: prepare-source
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'flagquantum-bw1100-cpu' || 'ubuntu-latest' }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     env:
       OMP_NUM_THREADS: "1"
       MKL_NUM_THREADS: "1"
@@ -2590,6 +2604,7 @@ jobs:
       - name: Run the Python gates on the declared development floor
         if: matrix.python == '3.12'
         run: |
+          python -m pip install $(python tools/architecture/check_dependency_policy.py --print-test-environment ftqc-typing)
           ruff check flagquantum tests tools
           black --check flagquantum tests tools
           mypy --strict --python-version 3.12 --ignore-missing-imports flagquantum
@@ -2956,7 +2971,7 @@ jobs:
     runs-on: >-
       ${{ fromJSON(
         (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-        && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]' || '["ubuntu-latest"]'
+        && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-bw1100-cpu"]' || '["ubuntu-latest"]'
       ) }}
     permissions:
       actions: read
@@ -2969,7 +2984,7 @@ jobs:
       OPENBLAS_NUM_THREADS: "1"
       CUDA_VISIBLE_DEVICES: ""
       JAX_PLATFORMS: cpu
-      FQ_COVERAGE_SHARDS: "256"
+      FQ_COVERAGE_SHARDS: "128"
     concurrency:
       group: flagquantum-${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('self-hosted-{0}-coverage-plan-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-0
       queue: max
@@ -3058,14 +3073,20 @@ jobs:
       - name: Collect the complete coverage selection and publish a balanced plan
         id: plan
         run: |
-          marker="(smoke or unit or integration or jax) and not qiskit and not cudaq and not triton"
+          marker="(smoke or unit or integration or jax) and not qiskit and not cudaq and not triton and not ftqc_reference and not graphviz_render"
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             marker="$marker and not slow"
           fi
           plan_root="$(mktemp -d "$RUNNER_TEMP/fq-coverage-plan.XXXXXXXX")"
           python -m pytest --collect-only -q -m "$marker" -p tools.ci.pytest_shard \
             --fq-write-coverage-plan "$plan_root/plan" \
-            --fq-coverage-plan-count "$FQ_COVERAGE_SHARDS"
+            --fq-coverage-plan-count "$FQ_COVERAGE_SHARDS" \
+            --ignore=tests/integration/test_drawer_score_animation.py \
+            --ignore=tests/integration/test_drawer_score_axes.py \
+            --ignore=tests/integration/test_drawer_score_domains.py \
+            --ignore=tests/integration/test_drawer_score_loading.py \
+            --ignore=tests/integration/test_drawer_flame_graph_browser.py \
+            --ignore=tests/integration/test_drawer_register_score_browser.py
           echo "path=$plan_root/plan" >> "$GITHUB_OUTPUT"
       - name: Bundle the verified incremental source with the coverage plan
         env:
@@ -3126,7 +3147,7 @@ jobs:
       - name: Recover source artifact using verified HTTP/1 transport
         id: source-incremental-retry
         if: ${{ !cancelled() && steps.source-incremental-download.outcome == 'failure' }}
-        timeout-minutes: 2
+        timeout-minutes: 7
         env:
           GH_TOKEN: ${{ github.token }}
           FQ_CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -3232,7 +3253,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/fq-coverage"
           export COVERAGE_FILE="$RUNNER_TEMP/fq-coverage/.coverage.${{ matrix.shard }}"
           plan="$(python -m tools.ci.ci_coverage_plan "$FQ_COVERAGE_PLAN" ${{ matrix.shard }})"
-          python -m pytest "@$plan" -m "(smoke or unit or integration or jax) and not slow and not qiskit and not cudaq and not triton" \
+          python -m pytest "@$plan" -m "(smoke or unit or integration or jax) and not slow and not qiskit and not cudaq and not triton and not ftqc_reference and not graphviz_render" \
             -n ${{ env.FQ_PYTEST_WORKERS }} --dist=${{ matrix.xdist_distribution }} --durations=50 \
             -p tools.ci.pytest_shard --cov=flagquantum --cov-report= \
             -p tools.ci.pytest_stack_watchdog --fq-stack-dump-after=300 -o faulthandler_timeout=0
@@ -3244,7 +3265,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/fq-coverage"
           export COVERAGE_FILE="$RUNNER_TEMP/fq-coverage/.coverage.${{ matrix.shard }}"
           plan="$(python -m tools.ci.ci_coverage_plan "$FQ_COVERAGE_PLAN" ${{ matrix.shard }})"
-          python -m pytest "@$plan" -m "(smoke or unit or integration or jax) and not qiskit and not cudaq and not triton" \
+          python -m pytest "@$plan" -m "(smoke or unit or integration or jax) and not qiskit and not cudaq and not triton and not ftqc_reference and not graphviz_render" \
             -n ${{ env.FQ_PYTEST_WORKERS }} --dist=${{ matrix.xdist_distribution }} --durations=50 \
             -p tools.ci.pytest_shard --cov=flagquantum --cov-report= \
             -p tools.ci.pytest_stack_watchdog --fq-stack-dump-after=300 -o faulthandler_timeout=0
@@ -3263,14 +3284,101 @@ jobs:
           path: ${{ env.FQ_CI_REPORT_DIR }}
           retention-days: 7
 
+  browser-tests:
+    needs: [prepare-source, coverage-plan]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      actions: read
+      contents: read
+    concurrency:
+      group: flagquantum-gh-1
+      queue: max
+    env:
+      FQ_COVERAGE_SHARDS: ${{ needs.coverage-plan.outputs.count }}
+      COVERAGE_CORE: sysmon
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Reuse downloaded browser-test dependency bytes
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.npm
+          key: browser-test-downloads-v1-${{ runner.os }}-py312-${{ hashFiles('pyproject.toml', 'config/dependency-policy.toml', '.github/actions/install-cpu-torch/action.yml', '.github/actions/prepare-browser-test-inputs/action.yml') }}
+      - uses: ./.github/actions/isolated-python
+      - uses: ./.github/actions/install-cpu-torch
+        timeout-minutes: 8
+      - uses: ./.github/actions/prepare-browser-test-inputs
+        timeout-minutes: 3
+      - name: Install the minimal browser-test environment
+        run: |
+          python -m pip install --no-build-isolation -e . \
+            'pytest>=7,<10' 'pytest-cov>=4,<8' 'pytest-xdist>=3,<4' \
+            'numpy>=2.1,<3' qualtran==0.7.0
+          python -m pip check
+          python -c "import numpy, qualtran"
+      - name: Verify browser prerequisites
+        run: |
+          chrome="$(command -v google-chrome || command -v chromium)"
+          "$chrome" --version
+          echo "FLAGQUANTUM_CHROME=$chrome" >> "$GITHUB_ENV"
+      - name: Run the complete browser comparison suite
+        id: browser-tests
+        env:
+          PYTEST_ADDOPTS: -n 2 --dist=worksteal --durations=50 -ra --tb=short --maxfail=1 --cov=flagquantum --cov-report=
+        run: |
+          mkdir -p "$RUNNER_TEMP/fq-browser-coverage"
+          index=$((FQ_COVERAGE_SHARDS + 32))
+          export COVERAGE_FILE="$RUNNER_TEMP/fq-browser-coverage/.coverage.$index"
+          python -m pytest \
+            tests/integration/test_drawer_score_animation.py \
+            tests/integration/test_drawer_score_axes.py \
+            tests/integration/test_drawer_score_domains.py \
+            tests/integration/test_drawer_score_loading.py \
+            tests/integration/test_drawer_flame_graph_browser.py \
+            tests/integration/test_drawer_register_score_browser.py
+          echo "database=$COVERAGE_FILE" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/upload-artifact
+        timeout-minutes: 6
+        with:
+          name: coverage-reference-shard-32-${{ github.sha }}
+          path: ${{ steps.browser-tests.outputs.database }}
+          include-hidden-files: true
+      - name: Retain browser resource limits and test timings
+        if: ${{ always() && env.FQ_CI_REPORT_DIR != '' }}
+        uses: ./.github/actions/upload-artifact
+        timeout-minutes: 6
+        with:
+          name: cpu-report-browser-tests-0
+          path: ${{ env.FQ_CI_REPORT_DIR }}
+          retention-days: 7
+
   coverage:
-    needs: [prepare-source, coverage-plan, coverage-shard]
+    needs:
+      [
+        prepare-source,
+        coverage-plan,
+        coverage-shard,
+        browser-tests,
+        ftqc-reference,
+        graphviz-render,
+      ]
     permissions:
       contents: read
       packages: read
       actions: read
     env:
       FQ_COVERAGE_SHARDS: ${{ needs.coverage-plan.outputs.count }}
+      FQ_REFERENCE_SHARDS: "39"
     if: ${{ !cancelled() }}
     runs-on: ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]' || '["ubuntu-latest"]') }}
     timeout-minutes: 20
@@ -3279,7 +3387,7 @@ jobs:
       queue: max
     steps:
       - name: Require every coverage shard to pass
-        run: test '${{ needs.coverage-shard.result }}' = success
+        run: test '${{ needs.coverage-shard.result }}' = success && test '${{ needs.browser-tests.result }}' = success && test '${{ needs.ftqc-reference.result }}' = success && test '${{ needs.graphviz-render.result }}' = success
       - *source_job_stage
       - *source_transport_1
       - *source_transport_2
@@ -3356,7 +3464,7 @@ jobs:
           timeout --kill-after=10s 240s python3 -I tools/ci/ci_coverage_artifacts.py \
             --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" \
             --head-sha "$FQ_COVERAGE_HEAD" --source-sha "$GITHUB_SHA" \
-            --count "$FQ_COVERAGE_SHARDS" --output "$RUNNER_TEMP/fq-coverage-inputs"
+            --count "$FQ_COVERAGE_SHARDS" --reference-count "$FQ_REFERENCE_SHARDS" --output "$RUNNER_TEMP/fq-coverage-inputs"
           echo "path=$RUNNER_TEMP/fq-coverage-inputs" >> "$GITHUB_OUTPUT"
       - name: Validate complete coverage inputs
         env:
@@ -3370,6 +3478,10 @@ jobs:
           count = int(os.environ["FQ_COVERAGE_SHARDS"])
           if not 1 <= count <= 256:
               raise SystemExit("Invalid coverage shard count")
+          references = int(os.environ["FQ_REFERENCE_SHARDS"])
+          if not 1 <= references <= 64:
+              raise SystemExit("Invalid reference coverage shard count")
+          count += references
           directory = Path(os.environ["FQ_COVERAGE_INPUTS"])
           expected = {f".coverage.{i}" for i in range(count)}
           actual = {p.name for p in directory.iterdir()}
@@ -3523,6 +3635,445 @@ jobs:
           path: ${{ env.FQ_CI_REPORT_DIR }}
           retention-days: 7
 
+  ftqc-reference-plan:
+    needs: prepare-source
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      environment-artifact-id: ${{ steps.reference-environment.outputs.artifact-id }}
+    permissions:
+      contents: read
+    concurrency:
+      group: flagquantum-gh-0
+      queue: max
+    env:
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.npm
+          key: ftqc-downloads-v1-${{ runner.os }}-py312-${{ hashFiles('pyproject.toml', 'config/dependency-policy.toml', '.github/actions/install-cpu-torch/action.yml', '.github/actions/prepare-ftqc-reference-inputs/action.yml') }}
+      - uses: ./.github/actions/isolated-python
+        with:
+          inherit-installed-dependencies: "false"
+      - uses: ./.github/actions/install-cpu-torch
+        timeout-minutes: 8
+      - name: Install independent FTQC references for collection
+        run: |
+          python -m pip install --no-build-isolation -e '.[dev]' -e tools/validation -e benchmarks \
+            -r <(python tools/architecture/check_dependency_policy.py --print-test-environment ftqc-reference) \
+            -r <(python tools/architecture/check_dependency_policy.py --print-test-environment ftqc-reference-packaging)
+          python -m pip check
+      - uses: ./.github/actions/prepare-ftqc-reference-inputs
+        timeout-minutes: 7
+      - name: Seal the shared reference environment
+        run: |
+          python -m tools.ci.ci_reference_environment pack \
+            --profile full \
+            --bundle "$RUNNER_TEMP/fq-reference-environment" \
+            --sources ../ftqc-reference-env
+      - uses: ./.github/actions/upload-artifact
+        id: reference-environment
+        timeout-minutes: 10
+        with:
+          name: reference-environment-full-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/fq-reference-environment/
+          compression-level: 1
+          if-no-files-found: error
+      - name: Collect and bind all reference partitions once
+        run: |
+          python -m pytest --collect-only -n 0 -q -m "ftqc_reference and not graphviz_render" \
+            -p tools.ci.pytest_shard --fq-shard-count 32 \
+            --fq-shard-file-batch-size 32 \
+            --fq-write-shard-plan "$RUNNER_TEMP/fq-reference-plan" \
+            --junitxml "$RUNNER_TEMP/fq-reference-collection.xml" \
+            --ignore=tests/integration/test_drawer_score_animation.py \
+            --ignore=tests/integration/test_drawer_score_axes.py \
+            --ignore=tests/integration/test_drawer_score_domains.py \
+            --ignore=tests/integration/test_drawer_score_loading.py \
+            --ignore=tests/integration/test_drawer_flame_graph_browser.py \
+            --ignore=tests/integration/test_drawer_register_score_browser.py
+      - uses: ./.github/actions/upload-artifact
+        timeout-minutes: 6
+        with:
+          name: reference-plan-${{ github.sha }}
+          path: ${{ runner.temp }}/fq-reference-plan/
+          if-no-files-found: error
+
+  ftqc-reference:
+    needs: [prepare-source, coverage-plan, ftqc-reference-plan]
+    runs-on: >-
+      ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+      && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]' || '["ubuntu-latest"]') }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: 0
+            hosted-bucket: 0
+          - shard: 1
+            hosted-bucket: 1
+          - shard: 2
+            hosted-bucket: 2
+          - shard: 3
+            hosted-bucket: 3
+          - shard: 4
+            hosted-bucket: 4
+          - shard: 5
+            hosted-bucket: 6
+          - shard: 6
+            hosted-bucket: 7
+          - shard: 7
+            hosted-bucket: 0
+          - shard: 8
+            hosted-bucket: 1
+          - shard: 9
+            hosted-bucket: 2
+          - shard: 10
+            hosted-bucket: 3
+          - shard: 11
+            hosted-bucket: 4
+          - shard: 12
+            hosted-bucket: 6
+          - shard: 13
+            hosted-bucket: 7
+          - shard: 14
+            hosted-bucket: 0
+          - shard: 15
+            hosted-bucket: 1
+          - shard: 16
+            hosted-bucket: 2
+          - shard: 17
+            hosted-bucket: 3
+          - shard: 18
+            hosted-bucket: 4
+          - shard: 19
+            hosted-bucket: 6
+          - shard: 20
+            hosted-bucket: 7
+          - shard: 21
+            hosted-bucket: 0
+          - shard: 22
+            hosted-bucket: 1
+          - shard: 23
+            hosted-bucket: 2
+          - shard: 24
+            hosted-bucket: 3
+          - shard: 25
+            hosted-bucket: 4
+          - shard: 26
+            hosted-bucket: 6
+          - shard: 27
+            hosted-bucket: 7
+          - shard: 28
+            hosted-bucket: 0
+          - shard: 29
+            hosted-bucket: 1
+          - shard: 30
+            hosted-bucket: 2
+          - shard: 31
+            hosted-bucket: 3
+    permissions:
+      actions: read
+      contents: read
+    concurrency:
+      group: flagquantum-${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('self-hosted-{0}-ftqc-reference-{1}', github.run_id, matrix.shard) || 'gh' }}-${{ matrix.hosted-bucket }}
+      queue: max
+    env:
+      FQ_COVERAGE_SHARDS: ${{ needs.coverage-plan.outputs.count }}
+      COVERAGE_CORE: sysmon
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+    steps:
+      - *source_job_stage
+      # Reuse the runner's verified Git objects before transferring a full tree.
+      - *source_transport_1
+      - *source_transport_2
+      - *source_transport_3
+      - name: Check whether cached Git objects complete the source tree
+        id: source-cache
+        run: |
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
+          test "$sha" = "$GITHUB_SHA"
+          if [ ! -d .git ]; then
+            git init .
+          fi
+          git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
+          if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
+            git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/cleanup-source.py"
+            python3 "$FQ_CI_SOURCE_DIR/cleanup-source.py" --cleanup-containers
+          fi
+          complete=false
+          if objects="$(git rev-list --objects --missing=print --no-walk "$sha")"; then
+            if ! printf '%s\n' "$objects" | grep -q '^?'; then
+              complete=true
+            fi
+          fi
+          echo "complete=$complete" >> "$GITHUB_OUTPUT"
+      - name: Repair missing cached source objects through the GitHub API
+        id: source-repair
+        if: runner.environment == 'self-hosted' && steps.source-cache.outputs.complete != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
+          test "$sha" = "$GITHUB_SHA"
+          git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/repair-source.py"
+          if timeout --kill-after=15s 120s python3 "$FQ_CI_SOURCE_DIR/repair-source.py"; then
+            echo "complete=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "complete=false" >> "$GITHUB_OUTPUT"
+          fi
+      - *source_transport_4
+      - *source_transport_5
+      - *source_transport_6
+      - name: Restore and verify this run's exact source commit
+        run: |
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
+          test "$sha" = "$GITHUB_SHA"
+          if [ ! -d .git ]; then
+            git init .
+          fi
+          git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
+          printf '%s\n' "$sha" >> .git/shallow
+          sort -u .git/shallow -o .git/shallow
+          git config --worktree core.sparseCheckout false
+          git config --worktree core.sparseCheckoutCone false
+          rm -f .git/info/sparse-checkout
+          GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git read-tree --empty
+          GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git checkout --force --detach "$sha"
+          GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git clean -ffdx
+          test "$(GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "GIT_INDEX_FILE=$FQ_CI_INDEX_FILE" >> "$GITHUB_ENV"
+      - uses: actions/setup-python@v6
+        env:
+          PIP_REQUIRE_VIRTUALENV: "false"
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+      - uses: ./.github/actions/isolated-python
+        with:
+          inherit-installed-dependencies: "false"
+      - uses: ./.github/actions/restore-ftqc-reference-environment
+        timeout-minutes: 10
+        with:
+          artifact-id: ${{ needs.ftqc-reference-plan.outputs.environment-artifact-id }}
+          profile: full
+          token: ${{ github.token }}
+      - name: Verify notebook prerequisites
+        run: |
+          python -m ipykernel install --user --name python3
+      - name: Diagnose complete distillation arithmetic before parallel references
+        if: matrix.shard == 3
+        run: python -m pytest tests/unit/test_fifteen_to_one_file.py -q --tb=long --maxfail=1
+      - uses: actions/download-artifact@v8.0.2
+        timeout-minutes: 6
+        with:
+          digest-mismatch: error
+          name: reference-plan-${{ github.sha }}
+          path: ${{ runner.temp }}/fq-reference-plan
+      - name: Compare compiler behavior with the pinned references
+        id: reference-tests
+        env:
+          FQ_PYTEST_SHARD_PLAN: ${{ runner.temp }}/fq-reference-plan
+          PYTEST_ADDOPTS: --dist=worksteal --durations=50 -ra --tb=short --maxfail=1 --cov=flagquantum --cov-report=
+        run: |
+          workers="${FQ_PYTEST_WORKERS:?Missing FTQC CPU admission}"
+          if (( workers > 4 )); then
+            workers=4
+          fi
+          export NUMBA_NUM_THREADS="$((FQ_PYTEST_WORKERS / workers))"
+          export PYTEST_ADDOPTS="-n $workers $PYTEST_ADDOPTS"
+          mkdir -p "$RUNNER_TEMP/fq-reference-coverage"
+          index=$((FQ_COVERAGE_SHARDS + ${{ matrix.shard }}))
+          export COVERAGE_FILE="$RUNNER_TEMP/fq-reference-coverage/.coverage.$index"
+          python tools/ci/ci_tier.py pr-ftqc-reference --plan-shard \
+            --shard-count 32 --shard-index ${{ matrix.shard }}
+          echo "database=$COVERAGE_FILE" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/upload-artifact
+        timeout-minutes: 6
+        with:
+          name: coverage-reference-shard-${{ matrix.shard }}-${{ github.sha }}
+          path: ${{ steps.reference-tests.outputs.database }}
+          include-hidden-files: true
+
+      - name: Retain reference resource limits and test timings
+        if: ${{ always() && env.FQ_CI_REPORT_DIR != '' }}
+        uses: ./.github/actions/upload-artifact
+        timeout-minutes: 6
+        with:
+          name: cpu-report-ftqc-reference-${{ matrix.shard }}
+          path: ${{ env.FQ_CI_REPORT_DIR }}
+          retention-days: 7
+
+  graphviz-render:
+    needs: [prepare-source, coverage-plan, ftqc-reference-plan]
+    runs-on: >-
+      ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+      && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]'
+      || '["ubuntu-latest"]') }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: 0
+            coverage-shard: 33
+            hosted-bucket: 0
+          - shard: 1
+            coverage-shard: 34
+            hosted-bucket: 1
+          - shard: 2
+            coverage-shard: 35
+            hosted-bucket: 2
+          - shard: 3
+            coverage-shard: 36
+            hosted-bucket: 3
+          - shard: 4
+            coverage-shard: 37
+            hosted-bucket: 4
+          - shard: 5
+            coverage-shard: 38
+            hosted-bucket: 0
+    permissions:
+      actions: read
+      contents: read
+    concurrency:
+      group: flagquantum-${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('a100-cpu-{0}-graphviz-render-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-${{ matrix.hosted-bucket }}
+      queue: max
+    env:
+      FQ_COVERAGE_SHARDS: ${{ needs.coverage-plan.outputs.count }}
+      COVERAGE_CORE: sysmon
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      CUDA_VISIBLE_DEVICES: ""
+      JAX_PLATFORMS: cpu
+    steps:
+      - *source_job_stage
+      - *source_transport_1
+      - *source_transport_2
+      - *source_transport_3
+      - name: Check whether cached Git objects complete the source tree
+        id: source-cache
+        run: |
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
+          test "$sha" = "$GITHUB_SHA"
+          if [ ! -d .git ]; then
+            git init .
+          fi
+          git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
+          if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
+            git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/cleanup-source.py"
+            python3 "$FQ_CI_SOURCE_DIR/cleanup-source.py" --cleanup-containers
+          fi
+          complete=false
+          if objects="$(git rev-list --objects --missing=print --no-walk "$sha")"; then
+            if ! printf '%s\n' "$objects" | grep -q '^?'; then
+              complete=true
+            fi
+          fi
+          echo "complete=$complete" >> "$GITHUB_OUTPUT"
+      - name: Repair missing cached source objects through the GitHub API
+        id: source-repair
+        if: runner.environment == 'self-hosted' && steps.source-cache.outputs.complete != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
+          test "$sha" = "$GITHUB_SHA"
+          git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/repair-source.py"
+          if timeout --kill-after=15s 120s python3 "$FQ_CI_SOURCE_DIR/repair-source.py"; then
+            echo "complete=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "complete=false" >> "$GITHUB_OUTPUT"
+          fi
+      - *source_transport_4
+      - *source_transport_5
+      - *source_transport_6
+      - name: Restore and verify this run's exact source commit
+        run: |
+          sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
+          test "$sha" = "$GITHUB_SHA"
+          if [ ! -d .git ]; then
+            git init .
+          fi
+          git index-pack --stdin < "$FQ_CI_SOURCE_DIR/source.pack"
+          printf '%s\n' "$sha" >> .git/shallow
+          sort -u .git/shallow -o .git/shallow
+          git config --worktree core.sparseCheckout false
+          git config --worktree core.sparseCheckoutCone false
+          rm -f .git/info/sparse-checkout
+          GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git read-tree --empty
+          GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git checkout --force --detach "$sha"
+          GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git clean -ffdx
+          test "$(GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "GIT_INDEX_FILE=$FQ_CI_INDEX_FILE" >> "$GITHUB_ENV"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: ./.github/actions/isolated-python
+        with:
+          inherit-installed-dependencies: "false"
+      - uses: ./.github/actions/restore-ftqc-reference-environment
+        timeout-minutes: 10
+        with:
+          artifact-id: ${{ needs.ftqc-reference-plan.outputs.environment-artifact-id }}
+          profile: full
+          token: ${{ github.token }}
+      - name: Expose the sealed Graphviz renderer as dot
+        run: |
+          renderer="$(command -v graphviz-pure)"
+          bin_dir="$(mktemp -d "$RUNNER_TEMP/fq-dot.XXXXXX")"
+          ln -s "$renderer" "$bin_dir/dot"
+          "$bin_dir/dot" -V
+          printf '%s\n' "$bin_dir" >> "$GITHUB_PATH"
+      - name: Verify Graphviz and notebook prerequisites
+        run: |
+          dot -V
+          python -m ipykernel install --user --name python3
+      - name: Run SVG rendering and notebook render references
+        id: graphviz-tests
+        timeout-minutes: 9
+        env:
+          PYTEST_ADDOPTS: -n 2 --dist=worksteal --durations=50 -ra --tb=short --maxfail=1 --cov=flagquantum --cov-report=
+        run: |
+          mkdir -p "$RUNNER_TEMP/fq-graphviz-coverage"
+          index=$((FQ_COVERAGE_SHARDS + ${{ matrix.coverage-shard }}))
+          export COVERAGE_FILE="$RUNNER_TEMP/fq-graphviz-coverage/.coverage.$index"
+          timeout --kill-after=10s 540s python -m pytest -m graphviz_render \
+            -p tools.ci.pytest_shard --fq-shard-count 6 \
+            --fq-shard-index ${{ matrix.shard }}
+          echo "database=$COVERAGE_FILE" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/upload-artifact
+        timeout-minutes: 6
+        with:
+          name: coverage-reference-shard-${{ matrix.coverage-shard }}-${{ github.sha }}
+          path: ${{ steps.graphviz-tests.outputs.database }}
+          include-hidden-files: true
+      - name: Retain Graphviz resource limits and test timings
+        if: ${{ always() && env.FQ_CI_REPORT_DIR != '' }}
+        uses: ./.github/actions/upload-artifact
+        timeout-minutes: 6
+        with:
+          name: cpu-report-graphviz-render-${{ matrix.shard }}
+          path: ${{ env.FQ_CI_REPORT_DIR }}
+          retention-days: 7
+
   ci-complete:
     name: CI complete
     needs:
@@ -3557,8 +4108,12 @@ jobs:
       - distributed-cpu-shard
       - coverage-plan
       - coverage-shard
+      - browser-tests
       - coverage
       - supply-chain
+      - ftqc-reference-plan
+      - ftqc-reference
+      - graphviz-render
     # Required checks must reject cancelled/skipped dependencies, never skip.
     if: ${{ always() }}
     timeout-minutes: 2

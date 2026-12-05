@@ -95,6 +95,7 @@ from flagquantum.compiler.optimization.state_preparation_synthesis import (
     _synthesize_real_state,
 )
 from flagquantum.compiler.registers.phase._fourier_kernels import qft_instructions
+from flagquantum.compiler.registers.primitives.global_phase import scalar_phase_ir
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.operators.channels import amplitude_damping_channel
 
@@ -571,12 +572,7 @@ def schedule_register_program(
             arithmetic_workspace = max(arithmetic_workspace, segment.peak_workspace)
             gates = segment.circuit.instructions
         elif op.name == "qreg.phase" and "callee" not in op.attributes:
-            angle = op.attributes["angle"]
-            if angle:
-                # P(theta) X P(theta) X = exp(i theta) I on any existing qubit.
-                rotation = Instruction("phase", (0,), params={"theta": angle})
-                flip = Instruction("x", (0,))
-                gates = (flip, rotation, flip, rotation)
+            gates = scalar_phase_ir(0, op.attributes["angle"])
         elif op.name in {"qreg.compute", "qreg.xor", "qreg.phase"}:
             phase = op.name == "qreg.phase"
             actual = op.operands[1:] if phase else op.operands[2:]

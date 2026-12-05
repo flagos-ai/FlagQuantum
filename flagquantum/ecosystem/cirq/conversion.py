@@ -3,14 +3,21 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable
 from importlib import import_module
 from numbers import Number
 from typing import Any, Literal
 
+from flagquantum.core.classical.control import (
+    instruction_condition_clauses,
+    validate_classical_control,
+)
 from flagquantum.core.operators.schema import get_operator_schema
 
+from ...compiler.formats.symbolic_parameters import symbolic_parameter_value
 from ...core.ir import CircuitIR, Instruction, ensure_circuit_ir
 from ...core.parameters import Parameter, ParameterExpression
+from ._register_feedback import RegisterFeedback
 from .models import (
     CirqConversionError,
     CirqConversionIssue,
@@ -26,8 +33,14 @@ _CIRQ_SYMBOL_TO_FLAGQUANTUM = {
     "Y": "y",
     "Z": "z",
     "H": "h",
+    "CH": "ch",
+    "CY": "cy",
     "S": "s",
+    "SDG": "sdg",
     "T": "t",
+    "TDG": "tdg",
+    "ZPowGate": "phase",
+    "CZPowGate": "cphase",
     "rx": "rx",
     "ry": "ry",
     "rz": "rz",
@@ -126,49 +139,13 @@ def _flagquantum_parameter_value(
     symbolic = sympy.sympify(value)
     if scale_by_pi:
         symbolic = symbolic * sympy.pi
-    cirq_symbols = tuple(cirq.parameter_symbols(symbolic))
-    parameters_by_name = {
-        str(symbol): Parameter(str(symbol)) for symbol in cirq_symbols
-    }
-    if len(parameters_by_name) != len(cirq_symbols):
+    discovered = {str(symbol) for symbol in cirq.parameter_symbols(symbolic)}
+    cirq_symbols = tuple(symbolic.free_symbols)
+    if {str(symbol) for symbol in cirq_symbols} != discovered:
+        raise ValueError("Cirq and SymPy symbol discovery disagree")
+    if len({str(symbol) for symbol in cirq_symbols}) != len(cirq_symbols):
         raise ValueError("distinct Cirq symbols share the same name")
-    parameters_by_symbol = {
-        symbol: parameters_by_name[str(symbol)] for symbol in cirq_symbols
-    }
-
-    def convert(node: Any) -> Any:
-        if isinstance(node, sympy.Symbol):
-            try:
-                return parameters_by_symbol[node]
-            except KeyError as exc:
-                raise ValueError(f"unknown symbol {node!s}") from exc
-        if bool(getattr(node, "is_Number", False)):
-            converted = complex(node)
-            if converted.imag != 0 or not math.isfinite(converted.real):
-                raise ValueError(f"constant {node!s} is not a finite real scalar")
-            return float(converted.real)
-        if isinstance(node, sympy.Add):
-            args = tuple(convert(arg) for arg in node.args)
-            if not args:
-                return 0.0
-            result = args[0]
-            for arg in args[1:]:
-                result = result + arg
-            return result
-        if isinstance(node, sympy.Mul):
-            args = tuple(convert(arg) for arg in node.args)
-            if not args:
-                return 1.0
-            result = args[0]
-            for arg in args[1:]:
-                result = result * arg
-            return result
-        function_name = getattr(getattr(node, "func", None), "__name__", None)
-        raise ValueError(
-            f"operation {function_name or type(node).__name__!r} is unsupported"
-        )
-
-    return convert(symbolic)
+    return symbolic_parameter_value(symbolic)
 
 
 def _cirq_parameter_value(value: Any, *, cache: dict[str, Any]) -> Any:
@@ -178,8 +155,23 @@ def _cirq_parameter_value(value: Any, *, cache: dict[str, Any]) -> Any:
     if isinstance(value, Parameter):
         return cache.setdefault(value.name, sympy.Symbol(value.name))
     if isinstance(value, ParameterExpression):
-        expected_operands = 1 if value.op == "neg" else 2
-        if value.op not in {"add", "sub", "mul", "neg"}:
+        expected_operands = (
+            1 if value.op in {"neg", "sin", "cos", "exp", "log", "acos", "floor"} else 2
+        )
+        if value.op not in {
+            "add",
+            "sub",
+            "mul",
+            "neg",
+            "sin",
+            "cos",
+            "exp",
+            "log",
+            "acos",
+            "floor",
+            "pow",
+            "div",
+        }:
             raise ValueError(
                 f"unsupported FlagQuantum parameter expression {value.op!r}"
             )
@@ -195,7 +187,13 @@ def _cirq_parameter_value(value: Any, *, cache: dict[str, Any]) -> Any:
             return args[0] + (-args[1])
         if value.op == "mul":
             return args[0] * args[1]
-        return -args[0]
+        if value.op == "pow":
+            return args[0] ** args[1]
+        if value.op == "div":
+            return args[0] / args[1]
+        if value.op == "neg":
+            return -args[0]
+        return getattr(sympy, value.op)(args[0])
     if isinstance(value, Number) or hasattr(value, "item"):
         raw = value.item() if hasattr(value, "item") else value
         converted = complex(raw)
@@ -203,6 +201,146 @@ def _cirq_parameter_value(value: Any, *, cache: dict[str, Any]) -> Any:
             raise ValueError(f"constant {value!r} is not a finite real scalar")
         return float(converted.real)
     raise TypeError(f"unsupported FlagQuantum parameter value {value!r}")
+
+
+def _eigen_phase_operations(cirq: Any, operations: Iterable[Any]) -> Iterable[Any]:
+    """Factor admitted eigen-gates into their canonical gate and scalar phase."""
+    sympy = import_module("sympy")
+    for original in operations:
+        if original.tags:
+            yield original
+            continue
+        operation = original.without_classical_controls()
+        gate = operation.gate
+        controls: tuple[Any, ...] = ()
+        control_values = None
+        if isinstance(gate, cirq.ControlledGate):
+            controls = tuple(operation.qubits[: gate.num_controls()])
+            control_values = gate.control_values
+            gate = gate.sub_gate
+        if len(controls) > 2:
+            # Larger controlled rotations have no native scalar leaf. Preserve
+            # the SDK decomposition before factoring phases, otherwise its
+            # canonical rotation decomposition can normalize back to itself.
+            yield original
+            continue
+        if (
+            not isinstance(
+                gate,
+                (
+                    cirq.XPowGate,
+                    cirq.YPowGate,
+                    cirq.ZPowGate,
+                    cirq.ZZPowGate,
+                    cirq.CZPowGate,
+                ),
+            )
+            or _lower_gate(cirq, gate, [], 0) is not None
+        ):
+            yield original
+            continue
+        if (
+            isinstance(gate, cirq.XPowGate)
+            and gate.global_shift == 0
+            and not cirq.is_parameterized(gate.exponent)
+            and float(gate.exponent) % 2 in (0.5, 1.5)
+        ):
+            yield original
+            continue
+        if any(qubit.dimension != 2 for qubit in operation.qubits):
+            yield original
+            continue
+        exponent = sympy.sympify(gate.exponent)
+        shift = sympy.sympify(gate.global_shift)
+        try:
+            _flagquantum_parameter_value(cirq, exponent)
+            _flagquantum_parameter_value(cirq, shift)
+        except (TypeError, ValueError):
+            yield original
+            continue
+        if isinstance(gate, (cirq.XPowGate, cirq.YPowGate, cirq.ZZPowGate)):
+            canonical_shift = sympy.Rational(-1, 2)
+        else:
+            canonical_shift = sympy.Integer(0)
+        families = (
+            cirq.XPowGate,
+            cirq.YPowGate,
+            cirq.ZPowGate,
+            cirq.ZZPowGate,
+            cirq.CZPowGate,
+        )
+        family = next(kind for kind in families if isinstance(gate, kind))
+        canonical = family(exponent=gate.exponent, global_shift=float(canonical_shift))
+        angle = sympy.pi * exponent * (shift - canonical_shift)
+        leaves = [canonical.on(*operation.qubits[len(controls) :])]
+        if angle != 0:
+            leaves.append(cirq.global_phase_operation(sympy.exp(sympy.I * angle)))
+        for leaf in leaves:
+            if controls:
+                leaf = leaf.controlled_by(*controls, control_values=control_values)
+            yield leaf.with_classical_controls(*original.classical_controls)
+
+
+def _check_cirq_symbol_identity(cirq: Any, operations: Iterable[Any]) -> None:
+    """Reject distinct symbols sharing one owned name across supported leaves."""
+    sympy = import_module("sympy")
+    symbols: dict[str, Any] = {}
+    for operation in operations:
+        gate = operation.gate
+        while isinstance(gate, cirq.ControlledGate):
+            gate = gate.sub_gate
+        if isinstance(gate, cirq.GlobalPhaseGate):
+            values: tuple[Any, ...] = (gate.coefficient,)
+        elif isinstance(gate, cirq.EigenGate):
+            values = (gate.exponent, gate.global_shift)
+        else:
+            continue
+        for value in values:
+            for symbol in sympy.sympify(value).free_symbols:
+                name = str(symbol)
+                if name in symbols and symbols[name] != symbol:
+                    issues: list[CirqConversionIssue] = []
+                    _issue(
+                        issues,
+                        "unsupported_parameter_expression",
+                        "distinct Cirq symbols share the same name",
+                    )
+                    raise CirqConversionError(
+                        "distinct Cirq symbols share the same name",
+                        _report("from_cirq", str(cirq.__version__), issues),
+                    )
+                symbols[name] = symbol
+
+
+def _global_phase_angle(cirq: Any, coefficient: Any) -> Any:
+    """Derive an owned real angle before admitting a scalar coefficient."""
+    sympy = import_module("sympy")
+    if not cirq.is_parameterized(coefficient):
+        value = complex(coefficient)
+        if not (
+            math.isfinite(value.real) and math.isfinite(value.imag)
+        ) or not math.isclose(abs(value), 1.0, rel_tol=0, abs_tol=1e-12):
+            raise ValueError("Global phase coefficient must be finite and unit modulus")
+        return math.atan2(value.imag, value.real)
+    symbolic = sympy.powsimp(sympy.sympify(coefficient), combine="exp")
+    if isinstance(symbolic, sympy.Pow) and not symbolic.base.free_symbols:
+        base = complex(symbolic.base)
+        if (
+            math.isfinite(base.real)
+            and math.isfinite(base.imag)
+            and math.isclose(abs(base), 1.0, rel_tol=0, abs_tol=1e-12)
+        ):
+            return _flagquantum_parameter_value(
+                cirq, sympy.arg(symbolic.base) * symbolic.exp
+            )
+    if symbolic.func != sympy.exp:
+        raise ValueError(
+            "Symbolic global phase requires a proven exp(i * real_angle) coefficient"
+        )
+    angle = sympy.simplify(symbolic.args[0] / sympy.I)
+    # Owned expression leaves denote real values. Nonlinear domains are checked
+    # by Core binding, while complex constants and foreign functions stop here.
+    return _flagquantum_parameter_value(cirq, angle)
 
 
 def _qubit_map(
@@ -240,6 +378,26 @@ def _pow_gate(
     shift = _real_scalar(gate.global_shift, issues, index, name)
     if shift is None:
         return None
+    if (
+        isinstance(gate, (cirq.ZPowGate, cirq.CZPowGate))
+        and shift == 0
+        and cirq.is_parameterized(gate.exponent)
+    ):
+        try:
+            return ("cphase" if isinstance(gate, cirq.CZPowGate) else "phase"), {
+                "theta": _flagquantum_parameter_value(
+                    cirq, gate.exponent, scale_by_pi=True
+                )
+            }
+        except (TypeError, ValueError) as exc:
+            _issue(
+                issues,
+                "unsupported_parameter_expression",
+                str(exc),
+                index=index,
+                name=name,
+            )
+            return None
     if cirq.is_parameterized(gate.exponent):
         rotations = (
             (cirq.XPowGate, "rx"),
@@ -257,8 +415,8 @@ def _pow_gate(
                     _issue(
                         issues,
                         "unsupported_parameter_expression",
-                        "Cirq parameter expression is outside the FlagQuantum v1 "
-                        f"arithmetic subset: {exc}",
+                        "Cirq parameter expression is outside the supported "
+                        f"real expression vocabulary: {exc}",
                         index=index,
                         name=name,
                     )
@@ -276,22 +434,34 @@ def _pow_gate(
     if exponent is None:
         return None
     if isinstance(gate, cirq.XPowGate):
-        if _close(shift, 0.0) and _close(exponent, 1.0):
+        if _close(shift, 0.0) and _close(abs(exponent), 1.0):
             return "x", {}
         if _close(shift, -0.5):
             return "rx", {"theta": math.pi * exponent}
     if isinstance(gate, cirq.YPowGate):
-        if _close(shift, 0.0) and _close(exponent, 1.0):
+        if _close(shift, 0.0) and _close(abs(exponent), 1.0):
             return "y", {}
         if _close(shift, -0.5):
             return "ry", {"theta": math.pi * exponent}
     if isinstance(gate, cirq.ZPowGate):
         if _close(shift, 0.0):
-            for fixed_exponent, opcode in ((1.0, "z"), (0.5, "s"), (0.25, "t")):
+            if _close(abs(exponent), 1.0):
+                return "z", {}
+            for fixed_exponent, opcode in (
+                (0.5, "s"),
+                (-0.5, "sdg"),
+                (0.25, "t"),
+                (-0.25, "tdg"),
+            ):
                 if _close(exponent, fixed_exponent):
                     return opcode, {}
+        if shift == 0:
+            return "phase", {"theta": math.pi * exponent}
         if _close(shift, -0.5):
             return "rz", {"theta": math.pi * exponent}
+    if isinstance(gate, cirq.CZPowGate) and shift == 0:
+        if not _close(abs(exponent), 1.0):
+            return "cphase", {"theta": math.pi * exponent}
     if isinstance(gate, cirq.ZZPowGate) and _close(shift, -0.5):
         return "rzz", {"theta": math.pi * exponent}
     fixed_types = (
@@ -302,7 +472,11 @@ def _pow_gate(
         (cirq.CCXPowGate, "ccx"),
     )
     for gate_type, opcode in fixed_types:
-        if isinstance(gate, gate_type) and _close(exponent, 1.0) and _close(shift, 0.0):
+        if (
+            isinstance(gate, gate_type)
+            and _close(abs(exponent), 1.0)
+            and _close(shift, 0.0)
+        ):
             return opcode, {}
     return None
 
@@ -327,6 +501,26 @@ def _lower_gate(
         return "i", {}
     if isinstance(gate, cirq.CSwapGate):
         return "cswap", {}
+    if (
+        isinstance(gate, getattr(cirq, "CYPowGate", ()))
+        and getattr(gate, "exponent", None) == 1
+        and getattr(gate, "global_shift", None) == 0
+    ) or (
+        isinstance(gate, cirq.ControlledGate)
+        and isinstance(gate.sub_gate, cirq.YPowGate)
+        and gate.sub_gate.exponent == 1
+        and gate.sub_gate.global_shift == 0
+        and gate == cirq.ControlledGate(cirq.Y)
+    ):
+        return "cy", {}
+    if (
+        isinstance(gate, cirq.ControlledGate)
+        and isinstance(gate.sub_gate, cirq.HPowGate)
+        and gate.sub_gate.exponent == 1
+        and gate.sub_gate.global_shift == 0
+        and gate == cirq.H.controlled()
+    ):
+        return "ch", {}
     if isinstance(
         gate,
         (
@@ -449,18 +643,54 @@ def _lower_measurement(
     )
 
 
-def import_cirq(circuit: Any, *, allow_lossy: bool = False) -> CirqImportResult:
+def import_cirq(
+    circuit: Any,
+    *,
+    allow_lossy: bool = False,
+    qubit_order: tuple[Any, ...] | None = None,
+) -> CirqImportResult:
     """Convert a static Cirq ``Circuit`` to canonical FlagQuantum IR."""
 
     cirq = _cirq()
-    if not isinstance(circuit, cirq.Circuit):
-        raise TypeError("from_cirq requires cirq.Circuit")
-    issues: list[CirqConversionIssue] = []
-    wires = _qubit_map(cirq, circuit, issues)
-    instructions: list[Instruction] = []
-    indexed_operations = tuple(
-        operation for moment in circuit for operation in moment.operations
+    if not isinstance(circuit, (cirq.Circuit, cirq.FrozenCircuit)):
+        raise TypeError("from_cirq requires cirq.Circuit or cirq.FrozenCircuit")
+    if qubit_order is not None:
+        if (
+            not isinstance(qubit_order, tuple)
+            or not qubit_order
+            or any(not isinstance(q, cirq.Qid) or q.dimension != 2 for q in qubit_order)
+            or len(set(qubit_order)) != len(qubit_order)
+            or not circuit.all_qubits() <= set(qubit_order)
+        ):
+            raise ValueError(
+                "qubit_order requires distinct two-dimensional qubits covering the circuit"
+            )
+    return _import_static_cirq(
+        cirq, circuit, allow_lossy=allow_lossy, qubit_order=qubit_order
     )
+
+
+def _import_static_cirq(
+    cirq: Any,
+    circuit: Any,
+    *,
+    allow_lossy: bool = False,
+    qubit_order: tuple[Any, ...] | None = None,
+) -> CirqImportResult:
+    issues: list[CirqConversionIssue] = []
+    wires = (
+        _qubit_map(cirq, circuit, issues)
+        if qubit_order is None
+        else {qubit: index for index, qubit in enumerate(qubit_order)}
+    )
+    instructions: list[Instruction] = []
+    _check_cirq_symbol_identity(cirq, circuit.all_operations())
+    indexed_operations = tuple(
+        operation
+        for moment in circuit
+        for operation in _eigen_phase_operations(cirq, moment.operations)
+    )
+    _check_cirq_symbol_identity(cirq, indexed_operations)
     last_non_measurement = max(
         (
             index
@@ -484,7 +714,7 @@ def import_cirq(circuit: Any, *, allow_lossy: bool = False) -> CirqImportResult:
                 "Parallel Cirq Moment structure is flattened into stable operation order.",
                 severity="warning",
             )
-        for operation in moment.operations:
+        for operation in _eigen_phase_operations(cirq, moment.operations):
             gate = getattr(operation, "gate", None)
             name = type(gate).__name__ if gate is not None else type(operation).__name__
             if (
@@ -525,6 +755,26 @@ def import_cirq(circuit: Any, *, allow_lossy: bool = False) -> CirqImportResult:
                     classical_bit += len(lowered_measurement)
                 operation_index += 1
                 continue
+            if isinstance(gate, cirq.GlobalPhaseGate):
+                from ...compiler.registers.primitives.global_phase import (
+                    scalar_phase_ir,
+                )
+
+                try:
+                    angle = _global_phase_angle(cirq, gate.coefficient)
+                    if not wires:
+                        raise ValueError("Global phase requires a declared anchor wire")
+                    instructions.extend(scalar_phase_ir(0, angle))
+                except (TypeError, ValueError) as exc:
+                    _issue(
+                        issues,
+                        "global_phase_not_represented",
+                        str(exc),
+                        index=operation_index,
+                        name=name,
+                    )
+                operation_index += 1
+                continue
             lowered = _lower_gate(cirq, gate, issues, operation_index)
             if lowered is not None:
                 opcode, params = lowered
@@ -557,8 +807,13 @@ def import_cirq(circuit: Any, *, allow_lossy: bool = False) -> CirqImportResult:
     return CirqImportResult(ir, report)
 
 
-def from_cirq(circuit: Any, *, allow_lossy: bool = False) -> CircuitIR:
-    return import_cirq(circuit, allow_lossy=allow_lossy).ir
+def from_cirq(
+    circuit: Any,
+    *,
+    allow_lossy: bool = False,
+    qubit_order: tuple[Any, ...] | None = None,
+) -> CircuitIR:
+    return import_cirq(circuit, allow_lossy=allow_lossy, qubit_order=qubit_order).ir
 
 
 def _export_gate(cirq: Any, instruction: Instruction, params: list[Any]) -> Any:
@@ -568,6 +823,8 @@ def _export_gate(cirq: Any, instruction: Instruction, params: list[Any]) -> Any:
         "y": cirq.Y,
         "z": cirq.Z,
         "h": cirq.H,
+        "ch": cirq.H.controlled(),
+        "cy": cirq.Y.controlled(),
         "s": cirq.S,
         "t": cirq.T,
         "cx": cirq.CNOT,
@@ -584,15 +841,51 @@ def _export_gate(cirq: Any, instruction: Instruction, params: list[Any]) -> Any:
         return cirq.rz(params[0])
     if instruction.name == "rzz":
         return cirq.ZZPowGate(exponent=params[0] / math.pi, global_shift=-0.5)
+    if instruction.name == "phase":
+        return cirq.ZPowGate(exponent=params[0] / math.pi)
+    if instruction.name == "cphase":
+        return cirq.CZPowGate(exponent=params[0] / math.pi)
+    if instruction.name in {"crx", "cry", "crz"}:
+        rotation = {"crx": cirq.rx, "cry": cirq.ry, "crz": cirq.rz}
+        return rotation[instruction.name](params[0]).controlled()
+    if instruction.name == "sdg":
+        return cirq.S**-1
+    if instruction.name == "tdg":
+        return cirq.T**-1
     return gates[instruction.name]
 
 
 def export_cirq(program: Any, *, allow_lossy: bool = False) -> CirqExportResult:
     """Convert FlagQuantum IR to a static Cirq ``Circuit``."""
+    return _export_cirq(program, allow_lossy=allow_lossy)
 
+
+def _export_cirq(
+    program: Any,
+    *,
+    allow_lossy: bool,
+    include_inverse_phases: bool = False,
+    extent_declared_by_gate: bool = False,
+    feedback_key_prefix: str | None = None,
+    guarded_measurement_work: int | None = None,
+    instruction_offsets: list[int] | None = None,
+) -> CirqExportResult:
     cirq = _cirq()
     ir = ensure_circuit_ir(program)
+    supported_gates = set(_CIRQ_SYMBOL_TO_FLAGQUANTUM.values())
+    if include_inverse_phases:
+        supported_gates.update(("sdg", "tdg"))
+    if extent_declared_by_gate:
+        supported_gates.update(("phase", "cphase", "crx", "cry", "crz"))
     issues: list[CirqConversionIssue] = []
+    feedback = None
+    if feedback_key_prefix is not None:
+        if allow_lossy or not feedback_key_prefix.isidentifier():
+            raise ValueError(
+                "Cirq feedback export requires a key prefix and strict conversion"
+            )
+        validate_classical_control(ir.instructions, n_qubits=ir.n_wires)
+        feedback = RegisterFeedback()
     if ir.observables or ir.measurements:
         _issue(
             issues,
@@ -600,7 +893,22 @@ def export_cirq(program: Any, *, allow_lossy: bool = False) -> CirqExportResult:
             "IR observables and measurements require a separate Cirq execution plan.",
         )
     used_wires = {wire for instruction in ir.instructions for wire in instruction.wires}
-    if used_wires != set(range(ir.n_wires)):
+    if guarded_measurement_work is not None:
+        if (
+            feedback is None
+            or type(guarded_measurement_work) is not int
+            or not 0 <= guarded_measurement_work < ir.n_wires
+            or guarded_measurement_work in used_wires
+        ):
+            raise ValueError(
+                "Cirq guarded measurement requires an unused clean wire and feedback"
+            )
+        if any(
+            gate.name == "measure" and gate.metadata.get("guarded_effect") is True
+            for gate in ir.instructions
+        ):
+            used_wires.add(guarded_measurement_work)
+    if not extent_declared_by_gate and used_wires != set(range(ir.n_wires)):
         _issue(
             issues,
             "idle_wire_extent_not_represented",
@@ -629,6 +937,74 @@ def export_cirq(program: Any, *, allow_lossy: bool = False) -> CirqExportResult:
         current_measurement_qubits = []
 
     for index, instruction in enumerate(ir.instructions):
+        if instruction_offsets is not None:
+            instruction_offsets.append(len(operations))
+        clauses = (
+            instruction_condition_clauses(instruction)
+            if feedback_key_prefix is not None
+            else ()
+        )
+        if feedback is not None:
+            if instruction.name in {"measure", "reset"}:
+                if len(instruction.wires) != 1 or instruction.matrix is not None:
+                    _issue(
+                        issues,
+                        "unsupported_operation",
+                        "Cirq register feedback requires a one-wire measurement or reset.",
+                        index=index,
+                        name=instruction.name,
+                    )
+                    break
+                qubit = qubits[instruction.wires[0]]
+                if instruction.name == "measure":
+                    write_key = f"{feedback_key_prefix}_{index}"
+                    if clauses:
+                        if guarded_measurement_work is None:
+                            _issue(
+                                issues,
+                                "unsupported_operation",
+                                "Cirq guarded measurement requires a clean work wire.",
+                                index=index,
+                                name=instruction.name,
+                            )
+                            break
+                        work = qubits[guarded_measurement_work]
+                        controlled_copy = feedback.condition_operation(
+                            cirq, cirq.CNOT(qubit, work), clauses
+                        )
+                        operations.extend(
+                            (
+                                controlled_copy,
+                                cirq.measure(work, key=write_key),
+                                cirq.reset(work),
+                            )
+                        )
+                    else:
+                        operations.append(cirq.measure(qubit, key=write_key))
+                    feedback.record_measurement(
+                        instruction.metadata["classical_bit"], write_key, clauses
+                    )
+                else:
+                    reset = cirq.reset(qubit)
+                    if clauses:
+                        reset = feedback.condition_operation(cirq, reset, clauses)
+                    operations.append(reset)
+                continue
+            if instruction.name == "classical_xor":
+                feedback.assign(instruction, clauses)
+                continue
+        elif (
+            "conditions" in instruction.metadata
+            or "condition_clauses" in instruction.metadata
+        ):
+            _issue(
+                issues,
+                "unsupported_operation",
+                "Cirq v1 export does not preserve FlagQuantum classical controls.",
+                index=index,
+                name=instruction.name,
+            )
+            continue
         if instruction.name == "measure":
             measurement_started = True
             key = instruction.metadata.get("measurement_key")
@@ -694,9 +1070,31 @@ def export_cirq(program: Any, *, allow_lossy: bool = False) -> CirqExportResult:
             )
             continue
         if (
-            instruction.name not in _CIRQ_SYMBOL_TO_FLAGQUANTUM.values()
-            or instruction.matrix is not None
+            extent_declared_by_gate
+            and instruction.name == "any"
+            and instruction.matrix is not None
         ):
+            matrix = instruction.matrix.detach().cpu().numpy().copy()
+            operation = cirq.MatrixGate(matrix).on(
+                *(qubits[wire] for wire in instruction.wires)
+            )
+            if feedback is not None and clauses:
+                operation = feedback.condition_operation(cirq, operation, clauses)
+            operations.append(operation)
+            continue
+        if (
+            extent_declared_by_gate
+            and instruction.name == "kraus"
+            and instruction.metadata.get("is_channel")
+        ):
+            from ._channel import _channel_operation
+
+            operation = _channel_operation(instruction, qubits)
+            if feedback is not None and clauses:
+                operation = feedback.condition_operation(cirq, operation, clauses)
+            operations.append(operation)
+            continue
+        if instruction.name not in supported_gates or instruction.matrix is not None:
             _issue(
                 issues,
                 "unsupported_operation",
@@ -744,8 +1142,13 @@ def export_cirq(program: Any, *, allow_lossy: bool = False) -> CirqExportResult:
         if blocked:
             continue
         gate = _export_gate(cirq, instruction, params)
-        operations.append(gate.on(*(qubits[wire] for wire in instruction.wires)))
+        operation = gate.on(*(qubits[wire] for wire in instruction.wires))
+        if feedback is not None and clauses:
+            operation = feedback.condition_operation(cirq, operation, clauses)
+        operations.append(operation)
     flush_measurement()
+    if instruction_offsets is not None:
+        instruction_offsets.append(len(operations))
     report = _report("to_cirq", str(cirq.__version__), issues)
     circuit = cirq.Circuit(cirq.Moment([operation]) for operation in operations)
     _raise_if_lossy(report, allow_lossy=allow_lossy)

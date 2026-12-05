@@ -1,11 +1,10 @@
-"""Run every example under ``examples/algorithms/`` the way a user would.
+"""Run the core algorithm and register workflows as documented.
 
 A script nothing runs is the defect these examples exist to fix, so each one is
 executed here as a subprocess -- the documented ``python -m examples.algorithms.<name>``
 command, from the repository root -- and its printed values are asserted. The
-inventory test below compares the directory's contents against the list this
-module runs, so a script added to the directory without a test fails rather than
-being skipped.
+inventory test also includes the FTQC examples owned by their domain tests, so
+a script added without a declared test owner fails.
 
 Each script's premise line is checked for a phrase and not for its presence:
 ``PREMISE_PHRASES`` below pins the load-bearing half of every unit's advantage
@@ -22,7 +21,9 @@ phrase was chosen and for what it leaves uncovered.
 from __future__ import annotations
 
 import ast
+import json
 import math
+import os
 import re
 import subprocess
 import sys
@@ -135,6 +136,52 @@ SCRIPTS = (
     "fermion_h2_sector_training",
     "fermion_h2_tapered_uccsd",
 )
+
+# Register examples verify their circuits in main() and report the outcome.
+REGISTER_EXAMPLES = {
+    "binary_field_arithmetic": "second accumulation restores h",
+    "register_bitonic_sort": "Logical histories:",
+    "register_compare_exchange": "Measured forward primitives:",
+    "register_comparison": "all complex amplitudes correct; work is zero",
+    "register_constant_addition": "A second negation restores the input and clean workspace",
+    "register_controlled_add_or_subtract": "Measured forward primitives:",
+    "register_controlled_addition": "phase preserved and all 5 work wires zero",
+    "register_controlled_comparison": "all complex amplitudes correct, work zero, double XOR verified",
+    "register_controlled_modular_adjoint": "Measured primitives:",
+    "register_controlled_modular_arithmetic": "Work budget: nine quantum wires",
+    "register_equality": "both work wires zero, twice restores input",
+    "register_greater": "all work zero; double XOR restores input",
+    "register_half_comparison": "Logical adjoint output ports:",
+    "register_hamming_weight": "Source tree junk: 3; temporary count: 3; retained result: 3.",
+    "register_hamming_weight_gradient_phasing": "gradient and work returned to zero",
+    "register_hamming_weight_phasing": "count and junk returned to zero",
+    "register_inverse_addition": "Measured inverse gates:",
+    "register_inverse_algorithm": "Original inverse appended using the actual forward coefficient/work roles.",
+    "register_inverse_flags": "Measured forward primitives:",
+    "register_inverse_iteration": "Measured primitives:",
+    "register_inverse_selection": "Measured forward primitives:",
+    "register_inverse_updates": "Measured scaling primitives:",
+    "register_less_equal": "Clean quantum work:",
+    "register_modular_arithmetic": "Work budget: eight quantum wires",
+    "register_modular_constant_adjoint": "Measured primitives:",
+    "register_modular_doubling": "Measured primitive gates:",
+    "register_modular_inverse": "Matching inverse appended",
+    "register_modular_multiplication": "Work: thirteen quantum wires",
+    "register_modular_negation": "Work: ordinary six wires",
+    "register_modular_scaled_addition": "Constant work: ten wires; scaled work: eleven wires",
+    "register_permutation": "Measured forward gates:",
+    "register_phase_addition": "gradient and work returned to zero",
+    "register_phase_gradient": "the inverse restored the input and clean work",
+    "register_phase_gradient_rotations": "the shared gradient and work returned to zero",
+    "register_qvr_phase_gradient": "restored the gradient and work",
+    "register_qvr_zpow": "preserved the complete complex phase",
+    "register_scaled_phase_addition": "gradient and work returned to zero",
+    "register_select_swap_qrom": "borrowed bank restored with its coherence",
+    "register_signed_difference_sign": "overflow and width-one cases do not implement full signed ordering",
+    "register_sorted_duplicates": "workspace returned to zero",
+    "register_subtraction": "both carry wires zero",
+    "register_windowed_mod_mul": "After uncomputation:",
+}
 
 # One or more phrases per script, each the load-bearing half of that unit's
 # advantage premise: what the unit gives up rather than what it does. Chosen by
@@ -448,10 +495,18 @@ def _run(name: str, *args: str) -> str:
     completed = subprocess.run(
         [sys.executable, "-m", f"examples.algorithms.{name}", *args],
         cwd=ROOT,
+        env={
+            **os.environ,
+            "OMP_NUM_THREADS": "1",
+            "MKL_NUM_THREADS": "1",
+            "OPENBLAS_NUM_THREADS": "1",
+        },
         text=True,
         capture_output=True,
         check=True,
-        timeout=TIMEOUT_SECONDS,
+        # The 22-qubit forward/reverse workflow retains multiple 64 MiB
+        # vectors under subprocess coverage on shared four-core runners.
+        timeout=300 if name == "register_inverse_iteration" else TIMEOUT_SECONDS,
     )
     return completed.stdout
 
@@ -1970,13 +2025,46 @@ def test_tapered_h2_uccsd_trains_on_two_qubits(encoding: str | None) -> None:
     _assert_premise("fermion_h2_tapered_uccsd", output)
 
 
+@pytest.mark.parametrize("name", REGISTER_EXAMPLES)
+def test_register_example_executes_its_workflow(name: str) -> None:
+    if name in {
+        "register_bitonic_sort",
+        "register_compare_exchange",
+        "register_comparison",
+        "register_constant_addition",
+        "register_controlled_add_or_subtract",
+        "register_controlled_addition",
+        "register_controlled_comparison",
+        "register_equality",
+        "register_greater",
+        "register_half_comparison",
+        "register_hamming_weight",
+        "register_less_equal",
+        "register_modular_doubling",
+        "register_modular_inverse",
+        "register_modular_multiplication",
+        "register_permutation",
+        "register_subtraction",
+        "register_windowed_mod_mul",
+    }:
+        pytest.importorskip("numpy", reason="Typed register builders require NumPy")
+    output = _run(name)
+    assert REGISTER_EXAMPLES[name] in output, output
+
+
 def test_the_example_directory_is_covered_and_indexed() -> None:
     scripts = sorted(path.name for path in EXAMPLES.glob("*.py"))
-    expected = sorted(f"{name}.py" for name in SCRIPTS)
+    assert set(SCRIPTS).isdisjoint(REGISTER_EXAMPLES)
+    ftqc = json.loads(
+        (ROOT / "tests/fixtures/ftqc_algorithm_examples.json").read_text()
+    )
+    assert set(ftqc).isdisjoint((*SCRIPTS, *REGISTER_EXAMPLES))
+    assert all((ROOT / test).is_file() for tests in ftqc.values() for test in tests)
+    expected = sorted(f"{name}.py" for name in (*SCRIPTS, *REGISTER_EXAMPLES, *ftqc))
 
     assert scripts == expected, (
-        "every script in examples/algorithms/ must be run by this module: add it to "
-        f"SCRIPTS, or remove it. Found {scripts}, expected {expected}"
+        "every script in examples/algorithms/ must have a test owner: add it to "
+        f"the corresponding inventory, or remove it. Found {scripts}, expected {expected}"
     )
     assert sorted(PREMISE_PHRASES) == sorted(SCRIPTS), (
         "every script in SCRIPTS needs a premise phrase in PREMISE_PHRASES, so a new "
@@ -1984,7 +2072,10 @@ def test_the_example_directory_is_covered_and_indexed() -> None:
         f"{sorted(PREMISE_PHRASES)}, expected {sorted(SCRIPTS)}"
     )
     index = (EXAMPLES / "README.md").read_text(encoding="utf-8")
-    for name in scripts:
+    assert "ftqc_algorithm_examples.json" in index
+    for name in expected:
+        if name.removesuffix(".py") in ftqc:
+            continue
         assert name in index, f"examples/algorithms/README.md does not list {name}"
 
 

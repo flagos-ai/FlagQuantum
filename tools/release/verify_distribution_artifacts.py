@@ -27,7 +27,10 @@ FORBIDDEN_SUFFIXES = {
     ".pt",
     ".pth",
 }
-MAX_DISTRIBUTION_BYTES = 5_000_000
+# The integrated register compiler and synthesis sources produce 6.8-6.9 MB
+# release wheels on macOS and manylinux. Keep a bounded source-growth budget.
+MAX_WHEEL_BYTES = 10_000_000
+MAX_SDIST_BYTES = 8_000_000
 ALLOWED_WHEEL_PACKAGE_ROOTS = ("flagquantum/", "flagquantum.libs/")
 FORBIDDEN_BUNDLED_TORCH_LIBRARIES = (
     "c10.dll",
@@ -62,6 +65,9 @@ RELEASE_PLATFORMS = (
 NATIVE_EXTENSION_DIRECTORY = "flagquantum/simulation/kernels/native_cpu/"
 NATIVE_EXTENSION_SUFFIXES = (".so", ".pyd")
 REQUIRED_MEMBER_SUFFIXES = (
+    "flagquantum/drawer/_assets/resource_flame_graph.pl",
+    "flagquantum/drawer/_assets/resource_flame_graph.metadata",
+    "flagquantum/drawer/_assets/licenses/cddl-1.0.txt",
     "flagquantum/algorithms/optimization/_research_capabilities.py",
     "flagquantum/algorithms/optimization/_research_execution.py",
     "flagquantum/algorithms/optimization/_research_evidence_shape.py",
@@ -196,6 +202,27 @@ def release_matrix_errors(paths: tuple[Path, ...]) -> tuple[str, ...]:
     return tuple(errors)
 
 
+def artifact_size_budget(path: Path) -> int:
+    """Return the compressed-size budget for a built distribution."""
+    return MAX_WHEEL_BYTES if path.suffix == ".whl" else MAX_SDIST_BYTES
+
+
+def artifact_size_report(path: Path) -> str:
+    """Describe size and the largest members to make growth reviewable."""
+    if path.suffix == ".whl":
+        with zipfile.ZipFile(path) as archive:
+            sizes = [(entry.filename, entry.file_size) for entry in archive.infolist()]
+    else:
+        with tarfile.open(path, "r:gz") as archive:
+            sizes = [(entry.name, entry.size) for entry in archive if entry.isfile()]
+    largest = sorted(sizes, key=lambda item: (-item[1], item[0]))[:5]
+    return (
+        f"{path.name}: {path.stat().st_size} compressed bytes; "
+        f"budget {artifact_size_budget(path)}; largest uncompressed members: "
+        + ", ".join(f"{name} ({size})" for name, size in largest)
+    )
+
+
 def artifact_errors(path: Path) -> tuple[str, ...]:
     members = _members(path)
     errors = [f"forbidden member: {name}" for name in members if _forbidden(name)]
@@ -203,8 +230,11 @@ def artifact_errors(path: Path) -> tuple[str, ...]:
         f"required package resource is missing: {name}"
         for name in _missing_required_members(members)
     )
-    if path.stat().st_size > MAX_DISTRIBUTION_BYTES:
-        errors.append(f"artifact exceeds {MAX_DISTRIBUTION_BYTES} bytes")
+    budget = artifact_size_budget(path)
+    if path.stat().st_size > budget:
+        errors.append(
+            f"artifact size {path.stat().st_size} bytes exceeds budget {budget} bytes"
+        )
     if not any(Path(name).name.startswith("LICENSE") for name in members):
         errors.append("license file is missing")
     if path.suffix == ".whl":
@@ -270,6 +300,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     if not artifacts:
         parser.error(f"no wheel or sdist found in {args.directory}")
+    for path in artifacts:
+        print(artifact_size_report(path))
     violations = {path.name: artifact_errors(path) for path in artifacts}
     violations = {name: members for name, members in violations.items() if members}
     matrix_errors = release_matrix_errors(artifacts) if args.release_matrix else ()

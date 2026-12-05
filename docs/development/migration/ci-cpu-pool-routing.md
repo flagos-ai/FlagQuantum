@@ -15,11 +15,18 @@ partitions to the A800 CPU pool; four ordinary coverage partitions also landed
 there because their general CPU selector included A800. Long-case queues remain
 after the other pools finish.
 
-Ordinary coverage partitions now select the existing BW or MC CPU pool, in an
-approximately two-to-one split matching the observed pool sizes. They therefore
+Ordinary coverage partitions now select the existing BW CPU pool. They therefore
 do not consume the A800 pool while its expensive cases wait. Runtime routing is
 unchanged. Existing expensive A800 cases, including Maxwell and both complete
 logical-cat studies, retain their original source, admitted profile, and workload.
+
+The earlier BW/MC two-to-one split was withdrawn after repeated MC550 coverage
+upload failures. In run 47143549834, 19 ordinary coverage jobs reached
+`Upload progress stalled`, `The action has timed out`, and
+`Failed to CreateArtifact`, with `ECONNRESET` in the transport logs. Their pytest
+partitions passed before upload. Ordinary coverage therefore stays on BW; the
+MC550 label remains in use for workloads that require that pool, including the
+Triton CPU lane. This change alters routing metadata only.
 
 Two existing complete autocallable cases receive explicit BW targets:
 

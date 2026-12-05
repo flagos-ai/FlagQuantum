@@ -24,6 +24,23 @@ Compute, Remote, ecosystem frameworks, gateways, and infrastructure libraries.
   basis labels shared by dynamics. Explicit labels do not infer tensor factors
   or certify physical sectors; no circuit or root export is added.
 - `parameters.py`: symbolic parameters and binding semantics.
+- `value_parameters.py`: the internal symbolic-object predicate shared by register
+  metadata and numerical consumers. It has no numerical kernels or mandatory
+  Sympy import; the original single-checker return and error behavior is retained.
+- `value_math.py`: source-ordered products, sums and symbolic extrema shared by
+  register metadata and Compiler cost models. Optional Sympy stays lazy.
+- `ir/program/signatures.py`: internal ordered register collections with separate
+  input/output namespaces and quantum, classical and combined width queries.
+  Add symbolic resource queries and QROM layout consume this metadata.
+- `ir/program/registers.py`: internal, immutable register type/direction/shape
+  metadata. Proposal 103 prerequisite 0.1 admits these standalone descriptions,
+  not new Program IR value kinds or executable component calls. Numerical codecs
+  remain in Simulation; bound construction and lowering remain in Compiler.
+- `ir/program/register_verifier.py`: finite concrete bit/opaque/unsigned word
+  ports and producer-derived types over the existing Program SSA. Split/join
+  signatures reuse the common definition and linearity checks, including
+  zero-width word ownership. Numerical codecs and gate expansion belong to
+  Simulation and Compiler. Run `pytest tests/unit/test_program_registers.py`.
 - `rydberg.py`: the approved experimental Rydberg frontend over ProgramRecord.
   `ir/program/physical.py` owns its typed control profile and semantic checks;
   `ir/program/physical_codec.py` owns native source encoding using the existing
@@ -68,6 +85,11 @@ Compute, Remote, ecosystem frameworks, gateways, and infrastructure libraries.
 
 `runtime_config.py` is configuration data owned by Core; configuration
 resolution and execution policy remain Runtime responsibilities.
+
+The private `_word_operations.py` owns unsigned 64-bit scalar carry, borrow,
+mask extraction and full multiply-add values. It has no numerical execution
+state. Complete source correspondence is recorded in
+`docs/development/WORD_OPERATIONS_AUDIT.md`.
 
 ## Ten-minute change path
 
@@ -124,6 +146,15 @@ horizon. Core owns scalar, roster and source validation; output-grid placement,
 private sampling and conditional numerical execution belong to later domains.
 The existing unconditional Lindblad assembler refuses this source before grid
 assembly. Ordinary pulse/transport sources retain source 1.0 bytes.
+
+Private declared-width integer semantics are split between
+`_fixed_width_integer.py` for immutable allocated-word values,
+`_fixed_width_products.py` for source-ordered limb products,
+`_fixed_width_modular.py` for modular cofactor algorithms and
+`_unsigned_integer_text.py` for integer grammar and digit conversion.
+Compiler report formatting consumes this shared grammar. Quantum-register MSB
+ordering remains at its existing boundary. See
+`docs/development/FIXED_WIDTH_INTEGER_AUDIT.md` for source limitations and aliases.
 
 ## Compilation evidence reader change path
 

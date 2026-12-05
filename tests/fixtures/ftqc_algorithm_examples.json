@@ -1,0 +1,832 @@
+{
+  "addition_catalog": [
+    "tests/unit/test_addition_file_audit.py"
+  ],
+  "addition_child_decomposition": [
+    "tests/unit/test_addition_child_decomposition.py"
+  ],
+  "addition_decomposition": [
+    "tests/unit/test_addition_decomposition.py"
+  ],
+  "adjoint_programs": [
+    "tests/unit/test_declared_adjoint.py"
+  ],
+  "alias_preparation_catalog": [
+    "tests/unit/test_alias_preparation_file.py",
+    "tests/unit/test_state_preparation_package_file.py",
+    "tests/unit/test_alias_source_binding.py",
+    "tests/unit/test_alias_preparation.py"
+  ],
+  "alias_resource_profiles": [
+    "tests/unit/test_symbolic_alias_preparation.py"
+  ],
+  "and_notebook": [
+    "tests/unit/test_conjunction_symbols.py",
+    "tests/unit/test_and_file_audit.py"
+  ],
+  "approximate_qft_catalog": [
+    "tests/unit/test_approximate_qft_file.py"
+  ],
+  "arithmetic_resource_graph": [
+    "tests/integration/test_ftqc_algorithm_examples.py"
+  ],
+  "arithmetic_ui_export": [
+    "tests/unit/test_sorting_decomposition.py",
+    "tests/unit/test_catalog_ui_export.py",
+    "tests/unit/test_controlled_addition_decomposition.py",
+    "tests/unit/test_permutation_decomposition.py",
+    "tests/unit/test_word_child_decomposition.py",
+    "tests/unit/test_comparison_child_decomposition.py",
+    "tests/unit/test_comparison_decomposition.py",
+    "tests/unit/test_sign_extension_decomposition.py",
+    "tests/unit/test_permutation_source_recursive.py",
+    "tests/unit/test_arithmetic_ui_export.py",
+    "tests/unit/test_arithmetic_tail_source_recursive.py",
+    "tests/unit/test_addition_decomposition.py",
+    "tests/unit/test_duplicate_decomposition.py",
+    "tests/unit/test_permutation_child_decomposition.py",
+    "tests/unit/test_word_arithmetic_decomposition.py",
+    "tests/unit/test_addition_child_decomposition.py",
+    "tests/unit/test_sorting_child_decomposition.py",
+    "tests/unit/test_subtraction_decomposition.py",
+    "tests/unit/test_word_source_recursive.py"
+  ],
+  "basic_gate_child_decomposition": [
+    "tests/unit/test_basic_gate_child_decomposition.py"
+  ],
+  "basic_gate_decomposition": [
+    "tests/unit/test_register_gate_ui_export.py",
+    "tests/unit/test_component_ui_dependencies.py",
+    "tests/unit/test_basic_gate_child_decomposition.py"
+  ],
+  "basic_gate_ui_export": [
+    "tests/unit/test_basic_gate_ui_export.py",
+    "tests/unit/test_register_gate_ui_export.py"
+  ],
+  "bell_tensor_workflow": [
+    "tests/unit/test_tensor_column_reduction.py",
+    "tests/unit/test_tensor_diagonal_reduction.py",
+    "tests/unit/test_tensor_rank_simplification.py",
+    "tests/unit/test_component_dense_labels.py",
+    "tests/unit/test_tensor_width_policy.py",
+    "tests/unit/test_bell_tensor_workflow.py"
+  ],
+  "binary_unary_conversion": [
+    "tests/unit/test_binary_unary_conversion.py"
+  ],
+  "black_box_select_catalog": [
+    "tests/unit/test_black_box_select_file.py"
+  ],
+  "block_encoding_ui_export": [
+    "tests/unit/test_catalog_ui_export.py",
+    "tests/unit/test_block_encoding_ui_export.py"
+  ],
+  "bookkeeping_decomposition": [
+    "tests/unit/test_bookkeeping_decomposition.py"
+  ],
+  "bookkeeping_ui_export": [
+    "tests/unit/test_bookkeeping_decomposition.py",
+    "tests/unit/test_bookkeeping_ui_export.py"
+  ],
+  "call_graph_protocol_catalog": [
+    "tests/unit/test_call_graph_protocol_file.py"
+  ],
+  "catalog_ui_export": [
+    "tests/unit/test_catalog_ui_export.py"
+  ],
+  "chemistry_authoring": [
+    "tests/unit/test_chemistry_tutorial_helpers.py",
+    "tests/unit/test_chemistry_authoring.py"
+  ],
+  "chemistry_resource_tutorial": [
+    "tests/unit/test_thc_chemistry_resources.py",
+    "tests/unit/test_chemistry_resource_tutorial.py",
+    "tests/unit/test_sparse_chemistry_resources.py"
+  ],
+  "chemistry_scaling": [
+    "tests/unit/test_chemistry_tutorial_helpers.py"
+  ],
+  "chemistry_ui_export": [
+    "tests/unit/test_chemistry_ui_export.py"
+  ],
+  "classical_action_dispatch": [
+    "tests/unit/test_classical_action.py"
+  ],
+  "classical_and_values": [
+    "tests/integration/test_ftqc_algorithm_examples.py"
+  ],
+  "classical_auto_partition_values": [
+    "tests/integration/test_ftqc_algorithm_examples.py"
+  ],
+  "classical_basis_values": [
+    "tests/integration/test_ftqc_algorithm_examples.py"
+  ],
+  "classical_bit_binding": [
+    "tests/integration/test_ftqc_algorithm_examples.py"
+  ],
+  "classical_bounded_integer_values": [
+    "tests/integration/test_ftqc_algorithm_examples.py"
+  ],
+  "classical_comparison_values": [
+    "tests/integration/test_ftqc_algorithm_examples.py"
+  ],
+  "classical_contiguous_index_values": [
+    "tests/integration/test_ftqc_algorithm_examples.py"
+  ],
+  "classical_control_activation": [
+    "tests/integration/test_ftqc_algorithm_examples.py"
+  ],
+  "classical_controlled_bits": [
+    "tests/integration/test_ftqc_algorithm_examples.py"
+  ],
+  "classical_controlled_values": [
+    "tests/unit/test_classical_action.py",
+    "tests/unit/test_classical_controlled_values.py"
+  ],
+  "classical_finite_field_values": [
+    "tests/integration/test_ftqc_algorithm_examples.py"
+  ],
+  "classical_fixed_point_values": [
+    "tests/unit/test_fixed_point_real_conversion.py"
+  ],
+  "classical_measurement_values": [
+    "tests/unit/test_classical_updates.py",
+    "tests/unit/test_classical_measurement.py"
+  ],
+  "classical_modular_controls": [
+    "tests/integration/test_ftqc_algorithm_examples.py"
+  ],
+  "classical_modular_values": [
+    "tests/integration/test_ftqc_algorithm_examples.py"
+  ],
+  "classical_montgomery_values": [
+    "tests/integration/test_ftqc_algorithm_examples.py"
+  ],
+  "classical_on_each_values": [
+    "tests/unit/test_classical_on_each.py"
+  ],
+  "classical_partition_values": [
+    "tests/integration/test_ftqc_algorithm_examples.py"
+  ],
+  "classical_pauli_values": [
+    "tests/integration/test_ftqc_algorithm_examples.py"
+  ],
+  "classical_power_values": [
+    "tests/unit/test_classical_power.py"
+  ],
+  "classical_product_values": [
+    "tests/integration/test_ftqc_algorithm_examples.py"
+  ],
+  "classical_register_addition": [
+    "tests/integration/test_ftqc_algorithm_examples.py"
+  ],
+  "classical_register_bitwise": [
+    "tests/integration/test_ftqc_algorithm_examples.py"
+  ],
+  "classical_register_subtraction": [
+    "tests/integration/test_ftqc_algorithm_examples.py"
+  ],
+  "classical_register_values": [
+    "tests/integration/test_ftqc_algorithm_examples.py"
+  ],
+  "classical_signed_values": [
+    "tests/integration/test_ftqc_algorithm_examples.py"
+  ],
+  "classical_simulation": [
+    "tests/unit/test_classical_simulation_notebook.py"
+  ],
+  "classical_swap_values": [
+    "tests/integration/test_ftqc_algorithm_examples.py"
+  ],
+  "classical_tensor_crosscheck": [
+    "tests/unit/test_classical_tensor_crosscheck.py",
+    "tests/unit/test_classical_tensor_notebook.py",
+    "tests/unit/test_classical_vector_source_examples.py"
+  ],
+  "classical_tensor_networks": [
+    "tests/unit/test_classical_tensor_notebook.py"
+  ],
+  "classical_tensor_scores": [
+    "tests/unit/test_drawer_lane_lifetimes.py",
+    "tests/unit/test_classical_tensor_notebook.py",
+    "tests/unit/test_drawer_lane_coordinates.py",
+    "tests/unit/test_drawer_component_score.py",
+    "tests/unit/test_drawer_register_lanes.py"
+  ],
+  "classical_truncation_and_duplicates": [
+    "tests/integration/test_ftqc_algorithm_examples.py"
+  ],
+  "cnot_tutorial": [
+    "tests/unit/test_cnot_file_audit.py"
+  ],
+  "comparison_catalog": [
+    "tests/unit/test_comparison_notebook.py"
+  ],
+  "comparison_child_decomposition": [
+    "tests/integration/test_ftqc_algorithm_examples.py"
+  ],
+  "comparison_cost_tutorial": [
+    "tests/unit/test_comparison_cost_tutorial.py"
+  ],
+  "comparison_decomposition": [
+    "tests/unit/test_comparison_decomposition.py"
+  ],
+  "component_construction_tutorial": [
+    "tests/unit/test_quantum_graph_source.py",
+    "tests/unit/test_component_debug_text.py",
+    "tests/unit/test_component_construction_notebook.py",
+    "tests/unit/test_component_program_import.py",
+    "tests/unit/test_component_mutable_signature.py"
+  ],
+  "component_example_catalog": [
+    "tests/unit/test_component_examples.py",
+    "tests/unit/test_development_discovery.py"
+  ],
+  "component_tensor_report": [
+    "tests/unit/test_component_tensor_report_notebook.py"
+  ],
+  "component_ui_dependencies": [
+    "tests/unit/test_rotations_ui_export.py",
+    "tests/unit/test_qvr_decomposition.py",
+    "tests/unit/test_lp_catalog_decomposition.py",
+    "tests/unit/test_field_product_decomposition.py",
+    "tests/unit/test_comparison_child_decomposition.py",
+    "tests/unit/test_component_ui_dependencies.py",
+    "tests/unit/test_permutation_source_recursive.py",
+    "tests/unit/test_arithmetic_ui_export.py",
+    "tests/unit/test_arithmetic_tail_source_recursive.py",
+    "tests/unit/test_addition_child_decomposition.py",
+    "tests/unit/test_sorting_child_decomposition.py",
+    "tests/unit/test_basic_gate_child_decomposition.py",
+    "tests/unit/test_word_source_recursive.py"
+  ],
+  "component_ui_export": [
+    "tests/unit/test_component_ui_export.py"
+  ],
+  "conditional_addition_decomposition": [
+    "tests/unit/test_arithmetic_tail_source_recursive.py"
+  ],
+  "conjunction_contraction": [
+    "tests/unit/test_conjunction_contraction.py"
+  ],
+  "conjunction_tensors": [
+    "tests/unit/test_conjunction_tensors.py",
+    "tests/unit/test_conjunction_contraction.py"
+  ],
+  "control_child_decomposition": [
+    "tests/unit/test_control_child_decomposition.py"
+  ],
+  "control_predicate_catalog": [
+    "tests/unit/test_proto_control_spec_file.py",
+    "tests/unit/test_register_gate_ui_export.py",
+    "tests/unit/test_proto_register_file.py",
+    "tests/unit/test_proto_argument_file.py",
+    "tests/unit/test_control_predicate_file.py"
+  ],
+  "controlled_addition_decomposition": [
+    "tests/unit/test_controlled_addition_decomposition.py"
+  ],
+  "controlled_carry_addition": [
+    "tests/unit/test_kickmix_controlled_addition.py"
+  ],
+  "controlled_programs": [
+    "tests/unit/test_default_component_control.py",
+    "tests/unit/test_fixed_point_control_component.py",
+    "tests/unit/test_control_descriptor_metadata.py",
+    "tests/unit/test_single_bit_control_metadata.py",
+    "tests/unit/test_signed_empty_fixed_point_storage.py",
+    "tests/unit/test_unsigned_fixed_point_storage.py",
+    "tests/unit/test_cirq_control_values.py"
+  ],
+  "controlled_register_xor": [
+    "tests/integration/test_ftqc_algorithm_examples.py"
+  ],
+  "controlled_via_and": [
+    "tests/unit/test_controlled_via_and_file.py",
+    "tests/unit/test_register_gate_ui_export.py"
+  ],
+  "controlled_word_decomposition": [
+    "tests/unit/test_arithmetic_tail_source_recursive.py"
+  ],
+  "custom_sparse_oracles": [
+    "tests/unit/test_foreign_sparse_oracles.py",
+    "tests/unit/test_hermitian_custom_oracles.py",
+    "tests/unit/test_circuit_sparse_oracles.py",
+    "tests/unit/test_cirq_feedback_import.py"
+  ],
+  "diagonal_gates_tutorial": [
+    "tests/unit/test_s_gate_file.py",
+    "tests/unit/test_diagonal_gates_notebook_source.py"
+  ],
+  "disjunctive_classical_predicates": [
+    "tests/unit/test_reversible_disjunctive_predicates.py"
+  ],
+  "double_factorization_resources": [
+    "tests/unit/test_chemistry_resource_tutorial.py",
+    "tests/unit/test_double_factorization_prepare_model.py",
+    "tests/unit/test_double_factorization_encoding_model.py"
+  ],
+  "duplicate_decomposition": [
+    "tests/unit/test_duplicate_decomposition.py"
+  ],
+  "elliptic_curve_resource_estimation": [
+    "tests/integration/test_ftqc_algorithm_examples.py"
+  ],
+  "factorized_addition_tensors": [
+    "tests/unit/test_addition_component.py",
+    "tests/unit/test_addition_file_audit.py",
+    "tests/unit/test_addition_tensor_providers.py"
+  ],
+  "factorized_controlled_not": [
+    "tests/unit/test_component_tensor_report_notebook.py",
+    "tests/unit/test_factorized_controlled_not.py",
+    "tests/unit/test_drawer_tensor_network.py"
+  ],
+  "field_addition_catalog": [
+    "tests/unit/test_field_addition_file_audit.py",
+    "tests/unit/test_field_polynomial_file_audit.py",
+    "tests/unit/test_field_multiplication_file_audit.py",
+    "tests/unit/test_field_square_file_audit.py"
+  ],
+  "field_addition_decomposition": [
+    "tests/unit/test_field_decomposition_parameters.py",
+    "tests/unit/test_field_addition_decomposition.py",
+    "tests/unit/test_field_addition_literal.py"
+  ],
+  "field_inverse_catalog": [
+    "tests/unit/test_field_inverse_file_audit.py"
+  ],
+  "field_multiplication_catalog": [
+    "tests/unit/test_field_multiplication_file_audit.py"
+  ],
+  "field_polynomial_catalog": [
+    "tests/unit/test_field_polynomial_file_audit.py"
+  ],
+  "field_polynomial_decomposition": [
+    "tests/unit/test_field_polynomial_decomposition.py",
+    "tests/unit/test_symbolic_field_polynomial.py"
+  ],
+  "field_power_decomposition": [
+    "tests/unit/test_field_square_decomposition.py",
+    "tests/unit/test_field_power_decomposition.py",
+    "tests/unit/test_field_inverse_file_audit.py",
+    "tests/unit/test_field_decomposition_parameters.py",
+    "tests/unit/test_raw_field_components.py"
+  ],
+  "field_product_decomposition": [
+    "tests/unit/test_field_product_decomposition.py"
+  ],
+  "field_product_definitions": [
+    "tests/unit/test_field_linear_literal.py",
+    "tests/unit/test_field_product_decomposition.py",
+    "tests/unit/test_raw_field_components.py",
+    "tests/unit/test_field_erasure_all_branches.py"
+  ],
+  "field_square_catalog": [
+    "tests/unit/test_field_square_file_audit.py"
+  ],
+  "field_ui_export": [
+    "tests/unit/test_field_ui_export.py",
+    "tests/unit/test_field_addition_file_audit.py",
+    "tests/unit/test_field_polynomial_decomposition.py",
+    "tests/unit/test_field_power_decomposition.py",
+    "tests/unit/test_field_inverse_file_audit.py",
+    "tests/unit/test_field_product_decomposition.py",
+    "tests/unit/test_field_addition_decomposition.py",
+    "tests/unit/test_field_square_file_audit.py"
+  ],
+  "first_quantization_catalog": [
+    "tests/unit/test_first_quantization_notebook_resources.py"
+  ],
+  "first_quantization_projectile_catalog": [
+    "tests/unit/test_first_quantization_projectile_notebook_resources.py"
+  ],
+  "fixed_point_error_analysis": [
+    "tests/unit/test_fixed_point_error_analysis.py"
+  ],
+  "fourier_decomposition": [
+    "tests/unit/test_fourier_decomposition.py"
+  ],
+  "fourier_measurement": [
+    "tests/unit/test_kickmix_qft_measurement.py"
+  ],
+  "ftqc_resource_estimation": [
+    "tests/unit/test_ftqc_resource_estimation.py"
+  ],
+  "grid_hamiltonian_resources": [
+    "tests/unit/test_grid_hamiltonian_resources.py"
+  ],
+  "grouped_constant_xor": [
+    "tests/integration/test_ftqc_algorithm_examples.py"
+  ],
+  "grouped_controlled_constant_addition": [
+    "tests/integration/test_ftqc_algorithm_examples.py"
+  ],
+  "guarded_classical_parity": [
+    "tests/unit/test_guarded_classical_dataflow.py"
+  ],
+  "guided_hamiltonian_models": [
+    "tests/unit/test_guided_hamiltonian_resource_model.py"
+  ],
+  "guided_hamiltonian_query_costs": [
+    "tests/unit/test_guided_hamiltonian_tutorial.py"
+  ],
+  "hadamard_tutorial": [
+    "tests/unit/test_register_controlled_hadamard.py"
+  ],
+  "hamming_phasing_catalog": [
+    "tests/unit/test_hamming_phasing_file.py",
+    "tests/unit/test_rotations_package_file.py",
+    "tests/unit/test_hamming_phasing_source_binding.py",
+    "tests/unit/test_legacy_hamming_phase_factories.py",
+    "tests/unit/test_hamming_phasing_decomposition.py"
+  ],
+  "hamming_phasing_decomposition": [
+    "tests/unit/test_hamming_phasing_decomposition.py"
+  ],
+  "hubbard_gqsp": [
+    "tests/unit/test_hubbard_gqsp_notebook.py"
+  ],
+  "hubbard_lcu_catalog": [
+    "tests/unit/test_prepare_oracle_file.py",
+    "tests/unit/test_hubbard_lcu_catalog.py",
+    "tests/unit/test_black_box_prepare_file.py"
+  ],
+  "hubbard_qubitization_resources": [
+    "tests/unit/test_hubbard_notebook_resources.py",
+    "tests/unit/test_hubbard_symbols.py"
+  ],
+  "indexed_component_controls": [
+    "tests/unit/test_indexed_component_control_stack.py",
+    "tests/unit/test_indexed_component_control.py"
+  ],
+  "indexed_component_dispatch": [
+    "tests/unit/test_indexed_component.py"
+  ],
+  "indexed_component_resources": [
+    "tests/unit/test_indexed_component_resource_model.py"
+  ],
+  "indexed_component_round_trip": [
+    "tests/unit/test_indexed_component_adjoint.py"
+  ],
+  "integer_multiplication_catalog": [
+    "tests/unit/test_integer_multiplication_file_audit.py"
+  ],
+  "linear_combination_block_encoding": [
+    "tests/unit/test_linear_combination_block_encoding.py"
+  ],
+  "linear_combination_catalog": [
+    "tests/unit/test_linear_combination_resolution.py",
+    "tests/unit/test_linear_combination_catalog.py"
+  ],
+  "linear_combination_controls": [
+    "tests/unit/test_linear_combination_control_stack.py",
+    "tests/unit/test_linear_combination_controls.py",
+    "tests/unit/test_linear_combination_control_extension.py",
+    "tests/unit/test_alias_preparation_cost_profiles.py"
+  ],
+  "linear_combination_custom_oracles": [
+    "tests/unit/test_linear_combination_custom_oracles.py"
+  ],
+  "linear_combination_preparation": [
+    "tests/unit/test_linear_combination_preparation.py"
+  ],
+  "linear_combination_select": [
+    "tests/unit/test_linear_combination_select.py"
+  ],
+  "local_rotation_array": [
+    "tests/integration/test_ftqc_algorithm_examples.py"
+  ],
+  "lth_component_catalog": [
+    "tests/unit/test_lth_component_file.py"
+  ],
+  "luis_perina_decomposition": [
+    "tests/integration/test_ftqc_algorithm_examples.py"
+  ],
+  "majorana_select": [
+    "tests/integration/test_ftqc_algorithm_examples.py"
+  ],
+  "measured_register_increment": [
+    "tests/unit/test_kickmix_increment.py"
+  ],
+  "measured_unlookup": [
+    "tests/unit/test_measured_unlookup.py"
+  ],
+  "measurement_uncomputation": [
+    "tests/unit/test_mbuc_notebook.py"
+  ],
+  "modular_addition_catalog": [
+    "tests/unit/test_modular_catalog_libraries.py",
+    "tests/unit/test_modular_addition_file.py",
+    "tests/unit/test_modular_addition_component.py"
+  ],
+  "modular_inverse_catalog": [
+    "tests/unit/test_modular_inverse_file.py"
+  ],
+  "modular_multiplication_catalog": [
+    "tests/unit/test_modular_multiplication_file.py"
+  ],
+  "modular_resource_declarations": [
+    "tests/integration/test_ftqc_algorithm_examples.py"
+  ],
+  "modular_subtraction_catalog": [
+    "tests/unit/test_modular_catalog_libraries.py",
+    "tests/unit/test_modular_subtraction_component.py",
+    "tests/unit/test_modular_subtraction_file.py"
+  ],
+  "modular_ui_export": [
+    "tests/unit/test_modular_ui_export.py"
+  ],
+  "multi_controlled_constant_addition": [
+    "tests/integration/test_ftqc_algorithm_examples.py"
+  ],
+  "multi_pauli_catalog": [
+    "tests/unit/test_multi_pauli_foreign_handoff.py",
+    "tests/unit/test_multi_pauli_file.py"
+  ],
+  "negation_catalog": [
+    "tests/unit/test_negation_file_audit.py"
+  ],
+  "negative_classical_predicates": [
+    "tests/unit/test_reversible_negative_predicates.py"
+  ],
+  "numerical_value_dimensions": [
+    "tests/unit/test_value_dimensions.py",
+    "tests/unit/test_classical_control_patterns.py"
+  ],
+  "optimization_ui_export": [
+    "tests/unit/test_optimization_ui_export.py"
+  ],
+  "other_ui_export": [
+    "tests/unit/test_other_ui_export.py"
+  ],
+  "pauli_select_catalog": [
+    "tests/unit/test_pauli_select_file.py"
+  ],
+  "permutation_catalog": [
+    "tests/unit/test_permutation_file_audit.py"
+  ],
+  "permutation_child_decomposition": [
+    "tests/unit/test_permutation_child_decomposition.py"
+  ],
+  "permutation_decomposition": [
+    "tests/unit/test_permutation_decomposition.py"
+  ],
+  "phase_block_encoding": [
+    "tests/unit/test_phase_block_encoding.py"
+  ],
+  "phase_gradient_catalog": [
+    "tests/unit/test_phase_gradient_file.py",
+    "tests/unit/test_rotations_package_file.py"
+  ],
+  "phase_gradient_decomposition": [
+    "tests/unit/test_phase_gradient_decomposition.py"
+  ],
+  "phase_gradient_qft_catalog": [
+    "tests/integration/test_ftqc_algorithm_examples.py"
+  ],
+  "phase_gradient_rotation_decomposition": [
+    "tests/unit/test_phase_gradient_rotation_decomposition.py"
+  ],
+  "product_block_catalog": [
+    "tests/unit/test_product_block_file.py",
+    "tests/unit/test_block_encoding_rewrites.py"
+  ],
+  "product_block_encoding": [
+    "tests/unit/test_product_block_encoding.py"
+  ],
+  "programmable_rotation_array_catalog": [
+    "tests/unit/test_programmable_rotation_array_file.py",
+    "tests/unit/test_rotations_package_file.py"
+  ],
+  "programmed_phase_catalog": [
+    "tests/unit/test_programmed_phase_file.py",
+    "tests/unit/test_programmed_phase_early_exit.py"
+  ],
+  "qpe_window_decomposition": [
+    "tests/unit/test_lp_catalog_decomposition.py"
+  ],
+  "quantum_walk_phase_estimation": [
+    "tests/unit/test_quantum_walk_phase_estimation_notebook.py"
+  ],
+  "qubit_count_protocol_catalog": [
+    "tests/unit/test_qubit_count_protocol_file.py"
+  ],
+  "qvr_catalog": [
+    "tests/unit/test_qvr_file_audit.py",
+    "tests/unit/test_rotations_package_file.py",
+    "tests/unit/test_legacy_qvr_factories.py",
+    "tests/unit/test_qvr_source_binding.py"
+  ],
+  "qvr_decomposition": [
+    "tests/unit/test_qvr_decomposition.py"
+  ],
+  "recursive_lookup": [
+    "tests/unit/test_recursive_lookup.py"
+  ],
+  "register_bit_rotation": [
+    "tests/unit/test_kickmix_operand_array.py",
+    "tests/unit/test_kickmix_bit_rotation_binding.py"
+  ],
+  "register_component_tutorial": [
+    "tests/unit/test_component_examples.py",
+    "tests/unit/test_component_report_notebook.py",
+    "tests/unit/test_register_component_infrastructure.py",
+    "tests/unit/test_notebook_tools.py"
+  ],
+  "register_field_frobenius": [
+    "tests/unit/test_field_frobenius_component.py"
+  ],
+  "register_field_inverse": [
+    "tests/unit/test_field_inverse_literal.py",
+    "tests/unit/test_field_inverse_component.py"
+  ],
+  "register_field_multiplication": [
+    "tests/unit/test_field_erasure_all_branches.py",
+    "tests/unit/test_field_multiplication_component.py"
+  ],
+  "register_field_polynomial_addition": [
+    "tests/unit/test_field_polynomial_addition_component.py"
+  ],
+  "register_gate_ui_export": [
+    "tests/unit/test_register_gate_ui_export.py",
+    "tests/unit/test_component_ui_dependencies.py"
+  ],
+  "register_gates": [
+    "tests/unit/test_register_gate_tutorial.py"
+  ],
+  "register_graphs": [
+    "tests/unit/test_component_inline_calls.py",
+    "tests/unit/test_graphviz_notebook.py",
+    "tests/unit/test_graphviz_source_tests.py",
+    "tests/unit/test_drawer_notebook_display.py",
+    "tests/unit/test_component_debug_text.py",
+    "tests/unit/test_component_program_import.py",
+    "tests/unit/test_exception_export_file.py",
+    "tests/unit/test_component_graphviz_file.py"
+  ],
+  "register_out_of_place_addition": [
+    "tests/integration/test_ftqc_algorithm_examples.py"
+  ],
+  "register_phase_lookup": [
+    "tests/integration/test_ftqc_algorithm_examples.py"
+  ],
+  "register_qrom_table": [
+    "tests/integration/test_ftqc_algorithm_examples.py"
+  ],
+  "register_uniform_preparation": [
+    "tests/unit/test_uniform_control_resource_model.py"
+  ],
+  "resource_call_graphs": [
+    "tests/unit/test_call_graph_notebook.py",
+    "tests/unit/test_resource_call_graph_factory.py",
+    "tests/unit/test_declared_composition_graph.py",
+    "tests/unit/test_legacy_declared_fixture_factories.py",
+    "tests/unit/test_call_graph_source_tests.py"
+  ],
+  "resource_flame_graph": [
+    "tests/integration/test_ftqc_algorithm_examples.py"
+  ],
+  "resource_interchange_catalog": [
+    "tests/unit/test_qref_resource_file.py"
+  ],
+  "resource_model_comparison": [
+    "tests/integration/test_ftqc_algorithm_examples.py"
+  ],
+  "rotation_gate_decomposition": [
+    "tests/integration/test_ftqc_algorithm_examples.py"
+  ],
+  "rotation_preparation_catalog": [
+    "tests/unit/test_rotation_source_binding.py",
+    "tests/unit/test_state_preparation_package_file.py",
+    "tests/unit/test_rotation_preparation_file.py"
+  ],
+  "rotations_ui_export": [
+    "tests/unit/test_rotations_ui_export.py",
+    "tests/unit/test_qvr_decomposition.py",
+    "tests/unit/test_phase_gradient_decomposition.py",
+    "tests/unit/test_lp_catalog_decomposition.py",
+    "tests/unit/test_qpe_window_decomposition.py",
+    "tests/unit/test_rotation_gate_decomposition.py",
+    "tests/unit/test_fourier_decomposition.py",
+    "tests/unit/test_phase_gradient_rotation_decomposition.py",
+    "tests/unit/test_hamming_phasing_decomposition.py"
+  ],
+  "rz_phase_gradient_catalog": [
+    "tests/unit/test_rz_phase_gradient_file.py",
+    "tests/unit/test_rz_source_binding.py",
+    "tests/unit/test_rotations_package_file.py"
+  ],
+  "sign_extension_decomposition": [
+    "tests/unit/test_sign_extension_decomposition.py"
+  ],
+  "sorting_catalog": [
+    "tests/unit/test_sorting_file_audit.py"
+  ],
+  "sorting_child_decomposition": [
+    "tests/unit/test_sorting_child_decomposition.py"
+  ],
+  "sorting_decomposition": [
+    "tests/unit/test_sorting_decomposition.py"
+  ],
+  "sparse_chemistry_resources": [
+    "tests/unit/test_sparse_chemistry_resources.py"
+  ],
+  "sparse_rotation_preparation_catalog": [
+    "tests/unit/test_sparse_rotation_preparation.py",
+    "tests/unit/test_sparse_rotation_source_binding.py"
+  ],
+  "specialized_control_catalog": [
+    "tests/unit/test_specialized_control_file.py"
+  ],
+  "square_cost_phasing_catalog": [
+    "tests/unit/test_cost_phasing_file.py"
+  ],
+  "subtraction_catalog": [
+    "tests/unit/test_subtraction_file_audit.py"
+  ],
+  "subtraction_decomposition": [
+    "tests/unit/test_subtraction_decomposition.py"
+  ],
+  "superoperator_workflow": [
+    "tests/unit/test_superoperator_notebook.py"
+  ],
+  "swap_network_catalog": [
+    "tests/unit/test_relative_controlled_swap.py",
+    "tests/unit/test_relative_swap_source_binding.py",
+    "tests/unit/test_swap_network_file.py",
+    "tests/unit/test_swap_zero_source_binding.py"
+  ],
+  "target_position_catalog": [
+    "tests/unit/test_target_position_file.py"
+  ],
+  "tensor_column_reduction": [
+    "tests/unit/test_tensor_column_reduction.py"
+  ],
+  "tensor_diagonal_reduction": [
+    "tests/unit/test_tensor_diagonal_reduction.py"
+  ],
+  "tensor_fixed_point": [
+    "tests/unit/test_tensor_fixed_point.py"
+  ],
+  "tensor_network_inspection": [
+    "tests/unit/test_drawer_tensor_network.py"
+  ],
+  "tensor_product_block_encoding": [
+    "tests/unit/test_tensor_product_block_encoding.py"
+  ],
+  "tensor_rank_simplification": [
+    "tests/unit/test_tensor_rank_simplification.py",
+    "tests/unit/test_tensor_width_policy.py"
+  ],
+  "tensor_width_policy": [
+    "tests/unit/test_tensor_width_policy.py"
+  ],
+  "textbook_qft_catalog": [
+    "tests/unit/test_textbook_qft_file.py"
+  ],
+  "thc_chemistry_resources": [
+    "tests/unit/test_thc_chemistry_resources.py"
+  ],
+  "trigonometric_catalog": [
+    "tests/unit/test_trigonometric_file_audit.py"
+  ],
+  "two_bit_fermionic_fourier_catalog": [
+    "tests/unit/test_fermionic_fourier_file.py"
+  ],
+  "typed_classical_feedback": [
+    "tests/integration/test_ftqc_algorithm_examples.py"
+  ],
+  "unary_address_traversal": [
+    "tests/unit/test_physical_circuit_binding.py",
+    "tests/unit/test_physical_builder_binding.py",
+    "tests/unit/test_unary_iteration_session.py",
+    "tests/unit/test_kickmix_unary_iteration.py",
+    "tests/unit/test_physical_circuit_files.py"
+  ],
+  "unary_iteration_catalog": [
+    "tests/unit/test_unary_iteration_file.py"
+  ],
+  "uniform_preparation_catalog": [
+    "tests/unit/test_state_preparation_package_file.py",
+    "tests/unit/test_uniform_preparation_file.py"
+  ],
+  "unitary_block_encoding": [
+    "tests/unit/test_unitary_block_encoding.py"
+  ],
+  "unitary_register_tensors": [
+    "tests/integration/test_ftqc_algorithm_examples.py"
+  ],
+  "word_arithmetic_decomposition": [
+    "tests/unit/test_word_arithmetic_decomposition.py"
+  ],
+  "word_child_decomposition": [
+    "tests/unit/test_word_child_decomposition.py"
+  ],
+  "zpow_phase_gradient_catalog": [
+    "tests/unit/test_zpow_source_binding.py",
+    "tests/unit/test_rotations_package_file.py",
+    "tests/unit/test_phase_gradient_rotation_decomposition.py",
+    "tests/unit/test_zpow_phase_gradient_file.py"
+  ]
+}

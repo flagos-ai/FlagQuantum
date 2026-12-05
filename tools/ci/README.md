@@ -73,9 +73,10 @@ input. Retries, abandoned partial data and full-source fallback remain isolated
 inside it, so a previous job's retained source directories cannot block or
 contaminate a later job. No older directory is removed or overwritten.
 
-Source artifact recovery uses up to four 256-KiB byte-range reads under the
-existing shared 75-second deadline. It reuses the first safe HTTPS redirect
-without API credentials, retries a failed range at most twice, and checks
+Source artifact recovery uses up to eight 4-MiB byte-range reads under the
+shared 400-second deadline on self-hosted runners and 220 seconds elsewhere.
+It reuses the first safe HTTPS redirect
+without API credentials, retries a failed range at most five times, and checks
 Content-Range, total length and the original whole-archive SHA256 before safe
 extraction and atomic publication. A correct whole response remains accepted
 when a server ignores Range. Fixed phase and byte-count messages identify
@@ -86,16 +87,58 @@ A transiently broken range resumes from its first missing byte, retaining
 already received prefixes instead of downloading them again. Partial bytes
 reported by `IncompleteRead` also advance that offset. Prefixes are not
 trusted independently: the original complete SHA256, source identity and
-Git checks still gate publication. Resume uses the same four-connection
-ceiling, two retries and shared deadline; progress logs contain offsets only.
+Git checks still gate publication. Resume uses the same eight-connection
+ceiling, five retries and shared deadline; progress logs contain offsets only.
 
 A one-byte request resolves the safe redirect before payload transfer. Its
 byte is retained; the rest of the first block and every later block enter
-the same four-worker pool. A slow first payload block therefore cannot
+the same eight-worker pool. A slow first payload block therefore cannot
 consume the deadline before the other blocks begin.
+
+Reference-environment consumers use the exact producer artifact ID, verify its
+run, source SHA, attempt and complete SHA-256, then restore the sealed wheelhouse
+offline in the job-local Python environment. The large artifact uses resumable
+curl transport with HTTPS certificate validation and TLS 1.2 through runner
+proxies, with at most two retries under a shared 540-second deadline. Signed
+URLs pass through standard input and never appear in command arguments or logs.
+The system interpreter owns network transport. Python 3.12 owns installation
+and reference execution. Invoke the command as a module from the verified
+repository root to inspect its download, restore and pack operations.
 
 A healthy range retains its connection while reads make progress. The shared
 75-second deadline and at-most-10-second socket timeout bound every attempt;
 there is no additional 15-second wall clock that interrupts a healthy stream.
 Only actual transient transport failures resume the missing suffix, with at
 most two retries and the same exact-byte verification.
+
+Self-hosted Linux consumers coalesce identical source archives through a
+content-addressed, immutable cache in /dev/shm. A cross-account file lock
+permits one network transfer per host. Every consumer independently verifies
+archive size and SHA-256 after current run, head and attempt validation. Each
+account removes only its own cache archives older than 24 hours. The outer
+recovery timeout is 415 seconds inside a seven-minute step.
+
+PR source packs union the observed producer-cache difference with the most
+recent eight PR revisions. A short history uses its merge base. Source
+completeness checks, verified missing-object repair and full-source fallback
+handle recipients with older caches. This prevents every CI repair from
+republishing the complete integration difference from main.
+
+Reference-environment archives also use a content-addressed host cache in
+/dev/shm/flagquantum-reference-artifacts on self-hosted Linux. The existing
+cross-account artifact lock permits one transfer of the exact producer ZIP.
+Every consumer validates current-run metadata and streams size/SHA-256 checks
+through the same descriptor used for safe extraction. Partial downloads remain
+private and only verified read-only files are published atomically. Consumers
+retain independent job-local wheel installation and source restoration. Each
+account removes only its own archives older than 24 hours.
+
+The FTQC and Graphviz reference consumers use the existing A800 CPU runner pool
+for trusted jobs. Current-run measurements on the generic pool showed proxy
+failures before actions started and first-writer reference downloads exceeding
+540 seconds. A800 measurements restored the same producer artifact in 157.72
+seconds for one consumer and 219.60 seconds for 32 consumers sharing one
+network transfer. These measurements cover verified download and extraction.
+Independent offline installation and reference tests remain required for each
+job. Fork pull requests retain the GitHub-hosted fallback and its existing
+capacity buckets.

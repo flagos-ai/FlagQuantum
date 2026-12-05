@@ -403,3 +403,14 @@ def test_dependency_lane_installs_the_declared_pytest_range() -> None:
     assert f"python -m pip install '{requirement}'" in commands
     assert "python -m pip install pytest" not in commands
     assert not Requirement(requirement).specifier.contains("3.2.5")
+
+
+def test_reference_wheelhouse_explicitly_declares_bleach_css_dependency() -> None:
+    """The no-dependency wheelhouse must include every import bleach's CSS path needs."""
+    policy, _ = _inputs()
+    requirements = {
+        Requirement(value).name: str(Requirement(value))
+        for value in policy["test_environments"]["ftqc-reference"]
+    }
+    assert requirements["bleach"] == "bleach==6.1.0"
+    assert requirements["tinycss2"] == "tinycss2==1.2.1"

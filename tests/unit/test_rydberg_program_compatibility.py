@@ -29,7 +29,18 @@ def test_old_record_fields_and_calling_conventions_remain_prefixes() -> None:
     for entry in evidence["captures"].values():
         capture = entry["capture"]
         for record, key, approved_tail in (
-            (Operation, "operation_fields", ["physical_data"]),
+            (
+                Operation,
+                "operation_fields",
+                [
+                    "physical_data",
+                    "callee",
+                    "register_type",
+                    "workspace_dirty",
+                    "matrix",
+                    "kraus",
+                ],
+            ),
             (ProgramRecord, "program_fields", ["physical_context"]),
         ):
             names = [item.name for item in fields(record)]
@@ -42,6 +53,12 @@ def test_old_record_fields_and_calling_conventions_remain_prefixes() -> None:
                 "operation_signature" if record is Operation else "program_signature"
             )
             old_prefix = capture[signature_key].removesuffix(") -> None")
+            # Proposal 107 expands scalar parameters while preserving positions.
+            if record is Operation:
+                old_prefix = old_prefix.replace(
+                    "float | None",
+                    "float | Parameter | ParameterExpression | None",
+                )
             assert str(signature).startswith(old_prefix)
             for name in names[len(old) :]:
                 assert signature.parameters[name].default is None

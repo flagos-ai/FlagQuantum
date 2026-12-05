@@ -56,8 +56,12 @@ workflows show maxima of 582 and 586 seconds respectively, with no executed
 job at or above 600 seconds. Those observations apply only to those commits;
 new history reconciliation and documentation commits require fresh CI.
 
-PR #1084 remains open and draft. Its active changes, integrated developer
-module union, all-domain G0 and deferred Rust work retain the scope below.
+PR #1084 remains open and is no longer a draft. The last audited head before
+the Graphviz notebook-import repair is
+`a7384dcb55482b00741f8c1fbeceafd917677170`; its final exact-head CI is
+pending, so the results below qualify earlier/current-main revisions only until
+those runs finish. Its active changes, integrated developer module union,
+all-domain G0 and deferred Rust work retain the scope below.
 An incremental audit from `df28d6d9024d173c428ea1ff50a27c8991fcb182` through
 `c8e77f8932b1d6b6cd2afe81fd6fc511046ec3da` verifies all four changed Git
 blobs against their object identities. The new Compiler format factory
@@ -117,6 +121,24 @@ it is planning evidence, not a claim that those paths have moved. The existing
 Runtime watchdog implementation and justified public facades remain exceptions
 to ordinary developer-tool extraction. Rust
 continues to wait for #1084 closeout and architecture acceptance.
+
+At the last audited head, `a7384dcb`, all 19 incoming-only destination blobs
+match the recorded incoming object IDs byte for byte: four Benchmarking
+timing/physical workload modules and fifteen Validation component,
+physical-fuzz, example and notebook modules. Their maintained callers import
+the developer distributions' canonical destination namespaces. The two stale
+maintained documentation examples now use
+`flagquantum_validation.component_examples`,
+`flagquantum_validation.example_checks` and
+`flagquantum_validation.notebook_execution`. The Graphviz lane then found the
+separate maintained notebook import of the retired
+`flagquantum.algorithms.primitives.multiplexers.select_sparse` locator; it now
+uses the canonical `flagquantum.algorithms.chemistry.sparse.select_sparse`
+module in the executable notebook and documentation. This closes the physical
+reconciliation work while preserving the two documented public compatibility
+bindings: the released watchdog pickle locators and the frozen lazy
+`require_general_mps_capacity` workload binding. Exact-head CI remains the
+qualification gate.
 
 The new [Core type ownership evidence](migration/core-types-ownership.md)
 records the complete direct-consumer replay for the eight shared register and

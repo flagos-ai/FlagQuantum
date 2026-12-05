@@ -221,7 +221,9 @@ CITATION_SKIP_DIRECTORIES = frozenset(
 )
 
 #: A full-length revision, not part of a longer hexadecimal run.
-_FULL_REVISION_PATTERN = re.compile(r"(?<![0-9a-fA-F])([0-9a-fA-F]{40})(?![0-9a-fA-F])")
+_FULL_REVISION_PATTERN = re.compile(
+    r"(?<![0-9a-fA-F])(?<!0[xX])([0-9a-fA-F]{40})(?![0-9a-fA-F])"
+)
 
 #: A hexadecimal run too short to be the revision itself, given in full elsewhere.
 _SHORT_REVISION_PATTERN = re.compile(
@@ -248,6 +250,7 @@ REVISION_FIELD_NAMES = (
     "benchmark_driver_commit",
     "commit",
     "flagquantum_large_state_source_revision",
+    "frozen_revision",
     "golden_path_merge_revision",
     "host_commit",
     "implementation_commit",

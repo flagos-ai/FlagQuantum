@@ -22,13 +22,13 @@ from tools.architecture.check_repository_hygiene import (
     repository_metrics,
     violations,
 )
+from tools.docs.check_docs_links import link_targets
 from tools.docs.fetch_example_assets import verify_asset
 from tools.release.verify_distribution_artifacts import _forbidden
 from tools.validation.check_import_time import sample_imports
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
-MARKDOWN_LINK = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
 
 
 def test_repository_has_no_tracked_cache_dataset_model_or_oversized_artifact():
@@ -170,7 +170,7 @@ def test_repository_root_has_no_generated_benchmark_or_retired_logo() -> None:
 def test_local_markdown_links_resolve() -> None:
     broken: list[str] = []
     for document in ROOT.rglob("*.md"):
-        for target in MARKDOWN_LINK.findall(document.read_text(encoding="utf-8")):
+        for _, target in link_targets(document.read_text(encoding="utf-8")):
             if target.startswith(("http://", "https://", "mailto:", "#")):
                 continue
             local_target = target.split("#", 1)[0]

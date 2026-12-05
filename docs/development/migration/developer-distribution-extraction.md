@@ -215,3 +215,63 @@ RuffBlack/diff checks pass. Wall-time qualification requires changed-head CI.
 Exact c86d job142853863387 succeeds in768s, of which701s are the complete smoke/unit step and36s environment attachment. Three other completed recipients take614–651s. Increase only older-Python complete selections8to16deterministic partitions; each of eight existing qualified slots receives four serial jobs. Preserve full markers, environment absence checks and required aggregate names. Update complete-set/recipient-count witnesses and run partition, tier and routing policies. No new physical capacity or timing success claimed before changed-head CI.
 
 Qualification:119partition/tier/routing/hardware policy tests pass12.60s; RuffBlack/diff pass. Complete32matrix pairs cover both older interpreters and all16partitions on the same8qualified recipients. Remote timing pending.
+
+## PR 1084 merge integration
+
+Merge main 0fe0536a1a2ed9e7ef9c327414861d8b224ed0b7 into the integration
+branch. Incoming component validation and physical fuzz helpers follow the
+validation distribution. Incoming timing helpers follow the benchmark
+distribution. Update their maintained consumers and source relocation ledger.
+The shared optional notebook executor belongs to Ecosystem, so SDK execution
+and development validation consume the same implementation without a production
+dependency on the validation distribution. Preserve the finite public watchdog
+and frozen capacity-workload compatibility bindings.
+
+Local qualification includes 312 complete offline, packaging, relocation,
+timing, component and operand cases, plus 128 notebook execution, component
+checks and physical fuzz cases. The first notebook invocation was blocked by
+sandbox socket permissions. The same full selection passes with local kernel
+ports available. Architecture and public API gates pass. Focused strict typing
+passes for five relocated or shared execution files. Ruff and Black pass on the
+touched developer implementation selection. Published full CI remains required.
+
+## Published reference and development command corrections
+
+The first merged-head checks identify eight consumer import-order changes and
+one optional NumPy import in the relocated classical comparison helper. Keep
+that dependency lazy with an explicit missing-dependency error. Full repository
+Ruff and dependency policy pass after correction.
+
+Reference shard 6 already matches every Kaiser coefficient exactly. Its extra
+unit-norm check fails by one float64 epsilon on Linux, so retain exact source
+coefficient equality and use four float64 epsilons for the independent reduction
+residual. Reference shard 10 exposes a fanout example caller using the retired
+qubit_symbols spelling; call the actual wire_symbols method. Its command fixture
+also exposes a coverage configuration mismatch: collection uses coverage.ini,
+whereas annotation discovers pyproject.toml with relative_files enabled. Pass
+the same explicit configuration to annotation, retaining strict touched-line
+rejection and cleanup. Isolate the fixture coverage data file as well.
+
+All 294 complete reference, classical comparison and development command tests
+pass locally, including real subprocess coverage and injected failure cases.
+Black passes all 14 changed Python files. Full published CI remains required.
+
+## Exact-head reconciliation checkpoint
+
+PR #1084 is open and no longer a draft. At the last audited head before the
+Graphviz notebook-import repair,
+`a7384dcb55482b00741f8c1fbeceafd917677170`, all 19 destination files that the
+incoming inventory previously marked as absent from main exist under the final
+developer distribution paths. Their Git object IDs equal the recorded incoming
+blobs: four Benchmarking timing/physical workload modules and fifteen
+Validation component, physical-fuzz, example and notebook modules. None of
+these files remains under a production `flagquantum/benchmarking` or retired
+`flagquantum/testing` implementation path.
+
+The maintained development and Ecosystem documentation now imports these
+capabilities from `flagquantum_validation`; repository-wide searches find no
+maintained executable example under the retired namespaces. The frozen public
+bindings remain unchanged: Runtime owns the watchdog implementations behind
+their released serialization locators, and the exact-byte MPS capacity workload
+keeps only its approved lazy compatibility access. Exact-head CI is pending and
+must pass before this checkpoint is described as published qualification.

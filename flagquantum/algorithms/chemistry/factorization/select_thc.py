@@ -8,9 +8,11 @@ from dataclasses import dataclass
 from flagquantum.dynamic import DynamicCircuit
 
 from ....circuit import Circuit
+from ....compiler._component_trace.resource_model import ComponentCost
 from ....compiler.registers.phase.phase_gradient import phase_gradient_state_ir
 from ....core.classical.control import validate_classical_control
 from ....errors import ValidationError
+from .thc_resource_model import select_thc_cost
 from .thc_rotations import THCRotations
 
 _ANGLE_BITS = 8
@@ -89,8 +91,31 @@ class SelectTHC:
             measurement_erasure,
         )
 
+    def source_resource_model(
+        self, *, keep_bitsize: int, kr1: int = 1, kr2: int = 1
+    ) -> ComponentCost:
+        """Estimate the locked SELECT model for this operation's dimensions.
+
+        The enclosing PREPARE supplies the alias keep width. The erasure
+        block sizes describe the analytical model, while the workspace and
+        measurement options describe the executable circuit.
+        """
+        if len(self.sys_a) != len(self.sys_b):
+            raise ValidationError("THC spin registers must have equal widths.")
+        return select_thc_cost(
+            len(self.networks),
+            len(self.sys_a) + len(self.sys_b),
+            _ANGLE_BITS,
+            keep_bitsize,
+            kr1=kr1,
+            kr2=kr2,
+        )
+
     def append_to(self, circuit: Circuit) -> Circuit:
         """Emit the two rotate–reflect–unrotate blocks as ordinary gates."""
+        return self._append_to(circuit)
+
+    def _append_to(self, circuit: Circuit, *, measurement_start: int = 0) -> Circuit:
         width = len(self.mu)
         orbitals = len(self.sys_a)
         if (
@@ -126,6 +151,7 @@ class SelectTHC:
             next_bit = validate_classical_control(
                 circuit.to_ir().instructions, n_qubits=circuit.n_qubits
             )
+            next_bit = max(next_bit, measurement_start)
             measurement_bits = tuple(
                 range(next_bit, next_bit + _ANGLE_BITS * (2 if blocked else 1))
             )

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
+from flagquantum.core.classical_dataflow import parse_classical_xor
 from flagquantum.core.ir import Instruction
 from flagquantum.errors import ValidationError
 
@@ -99,7 +100,7 @@ def validate_classical_control(
 ) -> int:
     """Validate classical-control metadata and return its register width.
 
-    Conditions may read only classical bits produced by an earlier measurement.
+    Conditions may read only classical bits defined by measurement or XOR.
     The validator intentionally leaves the public ``CircuitIR`` schema unchanged:
     it validates the four metadata keys already used by dynamic execution.
     """
@@ -117,6 +118,24 @@ def validate_classical_control(
             raise ValidationError("dynamic instruction qubit is outside the circuit")
 
         metadata = instruction.metadata
+        if instruction.name == "classical_xor":
+            operation = parse_classical_xor(instruction)
+            clauses = instruction_condition_clauses(instruction)
+            reads = set(operation.sources) | {
+                bit for clause in clauses for bit, _ in clause
+            }
+            unread = sorted(reads - measured_bits)
+            if unread:
+                raise ValidationError(
+                    f"classical bit {unread[0]} was read before definition"
+                )
+            if clauses and operation.target not in measured_bits:
+                raise ValidationError(
+                    "Conditional classical XOR requires a defined destination"
+                )
+            measured_bits.add(operation.target)
+            width = max(width, operation.target + 1)
+            continue
         if "is_dynamic" in metadata and not isinstance(metadata["is_dynamic"], bool):
             raise TypeError("is_dynamic must be a bool")
         classical_bit: int | None = None
@@ -133,7 +152,17 @@ def validate_classical_control(
             raise ValidationError("a measure instruction requires classical_bit")
 
         clauses = instruction_condition_clauses(instruction)
-        if clauses and instruction.name in {"measure", "reset"}:
+        if "guarded_effect" in metadata:
+            if (
+                metadata["guarded_effect"] is not True
+                or metadata.get("is_dynamic") is not True
+                or instruction.name not in {"measure", "reset"}
+                or len(clauses) != 1
+            ):
+                raise ValidationError("Invalid internal guarded effect")
+            if instruction.name == "measure" and classical_bit not in measured_bits:
+                raise ValidationError("Guarded measurement requires a defined result")
+        elif clauses and instruction.name in {"measure", "reset"}:
             raise ValidationError(
                 f"a conditional {instruction.name} is not constructible"
             )

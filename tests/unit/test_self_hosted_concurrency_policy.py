@@ -44,6 +44,8 @@ def test_self_hosted_cpu_capacity_groups_do_not_serialize_ready_work() -> None:
                     "github.event.pull_request.head.repo.full_name == github.repository"
                 )
                 prefix = "self-hosted"
+                if name == "graphviz-render":
+                    prefix = "a100-cpu"
             elif any(
                 label in route
                 for label in ("flagquantum-a100-cpu", "flagquantum-cpu-general")
@@ -62,6 +64,11 @@ def test_self_hosted_cpu_capacity_groups_do_not_serialize_ready_work() -> None:
                     assert "concurrency" not in job, (workflow, name)
                 continue
             found.append(name)
+            stable_key = (
+                "matrix.shard"
+                if name == "ftqc-reference"
+                else "strategy.job-index || 0"
+            )
             selector = (
                 "${{ ("
                 + guard
@@ -69,7 +76,9 @@ def test_self_hosted_cpu_capacity_groups_do_not_serialize_ready_work() -> None:
                 + prefix
                 + "-{0}-"
                 + name
-                + "-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}"
+                + "-{1}', github.run_id, "
+                + stable_key
+                + ") || 'gh' }}"
             )
             template = job["concurrency"]["group"]
             assert selector in template, (workflow, name)
@@ -82,8 +91,11 @@ def test_self_hosted_cpu_capacity_groups_do_not_serialize_ready_work() -> None:
             ]
             # A GitHub run ID is globally unique, including across workflows.
             for run in (1 + 2 * workflow_index, 2 + 2 * workflow_index):
-                for index, _row in enumerate(rows):
-                    group = template.replace(selector, f"{prefix}-{run}-{name}-{index}")
+                for index, row in enumerate(rows):
+                    stable_value = row["shard"] if name == "ftqc-reference" else index
+                    group = template.replace(
+                        selector, f"{prefix}-{run}-{name}-{stable_value}"
+                    )
                     assert (
                         group not in groups
                     ), f"Ready jobs share a capacity lock: {group}"
