@@ -9,13 +9,13 @@ from flagquantum.core.types.fixed_point import fixed_point_register_type
 from flagquantum.core.types.register_types import quantum_bit_type
 from flagquantum.core.types.signatures import Signature
 
-from ...compiler._component_trace.resource_model import (
+from ...compiler.registers.arithmetic.arithmetic_resource_model import source_add_cost
+from ...compiler.registers.phase.gradient_givens import gradient_givens_ir
+from ...compiler.resource_analysis.resource_model import (
     ComponentCost,
     CostCall,
     GateCost,
 )
-from ...compiler.registers.arithmetic.arithmetic_resource_model import source_add_cost
-from ...compiler.registers.phase.gradient_givens import gradient_givens_ir
 from ._block_binding import _BoundBlockOperation
 
 

@@ -2,11 +2,11 @@
 
 import re
 
-from flagquantum.compiler.artifacts.phase_angle import PhaseAngle128
 from flagquantum.compiler.artifacts.reversible_phase import (
     ReversiblePhaseOperation,
     ReversiblePhaseProgram,
 )
+from flagquantum.compiler.operands.phase_angle import PhaseAngle128
 
 _HEADER = (
     'INFO_TAG "@flagquantum:reversible-phase-v1 wires={wires} bits={bits}{inputs}"'

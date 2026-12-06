@@ -16,12 +16,12 @@ from typing import Any
 
 from qualtran._infra.bloq import Bloq
 
-from flagquantum.compiler._component_trace.call_graph import modeled_call_graph
-from flagquantum.compiler._component_trace.cost_query import (
+from flagquantum.compiler.resource_analysis.call_graph import modeled_call_graph
+from flagquantum.compiler.resource_analysis.cost_query import (
     GATE_COST,
     query_component_cost,
 )
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     ComponentCost,
     CostCall,
     GateCost,
@@ -293,15 +293,15 @@ def test_native_precision_sensitive_terminal_owner_supplies_counts() -> None:
     from qualtran.bloqs.basic_gates.t_gate import TGate
     from qualtran.drawing.flame_graph import _populate_flame_graph_data
 
-    from flagquantum.compiler._component_trace.call_graph import symbolic_call_graph
-    from flagquantum.compiler._component_trace.resource_generalization import (
+    from flagquantum.compiler.resource_analysis.call_graph import symbolic_call_graph
+    from flagquantum.compiler.resource_analysis.resource_generalization import (
         FixedTCall,
         PhaseCall,
         ResourceCall,
         RotationCall,
     )
-    from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
-    from flagquantum.compiler._component_trace.terminal_t_cost import (
+    from flagquantum.compiler.resource_analysis.symbolic_math import SymbolicInt
+    from flagquantum.compiler.resource_analysis.terminal_t_cost import (
         estimate_terminal_t_cost,
     )
 

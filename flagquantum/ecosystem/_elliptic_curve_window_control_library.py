@@ -17,7 +17,7 @@ from flagquantum.algorithms.cryptography.elliptic_curve_window_addition import (
 )
 from flagquantum.core.types.register_types import quantum_bit_type
 
-from ..compiler.formats.legacy_component_arguments import AffinePointArgument
+from ..compiler.formats.component_library.arguments import AffinePointArgument
 from ..compiler.registers.component_control import (
     component_program_control_adder,
     control_component_program,

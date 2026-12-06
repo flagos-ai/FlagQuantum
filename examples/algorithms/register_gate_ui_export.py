@@ -37,13 +37,6 @@ from examples.algorithms.swap_network_catalog import (
     MultiplexedSwapExample,
     SwapWithZeroExample,
 )
-from flagquantum.compiler._component_trace.resource_generalization import (
-    CliffordCall,
-    ConjunctionCall,
-    ControlledSwapCall,
-    FixedTCall,
-    ZeroCostCall,
-)
 from flagquantum.compiler.registers.component_basis_vectors import (
     integer_basis_function,
     integer_basis_function_data,
@@ -57,6 +50,13 @@ from flagquantum.compiler.registers.primitives.relative_controlled_swap import (
     relative_swap_signature,
 )
 from flagquantum.compiler.registers.primitives.swap_component import SwapDeclaration
+from flagquantum.compiler.resource_analysis.resource_generalization import (
+    CliffordCall,
+    ConjunctionCall,
+    ControlledSwapCall,
+    FixedTCall,
+    ZeroCostCall,
+)
 from flagquantum.core.ir.program import FunctionRecord
 from flagquantum.core.types.register_types import (
     opaque_register_type,

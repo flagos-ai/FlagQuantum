@@ -10,7 +10,7 @@ from typing import Any, Literal, get_args
 import pytest
 from sympy import Integer, Symbol
 
-from flagquantum.compiler._component_trace.resource_generalization import (
+from flagquantum.compiler.resource_analysis.resource_generalization import (
     BookkeepingCall,
     CliffordCall,
     FixedTCall,
@@ -22,11 +22,14 @@ from flagquantum.compiler._component_trace.resource_generalization import (
     ZeroCostCall,
     identity_cost_key,
 )
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, CostCall
-from flagquantum.compiler._component_trace.resource_width import (
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    CostCall,
+)
+from flagquantum.compiler.resource_analysis.resource_width import (
     query_resource_logical_width,
 )
-from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
+from flagquantum.compiler.resource_analysis.symbolic_math import SymbolicInt
 from flagquantum.drawer.resources.call_graph import (
     GateAggregation,
     export_resource_call_graph_dot,

@@ -85,6 +85,33 @@ def test_documented_chemistry_model_locators_preserve_identity(child: str) -> No
         assert get_type_hints(value)
 
 
+@pytest.mark.parametrize(
+    "historical,owner,name",
+    (
+        ("artifacts.operand_array", "operands.operand_array", "OperandArray"),
+        ("artifacts.operand_identity", "operands.operand_identity", "OperandIdentity"),
+        ("artifacts.phase_angle", "operands.phase_angle", "PhaseAngle128"),
+        (
+            "formats.legacy_component_library",
+            "formats.component_library.library",
+            "ComponentLibrary",
+        ),
+        ("resource_reporting", "resource_analysis.reporting", "resource_model_report"),
+    ),
+)
+def test_compiler_owner_relocations_preserve_published_identity(
+    historical: str, owner: str, name: str
+) -> None:
+    published = importlib.import_module(f"flagquantum.compiler.{historical}")
+    canonical = importlib.import_module(f"flagquantum.compiler.{owner}")
+    value = getattr(published, name)
+    assert value is getattr(canonical, name)
+    assert value.__module__ == published.__name__
+    assert pickle.loads(pickle.dumps(value, protocol=4)) is value
+    if name == "OperandArray":
+        assert get_type_hints(value)["_owner"]
+
+
 def test_relocated_registry_and_public_entry_share_provider_state(monkeypatch) -> None:
     provider = object()
     monkeypatch.setattr(registry, "_PLATFORMS", {"test": provider})

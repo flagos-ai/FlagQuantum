@@ -22,7 +22,7 @@ from flagquantum.algorithms.primitives.black_box_prepare import PackedPrepareDec
 from flagquantum.algorithms.primitives.packed_prepare_component import (
     packed_prepare_program,
 )
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     resolve_component_program,
 )
 from flagquantum.compiler.registers.layout.register_binding import bind_register_program
@@ -175,7 +175,7 @@ def test_select_explicit_native_owner_full_complex_operator_and_array_roles(
     from qualtran.bloqs.multiplexers.black_box_select import BlackBoxSelect
     from qualtran.bloqs.multiplexers.select_base import SelectOracle
 
-    from flagquantum.compiler.formats.legacy_component_resolution import (
+    from flagquantum.compiler.formats.component_library.resolution import (
         ResolvedArgument,
     )
     from flagquantum.compiler.registers.component_adjoint import adjoint_component_calls

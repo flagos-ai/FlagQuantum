@@ -12,16 +12,16 @@ from flagquantum.algorithms.chemistry.models.chemistry_number_phase import (
 )
 from flagquantum.core.types.signatures import Signature
 
-from ....compiler._component_trace.resource_model import (
-    ComponentCost,
-    CostCall,
-    GateCost,
-)
 from ....compiler.registers.layout.thc_signatures import (
     thc_rotation_signature as _rotation_signature,
 )
 from ....compiler.registers.layout.thc_signatures import (
     thc_selection_signature as _selection_signature,
+)
+from ....compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    CostCall,
+    GateCost,
 )
 
 

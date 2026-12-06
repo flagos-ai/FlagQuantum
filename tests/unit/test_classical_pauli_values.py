@@ -97,11 +97,11 @@ def test_source_tensor_and_complete_complex_native_action_inverse_and_resources(
 
     from examples.algorithms.binary_field_arithmetic import FieldOperation
     from flagquantum.circuit import Circuit
-    from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
-    from flagquantum.compiler._component_trace.resource_generalization import (
+    from flagquantum.compiler.registers.primitives.pauli_gate import pauli_gate_ir
+    from flagquantum.compiler.resource_analysis.qec_gate_cost import query_qec_gate_cost
+    from flagquantum.compiler.resource_analysis.resource_generalization import (
         CliffordCall,
     )
-    from flagquantum.compiler.registers.primitives.pauli_gate import pauli_gate_ir
 
     source = {"x": XGate(), "z": ZGate(), "cz": CZ()}[kind]
     arity = 2 if kind == "cz" else 1

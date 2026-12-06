@@ -18,8 +18,8 @@ from numpy.typing import ArrayLike
 from flagquantum.core.ir.circuit import Instruction
 from flagquantum.core.types.signatures import Signature
 
-from ..._component_trace.resource_model import ComponentCost
-from ..._component_trace.symbolic_math import SymbolicInt, bit_length
+from ...resource_analysis.resource_model import ComponentCost
+from ...resource_analysis.symbolic_math import SymbolicInt, bit_length
 from ..layout.partition import RegisterLayout, partition_register
 from ..resources.symbolic_resource_model import (
     SymbolicResourceFormula,

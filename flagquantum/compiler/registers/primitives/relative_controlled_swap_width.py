@@ -12,7 +12,7 @@ from typing import Literal
 
 from flagquantum.core.ir.circuit import Instruction
 
-from ..._component_trace.resource_generalization import (
+from ...resource_analysis.resource_generalization import (
     BookkeepingCall,
     CliffordCall,
     ControlledSwapCall,
@@ -20,7 +20,7 @@ from ..._component_trace.resource_generalization import (
     PhaseCall,
     ResourceCall,
 )
-from ..._component_trace.symbolic_math import SymbolicInt
+from ...resource_analysis.symbolic_math import SymbolicInt
 from ..resources.through_call_width import through_call_width
 from .relative_controlled_swap import _INVERSE_PHASE, _relative_swap_parts
 

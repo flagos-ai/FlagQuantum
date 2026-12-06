@@ -5,15 +5,15 @@ from dataclasses import asdict, fields
 
 import pytest
 
-from flagquantum.compiler._component_trace.compound_control_resource import (
+from flagquantum.compiler.resource_analysis.compound_control_resource import (
     CONTROLLED_HADAMARD_COST,
     compound_control_key,
 )
-from flagquantum.compiler._component_trace.qec_gate_cost import (
+from flagquantum.compiler.resource_analysis.qec_gate_cost import (
     QECGateCost,
     query_qec_gate_cost,
 )
-from flagquantum.compiler._component_trace.resource_generalization import (
+from flagquantum.compiler.resource_analysis.resource_generalization import (
     CliffordCall,
     ControlledRotationCall,
     ControlledSwapCall,
@@ -56,7 +56,7 @@ def test_controlled_scalar_uses_source_phase_model(
     from qualtran.resource_counting._bloq_counts import QECGatesCost
     from qualtran.resource_counting._costing import get_cost_value
 
-    from flagquantum.compiler._component_trace.compound_control_resource import (
+    from flagquantum.compiler.resource_analysis.compound_control_resource import (
         global_phase_cost_key,
     )
     from flagquantum.core.value_math import pi as scalar_pi

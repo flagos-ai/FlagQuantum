@@ -15,8 +15,8 @@ import torch
 from sympy import Symbol
 
 from examples.algorithms.zpow_phase_gradient_catalog import GradientZPowExample
-from flagquantum.compiler._component_trace.resource_model import GateCost
 from flagquantum.compiler.registers.phase.phase_gradient import phase_gradient_state_ir
+from flagquantum.compiler.resource_analysis.resource_model import GateCost
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.dynamic import DynamicCircuit
 from tests.unit.measurement_checks import certified_and_channel_map, forced_branch

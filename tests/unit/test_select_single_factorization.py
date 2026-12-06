@@ -21,7 +21,7 @@ from flagquantum.algorithms.chemistry.factorization.select_single_factorization 
 from flagquantum.algorithms.chemistry.factorization.single_factorization_resource_model import (
     source_single_factorization_select_cost,
 )
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     estimate_component_resources,
 )
 from flagquantum.dynamic import DynamicCircuit

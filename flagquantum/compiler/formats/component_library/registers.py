@@ -10,14 +10,14 @@ from typing import Any, cast
 
 from flagquantum.core.types.registers import Register, RegisterSide
 
-from ...errors import SerializationError
-from ._legacy_protobuf import message_factory, parse_message
-from .legacy_arguments import (
+from ....errors import SerializationError
+from ._protobuf import message_factory, parse_message
+from .argument_codec import (
     _integer_message,
     _read_integer_argument,
     _write_integer_argument,
 )
-from .legacy_register_types import (
+from .register_types import (
     _read_register_type,
     _register_type_message,
     _write_register_type,

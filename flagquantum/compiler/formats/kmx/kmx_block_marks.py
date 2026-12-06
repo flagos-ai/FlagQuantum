@@ -7,7 +7,6 @@
 import re
 from collections.abc import Sequence
 
-from flagquantum.compiler._component_trace.trace import ComponentCall
 from flagquantum.compiler.artifacts.reversible_phase import ReversiblePhaseProgram
 from flagquantum.compiler.formats._shared.kmx_text import (
     QUOTED_UNIT,
@@ -15,6 +14,7 @@ from flagquantum.compiler.formats._shared.kmx_text import (
     unescape_kmx_text,
 )
 from flagquantum.compiler.formats.kmx import decode_kmx, encode_kmx
+from flagquantum.compiler.resource_analysis.trace import ComponentCall
 
 _MARK = re.compile(rf'INFO_TAG "@(enter|exit):({QUOTED_UNIT}+)"')
 

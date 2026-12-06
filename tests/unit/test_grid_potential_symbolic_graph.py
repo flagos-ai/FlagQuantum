@@ -12,14 +12,14 @@ from typing import Any
 import numpy as np
 import sympy
 
-from flagquantum.compiler.formats.legacy_component_library import (
+from flagquantum.compiler.formats.component_library.library import (
     ComponentLibrary,
     ComponentOccurrence,
     LibraryBoundary,
     deserialize_component_library,
     serialize_component_library,
 )
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     resolve_component_program,
 )
 from flagquantum.core.ir.program import verify_program_record

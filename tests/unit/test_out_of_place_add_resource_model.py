@@ -6,14 +6,14 @@ from itertools import product
 import pytest
 import sympy
 
-from flagquantum.compiler._component_trace.arithmetic_call import ArithmeticCall
-from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
-from flagquantum.compiler._component_trace.resource_generalization import (
-    CliffordCall,
-    ConjunctionCall,
-)
 from flagquantum.compiler.registers.arithmetic.arithmetic_declarations import (
     arithmetic_call_graph,
+)
+from flagquantum.compiler.resource_analysis.arithmetic_call import ArithmeticCall
+from flagquantum.compiler.resource_analysis.qec_gate_cost import query_qec_gate_cost
+from flagquantum.compiler.resource_analysis.resource_generalization import (
+    CliffordCall,
+    ConjunctionCall,
 )
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
@@ -100,12 +100,12 @@ def test_shared_formula_matches_all_source_fields_and_width_queries(
     tuple(product((1, 2, 3, 5, 8), (False, True), (False, True), (False, True))),
 )
 def test_concrete_component_is_the_same_shared_model(width, msb, adjoint, legacy):
-    from flagquantum.compiler._component_trace.resource_model import (
-        estimate_component_resources,
-    )
     from flagquantum.compiler.registers.arithmetic.out_of_place_add_resource_model import (
         source_out_of_place_add_cost,
         source_out_of_place_add_resource_formula,
+    )
+    from flagquantum.compiler.resource_analysis.resource_model import (
+        estimate_component_resources,
     )
 
     options = dict(include_msb=msb, adjoint=adjoint, legacy_shims=legacy)
@@ -162,7 +162,9 @@ def test_resource_query_validation_does_not_coerce_bad_values(options):
 
 def test_formula_uses_replaceable_declared_graph_without_changing_consumer(monkeypatch):
     import flagquantum.compiler.registers.arithmetic.out_of_place_add_resource_model as module
-    from flagquantum.compiler._component_trace.resource_generalization import FixedTCall
+    from flagquantum.compiler.resource_analysis.resource_generalization import (
+        FixedTCall,
+    )
 
     n = sympy.Symbol("n", integer=True, positive=True)
     seen = []

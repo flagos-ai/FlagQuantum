@@ -19,7 +19,7 @@ from types import ModuleType
 
 import pytest
 
-from flagquantum.compiler._component_trace.resource_generalization import (
+from flagquantum.compiler.resource_analysis.resource_generalization import (
     FanoutCall,
     FixedTCall,
 )

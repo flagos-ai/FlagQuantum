@@ -14,7 +14,7 @@ from qualtran.resource_counting import GateCounts
 from qualtran.surface_code import CCZ2TFactory, MultiFactory, SimpleDataBlock
 from qualtran.surface_code import gidney_fowler_model as source
 
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     GateCost,
     ModeledResources,
 )

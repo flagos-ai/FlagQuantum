@@ -17,18 +17,18 @@ from flagquantum.algorithms.primitives.trotter_product import (
     _BoundEvolution,
     _validate_angle,
 )
-from flagquantum.compiler._component_trace.resource_classification import (
-    classify_resource_gate,
-)
-from flagquantum.compiler._component_trace.resource_generalization import RotationCall
-from flagquantum.compiler._component_trace.resource_model import (
-    ComponentCost,
-    CostCall,
-    GateCost,
-)
 from flagquantum.compiler.registers.layout.partition import (
     RegisterLayout,
     unpartition_register,
+)
+from flagquantum.compiler.resource_analysis.resource_classification import (
+    classify_resource_gate,
+)
+from flagquantum.compiler.resource_analysis.resource_generalization import RotationCall
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    CostCall,
+    GateCost,
 )
 from flagquantum.core.ir.circuit import Instruction
 from flagquantum.core.types.signatures import Signature

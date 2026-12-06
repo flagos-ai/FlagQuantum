@@ -17,11 +17,11 @@ from typing import Any
 
 import pytest
 
-from flagquantum.compiler._component_trace.compound_control_resource import (
+from flagquantum.compiler.resource_analysis.compound_control_resource import (
     CONTROLLED_HADAMARD_COST,
 )
-from flagquantum.compiler._component_trace.qec_gate_cost import QECGateCost
-from flagquantum.compiler._component_trace.resource_generalization import (
+from flagquantum.compiler.resource_analysis.qec_gate_cost import QECGateCost
+from flagquantum.compiler.resource_analysis.resource_generalization import (
     ConjunctionCall,
     PhaseCall,
     ResourceCall,

@@ -59,7 +59,7 @@ factories, foreign library resolution and the ordinary append workflow.
 
 `always.py` owns emitter control bypass and directional signatures;
 `always_component.py` stores one typed child call. Generic direct resource
-forwarding belongs to `compiler/_component_trace/always.py`, where native child
+forwarding belongs to `compiler/resource_analysis/always.py`, where native child
 identities and the caller's symbol allocator remain independent of emission.
 The complete source dispositions and primitive/model separation are recorded in
 [the Always audit](../../../../docs/development/ALWAYS_FILE_AUDIT.md).

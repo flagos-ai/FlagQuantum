@@ -6,21 +6,21 @@ from itertools import product
 import pytest
 import sympy
 
-from flagquantum.compiler._component_trace.arithmetic_call import ArithmeticCall
-from flagquantum.compiler._component_trace.call_graph import symbolic_call_graph
-from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
-from flagquantum.compiler._component_trace.resource_generalization import (
+from flagquantum.compiler.registers.arithmetic.arithmetic_declarations import (
+    arithmetic_call_graph,
+    arithmetic_callees,
+)
+from flagquantum.compiler.resource_analysis.arithmetic_call import ArithmeticCall
+from flagquantum.compiler.resource_analysis.call_graph import symbolic_call_graph
+from flagquantum.compiler.resource_analysis.qec_gate_cost import query_qec_gate_cost
+from flagquantum.compiler.resource_analysis.resource_generalization import (
     CliffordCall,
     ConjunctionCall,
     FixedTCall,
     OnEachCall,
 )
-from flagquantum.compiler._component_trace.terminal_t_cost import (
+from flagquantum.compiler.resource_analysis.terminal_t_cost import (
     estimate_terminal_t_cost,
-)
-from flagquantum.compiler.registers.arithmetic.arithmetic_declarations import (
-    arithmetic_call_graph,
-    arithmetic_callees,
 )
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

@@ -24,16 +24,16 @@ from examples.algorithms.linear_combination_catalog import (
     linear_combination_example_circuit,
     linear_combination_example_model,
 )
-from flagquantum.compiler._component_trace.resource_comparison import (
+from flagquantum.compiler.registers.control.indexed_component import (
+    indexed_component_workspace,
+)
+from flagquantum.compiler.resource_analysis.resource_comparison import (
     count_emitted_instructions,
 )
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     ComponentCost,
     GateCost,
     estimate_component_resources,
-)
-from flagquantum.compiler.registers.control.indexed_component import (
-    indexed_component_workspace,
 )
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.register_source_graph import (

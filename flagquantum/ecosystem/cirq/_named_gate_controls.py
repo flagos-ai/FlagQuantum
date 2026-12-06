@@ -16,7 +16,7 @@ from flagquantum.ecosystem.legacy.controlled_factories import (
     controlled_via_and_factories,
 )
 
-from ...compiler.formats.legacy_component_arguments import ControlSpecification
+from ...compiler.formats.component_library.arguments import ControlSpecification
 from ...compiler.registers.component_builder import ComponentProgramBuilder
 from ...compiler.registers.component_control import (
     ControlAdder,

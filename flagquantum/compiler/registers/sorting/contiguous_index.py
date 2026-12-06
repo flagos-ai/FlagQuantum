@@ -9,7 +9,7 @@ from collections.abc import Iterator
 
 from flagquantum.core.ir.circuit import Instruction
 
-from ..._component_trace.resource_model import ComponentCost, GateCost
+from ...resource_analysis.resource_model import ComponentCost, GateCost
 from ..arithmetic.addition import add_adjoint_ir, add_ir
 from ..arithmetic.integer_square import integer_square_ir, integer_square_workspace_size
 from ..bits.bit_compression import with_weighted_columns_ir

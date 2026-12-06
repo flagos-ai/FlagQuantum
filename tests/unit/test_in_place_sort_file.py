@@ -16,13 +16,13 @@ from pathlib import Path
 
 import pytest
 
-from flagquantum.compiler._component_trace.resource_model import (
-    estimate_component_resources,
-)
 from flagquantum.compiler.registers.sorting.in_place_sort_declaration import (
     in_place_sort_signature,
     source_in_place_sort_cost,
     source_in_place_sort_resource_formula,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    estimate_component_resources,
 )
 from flagquantum.core.types.register_types import (
     bounded_unsigned_register_type,

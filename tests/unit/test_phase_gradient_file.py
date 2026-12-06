@@ -15,14 +15,14 @@ from examples.algorithms.phase_gradient_catalog import (
     GradientStateExample,
     GradientUnitaryExample,
 )
-from flagquantum.compiler._component_trace.resource_model import (
-    ComponentCost,
-    GateCost,
-    estimate_component_resources,
-)
 from flagquantum.compiler.registers.phase.phase_gradient import (
     source_phase_gradient_unitary_cost,
     source_symbolic_phase_gradient_cost,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    GateCost,
+    estimate_component_resources,
 )
 from flagquantum.dynamic import DynamicCircuit
 

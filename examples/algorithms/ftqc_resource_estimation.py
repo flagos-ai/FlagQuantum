@@ -17,16 +17,16 @@ from flagquantum.algorithms.chemistry.factorization.thc_resource_model import (
     select_thc_cost,
 )
 from flagquantum.algorithms.primitives.multiplexers import SelectTHC
-from flagquantum.compiler._component_trace.gate_budget import (
-    t_and_ccz_budget,
-)
-from flagquantum.compiler._component_trace.resource_model import ComponentCost
 from flagquantum.compiler.registers.resources.symbolic_resource_model import (
     SymbolicResourceFormula,
     source_add_resource_formula,
     source_qrom_resource_formula,
 )
-from flagquantum.compiler.resource_reporting import resource_model_report
+from flagquantum.compiler.resource_analysis.gate_budget import (
+    t_and_ccz_budget,
+)
+from flagquantum.compiler.resource_analysis.reporting import resource_model_report
+from flagquantum.compiler.resource_analysis.resource_model import ComponentCost
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.qec.resources.beverland_physical import (
     estimate_beverland_physical_resources,

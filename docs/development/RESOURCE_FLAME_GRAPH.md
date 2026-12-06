@@ -9,9 +9,9 @@ This is a single_device_fast_path presentation workflow.
 ## Executable native workflow
 
 ```python
-from flagquantum.compiler._component_trace.call_graph import modeled_call_graph
-from flagquantum.compiler._component_trace.cost_query import GATE_COST, query_component_cost
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, CostCall, GateCost
+from flagquantum.compiler.resource_analysis.call_graph import modeled_call_graph
+from flagquantum.compiler.resource_analysis.cost_query import GATE_COST, query_component_cost
+from flagquantum.compiler.resource_analysis.resource_model import ComponentCost, CostCall, GateCost
 from flagquantum.drawer.resources.flame_graph import iter_flame_graph_data
 
 leaf = ComponentCost("And", 3, GateCost(and_bloq=1))
@@ -152,10 +152,10 @@ compound resource families now reuse the shared Compiler decomposition owner,
 as recorded below.
 
 ```python
-from flagquantum.compiler._component_trace.resource_generalization import (
+from flagquantum.compiler.resource_analysis.resource_generalization import (
     FixedTCall, PhaseCall, RotationCall,
 )
-from flagquantum.compiler._component_trace.resource_model import ComponentCost
+from flagquantum.compiler.resource_analysis.resource_model import ComponentCost
 from flagquantum.drawer.resources.flame_graph import (
     iter_resource_flame_graph_data, render_flame_graph_svg,
 )
@@ -259,10 +259,10 @@ _qec_callees implementation is removed and its test consumer is migrated.
 Explicit-only selected-call/generalization traversals retain their behavior.
 
 ```python
-from flagquantum.compiler._component_trace.resource_generalization import (
+from flagquantum.compiler.resource_analysis.resource_generalization import (
     ConjunctionCall, ControlledSwapCall, ControlledZPowerCall,
 )
-from flagquantum.compiler._component_trace.terminal_t_cost import query_terminal_t_cost
+from flagquantum.compiler.resource_analysis.terminal_t_cost import query_terminal_t_cost
 from flagquantum.drawer.resources.flame_graph import iter_resource_flame_graph_data
 
 roots = (
@@ -344,7 +344,7 @@ callback. Foreign objects are outside the native convenience entry boundary.
 The default native workflow requires no title callback.
 
 ```python
-from flagquantum.compiler._component_trace.resource_generalization import ControlledSwapCall
+from flagquantum.compiler.resource_analysis.resource_generalization import ControlledSwapCall
 from flagquantum.drawer.resources.flame_graph import iter_resource_flame_graph_data
 
 rows = list(iter_resource_flame_graph_data(ControlledSwapCall(3)))

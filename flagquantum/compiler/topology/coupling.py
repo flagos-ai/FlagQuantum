@@ -9,6 +9,8 @@ decides it.
 
 from __future__ import annotations
 
+import hashlib
+import json
 from collections import OrderedDict, deque
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -228,6 +230,17 @@ class CouplingMap:
     def neighbors(self, qubit: int) -> tuple[int, ...]:
         qubit = self._validate_qubit(qubit)
         return self._adjacency[qubit]
+
+    @property
+    def topology_identity(self) -> str:
+        """Return the serialized identity used by undirected routing evidence."""
+        payload = {
+            "n_wires": self.n_qubits,
+            "edges": self.edges,
+            "direction_semantics": "undirected",
+        }
+        encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
     def has_edge(self, left: int, right: int) -> bool:
         left = self._validate_qubit(left)

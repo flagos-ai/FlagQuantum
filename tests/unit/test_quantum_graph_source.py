@@ -19,11 +19,11 @@ except ModuleNotFoundError:
 
 from examples.algorithms.component_construction_tutorial import BoundComponentExample
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.width_schedule import WidthConnection
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.component_gate_function import bit_gate_function
 from flagquantum.compiler.registers.component_graph import iter_component_calls
 from flagquantum.compiler.registers.layout.register_binding import bind_register_program
+from flagquantum.compiler.resource_analysis.width_schedule import WidthConnection
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import ValueRef, verify_program_record
 from flagquantum.core.types.bindings import RegisterBinding

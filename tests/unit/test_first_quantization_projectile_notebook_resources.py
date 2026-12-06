@@ -23,7 +23,7 @@ from flagquantum.algorithms.chemistry.first_quantization.projectile_resource_mod
     ProjectilePrepareDeclaration,
     ProjectileSelectDeclaration,
 )
-from flagquantum.compiler._component_trace.call_graph import modeled_call_graph
+from flagquantum.compiler.resource_analysis.call_graph import modeled_call_graph
 from flagquantum.qec.resources.estimation import estimate_ftqc_resources
 from tests.unit.test_first_quantization_projectile_resource_model import (
     assert_projectile_signature,

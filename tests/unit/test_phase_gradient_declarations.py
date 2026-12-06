@@ -3,11 +3,6 @@
 import pytest
 from sympy import Symbol, simplify
 
-from flagquantum.compiler._component_trace.resource_generalization import (
-    ControlledZPowerCall,
-    RotationCall,
-)
-from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
 from flagquantum.compiler.registers.phase.phase_addition import (
     source_phase_add_formula,
     source_phase_add_signature,
@@ -20,6 +15,11 @@ from flagquantum.compiler.registers.phase.phase_gradient import (
 from flagquantum.compiler.registers.phase.scaled_phase_addition import (
     source_symbolic_scaled_phase_add_formula,
 )
+from flagquantum.compiler.resource_analysis.resource_generalization import (
+    ControlledZPowerCall,
+    RotationCall,
+)
+from flagquantum.compiler.resource_analysis.symbolic_math import SymbolicInt
 from flagquantum.core.types.signatures import Signature
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

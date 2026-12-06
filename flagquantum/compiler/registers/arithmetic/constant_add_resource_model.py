@@ -10,10 +10,10 @@
 from dataclasses import fields
 from typing import cast
 
-from ..._component_trace.arithmetic_call import ArithmeticCall, ArithmeticEncoding
-from ..._component_trace.qec_gate_cost import QECGateCost, query_qec_gate_cost
-from ..._component_trace.resource_model import ComponentCost, GateCost
-from ..._component_trace.symbolic_math import SymbolicInt, smax
+from ...resource_analysis.arithmetic_call import ArithmeticCall, ArithmeticEncoding
+from ...resource_analysis.qec_gate_cost import QECGateCost, query_qec_gate_cost
+from ...resource_analysis.resource_model import ComponentCost, GateCost
+from ...resource_analysis.symbolic_math import SymbolicInt, smax
 from ..resources.symbolic_resource_model import (
     SymbolicResourceFormula,
     source_add_resource_formula,

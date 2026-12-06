@@ -22,7 +22,7 @@ from flagquantum.simulation.basis.physical_basis_shots import (
     sample_basis_batch,
 )
 
-from ..compiler.artifacts.phase_angle import PhaseAngle128
+from ..compiler.operands.phase_angle import PhaseAngle128
 from ._command_numbers import parse_int64
 from .kmx_sampling_init import parse_register_initialization
 

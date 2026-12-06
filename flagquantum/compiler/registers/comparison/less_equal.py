@@ -8,9 +8,9 @@
 
 from flagquantum.core.ir.circuit import Instruction
 
-from ..._component_trace.qec_gate_cost import QECGateCost
-from ..._component_trace.resource_model import ComponentCost, GateCost
-from ..._component_trace.symbolic_math import SymbolicInt
+from ...resource_analysis.qec_gate_cost import QECGateCost
+from ...resource_analysis.resource_model import ComponentCost, GateCost
+from ...resource_analysis.symbolic_math import SymbolicInt
 from ..control.control_predicate_resource_model import control_predicate_cost
 from ..control.multi_control import multi_and_ir
 from ..primitives.and_compute import and_compute_ir, and_uncompute_ir

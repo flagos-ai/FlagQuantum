@@ -9,9 +9,9 @@ from typing import Literal
 
 from flagquantum.core.types.finite_field import BinaryField
 
-from ..._component_trace.trace import ComponentCall
 from ...artifacts.reversible_phase import ReversiblePhaseProgram
 from ...lowering.physical_trace import scope_physical_trace
+from ...resource_analysis.trace import ComponentCall
 from ..layout.operand_word import bind_quantum_word
 from ..primitives._mixed_gates import _Control
 from ..primitives.control_binding import bind_z_enable

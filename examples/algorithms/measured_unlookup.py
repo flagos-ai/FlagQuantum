@@ -8,9 +8,6 @@ from collections import Counter
 import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
-from flagquantum.compiler._component_trace.resource_comparison import (
-    count_emitted_instructions,
-)
 from flagquantum.compiler.artifacts.reversible_phase import ReversiblePhaseProgram
 from flagquantum.compiler.formats.kmx import decode_kmx, encode_kmx
 from flagquantum.compiler.lowering.reversible_phase import lower_reversible_phase
@@ -22,6 +19,9 @@ from flagquantum.compiler.registers.lookup.measured_unlookup import (
 )
 from flagquantum.compiler.registers.lookup.recursive_lookup import (
     recursive_lookup_operations,
+)
+from flagquantum.compiler.resource_analysis.resource_comparison import (
+    count_emitted_instructions,
 )
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.experimental.dynamic import run_dynamic

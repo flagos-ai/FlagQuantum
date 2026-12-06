@@ -171,7 +171,7 @@ def test_sparse_generic_logical_peak_and_original_missing_gate_model(
     from qualtran.bloqs.chemistry.sparse.select_bloq import SelectSparse
     from qualtran.resource_counting import QECGatesCost, QubitCount, get_cost_value
 
-    from flagquantum.compiler._component_trace.program_logical_width import (
+    from flagquantum.compiler.resource_analysis.program_logical_width import (
         query_program_logical_width,
     )
 

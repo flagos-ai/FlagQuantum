@@ -19,7 +19,7 @@ from flagquantum.ecosystem.legacy.symbolic_modular_controls import (
     symbolic_modular_subtraction_program,
 )
 
-from ..compiler.formats.legacy_component_resolution import ResolvedArgument
+from ..compiler.formats.component_library.resolution import ResolvedArgument
 from ..compiler.registers.component_control import (
     ControlAdder,
     component_program_control_adder,

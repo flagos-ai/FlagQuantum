@@ -7,14 +7,14 @@ import pytest
 import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
-from flagquantum.compiler._component_trace.call_graph import symbolic_call_graph
-from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
-from flagquantum.compiler._component_trace.resource_generalization import (
-    MeasurementCall,
-)
 from flagquantum.compiler.registers.primitives.measurement import (
     measure_x_clear_ir,
     measure_z_clear_ir,
+)
+from flagquantum.compiler.resource_analysis.call_graph import symbolic_call_graph
+from flagquantum.compiler.resource_analysis.qec_gate_cost import query_qec_gate_cost
+from flagquantum.compiler.resource_analysis.resource_generalization import (
+    MeasurementCall,
 )
 from flagquantum.core.ir import Instruction
 from flagquantum.runtime.dynamic.circuit import DynamicCircuit

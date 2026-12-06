@@ -27,10 +27,10 @@ from examples.algorithms.cnot_tutorial import (
     cnot_truth_table,
 )
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
 from flagquantum.compiler.registers.primitives.controlled_not import (
     cnot_with_controls_ir,
 )
+from flagquantum.compiler.resource_analysis.qec_gate_cost import query_qec_gate_cost
 from flagquantum.simulation.encoding.bit_encoding import validate_bit_value
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

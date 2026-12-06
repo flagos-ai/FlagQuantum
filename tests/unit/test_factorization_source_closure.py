@@ -23,7 +23,7 @@ from flagquantum.algorithms.chemistry.factorization.factorization_source_formula
     source_single_factorization_block_formula,
     source_single_factorization_one_body_formula,
 )
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     resolve_component_program,
 )
 from flagquantum.compiler.registers.component_graph import (

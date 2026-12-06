@@ -25,19 +25,19 @@ from flagquantum.algorithms.chemistry.factorization.double_factorization_encodin
     source_double_factorization_block_encoding_cost,
     source_double_factorization_one_body_cost,
 )
-from flagquantum.compiler._component_trace.resource_model import (
-    estimate_component_resources,
-)
-from flagquantum.compiler.formats.legacy_component_export import (
+from flagquantum.compiler.formats.component_library.export import (
     component_entry_from_program,
 )
-from flagquantum.compiler.formats.legacy_component_library import (
+from flagquantum.compiler.formats.component_library.library import (
     deserialize_component_library,
     serialize_component_library,
 )
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     ResolvedArgument,
     resolve_component_program,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    estimate_component_resources,
 )
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.ir.program import (

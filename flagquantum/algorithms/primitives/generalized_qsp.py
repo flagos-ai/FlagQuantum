@@ -23,14 +23,14 @@ from flagquantum.simulation.numerics.value_dimensions import (
 )
 
 from ...circuit import Circuit
-from ...compiler._component_trace.resource_generalization import (
-    RotationCall,
-    ZeroCostCall,
-)
 from ...compiler.registers.bits.bitwise import _validate_wires
 from ...compiler.registers.layout.partition import RegisterLayout, partition_register
 from ...compiler.registers.phase.generalized_qsp import generalized_qsp_ir
 from ...compiler.registers.phase.su2_rotation import su2_rotation_calls
+from ...compiler.resource_analysis.resource_generalization import (
+    RotationCall,
+    ZeroCostCall,
+)
 from ...core.value_math import SymbolicInt, SymbolicReal
 from ...core.value_parameters import is_symbolic_value
 from ...simulation.numerics.qsp_complement import qsp_complementary_polynomial

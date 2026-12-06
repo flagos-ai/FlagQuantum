@@ -8,10 +8,10 @@ import pytest
 from flagquantum.algorithms.chemistry.factorization.single_factorization_inner_prepare import (
     PrepareSingleFactorizationInner,
 )
-from flagquantum.compiler._component_trace.resource_comparison import (
+from flagquantum.compiler.registers.layout.partition import partition_register
+from flagquantum.compiler.resource_analysis.resource_comparison import (
     count_emitted_instructions,
 )
-from flagquantum.compiler.registers.layout.partition import partition_register
 from flagquantum.core.ir import CircuitIR
 from flagquantum.dynamic import DynamicCircuit
 from tests._reference_dependencies import unavailable_reference

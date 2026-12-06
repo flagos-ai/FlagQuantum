@@ -15,7 +15,10 @@ from flagquantum.algorithms.chemistry.factorization.double_factorization_prepare
 from flagquantum.algorithms.chemistry.models.chemistry_qroam_model import (
     source_chemistry_qroam_cost,
 )
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, CostCall
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    CostCall,
+)
 from flagquantum.core.types.register_types import opaque_register_type, quantum_bit_type
 from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature

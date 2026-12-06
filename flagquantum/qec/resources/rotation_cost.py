@@ -9,7 +9,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from math import ceil, log2
 
-from ...compiler._component_trace.resource_model import GateCost
+from ...compiler.resource_analysis.resource_model import GateCost
 
 
 class RotationCostModel(ABC):

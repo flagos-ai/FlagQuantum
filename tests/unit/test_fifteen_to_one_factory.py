@@ -5,7 +5,7 @@ from dataclasses import asdict
 import pytest
 import torch
 
-from flagquantum.compiler._component_trace.resource_model import GateCost
+from flagquantum.compiler.resource_analysis.resource_model import GateCost
 from flagquantum.qec.resources.fifteen_to_one import FifteenToOneFactory
 from flagquantum.simulation.density_matrix import density_matrix_from_ir
 

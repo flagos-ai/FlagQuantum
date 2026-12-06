@@ -14,7 +14,10 @@ from flagquantum.core.types.signatures import Signature
 
 from ....core.ir.program import ProgramRecord
 from ....core.value_math import SymbolicInt
-from ..._component_trace.resource_generalization import CliffordCall, ControlledSwapCall
+from ...resource_analysis.resource_generalization import (
+    CliffordCall,
+    ControlledSwapCall,
+)
 from ..component_builder import ComponentProgramBuilder
 from ..component_gate_function import bit_gate_function
 from .controlled_swap_component import controlled_swap_program

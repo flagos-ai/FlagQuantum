@@ -176,12 +176,12 @@ def test_measured_add_original_stream_complete_complex_branches_clean_work_and_m
     import torch
     from qualtran.resource_counting import QECGatesCost, QubitCount, get_cost_value
 
-    from flagquantum.compiler._component_trace.resource_model import (
-        estimate_component_resources,
-    )
     from flagquantum.compiler.registers.arithmetic.addition import add_ir
     from flagquantum.compiler.registers.arithmetic.arithmetic_resource_model import (
         source_add_cost,
+    )
+    from flagquantum.compiler.resource_analysis.resource_model import (
+        estimate_component_resources,
     )
     from tests.unit.measurement_checks import forced_branch
     from tests.unit.test_register_constant_addition import reference_arithmetic_gates

@@ -20,7 +20,7 @@ import pytest
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.algorithms.many_body.hubbard.select import SelectHubbard
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     resolve_component_program,
 )
 from flagquantum.compiler.registers.layout.register_binding import (
@@ -339,7 +339,7 @@ def test_unowned_children_refuse_and_symbolic_controls_stay_declarations() -> No
         SelectHubbard as Source,
     )
 
-    from flagquantum.compiler.formats.legacy_component_arguments import (
+    from flagquantum.compiler.formats.component_library.arguments import (
         ControlSpecification,
     )
     from flagquantum.core.ir.program import FunctionRecord

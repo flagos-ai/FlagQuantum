@@ -10,11 +10,6 @@ from typing import Any, NoReturn
 import pytest
 import torch
 
-from flagquantum.compiler._component_trace.resource_model import (
-    ComponentCost,
-    GateCost,
-    estimate_component_resources,
-)
 from flagquantum.compiler.registers.control.control_predicate import ControlRegister
 from flagquantum.compiler.registers.control.controlled_component import (
     extend_controlled_component_ir,
@@ -25,6 +20,11 @@ from flagquantum.compiler.registers.control.controlled_component_resource_model 
 )
 from flagquantum.compiler.registers.control.indexed_component_resource_model import (
     indexed_component_cost,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    GateCost,
+    estimate_component_resources,
 )
 from flagquantum.core.ir import Instruction
 from tests._reference_dependencies import unavailable_reference

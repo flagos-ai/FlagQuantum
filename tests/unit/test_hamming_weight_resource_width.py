@@ -11,23 +11,23 @@ from typing import Any, Literal, get_args
 import pytest
 from sympy import Integer, Symbol
 
-from flagquantum.compiler._component_trace.arithmetic_call import ArithmeticCall
-from flagquantum.compiler._component_trace.resource_generalization import (
-    BookkeepingCall,
-    CliffordCall,
-    ConjunctionCall,
-    ResourceCall,
-)
-from flagquantum.compiler._component_trace.resource_width import (
-    query_resource_logical_width,
-)
-from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
 from flagquantum.compiler.registers.arithmetic.arithmetic_declarations import (
     arithmetic_call_graph,
 )
 from flagquantum.compiler.registers.bits.hamming_weight_width import (
     hamming_weight_width,
 )
+from flagquantum.compiler.resource_analysis.arithmetic_call import ArithmeticCall
+from flagquantum.compiler.resource_analysis.resource_generalization import (
+    BookkeepingCall,
+    CliffordCall,
+    ConjunctionCall,
+    ResourceCall,
+)
+from flagquantum.compiler.resource_analysis.resource_width import (
+    query_resource_logical_width,
+)
+from flagquantum.compiler.resource_analysis.symbolic_math import SymbolicInt
 from flagquantum.drawer.resources.call_graph import (
     GateAggregation,
     export_resource_call_graph_dot,
@@ -196,11 +196,11 @@ def test_complete_connection_graph(
     import networkx as nx
     from qualtran._infra.quantum_graph import LeftDangle, RightDangle
 
-    from flagquantum.compiler._component_trace.width_schedule import (
+    from flagquantum.compiler.registers.bits import hamming_weight_width as owner
+    from flagquantum.compiler.resource_analysis.width_schedule import (
         WidthConnection,
         WidthStep,
     )
-    from flagquantum.compiler.registers.bits import hamming_weight_width as owner
 
     call = ArithmeticCall("hamming_weight", (width,), adjoint=adjoint)
     expected = nx.DiGraph()

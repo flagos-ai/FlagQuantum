@@ -9,11 +9,11 @@ from sympy import Symbol
 from flagquantum.algorithms.primitives.qft_resource_model import (
     source_textbook_qft_calls,
 )
-from flagquantum.compiler._component_trace.call_graph import (
+from flagquantum.compiler.resource_analysis.call_graph import (
     SymbolicCallGraph,
     symbolic_call_graph,
 )
-from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
+from flagquantum.compiler.resource_analysis.symbolic_math import SymbolicInt
 
 
 def textbook_qft_examples() -> tuple[SymbolicInt, SymbolicInt]:

@@ -22,7 +22,7 @@ from flagquantum.ecosystem.legacy.controlled_factories import (
 )
 from flagquantum.ecosystem.legacy.word_factories import _rename_program
 
-from ..compiler.formats.legacy_component_arguments import ControlSpecification
+from ..compiler.formats.component_library.arguments import ControlSpecification
 from ..compiler.registers.component_builder import (
     BindingCollection,
     ComponentProgramBuilder,

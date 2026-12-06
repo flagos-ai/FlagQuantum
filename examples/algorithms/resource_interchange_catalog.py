@@ -13,13 +13,7 @@ from flagquantum.algorithms.primitives.alias_preparation import (
     source_dense_alias_preparation_cost,
 )
 from flagquantum.algorithms.primitives.alias_sampling import alias_sampling_table
-from flagquantum.compiler._component_trace.gate_budget import legacy_gate_budget
-from flagquantum.compiler._component_trace.resource_model import (
-    ComponentCost,
-    GateCost,
-    estimate_component_resources,
-)
-from flagquantum.compiler.formats.legacy_component_library import (
+from flagquantum.compiler.formats.component_library.library import (
     ComponentConnection,
     ComponentDeclaration,
     ComponentLibrary,
@@ -35,6 +29,12 @@ from flagquantum.compiler.formats.qref import (
 )
 from flagquantum.compiler.registers.preparation.uniform_preparation_resource_model import (
     source_uniform_preparation_resource_formula,
+)
+from flagquantum.compiler.resource_analysis.gate_budget import legacy_gate_budget
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    GateCost,
+    estimate_component_resources,
 )
 from flagquantum.core.types.registers import Register
 from flagquantum.core.value_math import SymbolicInt

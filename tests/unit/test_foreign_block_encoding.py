@@ -20,7 +20,10 @@ import pytest
 import torch
 
 from flagquantum import Circuit
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, GateCost
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    GateCost,
+)
 from flagquantum.ecosystem.cirq._block_encoding import import_block_encoding
 from flagquantum.simulation.unitary import get_unitary
 from tests.unit.measurement_checks import forced_branch

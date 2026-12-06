@@ -11,21 +11,21 @@ import pytest
 import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
-from flagquantum.compiler.artifacts._operand_tags import PAYLOAD_MASK
-from flagquantum.compiler.artifacts._operand_views import (
-    OperandDomain,
-    admit_operand_identity,
-    cast_operand_word,
-    default_operand_identity,
-    format_operand_word,
-)
-from flagquantum.compiler.artifacts.operand_identity import OperandIdentity, OperandKind
 from flagquantum.compiler.formats.kmx import decode_kmx, encode_kmx
 from flagquantum.compiler.formats.kmx.kmx_circuit import KmxCircuit, read_kmx_circuit
 from flagquantum.compiler.formats.kmx.operation_statistics import (
     PhysicalOperationStatistics,
 )
 from flagquantum.compiler.lowering.reversible_phase import lower_reversible_phase
+from flagquantum.compiler.operands._operand_tags import PAYLOAD_MASK
+from flagquantum.compiler.operands._operand_views import (
+    OperandDomain,
+    admit_operand_identity,
+    cast_operand_word,
+    default_operand_identity,
+    format_operand_word,
+)
+from flagquantum.compiler.operands.operand_identity import OperandIdentity, OperandKind
 from flagquantum.compiler.registers.primitives.broadcast_binding import broadcast_cx_ir
 from flagquantum.compiler.registers.primitives.operand_binding import (
     bind_operand,

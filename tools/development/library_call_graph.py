@@ -10,15 +10,15 @@ from typing import TYPE_CHECKING, TypeVar
 
 from flagquantum_validation.component_examples import ComponentExample
 
-from flagquantum.compiler._component_trace.call_graph import (
+from flagquantum.compiler.resource_analysis.call_graph import (
     CallDeclaration,
     Generalizer,
     symbolic_call_graph_union,
 )
-from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
+from flagquantum.compiler.resource_analysis.symbolic_math import SymbolicInt
 
 if TYPE_CHECKING:
-    from flagquantum.compiler._component_trace.resource_generalization import (
+    from flagquantum.compiler.resource_analysis.resource_generalization import (
         ResourceCall,
     )
 
@@ -64,11 +64,11 @@ def resource_library_call_graph(
     import warnings
     from collections.abc import Mapping
 
-    from flagquantum.compiler._component_trace.call_graph import SymbolAllocator
-    from flagquantum.compiler._component_trace.resource_classification import (
+    from flagquantum.compiler.resource_analysis.call_graph import SymbolAllocator
+    from flagquantum.compiler.resource_analysis.resource_classification import (
         ignore_known_cliffords,
     )
-    from flagquantum.compiler._component_trace.resource_generalization import (
+    from flagquantum.compiler.resource_analysis.resource_generalization import (
         FixedTCall,
         PhaseCall,
         RotationCall,

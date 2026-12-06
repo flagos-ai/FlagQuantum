@@ -10,7 +10,6 @@ from collections.abc import Callable
 from statistics import median
 from time import perf_counter_ns
 
-from flagquantum.compiler._component_trace.trace import ComponentCall, ComponentTrace
 from flagquantum.compiler.artifacts.reversible_phase import ReversiblePhaseProgram
 from flagquantum.compiler.formats.kmx.kmx_block_marks import encode_kmx_block_marks
 from flagquantum.compiler.registers.finite_field.coefficients import (
@@ -19,6 +18,7 @@ from flagquantum.compiler.registers.finite_field.coefficients import (
 from flagquantum.compiler.registers.modular.modular_doubling_dispatch import (
     modular_doubling_program,
 )
+from flagquantum.compiler.resource_analysis.trace import ComponentCall, ComponentTrace
 
 
 def locked_doubling_workloads() -> (

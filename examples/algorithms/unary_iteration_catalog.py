@@ -7,7 +7,6 @@
 from dataclasses import dataclass
 
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, GateCost
 from flagquantum.compiler.registers.control.indexed_component import (
     indexed_component_workspace,
     indexed_target_component_ir,
@@ -17,6 +16,10 @@ from flagquantum.compiler.registers.control.indexed_component_resource_model imp
 )
 from flagquantum.compiler.registers.lookup.unary_iteration import (
     append_bounded_unary_tree,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    GateCost,
 )
 from flagquantum.core.ir import CircuitIR, Instruction
 

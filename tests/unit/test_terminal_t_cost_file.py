@@ -6,19 +6,19 @@ from pathlib import Path
 
 import pytest
 
-from flagquantum.compiler._component_trace.gate_budget import (
+from flagquantum.compiler.resource_analysis.gate_budget import (
     legacy_gate_budget,
     t_and_ccz_budget,
 )
-from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
-from flagquantum.compiler._component_trace.resource_generalization import (
+from flagquantum.compiler.resource_analysis.qec_gate_cost import query_qec_gate_cost
+from flagquantum.compiler.resource_analysis.resource_generalization import (
     ArithmeticCall,
     FixedTCall,
     ResourceCall,
     RotationCall,
 )
-from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
-from flagquantum.compiler._component_trace.terminal_t_cost import (
+from flagquantum.compiler.resource_analysis.symbolic_math import SymbolicInt
+from flagquantum.compiler.resource_analysis.terminal_t_cost import (
     estimate_terminal_t_cost,
     query_terminal_t_cost,
 )

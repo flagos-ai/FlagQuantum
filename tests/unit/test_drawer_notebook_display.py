@@ -21,10 +21,10 @@ import pytest
 
 from examples.algorithms.register_graphs import parallel_program
 from flagquantum import Circuit
-from flagquantum.compiler._component_trace.call_graph import SymbolicCallGraph
-from flagquantum.compiler._component_trace.resource_generalization import FixedTCall
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.layout.component_cast import cast_word_function
+from flagquantum.compiler.resource_analysis.call_graph import SymbolicCallGraph
+from flagquantum.compiler.resource_analysis.resource_generalization import FixedTCall
 from flagquantum.core.types.register_types import (
     opaque_register_type,
     unsigned_register_type,

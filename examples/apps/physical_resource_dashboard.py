@@ -24,7 +24,7 @@ from math import isfinite
 from types import ModuleType
 from typing import Any
 
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     GateCost,
     ModeledResources,
 )
@@ -74,9 +74,7 @@ _MAGIC_FACTORIES = {
     "FifteenToOne933": FifteenToOneFactory(9, 3, 3),
     "GidneyFowlerCCZ": CCZToTFactory(),
 }
-_ROTATION_MODELS = dict(
-    get_objects([rotation_cost], rotation_cost.RotationCostModel)
-)
+_ROTATION_MODELS = dict(get_objects([rotation_cost], rotation_cost.RotationCostModel))
 
 _GIDNEY_FOWLER_MODEL = "GidneyFowler (arxiv:1812.01238)"
 _BEVERLAND_MODEL = "Beverland et al (arxiv:2211.07629)"

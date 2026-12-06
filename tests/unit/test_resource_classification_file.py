@@ -16,29 +16,6 @@ from typing import get_args
 
 import pytest
 
-from flagquantum.compiler._component_trace.resource_classification import (
-    attribute_t_cost,
-    classify_resource_family,
-    is_resource_state_or_effect,
-)
-from flagquantum.compiler._component_trace.resource_generalization import (
-    ArithmeticCall,
-    CliffordCall,
-    ConjunctionCall,
-    ControlledSwapCall,
-    FixedTCall,
-    MeasurementCall,
-    PhaseCall,
-    ResourceCall,
-    RotationCall,
-    identity_cost_key,
-)
-from flagquantum.compiler._component_trace.resource_model import (
-    ComponentCost,
-    CostCall,
-    GateCost,
-    ResourceFamily,
-)
 from flagquantum.compiler.registers.arithmetic.arithmetic_resource_model import (
     source_add_cost,
 )
@@ -58,6 +35,29 @@ from flagquantum.compiler.registers.preparation.uniform_preparation import (
 from flagquantum.compiler.registers.primitives.basis_state import (
     basis_effect_cost_key,
     basis_state_cost_key,
+)
+from flagquantum.compiler.resource_analysis.resource_classification import (
+    attribute_t_cost,
+    classify_resource_family,
+    is_resource_state_or_effect,
+)
+from flagquantum.compiler.resource_analysis.resource_generalization import (
+    ArithmeticCall,
+    CliffordCall,
+    ConjunctionCall,
+    ControlledSwapCall,
+    FixedTCall,
+    MeasurementCall,
+    PhaseCall,
+    ResourceCall,
+    RotationCall,
+    identity_cost_key,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    CostCall,
+    GateCost,
+    ResourceFamily,
 )
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

@@ -8,7 +8,7 @@ from flagquantum.algorithms.primitives.approximate_qft import approximate_qft_pr
 from flagquantum.algorithms.primitives.approximate_qft_resource_model import (
     source_approximate_qft_calls,
 )
-from flagquantum.compiler._component_trace.call_graph import (
+from flagquantum.compiler.resource_analysis.call_graph import (
     SymbolicCallGraph,
     symbolic_call_graph,
 )

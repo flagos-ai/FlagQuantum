@@ -7,7 +7,7 @@ from flagquantum.simulation.classical.components.register_codec import (
     encode_register_value,
 )
 
-from ..compiler.formats.legacy_component_resolution import ComponentFactory
+from ..compiler.formats.component_library.resolution import ComponentFactory
 
 
 def _constant_bits(dtype: RegisterType, value: object) -> tuple[int, ...]:

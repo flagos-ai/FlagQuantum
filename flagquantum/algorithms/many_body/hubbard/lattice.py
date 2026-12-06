@@ -14,7 +14,6 @@ from flagquantum.algorithms.many_body.hubbard.trotter import (
     source_hubbard_suzuki_cost,
 )
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.resource_model import ComponentCost
 from flagquantum.compiler.construction.composition import inverted_instruction
 from flagquantum.compiler.registers.bits.hamming_weight import (
     hamming_weight_requirements,
@@ -24,6 +23,7 @@ from flagquantum.compiler.registers.phase.hamming_weight_phasing import (
     hamming_weight_phasing_ir,
 )
 from flagquantum.compiler.registers.primitives.global_phase import scalar_phase_ir
+from flagquantum.compiler.resource_analysis.resource_model import ComponentCost
 from flagquantum.core.classical.control import validate_classical_control
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.dynamic import DynamicCircuit

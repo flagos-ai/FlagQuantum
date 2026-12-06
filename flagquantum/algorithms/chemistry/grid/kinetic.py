@@ -9,7 +9,6 @@ from dataclasses import dataclass
 
 from flagquantum.algorithms.chemistry.grid.qvr import grid_qvr_ir, source_grid_qvr_cost
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, CostCall
 from flagquantum.compiler.registers.arithmetic.arithmetic_resource_model import (
     source_sum_of_squares_cost,
 )
@@ -22,6 +21,10 @@ from flagquantum.compiler.registers.arithmetic.integer_square import (
     sum_of_squares_requirements,
 )
 from flagquantum.compiler.registers.layout.partition import unpartition_register
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    CostCall,
+)
 from flagquantum.core.classical.control import validate_classical_control
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.types.signatures import Signature

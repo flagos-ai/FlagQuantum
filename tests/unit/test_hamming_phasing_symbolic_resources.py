@@ -16,11 +16,7 @@ from typing import Any
 import pytest
 import sympy
 
-from flagquantum.compiler._component_trace.qec_gate_cost import QECGateCost
-from flagquantum.compiler._component_trace.resource_model import (
-    estimate_component_resources,
-)
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     resolve_component_program,
 )
 from flagquantum.compiler.registers.layout.register_binding import bind_register_program
@@ -33,6 +29,10 @@ from flagquantum.compiler.registers.phase.phase_gradient import (
     source_phase_gradient_state_cost,
     source_phase_gradient_unitary_cost,
     source_symbolic_phase_gradient_cost,
+)
+from flagquantum.compiler.resource_analysis.qec_gate_cost import QECGateCost
+from flagquantum.compiler.resource_analysis.resource_model import (
+    estimate_component_resources,
 )
 from flagquantum.core.ir.program import verify_program_record
 from flagquantum.ecosystem.legacy.hamming_phase_factories import (

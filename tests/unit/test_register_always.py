@@ -7,12 +7,6 @@ from itertools import product
 import pytest
 import torch
 
-from flagquantum.compiler._component_trace.resource_model import (
-    ComponentCost,
-    CostCall,
-    GateCost,
-    estimate_component_resources,
-)
 from flagquantum.compiler.registers.arithmetic.addition import add_adjoint_ir, add_ir
 from flagquantum.compiler.registers.arithmetic.arithmetic_resource_model import (
     source_add_cost,
@@ -29,6 +23,12 @@ from flagquantum.compiler.registers.primitives.and_compute import (
     and_compute_ir,
     and_uncompute_ir,
 )
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    CostCall,
+    GateCost,
+    estimate_component_resources,
+)
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_register_constant_addition import reference_arithmetic_gates
 from tests.unit.test_register_subtraction import assert_source
@@ -44,8 +44,8 @@ def test_original_always_and_gate_stream_and_both_erase_branches() -> None:
 
     from examples.algorithms.binary_field_arithmetic import FieldOperation
     from flagquantum import Circuit
-    from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
-    from flagquantum.compiler._component_trace.resource_generalization import (
+    from flagquantum.compiler.resource_analysis.qec_gate_cost import query_qec_gate_cost
+    from flagquantum.compiler.resource_analysis.resource_generalization import (
         ConjunctionCall,
     )
     from flagquantum.core.types.register_types import quantum_bit_type

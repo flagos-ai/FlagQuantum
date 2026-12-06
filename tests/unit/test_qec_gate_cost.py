@@ -5,11 +5,11 @@ from math import pi
 
 import pytest
 
-from flagquantum.compiler._component_trace.qec_gate_cost import (
+from flagquantum.compiler.resource_analysis.qec_gate_cost import (
     QECGateCost,
     query_qec_gate_cost,
 )
-from flagquantum.compiler._component_trace.resource_generalization import (
+from flagquantum.compiler.resource_analysis.resource_generalization import (
     BookkeepingCall,
     CliffordCall,
     ConjunctionCall,
@@ -26,7 +26,7 @@ from flagquantum.compiler._component_trace.resource_generalization import (
     RotationCall,
     ZeroCostCall,
 )
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     ComponentCost,
     CostCall,
     GateCost,

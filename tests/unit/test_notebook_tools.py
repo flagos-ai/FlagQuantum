@@ -320,7 +320,7 @@ circuit.append(swap_example.make_on((0, 1, 2), (3, 4, 5)))
 assert len(circuit.to_ir().instructions) == 9
 signature = draw(circuit, format='text')
 assert isinstance(signature, str)"""
-    graph = """from flagquantum.compiler._component_trace.program_call_graph import program_component_call_graph
+    graph = """from flagquantum.compiler.resource_analysis.program_call_graph import program_component_call_graph
 from flagquantum.drawer.resources.call_graph import format_call_graph_debug_text
 model = program_component_call_graph(swap_example.decompose(), entry='Swap')
 assert model.leaf_counts['CNOT'] == 9

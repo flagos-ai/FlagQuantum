@@ -8,9 +8,9 @@
 from dataclasses import replace
 from math import inf, isfinite, isnan
 
-from ..._component_trace.trace import ComponentCall
 from ...artifacts.reversible_phase import ReversiblePhaseProgram
 from ...lowering.physical_trace import scope_physical_trace
+from ...resource_analysis.trace import ComponentCall
 from ..finite_field.coefficients import ClassicalFieldCoefficient
 from ..layout.operand_word import (
     bind_operand_word_or_integer,

@@ -17,7 +17,7 @@ import pytest
 from flagquantum.algorithms.chemistry.factorization.thc_resource_model import (
     select_thc_cost,
 )
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     GateCost,
     ModeledResources,
     estimate_component_resources,

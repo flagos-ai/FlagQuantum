@@ -7,16 +7,6 @@ from typing import Any
 import pytest
 import sympy
 
-from flagquantum.compiler._component_trace.arithmetic_call import ArithmeticCall
-from flagquantum.compiler._component_trace.resource_generalization import (
-    CliffordCall,
-    ConjunctionCall,
-)
-from flagquantum.compiler._component_trace.resource_model import (
-    ComponentCost,
-    GateCost,
-    estimate_component_resources,
-)
 from flagquantum.compiler.registers.arithmetic.arithmetic_declarations import (
     arithmetic_callees,
 )
@@ -26,6 +16,16 @@ from flagquantum.compiler.registers.bits.hamming_weight import (
 from flagquantum.compiler.registers.bits.hamming_weight_resource_model import (
     source_hamming_weight_cost,
     source_hamming_weight_resource_formula,
+)
+from flagquantum.compiler.resource_analysis.arithmetic_call import ArithmeticCall
+from flagquantum.compiler.resource_analysis.resource_generalization import (
+    CliffordCall,
+    ConjunctionCall,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    GateCost,
+    estimate_component_resources,
 )
 from flagquantum.core.value_math import SymbolicInt
 

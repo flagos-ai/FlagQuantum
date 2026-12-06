@@ -12,16 +12,16 @@ from math import isfinite
 from flagquantum.core.ir.circuit import Instruction
 
 from ...circuit import _CircuitOperation
-from ...compiler._component_trace.resource_model import (
-    ComponentCost,
-    CostCall,
-    GateCost,
-)
 from ...compiler.registers.control.indexed_component import indexed_component_ir
 from ...compiler.registers.control.indexed_component_resource_model import (
     indexed_component_cost,
 )
 from ...compiler.registers.layout.auto_partition import AutoPartition, PartitionGroups
+from ...compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    CostCall,
+    GateCost,
+)
 from ._block_binding import _BoundBlockOperation, _capture_block, _validate_block_work
 from ._block_metadata import _BlockMetadata
 from .black_box_prepare import _identity_prepare

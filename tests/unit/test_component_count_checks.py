@@ -19,7 +19,7 @@ from flagquantum_validation._component_count_checks import check_component_count
 from flagquantum_validation.example_checks import CheckStatus
 from sympy import Symbol
 
-from flagquantum.compiler._component_trace.program_call_graph import (
+from flagquantum.compiler.resource_analysis.program_call_graph import (
     program_component_call_graph,
 )
 from flagquantum.core.value_math import SymbolicInt

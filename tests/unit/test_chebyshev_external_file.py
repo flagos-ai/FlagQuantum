@@ -118,7 +118,7 @@ def test_actual_original_child_replaces_chebyshev_consumer(odd: bool) -> None:
         ChebyshevBlockEncoding,
     )
     from flagquantum.circuit import _CircuitOperation
-    from flagquantum.compiler._component_trace.resource_model import (
+    from flagquantum.compiler.resource_analysis.resource_model import (
         ComponentCost,
         GateCost,
     )
@@ -390,13 +390,13 @@ def test_symbolic_chebyshev_fallback_counts_and_zero_count_callee_peaks(
     from flagquantum.algorithms.primitives.unitary_block_encoding import (
         source_unitary_block_resource_formula,
     )
-    from flagquantum.compiler._component_trace.resource_model import GateCost
     from flagquantum.compiler.registers.preparation.prepare_reflection import (
         source_symbolic_zero_reflection_resource_formula,
     )
     from flagquantum.compiler.registers.resources.symbolic_resource_model import (
         SymbolicResourceFormula,
     )
+    from flagquantum.compiler.resource_analysis.resource_model import GateCost
 
     a, r = Symbol("a"), Symbol("r")
     source = ChebyshevPolynomial(
@@ -566,10 +566,10 @@ def test_symbolic_integer_reflection_diagnostics_match_source_admission(
     from qualtran.resource_counting._qubit_counts import QubitCount
     from sympy import Integer
 
-    from flagquantum.compiler._component_trace.resource_model import GateCost
     from flagquantum.compiler.registers.preparation.prepare_reflection import (
         source_symbolic_zero_reflection_resource_formula,
     )
+    from flagquantum.compiler.resource_analysis.resource_model import GateCost
 
     declaration = Integer(width)
     source = ReflectionUsingPrepare.reflection_around_zero(

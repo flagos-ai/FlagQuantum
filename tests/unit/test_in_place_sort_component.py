@@ -61,7 +61,9 @@ def test_full_typed_sort_signature_resources_and_all_small_distinct_inputs(
     from qualtran.bloqs.arithmetic.lists.sort_in_place import SortInPlace
     from qualtran.serialization.registers import register_to_proto
 
-    from flagquantum.compiler.formats.legacy_registers import deserialize_register
+    from flagquantum.compiler.formats.component_library.registers import (
+        deserialize_register,
+    )
 
     words, ranks, clean, slots = layout(count, width)
     graph = in_place_sort_program(count, width, adjoint=adjoint, signed=signed)

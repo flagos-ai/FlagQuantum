@@ -19,8 +19,8 @@ from flagquantum_validation._example_serialization import check_component_serial
 from flagquantum_validation.component_examples import ComponentExample
 from flagquantum_validation.example_checks import CheckStatus
 
-from flagquantum.compiler.formats.legacy_component_arguments import ComponentArgument
-from flagquantum.compiler.formats.legacy_component_library import (
+from flagquantum.compiler.formats.component_library.arguments import ComponentArgument
+from flagquantum.compiler.formats.component_library.library import (
     ComponentDeclaration,
     ComponentLibrary,
     ComponentLibraryEntry,

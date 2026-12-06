@@ -11,11 +11,11 @@ from typing import Any, Literal
 import pytest
 from sympy import Symbol
 
-from flagquantum.compiler._component_trace.logical_width import query_logical_width
-from flagquantum.compiler._component_trace.resource_generalization import ResourceCall
-from flagquantum.compiler._component_trace.resource_model import ComponentCost
-from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
-from flagquantum.compiler._component_trace.width_schedule import (
+from flagquantum.compiler.resource_analysis.logical_width import query_logical_width
+from flagquantum.compiler.resource_analysis.resource_generalization import ResourceCall
+from flagquantum.compiler.resource_analysis.resource_model import ComponentCost
+from flagquantum.compiler.resource_analysis.symbolic_math import SymbolicInt
+from flagquantum.compiler.resource_analysis.width_schedule import (
     WidthConnection,
     WidthStep,
     estimate_connection_width,

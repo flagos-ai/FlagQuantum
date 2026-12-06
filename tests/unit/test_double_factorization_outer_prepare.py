@@ -19,12 +19,12 @@ import pytest
 from flagquantum.algorithms.chemistry.factorization.double_factorization_outer_prepare import (
     PrepareDoubleFactorizationOuter,
 )
-from flagquantum.compiler._component_trace.resource_comparison import (
-    count_emitted_instructions,
-)
 from flagquantum.compiler.registers.preparation.uniform_preparation import (
     uniform_preparation_ir,
     uniform_preparation_requirements,
+)
+from flagquantum.compiler.resource_analysis.resource_comparison import (
+    count_emitted_instructions,
 )
 from tests._reference_dependencies import unavailable_reference
 from tests.unit.test_register_subtraction import assert_source

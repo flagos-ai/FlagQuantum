@@ -4,7 +4,6 @@ import pytest
 import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
-from flagquantum.compiler.artifacts.operand_identity import OperandIdentity, OperandKind
 from flagquantum.compiler.formats.kmx import decode_kmx, encode_kmx
 from flagquantum.compiler.formats.kmx.kmx_registers import (
     KmxRegister,
@@ -12,6 +11,7 @@ from flagquantum.compiler.formats.kmx.kmx_registers import (
     encode_kmx_registers,
 )
 from flagquantum.compiler.lowering.reversible_phase import lower_reversible_phase
+from flagquantum.compiler.operands.operand_identity import OperandIdentity, OperandKind
 from flagquantum.compiler.registers.comparison.equality_binding import (
     bound_quantum_equal_ir,
 )

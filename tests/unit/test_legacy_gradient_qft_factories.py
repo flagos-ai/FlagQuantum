@@ -20,7 +20,7 @@ import torch
 from flagquantum.algorithms.primitives.qft_phase_gradient import (
     qft_phase_gradient_requirements,
 )
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     ResolvedArgument,
     resolve_component_program,
 )

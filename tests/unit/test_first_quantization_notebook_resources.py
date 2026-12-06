@@ -23,7 +23,7 @@ from flagquantum.algorithms.chemistry.first_quantization.resource_model import (
     FirstQuantizationPrepareDeclaration,
     FirstQuantizationSelectDeclaration,
 )
-from flagquantum.compiler._component_trace.call_graph import modeled_call_graph
+from flagquantum.compiler.resource_analysis.call_graph import modeled_call_graph
 from flagquantum.qec.resources.estimation import estimate_ftqc_resources
 from tests.unit.test_first_quantization_resource_model import (
     assert_first_quantization_signature,

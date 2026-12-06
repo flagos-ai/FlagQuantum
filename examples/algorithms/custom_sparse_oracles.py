@@ -12,14 +12,17 @@ from math import isfinite
 from flagquantum.algorithms.primitives.hermitian_sparse_matrix_block_encoding import (
     HermitianSparseMatrixBlockEncoding,
 )
-from flagquantum.compiler._component_trace.resource_classification import (
-    classify_resource_gate,
-)
-from flagquantum.compiler._component_trace.resource_generalization import RotationCall
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, GateCost
 from flagquantum.compiler.registers.primitives.and_compute import (
     and_compute_ir,
     and_uncompute_ir,
+)
+from flagquantum.compiler.resource_analysis.resource_classification import (
+    classify_resource_gate,
+)
+from flagquantum.compiler.resource_analysis.resource_generalization import RotationCall
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    GateCost,
 )
 from flagquantum.core.ir import Instruction
 from flagquantum.dynamic import DynamicCircuit
@@ -123,9 +126,11 @@ class ConjunctionSqrtEntry:
         )
         if adjoint:
             rotation = tuple(
-                Instruction("ry", gate.wires, {"theta": -gate.params["theta"]})
-                if gate.name == "ry"
-                else gate
+                (
+                    Instruction("ry", gate.wires, {"theta": -gate.params["theta"]})
+                    if gate.name == "ry"
+                    else gate
+                )
                 for gate in reversed(rotation)
             )
         body = (

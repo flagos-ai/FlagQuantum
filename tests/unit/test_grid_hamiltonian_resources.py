@@ -17,11 +17,11 @@ from flagquantum.algorithms.chemistry.grid.potential_resource_model import (
     source_grid_pair_potential_cost,
     source_grid_potential_cost,
 )
-from flagquantum.compiler._component_trace.gate_budget import legacy_gate_budget
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.gate_budget import legacy_gate_budget
+from flagquantum.compiler.resource_analysis.resource_model import (
     estimate_component_resources,
 )
-from flagquantum.compiler._component_trace.terminal_t_cost import rotation_t_cost
+from flagquantum.compiler.resource_analysis.terminal_t_cost import rotation_t_cost
 
 pytestmark = pytest.mark.unit
 

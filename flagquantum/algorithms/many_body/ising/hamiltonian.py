@@ -11,7 +11,7 @@ from math import pi, sqrt
 from typing import overload
 
 from flagquantum.algorithms.core import Hamiltonian, HamiltonianTerm
-from flagquantum.compiler._component_trace.symbolic_math import (
+from flagquantum.compiler.resource_analysis.symbolic_math import (
     SymbolicInt,
     SymbolicReal,
 )

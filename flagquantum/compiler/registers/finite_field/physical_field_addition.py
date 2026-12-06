@@ -4,13 +4,13 @@
 
 """Physical field addition with the source's call and classical guard layout."""
 
-from ..._component_trace.trace import ComponentCall
 from ...artifacts.reversible_phase import ReversiblePhaseProgram
 from ...lowering.physical_trace import (
     PhysicalTrace,
     lower_physical_trace,
     scope_physical_trace,
 )
+from ...resource_analysis.trace import ComponentCall
 from .coefficients import ClassicalFieldCoefficient, gf2_add_coefficients_ir
 
 

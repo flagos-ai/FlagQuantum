@@ -18,8 +18,8 @@ except ModuleNotFoundError as _reference_import_error:
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum import Circuit
-from flagquantum.compiler.formats.legacy_component_arguments import ComponentReference
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.arguments import ComponentReference
+from flagquantum.compiler.formats.component_library.resolution import (
     resolve_component_program,
 )
 from flagquantum.compiler.registers.layout.register_binding import bind_register_program
@@ -49,7 +49,7 @@ def _gqsp_library(source: Any, depth: int) -> Any:
             source, source.U, max_depth=depth
         )
         return import_module(
-            "flagquantum.compiler.formats.legacy_component_library"
+            "flagquantum.compiler.formats.component_library.library"
         ).deserialize_component_library(raw.SerializeToString())
     return _library(source, depth)
 

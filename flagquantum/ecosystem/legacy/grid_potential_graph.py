@@ -9,11 +9,11 @@ from copy import deepcopy
 
 import sympy
 
-from flagquantum.compiler.formats.legacy_component_arguments import (
+from flagquantum.compiler.formats.component_library.arguments import (
     ComponentArgumentValue,
 )
-from flagquantum.compiler.formats.legacy_component_library import ComponentLibrary
-from flagquantum.compiler.formats.legacy_component_resolution import ResolvedArgument
+from flagquantum.compiler.formats.component_library.library import ComponentLibrary
+from flagquantum.compiler.formats.component_library.resolution import ResolvedArgument
 from flagquantum.ecosystem.legacy.grid_potential_factories import (
     grid_potential_factories,
 )

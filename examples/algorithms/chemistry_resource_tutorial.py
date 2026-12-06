@@ -32,8 +32,8 @@ from flagquantum.algorithms.chemistry.first_quantization.resource_model import (
     source_prepare_first_quantization_cost,
     source_select_first_quantization_cost,
 )
-from flagquantum.compiler._component_trace.gate_budget import t_and_ccz_budget
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.gate_budget import t_and_ccz_budget
+from flagquantum.compiler.resource_analysis.resource_model import (
     ComponentCost,
     CostCall,
     GateCost,

@@ -9,11 +9,11 @@ from collections import Counter
 from statistics import median
 from time import perf_counter_ns
 
-from flagquantum.compiler._component_trace.trace import ComponentCall
 from flagquantum.compiler.registers.finite_field.division_chain import (
     field_division_workspace_size,
     physical_field_division,
 )
+from flagquantum.compiler.resource_analysis.trace import ComponentCall
 
 _WIDTH = 128
 _MODULUS = (1 << _WIDTH) | 0x87

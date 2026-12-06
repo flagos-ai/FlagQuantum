@@ -19,7 +19,10 @@ import torch
 
 from flagquantum import Circuit
 from flagquantum.algorithms.primitives.black_box_prepare import BlackBoxPrepare
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, GateCost
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    GateCost,
+)
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.ecosystem.cirq._component_snapshot import _snapshot
 from flagquantum.ecosystem.cirq._register_emitter import import_register_emitter

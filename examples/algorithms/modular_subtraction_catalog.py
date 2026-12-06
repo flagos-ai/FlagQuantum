@@ -12,14 +12,11 @@ from typing import Literal
 from sympy import Symbol
 
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.call_graph import (
-    SymbolicCallGraph,
-    symbolic_call_graph,
-)
-from flagquantum.compiler.formats.legacy_component_library import ComponentLibrary
+from flagquantum.compiler.formats.component_library.library import ComponentLibrary
 from flagquantum.compiler.formats.symbolic_modular_library import (
     modular_component_library,
 )
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.modular.controlled_modular_addition import (
     controlled_modular_requirements,
 )
@@ -52,7 +49,10 @@ from flagquantum.compiler.registers.modular.modular_subtraction import (
 from flagquantum.compiler.registers.modular.modular_subtraction_component import (
     modular_subtraction_program,
 )
-from flagquantum.compiler.registers.layout.register_binding import bind_register_program
+from flagquantum.compiler.resource_analysis.call_graph import (
+    SymbolicCallGraph,
+    symbolic_call_graph,
+)
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.types.register_types import (
     quantum_bit_type,

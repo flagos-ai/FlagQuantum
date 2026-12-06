@@ -9,14 +9,14 @@ from dataclasses import replace
 from math import ceil, inf
 from typing import Literal
 
-from ..._component_trace.trace import ComponentCall
-from ...artifacts.operand_identity import OperandIdentity
 from ...artifacts.reversible_phase import ReversiblePhaseProgram
 from ...lowering.physical_trace import (
     PhysicalTrace,
     lower_physical_trace,
     scope_physical_trace,
 )
+from ...operands.operand_identity import OperandIdentity
+from ...resource_analysis.trace import ComponentCall
 from ..finite_field.coefficients import ClassicalFieldCoefficient
 from ..layout.operand_word import (
     bind_operand_word_or_integer,

@@ -11,10 +11,10 @@ already supported automatic width path.
 ## Example
 
 ```python
-from flagquantum.compiler._component_trace.resource_generalization import (
+from flagquantum.compiler.resource_analysis.resource_generalization import (
     ConjunctionCall, ControlledSwapCall,
 )
-from flagquantum.compiler._component_trace.resource_width import (
+from flagquantum.compiler.resource_analysis.resource_width import (
     query_resource_logical_width,
 )
 from flagquantum.drawer.resources.call_graph import export_resource_call_graph_dot

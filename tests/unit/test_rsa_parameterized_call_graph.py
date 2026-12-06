@@ -20,7 +20,7 @@ from flagquantum.algorithms.cryptography.rsa_phase_estimation import (
     RSAPhaseEstimation,
     generalize_rsa_multiplier_call,
 )
-from flagquantum.compiler._component_trace.call_graph import (
+from flagquantum.compiler.resource_analysis.call_graph import (
     SymbolAllocator,
     symbolic_call_graph,
 )

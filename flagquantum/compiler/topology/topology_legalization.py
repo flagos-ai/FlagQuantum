@@ -52,18 +52,6 @@ class TopologyLegalizationResult:
             )
 
 
-def _topology_identity(coupling: CouplingMap | DirectedCouplingMap) -> str:
-    if isinstance(coupling, DirectedCouplingMap):
-        return coupling.topology_identity
-    payload = {
-        "n_wires": coupling.n_qubits,
-        "edges": coupling.edges,
-        "direction_semantics": "undirected",
-    }
-    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
-
-
 def _legalization_identity(
     source: CircuitIR,
     routed: CircuitIR,
@@ -274,7 +262,7 @@ def legalize_circuit_topology(
     if direction_semantics != expected_direction:
         raise TopologyLegalizationError("router emitted invalid direction semantics")
 
-    topology_identity = _topology_identity(deterministic_coupling)
+    topology_identity = deterministic_coupling.topology_identity
     return TopologyLegalizationResult(
         source_program=source,
         program=routed,

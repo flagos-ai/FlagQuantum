@@ -20,14 +20,14 @@ import pytest
 import torch
 
 from examples.algorithms.hamming_phasing_catalog import HammingPhasingExample
-from flagquantum.compiler._component_trace.resource_model import (
-    estimate_component_resources,
-)
 from flagquantum.compiler.registers.bits.hamming_weight import (
     hamming_weight_requirements,
 )
 from flagquantum.compiler.registers.phase.hamming_weight_phasing import (
     source_hamming_weight_phasing_cost,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    estimate_component_resources,
 )
 from flagquantum.core.ir import Instruction
 from flagquantum.dynamic import DynamicCircuit

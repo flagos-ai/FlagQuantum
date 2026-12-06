@@ -254,11 +254,11 @@ def test_doubling_constructor_transport(
     from qualtran import QUInt
     from qualtran.bloqs.mod_arithmetic.mod_multiplication import ModDbl
 
-    from flagquantum.compiler.formats.legacy_component_library import (
+    from flagquantum.compiler.formats.component_library.library import (
         deserialize_component_library,
         serialize_component_library,
     )
-    from flagquantum.compiler.formats.legacy_component_resolution import (
+    from flagquantum.compiler.formats.component_library.resolution import (
         resolve_component_program,
     )
     from flagquantum.compiler.registers.modular.controlled_doubling_component import (
@@ -524,7 +524,7 @@ def _assert_doubling_source_composition(record: Any, source: Any) -> Counter[str
         costs = Counter(g.name for g in local.circuit.instructions)
         leaf_costs[name] = costs
         observed[child] = name, costs
-    from flagquantum.compiler._component_trace.program_call_graph import (
+    from flagquantum.compiler.resource_analysis.program_call_graph import (
         program_component_call_graph,
     )
 

@@ -216,11 +216,11 @@ def test_raw_values_full_complex_phase_gradient_and_no_work():
     from qualtran.resource_counting import QECGatesCost, get_cost_value
 
     import flagquantum as fq
-    from flagquantum.compiler._component_trace.resource_comparison import (
-        count_emitted_instructions,
-    )
     from flagquantum.compiler.registers.phase.phase_gradient import (
         phase_gradient_unitary_ir,
+    )
+    from flagquantum.compiler.resource_analysis.resource_comparison import (
+        count_emitted_instructions,
     )
     from flagquantum.core.ir import CircuitIR
 

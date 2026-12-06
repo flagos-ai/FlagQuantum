@@ -23,7 +23,7 @@ from flagquantum.algorithms.primitives.rotation_resource_model import (
 from flagquantum.algorithms.primitives.sparse_rotation_preparation import (
     SparseRotationPreparation,
 )
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     estimate_component_resources,
 )
 
@@ -239,7 +239,7 @@ Pass `time_steps` to estimate distance at another time budget and
 from flagquantum.algorithms.primitives.multiplexers.thc_resource_model import (
     select_thc_cost,
 )
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     estimate_component_resources,
 )
 from flagquantum.qec.resources.beverland import estimate_beverland_resources
@@ -268,7 +268,7 @@ those operations.
 
 For a generated circuit, call
 `compare_component_resources(model, circuit_ir)` from
-`flagquantum.compiler._component_trace.resource_comparison`. Its JSON report
+`flagquantum.compiler.resource_analysis.resource_comparison`. Its JSON report
 separates the model from the emitted instructions. The IR section counts each
 instruction once, including conditional instructions, without resolving a
 measurement history. It reports the declared width, the number of qubits
@@ -277,7 +277,7 @@ touched by instructions, and output requests separately.
 For example, continue with the preparation above:
 
 ```python
-from flagquantum.compiler._component_trace.resource_comparison import (
+from flagquantum.compiler.resource_analysis.resource_comparison import (
     compare_component_resources,
 )
 from flagquantum.core.ir import CircuitIR
@@ -319,7 +319,7 @@ measurement-erasure leaf has no executable decomposition. These counts are
 separate from the emitted reverse-lookup circuit.
 
 Use `modeled_call_graph` from
-`flagquantum.compiler._component_trace.call_graph` to inspect the declared
+`flagquantum.compiler.resource_analysis.call_graph` to inspect the declared
 direct edge weights and weighted terminal calls. Structurally equal
 components share a node. Ordered generalizers can merge or omit children.
 A keep predicate or maximum depth can stop expansion. A shared node's first
@@ -328,7 +328,7 @@ The terminal counts describe calls and omit exclusive gate costs declared
 on interior nodes. Use the resource estimate for those totals.
 
 Query a single metric with `query_component_cost` from
-`flagquantum.compiler._component_trace.cost_query`. The built-in metrics are
+`flagquantum.compiler.resource_analysis.cost_query`. The built-in metrics are
 `GATE_COST`, `PEAK_LOGICAL_QUBITS` and `SUCCESS_PROBABILITY`. A custom
 `CostMetric` supplies a recursive rule and the identity returned for an
 omitted component. The query first generalizes the node, then checks the
@@ -338,7 +338,7 @@ the built-in probability rule's default override. Use each cache with a
 single metric and a fixed generalizer and override configuration.
 
 ```python
-from flagquantum.compiler._component_trace.cost_query import (
+from flagquantum.compiler.resource_analysis.cost_query import (
     PEAK_LOGICAL_QUBITS,
     query_component_cost,
 )
@@ -357,7 +357,7 @@ stop that query at the parent while gate and width queries still visit
 its children.
 
 ```python
-from flagquantum.compiler._component_trace.cost_query import (
+from flagquantum.compiler.resource_analysis.cost_query import (
     GATE_COST,
     PEAK_LOGICAL_QUBITS,
     SUCCESS_PROBABILITY,
@@ -461,7 +461,7 @@ component. Represent any exclusive interior costs as explicit terminal calls.
 ```python
 from sympy import symbols
 
-from flagquantum.compiler._component_trace.call_graph import symbolic_call_graph
+from flagquantum.compiler.resource_analysis.call_graph import symbolic_call_graph
 from flagquantum.compiler.registers.symbolic_resource_model import (
     source_qrom_resource_formula,
 )
@@ -482,7 +482,7 @@ ready steps in the source's stable greedy order, tracks bystander
 registers, and takes the largest peak across weakly connected components.
 
 ```python
-from flagquantum.compiler._component_trace.width_schedule import (
+from flagquantum.compiler.resource_analysis.width_schedule import (
     WidthConnection,
     WidthStep,
     estimate_connection_width,
@@ -532,14 +532,14 @@ rule maps forward and inverse calls to the exact controlled-swap key.
 Use unmodified call keys when counting approximate swap costs.
 
 ```python
-from flagquantum.compiler._component_trace.call_graph import symbolic_call_graph
-from flagquantum.compiler._component_trace.resource_generalization import (
+from flagquantum.compiler.resource_analysis.call_graph import symbolic_call_graph
+from flagquantum.compiler.resource_analysis.resource_generalization import (
     ResourceCall,
     RotationCall,
     generalize_rotation,
 )
-from flagquantum.compiler._component_trace.resource_model import ComponentCost
-from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
+from flagquantum.compiler.resource_analysis.resource_model import ComponentCost
+from flagquantum.compiler.resource_analysis.symbolic_math import SymbolicInt
 
 root: ResourceCall = ComponentCost("program", 1)
 calls: dict[ResourceCall, dict[ResourceCall, SymbolicInt]] = {
@@ -565,8 +565,8 @@ that declares exclusive T costs on an expanded interior node should
 expose those costs as child calls to include them in the attribution.
 
 ```python
-from flagquantum.compiler._component_trace.resource_classification import attribute_t_cost
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, CostCall
+from flagquantum.compiler.resource_analysis.resource_classification import attribute_t_cost
+from flagquantum.compiler.resource_analysis.resource_model import ComponentCost, CostCall
 from flagquantum.compiler.registers.arithmetic_resource_model import source_add_cost
 
 adder = source_add_cost(4, 4)
@@ -586,13 +586,13 @@ controlled swap contributes seven T gates, whereas the default QEC
 conversion assigns four T equivalents to the CSWAP category.
 
 ```python
-from flagquantum.compiler._component_trace.resource_generalization import (
+from flagquantum.compiler.resource_analysis.resource_generalization import (
     FixedTCall,
     ResourceCall,
     RotationCall,
 )
-from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
-from flagquantum.compiler._component_trace.terminal_t_cost import estimate_terminal_t_cost
+from flagquantum.compiler.resource_analysis.symbolic_math import SymbolicInt
+from flagquantum.compiler.resource_analysis.terminal_t_cost import estimate_terminal_t_cost
 
 sigma: dict[ResourceCall, SymbolicInt] = {
     RotationCall("rx", 0.2, precision=1e-4): 3,
@@ -614,13 +614,13 @@ Pass the leaf keys of a declared call graph to count at its leaf
 boundary. Other explicit selections can include interior components.
 
 ```python
-from flagquantum.compiler._component_trace.resource_generalization import (
+from flagquantum.compiler.resource_analysis.resource_generalization import (
     DeclaredResourceCalls,
     FixedTCall,
     PhaseCall,
 )
-from flagquantum.compiler._component_trace.resource_model import ComponentCost
-from flagquantum.compiler._component_trace.selected_call_count import (
+from flagquantum.compiler.resource_analysis.resource_model import ComponentCost
+from flagquantum.compiler.resource_analysis.selected_call_count import (
     count_selected_calls,
     resource_gateset,
 )
@@ -650,12 +650,12 @@ into the Clifford field. The Beverland view uses rotation count as
 its `D_R` proxy. Actual rotation depth requires scheduling evidence.
 
 ```python
-from flagquantum.compiler._component_trace.gate_budget import (
+from flagquantum.compiler.resource_analysis.gate_budget import (
     beverland_gate_budget,
     legacy_gate_budget,
     t_and_ccz_budget,
 )
-from flagquantum.compiler._component_trace.resource_model import GateCost
+from flagquantum.compiler.resource_analysis.resource_model import GateCost
 
 gates = GateCost(t=2, toffoli=3, cswap=3, and_bloq=4, rotation=6, measurement=7)
 assert t_and_ccz_budget(gates) == {"n_t": 68, "n_ccz": 10}
@@ -670,8 +670,8 @@ and an unsupported key without declared callees raises an error.
 Use a separate cache for each model configuration.
 
 ```python
-from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
-from flagquantum.compiler._component_trace.resource_generalization import (
+from flagquantum.compiler.resource_analysis.qec_gate_cost import query_qec_gate_cost
+from flagquantum.compiler.resource_analysis.resource_generalization import (
     ConjunctionCall,
     FanoutCall,
 )
@@ -698,7 +698,7 @@ control wrappers return `None` at the adapter boundary.
 ```python
 import cirq
 
-from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
+from flagquantum.compiler.resource_analysis.qec_gate_cost import query_qec_gate_cost
 from flagquantum.ecosystem.cirq.resource_keys import cirq_gate_resource_key
 
 call = cirq_gate_resource_key(cirq.CZPowGate(exponent=0.3))
@@ -1191,10 +1191,10 @@ the controls and activation values in matching order and provide
 one clean qubit and one classical slot for each control beyond the first.
 
 ```python
-from flagquantum.compiler._component_trace.compound_control_resource import (
+from flagquantum.compiler.resource_analysis.compound_control_resource import (
     global_phase_cost_key,
 )
-from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
+from flagquantum.compiler.resource_analysis.qec_gate_cost import query_qec_gate_cost
 from flagquantum.compiler.registers.global_phase import global_phase_ir
 
 gates = global_phase_ir(
@@ -1250,7 +1250,7 @@ sizes `kr1` and `kr2` default to one. No angle tables are required.
 from flagquantum.algorithms.primitives.multiplexers.thc_resource_model import (
     select_thc_cost,
 )
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     estimate_component_resources,
 )
 
@@ -1594,7 +1594,7 @@ same SELECT and excludes signal-preparation gates.
 ```python
 from flagquantum.algorithms.primitives.black_box_prepare import BlackBoxPrepare
 from flagquantum.algorithms.primitives.select_block_encoding import SelectBlockEncoding
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, GateCost
+from flagquantum.compiler.resource_analysis.resource_model import ComponentCost, GateCost
 from flagquantum.core.ir import Instruction
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.qec.resources.estimation import estimate_ftqc_resources
@@ -1667,7 +1667,7 @@ from flagquantum.algorithms.primitives.black_box_prepare import BlackBoxPrepare
 from flagquantum.algorithms.primitives.multiplexers.select_pauli_lcu import SelectPauliLCU
 from flagquantum.algorithms.primitives.qubitization_walk import QubitizationWalk
 from flagquantum.algorithms.primitives.select_block_encoding import SelectBlockEncoding
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, GateCost
+from flagquantum.compiler.resource_analysis.resource_model import ComponentCost, GateCost
 from flagquantum.core.ir import Instruction
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.qec.resources.estimation import estimate_ftqc_resources
@@ -1723,7 +1723,7 @@ SELECT emitter.
 from flagquantum.algorithms.primitives.black_box_prepare import BlackBoxPrepare
 from flagquantum.algorithms.primitives.lcu_block_encoding import LCUBlockEncoding
 from flagquantum.algorithms.primitives.select_block_encoding import SelectBlockEncoding
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, GateCost
+from flagquantum.compiler.resource_analysis.resource_model import ComponentCost, GateCost
 from flagquantum.core.ir import Instruction
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.qec.resources.estimation import estimate_ftqc_resources
@@ -2831,7 +2831,7 @@ width for lifetimes. Both widths give the same declared gate cost.
 from flagquantum.algorithms.chemistry.factorization.double_factorization_encoding_model import (
     source_double_factorization_block_encoding_cost,
 )
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     estimate_component_resources,
 )
 

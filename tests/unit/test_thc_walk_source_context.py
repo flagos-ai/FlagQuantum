@@ -18,7 +18,7 @@ from unittest.mock import patch
 
 import pytest
 
-from flagquantum.compiler.formats.legacy_component_resolution import ComponentFactory
+from flagquantum.compiler.formats.component_library.resolution import ComponentFactory
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
 from flagquantum.ecosystem._thc_walk_component_library import capture_thc_walk_context
 from flagquantum.ecosystem.legacy.qubitization_walk_factories import WalkContext
@@ -222,7 +222,7 @@ def test_thc_walk_constructor_control_and_adjoint_order(
 ) -> None:
     from qualtran import Adjoint, CtrlSpec
 
-    from flagquantum.compiler.formats.legacy_component_resolution import (
+    from flagquantum.compiler.formats.component_library.resolution import (
         resolve_component_program,
     )
     from tests.unit.test_component_hierarchy_control import compare_layers

@@ -6,13 +6,15 @@
 
 from collections.abc import Mapping
 
-from flagquantum.compiler.formats.legacy_component_arguments import ControlSpecification
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.arguments import (
+    ControlSpecification,
+)
+from flagquantum.compiler.formats.component_library.control_specs import (
+    control_registers_from_spec,
+)
+from flagquantum.compiler.formats.component_library.resolution import (
     ComponentFactory,
     ResolvedArgument,
-)
-from flagquantum.compiler.formats.legacy_control_specs import (
-    control_registers_from_spec,
 )
 from flagquantum.compiler.registers.control.component_predicate import (
     control_predicate_program,

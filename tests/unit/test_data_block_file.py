@@ -24,9 +24,9 @@ from qualtran.surface_code import (
 from qualtran.surface_code import LogicalErrorModel as SourceErrorModel
 from qualtran.surface_code.data_block import DataBlock as SourceDataBlock
 
-from flagquantum.compiler._component_trace.gate_budget import GateCategories
-from flagquantum.compiler._component_trace.qec_gate_cost import QECGateCost
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.gate_budget import GateCategories
+from flagquantum.compiler.resource_analysis.qec_gate_cost import QECGateCost
+from flagquantum.compiler.resource_analysis.resource_model import (
     GateCost,
     ModeledResources,
 )

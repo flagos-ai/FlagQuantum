@@ -185,7 +185,7 @@ def test_all_original_sparse_constructor_examples_and_source_codec_boundary(
     from qualtran.bloqs.block_encoding import sparse_matrix
     from qualtran.serialization.bloq import bloqs_to_proto
 
-    from flagquantum.compiler.formats.legacy_component_resolution import (
+    from flagquantum.compiler.formats.component_library.resolution import (
         resolve_component_program,
     )
     from flagquantum.ecosystem._sparse_matrix_component_library import (
@@ -231,7 +231,7 @@ def test_common_eight_bit_explicit_table_full_sparse_operator(inverse: bool) -> 
         _explicit_matrix_block_encoding,
     )
 
-    from flagquantum.compiler.formats.legacy_component_resolution import (
+    from flagquantum.compiler.formats.component_library.resolution import (
         resolve_component_program,
     )
     from flagquantum.ecosystem._sparse_matrix_component_library import (
@@ -267,7 +267,7 @@ def test_small_sparse_combined_measurement_histories_and_private_zero() -> None:
         _explicit_matrix_block_encoding,
     )
 
-    from flagquantum.compiler.formats.legacy_component_resolution import (
+    from flagquantum.compiler.formats.component_library.resolution import (
         resolve_component_program,
     )
     from flagquantum.ecosystem._sparse_matrix_component_library import (
@@ -321,7 +321,7 @@ def test_sparse_source_free_resolution_binding_and_append(
 
     from flagquantum import Circuit
     from flagquantum.algorithms.primitives._block_binding import _BoundBlockOperation
-    from flagquantum.compiler.formats.legacy_component_resolution import (
+    from flagquantum.compiler.formats.component_library.resolution import (
         resolve_component_program,
     )
     from flagquantum.ecosystem._sparse_matrix_component_library import (
@@ -422,7 +422,7 @@ def test_nondefault_top_left_bound_recovers_omitted_source_constructor_field(
     )
     from qualtran.serialization.bloq import bloqs_from_proto, bloqs_to_proto
 
-    from flagquantum.compiler.formats.legacy_component_resolution import (
+    from flagquantum.compiler.formats.component_library.resolution import (
         resolve_component_program,
     )
     from flagquantum.ecosystem._sparse_matrix_component_library import (
@@ -463,7 +463,7 @@ def test_explicit_symbolic_precision_stays_declared_and_refuses_physical_binding
     from qualtran.bloqs.block_encoding.sparse_matrix import ExplicitEntryOracle
     from sympy import Symbol
 
-    from flagquantum.compiler.formats.legacy_component_resolution import (
+    from flagquantum.compiler.formats.component_library.resolution import (
         resolve_component_program,
     )
     from flagquantum.ecosystem._sparse_matrix_component_library import (
@@ -490,7 +490,7 @@ def test_fixed_width_symbolic_ordinal_bound_executes_identity_storage() -> None:
     from qualtran.bloqs.block_encoding.sparse_matrix import TopLeftRowColumnOracle
     from sympy import Symbol
 
-    from flagquantum.compiler.formats.legacy_component_resolution import (
+    from flagquantum.compiler.formats.component_library.resolution import (
         resolve_component_program,
     )
     from flagquantum.ecosystem._sparse_matrix_component_library import (
@@ -524,7 +524,7 @@ def test_zero_index_entry_signature_and_original_execution_boundary(
         UniformEntryOracle,
     )
 
-    from flagquantum.compiler.formats.legacy_component_resolution import (
+    from flagquantum.compiler.formats.component_library.resolution import (
         resolve_component_program,
     )
     from flagquantum.ecosystem._sparse_matrix_component_library import (

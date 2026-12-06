@@ -91,7 +91,9 @@ def test_complete_signature_resources_all_small_sets_and_self_inverse(
     from qualtran.bloqs.arithmetic.lists.symmetric_difference import SymmetricDifference
     from qualtran.serialization.registers import register_to_proto
 
-    from flagquantum.compiler.formats.legacy_registers import deserialize_register
+    from flagquantum.compiler.formats.component_library.registers import (
+        deserialize_register,
+    )
 
     a, b, out, flag, clean, slots = layout(lhs, rhs, width, size)
     graph = symmetric_difference_program(lhs, rhs, width, size, signed=signed)

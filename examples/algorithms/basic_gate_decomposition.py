@@ -16,10 +16,6 @@ from examples.algorithms.swap_network_catalog import (
     MultiplexedSwapExample,
     SwapWithZeroExample,
 )
-from flagquantum.compiler._component_trace.resource_generalization import (
-    ConjunctionCall,
-    ControlledSwapCall,
-)
 from flagquantum.compiler.registers.component_basis_vectors import (
     integer_basis_function_data,
     integer_basis_program,
@@ -40,6 +36,10 @@ from flagquantum.compiler.registers.primitives.relative_swap_component import (
     relative_swap_program,
 )
 from flagquantum.compiler.registers.primitives.swap_component import SwapDeclaration
+from flagquantum.compiler.resource_analysis.resource_generalization import (
+    ConjunctionCall,
+    ControlledSwapCall,
+)
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
 from flagquantum.core.types.registers import Register, RegisterSide
 from flagquantum.drawer.components.component_score import component_register_score

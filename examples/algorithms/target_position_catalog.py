@@ -8,17 +8,20 @@ from dataclasses import dataclass
 from typing import Literal
 
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.call_graph import (
-    SymbolicCallGraph,
-    symbolic_call_graph,
-)
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, GateCost
 from flagquantum.compiler.registers.control.indexed_component import (
     indexed_component_workspace,
     indexed_pauli_targets_ir,
 )
 from flagquantum.compiler.registers.control.indexed_component_resource_model import (
     indexed_component_cost,
+)
+from flagquantum.compiler.resource_analysis.call_graph import (
+    SymbolicCallGraph,
+    symbolic_call_graph,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    GateCost,
 )
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.types.register_types import (

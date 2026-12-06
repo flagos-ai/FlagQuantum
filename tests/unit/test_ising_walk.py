@@ -22,7 +22,7 @@ from flagquantum.algorithms.primitives.pauli_hamiltonian_walk import (
     PauliHamiltonianWalk,
     SymbolicPauliHamiltonianWalk,
 )
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     estimate_component_resources,
 )
 from tests.unit.test_first_quantization_resource_model import assert_source_model

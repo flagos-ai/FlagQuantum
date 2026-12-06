@@ -18,8 +18,8 @@ from qualtran.surface_code import CCZ2TFactory, MultiFactory, QECScheme
 from qualtran.surface_code import LogicalErrorModel as SourceErrorModel
 from qualtran.surface_code.magic_state_factory import MagicStateFactory as SourceFactory
 
-from flagquantum.compiler._component_trace.gate_budget import GateCategories
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.gate_budget import GateCategories
+from flagquantum.compiler.resource_analysis.resource_model import (
     GateCost,
     ModeledResources,
 )
@@ -116,7 +116,7 @@ def test_complete_demand_conversion_and_parallel_factory_rules(
 
 
 def test_symbolic_error_and_original_unbound_cycle_failure() -> None:
-    from flagquantum.compiler._component_trace.qec_gate_cost import QECGateCost
+    from flagquantum.compiler.resource_analysis.qec_gate_cost import QECGateCost
 
     count = sympy.Symbol("count", positive=True, integer=True)
     actual, original = CCZToTFactory(), CCZ2TFactory()

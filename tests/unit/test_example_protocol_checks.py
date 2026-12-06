@@ -29,7 +29,7 @@ from flagquantum_validation._example_serialization import (
 from flagquantum_validation.component_examples import ComponentExample
 from flagquantum_validation.example_checks import CheckKind, CheckResult, CheckStatus
 
-from flagquantum.compiler._component_trace.program_call_graph import (
+from flagquantum.compiler.resource_analysis.program_call_graph import (
     program_component_call_graph,
 )
 from flagquantum.core.ir.program import ProgramRecord

@@ -12,8 +12,6 @@ from operator import index as integer_index
 from types import NotImplementedType
 from typing import SupportsIndex, overload
 
-from flagquantum.compiler.artifacts.operand_array import OperandArray
-from flagquantum.compiler.artifacts.operand_identity import OperandIdentity, OperandKind
 from flagquantum.compiler.formats.kmb import (
     _CLASSICAL_TARGET,
     _CONDITION,
@@ -29,6 +27,8 @@ from flagquantum.compiler.formats.kmb import (
     _validated_lines,
 )
 from flagquantum.compiler.formats.kmb.operations import OPERATION_NAMES
+from flagquantum.compiler.operands.operand_array import OperandArray
+from flagquantum.compiler.operands.operand_identity import OperandIdentity, OperandKind
 
 
 @dataclass(frozen=True)

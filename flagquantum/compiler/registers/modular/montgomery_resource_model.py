@@ -9,8 +9,8 @@ from math import gcd
 
 from ....core.value_math import SymbolicInt
 from ....core.value_parameters import is_symbolic_value
-from ..._component_trace.qec_gate_cost import QECGateCost
-from ..._component_trace.resource_model import estimate_component_resources
+from ...resource_analysis.qec_gate_cost import QECGateCost
+from ...resource_analysis.resource_model import estimate_component_resources
 from ..arithmetic.constant_add_resource_model import (
     source_controlled_constant_add_resource_formula,
 )

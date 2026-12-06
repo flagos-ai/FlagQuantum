@@ -24,8 +24,8 @@ import torch
 
 from examples.algorithms import basic_gate_ui_export as native
 from flagquantum import Circuit
-from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
-from flagquantum.compiler._component_trace.resource_generalization import (
+from flagquantum.compiler.resource_analysis.qec_gate_cost import query_qec_gate_cost
+from flagquantum.compiler.resource_analysis.resource_generalization import (
     MeasurementCall,
     ZeroCostCall,
 )

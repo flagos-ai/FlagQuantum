@@ -13,13 +13,13 @@ from flagquantum.algorithms.chemistry.factorization.single_factorization_resourc
     source_single_factorization_outer_prepare_cost,
     source_single_factorization_select_cost,
 )
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.registers.preparation.prepare_reflection import (
+    source_prepare_reflection_cost,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
     ComponentCost,
     CostCall,
     GateCost,
-)
-from flagquantum.compiler.registers.preparation.prepare_reflection import (
-    source_prepare_reflection_cost,
 )
 from flagquantum.core.types.register_types import (
     bounded_unsigned_register_type,

@@ -56,10 +56,10 @@ def test_symbolic_wrapper_retains_complete_source_order_and_connections(
     assert verify_program_record(module) == ()
     from qualtran.resource_counting import QECGatesCost, get_cost_value
 
-    from flagquantum.compiler._component_trace.program_cost_query import (
+    from flagquantum.compiler.resource_analysis.program_cost_query import (
         query_program_qec_gate_cost,
     )
-    from flagquantum.compiler._component_trace.qec_gate_cost import QECGateCost
+    from flagquantum.compiler.resource_analysis.qec_gate_cost import QECGateCost
 
     static_costs = {"bitwise_not": QECGateCost(clifford=width)}
     for function in module.functions:

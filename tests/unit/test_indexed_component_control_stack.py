@@ -8,7 +8,6 @@ from math import pi
 import pytest
 import torch
 
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, GateCost
 from flagquantum.compiler.registers.control.indexed_component_control import (
     conjoined_indexed_component_ir,
 )
@@ -16,6 +15,10 @@ from flagquantum.compiler.registers.control.indexed_component_control_resource_m
     conjoined_indexed_component_cost,
 )
 from flagquantum.compiler.registers.phase.phase_family import phase_family_ir
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    GateCost,
+)
 from flagquantum.core.ir import Instruction
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_indexed_component_cost_profiles import _assert_model
@@ -236,8 +239,8 @@ def test_repeated_multibit_source_has_cost_graph_but_no_execution_or_width(
     from qualtran import CtrlSpec
     from qualtran.resource_counting import QECGatesCost, QubitCount, get_cost_value
 
-    from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
-    from flagquantum.compiler._component_trace.resource_generalization import (
+    from flagquantum.compiler.resource_analysis.qec_gate_cost import query_qec_gate_cost
+    from flagquantum.compiler.resource_analysis.resource_generalization import (
         PredicateControlledCall,
     )
 

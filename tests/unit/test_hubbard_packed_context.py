@@ -14,7 +14,7 @@ import sys
 
 import pytest
 
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     resolve_component_program,
 )
 from flagquantum.core.value_math import SymbolicReal

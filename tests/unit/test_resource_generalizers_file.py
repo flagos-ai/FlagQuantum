@@ -10,15 +10,15 @@ import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.call_graph import (
+from flagquantum.compiler.resource_analysis.call_graph import (
     Generalizer,
     compose_cost_generalizer,
 )
-from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
-from flagquantum.compiler._component_trace.resource_classification import (
+from flagquantum.compiler.resource_analysis.qec_gate_cost import query_qec_gate_cost
+from flagquantum.compiler.resource_analysis.resource_classification import (
     ignore_known_cliffords,
 )
-from flagquantum.compiler._component_trace.resource_generalization import (
+from flagquantum.compiler.resource_analysis.resource_generalization import (
     BookkeepingCall,
     CliffordCall,
     ConjunctionCall,
@@ -34,7 +34,7 @@ from flagquantum.compiler._component_trace.resource_generalization import (
     ignore_allocation,
     ignore_register_partition,
 )
-from flagquantum.compiler._component_trace.selected_call_count import (
+from flagquantum.compiler.resource_analysis.selected_call_count import (
     count_selected_calls,
 )
 from flagquantum.core.ir import Instruction

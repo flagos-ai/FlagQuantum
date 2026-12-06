@@ -15,15 +15,6 @@ from flagquantum.algorithms.optimization.kxor.instance import (
     KXorInstance,
     example_kxor_instance,
 )
-from flagquantum.compiler._component_trace.arithmetic_call import ArithmeticCall
-from flagquantum.compiler._component_trace.call_graph import (
-    SymbolicCallGraph,
-    symbolic_call_graph,
-)
-from flagquantum.compiler._component_trace.qec_gate_cost import (
-    QECGateCost,
-    query_qec_gate_cost,
-)
 from flagquantum.compiler.registers.arithmetic.arithmetic_declarations import (
     arithmetic_call_graph,
 )
@@ -33,6 +24,15 @@ from flagquantum.compiler.registers.comparison.equality import (
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.sorting.symmetric_difference_declaration import (
     source_symmetric_difference_resource_formula,
+)
+from flagquantum.compiler.resource_analysis.arithmetic_call import ArithmeticCall
+from flagquantum.compiler.resource_analysis.call_graph import (
+    SymbolicCallGraph,
+    symbolic_call_graph,
+)
+from flagquantum.compiler.resource_analysis.qec_gate_cost import (
+    QECGateCost,
+    query_qec_gate_cost,
 )
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
 from flagquantum.core.types.bindings import RegisterBinding

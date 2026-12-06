@@ -29,13 +29,13 @@ from flagquantum.algorithms.primitives.unitary_block_encoding import (
     UnitaryBlockEncoding,
 )
 from flagquantum.circuit import _CircuitOperation
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.registers.control.indexed_component import (
+    indexed_component_workspace,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
     ComponentCost,
     GateCost,
     estimate_component_resources,
-)
-from flagquantum.compiler.registers.control.indexed_component import (
-    indexed_component_workspace,
 )
 from flagquantum.core.ir import Instruction
 from flagquantum.dynamic import DynamicCircuit

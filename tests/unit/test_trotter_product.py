@@ -6,7 +6,7 @@ import pytest
 
 from flagquantum.algorithms.primitives.trotter_product import TrotterProduct
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.resource_model import ComponentCost
+from flagquantum.compiler.resource_analysis.resource_model import ComponentCost
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.parameters import Parameter
 from flagquantum.core.types.register_types import (
@@ -130,7 +130,7 @@ def test_locked_trotter_tutorial_shared_signature_and_calls():
         IsingXUnitary,
         IsingZZUnitary,
     )
-    from flagquantum.compiler._component_trace.call_graph import modeled_call_graph
+    from flagquantum.compiler.resource_analysis.call_graph import modeled_call_graph
     from flagquantum.simulation.unitary import get_unitary
 
     source = _trott_unitary()

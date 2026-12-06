@@ -15,12 +15,12 @@ from flagquantum.ecosystem.legacy.linear_combination_factories import (
 )
 from flagquantum.ecosystem.legacy.modular_addition_factories import _integer
 
-from ..compiler.formats.legacy_component_arguments import (
+from ..compiler.formats.component_library.arguments import (
     ComponentArgument,
     deserialize_component_argument,
     serialize_component_argument,
 )
-from ..compiler.formats.legacy_component_library import deserialize_component_library
+from ..compiler.formats.component_library.library import deserialize_component_library
 from ..core.ir.program import ProgramRecord
 from ..core.value_math import SymbolicInt
 from ..errors import SerializationError

@@ -15,12 +15,12 @@ from examples.algorithms.conjunction_tensors import (
     conjunction_providers,
 )
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.call_graph import (
+from flagquantum.compiler.registers.component_graph import iter_component_calls
+from flagquantum.compiler.registers.control.multi_control import multi_and_ir
+from flagquantum.compiler.resource_analysis.call_graph import (
     SymbolicCallGraph,
     symbolic_call_graph,
 )
-from flagquantum.compiler.registers.component_graph import iter_component_calls
-from flagquantum.compiler.registers.control.multi_control import multi_and_ir
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.types.register_types import quantum_bit_type
 from flagquantum.core.types.registers import Register, RegisterSide

@@ -23,10 +23,10 @@ from sympy import Symbol
 
 from examples.algorithms.black_box_select_catalog import PackedHubbardSelectExample
 from flagquantum.algorithms.many_body.hubbard.select import SelectHubbard
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.registers.layout.select_partition import packed_select_layout
+from flagquantum.compiler.resource_analysis.resource_model import (
     estimate_component_resources,
 )
-from flagquantum.compiler.registers.layout.select_partition import packed_select_layout
 from flagquantum.core.ir import Instruction
 from flagquantum.core.types.register_types import (
     classical_bit_type,

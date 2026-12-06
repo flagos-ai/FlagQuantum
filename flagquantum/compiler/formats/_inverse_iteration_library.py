@@ -22,7 +22,7 @@ from flagquantum.core.types.registers import Register, RegisterSide
 from ...core.value_math import SymbolicInt
 from ..registers.component_builder import BindingCollection
 from ._modular_library_builder import _ModularGraph
-from .legacy_component_arguments import ComponentArgumentValue
+from .component_library.arguments import ComponentArgumentValue
 
 _BIT = quantum_bit_type()
 _PREFIX = "qualtran.bloqs.mod_arithmetic.mod_division."

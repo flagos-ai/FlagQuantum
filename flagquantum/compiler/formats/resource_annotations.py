@@ -8,8 +8,8 @@
 from typing import Any, cast
 
 from ...errors import SerializationError
-from .._component_trace.resource_model import GateCost
-from ._legacy_protobuf import message_factory, parse_message
+from ..resource_analysis.resource_model import GateCost
+from .component_library._protobuf import message_factory, parse_message
 
 _FIELDS = ("clifford", "rotations", "t")
 

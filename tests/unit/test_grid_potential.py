@@ -13,7 +13,7 @@ from flagquantum.algorithms.chemistry.grid.potential import (
     grid_potential_requirements,
 )
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.resource_comparison import (
+from flagquantum.compiler.resource_analysis.resource_comparison import (
     count_emitted_instructions,
 )
 from flagquantum.dynamic import DynamicCircuit

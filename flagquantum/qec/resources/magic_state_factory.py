@@ -7,7 +7,7 @@
 
 from abc import ABC, abstractmethod
 
-from ...compiler._component_trace.gate_budget import GateCategories
+from ...compiler.resource_analysis.gate_budget import GateCategories
 from ...core.value_math import SymbolicReal
 from .error_model import LogicalErrorModel
 

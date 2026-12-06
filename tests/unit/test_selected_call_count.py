@@ -2,16 +2,19 @@
 
 import pytest
 
-from flagquantum.compiler._component_trace.call_graph import symbolic_call_graph
-from flagquantum.compiler._component_trace.resource_generalization import (
+from flagquantum.compiler.resource_analysis.call_graph import symbolic_call_graph
+from flagquantum.compiler.resource_analysis.resource_generalization import (
     CliffordCall,
     DeclaredResourceCalls,
     FixedTCall,
     PhaseCall,
     generalize_rotation,
 )
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, CostCall
-from flagquantum.compiler._component_trace.selected_call_count import (
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    CostCall,
+)
+from flagquantum.compiler.resource_analysis.selected_call_count import (
     count_selected_calls,
     resource_gateset,
 )

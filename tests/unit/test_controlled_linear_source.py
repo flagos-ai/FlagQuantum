@@ -136,7 +136,7 @@ def test_constructor_context_roundtrip_without_reference_imports(
     import sys
     from unittest.mock import patch
 
-    from flagquantum.compiler.formats.legacy_component_resolution import (
+    from flagquantum.compiler.formats.component_library.resolution import (
         resolve_component_program,
     )
     from flagquantum.compiler.registers.component_definition_match import (
@@ -173,7 +173,7 @@ def test_constructor_context_roundtrip_without_reference_imports(
 def test_negative_outer_predicate_wrapper(nested: bool) -> None:
     from qualtran import CtrlSpec
 
-    from flagquantum.compiler.formats.legacy_component_resolution import (
+    from flagquantum.compiler.formats.component_library.resolution import (
         resolve_component_program,
     )
     from flagquantum.ecosystem.legacy.comparison_factories import (

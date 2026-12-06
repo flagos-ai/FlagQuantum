@@ -20,7 +20,7 @@ from flagquantum import Circuit
 from flagquantum.algorithms.primitives.hermitian_sparse_matrix_block_encoding import (
     HermitianSparseMatrixBlockEncoding,
 )
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     ComponentCost,
     GateCost,
     estimate_component_resources,

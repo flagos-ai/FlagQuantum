@@ -4,15 +4,15 @@ import pytest
 import torch
 
 import flagquantum as fq
-from flagquantum.compiler._component_trace.qec_gate_cost import (
+from flagquantum.compiler.registers.layout.auto_partition import AutoPartition
+from flagquantum.compiler.resource_analysis.qec_gate_cost import (
     QECGateCost,
     query_qec_gate_cost,
 )
-from flagquantum.compiler._component_trace.resource_generalization import (
+from flagquantum.compiler.resource_analysis.resource_generalization import (
     CliffordCall,
     PartitionedCall,
 )
-from flagquantum.compiler.registers.layout.auto_partition import AutoPartition
 from flagquantum.simulation.tensor_network.entrypoints import (
     tensor_network_basis_effect,
 )

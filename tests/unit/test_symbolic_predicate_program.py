@@ -18,17 +18,6 @@ import pytest
 import sympy
 import torch
 
-from flagquantum.compiler._component_trace.program_cost_query import (
-    query_program_qec_gate_cost,
-)
-from flagquantum.compiler._component_trace.program_logical_width import (
-    query_program_logical_width,
-)
-from flagquantum.compiler._component_trace.resource_generalization import (
-    BookkeepingCall,
-    ConjunctionCall,
-    ResourceCall,
-)
 from flagquantum.compiler.registers.component_control import (
     control_component_via_predicate,
 )
@@ -41,6 +30,17 @@ from flagquantum.compiler.registers.control.conjunction_program import (
 )
 from flagquantum.compiler.registers.control.control_predicate import ControlRegister
 from flagquantum.compiler.registers.layout.register_binding import bind_register_program
+from flagquantum.compiler.resource_analysis.program_cost_query import (
+    query_program_qec_gate_cost,
+)
+from flagquantum.compiler.resource_analysis.program_logical_width import (
+    query_program_logical_width,
+)
+from flagquantum.compiler.resource_analysis.resource_generalization import (
+    BookkeepingCall,
+    ConjunctionCall,
+    ResourceCall,
+)
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
 from flagquantum.core.types.register_types import unsigned_register_type
 from flagquantum.core.types.registers import Register
@@ -84,7 +84,7 @@ def test_unknown_activation_connections_resources_and_physical_refusal(
         tuple(sympy.symbols("cv1 cv2")) if count == 2 else count, uncompute
     )
     # Stop at the actual source conjunction boundary for model comparison.
-    from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
+    from flagquantum.compiler.resource_analysis.qec_gate_cost import query_qec_gate_cost
 
     native = query_program_qec_gate_cost(
         record,

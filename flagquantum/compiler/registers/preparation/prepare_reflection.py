@@ -12,8 +12,8 @@ from typing import cast
 
 from flagquantum.core.ir.circuit import Instruction
 
-from ..._component_trace.resource_model import ComponentCost, CostCall, GateCost
-from ..._component_trace.symbolic_math import SymbolicInt, smax
+from ...resource_analysis.resource_model import ComponentCost, CostCall, GateCost
+from ...resource_analysis.symbolic_math import SymbolicInt, smax
 from ..bits.bitwise import _validate_wires
 from ..control.control_predicate_resource_model import (
     control_predicate_resource_formula,
@@ -31,8 +31,8 @@ def source_symbolic_zero_reflection_resource_formula(
     source peak falls back to callee/signature maxima, not a physical schedule.
     Concrete widths use source_prepare_reflection_cost instead.
     """
-    from ..._component_trace.qec_gate_cost import query_qec_gate_cost
-    from ..._component_trace.resource_generalization import (
+    from ...resource_analysis.qec_gate_cost import query_qec_gate_cost
+    from ...resource_analysis.resource_generalization import (
         CliffordCall,
         PredicateControlledCall,
     )
@@ -215,8 +215,8 @@ def source_reflection_declared_cost(
     self-adjoint PREPARE appears once in the original dictionary. These source
     declarations are independent from the physical instruction inventory.
     """
-    from ..._component_trace.compound_control_resource import global_phase_cost_key
-    from ..._component_trace.qec_gate_cost import query_qec_gate_cost
+    from ...resource_analysis.compound_control_resource import global_phase_cost_key
+    from ...resource_analysis.qec_gate_cost import query_qec_gate_cost
 
     if control_value is not None and (
         type(control_value) is not int or control_value not in (0, 1)

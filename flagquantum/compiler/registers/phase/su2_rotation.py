@@ -12,8 +12,8 @@ from typing import cast
 
 from flagquantum.core.ir.circuit import Instruction
 
-from ..._component_trace.resource_generalization import RotationCall, ZeroCostCall
-from ..._component_trace.symbolic_math import SymbolicReal
+from ...resource_analysis.resource_generalization import RotationCall, ZeroCostCall
+from ...resource_analysis.symbolic_math import SymbolicReal
 from ..primitives.global_phase import _finite_angle, global_phase_ir
 from ..primitives.pauli_rotation import pauli_rotation_ir
 

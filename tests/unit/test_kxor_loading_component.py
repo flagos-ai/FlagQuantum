@@ -18,7 +18,9 @@ from flagquantum.algorithms.optimization.kxor.loading import (
     LoadUniqueScopeIndex,
     PRGAUniqueConstraintRHS,
 )
-from flagquantum.compiler.formats.legacy_component_arguments import ControlSpecification
+from flagquantum.compiler.formats.component_library.arguments import (
+    ControlSpecification,
+)
 from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import verify_program_record
 from flagquantum.core.types.register_types import quantum_bit_type

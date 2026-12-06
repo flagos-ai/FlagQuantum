@@ -18,11 +18,11 @@ from ...core.value_math import SymbolicInt
 from ._modular_addition_library import _addition_root, _constant_root, _scaled_root
 from ._modular_library_builder import _ModularGraph
 from ._modular_subtraction_library import _negation_root, _subtraction_root
-from .legacy_component_arguments import (
+from .component_library.arguments import (
     ComponentArgument,
     ComponentArgumentValue,
 )
-from .legacy_component_library import (
+from .component_library.library import (
     ComponentDeclaration,
     ComponentLibrary,
 )

@@ -7,8 +7,8 @@
 from flagquantum.core.classical.dataflow import ClassicalXor
 from flagquantum.core.ir.circuit import Instruction
 
-from ..._component_trace.trace import ComponentCall
 from ...artifacts.reversible_phase import ReversiblePhaseProgram
+from ...resource_analysis.trace import ComponentCall
 from ..primitives.measurement import ParityPhase, measure_x_clear_ir
 from ._physical_calls import lower_field_erasure_trace
 from .field_erasure import _field_product_phase_masks

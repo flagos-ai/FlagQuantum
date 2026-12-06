@@ -17,11 +17,11 @@ from scipy.fft import fft as scipy_fft
 
 import flagquantum as fq
 from flagquantum.algorithms.primitives.generalized_qsp import GeneralizedQSP
-from flagquantum.compiler._component_trace.resource_generalization import (
+from flagquantum.compiler.registers.primitives.pauli_rotation import pauli_power_ir
+from flagquantum.compiler.resource_analysis.resource_generalization import (
     RotationCall,
     ZeroCostCall,
 )
-from flagquantum.compiler.registers.primitives.pauli_rotation import pauli_power_ir
 from flagquantum.core.ir import Instruction
 from flagquantum.simulation.numerics.qsp_grid import _NumericArray
 from flagquantum.simulation.numerics.qsp_sampling import random_qsp_polynomial

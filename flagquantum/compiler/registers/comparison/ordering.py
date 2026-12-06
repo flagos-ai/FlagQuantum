@@ -8,7 +8,7 @@
 
 from flagquantum.core.ir.circuit import Instruction
 
-from ..._component_trace.resource_model import ComponentCost, CostCall, GateCost
+from ...resource_analysis.resource_model import ComponentCost, CostCall, GateCost
 from .less_equal import less_equal_ir, less_equal_requirements
 
 

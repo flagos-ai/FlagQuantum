@@ -6,8 +6,8 @@ import torch
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from examples.algorithms.diagonal_gates_tutorial import diagonal_gate_examples
 from flagquantum import Circuit
-from flagquantum.compiler._component_trace.call_graph import symbolic_call_graph
-from flagquantum.compiler._component_trace.resource_generalization import PhaseCall
+from flagquantum.compiler.resource_analysis.call_graph import symbolic_call_graph
+from flagquantum.compiler.resource_analysis.resource_generalization import PhaseCall
 from flagquantum.core.ir import Instruction
 from flagquantum.drawer.registers.register_score_data import adjoint_qubit_symbol
 from flagquantum.ecosystem.cirq import from_cirq, to_cirq

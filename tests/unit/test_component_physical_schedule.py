@@ -2,7 +2,7 @@
 
 import pytest
 
-from flagquantum.compiler._component_trace.width_schedule import (
+from flagquantum.compiler.resource_analysis.width_schedule import (
     WidthConnection,
     WidthStep,
     schedule_width_steps,

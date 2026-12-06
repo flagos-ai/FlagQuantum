@@ -21,12 +21,12 @@ from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.algorithms.cryptography.elliptic_curve_fixed_point import (
     fixed_point_addition_signature,
 )
-from flagquantum.compiler.formats.legacy_component_arguments import AffinePointArgument
-from flagquantum.compiler.formats.legacy_component_library import (
+from flagquantum.compiler.formats.component_library.arguments import AffinePointArgument
+from flagquantum.compiler.formats.component_library.library import (
     deserialize_component_library,
     serialize_component_library,
 )
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     resolve_component_program,
 )
 from flagquantum.compiler.registers.component_definition_match import _named_definitions

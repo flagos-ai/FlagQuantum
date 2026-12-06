@@ -18,7 +18,9 @@ from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.algorithms.estimation.mean_estimation_operator import (
     CodeForRandomVariable,
 )
-from flagquantum.compiler.formats.legacy_component_arguments import ControlSpecification
+from flagquantum.compiler.formats.component_library.arguments import (
+    ControlSpecification,
+)
 from flagquantum.compiler.registers.layout.register_binding import (
     BoundRegisterProgram,
     bind_register_program,

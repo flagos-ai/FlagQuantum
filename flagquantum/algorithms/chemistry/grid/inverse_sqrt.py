@@ -7,12 +7,6 @@
 
 from typing import cast
 
-from flagquantum.compiler._component_trace.resource_model import (
-    ComponentCost,
-    CostCall,
-    GateCost,
-    estimate_component_resources,
-)
 from flagquantum.compiler.registers.arithmetic.arithmetic_resource_model import (
     source_add_cost,
 )
@@ -22,6 +16,12 @@ from flagquantum.compiler.registers.fixed_point.grid_inverse_sqrt_signature impo
 from flagquantum.compiler.registers.resources.symbolic_resource_model import (
     SymbolicResourceFormula,
     source_add_resource_formula,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    CostCall,
+    GateCost,
+    estimate_component_resources,
 )
 from flagquantum.core.types.signatures import Signature
 from flagquantum.core.value_math import SymbolicInt, smax

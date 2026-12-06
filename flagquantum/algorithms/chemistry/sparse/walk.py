@@ -14,7 +14,6 @@ from flagquantum.algorithms.chemistry.sparse.data import sparse_chemistry_data
 from flagquantum.algorithms.chemistry.sparse.prepare import PrepareSparseChemistry
 from flagquantum.algorithms.chemistry.sparse.select_sparse import SelectSparse
 from flagquantum.algorithms.primitives.qubitization_walk import _BoundQubitizationWalk
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, CostCall
 from flagquantum.compiler.registers.bits.bitwise import _validate_wires
 from flagquantum.compiler.registers.layout.partition import (
     RegisterLayout,
@@ -24,6 +23,10 @@ from flagquantum.compiler.registers.preparation.prepare_reflection import (
     prepare_reflection_ir,
     prepare_reflection_requirements,
     source_uncontrolled_prepare_reflection_cost,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    CostCall,
 )
 from flagquantum.core.types.signatures import Signature
 

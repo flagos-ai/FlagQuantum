@@ -6,8 +6,10 @@
 
 from collections.abc import Callable, Mapping
 
-from flagquantum.compiler.formats.legacy_component_arguments import ControlSpecification
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.arguments import (
+    ControlSpecification,
+)
+from flagquantum.compiler.formats.component_library.resolution import (
     ComponentFactory,
     ResolvedArgument,
 )

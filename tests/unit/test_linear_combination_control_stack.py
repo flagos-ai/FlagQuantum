@@ -296,8 +296,8 @@ def test_repeated_root_model_contracts_and_circuit_free_query(monkeypatch):
     from flagquantum.algorithms.primitives.linear_combination_block_encoding import (
         LinearCombinationBlockEncoding,
     )
-    from flagquantum.compiler._component_trace.resource_model import ComponentCost
     from flagquantum.compiler.registers.control.control_predicate import ControlRegister
+    from flagquantum.compiler.resource_analysis.resource_model import ComponentCost
 
     native, _, _, _, _, _, _, _, _, _, _ = fixture(
         (0, 1), 0, "supplied", False, precision=1

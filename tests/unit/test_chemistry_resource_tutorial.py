@@ -34,7 +34,7 @@ from examples.algorithms.double_factorization_resources import (
     double_factorization_block_score,
     double_factorization_block_signature,
 )
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     estimate_component_resources,
 )
 

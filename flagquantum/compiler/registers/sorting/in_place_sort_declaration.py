@@ -12,8 +12,8 @@ from flagquantum.core.types.register_types import bounded_unsigned_register_type
 from flagquantum.core.types.registers import Register, RegisterType
 from flagquantum.core.types.signatures import Signature
 
-from ..._component_trace.resource_model import ComponentCost, CostCall, GateCost
-from ..._component_trace.symbolic_math import SymbolicInt, ceil, log2, smax
+from ...resource_analysis.resource_model import ComponentCost, CostCall, GateCost
+from ...resource_analysis.symbolic_math import SymbolicInt, ceil, log2, smax
 from ..comparison.compare_exchange import (
     source_compare_exchange_cost,
     source_compare_exchange_resource_formula,

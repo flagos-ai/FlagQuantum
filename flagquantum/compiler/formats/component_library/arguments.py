@@ -14,30 +14,30 @@ from numpy.typing import NDArray
 
 from flagquantum.core.types.registers import Register, RegisterType
 
-from ...core.value_math import SymbolicInt, SymbolicReal
-from ...errors import SerializationError
-from ._legacy_component_schema import _component_argument_message
-from ._legacy_protobuf import parse_message
-from .legacy_arguments import (
+from ....core.value_math import SymbolicInt, SymbolicReal
+from ....errors import SerializationError
+from ._protobuf import parse_message
+from ._schema import _component_argument_message
+from .argument_codec import (
     _read_array_argument,
     _write_array_argument,
     deserialize_complex_argument,
     serialize_complex_argument,
 )
-from .legacy_control_specs import (
+from .control_specs import (
     ControlClauses,
     deserialize_control_spec,
     serialize_control_spec,
 )
-from .legacy_curve_points import deserialize_curve_point, serialize_curve_point
-from .legacy_register_types import _read_register_type, _write_register_type
-from .legacy_registers import (
+from .curve_points import deserialize_curve_point, serialize_curve_point
+from .register_types import _read_register_type, _write_register_type
+from .registers import (
     _read_register,
     _write_register,
     deserialize_registers,
     serialize_registers,
 )
-from .legacy_symbolic_terms import _read_term, _write_term
+from .symbolic_terms import _read_term, _write_term
 
 
 @dataclass(frozen=True)

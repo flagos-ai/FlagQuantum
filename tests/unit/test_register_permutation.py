@@ -7,15 +7,15 @@ from itertools import product
 import pytest
 import torch
 
-from flagquantum.compiler._component_trace.resource_model import (
-    estimate_component_resources,
-)
 from flagquantum.compiler.registers.sorting.permutation import (
     permutation_cycle_ir,
     permutation_ir,
 )
 from flagquantum.compiler.registers.sorting.permutation_resource_model import (
     source_permutation_cost,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    estimate_component_resources,
 )
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_register_constant_addition import reference_arithmetic_gates

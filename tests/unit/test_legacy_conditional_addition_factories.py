@@ -17,7 +17,7 @@ import pytest
 import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
-from flagquantum.compiler.formats.legacy_component_resolution import ResolvedArgument
+from flagquantum.compiler.formats.component_library.resolution import ResolvedArgument
 from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.core.types.register_types import (

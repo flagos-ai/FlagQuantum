@@ -37,7 +37,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 def test_unblocked_template_replaces_finite_lookup_without_changing_execution() -> None:
     from qualtran.bloqs.data_loading.qroam_clean import QROAMClean
 
-    from flagquantum.compiler.formats.legacy_component_resolution import (
+    from flagquantum.compiler.formats.component_library.resolution import (
         resolve_component_program,
     )
     from flagquantum.compiler.registers.lookup.qroam_clean_metadata import (

@@ -20,8 +20,8 @@ import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum import Circuit
-from flagquantum.compiler.formats.legacy_component_arguments import ExternalGatePayload
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.arguments import ExternalGatePayload
+from flagquantum.compiler.formats.component_library.resolution import (
     ResolvedArgument,
     resolve_component_program,
 )
@@ -291,7 +291,7 @@ def test_explicit_adjoint_matches_original_graph_and_all_small_histories(
     from qualtran.resource_counting._bloq_counts import QECGatesCost
     from qualtran.resource_counting._costing import get_cost_value
 
-    from flagquantum.compiler._component_trace.qec_gate_cost import (
+    from flagquantum.compiler.resource_analysis.qec_gate_cost import (
         QECGateCost,
         query_qec_gate_cost,
     )
@@ -1024,7 +1024,7 @@ def test_controlled_private_work_retains_source_lifetimes_and_complex_operator(
     from qualtran.resource_counting._bloq_counts import QECGatesCost
     from qualtran.resource_counting._costing import get_cost_value
 
-    from flagquantum.compiler.formats.legacy_component_arguments import (
+    from flagquantum.compiler.formats.component_library.arguments import (
         ControlSpecification,
     )
     from flagquantum.compiler.registers.component_control import (
@@ -1095,7 +1095,7 @@ def test_controlled_private_work_retains_source_lifetimes_and_complex_operator(
 def test_controlled_private_work_rejects_borrowed_workspace() -> None:
     import numpy as np
 
-    from flagquantum.compiler.formats.legacy_component_arguments import (
+    from flagquantum.compiler.formats.component_library.arguments import (
         ControlSpecification,
     )
     from flagquantum.compiler.registers.component_control import (

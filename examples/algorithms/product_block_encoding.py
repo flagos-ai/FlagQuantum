@@ -19,11 +19,14 @@ from flagquantum.algorithms.primitives.black_box_prepare import (
 from flagquantum.algorithms.primitives.product_block_encoding import (
     ProductBlockEncoding,
 )
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, GateCost
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    GateCost,
+)
 from flagquantum.core.ir import Instruction
 from flagquantum.dynamic import DynamicCircuit
-from flagquantum.qec.resources.estimation import estimate_ftqc_resources
 from flagquantum.experimental.dynamic import run_dynamic
+from flagquantum.qec.resources.estimation import estimate_ftqc_resources
 
 
 @dataclass(frozen=True)

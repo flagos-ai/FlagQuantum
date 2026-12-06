@@ -10,9 +10,9 @@ from typing import cast
 
 from flagquantum.core.ir.circuit import Instruction
 
-from ..._component_trace.arithmetic_call import ArithmeticCall
-from ..._component_trace.qec_gate_cost import QECGateCost, query_qec_gate_cost
-from ..._component_trace.resource_generalization import (
+from ...resource_analysis.arithmetic_call import ArithmeticCall
+from ...resource_analysis.qec_gate_cost import QECGateCost, query_qec_gate_cost
+from ...resource_analysis.resource_generalization import (
     CliffordCall,
     ControlPredicateCall,
 )

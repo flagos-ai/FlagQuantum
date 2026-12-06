@@ -178,7 +178,7 @@ def test_file_roundtrip_reuses_numerical_and_normal_append_consumers(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from examples.algorithms import unary_address_traversal as consumer
-    from flagquantum.compiler.artifacts.operand_identity import (
+    from flagquantum.compiler.operands.operand_identity import (
         OperandIdentity,
         OperandKind,
     )

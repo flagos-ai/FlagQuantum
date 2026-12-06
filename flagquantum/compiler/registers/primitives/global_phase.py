@@ -16,7 +16,7 @@ from flagquantum.core.ir.circuit import Instruction
 
 from ....core.ir.program.scalar import scalar_literal_error
 from ....core.parameters import Parameter, ParameterExpression
-from ..._component_trace.symbolic_math import SymbolicReal
+from ...resource_analysis.symbolic_math import SymbolicReal
 from ..bits.bitwise import _validate_wires
 from ..control.multi_control import _validate_controls, multi_and_ir
 

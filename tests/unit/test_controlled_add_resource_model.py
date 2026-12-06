@@ -5,13 +5,13 @@ from itertools import product
 
 import pytest
 
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.registers.arithmetic.arithmetic_resource_model import (
+    source_controlled_add_cost,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
     ComponentCost,
     GateCost,
     estimate_component_resources,
-)
-from flagquantum.compiler.registers.arithmetic.arithmetic_resource_model import (
-    source_controlled_add_cost,
 )
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

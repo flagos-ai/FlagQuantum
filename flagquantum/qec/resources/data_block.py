@@ -9,8 +9,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
 
-from ...compiler._component_trace.gate_budget import t_and_ccz_budget
-from ...compiler._component_trace.resource_model import GateCost
+from ...compiler.resource_analysis.gate_budget import t_and_ccz_budget
+from ...compiler.resource_analysis.resource_model import GateCost
 from .data_layout import (
     RoutingDataLayout,
     SingleHallwayDataLayout,

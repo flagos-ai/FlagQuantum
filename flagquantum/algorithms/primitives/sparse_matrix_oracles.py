@@ -16,12 +16,6 @@ import numpy as np
 
 from flagquantum.core.ir.circuit import Instruction
 
-from ...compiler._component_trace.resource_model import (
-    ComponentCost,
-    CostCall,
-    GateCost,
-)
-from ...compiler._component_trace.symbolic_math import SymbolicInt, smax
 from ...compiler.registers.arithmetic.addition import (
     add_adjoint_ir,
     add_constant_adjoint_ir,
@@ -38,6 +32,12 @@ from ...compiler.registers.resources.symbolic_resource_model import (
     SymbolicResourceFormula,
     source_add_resource_formula,
 )
+from ...compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    CostCall,
+    GateCost,
+)
+from ...compiler.resource_analysis.symbolic_math import SymbolicInt, smax
 from ._block_binding import _validate_block_work
 
 

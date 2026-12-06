@@ -12,15 +12,6 @@ from math import isfinite
 
 from flagquantum.algorithms.primitives.prepare_oracle import PrepareOracle
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.resource_classification import (
-    classify_resource_gate,
-)
-from flagquantum.compiler._component_trace.resource_generalization import RotationCall
-from flagquantum.compiler._component_trace.resource_model import (
-    ComponentCost,
-    CostCall,
-    GateCost,
-)
 from flagquantum.compiler.registers.arithmetic.bounded_increment import (
     bounded_increment_ir,
     bounded_increment_requirements,
@@ -41,6 +32,15 @@ from flagquantum.compiler.registers.preparation.uniform_preparation import (
     uniform_preparation_requirements,
 )
 from flagquantum.compiler.registers.primitives.controlled_swap import controlled_swap_ir
+from flagquantum.compiler.resource_analysis.resource_classification import (
+    classify_resource_gate,
+)
+from flagquantum.compiler.resource_analysis.resource_generalization import RotationCall
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    CostCall,
+    GateCost,
+)
 from flagquantum.core.classical.control import validate_classical_control
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.types.register_types import (

@@ -7,15 +7,6 @@
 from dataclasses import dataclass
 
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.call_graph import (
-    SymbolicCallGraph,
-    symbolic_call_graph,
-)
-from flagquantum.compiler._component_trace.resource_model import (
-    ComponentCost,
-    CostCall,
-    GateCost,
-)
 from flagquantum.compiler.registers.arithmetic.integer_square import (
     integer_square_workspace_size,
 )
@@ -31,6 +22,15 @@ from flagquantum.compiler.registers.phase.scaled_phase_addition import (
 from flagquantum.compiler.registers.phase.square_cost_phasing import (
     square_cost_gradient_ir,
     square_cost_zpow_ir,
+)
+from flagquantum.compiler.resource_analysis.call_graph import (
+    SymbolicCallGraph,
+    symbolic_call_graph,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    CostCall,
+    GateCost,
 )
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.types.fixed_point import fixed_point_register_type

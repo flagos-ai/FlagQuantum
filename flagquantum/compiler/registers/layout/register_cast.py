@@ -13,7 +13,7 @@ from typing import cast
 from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
 from flagquantum.core.types.signatures import Signature
 
-from ..._component_trace.symbolic_math import SymbolicInt, smax
+from ...resource_analysis.symbolic_math import SymbolicInt, smax
 from ..bits.bitwise import _validate_wires
 from .register_bits import join_integer, split_integer
 

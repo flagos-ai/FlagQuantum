@@ -9,22 +9,22 @@ from __future__ import annotations
 
 from collections.abc import Callable, MutableMapping
 
-from flagquantum.compiler._component_trace.call_graph import (
-    SymbolicCallGraph,
-    symbolic_call_graph,
-)
-from flagquantum.compiler._component_trace.logical_width import query_logical_width
-from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
-from flagquantum.compiler._component_trace.width_schedule import (
-    WidthConnection,
-    WidthStep,
-    estimate_connection_width,
-)
 from flagquantum.compiler.registers.interior_workspace import (
     interior_workspace_fixture as interior_workspace_fixture,
 )
 from flagquantum.compiler.registers.interior_workspace import (
     interior_workspace_signature as interior_workspace_signature,
+)
+from flagquantum.compiler.resource_analysis.call_graph import (
+    SymbolicCallGraph,
+    symbolic_call_graph,
+)
+from flagquantum.compiler.resource_analysis.logical_width import query_logical_width
+from flagquantum.compiler.resource_analysis.symbolic_math import SymbolicInt
+from flagquantum.compiler.resource_analysis.width_schedule import (
+    WidthConnection,
+    WidthStep,
+    estimate_connection_width,
 )
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
 

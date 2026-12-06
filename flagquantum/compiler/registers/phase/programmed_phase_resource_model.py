@@ -10,18 +10,18 @@ from math import isfinite
 
 from flagquantum.core.types.register_types import quantum_bit_type
 
-from ..._component_trace.call_graph import SymbolAllocator
-from ..._component_trace.qec_gate_cost import query_qec_gate_cost
-from ..._component_trace.resource_generalization import (
+from ...resource_analysis.call_graph import SymbolAllocator
+from ...resource_analysis.qec_gate_cost import query_qec_gate_cost
+from ...resource_analysis.resource_generalization import (
     BookkeepingCall,
     CliffordCall,
     MeasurementCall,
     ResourceCall,
     RotationCall,
 )
-from ..._component_trace.resource_model import ComponentCost
-from ..._component_trace.symbolic_math import SymbolicInt, SymbolicReal, ceil, log2
-from ..._component_trace.terminal_t_cost import estimate_terminal_t_cost
+from ...resource_analysis.resource_model import ComponentCost
+from ...resource_analysis.symbolic_math import SymbolicInt, SymbolicReal, ceil, log2
+from ...resource_analysis.terminal_t_cost import estimate_terminal_t_cost
 from ..resources.symbolic_resource_model import SymbolicResourceFormula
 
 

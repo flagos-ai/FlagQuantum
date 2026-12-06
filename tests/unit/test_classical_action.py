@@ -245,11 +245,11 @@ def test_recursive_dispatch_source_stream_tensor_all_histories_clean_work_and_re
 
     from examples.algorithms.classical_action_dispatch import evaluate_word_paulis
     from examples.algorithms.classical_controlled_values import WordControlledPaulis
-    from flagquantum.compiler._component_trace.compound_control_resource import (
+    from flagquantum.compiler.resource_analysis.compound_control_resource import (
         compound_control_key,
     )
-    from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
-    from flagquantum.compiler._component_trace.resource_generalization import (
+    from flagquantum.compiler.resource_analysis.qec_gate_cost import query_qec_gate_cost
+    from flagquantum.compiler.resource_analysis.resource_generalization import (
         CliffordCall,
     )
     from flagquantum.dynamic import DynamicCircuit

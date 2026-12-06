@@ -4,10 +4,10 @@ import pytest
 import torch
 
 from examples.algorithms.register_bit_rotation import RegisterBitRotation
-from flagquantum.compiler.artifacts.operand_array import OperandArray
-from flagquantum.compiler.artifacts.operand_identity import OperandIdentity, OperandKind
 from flagquantum.compiler.formats.kmx import encode_kmx
 from flagquantum.compiler.lowering.reversible_phase import lower_reversible_phase
+from flagquantum.compiler.operands.operand_array import OperandArray
+from flagquantum.compiler.operands.operand_identity import OperandIdentity, OperandKind
 from flagquantum.compiler.registers.finite_field.coefficients import (
     ClassicalFieldCoefficient as Bit,
 )

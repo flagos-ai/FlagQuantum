@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 import sympy
 
-from flagquantum.compiler._component_trace.width_schedule import (
+from flagquantum.compiler.resource_analysis.width_schedule import (
     WidthConnection,
     WidthStep,
     _priority,

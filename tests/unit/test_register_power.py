@@ -9,20 +9,20 @@ import torch
 
 import flagquantum as fq
 from examples.algorithms.binary_field_arithmetic import FieldOperation
-from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
-from flagquantum.compiler._component_trace.resource_generalization import (
+from flagquantum.compiler.registers.primitives.controlled_rotation import (
+    controlled_z_power_ir,
+)
+from flagquantum.compiler.registers.primitives.power import register_power_ir
+from flagquantum.compiler.resource_analysis.qec_gate_cost import query_qec_gate_cost
+from flagquantum.compiler.resource_analysis.resource_generalization import (
     ControlledZPowerCall,
     PhaseCall,
     PowerCall,
     RotationCall,
 )
-from flagquantum.compiler._component_trace.selected_call_count import (
+from flagquantum.compiler.resource_analysis.selected_call_count import (
     count_selected_calls,
 )
-from flagquantum.compiler.registers.primitives.controlled_rotation import (
-    controlled_z_power_ir,
-)
-from flagquantum.compiler.registers.primitives.power import register_power_ir
 from flagquantum.core.classical.control import validate_classical_control
 from flagquantum.core.ir import CircuitIR, Instruction, MeasurementNode
 from flagquantum.core.operator_schema import MAX_POWER_REPEATS

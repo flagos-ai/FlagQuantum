@@ -8,14 +8,6 @@ from dataclasses import dataclass
 from math import prod
 
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.call_graph import (
-    SymbolicCallGraph,
-    symbolic_call_graph,
-)
-from flagquantum.compiler._component_trace.compound_control_resource import (
-    CONTROLLED_HADAMARD_COST,
-)
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, GateCost
 from flagquantum.compiler.registers.control.indexed_component import (
     indexed_component_ir,
     indexed_component_workspace,
@@ -24,6 +16,17 @@ from flagquantum.compiler.registers.control.indexed_component_resource_model imp
     indexed_component_cost,
 )
 from flagquantum.compiler.registers.phase.phase_family import phase_family_ir
+from flagquantum.compiler.resource_analysis.call_graph import (
+    SymbolicCallGraph,
+    symbolic_call_graph,
+)
+from flagquantum.compiler.resource_analysis.compound_control_resource import (
+    CONTROLLED_HADAMARD_COST,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    GateCost,
+)
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.types.register_types import (
     bounded_unsigned_register_type,

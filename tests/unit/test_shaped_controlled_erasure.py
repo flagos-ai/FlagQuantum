@@ -16,9 +16,6 @@ from typing import Any
 import numpy as np
 import torch
 
-from flagquantum.compiler._component_trace.program_call_graph import (
-    program_component_call_graph,
-)
 from flagquantum.compiler.registers.component_adjoint import adjoint_component_hierarchy
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.component_expansion import expand_component_calls
@@ -26,6 +23,9 @@ from flagquantum.compiler.registers.layout.component_cast import cast_word_funct
 from flagquantum.compiler.registers.layout.register_binding import (
     BoundRegisterProgram,
     bind_register_program,
+)
+from flagquantum.compiler.resource_analysis.program_call_graph import (
+    program_component_call_graph,
 )
 from flagquantum.core.ir import Instruction
 from flagquantum.core.ir.program import ProgramRecord

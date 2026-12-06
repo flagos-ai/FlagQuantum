@@ -5,13 +5,13 @@ from math import sqrt
 
 import pytest
 
-from flagquantum.compiler._component_trace.resource_model import (
-    estimate_component_resources,
-)
 from flagquantum.compiler.registers.arithmetic.bounded_increment import (
     bounded_increment_ir,
     bounded_increment_requirements,
     source_bounded_increment_cost,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    estimate_component_resources,
 )
 from tests.unit.measurement_checks import certified_and_channel_map
 from tests.unit.test_sparse_chemistry_prepare import _branch

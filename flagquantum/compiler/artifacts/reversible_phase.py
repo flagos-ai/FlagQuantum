@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from .phase_angle import PhaseAngle128
+from ..operands.phase_angle import PhaseAngle128
 
 REVERSIBLE_OPCODE_ARITIES = {
     "x": 1,

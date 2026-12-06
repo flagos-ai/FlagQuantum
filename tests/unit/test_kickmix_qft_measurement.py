@@ -196,7 +196,7 @@ def test_invalid_fourier_ports_fail_before_emission() -> None:
 
 
 def test_source_and_bound_resource_bases_are_separate() -> None:
-    from flagquantum.compiler._component_trace.resource_comparison import (
+    from flagquantum.compiler.resource_analysis.resource_comparison import (
         count_emitted_instructions,
     )
     from flagquantum.core.ir import CircuitIR

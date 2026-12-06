@@ -13,11 +13,7 @@ from typing import Literal
 import numpy as np
 import sympy
 
-from flagquantum.compiler._component_trace.resource_generalization import (
-    arbitrary_clifford_cost_key,
-    arbitrary_clifford_signature,
-)
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     ComponentFactory,
     ResolvedArgument,
 )
@@ -33,6 +29,10 @@ from flagquantum.compiler.registers.layout.component_workspace import (
 from flagquantum.compiler.registers.layout.register_cast import cast_signature
 from flagquantum.compiler.registers.primitives.always_component import (
     always_component_program,
+)
+from flagquantum.compiler.resource_analysis.resource_generalization import (
+    arbitrary_clifford_cost_key,
+    arbitrary_clifford_signature,
 )
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
 from flagquantum.core.types.registers import Register, RegisterType

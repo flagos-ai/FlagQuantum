@@ -6,16 +6,16 @@ from itertools import product
 import pytest
 import sympy
 
-from flagquantum.compiler._component_trace.arithmetic_call import ArithmeticCall
-from flagquantum.compiler._component_trace.call_graph import symbolic_call_graph
-from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
-from flagquantum.compiler._component_trace.resource_generalization import (
-    CliffordCall,
-    ConjunctionCall,
-)
 from flagquantum.compiler.registers.arithmetic.arithmetic_declarations import (
     arithmetic_call_graph,
     arithmetic_callees,
+)
+from flagquantum.compiler.resource_analysis.arithmetic_call import ArithmeticCall
+from flagquantum.compiler.resource_analysis.call_graph import symbolic_call_graph
+from flagquantum.compiler.resource_analysis.qec_gate_cost import query_qec_gate_cost
+from flagquantum.compiler.resource_analysis.resource_generalization import (
+    CliffordCall,
+    ConjunctionCall,
 )
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
@@ -166,12 +166,12 @@ def test_shared_formula_matches_unmodified_source_categories_and_peak(root):
 def test_concrete_shape_component_keeps_the_same_model_even_with_symbolic_constant(
     root,
 ):
-    from flagquantum.compiler._component_trace.resource_model import (
-        estimate_component_resources,
-    )
     from flagquantum.compiler.registers.arithmetic.constant_add_resource_model import (
         source_constant_add_cost,
         source_constant_add_resource_formula,
+    )
+    from flagquantum.compiler.resource_analysis.resource_model import (
+        estimate_component_resources,
     )
 
     options = dict(encoding=root.encodings[0], adjoint=root.adjoint)
@@ -214,7 +214,9 @@ def test_shared_graph_recipe_is_replaceable_without_changing_formula_consumer(
     monkeypatch,
 ):
     import flagquantum.compiler.registers.arithmetic.constant_add_resource_model as module
-    from flagquantum.compiler._component_trace.resource_generalization import FixedTCall
+    from flagquantum.compiler.resource_analysis.resource_generalization import (
+        FixedTCall,
+    )
 
     def graph(root):
         return {root: {FixedTCall("fredkin"): 7 * n}}

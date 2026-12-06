@@ -6,8 +6,8 @@
 
 from flagquantum.core.ir.circuit import Instruction
 
-from ..._component_trace.trace import ComponentCall
 from ...lowering.physical_trace import PhysicalTrace
+from ...resource_analysis.trace import ComponentCall
 from ..finite_field.coefficients import ClassicalFieldCoefficient
 from ..finite_field.polynomial import _validate_registers
 from ..phase.masked_prefix_phase import masked_prefix_phase_ir

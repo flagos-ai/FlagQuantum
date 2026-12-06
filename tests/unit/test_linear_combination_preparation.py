@@ -132,7 +132,7 @@ def test_source_gate_operands_feedback_and_model(coefficients, precision):
 
     from qualtran.resource_counting import QECGatesCost, QubitCount, get_cost_value
 
-    from flagquantum.compiler._component_trace.resource_model import (
+    from flagquantum.compiler.resource_analysis.resource_model import (
         estimate_component_resources,
     )
     from tests.unit.test_register_constant_addition import reference_arithmetic_gates

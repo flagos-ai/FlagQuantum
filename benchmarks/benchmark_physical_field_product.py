@@ -9,11 +9,11 @@ from collections import Counter
 from statistics import median
 from time import perf_counter_ns
 
-from flagquantum.compiler._component_trace.trace import ComponentCall
 from flagquantum.compiler.registers.finite_field.polynomial_product import (
     physical_field_product,
     physical_polynomial_product,
 )
+from flagquantum.compiler.resource_analysis.trace import ComponentCall
 
 
 def _mark_count(calls: tuple[ComponentCall, ...]) -> int:

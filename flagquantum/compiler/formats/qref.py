@@ -13,17 +13,17 @@ from functools import cache
 from importlib import import_module
 from typing import Any, TypeVar
 
-from flagquantum.compiler._component_trace.call_graph import SymbolicCallGraph
 from flagquantum.compiler.formats._qref_ports import _port_suffix, qref_ports
-from flagquantum.compiler.formats.legacy_component_discovery import (
+from flagquantum.compiler.formats.component_library.discovery import (
     _entry_index,
     _ordered_occurrences,
 )
-from flagquantum.compiler.formats.legacy_component_library import (
+from flagquantum.compiler.formats.component_library.library import (
     ComponentLibrary,
     ComponentOccurrence,
     ComponentPort,
 )
+from flagquantum.compiler.resource_analysis.call_graph import SymbolicCallGraph
 from flagquantum.core.types.registers import Register
 from flagquantum.core.value_math import SymbolicInt, SymbolicReal
 from flagquantum.errors import SerializationError

@@ -19,7 +19,7 @@ import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum import Circuit
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     resolve_component_program,
 )
 from flagquantum.compiler.registers.layout.register_binding import bind_register_program
@@ -357,7 +357,7 @@ def test_symbolic_gradient_exact_adjoint_recovers_joint_operator(
 def test_original_examples_and_invalid_constructor_metadata() -> None:
     from qualtran.bloqs.rotations import phase_gradient as source
 
-    from flagquantum.compiler.formats.legacy_component_resolution import (
+    from flagquantum.compiler.formats.component_library.resolution import (
         ResolvedArgument,
     )
     from flagquantum.errors import SerializationError

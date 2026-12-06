@@ -11,13 +11,13 @@ import pytest
 from sympy import Symbol, simplify
 
 from examples.algorithms.resource_call_graphs import annotated_example, declared_example
-from flagquantum.compiler._component_trace.call_graph import symbolic_call_graph
-from flagquantum.compiler._component_trace.qec_gate_cost import (
+from flagquantum.compiler.resource_analysis.call_graph import symbolic_call_graph
+from flagquantum.compiler.resource_analysis.qec_gate_cost import (
     QECGateCost,
     query_qec_gate_cost,
 )
-from flagquantum.compiler._component_trace.resource_generalization import ResourceCall
-from flagquantum.compiler._component_trace.resource_model import ComponentCost
+from flagquantum.compiler.resource_analysis.resource_generalization import ResourceCall
+from flagquantum.compiler.resource_analysis.resource_model import ComponentCost
 from flagquantum.drawer.resources.call_graph import (
     export_call_graph_dot,
     render_call_graph_svg,

@@ -4,13 +4,13 @@ from pathlib import Path
 
 import pytest
 
-from flagquantum.compiler._component_trace.trace import ComponentCall
 from flagquantum.compiler.formats.kmx import decode_kmx, encode_kmx
 from flagquantum.compiler.formats.kmx.kmx_registers import (
     KmxRegister,
     decode_kmx_registers,
     encode_kmx_registers,
 )
+from flagquantum.compiler.resource_analysis.trace import ComponentCall
 
 pytestmark = pytest.mark.unit
 _HEADER = 'INFO_TAG "@flagquantum:reversible-phase-v1 wires=5 bits=4"\n'

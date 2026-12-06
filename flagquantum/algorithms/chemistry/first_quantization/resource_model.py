@@ -31,17 +31,17 @@ from flagquantum.algorithms.chemistry.first_quantization.potential import (
     select_uv_signature,
 )
 from flagquantum.algorithms.primitives.prepare_oracle import PrepareOracle
-from flagquantum.compiler._component_trace.resource_model import (
-    ComponentCost,
-    CostCall,
-    GateCost,
-    estimate_component_resources,
-)
 from flagquantum.compiler.registers.arithmetic.arithmetic_resource_model import (
     source_add_cost,
 )
 from flagquantum.compiler.registers.preparation.uniform_preparation import (
     source_uniform_preparation_cost,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    CostCall,
+    GateCost,
+    estimate_component_resources,
 )
 from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature

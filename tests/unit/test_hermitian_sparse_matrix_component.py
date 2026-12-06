@@ -117,7 +117,7 @@ def test_original_constructor_examples_and_source_codec_boundary(
     from qualtran.bloqs.block_encoding import sparse_matrix_hermitian
     from qualtran.serialization.bloq import bloqs_to_proto
 
-    from flagquantum.compiler.formats.legacy_component_resolution import (
+    from flagquantum.compiler.formats.component_library.resolution import (
         resolve_component_program,
     )
     from flagquantum.ecosystem._sparse_matrix_component_library import (
@@ -164,7 +164,7 @@ def test_controlled_constructor_calls_all_raw_histories_and_work_zero(
         _sparse_matrix_hermitian_block_encoding,
     )
 
-    from flagquantum.compiler.formats.legacy_component_resolution import (
+    from flagquantum.compiler.formats.component_library.resolution import (
         resolve_component_program,
     )
     from flagquantum.ecosystem._sparse_matrix_component_library import (
@@ -225,7 +225,7 @@ def test_hermitian_source_free_constructor_resolution_and_append(
 
     from flagquantum import Circuit
     from flagquantum.algorithms.primitives._block_binding import _BoundBlockOperation
-    from flagquantum.compiler.formats.legacy_component_resolution import (
+    from flagquantum.compiler.formats.component_library.resolution import (
         resolve_component_program,
     )
     from flagquantum.ecosystem._sparse_matrix_component_library import (
@@ -260,7 +260,7 @@ def test_sqrt_entry_constructor_values_zero_indices_and_epsilon(
         UniformSqrtEntryOracle,
     )
 
-    from flagquantum.compiler.formats.legacy_component_resolution import (
+    from flagquantum.compiler.formats.component_library.resolution import (
         resolve_component_program,
     )
     from flagquantum.ecosystem._sparse_matrix_component_library import (

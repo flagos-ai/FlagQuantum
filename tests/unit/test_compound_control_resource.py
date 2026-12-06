@@ -5,28 +5,28 @@ from dataclasses import asdict, fields
 import pytest
 import torch
 
-from flagquantum.compiler._component_trace.compound_control_resource import (
-    compound_control_key,
-)
-from flagquantum.compiler._component_trace.gate_budget import legacy_gate_budget
-from flagquantum.compiler._component_trace.qec_gate_cost import (
-    QECGateCost,
-    query_qec_gate_cost,
-)
-from flagquantum.compiler._component_trace.resource_generalization import (
-    CliffordCall,
-    ControlledRegisterSwapCall,
-    ControlledSwapCall,
-    FixedTCall,
-    MergedFredkinCall,
-    PredicateControlledCall,
-)
 from flagquantum.compiler.registers.control.control_predicate import ControlRegister
 from flagquantum.compiler.registers.control.controlled_component import (
     controlled_component_ir,
 )
 from flagquantum.compiler.registers.primitives.controlled_swap import (
     controlled_swap_bit_ir,
+)
+from flagquantum.compiler.resource_analysis.compound_control_resource import (
+    compound_control_key,
+)
+from flagquantum.compiler.resource_analysis.gate_budget import legacy_gate_budget
+from flagquantum.compiler.resource_analysis.qec_gate_cost import (
+    QECGateCost,
+    query_qec_gate_cost,
+)
+from flagquantum.compiler.resource_analysis.resource_generalization import (
+    CliffordCall,
+    ControlledRegisterSwapCall,
+    ControlledSwapCall,
+    FixedTCall,
+    MergedFredkinCall,
+    PredicateControlledCall,
 )
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_register_constant_addition import reference_arithmetic_gates

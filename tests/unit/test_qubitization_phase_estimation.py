@@ -302,11 +302,11 @@ def test_independent_composed_resource_categories_and_peak(
     from flagquantum.algorithms.primitives.select_block_encoding import (
         SelectBlockEncoding,
     )
-    from flagquantum.compiler._component_trace.resource_model import (
+    from flagquantum.compiler.registers.control.control_predicate import ControlRegister
+    from flagquantum.compiler.resource_analysis.resource_model import (
         ComponentCost,
         GateCost,
     )
-    from flagquantum.compiler.registers.control.control_predicate import ControlRegister
     from tests.unit.test_first_quantization_resource_model import assert_source_model
 
     native = native_qpe(source_walk, width)

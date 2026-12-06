@@ -8,8 +8,8 @@ from operator import index as integer_index
 from types import TracebackType
 from typing import Literal, SupportsIndex
 
-from ..._component_trace.trace import ComponentCall
 from ...artifacts.reversible_phase import ReversiblePhaseOperation
+from ...resource_analysis.trace import ComponentCall
 from ..finite_field.coefficients import ClassicalFieldCoefficient
 from ..finite_field.polynomial import _validate_registers
 from ..layout.workspace import RegisterWorkspace, WorkspaceLease

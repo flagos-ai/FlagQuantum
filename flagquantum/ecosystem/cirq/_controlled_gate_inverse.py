@@ -12,8 +12,10 @@ from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature
 from flagquantum.ecosystem.legacy.word_factories import _rename_program
 
-from ...compiler.formats.legacy_component_arguments import ControlSpecification
-from ...compiler.formats.legacy_control_specs import control_registers_from_spec
+from ...compiler.formats.component_library.arguments import ControlSpecification
+from ...compiler.formats.component_library.control_specs import (
+    control_registers_from_spec,
+)
 from ...compiler.registers.component_builder import ComponentProgramBuilder
 from ...compiler.registers.component_control import quantum_control_signature
 from ...compiler.registers.component_gate_function import bit_gate_function

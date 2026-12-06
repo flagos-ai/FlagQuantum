@@ -22,7 +22,7 @@ from ..algorithms.primitives.luis_perina_state import (
     luis_perina_interim_program,
     luis_perina_state_program,
 )
-from ..compiler.formats.legacy_component_resolution import (
+from ..compiler.formats.component_library.resolution import (
     ComponentFactory,
     ResolvedArgument,
 )

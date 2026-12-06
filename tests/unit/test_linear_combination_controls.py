@@ -17,9 +17,12 @@ from math import sqrt
 import pytest
 import torch
 
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, GateCost
 from flagquantum.compiler.registers.control.indexed_component_resource_model import (
     indexed_component_cost,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    GateCost,
 )
 from flagquantum.core.classical.control import instruction_condition_clauses
 from flagquantum.core.ir import Instruction

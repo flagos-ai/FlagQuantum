@@ -8,11 +8,6 @@ from dataclasses import dataclass
 from math import pi
 
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.call_graph import (
-    SymbolicCallGraph,
-    symbolic_call_graph,
-)
-from flagquantum.compiler._component_trace.resource_model import ComponentCost
 from flagquantum.compiler.registers.bits.hamming_weight import (
     hamming_weight_requirements,
 )
@@ -27,6 +22,11 @@ from flagquantum.compiler.registers.phase.qvr_phase_gradient import qvr_phase_fo
 from flagquantum.compiler.registers.phase.scaled_phase_addition import (
     scaled_phase_add_terms,
 )
+from flagquantum.compiler.resource_analysis.call_graph import (
+    SymbolicCallGraph,
+    symbolic_call_graph,
+)
+from flagquantum.compiler.resource_analysis.resource_model import ComponentCost
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.types.fixed_point import fixed_point_register_type
 from flagquantum.core.types.register_types import unsigned_register_type

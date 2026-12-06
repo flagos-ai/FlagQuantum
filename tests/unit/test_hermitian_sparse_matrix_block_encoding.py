@@ -28,10 +28,10 @@ from flagquantum.algorithms.primitives.hermitian_sparse_matrix_block_encoding im
 from flagquantum.algorithms.primitives.sparse_matrix_oracles import (
     TopLeftRowColumnOracle,
 )
-from flagquantum.compiler._component_trace.resource_comparison import (
+from flagquantum.compiler.registers.primitives.controlled_swap import controlled_swap_ir
+from flagquantum.compiler.resource_analysis.resource_comparison import (
     count_emitted_instructions,
 )
-from flagquantum.compiler.registers.primitives.controlled_swap import controlled_swap_ir
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.simulation.unitary import get_unitary
 from tests.unit.measurement_checks import forced_branch

@@ -10,15 +10,15 @@ from typing import Literal
 import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
-from flagquantum.compiler._component_trace.resource_comparison import (
-    count_emitted_instructions,
-)
 from flagquantum.compiler.artifacts.reversible_phase import ReversiblePhaseProgram
 from flagquantum.compiler.lowering.reversible_phase_execution import (
     bind_reversible_phase_execution,
 )
 from flagquantum.compiler.registers.lookup.recursive_lookup import (
     recursive_lookup_operations,
+)
+from flagquantum.compiler.resource_analysis.resource_comparison import (
+    count_emitted_instructions,
 )
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.experimental.dynamic import run_dynamic

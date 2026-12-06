@@ -12,9 +12,9 @@ from typing import Literal
 
 from sympy import ceiling
 
-from ..._component_trace.call_graph import SymbolicCallGraph, symbolic_call_graph
-from ..._component_trace.resource_generalization import CliffordCall, FixedTCall
-from ..._component_trace.symbolic_math import SymbolicInt, log2, smax
+from ...resource_analysis.call_graph import SymbolicCallGraph, symbolic_call_graph
+from ...resource_analysis.resource_generalization import CliffordCall, FixedTCall
+from ...resource_analysis.symbolic_math import SymbolicInt, log2, smax
 from .field_multiplication import _product, _validate_field
 from .linear_resource_model import source_binary_linear_resource_formula
 

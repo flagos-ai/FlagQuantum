@@ -21,8 +21,8 @@ from flagquantum.ecosystem.legacy.controlled_factories import (
 from flagquantum.ecosystem.legacy.fixed_gate_factories import fixed_gate_factories
 from flagquantum.ecosystem.legacy.unitary_block_factories import UnitaryPairOwner
 
-from ...compiler.formats.legacy_component_arguments import ControlSpecification
-from ...compiler.formats.legacy_component_resolution import ComponentFactory
+from ...compiler.formats.component_library.arguments import ControlSpecification
+from ...compiler.formats.component_library.resolution import ComponentFactory
 from ...compiler.registers.component_builder import (
     BindingCollection,
     ComponentProgramBuilder,

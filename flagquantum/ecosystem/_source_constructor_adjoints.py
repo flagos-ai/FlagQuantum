@@ -4,7 +4,7 @@ from collections.abc import Mapping
 
 from flagquantum.core.types.registers import Register
 
-from ..compiler.formats.legacy_component_resolution import (
+from ..compiler.formats.component_library.resolution import (
     ComponentFactory,
     ResolvedArgument,
 )

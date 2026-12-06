@@ -9,7 +9,7 @@ from collections.abc import Callable, Hashable, Iterable
 from dataclasses import replace
 from typing import cast
 
-from ...compiler._component_trace.symbolic_math import SymbolicInt, smax
+from ...compiler.resource_analysis.symbolic_math import SymbolicInt, smax
 from ._block_metadata import _BlockMetadata
 from .linear_combination_block_encoding import LinearCombinationBlockEncoding
 from .phase_block_encoding import PhaseBlockEncoding

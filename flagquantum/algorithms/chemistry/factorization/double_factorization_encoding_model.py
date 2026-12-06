@@ -18,13 +18,13 @@ from flagquantum.algorithms.chemistry.factorization.double_factorization_rotatio
 from flagquantum.algorithms.chemistry.models.chemistry_number_phase import (
     ChemistryNumberPhase,
 )
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.registers.preparation.prepare_reflection import (
+    source_prepare_reflection_cost,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
     ComponentCost,
     CostCall,
     GateCost,
-)
-from flagquantum.compiler.registers.preparation.prepare_reflection import (
-    source_prepare_reflection_cost,
 )
 from flagquantum.core.types.register_types import opaque_register_type, quantum_bit_type
 from flagquantum.core.types.registers import Register

@@ -23,15 +23,17 @@ from typing import Any
 import pytest
 import torch
 
-from flagquantum.compiler.formats.legacy_component_library import (
+from flagquantum.compiler.formats.component_library.library import (
     deserialize_component_library,
     serialize_component_library,
 )
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.registers import (
+    deserialize_registers,
+)
+from flagquantum.compiler.formats.component_library.resolution import (
     ResolvedArgument,
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_registers import deserialize_registers
 from flagquantum.compiler.registers.arithmetic.addition_component import (
     addition_component_program,
 )

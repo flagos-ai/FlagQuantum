@@ -7,20 +7,20 @@ from typing import Protocol, runtime_checkable
 
 from flagquantum.core.ir.circuit import CircuitIR
 
-from ...compiler._component_trace.gate_budget import t_and_ccz_budget
-from ...compiler._component_trace.resource_comparison import (
+from ...compiler.registers.resources.symbolic_resource_model import (
+    SymbolicResourceFormula,
+)
+from ...compiler.resource_analysis.gate_budget import t_and_ccz_budget
+from ...compiler.resource_analysis.resource_comparison import (
     EmittedInstructionCounts,
     count_emitted_instructions,
 )
-from ...compiler._component_trace.resource_model import (
+from ...compiler.resource_analysis.resource_model import (
     ComponentCost,
     ModeledResources,
     estimate_component_resources,
 )
-from ...compiler._component_trace.symbolic_math import SymbolicInt
-from ...compiler.registers.resources.symbolic_resource_model import (
-    SymbolicResourceFormula,
-)
+from ...compiler.resource_analysis.symbolic_math import SymbolicInt
 from .beverland import BeverlandEstimate, estimate_beverland_resources
 
 

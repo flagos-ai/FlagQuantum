@@ -19,10 +19,10 @@ from examples.algorithms.hubbard_lcu_catalog import (
     HubbardLCUExample,
     hubbard_lcu_circuit,
 )
-from flagquantum.compiler._component_trace.resource_comparison import (
+from flagquantum.compiler.resource_analysis.resource_comparison import (
     count_emitted_instructions,
 )
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     estimate_component_resources,
 )
 from flagquantum.core.ir import CircuitIR

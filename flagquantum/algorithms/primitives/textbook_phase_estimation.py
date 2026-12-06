@@ -14,16 +14,16 @@ from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.types.registers import Register, RegisterSide
 from flagquantum.core.types.signatures import Signature
 
-from ...compiler._component_trace.call_graph import (
-    SymbolicCallGraph,
-    symbolic_call_graph,
-)
-from ...compiler._component_trace.resource_model import ComponentCost, CostCall
 from ...compiler.registers.layout.partition import partition_register
 from ...compiler.registers.phase.phase_estimation_component import (
     rectangular_z_phase_estimation_program,
 )
 from ...compiler.registers.primitives.circuit_binding import bind_primitive_circuit
+from ...compiler.resource_analysis.call_graph import (
+    SymbolicCallGraph,
+    symbolic_call_graph,
+)
+from ...compiler.resource_analysis.resource_model import ComponentCost, CostCall
 from ...core.ir.program import ProgramRecord
 from ...core.value_math import SymbolicInt
 from ._block_binding import _BoundBlockOperation, _capture_block, _validate_block_work

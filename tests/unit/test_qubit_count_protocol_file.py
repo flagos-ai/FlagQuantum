@@ -26,15 +26,15 @@ from examples.algorithms.qubit_count_protocol_catalog import (
     interior_workspace_signature,
 )
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.program_logical_width import (
-    query_program_logical_width,
-)
-from flagquantum.compiler._component_trace.width_schedule import (
-    estimate_connection_width,
-)
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.component_gate_function import bit_gate_function
 from flagquantum.compiler.registers.layout.register_binding import bind_register_program
+from flagquantum.compiler.resource_analysis.program_logical_width import (
+    query_program_logical_width,
+)
+from flagquantum.compiler.resource_analysis.width_schedule import (
+    estimate_connection_width,
+)
 from flagquantum.core.types.bindings import RegisterBinding
 from flagquantum.core.types.register_types import quantum_bit_type
 from flagquantum.core.types.registers import Register

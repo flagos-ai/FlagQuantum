@@ -7,9 +7,9 @@
 
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 
-from ..._component_trace.trace import ComponentCall
 from ...artifacts.reversible_phase import ReversiblePhaseProgram
 from ...lowering.reversible_phase import lower_reversible_phase
+from ...resource_analysis.trace import ComponentCall
 from ..finite_field.polynomial import _validate_registers
 from ..primitives.measurement import reset_x_register_ir
 from .inplace_addition import _erase_carry

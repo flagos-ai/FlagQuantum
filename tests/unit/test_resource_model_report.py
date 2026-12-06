@@ -5,11 +5,6 @@ import json
 import pytest
 from sympy import Symbol, sympify
 
-from flagquantum.compiler._component_trace.resource_model import (
-    ComponentCost,
-    CostCall,
-    GateCost,
-)
 from flagquantum.compiler.registers.arithmetic.addition import add_ir
 from flagquantum.compiler.registers.arithmetic.arithmetic_resource_model import (
     source_add_cost,
@@ -17,7 +12,12 @@ from flagquantum.compiler.registers.arithmetic.arithmetic_resource_model import 
 from flagquantum.compiler.registers.resources.symbolic_resource_model import (
     source_add_resource_formula,
 )
-from flagquantum.compiler.resource_reporting import resource_model_report
+from flagquantum.compiler.resource_analysis.reporting import resource_model_report
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    CostCall,
+    GateCost,
+)
 from flagquantum.core.ir import CircuitIR
 
 pytestmark = pytest.mark.unit

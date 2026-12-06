@@ -188,7 +188,7 @@ def test_source_budget_and_emitted_report_keep_measurement_and_width_bases_separ
         contiguous_index_columns_ir,
         source_contiguous_index_cost,
     )
-    from flagquantum.compiler.resource_reporting import resource_model_report
+    from flagquantum.compiler.resource_analysis.reporting import resource_model_report
     from flagquantum.core.ir import CircuitIR
 
     original = ToContiguousIndex(1, 2)

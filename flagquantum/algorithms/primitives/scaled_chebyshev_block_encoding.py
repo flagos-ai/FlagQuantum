@@ -13,7 +13,7 @@ import numpy as np
 from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature
 
-from ...compiler._component_trace.symbolic_math import SymbolicInt, SymbolicReal
+from ...compiler.resource_analysis.symbolic_math import SymbolicInt, SymbolicReal
 from ._block_metadata import _BlockMetadata, _packed_block_signature
 from .black_box_prepare import BlackBoxPrepare
 from .chebyshev_block_encoding import ChebyshevBlockEncoding

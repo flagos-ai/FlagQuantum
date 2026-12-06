@@ -8,7 +8,10 @@ import pytest
 import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
-from flagquantum.compiler.artifacts._operand_tags import (
+from flagquantum.compiler.formats.kmx import decode_kmx, encode_kmx
+from flagquantum.compiler.formats.kmx.kmx_circuit import read_kmx_circuit
+from flagquantum.compiler.lowering.reversible_phase import lower_reversible_phase
+from flagquantum.compiler.operands._operand_tags import (
     MAX_NUM_BITS,
     MAX_NUM_QUBITS,
     MAX_NUM_REGISTERS,
@@ -17,10 +20,7 @@ from flagquantum.compiler.artifacts._operand_tags import (
     format_operand_tag,
     is_scalar_tag,
 )
-from flagquantum.compiler.artifacts.operand_identity import OperandIdentity, OperandKind
-from flagquantum.compiler.formats.kmx import decode_kmx, encode_kmx
-from flagquantum.compiler.formats.kmx.kmx_circuit import read_kmx_circuit
-from flagquantum.compiler.lowering.reversible_phase import lower_reversible_phase
+from flagquantum.compiler.operands.operand_identity import OperandIdentity, OperandKind
 from flagquantum.compiler.registers.comparison.equality_binding import (
     bound_quantum_equal_ir,
 )

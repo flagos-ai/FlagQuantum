@@ -26,14 +26,14 @@ from flagquantum.algorithms.primitives.black_box_prepare import (
     _identity_prepare,
 )
 from flagquantum.algorithms.primitives.select_block_encoding import SelectBlockEncoding
-from flagquantum.compiler._component_trace.compound_control_resource import (
-    global_phase_cost_key,
-)
-from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
 from flagquantum.compiler.registers.primitives.global_phase import (
     global_phase_exponent,
     global_phase_ir,
 )
+from flagquantum.compiler.resource_analysis.compound_control_resource import (
+    global_phase_cost_key,
+)
+from flagquantum.compiler.resource_analysis.qec_gate_cost import query_qec_gate_cost
 from flagquantum.core.ir import CircuitIR
 from flagquantum.ecosystem.cirq._register_emitter import import_register_emitter
 from flagquantum.simulation.unitary import get_unitary

@@ -8,7 +8,7 @@ from dataclasses import replace
 
 from flagquantum.core.ir.circuit import Instruction
 
-from ...artifacts.operand_identity import OperandIdentity
+from ...operands.operand_identity import OperandIdentity
 from ..finite_field.coefficients import ClassicalFieldCoefficient
 from ._mixed_gates import _Control, _XBasisTarget
 from .operand_binding import bind_operand

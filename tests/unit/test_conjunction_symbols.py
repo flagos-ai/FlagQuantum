@@ -129,8 +129,8 @@ def test_symbolic_values_retain_existing_signature_and_resource_owners() -> None
     from qualtran.resource_counting import QECGatesCost, get_cost_value
 
     from examples.algorithms.and_notebook import and_signature
-    from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
-    from flagquantum.compiler._component_trace.resource_generalization import (
+    from flagquantum.compiler.resource_analysis.qec_gate_cost import query_qec_gate_cost
+    from flagquantum.compiler.resource_analysis.resource_generalization import (
         ConjunctionCall,
     )
 

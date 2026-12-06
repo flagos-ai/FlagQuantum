@@ -13,10 +13,6 @@ from examples.algorithms.basic_gate_decomposition import (
 )
 from examples.algorithms.control_predicate_catalog import PredicateExample
 from examples.algorithms.controlled_via_and import ControlledHadamardExample
-from flagquantum.compiler._component_trace.resource_generalization import (
-    ConjunctionCall,
-    ControlledSwapCall,
-)
 from flagquantum.compiler.registers.bits.fanout_component import (
     fanout_component_program,
 )
@@ -27,6 +23,10 @@ from flagquantum.compiler.registers.control.component_predicate import (
     control_predicate_program,
 )
 from flagquantum.compiler.registers.primitives.swap_component import SwapDeclaration
+from flagquantum.compiler.resource_analysis.resource_generalization import (
+    ConjunctionCall,
+    ControlledSwapCall,
+)
 from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.core.types.registers import Register, RegisterSide
 from flagquantum.drawer.registers.register_score import RegisterStep

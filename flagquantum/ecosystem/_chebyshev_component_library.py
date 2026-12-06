@@ -12,8 +12,8 @@ from flagquantum.core.types.registers import Register
 from flagquantum.ecosystem.legacy.linear_combination_factories import ExactPair
 from flagquantum.ecosystem.legacy.unitary_block_factories import unitary_block_factories
 
-from ..compiler.formats.legacy_component_library import deserialize_component_library
-from ..compiler.formats.legacy_component_resolution import resolve_component_program
+from ..compiler.formats.component_library.library import deserialize_component_library
+from ..compiler.formats.component_library.resolution import resolve_component_program
 from ..compiler.registers.preparation.chebyshev_component import (
     chebyshev_component_pair,
     scaled_chebyshev_component_pair,

@@ -11,7 +11,7 @@ covers all 393 source examples, 3693 graph nodes and 8550 edges.
 The source report checks a framework inheritance convention. FlagQuantum owns
 the corresponding contract at the existing Compiler `CallDeclaration` alias,
 `SymbolAllocator` and `RawCallees` types in
-`flagquantum/compiler/_component_trace/call_graph.py`. Components provide direct
+`flagquantum/compiler/resource_analysis/call_graph.py`. Components provide direct
 edge declarations. Compiler owns traversal and multiplicity aggregation in
 `symbolic_call_graph`, `symbolic_call_graph_union` and `component_callee_counts`.
 The existing strict mypy gate checks declarations at these typed consumer
@@ -43,7 +43,7 @@ profile remains separately documented and preserves source suppression policy.
 Use the following file from a checkout to audit a direct declaration.
 
 ```python
-from flagquantum.compiler._component_trace.call_graph import CallDeclaration, SymbolAllocator
+from flagquantum.compiler.resource_analysis.call_graph import CallDeclaration, SymbolAllocator
 
 
 def declare(component: str, symbols: SymbolAllocator) -> dict[str, int]:

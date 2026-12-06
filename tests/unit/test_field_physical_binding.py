@@ -8,7 +8,6 @@ from typing import Literal
 
 import pytest
 
-from flagquantum.compiler._component_trace.trace import ComponentCall
 from flagquantum.compiler.artifacts.reversible_phase import ReversiblePhaseProgram
 from flagquantum.compiler.formats.kmx.kmx_block_marks import (
     decode_kmx_block_marks,
@@ -31,6 +30,7 @@ from flagquantum.compiler.registers.finite_field.inverse_binding import (
 from flagquantum.compiler.registers.finite_field.product_binding import (
     field_product_binding,
 )
+from flagquantum.compiler.resource_analysis.trace import ComponentCall
 from flagquantum.core.types.finite_field import BinaryField
 from tests.unit.fixtures.generate_field_physical_binding import Case, work_size
 

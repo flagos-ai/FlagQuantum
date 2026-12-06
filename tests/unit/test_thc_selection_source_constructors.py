@@ -26,11 +26,11 @@ from flagquantum.algorithms.chemistry.factorization.thc_resource_model import (
     select_thc_signature,
     thc_rotations_signature,
 )
-from flagquantum.compiler.formats.legacy_component_library import (
+from flagquantum.compiler.formats.component_library.library import (
     deserialize_component_library,
     serialize_component_library,
 )
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     ComponentFactory,
     resolve_component_program,
 )

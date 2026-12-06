@@ -10,18 +10,18 @@ from typing import cast
 
 import numpy as np
 
-from flagquantum.compiler.formats.legacy_component_arguments import (
+from flagquantum.compiler.formats.component_library.arguments import (
     ComponentArgument,
     ComponentArgumentValue,
 )
-from flagquantum.compiler.formats.legacy_component_export import (
+from flagquantum.compiler.formats.component_library.export import (
     component_library_from_program,
 )
-from flagquantum.compiler.formats.legacy_component_library import (
+from flagquantum.compiler.formats.component_library.library import (
     ComponentDeclaration,
     ComponentLibrary,
 )
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     ComponentFactory,
     ResolvedArgument,
 )

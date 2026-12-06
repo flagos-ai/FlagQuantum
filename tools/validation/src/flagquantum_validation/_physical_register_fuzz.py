@@ -8,9 +8,9 @@
 import random
 from collections.abc import Callable
 
-from flagquantum.compiler.artifacts.operand_array import OperandArray
-from flagquantum.compiler.artifacts.operand_identity import OperandIdentity, OperandKind
 from flagquantum.compiler.formats.kmx.kmx_circuit import KmxCircuit
+from flagquantum.compiler.operands.operand_array import OperandArray
+from flagquantum.compiler.operands.operand_identity import OperandIdentity, OperandKind
 from flagquantum.ecosystem._physical_basis_session import PhysicalBasisSession
 
 

@@ -12,7 +12,7 @@ from flagquantum.ecosystem.legacy.fixed_gate_factories import fixed_gate_factori
 from flagquantum.ecosystem.legacy.rotation_factories import rotation_factories
 from flagquantum.ecosystem.legacy.scalar_factories import scalar_phase_factories
 
-from ...compiler.formats.legacy_component_resolution import ResolvedArgument
+from ...compiler.formats.component_library.resolution import ResolvedArgument
 from ...core.ir.program import FunctionRecord, ProgramRecord
 from ._named_gate_controls import named_positive_control, named_predicate_control
 from ._named_gate_inverse import named_inverse_program

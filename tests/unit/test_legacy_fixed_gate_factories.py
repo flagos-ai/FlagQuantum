@@ -25,28 +25,28 @@ import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.compound_control_resource import (
-    CONTROLLED_HADAMARD_COST,
-)
-from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
-from flagquantum.compiler._component_trace.resource_generalization import (
-    CliffordCall,
-    FixedTCall,
-    PhaseCall,
-    ResourceCall,
-)
-from flagquantum.compiler.formats.legacy_component_arguments import ComponentArgument
-from flagquantum.compiler.formats.legacy_component_library import (
+from flagquantum.compiler.formats.component_library.arguments import ComponentArgument
+from flagquantum.compiler.formats.component_library.library import (
     ComponentLibrary,
     deserialize_component_library,
     serialize_component_library,
 )
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     ResolvedArgument,
     resolve_component_program,
 )
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.layout.register_binding import bind_register_program
+from flagquantum.compiler.resource_analysis.compound_control_resource import (
+    CONTROLLED_HADAMARD_COST,
+)
+from flagquantum.compiler.resource_analysis.qec_gate_cost import query_qec_gate_cost
+from flagquantum.compiler.resource_analysis.resource_generalization import (
+    CliffordCall,
+    FixedTCall,
+    PhaseCall,
+    ResourceCall,
+)
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
 from flagquantum.core.types.register_types import quantum_bit_type
 from flagquantum.core.types.registers import Register

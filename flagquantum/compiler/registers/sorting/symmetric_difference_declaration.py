@@ -9,14 +9,14 @@ from flagquantum.core.types.register_types import quantum_bit_type
 from flagquantum.core.types.registers import Register, RegisterType
 from flagquantum.core.types.signatures import Signature
 
-from ..._component_trace.qec_gate_cost import QECGateCost
-from ..._component_trace.resource_model import (
+from ...resource_analysis.qec_gate_cost import QECGateCost
+from ...resource_analysis.resource_model import (
     ComponentCost,
     CostCall,
     GateCost,
     estimate_component_resources,
 )
-from ..._component_trace.symbolic_math import SymbolicInt, bit_length, smax
+from ...resource_analysis.symbolic_math import SymbolicInt, bit_length, smax
 from ..bits.hamming_weight_resource_model import (
     source_hamming_weight_cost,
     source_hamming_weight_resource_formula,

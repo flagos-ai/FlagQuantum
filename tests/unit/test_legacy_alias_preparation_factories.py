@@ -22,7 +22,7 @@ import torch
 from flagquantum.algorithms.primitives.alias_preparation import (
     alias_preparation_program,
 )
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     resolve_component_program,
 )
 from flagquantum.compiler.registers.component_definition_match import (
