@@ -579,7 +579,7 @@ class _ReversibleAdjointSweep:
                 execution_instruction, accelerated_matrix
             )
             if derivative_matrix is not None:
-                from flagquantum.simulation.kernels.triton.statevector_adjoint import (
+                from flagquantum.simulation.kernels.triton.statevector.adjoint import (
                     fused_complex64_local_1q_reversible_vjp,
                 )
 
@@ -698,7 +698,7 @@ class _ReversibleAdjointSweep:
                         segment_start=segment_start,
                         index=index,
                     )
-                from flagquantum.simulation.kernels.triton.statevector_gates import (
+                from flagquantum.simulation.kernels.triton.statevector.gates import (
                     apply_complex64_local_cx_segment,
                 )
 
@@ -1004,7 +1004,7 @@ class _ReversibleAdjointSweep:
                     runtime_supported=len(active) == 1,
                 )
                 if vjp_decision.accelerated:
-                    from flagquantum.simulation.kernels.triton.statevector_adjoint import (
+                    from flagquantum.simulation.kernels.triton.statevector.adjoint import (
                         fused_complex64_local_1q_vjp_adjoint,
                     )
 

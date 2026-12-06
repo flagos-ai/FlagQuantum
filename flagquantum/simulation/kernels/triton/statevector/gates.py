@@ -13,7 +13,7 @@ import triton.language as tl
 from . import FLAT_LOCAL_MAX_AMPLITUDES
 
 if TYPE_CHECKING:
-    from ._jit import jit
+    from .._jit import jit
 else:
     from triton import jit
 

@@ -207,7 +207,7 @@ def _apply_cataloged_diagonal_matrix(
         device_type=state.device.type,
         dtype=str(state.dtype).removeprefix("torch."),
     )
-    from flagquantum.simulation.kernels.triton.statevector_diagonal import (
+    from flagquantum.simulation.kernels.triton.statevector.diagonal import (
         apply_complex64_local_diagonal,
     )
 

@@ -23,10 +23,11 @@ def gate_module(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     monkeypatch.setitem(sys.modules, "triton.language", language)
     path = (
         Path(__file__).resolve().parents[2]
-        / "flagquantum/simulation/kernels/triton/statevector_gates.py"
+        / "flagquantum/simulation/kernels/triton/statevector/gates.py"
     )
     spec = importlib.util.spec_from_file_location(
-        "flagquantum.simulation.kernels.triton._test_statevector_gates", path
+        "flagquantum.simulation.kernels.triton.statevector._test_statevector_gates",
+        path,
     )
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)

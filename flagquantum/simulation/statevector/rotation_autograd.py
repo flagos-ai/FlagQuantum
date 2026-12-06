@@ -65,7 +65,9 @@ def _apply_real_ry(
         and not torch.is_grad_enabled()
     ):
         _require_fp64_kernel(state)
-        from flagquantum.simulation.kernels.triton.statevector_ry_fp64 import forward
+        from flagquantum.simulation.kernels.triton.statevector.ry_fp64 import (
+            forward,
+        )
 
         return forward(state, matrix.reshape(-1, 2, 2), qubit, n_qubits)
     batch = state.shape[0]
@@ -116,7 +118,7 @@ class _RYRotation(torch.autograd.Function):
         state_gradient = parameter_gradient = None
         if gradient.device.type == "flagos" and not torch.is_grad_enabled():
             _require_fp64_kernel(gradient, backward=True)
-            from flagquantum.simulation.kernels.triton.statevector_ry_fp64 import (
+            from flagquantum.simulation.kernels.triton.statevector.ry_fp64 import (
                 backward,
             )
 

@@ -139,7 +139,7 @@ def _apply_cataloged_pauli_rotation(
         device_type=state.device.type,
         dtype=str(state.dtype).removeprefix("torch."),
     )
-    from flagquantum.simulation.kernels.triton.statevector_pauli_rotation import (
+    from flagquantum.simulation.kernels.triton.statevector.pauli_rotation import (
         apply_complex64_local_pauli_rotation_2q,
     )
 

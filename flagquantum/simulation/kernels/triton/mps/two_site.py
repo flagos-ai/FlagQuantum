@@ -10,7 +10,7 @@ import triton
 import triton.language as tl
 
 if TYPE_CHECKING:
-    from ._jit import autotune, jit
+    from .._jit import autotune, jit
 else:
     from triton import autotune, jit
 

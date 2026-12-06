@@ -114,10 +114,12 @@ def test_catalog_covers_every_triton_wrapper() -> None:
         if implementation.provider == "triton"
     }
     exported: set[tuple[str, str]] = set()
-    for source in sorted(triton_directory.glob("*.py")):
-        if source.name in {"__init__.py", "_jit.py"}:
+    for source in sorted(triton_directory.rglob("*.py")):
+        relative = source.relative_to(triton_directory)
+        if relative.parts[0] == "extensions" or source.name.startswith("_"):
             continue
-        module = f"flagquantum.simulation.kernels.triton.{source.stem}"
+        module_suffix = ".".join(relative.with_suffix("").parts)
+        module = f"flagquantum.simulation.kernels.triton.{module_suffix}"
         exported.update(
             (module, symbol) for symbol in _literal_all(_module_tree(module))
         )
