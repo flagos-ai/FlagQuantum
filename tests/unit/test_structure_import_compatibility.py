@@ -24,6 +24,7 @@ from flagquantum.compute.remote.package import CloudBackendProfile, DeploymentPa
 from flagquantum.core.operators.registry import OperatorRegistry
 from flagquantum.runtime.results.counts import PauliMeasurementPlan
 from flagquantum.runtime.results.trajectories import MPSMonteCarloResult
+from tests._reference_dependencies import unavailable_reference
 
 pytestmark = pytest.mark.unit
 
@@ -102,6 +103,13 @@ def test_documented_chemistry_model_locators_preserve_identity(child: str) -> No
 def test_compiler_owner_relocations_preserve_published_identity(
     historical: str, owner: str, name: str
 ) -> None:
+    if name == "ComponentLibrary":
+        try:
+            importlib.import_module("numpy")
+        except ModuleNotFoundError as error:
+            if error.name != "numpy":
+                raise
+            unavailable_reference(error)
     published = importlib.import_module(f"flagquantum.compiler.{historical}")
     canonical = importlib.import_module(f"flagquantum.compiler.{owner}")
     value = getattr(published, name)
