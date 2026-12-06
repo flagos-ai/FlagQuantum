@@ -11,7 +11,7 @@ from flagquantum.algorithms.optimization._diagonal_objective import (
     DiagonalMetrics,
     DiagonalQaoa,
 )
-from flagquantum.algorithms.optimizers.cobyla import CobylaOptimizer
+from flagquantum.algorithms.optimization.classical.cobyla import CobylaOptimizer
 from flagquantum.ecosystem._qmod.cscope import QaoaWorkflow
 
 

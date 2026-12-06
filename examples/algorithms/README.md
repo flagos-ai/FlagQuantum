@@ -383,7 +383,7 @@ from approximately -3.3726869663 to -3.7347567967 Ha in 24 updates. The two acti
 electrons use an occupied-first reference; constants enter the observable once.
 This is bounded CPU training of a fixed-occupancy projection, not an ab initio
 calculation or unrestricted full-space ground energy. See the
-[chemistry domain golden path](../../flagquantum/algorithms/chemistry_domain/README.md#frozen-core-training-golden-path)
+[chemistry domain golden path](../../flagquantum/algorithms/chemistry/models/README.md#frozen-core-training-golden-path)
 for the independent projection/gradient checks and static-input limitations.
 
 The existing Hubbard example also accepts

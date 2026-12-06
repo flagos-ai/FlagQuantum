@@ -51,14 +51,16 @@ from flagquantum.algorithms.many_body.trotter import (
     pauli_exponential_circuit,
     trotter_circuit,
 )
+from flagquantum.algorithms.optimization.classical.cobyla import CobylaOptimizer
+from flagquantum.algorithms.optimization.classical.nelder_mead import (
+    NelderMeadOptimizer,
+)
+from flagquantum.algorithms.optimization.classical.spsa import SPSAOptimizer
 from flagquantum.algorithms.optimization.qaoa import (
     maxcut_hamiltonian,
     run_qaoa,
 )
 from flagquantum.algorithms.optimization.solvers import Ansatz, VQESolver, vqe_objective
-from flagquantum.algorithms.optimizers.cobyla import CobylaOptimizer
-from flagquantum.algorithms.optimizers.nelder_mead import NelderMeadOptimizer
-from flagquantum.algorithms.optimizers.spsa import SPSAOptimizer
 from flagquantum.algorithms.primitives.arithmetic import (
     adder_circuit,
     adder_qubits,

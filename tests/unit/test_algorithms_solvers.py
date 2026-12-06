@@ -25,10 +25,12 @@ from flagquantum.algorithms.chemistry.molecular import (
     MolecularHamiltonian,
     create_molecular_hamiltonian,
 )
+from flagquantum.algorithms.optimization.classical.cobyla import CobylaOptimizer
+from flagquantum.algorithms.optimization.classical.nelder_mead import (
+    NelderMeadOptimizer,
+)
 from flagquantum.algorithms.optimization.solvers import Ansatz, VQESolver, vqe_objective
 from flagquantum.algorithms.optimization.vqe import VQEResult, run_vqe, vqe_loss
-from flagquantum.algorithms.optimizers.cobyla import CobylaOptimizer
-from flagquantum.algorithms.optimizers.nelder_mead import NelderMeadOptimizer
 from flagquantum.algorithms.primitives.ansatz import hardware_efficient_parameter_count
 from flagquantum.algorithms.primitives.hamiltonian import Hamiltonian, pauli_term
 from flagquantum.circuit import Circuit

@@ -120,6 +120,28 @@ def test_compiler_owner_relocations_preserve_published_identity(
         assert get_type_hints(value)["_owner"]
 
 
+@pytest.mark.parametrize(
+    "module,class_name",
+    (
+        ("cobyla", "CobylaOptimizer"),
+        ("nelder_mead", "NelderMeadOptimizer"),
+        ("spsa", "SPSAOptimizer"),
+    ),
+)
+def test_classical_optimizer_relocation_preserves_public_pickle(
+    module: str, class_name: str
+) -> None:
+    namespace = importlib.import_module("flagquantum.algorithms")
+    published = importlib.import_module(f"flagquantum.algorithms.{module}")
+    canonical = importlib.import_module(
+        f"flagquantum.algorithms.optimization.classical.{module}"
+    )
+    optimizer = getattr(canonical, class_name)
+    assert getattr(namespace, class_name) is getattr(published, class_name) is optimizer
+    assert optimizer.__module__ == published.__name__
+    assert pickle.loads(pickle.dumps(optimizer, protocol=4)) is optimizer
+
+
 def test_relocated_registry_and_public_entry_share_provider_state(monkeypatch) -> None:
     provider = object()
     monkeypatch.setattr(registry, "_PLATFORMS", {"test": provider})
