@@ -12,6 +12,8 @@ on:
 # Hosted slot 5 is reserved for source publication and pre-commit entry checks.
 # queue: max keeps waiting jobs in the queue instead of replacing them.
 # Self-hosted CPU jobs keep independent groups keyed by run and matrix index.
+# Large fork matrices spread over seven hosted slots and limit concurrent
+# shards to leave room in each shared queue (100 waiting jobs per group).
 # Main pushes use Main smoke. PR pushes cancel superseded runs of the same PR.
 concurrency:
   group: flagquantum-ci-${{ github.event.pull_request.number || github.run_id }}
@@ -986,76 +988,77 @@ jobs:
       OPENBLAS_NUM_THREADS: "1"
       CUDA_VISIBLE_DEVICES: ""
     concurrency:
-      group: flagquantum-${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('self-hosted-{0}-cpu-core-integration-tests-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-4
+      group: flagquantum-${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('self-hosted-{0}-cpu-core-integration-tests-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-${{ matrix.hosted-bucket }}
       queue: max
     strategy:
       fail-fast: false
+      max-parallel: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 14 || 256 }}
       matrix:
         include:
-          - {python-version: "3.10", shard: 0}
-          - {python-version: "3.10", shard: 1}
-          - {python-version: "3.10", shard: 2}
-          - {python-version: "3.10", shard: 3}
-          - {python-version: "3.11", shard: 0}
-          - {python-version: "3.11", shard: 1}
-          - {python-version: "3.11", shard: 2}
-          - {python-version: "3.11", shard: 3}
-          - {python-version: "3.10", shard: 4}
-          - {python-version: "3.10", shard: 5}
-          - {python-version: "3.10", shard: 6}
-          - {python-version: "3.10", shard: 7}
-          - {python-version: "3.11", shard: 4}
-          - {python-version: "3.11", shard: 5}
-          - {python-version: "3.11", shard: 6}
-          - {python-version: "3.11", shard: 7}
-          - {python-version: "3.10", shard: 8}
-          - {python-version: "3.10", shard: 9}
-          - {python-version: "3.10", shard: 10}
-          - {python-version: "3.10", shard: 11}
-          - {python-version: "3.11", shard: 8}
-          - {python-version: "3.11", shard: 9}
-          - {python-version: "3.11", shard: 10}
-          - {python-version: "3.11", shard: 11}
-          - {python-version: "3.10", shard: 12}
-          - {python-version: "3.10", shard: 13}
-          - {python-version: "3.10", shard: 14}
-          - {python-version: "3.10", shard: 15}
-          - {python-version: "3.11", shard: 12}
-          - {python-version: "3.11", shard: 13}
-          - {python-version: "3.11", shard: 14}
-          - {python-version: "3.11", shard: 15}
-          - {python-version: "3.10", shard: 16}
-          - {python-version: "3.10", shard: 17}
-          - {python-version: "3.10", shard: 18}
-          - {python-version: "3.10", shard: 19}
-          - {python-version: "3.11", shard: 16}
-          - {python-version: "3.11", shard: 17}
-          - {python-version: "3.11", shard: 18}
-          - {python-version: "3.11", shard: 19}
-          - {python-version: "3.10", shard: 20}
-          - {python-version: "3.10", shard: 21}
-          - {python-version: "3.10", shard: 22}
-          - {python-version: "3.10", shard: 23}
-          - {python-version: "3.11", shard: 20}
-          - {python-version: "3.11", shard: 21}
-          - {python-version: "3.11", shard: 22}
-          - {python-version: "3.11", shard: 23}
-          - {python-version: "3.10", shard: 24}
-          - {python-version: "3.10", shard: 25}
-          - {python-version: "3.10", shard: 26}
-          - {python-version: "3.10", shard: 27}
-          - {python-version: "3.11", shard: 24}
-          - {python-version: "3.11", shard: 25}
-          - {python-version: "3.11", shard: 26}
-          - {python-version: "3.11", shard: 27}
-          - {python-version: "3.10", shard: 28}
-          - {python-version: "3.10", shard: 29}
-          - {python-version: "3.10", shard: 30}
-          - {python-version: "3.10", shard: 31}
-          - {python-version: "3.11", shard: 28}
-          - {python-version: "3.11", shard: 29}
-          - {python-version: "3.11", shard: 30}
-          - {python-version: "3.11", shard: 31}
+          - {python-version: "3.10", shard: 0, hosted-bucket: 0}
+          - {python-version: "3.10", shard: 1, hosted-bucket: 1}
+          - {python-version: "3.10", shard: 2, hosted-bucket: 2}
+          - {python-version: "3.10", shard: 3, hosted-bucket: 3}
+          - {python-version: "3.11", shard: 0, hosted-bucket: 4}
+          - {python-version: "3.11", shard: 1, hosted-bucket: 6}
+          - {python-version: "3.11", shard: 2, hosted-bucket: 7}
+          - {python-version: "3.11", shard: 3, hosted-bucket: 0}
+          - {python-version: "3.10", shard: 4, hosted-bucket: 4}
+          - {python-version: "3.10", shard: 5, hosted-bucket: 6}
+          - {python-version: "3.10", shard: 6, hosted-bucket: 7}
+          - {python-version: "3.10", shard: 7, hosted-bucket: 0}
+          - {python-version: "3.11", shard: 4, hosted-bucket: 1}
+          - {python-version: "3.11", shard: 5, hosted-bucket: 2}
+          - {python-version: "3.11", shard: 6, hosted-bucket: 3}
+          - {python-version: "3.11", shard: 7, hosted-bucket: 4}
+          - {python-version: "3.10", shard: 8, hosted-bucket: 1}
+          - {python-version: "3.10", shard: 9, hosted-bucket: 2}
+          - {python-version: "3.10", shard: 10, hosted-bucket: 3}
+          - {python-version: "3.10", shard: 11, hosted-bucket: 4}
+          - {python-version: "3.11", shard: 8, hosted-bucket: 6}
+          - {python-version: "3.11", shard: 9, hosted-bucket: 7}
+          - {python-version: "3.11", shard: 10, hosted-bucket: 0}
+          - {python-version: "3.11", shard: 11, hosted-bucket: 1}
+          - {python-version: "3.10", shard: 12, hosted-bucket: 6}
+          - {python-version: "3.10", shard: 13, hosted-bucket: 7}
+          - {python-version: "3.10", shard: 14, hosted-bucket: 0}
+          - {python-version: "3.10", shard: 15, hosted-bucket: 1}
+          - {python-version: "3.11", shard: 12, hosted-bucket: 2}
+          - {python-version: "3.11", shard: 13, hosted-bucket: 3}
+          - {python-version: "3.11", shard: 14, hosted-bucket: 4}
+          - {python-version: "3.11", shard: 15, hosted-bucket: 6}
+          - {python-version: "3.10", shard: 16, hosted-bucket: 2}
+          - {python-version: "3.10", shard: 17, hosted-bucket: 3}
+          - {python-version: "3.10", shard: 18, hosted-bucket: 4}
+          - {python-version: "3.10", shard: 19, hosted-bucket: 6}
+          - {python-version: "3.11", shard: 16, hosted-bucket: 7}
+          - {python-version: "3.11", shard: 17, hosted-bucket: 0}
+          - {python-version: "3.11", shard: 18, hosted-bucket: 1}
+          - {python-version: "3.11", shard: 19, hosted-bucket: 2}
+          - {python-version: "3.10", shard: 20, hosted-bucket: 7}
+          - {python-version: "3.10", shard: 21, hosted-bucket: 0}
+          - {python-version: "3.10", shard: 22, hosted-bucket: 1}
+          - {python-version: "3.10", shard: 23, hosted-bucket: 2}
+          - {python-version: "3.11", shard: 20, hosted-bucket: 3}
+          - {python-version: "3.11", shard: 21, hosted-bucket: 4}
+          - {python-version: "3.11", shard: 22, hosted-bucket: 6}
+          - {python-version: "3.11", shard: 23, hosted-bucket: 7}
+          - {python-version: "3.10", shard: 24, hosted-bucket: 3}
+          - {python-version: "3.10", shard: 25, hosted-bucket: 4}
+          - {python-version: "3.10", shard: 26, hosted-bucket: 6}
+          - {python-version: "3.10", shard: 27, hosted-bucket: 7}
+          - {python-version: "3.11", shard: 24, hosted-bucket: 0}
+          - {python-version: "3.11", shard: 25, hosted-bucket: 1}
+          - {python-version: "3.11", shard: 26, hosted-bucket: 2}
+          - {python-version: "3.11", shard: 27, hosted-bucket: 3}
+          - {python-version: "3.10", shard: 28, hosted-bucket: 0}
+          - {python-version: "3.10", shard: 29, hosted-bucket: 1}
+          - {python-version: "3.10", shard: 30, hosted-bucket: 2}
+          - {python-version: "3.10", shard: 31, hosted-bucket: 3}
+          - {python-version: "3.11", shard: 28, hosted-bucket: 4}
+          - {python-version: "3.11", shard: 29, hosted-bucket: 6}
+          - {python-version: "3.11", shard: 30, hosted-bucket: 7}
+          - {python-version: "3.11", shard: 31, hosted-bucket: 0}
     steps:
       - *source_job_stage
       - *source_transport_1
@@ -1312,6 +1315,7 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
+      max-parallel: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 21 || 256 }}
       matrix:
         include:
           - {shard: 0, hosted-bucket: 0, runner: flagquantum-a800-cpu}
@@ -1319,7 +1323,7 @@ jobs:
           - {shard: 2, hosted-bucket: 2, runner: flagquantum-a800-cpu}
           - {shard: 3, hosted-bucket: 3, runner: flagquantum-a800-cpu}
           - {shard: 4, hosted-bucket: 4, runner: flagquantum-a800-cpu}
-          - {shard: 5, hosted-bucket: 4, runner: flagquantum-a800-cpu}
+          - {shard: 5, hosted-bucket: 0, runner: flagquantum-a800-cpu}
           - {shard: 6, hosted-bucket: 6, runner: flagquantum-a800-cpu}
           - {shard: 7, hosted-bucket: 7, runner: flagquantum-a800-cpu}
           - {shard: 8, hosted-bucket: 0, runner: flagquantum-a800-cpu}
@@ -1327,7 +1331,7 @@ jobs:
           - {shard: 10, hosted-bucket: 2, runner: flagquantum-a800-cpu}
           - {shard: 11, hosted-bucket: 3, runner: flagquantum-a800-cpu}
           - {shard: 12, hosted-bucket: 4, runner: flagquantum-a800-cpu}
-          - {shard: 13, hosted-bucket: 4, runner: flagquantum-a800-cpu}
+          - {shard: 13, hosted-bucket: 1, runner: flagquantum-a800-cpu}
           - {shard: 14, hosted-bucket: 6, runner: flagquantum-a800-cpu}
           - {shard: 15, hosted-bucket: 7, runner: flagquantum-a800-cpu}
           - {shard: 16, hosted-bucket: 0, runner: flagquantum-a800-cpu}
@@ -1335,7 +1339,7 @@ jobs:
           - {shard: 18, hosted-bucket: 2, runner: flagquantum-a800-cpu}
           - {shard: 19, hosted-bucket: 3, runner: flagquantum-a800-cpu}
           - {shard: 20, hosted-bucket: 4, runner: flagquantum-a800-cpu}
-          - {shard: 21, hosted-bucket: 4, runner: flagquantum-a800-cpu}
+          - {shard: 21, hosted-bucket: 2, runner: flagquantum-a800-cpu}
           - {shard: 22, hosted-bucket: 6, runner: flagquantum-a800-cpu}
           - {shard: 23, hosted-bucket: 7, runner: flagquantum-a800-cpu}
           - {shard: 24, hosted-bucket: 0, runner: flagquantum-a800-cpu}
@@ -1343,7 +1347,7 @@ jobs:
           - {shard: 26, hosted-bucket: 2, runner: flagquantum-a800-cpu}
           - {shard: 27, hosted-bucket: 3, runner: flagquantum-a800-cpu}
           - {shard: 28, hosted-bucket: 4, runner: flagquantum-a800-cpu}
-          - {shard: 29, hosted-bucket: 4, runner: flagquantum-a800-cpu}
+          - {shard: 29, hosted-bucket: 3, runner: flagquantum-a800-cpu}
           - {shard: 30, hosted-bucket: 6, runner: fq-bw1100-16-cpu15-validation}
           - {shard: 31, hosted-bucket: 7, runner: fq-bw1100-2-cpu14-validation}
           - {shard: 32, hosted-bucket: 0, runner: fq-bw1100-10-cpu01-validation}
@@ -1359,7 +1363,7 @@ jobs:
           - {shard: 42, hosted-bucket: 2, runner: fq-bw1100-12-cpu02-validation}
           - {shard: 43, hosted-bucket: 3, runner: fq-bw1100-14-cpu02-validation}
           - {shard: 44, hosted-bucket: 4, runner: fq-bw1100-15-cpu02-validation}
-          - {shard: 45, hosted-bucket: 4, runner: fq-bw1100-16-cpu02-validation}
+          - {shard: 45, hosted-bucket: 6, runner: fq-bw1100-16-cpu02-validation}
           - {shard: 46, hosted-bucket: 6, runner: fq-bw1100-17-cpu02-validation}
           - {shard: 47, hosted-bucket: 7, runner: flagquantum-a800-cpu}
           - {shard: 48, hosted-bucket: 0, runner: fq-bw1100-10-cpu03-validation}
@@ -1367,7 +1371,7 @@ jobs:
           - {shard: 50, hosted-bucket: 2, runner: fq-bw1100-12-cpu03-validation}
           - {shard: 51, hosted-bucket: 3, runner: fq-bw1100-14-cpu03-validation}
           - {shard: 52, hosted-bucket: 4, runner: fq-bw1100-15-cpu03-validation}
-          - {shard: 53, hosted-bucket: 4, runner: fq-bw1100-16-cpu03-validation}
+          - {shard: 53, hosted-bucket: 7, runner: fq-bw1100-16-cpu03-validation}
           - {shard: 54, hosted-bucket: 6, runner: fq-bw1100-17-cpu03-validation}
           - {shard: 55, hosted-bucket: 7, runner: fq-bw1100-2-cpu03-validation}
           - {shard: 56, hosted-bucket: 0, runner: fq-bw1100-10-cpu13-validation}
@@ -1375,7 +1379,7 @@ jobs:
           - {shard: 58, hosted-bucket: 2, runner: fq-bw1100-12-cpu04-validation}
           - {shard: 59, hosted-bucket: 3, runner: fq-bw1100-14-cpu04-validation}
           - {shard: 60, hosted-bucket: 4, runner: fq-bw1100-15-cpu04-validation}
-          - {shard: 61, hosted-bucket: 4, runner: fq-bw1100-16-cpu04-validation}
+          - {shard: 61, hosted-bucket: 0, runner: fq-bw1100-16-cpu04-validation}
           - {shard: 62, hosted-bucket: 6, runner: fq-bw1100-17-cpu04-validation}
           - {shard: 63, hosted-bucket: 7, runner: fq-bw1100-2-cpu04-validation}
           - {shard: 64, hosted-bucket: 0, runner: fq-bw1100-10-cpu15-validation}
@@ -1383,7 +1387,7 @@ jobs:
           - {shard: 66, hosted-bucket: 2, runner: fq-bw1100-12-cpu05-validation}
           - {shard: 67, hosted-bucket: 3, runner: fq-bw1100-14-cpu05-validation}
           - {shard: 68, hosted-bucket: 4, runner: flagquantum-a800-cpu}
-          - {shard: 69, hosted-bucket: 4, runner: flagquantum-a800-cpu}
+          - {shard: 69, hosted-bucket: 1, runner: flagquantum-a800-cpu}
           - {shard: 70, hosted-bucket: 6, runner: fq-bw1100-17-cpu05-validation}
           - {shard: 71, hosted-bucket: 7, runner: fq-bw1100-2-cpu05-validation}
           - {shard: 72, hosted-bucket: 0, runner: fq-bw1100-10-cpu06-validation}
@@ -1391,7 +1395,7 @@ jobs:
           - {shard: 74, hosted-bucket: 2, runner: fq-bw1100-12-cpu06-validation}
           - {shard: 75, hosted-bucket: 3, runner: fq-bw1100-14-cpu06-validation}
           - {shard: 76, hosted-bucket: 4, runner: fq-bw1100-15-cpu06-validation}
-          - {shard: 77, hosted-bucket: 4, runner: fq-bw1100-16-cpu06-validation}
+          - {shard: 77, hosted-bucket: 2, runner: fq-bw1100-16-cpu06-validation}
           - {shard: 78, hosted-bucket: 6, runner: fq-bw1100-17-cpu07-validation}
           - {shard: 79, hosted-bucket: 7, runner: fq-bw1100-2-cpu06-validation}
           - {shard: 80, hosted-bucket: 0, runner: fq-bw1100-10-cpu07-validation}
@@ -1399,7 +1403,7 @@ jobs:
           - {shard: 82, hosted-bucket: 2, runner: fq-bw1100-12-cpu07-validation}
           - {shard: 83, hosted-bucket: 3, runner: fq-bw1100-14-cpu07-validation}
           - {shard: 84, hosted-bucket: 4, runner: fq-bw1100-15-cpu07-validation}
-          - {shard: 85, hosted-bucket: 4, runner: flagquantum-a800-cpu}
+          - {shard: 85, hosted-bucket: 3, runner: flagquantum-a800-cpu}
           - {shard: 86, hosted-bucket: 6, runner: fq-bw1100-17-cpu08-validation}
           - {shard: 87, hosted-bucket: 7, runner: fq-bw1100-2-cpu07-validation}
           - {shard: 88, hosted-bucket: 0, runner: fq-bw1100-10-cpu08-validation}
@@ -1415,7 +1419,7 @@ jobs:
           - {shard: 98, hosted-bucket: 2, runner: fq-bw1100-12-cpu09-validation}
           - {shard: 99, hosted-bucket: 3, runner: fq-bw1100-14-cpu09-validation}
           - {shard: 100, hosted-bucket: 4, runner: fq-bw1100-15-cpu09-validation}
-          - {shard: 101, hosted-bucket: 4, runner: fq-bw1100-16-cpu09-validation}
+          - {shard: 101, hosted-bucket: 6, runner: fq-bw1100-16-cpu09-validation}
           - {shard: 102, hosted-bucket: 6, runner: fq-bw1100-17-cpu10-validation}
           - {shard: 103, hosted-bucket: 7, runner: fq-bw1100-2-cpu09-validation}
           - {shard: 104, hosted-bucket: 0, runner: fq-bw1100-10-cpu10-validation}
@@ -1423,7 +1427,7 @@ jobs:
           - {shard: 106, hosted-bucket: 2, runner: fq-bw1100-12-cpu10-validation}
           - {shard: 107, hosted-bucket: 3, runner: fq-bw1100-14-cpu10-validation}
           - {shard: 108, hosted-bucket: 4, runner: fq-bw1100-15-cpu10-validation}
-          - {shard: 109, hosted-bucket: 4, runner: fq-bw1100-16-cpu10-validation}
+          - {shard: 109, hosted-bucket: 7, runner: fq-bw1100-16-cpu10-validation}
           - {shard: 110, hosted-bucket: 6, runner: fq-bw1100-17-cpu11-validation}
           - {shard: 111, hosted-bucket: 7, runner: fq-bw1100-2-cpu10-validation}
           - {shard: 112, hosted-bucket: 0, runner: fq-bw1100-10-cpu11-validation}
@@ -1431,7 +1435,7 @@ jobs:
           - {shard: 114, hosted-bucket: 2, runner: fq-bw1100-12-cpu11-validation}
           - {shard: 115, hosted-bucket: 3, runner: fq-bw1100-14-cpu11-validation}
           - {shard: 116, hosted-bucket: 4, runner: fq-bw1100-15-cpu12-validation}
-          - {shard: 117, hosted-bucket: 4, runner: fq-bw1100-16-cpu11-validation}
+          - {shard: 117, hosted-bucket: 0, runner: fq-bw1100-16-cpu11-validation}
           - {shard: 118, hosted-bucket: 6, runner: fq-bw1100-17-cpu12-validation}
           - {shard: 119, hosted-bucket: 7, runner: fq-bw1100-2-cpu11-validation}
           - {shard: 120, hosted-bucket: 0, runner: fq-bw1100-10-cpu12-validation}
@@ -1439,7 +1443,7 @@ jobs:
           - {shard: 122, hosted-bucket: 2, runner: fq-bw1100-12-cpu12-validation}
           - {shard: 123, hosted-bucket: 3, runner: fq-bw1100-14-cpu12-validation}
           - {shard: 124, hosted-bucket: 4, runner: flagquantum-a800-cpu}
-          - {shard: 125, hosted-bucket: 4, runner: fq-bw1100-16-cpu12-validation}
+          - {shard: 125, hosted-bucket: 1, runner: fq-bw1100-16-cpu12-validation}
           - {shard: 126, hosted-bucket: 6, runner: fq-bw1100-17-cpu13-validation}
           - {shard: 127, hosted-bucket: 7, runner: fq-bw1100-2-cpu12-validation}
     env:
@@ -3146,6 +3150,7 @@ jobs:
       queue: max
     strategy:
       fail-fast: false
+      max-parallel: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 28 || 256 }}
       matrix: ${{ fromJSON(needs.coverage-plan.outputs.matrix) }}
     steps:
       - *source_job_stage
