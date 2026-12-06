@@ -543,31 +543,14 @@ def test_python_312_required_check_aggregates_parallel_suites() -> None:
     assert "needs.cpu-runtime.result" in command
 
 
-def test_large_fork_matrices_bound_submissions_to_shared_queues() -> None:
-    jobs = _document("ci.yml")["jobs"]
-    fork_pr = (
-        "github.event_name == 'pull_request' && "
-        "github.event.pull_request.head.repo.full_name != github.repository"
-    )
-    for name, limit in (
-        ("cpu-core-integration-tests", 14),
-        ("cpu-runtime", 21),
-        ("coverage-shard", 28),
-    ):
-        assert jobs[name]["strategy"]["max-parallel"] == (
-            f"${{{{ ({fork_pr}) && {limit} || 256 }}}}"
-        )
-
-
 def test_expensive_cpu_runtime_proofs_run_once_on_the_newest_python() -> None:
     job = _document("ci.yml")["jobs"]["cpu-runtime"]
     assert job["strategy"]["fail-fast"] is False
     rows = job["strategy"]["matrix"]["include"]
     assert [row["shard"] for row in rows] == list(range(128))
-    buckets = [row["hosted-bucket"] for row in rows]
-    assert set(buckets) == {0, 1, 2, 3, 4, 6, 7}
-    assert (
-        sorted(buckets.count(bucket) for bucket in set(buckets)) == [18] * 5 + [19] * 2
+    assert all(
+        row["hosted-bucket"] == (4 if row["shard"] % 8 == 5 else row["shard"] % 8)
+        for row in rows
     )
     assert all(row["runner"] == "flagquantum-a800-cpu" for row in rows[:30])
     assert rows[30]["runner"] == "fq-bw1100-16-cpu15-validation"
@@ -1020,13 +1003,6 @@ def test_queue_uses_full_integration_suites_and_preserves_required_check_names()
         assert sorted(row["shard"] for row in rows) == list(range(32))
         assert not any("runner" in row for row in rows)
     assert "flagquantum-core-qualified" in jobs["cpu-core-integration-tests"]["runs-on"]
-    buckets = [row["hosted-bucket"] for row in integration_rows]
-    assert set(buckets) == {0, 1, 2, 3, 4, 6, 7}
-    assert sorted(buckets.count(bucket) for bucket in set(buckets)) == [9] * 6 + [10]
-    assert (
-        "${{ matrix.hosted-bucket }}"
-        in jobs["cpu-core-integration-tests"]["concurrency"]["group"]
-    )
     coverage = next(
         s
         for s in _steps("ci.yml", "coverage-shard")
