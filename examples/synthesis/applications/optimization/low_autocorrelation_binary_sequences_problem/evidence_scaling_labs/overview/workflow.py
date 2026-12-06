@@ -6,7 +6,7 @@ from dataclasses import dataclass
 import torch
 
 import flagquantum as fq
-from flagquantum.algorithms.optimizers.cobyla import CobylaOptimizer
+from flagquantum.algorithms.optimization.classical.cobyla import CobylaOptimizer
 
 from . import model, quantum
 

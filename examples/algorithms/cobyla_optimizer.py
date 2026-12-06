@@ -34,7 +34,7 @@ import math
 import torch
 
 import flagquantum as fq
-from flagquantum.algorithms.optimizers.cobyla import CobylaOptimizer
+from flagquantum.algorithms.optimization.classical.cobyla import CobylaOptimizer
 from flagquantum.errors import ValidationError
 
 START = 0.2
