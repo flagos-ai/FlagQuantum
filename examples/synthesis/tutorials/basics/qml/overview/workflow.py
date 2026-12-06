@@ -9,7 +9,7 @@ from matplotlib.figure import Figure
 import flagquantum as fq
 from examples.synthesis.tutorials.basics.qml.main import main as classifier
 from flagquantum import synth
-from flagquantum.algorithms.optimizers.nelder_mead import (
+from flagquantum.algorithms.optimization.classical.nelder_mead import (
     NelderMeadOptimizer,
     NelderMeadResult,
 )

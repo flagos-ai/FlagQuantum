@@ -14,7 +14,7 @@ from examples.synthesis.algorithms.search_and_optimization.qaoa.qaoa_max_cut.mai
     main as maxcut,
 )
 from flagquantum import synth
-from flagquantum.algorithms.optimizers.nelder_mead import (
+from flagquantum.algorithms.optimization.classical.nelder_mead import (
     NelderMeadOptimizer,
     NelderMeadResult,
 )

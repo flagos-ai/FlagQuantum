@@ -4,9 +4,10 @@ Owns COBYLA, Nelder-Mead and SPSA updates used by algorithm workflows. It does n
 
 Allowed dependencies: Numerical Python and existing algorithm types.
 
-Published entry points: Existing optimizer exports. Historical import paths are forwarding facades;
-the implementation in this directory is authoritative. See the
-[relocation ledger](../../../docs/development/INDEPENDENT_STRUCTURE_MIGRATION.md)
+Public optimizer exports are available from `flagquantum.algorithms`. The
+original leaf modules `algorithms.cobyla`, `algorithms.nelder_mead`, and
+`algorithms.spsa` keep their published imports and pickle identities. See the
+[relocation ledger](../../../../docs/development/INDEPENDENT_STRUCTURE_MIGRATION.md)
 for compatibility ownership and removal gates.
 
 ## Ten-minute contributor path

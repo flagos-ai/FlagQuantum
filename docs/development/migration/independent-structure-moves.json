@@ -3086,7 +3086,7 @@
     {
       "group": "algorithms",
       "old": "flagquantum/algorithms/cobyla.py",
-      "new": "flagquantum/algorithms/optimizers/cobyla.py",
+      "new": "flagquantum/algorithms/optimization/classical/cobyla.py",
       "symbols": [
         "CobylaOptimizer",
         "CobylaResult",
@@ -3371,7 +3371,7 @@
     {
       "group": "algorithms",
       "old": "flagquantum/algorithms/nelder_mead.py",
-      "new": "flagquantum/algorithms/optimizers/nelder_mead.py",
+      "new": "flagquantum/algorithms/optimization/classical/nelder_mead.py",
       "symbols": [
         "NelderMeadOptimizer",
         "NelderMeadResult",
@@ -3636,7 +3636,7 @@
     {
       "group": "algorithms",
       "old": "flagquantum/algorithms/spsa.py",
-      "new": "flagquantum/algorithms/optimizers/spsa.py",
+      "new": "flagquantum/algorithms/optimization/classical/spsa.py",
       "symbols": [
         "SPSAOptimizer",
         "SPSAResult"
@@ -39342,9 +39342,31 @@
       "new": "flagquantum/simulation/kernels/triton/extensions/tle/statevector/transport.py",
       "symbols": [],
       "compatibility": "none"
+    },
+    {
+      "group": "classical-optimization",
+      "old": "flagquantum/algorithms/optimizers/cobyla.py",
+      "new": "flagquantum/algorithms/optimization/classical/cobyla.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "classical-optimization",
+      "old": "flagquantum/algorithms/optimizers/nelder_mead.py",
+      "new": "flagquantum/algorithms/optimization/classical/nelder_mead.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "classical-optimization",
+      "old": "flagquantum/algorithms/optimizers/spsa.py",
+      "new": "flagquantum/algorithms/optimization/classical/spsa.py",
+      "symbols": [],
+      "compatibility": "none"
     }
   ],
   "retired_namespace_parents": [
+    "flagquantum.algorithms.optimizers",
     "flagquantum.compiler._hybrid",
     "flagquantum.compiler.frontends._structured",
     "flagquantum.core._composition",
@@ -39368,6 +39390,7 @@
     "assets",
     "benchmarks/results",
     "docs/development/evidence",
+    "flagquantum/algorithms/optimizers",
     "flagquantum/benchmarking",
     "flagquantum/compiler/_construction",
     "flagquantum/compiler/_hybrid",
