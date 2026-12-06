@@ -6,7 +6,8 @@ from math import isqrt
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from ...core.ir import CircuitIR
+    from flagquantum.core.ir.circuit import CircuitIR
+
     from ..options_resolver import ResolvedExecutionOptions
 
 

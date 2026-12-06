@@ -24,6 +24,7 @@ from typing import Any
 
 import pytest
 import torch
+from flagquantum_validation import MPSCapacityCertificationError
 
 from benchmarks import mps_release_evidence as producer
 from benchmarks.internal.evidence import mps_release_gate as gate
@@ -31,7 +32,6 @@ from benchmarks.internal.evidence.mps_release_gate import MANIFEST as GATE_MANIF
 from benchmarks.internal.evidence.mps_shardable_ceiling import (
     shardable_ceiling_speedup,
 )
-from flagquantum.testing import MPSCapacityCertificationError
 from tools.architecture.source_relocations import source_path
 
 pytestmark = [pytest.mark.benchmark_contract, pytest.mark.release_gate]

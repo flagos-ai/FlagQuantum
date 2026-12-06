@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from flagquantum.core.ir import ensure_circuit_ir
+from flagquantum.core.ir.circuit import ensure_circuit_ir
 from flagquantum.simulation.mps.jax.batched import (
     jax_mps_apply_one_batched as _apply_one_jax_mps_tensor,
 )

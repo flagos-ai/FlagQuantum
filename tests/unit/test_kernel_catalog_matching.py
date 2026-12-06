@@ -44,7 +44,6 @@ def test_forward_request_returns_all_compatible_implementations_in_catalog_order
         "FQKI-TRITON-SV-001-A",
         "FQKI-TRITON-SV-001-B",
         "FQKI-FLAGTREE-SV-001-A",
-        "FQKI-TRITON-SV-001-C",
     )
     assert not result.rejections
     assert all(
@@ -84,14 +83,14 @@ def test_provider_filter_is_capability_filter_not_priority_policy() -> None:
     triton = match_kernel_implementations(_request(providers=("triton",)))
     flagtree = match_kernel_implementations(_request(providers=("flagtree",)))
 
-    assert len(triton.candidates) == 3
+    assert len(triton.candidates) == 2
     assert tuple(
         rejection.implementation.implementation_id for rejection in triton.rejections
     ) == ("FQKI-FLAGTREE-SV-001-A",)
     assert tuple(
         candidate.implementation.implementation_id for candidate in flagtree.candidates
     ) == ("FQKI-FLAGTREE-SV-001-A",)
-    assert len(flagtree.rejections) == 3
+    assert len(flagtree.rejections) == 2
     assert all(
         tuple(item.code for item in rejection.mismatches) == ("provider",)
         for rejection in flagtree.rejections
@@ -113,7 +112,7 @@ def test_declared_capability_mismatches_are_explained(
     result = match_kernel_implementations(_request(**overrides))
 
     assert not result.candidates
-    assert len(result.rejections) == 4
+    assert len(result.rejections) == 3
     assert all(
         code in {item.code for item in rejection.mismatches}
         for rejection in result.rejections
@@ -139,7 +138,6 @@ def test_missing_evidence_rejects_only_the_affected_implementation() -> None:
     ) == (
         "FQKI-TRITON-SV-001-B",
         "FQKI-FLAGTREE-SV-001-A",
-        "FQKI-TRITON-SV-001-C",
     )
     assert tuple(item.code for item in result.rejections[0].mismatches) == ("evidence",)
 
@@ -187,7 +185,7 @@ def test_undeclared_device_is_a_malformed_request_not_a_capability_mismatch() ->
     assert declared_but_unimplemented.semantic_known is True
     assert declared_but_unimplemented.matched is False
     assert not declared_but_unimplemented.candidates
-    assert len(declared_but_unimplemented.rejections) == 4
+    assert len(declared_but_unimplemented.rejections) == 3
     assert all(
         tuple(item.code for item in rejection.mismatches) == ("device",)
         and item.requested == ("flagos",)
@@ -233,7 +231,6 @@ def test_a_declared_cpu_provider_is_selectable_without_hardware() -> None:
         "FQKI-TRITON-SV-001-A",
         "FQKI-TRITON-SV-001-B",
         "FQKI-FLAGTREE-SV-001-A",
-        "FQKI-TRITON-SV-001-C",
     )
     assert all(
         tuple(item.code for item in rejection.mismatches) == ("provider", "device")

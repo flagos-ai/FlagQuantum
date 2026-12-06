@@ -1,9 +1,9 @@
 # FlagTree kernel compatibility lane
 
-This lane tests the shared kernels under `flagquantum/simulation/kernels/triton/`
-with the `flagtree` distribution providing the `triton` module. It also runs
-the [FlagTree statevector backend](../../../flagquantum/simulation/kernels/README.md#flagtree-statevector-backend)
-through `fq.run()` and compares each supported gate with PyTorch.
+This lane proves that the shared sources under `flagquantum/simulation/kernels/triton/`
+compile and execute when the `triton` Python namespace is owned by the
+`flagtree` distribution. It is a compiler-substitution gate, not a second
+implementation catalog.
 
 The pinned image supplies Python 3.12, PyTorch 2.13.0 with CUDA 12.9, and GLIBC
 2.39. The build removes stock Triton before installing the NVIDIA FlagTree
@@ -33,3 +33,13 @@ family against its existing correctness, gradient, and fallback contracts.
 
 Record the image digest, FlagTree version, FlagQuantum commit, GPU, driver,
 PyTorch version, command, and complete pytest result for each hardware run.
+
+## Experimental statevector variants
+
+`FQ_STATEVECTOR_FLAGTREE_VARIANTS=1` enables cataloged single-device forward
+kernels for per-sample dense 1q/2q matrices, packed CX, and tiled SWAP. Use
+`backend="pytorch"` with a CUDA-interface device and an environment where
+`flagtree` owns the `triton` namespace. The route accepts contiguous complex64
+operands and falls back for unsupported shapes or gradient-tracked execution.
+The FlagTree tests in this lane set the flag themselves and check the selected
+launchers against PyTorch.

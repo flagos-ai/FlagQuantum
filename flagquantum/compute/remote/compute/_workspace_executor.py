@@ -158,7 +158,7 @@ def execute(request: dict[str, Any], *, target: str, device: str) -> dict[str, A
             raise ValueError(
                 f"measurement batch exceeds the {MAX_BATCH_ITEMS}-program limit"
             )
-        from flagquantum.core.ir import CircuitIR
+        from flagquantum.core.ir.circuit import CircuitIR
 
         validated = []
         for program in programs:
@@ -206,7 +206,7 @@ def execute(request: dict[str, Any], *, target: str, device: str) -> dict[str, A
     if request.get("target") != target:
         raise ValueError("request target does not match the resident executor target")
 
-    from flagquantum.core.ir import CircuitIR
+    from flagquantum.core.ir.circuit import CircuitIR
     from flagquantum.runtime.execution import run
     from flagquantum.runtime.options import ExecutionOptions
 

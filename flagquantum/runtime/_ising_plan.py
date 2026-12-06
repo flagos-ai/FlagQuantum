@@ -8,12 +8,12 @@ from typing import Any
 
 import torch
 
+from flagquantum.core.ir.circuit import _decode_value, _encode_value
 from flagquantum.core.measurement import OutputRequest
 from flagquantum.core.operators.boson import DEFAULT_DENSE_MATRIX_BYTES
 from flagquantum.runtime.results import ExecutionResult, MeasurementResult
 from flagquantum.simulation.dynamics.problem import _normalize_observables
 
-from ..core.ir import _decode_value, _encode_value
 from ..core.ir.program.model import ProgramRecord
 from ..core.ir.program.physical import IsingContext, IsingExchange
 from ..core.ir.program.physical_codec import (
@@ -410,7 +410,7 @@ def _execute_pair_observation(
 ) -> tuple[torch.Tensor, MeasurementResult]:
     """Compose existing probability/draw and Simulation authorities once."""
     from flagquantum.simulation import density_matrix as _density_simulation
-    from flagquantum.simulation.dynamics.ising_braid import (
+    from flagquantum.simulation.dynamics.ising.braid import (
         _charge_projectors,
         _continue_ising_sampled,
         _ising_sampled_prefix,
@@ -468,7 +468,7 @@ def _execute_pair_observation(
 
 def execute_ising_plan(plan: ExecutionPlan) -> ExecutionResult:
     """Assemble the shared result from Simulation's exact finite action."""
-    from flagquantum.simulation.dynamics.ising_braid import evolve_ising_braid
+    from flagquantum.simulation.dynamics.ising.braid import evolve_ising_braid
 
     payload = plan.to_dict()
     record = native_program_from_dict(_require_mapping("program", payload["program"]))
@@ -484,7 +484,7 @@ def execute_ising_plan(plan: ExecutionPlan) -> ExecutionResult:
     else:
         state = evolve_ising_braid(record, device=device).unsqueeze(0)
     measurements = []
-    from flagquantum.simulation.dynamics.ising_braid import _ising_output_expectation
+    from flagquantum.simulation.dynamics.ising.braid import _ising_output_expectation
 
     values = []
     for index, request in enumerate(_read_outputs(payload)):

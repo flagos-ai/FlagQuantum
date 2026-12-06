@@ -4,7 +4,7 @@ import pytest
 import torch
 
 import flagquantum as fq
-import flagquantum.noise as fqn
+import flagquantum.core.noise as fqn_noise
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic._feedback import (
     DynamicFeedbackAction,
@@ -84,9 +84,9 @@ def test_frame_feedback_changes_readout_interpretation_not_quantum_state() -> No
 def test_feedback_trace_separates_true_and_observed_measurements() -> None:
     circuit = DynamicCircuit(2).x(0)
     circuit.measure(0, classical_bit=0)
-    model = fqn.NoiseModel().add_readout(
+    model = fqn_noise.NoiseModel().add_readout(
         0,
-        fqn.ReadoutError(((0.0, 1.0), (1.0, 0.0))),
+        fqn_noise.ReadoutError(((0.0, 1.0), (1.0, 0.0))),
     )
 
     result = fq.experimental.dynamic.run_dynamic(

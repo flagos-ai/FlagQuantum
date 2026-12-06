@@ -69,6 +69,7 @@ from flagquantum.algorithms.quantum_ml.encoding import (
     angular_encode,
 )
 from flagquantum.compiler import Layout, LinkErrorRates, optimize
+from flagquantum.compiler.construction.operator_registration import register_operator
 from flagquantum.compiler.openqasm_import import (
     import_openqasm,
     import_openqasm_to_ir,
@@ -83,6 +84,7 @@ from flagquantum.core.operators.fermion import (
     jordan_wigner,
     parity_encoding,
 )
+from flagquantum.core.operators.superoperator import SuperOperator
 from flagquantum.drawer import ClassicalLayer, LatexFigure, draw_hybrid, draw_latex
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.ecosystem.cirq import run as run_cirq
@@ -92,7 +94,6 @@ from flagquantum.ecosystem.qcis import import_qcis
 from flagquantum.ecosystem.qiskit import run as run_qiskit
 from flagquantum.ecosystem.simulators import recommend as recommend_simulator
 from flagquantum.experimental.qec import run_stim_matching_experiment
-from flagquantum.operators import SuperOperator, register_operator
 from flagquantum.qec import (
     BeliefPropagationOsdDecoder,
     CssCode,
@@ -138,13 +139,25 @@ from flagquantum.qec.execution.shot_data import (
 from flagquantum.runtime import planner
 from flagquantum.runtime.evolution import plan as plan_lindblad_evolution
 from flagquantum.runtime.executors.statevector import gather_distributed_statevector
-from flagquantum.simulation.dynamics.adjoint import adjoint_gradient
-from flagquantum.simulation.dynamics.lindblad import evolve_density_matrix
+from flagquantum.simulation.dynamics.lindblad.adjoint import adjoint_gradient
+from flagquantum.simulation.dynamics.lindblad.evolution import evolve_density_matrix
 from flagquantum.simulation.pauli import exponential_pauli_operator
 from flagquantum.simulation.stabilizer import pauli_readout
 from flagquantum.simulation.unitary import get_unitary
 
 pytestmark = pytest.mark.unit
+
+REFERENCE_DOCTEST_MODULES = (
+    "flagquantum.algorithms.optimization.kxor.instance",
+    "flagquantum.algorithms.primitives.phase_estimation_window",
+    "flagquantum.algorithms.primitives.prepared_state_reflection",
+    "flagquantum.compiler._component_trace.logical_width",
+    "flagquantum.drawer.resources.call_graph",
+    "flagquantum.drawer.resources.flame_graph",
+    "flagquantum.drawer.registers.register_score_data",
+    "flagquantum.simulation.numerics.qsp_fft_complement",
+    "flagquantum.simulation.numerics.qsp_optimization",
+)
 
 # Every entry whose docstrings carry examples. `fq.plan` and `planner.plan` are
 # different functions that document different things, so both are listed. The
@@ -403,7 +416,7 @@ def test_every_module_with_examples_is_covered() -> None:
     docstring written in a module outside that list would look tested while
     nothing ran it. Adding the module's public entry to ``ENTRIES`` is the fix.
     """
-    covered = {entry.__module__ for entry in ENTRIES}
+    covered = {entry.__module__ for entry in ENTRIES} | set(REFERENCE_DOCTEST_MODULES)
     batch_owner = importlib.import_module("flagquantum.qec.adapters.pymatching")
     assert batch_owner.__file__ is not None
     assert batch_owner.PyMatchingDecoder.decode_batch is PyMatchingDecoder.decode_batch
@@ -512,3 +525,13 @@ def test_every_module_with_examples_is_covered() -> None:
     assert (
         uncovered == []
     ), f"docstring examples in modules that no doctest entry runs: {uncovered}"
+
+
+@pytest.mark.ftqc_reference
+@pytest.mark.parametrize("name", REFERENCE_DOCTEST_MODULES)
+def test_reference_module_docstrings_execute(name: str) -> None:
+    pytest.importorskip("numpy")
+    module = importlib.import_module(name)
+    result = doctest.testmod(module)
+    assert result.attempted > 0
+    assert result.failed == 0

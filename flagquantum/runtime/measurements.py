@@ -9,9 +9,9 @@ from typing import Any
 
 import torch
 
+from flagquantum.core.ir.circuit import MeasurementNode
 from flagquantum.runtime.results import MeasurementResult
 
-from ..core.ir import MeasurementNode
 from ..errors import CapabilityError
 
 _SUPPORTED_KINDS = {

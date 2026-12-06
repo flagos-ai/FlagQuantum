@@ -14,10 +14,10 @@ import torch
 from flagquantum.compute.local.cpu_target_capabilities import (
     probe_local_cpu_target_capabilities,
 )
+from flagquantum.core.ir.circuit import CircuitIR, MeasurementNode
 from flagquantum.runtime.results import ExecutionResult
 
-from ..core.classical_control import is_classical_control_instruction
-from ..core.ir import CircuitIR, MeasurementNode
+from ..core.classical.control import is_classical_control_instruction
 from ..core.runtime_config import RuntimeConfig
 from ..core.target_capabilities import (
     CapabilityRequirement,
@@ -466,32 +466,6 @@ def execute_plan(
         "amplitudes": "few_amplitudes",
     }
     precision = str(decision["precision"])
-    if str(decision["backend"]).lower() == "flagtree":
-        from .executors.statevector.flagtree import execute_flagtree_statevector
-
-        state = execute_flagtree_statevector(
-            execution_ir, device=str(decision["device"]), batch_size=batch_size
-        )
-        result = _normalize_execution_output(
-            state,
-            execution_plan,
-            source_ir=source_ir,
-            requests=requests,
-            mode=mode,
-            stamp_local_engine=False,
-        )
-        return replace(
-            result,
-            runtime={
-                **dict(result.runtime),
-                "backend": "flagtree",
-                "execution_path": "flagtree_statevector",
-                "simulation_engine": "flagtree_statevector",
-                "device": str(state.device),
-                "distribution_semantics": "single_device_fast_path",
-                "scalability_claim_allowed": False,
-            },
-        )
     selected_config = RuntimeConfig(
         backend=str(decision["backend"]),
         device=str(decision["device"]),

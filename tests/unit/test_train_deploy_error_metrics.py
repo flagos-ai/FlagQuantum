@@ -6,13 +6,13 @@ from dataclasses import replace
 
 import pytest
 import torch
+from flagquantum_validation import InMemoryRemoteTarget
 
 from examples.training import train_parameterized_circuit_then_deploy as example
 from flagquantum.compute.remote.qpu.contracts import (
     DeploymentResult,
     ProviderTaskHandle,
 )
-from flagquantum.testing import InMemoryRemoteTarget
 
 pytestmark = pytest.mark.unit
 

@@ -35,6 +35,7 @@ checked-in disclosure a checked fact rather than a claim in a pull request.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from collections.abc import Sequence
 from pathlib import Path
@@ -170,6 +171,9 @@ def _git(root: Path, *arguments: str) -> str:
     completed = subprocess.run(
         ("git", *arguments),
         cwd=root,
+        env={
+            key: value for key, value in os.environ.items() if key != "GIT_INDEX_FILE"
+        },
         check=True,
         capture_output=True,
         text=True,
@@ -1227,6 +1231,18 @@ def _citation_note(tmp_path: Path, text: str) -> Path:
     note = docs / "note.md"
     note.write_text(text, encoding="utf-8")
     return note
+
+
+def test_hexadecimal_integer_does_not_create_a_revision_citation(
+    tmp_path: Path,
+) -> None:
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (tmp_path / "field.json").write_text(
+        json.dumps({"polynomial": "0x1" + "0" * 39}), encoding="utf-8"
+    )
+    (docs / "count.json").write_text(json.dumps({"samples": 1000000}), encoding="utf-8")
+    assert citation_errors(root=tmp_path, citation_roots=(docs,)) == ()
 
 
 def test_shortened_citation_of_a_recorded_revision_fails(tmp_path: Path) -> None:

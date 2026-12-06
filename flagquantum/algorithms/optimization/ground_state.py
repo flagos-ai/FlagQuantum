@@ -700,8 +700,7 @@ __all__ = (
 )
 
 
-# Preserve historical import identities for pickles and public introspection.
-# Resolve field types before preserving historical public class module names.
+# Resolve field types for public dataclass introspection.
 # Dataclass constructor/field contracts stay unchanged; introspection needs no facade import.
 for _public_hint_class in (
     ComplexAmplitude,
@@ -725,28 +724,3 @@ for _public_hint_class in (
         name: _public_field_hints[name] for name in _public_hint_class.__annotations__
     }
 del _public_hint_class, _public_field_hints
-
-for _identity_export in (
-    PauliSumTerm,
-    PauliSum,
-    GroundStateAnsatz,
-    GroundStateOptimizer,
-    GroundStateVQERequest,
-    UnsupportedCapability,
-    ConvergencePoint,
-    PauliExpectationEvidence,
-    ComplexAmplitude,
-    StatevectorEvidence,
-    GroundStateResources,
-    ExecutionProvenance,
-    GroundStateVQEResult,
-    ExactSectorReference,
-    EnergyVarianceReference,
-    ground_state_vqe_capability,
-    validate_ground_state_vqe_request,
-    exact_sector_reference,
-    energy_variance_reference,
-    run_ground_state_vqe,
-):
-    _identity_export.__module__ = "flagquantum.services.ground_state"
-del _identity_export

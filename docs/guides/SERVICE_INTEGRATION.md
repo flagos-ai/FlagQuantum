@@ -1,7 +1,7 @@
 # Service and protocol integration
 
 Use the shortest authoritative path. A one-step operation calls its stable API
-directly; a reusable multi-step preflight uses `flagquantum.services`.
+directly; a reusable multi-step preflight uses `flagquantum.runtime.planner.preflight`.
 
 ```python
 import flagquantum as fq
@@ -22,7 +22,7 @@ preflight combines validation and planning while converting expected failures
 to structured blockers:
 
 ```python
-from flagquantum.services import preflight_execution
+from flagquantum.runtime.planner.preflight import preflight_execution
 
 report = preflight_execution(circuit, target="expectation")
 if report.executable:
@@ -36,10 +36,10 @@ identity-checks the exact package that may later be submitted. It does not
 contact a provider or consume remote capacity.
 
 ```python
-import flagquantum.deployment as deployment
-from flagquantum.services import preflight_deployment
+from flagquantum.compute.remote.package import CloudBackendProfile
+from flagquantum.runtime.planner.preflight import preflight_deployment
 
-backend = deployment.CloudBackendProfile.simulator(2)
+backend = CloudBackendProfile.simulator(2)
 report = preflight_deployment(circuit, backend=backend, shots=1024)
 if report.approved_for_submission:
     package = report.package

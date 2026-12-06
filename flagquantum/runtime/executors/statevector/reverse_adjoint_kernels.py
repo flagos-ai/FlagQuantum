@@ -10,6 +10,7 @@ from typing import Any, Protocol
 import torch
 import torch.distributed as dist
 
+from flagquantum.core.ir.circuit import Instruction
 from flagquantum.runtime.executors.statevector.forward import (
     StatevectorExchangeWorkspace,
     _vectorized_cross_shard_cx,
@@ -25,7 +26,6 @@ from flagquantum.simulation.statevector.diagonal_matrix_dispatch import (
     _apply_diagonal_matrix,
 )
 
-from ....core.ir import Instruction
 from ....core.runtime_config import get_runtime_config, runtime_config
 from ....simulation.statevector.operations import (
     _apply_fixed_permutation,
@@ -256,7 +256,7 @@ def _fused_sharded_1q_vjp_adjoint(
 ) -> tuple[torch.Tensor, torch.Tensor, int, int, int]:
     """Exchange before/adjoint chunks once and fuse the sharded 1q reverse work."""
 
-    from flagquantum.simulation.kernels.triton.statevector_adjoint import (
+    from flagquantum.simulation.kernels.triton.statevector.adjoint import (
         fused_complex64_sharded_1q_vjp_adjoint,
     )
 

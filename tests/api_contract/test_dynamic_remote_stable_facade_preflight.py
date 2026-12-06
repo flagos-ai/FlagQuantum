@@ -10,7 +10,7 @@ import torch
 import flagquantum as fq
 import flagquantum._api as fq_api
 import flagquantum.errors as fqe
-from flagquantum.compute.remote.packages import CloudBackendProfile
+from flagquantum.compute.remote.package import CloudBackendProfile
 from flagquantum.core.target_capabilities import TargetCapabilitySnapshot
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic.conformance import DynamicFeatureSet

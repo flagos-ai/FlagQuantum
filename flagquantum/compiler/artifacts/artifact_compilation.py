@@ -9,13 +9,14 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from flagquantum.core.ir.circuit import CircuitIR
+
 from ...core._artifacts import (
     ArtifactKind,
     CircuitArtifactBindingResult,
     ProgramArtifactV2,
     ProgramArtifactV3,
 )
-from ...core.ir import CircuitIR
 from ...core.target_capabilities import TargetCapabilitySnapshot
 from ...errors import CompilationError
 from ..formats.target_emission import TargetEmissionResult, emit_legalized_target

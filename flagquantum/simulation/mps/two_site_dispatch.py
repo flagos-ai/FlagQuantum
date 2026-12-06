@@ -58,7 +58,9 @@ def _apply_cataloged_mps_two_site(
         device_type=left.device.type,
         dtype=str(left.dtype).removeprefix("torch."),
     )
-    from flagquantum.simulation.kernels.triton.mps_two_site import fused_mps_two_site
+    from flagquantum.simulation.kernels.triton.mps.two_site import (
+        fused_mps_two_site,
+    )
 
     return fused_mps_two_site(left, gate, right)
 
@@ -109,7 +111,7 @@ def _apply_cataloged_mps_projected_two_site(
         device_type=left.device.type,
         dtype=str(left.dtype).removeprefix("torch."),
     )
-    from flagquantum.simulation.kernels.triton.mps_two_site import (
+    from flagquantum.simulation.kernels.triton.mps.two_site import (
         fused_mps_range_projection,
     )
 

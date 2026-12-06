@@ -8,7 +8,8 @@ import math
 import re
 from dataclasses import dataclass, replace
 
-from ...core.ir import CircuitIR, Instruction, MeasurementNode
+from flagquantum.core.ir.circuit import CircuitIR, Instruction, MeasurementNode
+
 from ...errors import CompilationError
 from ..formats.openqasm_gates import FIXED_GATES, PARAMETERIZED_GATES
 from ..formats.target_emission import TargetEmissionResult, emit_legalized_target

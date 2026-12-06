@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -131,6 +132,22 @@ def test_collection_preserves_public_submit_restore_and_result_contract(
     ]
     assert len(sdk_client.submissions) == 1
     assert sdk_client.restores == ["sdk-collection-123"]
+
+
+def test_collection_preflights_all_programs_before_constructing_provider(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def unexpected_provider(**kwargs: object) -> None:
+        pytest.fail("a rejected collection must not construct a Quafu provider")
+
+    monkeypatch.setattr(jobs, "QuafuProvider", unexpected_provider)
+    logical = fq.Circuit(3).x(0).to_ir()
+    target_bound = replace(
+        logical,
+        metadata={"execution_target": {"provider": "quafu", "backend": "Baihua"}},
+    )
+    with pytest.raises(ValueError, match="requires an unbound logical circuit"):
+        fq.submit([logical, target_bound], target="quafu:Baihua", shots=1024)
 
 
 def test_collection_partial_failure_never_becomes_partial_success(

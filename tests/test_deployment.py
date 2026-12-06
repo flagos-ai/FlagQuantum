@@ -6,10 +6,11 @@ from dataclasses import replace
 
 import pytest
 import torch
+from flagquantum_validation import InMemoryRemoteTarget
 
 import flagquantum as fq
-import flagquantum.deployment as deployment
-import flagquantum.deployment as fqd
+import flagquantum.compute.remote.package as deployment_package
+import flagquantum.runtime.planner.deployment as fqd_deployment
 from flagquantum.algorithms.optimization.vqe import run_vqe
 from flagquantum.algorithms.primitives.hamiltonian import Hamiltonian, pauli_term
 from flagquantum.compiler import CouplingMap
@@ -18,7 +19,7 @@ from flagquantum.compiler.artifacts.routing_evidence import (
 )
 from flagquantum.compiler.qcis import emit_qcis
 from flagquantum.compute.remote import validate_deployment_result
-from flagquantum.compute.remote.packages import (
+from flagquantum.compute.remote.package import (
     CloudBackendProfile,
     DeploymentPackageIdentityError,
     validate_deployment_package,
@@ -27,7 +28,6 @@ from flagquantum.runtime.results.counts import (
     expectation_z_from_counts,
     hamiltonian_expectation_from_counts,
 )
-from flagquantum.testing import InMemoryRemoteTarget
 
 pytestmark = pytest.mark.integration
 
@@ -46,7 +46,7 @@ def test_create_deployment_package_exports_qasm_and_metadata():
     circuit = fq.Circuit(2)
     circuit.h(0).cx(0, 1)
 
-    package = fqd.create_deployment_package(
+    package = fqd_deployment.create_deployment_package(
         circuit,
         backend=CloudBackendProfile.simulator(2),
         name="bell_inference",
@@ -66,12 +66,12 @@ def test_create_deployment_package_exports_qasm_and_metadata():
 def test_deployment_name_is_optional_but_cannot_be_empty():
     circuit = fq.Circuit(1).x(0)
 
-    assert fqd.create_deployment_package(circuit).name == "flagquantum_job"
-    assert fqd.create_deployment_package(circuit, name="  bell test  ").name == (
-        "bell test"
-    )
+    assert fqd_deployment.create_deployment_package(circuit).name == "flagquantum_job"
+    assert fqd_deployment.create_deployment_package(
+        circuit, name="  bell test  "
+    ).name == ("bell test")
     with pytest.raises(ValueError, match="must not be empty"):
-        fqd.create_deployment_package(circuit, name="  ")
+        fqd_deployment.create_deployment_package(circuit, name="  ")
 
 
 def test_cloud_backend_profile_uses_qubit_capacity_with_wire_compatibility():
@@ -104,7 +104,7 @@ def test_target_backend_does_not_replace_deployment_name():
         },
     )
 
-    package = fqd.create_deployment_package(compiled, name="bell test")
+    package = fqd_deployment.create_deployment_package(compiled, name="bell test")
 
     assert package.name == "bell test"
     assert package.backend.name == "Dongling"
@@ -121,7 +121,9 @@ def test_deployment_package_uses_backend_topology():
         is_simulator=True,
     )
 
-    package = fqd.create_deployment_package(circuit, backend=backend, shots=16)
+    package = fqd_deployment.create_deployment_package(
+        circuit, backend=backend, shots=16
+    )
 
     assert package.ir.instructions[1].name == "swap"
     for instruction in package.ir.instructions:
@@ -140,7 +142,7 @@ def test_deployment_package_preserves_auto_routing_selection_evidence():
         is_simulator=True,
     )
 
-    package = fqd.create_deployment_package(
+    package = fqd_deployment.create_deployment_package(
         circuit,
         backend=backend,
         routing_strategy="auto",
@@ -177,7 +179,9 @@ def test_deployment_reuses_compatible_compiled_routing_plan():
         is_simulator=True,
     )
 
-    package = fqd.create_deployment_package(compiled.to_ir(), backend=backend)
+    package = fqd_deployment.create_deployment_package(
+        compiled.to_ir(), backend=backend
+    )
 
     assert package.metadata["routing_reused"] is True
     assert package.metadata["routing_plan"]["strategy"] == "persistent_layout"
@@ -218,7 +222,7 @@ def test_deployment_accepts_the_sabre_planner_the_automatic_choice_picks() -> No
         is_simulator=True,
     )
 
-    package = fqd.create_deployment_package(
+    package = fqd_deployment.create_deployment_package(
         circuit, backend=backend, routing_strategy="auto"
     )
 
@@ -249,7 +253,7 @@ def test_deployment_accepts_the_sabre_planner_the_automatic_choice_picks() -> No
     )
 
     with pytest.raises(DeploymentRoutingEvidenceError, match="unsupported routing"):
-        fqd.create_deployment_package(
+        fqd_deployment.create_deployment_package(
             circuit, backend=backend, routing_strategy="sabre_layout"
         )
 
@@ -267,7 +271,7 @@ def test_deployment_preserves_compiler_bound_target_and_submission_options():
         },
     )
 
-    package = fqd.create_deployment_package(compiled, shots=1024)
+    package = fqd_deployment.create_deployment_package(compiled, shots=1024)
 
     assert package.backend.provider == "quafu"
     assert package.backend.name == "ScQ-P10"
@@ -307,7 +311,9 @@ def test_qcis_backend_package_gets_qcis_metadata_automatically():
         supports_qcis=True,
     )
 
-    package = fqd.create_deployment_package(circuit, backend=backend, shots=32)
+    package = fqd_deployment.create_deployment_package(
+        circuit, backend=backend, shots=32
+    )
 
     assert package.metadata["target_provider"] == "tianyan"
     assert package.metadata["qcis"].startswith("Y2M Q0")
@@ -321,7 +327,7 @@ def test_local_provider_runs_packaged_circuit():
     provider = InMemoryRemoteTarget()
     backend = provider.list_devices(n_qubits=2)[0]
 
-    result = fqd.deploy_circuit(circuit, provider, backend=backend, shots=32)
+    result = fqd_deployment.deploy_circuit(circuit, provider, backend=backend, shots=32)
 
     assert result.handle.provider == "local"
     assert (
@@ -369,7 +375,7 @@ def test_deploy_circuit_preserves_target_compiled_ir(monkeypatch):
         "flagquantum.runtime.planner.deployment.compile_program", must_not_compile
     )
 
-    result = fqd.deploy_circuit(compiled, provider, shots=16)
+    result = fqd_deployment.deploy_circuit(compiled, provider, shots=16)
     package = provider._packages[result.handle.task_id]
 
     assert sum(result.counts.values()) == 16
@@ -400,7 +406,7 @@ def test_trained_circuit_can_be_packaged_for_inference():
     result = run_vqe(builder, theta, hamiltonian, steps=5, lr=0.1)
     trained_circuit = builder(result.parameters)
     optimized = result.parameters.detach()
-    package = fqd.create_deployment_package(
+    package = fqd_deployment.create_deployment_package(
         trained_circuit,
         backend=CloudBackendProfile.simulator(2),
         name="trained_vqe_inference",
@@ -434,7 +440,7 @@ def test_symbolic_parameter_template_binds_optimized_values_for_deployment():
         supports_openqasm=False,
         supports_qcis=True,
     )
-    package = fqd.create_deployment_package(
+    package = fqd_deployment.create_deployment_package(
         trained_circuit,
         backend=backend,
         metadata={"optimized_parameters": optimized.tolist()},
@@ -448,14 +454,14 @@ def test_symbolic_parameter_template_binds_optimized_values_for_deployment():
 
 
 def test_deployment_subsystem_is_top_level_easy_to_use():
-    assert deployment.CloudBackendProfile is CloudBackendProfile
+    assert deployment_package.CloudBackendProfile is CloudBackendProfile
 
 
 @pytest.mark.parametrize("field", ("qasm", "shots", "routing_evidence"))
 def test_provider_rejects_tampered_deployment_package(field):
     provider = InMemoryRemoteTarget()
     backend = provider.list_devices(n_qubits=2)[0]
-    package = fqd.create_deployment_package(
+    package = fqd_deployment.create_deployment_package(
         fq.Circuit(2).h(0).cx(0, 1),
         backend=backend,
         shots=8,
@@ -481,7 +487,7 @@ def test_qcis_native_program_is_bound_to_deployment_identity():
         supports_openqasm=False,
         supports_qcis=True,
     )
-    package = fqd.create_deployment_package(
+    package = fqd_deployment.create_deployment_package(
         fq.Circuit(2).h(0).cx(0, 1),
         backend=backend,
     )
@@ -497,7 +503,7 @@ def test_qcis_native_program_is_bound_to_deployment_identity():
 def test_deployment_result_rejects_broken_receipt_chain(field):
     provider = InMemoryRemoteTarget()
     backend = provider.list_devices(n_qubits=2)[0]
-    result = fqd.deploy_circuit(
+    result = fqd_deployment.deploy_circuit(
         fq.Circuit(2).x(0),
         provider,
         backend=backend,

@@ -12,7 +12,7 @@ import torch
 
 import flagquantum as fq
 from flagquantum import synth
-from flagquantum.compiler._construction.scheduling.selection import (
+from flagquantum.compiler.construction.scheduling.selection import (
     select_register_program,
 )
 from flagquantum.core.ir import Instruction

@@ -15,7 +15,7 @@ import pytest
 import flagquantum as fq
 import flagquantum.errors as fqe
 import flagquantum.runtime.dynamic.conformance as fqdc
-from flagquantum.compute.remote.packages import CloudBackendProfile
+from flagquantum.compute.remote.package import CloudBackendProfile
 from flagquantum.dynamic import DynamicCircuit
 
 pytestmark = pytest.mark.unit
@@ -67,8 +67,8 @@ def test_contract_reuses_authorities_without_public_schema_changes() -> None:
             "flagquantum.runtime.dynamic.conformance.DynamicFeatureSet"
         ),
         "target_capability_authority": "flagquantum.core.target_capabilities",
-        "provider_projection": "flagquantum.deployment.CloudBackendProfile",
-        "provider_boundary": "flagquantum.remote.qpu",
+        "provider_projection": "flagquantum.compute.remote.package.CloudBackendProfile",
+        "provider_boundary": "flagquantum.compute.remote.qpu",
         "execution": "flagquantum.run",
         "result": "flagquantum.ExecutionResult",
     }
@@ -175,7 +175,7 @@ def test_candidate_target_stays_closed_before_provider_import(
         fromlist: object = (),
         level: int = 0,
     ) -> object:
-        if name.startswith("flagquantum.remote.qpu"):
+        if name.startswith("flagquantum.compute.remote.qpu"):
             imported.append(name)
         return original_import(name, globals, locals, fromlist, level)
 

@@ -2,10 +2,10 @@
 
 import pytest
 
-from flagquantum.compiler._construction.codegen.registers import (
+from flagquantum.compiler.construction.codegen.registers import (
     schedule_register_program,
 )
-from flagquantum.compiler.frontends._structured.verifier import HybridVerificationError
+from flagquantum.compiler.frontends.structured.verifier import HybridVerificationError
 from tests.register_program_cases import Registers
 
 pytestmark = pytest.mark.unit

@@ -51,6 +51,7 @@ ROOT = Path(__file__).resolve().parents[2]
 LANE_SELECTORS = frozenset(
     {
         "smoke",
+        "ftqc_reference",
         "unit",
         "integration",
         "distributed_cpu",

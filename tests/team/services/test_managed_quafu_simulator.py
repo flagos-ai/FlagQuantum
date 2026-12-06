@@ -9,7 +9,7 @@ from flagquantum.core.noise_profile import (
     GateDuration,
     QubitNoiseCalibration,
 )
-from flagquantum.services import (
+from flagquantum.runtime.managed_simulator import (
     managed_quafu_simulator_device,
     run_managed_quafu_simulator,
 )

@@ -4,7 +4,7 @@ import ast
 import re
 from dataclasses import dataclass
 
-from flagquantum.compiler.frontends._structured.model import SourceLocation
+from flagquantum.compiler.frontends.structured.model import SourceLocation
 
 from .syntax import MAX_BYTES, Token, reject
 

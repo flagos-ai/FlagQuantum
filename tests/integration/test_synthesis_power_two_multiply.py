@@ -8,9 +8,9 @@ import torch
 
 import flagquantum as fq
 from flagquantum import synth
-from flagquantum.compiler._construction.codegen.arithmetic import schedule_arithmetic
-from flagquantum.compiler._construction.frontend.python import capture
-from flagquantum.compiler.frontends._structured.verifier import HybridVerificationError
+from flagquantum.compiler.construction.codegen.arithmetic import schedule_arithmetic
+from flagquantum.compiler.frontends.python.python import capture
+from flagquantum.compiler.frontends.structured.verifier import HybridVerificationError
 from flagquantum.errors import PlanningError
 from tests.integration.test_construction_addition_execution import _encode
 from tests.synthesis_workflow_helpers import check_state

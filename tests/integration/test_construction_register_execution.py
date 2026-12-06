@@ -8,13 +8,13 @@ import pytest
 import torch
 
 import flagquantum as fq
-from flagquantum.compiler._construction.frontend.python import capture
-from flagquantum.compiler._construction.scheduling.selection import (
+from flagquantum.compiler.construction.scheduling.selection import (
     ConstructionBudget,
     Selection,
     select_register_program,
 )
-from flagquantum.compiler._construction.scheduling.target import Target
+from flagquantum.compiler.construction.scheduling.target import Target
+from flagquantum.compiler.frontends.python.python import capture
 from flagquantum.compiler.topology.coupling import CouplingMap
 from tests.register_program_cases import (
     Registers,

@@ -26,8 +26,8 @@ from examples.synthesis.tutorials.workshops.combinatorial_workshop.combinatorial
 )
 from flagquantum import synth
 from flagquantum.compiler import estimate_resources
-from flagquantum.compiler._construction.frontend.python import _QuantumFunction
-from flagquantum.compiler.frontends._structured.verifier import HybridVerificationError
+from flagquantum.compiler.frontends.python.python import _QuantumFunction
+from flagquantum.compiler.frontends.structured.verifier import HybridVerificationError
 from flagquantum.errors import PlanningError
 from tests.team.compiler.test_construction_python_program import program_definition
 

@@ -7,9 +7,9 @@ from collections.abc import Sequence
 
 import torch
 
+from flagquantum.core.ir.circuit import Instruction
 from flagquantum.core.operators.schema import canonical_opcode
 
-from ...core.ir import Instruction
 from ..gate_matrix import (
     gate_matrix as _gate_matrix,
 )
@@ -698,6 +698,12 @@ def _apply_matrix(
     layout: tuple[tuple[int, ...], tuple[int, ...]] | None = None,
 ) -> torch.Tensor:
     wires = tuple(wires)
+    if state.is_cuda and matrix.ndim == 3:
+        from .forward_variant_dispatch import _try_apply_batched_matrix
+
+        dispatched = _try_apply_batched_matrix(state, matrix, wires, n_wires)
+        if dispatched is not None:
+            return dispatched
     if (
         len(wires) == 1
         and state.device.type == "flagos"
@@ -927,6 +933,12 @@ def _apply_fixed_permutation(
 ) -> torch.Tensor:
     """Apply fixed basis permutations without constructing gate matrices."""
 
+    if state.is_cuda and name in {"cx", "swap"}:
+        from .forward_variant_dispatch import _try_apply_packed_permutation
+
+        dispatched = _try_apply_packed_permutation(state, name, wires, n_wires)
+        if dispatched is not None:
+            return dispatched
     tensor = state.reshape((state.shape[0],) + (2,) * n_wires)
     if name == "x":
         return torch.flip(tensor, dims=(int(wires[0]) + 1,)).reshape(state.shape)

@@ -124,7 +124,7 @@ schemas, connectivity is normalised to undirected edges a `CouplingMap` can hold
 and facts a provider may not state about its own product are rejected. A declaration
 is data, so nothing is registered and no FlagQuantum module changes to accept a device.
 
-`flagquantum.remote.emulation.emulate_declared_target(program, *, extension, ...)`
+`flagquantum.compute.remote.emulation.emulate_declared_target(program, *, extension, ...)`
 is the one call that goes from that declaration to a result. It validates the
 declaration, selects the device, builds the same target profile `emulate` takes, and
 then compiles and runs locally: the provider's capacity, gate set, connectivity,

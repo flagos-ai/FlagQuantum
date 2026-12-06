@@ -12,7 +12,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict
 
-from flagquantum.core.ir import CircuitIR, ensure_circuit_ir
+from flagquantum.core.ir.circuit import CircuitIR, ensure_circuit_ir
 from flagquantum.core.measurement import OutputRequest, lower_outputs
 
 if TYPE_CHECKING:

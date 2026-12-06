@@ -59,7 +59,7 @@ SKIPPED_DIRECTORIES = frozenset(
 CANONICAL_KIND = "flagquantum.circuit_ir"
 
 EXPECTED_SCHEMA = "flagquantum.multi_level_ir_internal_contract"
-EXPECTED_VERSION = "0.5"
+EXPECTED_VERSION = "0.9"
 EXPECTED_STATUS = "implementation_authorized"
 EXPECTED_OWNER = "core"
 EXPECTED_PUBLIC_LEVEL = "circuit"
@@ -71,8 +71,8 @@ EXPECTED_SUPPORT_STATES = (
     "invalid_input",
 )
 EXPECTED_FORBIDDEN_STATES = ("best_effort",)
-EXPECTED_VALUE_KINDS = ("bool", "index", "scalar", "tensor", "qubit")
-EXPECTED_LINEAR_VALUE_KINDS = ("qubit",)
+EXPECTED_VALUE_KINDS = ("bool", "index", "scalar", "tensor", "qubit", "register")
+EXPECTED_LINEAR_VALUE_KINDS = ("qubit", "register")
 EXPECTED_TERMINATORS = ("return", "branch")
 EXPECTED_PHYSICAL_PROFILES = [
     {
@@ -155,6 +155,23 @@ INTERNAL_ONLY_NAMES = (
 # function that must exist in WITNESS_TESTS. A rule absent from this mapping
 # fails the gate, which is what stops a new rule from being written as prose.
 RULE_READERS: dict[str, tuple[str, ...]] = {
+    "logical_registers": (
+        "test_logical_register_calls_keep_fixed_point_metadata",
+        "test_approved_signed_fixed_storage_authorizes_physical_lowering",
+        "test_approved_known_size_symbolic_fraction_retains_raw_physical_storage",
+    ),
+    "register_workspace": (
+        "test_register_workspace_keeps_zero_width_ownership",
+        "test_register_workspace_requires_explicit_dirty_flags",
+    ),
+    "register_rebindings": (
+        "test_register_rebindings_preserve_zero_width_ownership",
+        "test_register_rebindings_reject_declared_width_tampering",
+    ),
+    "finite_calls": (
+        "test_finite_calls_use_explicit_returns",
+        "test_finite_calls_reject_unreachable_cycles",
+    ),
     "level_entry_and_exit": (
         "tool:realized_exits_are_declared",
         "test_lower_to_level_realizes_only_declared_exits",

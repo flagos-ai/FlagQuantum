@@ -17,12 +17,12 @@ import pytest
 import torch
 
 import flagquantum as fq
-import flagquantum.lindblad as fql
+import flagquantum.runtime.evolution as fql
 from flagquantum.core.ir import MeasurementNode
 from flagquantum.core.measurement import OutputRequest, expectation, lower_outputs
 from flagquantum.errors import CapabilityError
 from flagquantum.runtime.evolution._plan import build_lindblad_plan
-from flagquantum.simulation.dynamics.lindblad import EvolutionValidationError
+from flagquantum.simulation.dynamics.lindblad.evolution import EvolutionValidationError
 
 pytestmark = pytest.mark.unit
 

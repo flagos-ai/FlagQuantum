@@ -9,6 +9,7 @@ import re
 import sqlite3
 import subprocess
 import sys
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -23,7 +24,7 @@ CEILING = 8
 BUCKETS = frozenset(f"flagquantum-gh-{slot}" for slot in range(CEILING))
 TRUSTED_CPU_ROUTE = "${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'flagquantum-cpu-general' || 'ubuntu-latest' }}"
 BW_CPU_ROUTE = "${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'flagquantum-bw1100-cpu' || 'ubuntu-latest' }}"
-A800_CPU_ROUTE = '${{ fromJSON((github.event_name != \'pull_request\' || github.event.pull_request.head.repo.full_name == github.repository) && \'["self-hosted","linux","x64","flagquantum-cpu"]\' || \'["ubuntu-latest"]\') }}'
+A800_CPU_ROUTE = '${{ fromJSON((github.event_name != \'pull_request\' || github.event.pull_request.head.repo.full_name == github.repository) && \'["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]\' || \'["ubuntu-latest"]\') }}'
 BOUNDED_PYTEST_ADDOPTS = "-n 16 --dist=worksteal --durations=50"
 
 _MATRIX_REFERENCE = re.compile(r"\$\{\{\s*matrix\.([A-Za-z0-9_-]+)\s*\}\}")
@@ -66,7 +67,7 @@ def _groups(job: dict[str, object]) -> set[str]:
         r"\$\{\{ \(github\.event_name (?:!= 'pull_request' \|\||== 'pull_request' &&) "
         r"github\.event\.pull_request\.head\.repo\.full_name == github\.repository\) "
         r"&& format\('(?:a100-cpu|self-hosted)-\{0\}-[a-z0-9-]+-\{1\}', "
-        r"github\.run_id, strategy\.job-index \|\| 0\) \|\| 'gh' \}\}",
+        r"github\.run_id, (?:strategy\.job-index \|\| 0|matrix\.shard)\) \|\| 'gh' \}\}",
         "gh",
         group,
     )
@@ -76,7 +77,12 @@ def _groups(job: dict[str, object]) -> set[str]:
     strategy = job.get("strategy")
     matrix = strategy.get("matrix") if isinstance(strategy, dict) else None
     if matrix == "${{ fromJSON(needs.coverage-plan.outputs.matrix) }}":
-        matrix = {"include": [{"shard": i, "hosted-bucket": i % 8} for i in range(256)]}
+        matrix = {
+            "include": [
+                {"shard": i, "hosted-bucket": (0, 1, 2, 3, 4, 6, 7)[i % 7]}
+                for i in range(256)
+            ]
+        }
     assert isinstance(matrix, dict), f"{group}: job declares no matrix"
     values = matrix.get(reference.group(1))
     if values is None and isinstance(matrix.get("include"), list):
@@ -103,6 +109,10 @@ def _steps(workflow: str, job_name: str) -> list[dict[str, object]]:
     assert isinstance(steps, list), f"{workflow}:{job_name}: no steps"
     assert all(isinstance(step, dict) for step in steps)
     return steps
+
+
+def _normalized_route(route: object) -> str:
+    return " ".join(str(route).split()).replace("( ", "(").replace(" )", ")")
 
 
 def test_the_scan_finds_the_github_hosted_jobs_it_is_meant_to_police() -> None:
@@ -184,7 +194,12 @@ def test_cpu_pytest_tiers_use_sixteen_bounded_work_stealing_workers() -> None:
         if not definition.get("needs")
     ] == ["pre-commit", "prepare-source"]
     tier_steps = []
-    for job in ("cpu-core", "cpu-core-3-12-tests", "cpu-runtime"):
+    for job in (
+        "cpu-core",
+        "cpu-core-integration-tests",
+        "cpu-core-3-12-tests",
+        "cpu-runtime",
+    ):
         definition = _document("ci.yml")["jobs"][job]
         assert definition["timeout-minutes"] == (60 if job == "cpu-runtime" else 30)
         assert definition["needs"] == "prepare-source"
@@ -209,7 +224,10 @@ def test_cpu_pytest_tiers_use_sixteen_bounded_work_stealing_workers() -> None:
         assert "python -m pip check" in commands
         assert 'test "$sha" = "$GITHUB_SHA"' in commands
         assert 'git checkout --force --detach "$sha"' in commands
-        assert 'test "$(git rev-parse HEAD)" = "$GITHUB_SHA"' in commands
+        assert (
+            'test "$(GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git rev-parse HEAD)" = "$GITHUB_SHA"'
+            in commands
+        )
         tier_steps.extend(
             step
             for step in _steps("ci.yml", job)
@@ -279,7 +297,7 @@ def test_migrated_cpu_jobs_keep_frameworks_and_processes_isolated(job: str) -> N
         )
         assert (
             _document("ci.yml")["jobs"]["coverage-plan"]["env"]["FQ_COVERAGE_SHARDS"]
-            == "256"
+            == "128"
         )
     else:
         assert "python tools/ci/ci_tier.py pr-distributed" in commands
@@ -316,6 +334,183 @@ def test_dependency_bounds_retain_the_full_matrix_on_isolated_cpu_runners() -> N
     assert "--no-deps" not in project["run"]
 
 
+def test_reference_shards_use_independent_trusted_capacity() -> None:
+    job = _document("ci.yml")["jobs"]["ftqc-reference"]
+    rows = job["strategy"]["matrix"]["include"]
+    assert [row["shard"] for row in rows] == list(range(32))
+    assert "max-parallel" not in job["strategy"]
+    assert _normalized_route(job["runs-on"]) == _normalized_route(A800_CPU_ROUTE)
+    assert all(
+        row["hosted-bucket"] == (0, 1, 2, 3, 4, 6, 7)[row["shard"] % 7] for row in rows
+    )
+    concurrency = job["concurrency"]["group"]
+    assert (
+        "format('self-hosted-{0}-ftqc-reference-{1}', github.run_id, matrix.shard)"
+        in (concurrency)
+    )
+    assert "|| 'gh'" in concurrency
+    assert "-${{ matrix.hosted-bucket }}" in concurrency
+    assert job["timeout-minutes"] == 90
+    assert job["env"]["COVERAGE_CORE"] == "sysmon"
+    reference_tests = next(
+        step for step in job["steps"] if step.get("id") == "reference-tests"
+    )
+    assert "FQ_PYTEST_WORKERS:?" in reference_tests["run"]
+    assert "if (( workers > 4 )); then" in reference_tests["run"]
+    assert (
+        'export NUMBA_NUM_THREADS="$((FQ_PYTEST_WORKERS / workers))"'
+        in reference_tests["run"]
+    )
+    assert (
+        'export PYTEST_ADDOPTS="-n $workers $PYTEST_ADDOPTS"' in reference_tests["run"]
+    )
+    assert "-n 2" not in reference_tests["env"]["PYTEST_ADDOPTS"]
+
+
+def test_reference_environment_is_produced_once_and_restored_offline() -> None:
+    jobs = _document("ci.yml")["jobs"]
+    producer = jobs["ftqc-reference-plan"]
+    assert producer["outputs"] == {
+        "environment-artifact-id": "${{ steps.reference-environment.outputs.artifact-id }}",
+        "graphviz-artifact-id": "${{ steps.graphviz-environment.outputs.artifact-id }}",
+    }
+    installation = next(
+        step["run"]
+        for step in producer["steps"]
+        if step.get("name") == "Install independent FTQC references for collection"
+    )
+    assert installation.count("python -m pip install") == 1
+    assert "--print-test-environment ftqc-reference)" in installation
+    assert "--print-test-environment ftqc-reference-packaging)" in installation
+    assert "python -m pip check" in installation
+    assert (
+        sum(
+            step.get("uses") == "./.github/actions/prepare-ftqc-reference-inputs"
+            for job in jobs.values()
+            for step in job["steps"]
+        )
+        == 1
+    )
+    uploads = {
+        step["id"]: step
+        for step in producer["steps"]
+        if step.get("uses") == "./.github/actions/upload-artifact"
+        and step["with"]["name"].startswith("reference-environment-")
+    }
+    assert set(uploads) == {"reference-environment", "graphviz-environment"}
+    assert uploads["graphviz-environment"]["with"]["name"] == (
+        "reference-environment-graphviz-${{ github.sha }}-${{ github.run_attempt }}"
+    )
+    assert uploads["reference-environment"]["with"]["name"] == (
+        "reference-environment-full-${{ github.sha }}-${{ github.run_attempt }}"
+    )
+    pack = next(
+        step["run"]
+        for step in producer["steps"]
+        if step.get("name") == "Seal the shared reference environment"
+    )
+    assert pack.count("python -m tools.ci.ci_reference_environment pack") == 1
+    assert "--profile full" in pack
+    consumer = jobs["ftqc-reference"]["steps"]
+    assert not any("pip install" in step.get("run", "") for step in consumer)
+    actions = [step.get("uses") for step in consumer]
+    restore = next(
+        step
+        for step in consumer
+        if step.get("uses") == "./.github/actions/restore-ftqc-reference-environment"
+    )
+    assert restore["with"] == {
+        "artifact-id": "${{ needs.ftqc-reference-plan.outputs.environment-artifact-id }}",
+        "profile": "full",
+        "token": "${{ github.token }}",
+    }
+    assert "./.github/actions/prepare-ftqc-reference-inputs" not in actions
+    assert "./.github/actions/install-cpu-torch" not in actions
+    graphviz_consumer = jobs["graphviz-render"]["steps"]
+    graphviz_restore = next(
+        step
+        for step in graphviz_consumer
+        if step.get("uses") == "./.github/actions/restore-ftqc-reference-environment"
+    )
+    assert graphviz_restore["with"] == {
+        "artifact-id": "${{ needs.ftqc-reference-plan.outputs.graphviz-artifact-id }}",
+        "profile": "graphviz",
+        "token": "${{ github.token }}",
+    }
+    action = yaml.safe_load(
+        (
+            ROOT / ".github/actions/restore-ftqc-reference-environment/action.yml"
+        ).read_text()
+    )
+    download = action["runs"]["steps"][0]
+    assert download["env"]["GH_TOKEN"] == "${{ inputs.token }}"
+    assert download["env"]["FQ_REFERENCE_ARTIFACT_ID"] == "${{ inputs.artifact-id }}"
+    assert download["env"]["FQ_REFERENCE_PROFILE"] == "${{ inputs.profile }}"
+    assert (
+        "env -u LD_LIBRARY_PATH /usr/bin/python3 -m tools.ci.ci_reference_environment download"
+        in download["run"]
+    )
+    assert "python -m tools.ci.ci_reference_environment restore" in download["run"]
+    assert download["run"].count('--profile "$FQ_REFERENCE_PROFILE"') == 2
+    assert 'if [ "$FQ_REFERENCE_PROFILE" = full ]' in download["run"]
+    assert 'elif [ "$FQ_REFERENCE_PROFILE" = graphviz ]' in download["run"]
+    assert "import graphviz, numpy, pydot, pytest, qualtran, torch" in download["run"]
+    bootstrap = next(
+        step
+        for step in consumer
+        if step.get("uses", "").startswith("actions/setup-python@")
+    )
+    assert bootstrap["env"]["PIP_REQUIRE_VIRTUALENV"] == "false"
+    isolation = next(
+        step
+        for step in consumer
+        if step.get("uses") == "./.github/actions/isolated-python"
+    )
+    assert isolation["with"]["inherit-installed-dependencies"] == "false"
+
+
+def test_browser_tests_fetch_only_their_frozen_assets() -> None:
+    job = _document("ci.yml")["jobs"]["browser-tests"]
+    assert job["needs"] == ["prepare-source", "coverage-plan"]
+    steps = _steps("ci.yml", "browser-tests")
+    actions = [step.get("uses") for step in steps]
+    assert "./.github/actions/prepare-browser-test-inputs" in actions
+    assert "./.github/actions/prepare-ftqc-reference-inputs" not in actions
+
+    commands = "\n".join(str(step.get("run", "")) for step in steps)
+    assert "-e '.[dev]'" not in commands
+    assert "tools/validation" not in commands
+    assert "benchmarks" not in commands
+    assert "--print-test-environment ftqc-reference" not in commands
+    assert "qualtran==0.7.0" in commands
+    assert "graphviz==0.20.3" not in commands
+    assert "import graphviz" not in commands
+    assert not any("setup-graphviz@" in str(action or "") for action in actions)
+
+    action = yaml.safe_load(
+        (ROOT / ".github/actions/prepare-browser-test-inputs/action.yml").read_text()
+    )
+    action_text = "\n".join(
+        str(step.get("run", "")) for step in action["runs"]["steps"]
+    )
+    assert "FLAGQUANTUM_REQUIRE_FTQC_DEPENDENCIES=1" in action_text
+    assert "bcb17bb25360ed68ce3bc084645db3e929799389" in action_text
+    for digest in (
+        "8731aa90a752d4fd252ea931f0527266da0c3934",
+        "ead9b24fc77b0a772e05f18280a734ddf65ee3a1",
+        "8c917ecf323e13c1ab3c1107c1963f33dec0123e",
+        "f2094bbf6141b359722c4fe454eb6c4b0f0e42cc10cc7af921fc158fceb86539",
+    ):
+        assert digest in action_text
+    assert "tools/ci/ftqc_source_inputs.py" not in action_text
+    assert "repomix" not in action_text
+
+    assert "browser-tests" in _document("ci.yml")["jobs"]["ci-complete"]["needs"]
+    coverage = _document("ci.yml")["jobs"]["coverage"]
+    assert "browser-tests" in coverage["needs"]
+    assert "graphviz-render" in coverage["needs"]
+
+
 def test_pull_requests_use_compatibility_smoke_on_older_python() -> None:
     document = _document("ci.yml")
     jobs = document.get("jobs")
@@ -330,10 +525,7 @@ def test_pull_requests_use_compatibility_smoke_on_older_python() -> None:
         if "pytest -m smoke" in str(step.get("run", ""))
         or "ci_tier.py pr-default" in str(step.get("run", ""))
     }
-    assert commands == {
-        "github.event_name == 'pull_request'": "python -m pytest -m smoke -q",
-        "github.event_name != 'pull_request'": "python tools/ci/ci_tier.py pr-default",
-    }
+    assert commands == {"": "python -m pytest -m smoke -q"}
 
 
 def test_python_312_required_check_aggregates_parallel_suites() -> None:
@@ -356,10 +548,17 @@ def test_expensive_cpu_runtime_proofs_run_once_on_the_newest_python() -> None:
     assert job["strategy"]["fail-fast"] is False
     rows = job["strategy"]["matrix"]["include"]
     assert [row["shard"] for row in rows] == list(range(128))
-    assert all(row["hosted-bucket"] == row["shard"] % 8 for row in rows)
-    assert all(row["runner"] == "flagquantum-a800-cpu" for row in rows[:32])
-    recipients = [row["runner"] for row in rows[32:]]
-    assert len(recipients) == len(set(recipients)) == 96
+    assert all(
+        row["hosted-bucket"] == (4 if row["shard"] % 8 == 5 else row["shard"] % 8)
+        for row in rows
+    )
+    assert all(row["runner"] == "flagquantum-a800-cpu" for row in rows[:30])
+    assert rows[30]["runner"] == "fq-bw1100-16-cpu15-validation"
+    assert rows[31]["runner"] == "fq-bw1100-2-cpu14-validation"
+    recipients = [
+        row["runner"] for row in rows if row["runner"] != "flagquantum-a800-cpu"
+    ]
+    assert len(recipients) == len(set(recipients)) == 92
     record = json.loads(
         (
             ROOT / "docs/development/migration/ci-cpu-cache-qualification.json"
@@ -384,6 +583,7 @@ def test_expensive_cpu_runtime_proofs_run_once_on_the_newest_python() -> None:
     assert all(
         row["run"] in {46010078828, 46010700562} and row["job"] > 0
         for row in record["qualified_slots"]
+        if row["runner"].startswith("fq-bw1100-")
     )
 
     budget = next(
@@ -432,7 +632,7 @@ def test_launched_distributed_steps_never_inherit_xdist_workers() -> None:
         assert not isinstance(env, dict) or "PYTEST_ADDOPTS" not in env
 
 
-def test_coverage_uses_the_same_bounded_work_stealing_policy() -> None:
+def test_coverage_uses_the_planned_bounded_xdist_policy() -> None:
     steps = [
         step
         for step in _steps("ci.yml", "coverage-shard")
@@ -443,7 +643,7 @@ def test_coverage_uses_the_same_bounded_work_stealing_policy() -> None:
         command = str(step.get("run", ""))
         for token in (
             "-n ${{ env.FQ_PYTEST_WORKERS }}",
-            "--dist=worksteal",
+            "--dist=${{ matrix.xdist_distribution }}",
             "--durations=50",
         ):
             assert token in command
@@ -478,7 +678,14 @@ def test_coverage_shards_are_combined_before_the_policy_is_enforced() -> None:
     )
 
     final = _github_hosted_jobs("ci.yml")["coverage"]
-    assert final.get("needs") == ["prepare-source", "coverage-plan", "coverage-shard"]
+    assert final.get("needs") == [
+        "prepare-source",
+        "coverage-plan",
+        "coverage-shard",
+        "browser-tests",
+        "ftqc-reference",
+        "graphviz-render",
+    ]
     assert final["runs-on"] == A800_CPU_ROUTE
     assert final["timeout-minutes"] == 20
     source_steps = final["steps"]
@@ -495,11 +702,15 @@ def test_coverage_shards_are_combined_before_the_policy_is_enforced() -> None:
         str(step.get("run", "")) for step in _steps("ci.yml", "coverage")
     )
     assert "needs.coverage-shard.result" in commands
+    assert "needs.browser-tests.result" in commands
+    assert "needs.ftqc-reference.result" in commands
+    assert "needs.graphviz-render.result" in commands
     download = next(step for step in source_steps if step.get("id") == "coverage-data")
     assert "python3 -I tools/ci/ci_coverage_artifacts.py" in download["run"]
     assert '--run-id "$GITHUB_RUN_ID"' in download["run"]
     assert '--source-sha "$GITHUB_SHA"' in download["run"]
     assert '--count "$FQ_COVERAGE_SHARDS"' in download["run"]
+    assert '--reference-count "$FQ_REFERENCE_SHARDS"' in download["run"]
     assert download["timeout-minutes"] == 4
     assert not download.get("continue-on-error", False)
     assert not any(step.get("id") == "coverage-data-retry" for step in source_steps)
@@ -520,16 +731,19 @@ def test_coverage_download_validation_refuses_partial_or_corrupt_inputs(
 ):
     directory = tmp_path / "coverage-data"
     directory.mkdir()
-    for i in range(count):
-        with sqlite3.connect(directory / f".coverage.{i}") as connection:
+    reference_count = 34
+    total = count + reference_count
+    for i in range(total):
+        with closing(sqlite3.connect(directory / f".coverage.{i}")) as connection:
             connection.execute("CREATE TABLE sample (value INTEGER)")
             connection.execute("INSERT INTO sample VALUES (1)")
+            connection.commit()
     if case == "missing":
         (directory / ".coverage.2").unlink()
     elif case == "corrupt":
         (directory / ".coverage.2").write_bytes(b"truncated sqlite database")
     elif case == "unexpected":
-        (directory / f".coverage.{count}").write_bytes(b"stale prior shard")
+        (directory / f".coverage.{total}").write_bytes(b"stale prior shard")
     before = {p.name: p.read_bytes() for p in directory.iterdir()}
     step = next(
         step
@@ -542,6 +756,7 @@ def test_coverage_download_validation_refuses_partial_or_corrupt_inputs(
         env={
             **os.environ,
             "FQ_COVERAGE_SHARDS": str(count),
+            "FQ_REFERENCE_SHARDS": str(reference_count),
             "FQ_COVERAGE_INPUTS": str(directory),
         },
         cwd=tmp_path,
@@ -551,7 +766,7 @@ def test_coverage_download_validation_refuses_partial_or_corrupt_inputs(
     )
     if case == "complete":
         assert result.returncode == 0, result.stderr
-        assert f"Validated all {count}" in result.stdout
+        assert f"Validated all {total}" in result.stdout
     else:
         assert result.returncode != 0
         assert (
@@ -608,11 +823,16 @@ def test_the_container_matrix_does_not_land_all_at_once() -> None:
         )
 
 
-def test_container_builds_cannot_hold_a_trusted_pull_request_ci_capacity_lock() -> None:
+def test_container_builds_share_capacity_only_with_reference_shards() -> None:
     publish = _document("publish-dev-container.yml")["jobs"]["publish"]
     build_groups = _groups(publish)
     assert len(build_groups) == publish["strategy"]["max-parallel"] == 2
+    reference = _document("ci.yml")["jobs"]["ftqc-reference"]
+    assert _normalized_route(A800_CPU_ROUTE) == _normalized_route(reference["runs-on"])
+    assert _groups(reference) & build_groups == build_groups
     for name, job in _github_hosted_jobs("ci.yml").items():
+        if name == "ftqc-reference":
+            continue
         # Trusted pool jobs have independent locks, checked by the CPU routing
         # policy; their hosted fallback is only used by fork pull requests.
         if "flagquantum-cpu" in str(job["runs-on"]):
@@ -661,7 +881,10 @@ def test_native_fermion_uses_isolated_cpu_capacity_for_trusted_changes() -> None
     )
     assert 'test "$sha" = "$GITHUB_SHA"' in commands
     assert 'git checkout --force --detach "$sha"' in commands
-    assert 'test "$(git rev-parse HEAD)" = "$GITHUB_SHA"' in commands
+    assert (
+        'test "$(GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git rev-parse HEAD)" = "$GITHUB_SHA"'
+        in commands
+    )
     assert "importlib.util.find_spec(name) is None" in commands
     assert "tests/integration/test_native_chemistry_driver.py" in commands
     assert _document("ci.yml")["jobs"]["package"]["runs-on"] == "ubuntu-22.04"
@@ -680,15 +903,8 @@ def test_full_ci_runs_once_per_pr_and_remains_manually_available() -> None:
     ci = _document("ci.yml")
     events = ci.get("on", ci.get(True))
     assert set(events) == {"pull_request", "workflow_dispatch"}
-    assert events["pull_request"] == {
-        "branches": [
-            "main",
-            "refactor/qec-restructure-*",
-            "refactor/compute-local-memory-owner",
-            "refactor/structure-*",
-            "refactor/root-tool-ownership",
-        ]
-    }
+    # Stacked PRs can target fix/performance branches as well as main.
+    assert events["pull_request"] is None
     manual = _document("pre-commit.yaml")
     assert set(manual.get("on", manual.get(True))) == {"workflow_dispatch"}
     gpu = _document("local-gpu.yml")
@@ -769,11 +985,24 @@ def test_queue_uses_full_integration_suites_and_preserves_required_check_names()
     for name, job in jobs.items():
         expected = "${{ always() }}" if name == "ci-complete" else "${{ !cancelled() }}"
         assert job.get("if") in (None, expected)
-    core_steps = _steps("ci.yml", "cpu-core")
     full = next(
-        s for s in core_steps if s.get("run") == "python tools/ci/ci_tier.py pr-default"
+        step
+        for step in _steps("ci.yml", "cpu-core-integration-tests")
+        if str(step.get("run", "")).startswith("python tools/ci/ci_tier.py pr-default")
     )
-    assert full["if"] == "github.event_name != 'pull_request'"
+    assert (
+        full["run"]
+        == "python tools/ci/ci_tier.py pr-default --shard-count 32 --shard-index ${{ matrix.shard }}"
+    )
+    assert "if" not in full
+    integration_rows = jobs["cpu-core-integration-tests"]["strategy"]["matrix"][
+        "include"
+    ]
+    for version in ("3.10", "3.11"):
+        rows = [row for row in integration_rows if row["python-version"] == version]
+        assert sorted(row["shard"] for row in rows) == list(range(32))
+        assert not any("runner" in row for row in rows)
+    assert "flagquantum-core-qualified" in jobs["cpu-core-integration-tests"]["runs-on"]
     coverage = next(
         s
         for s in _steps("ci.yml", "coverage-shard")
@@ -818,14 +1047,34 @@ def test_pr_gate_template_preserves_strict_checks_without_a_merge_queue() -> Non
 
 @pytest.mark.parametrize("result", ["success", "failure", "cancelled", "skipped"])
 @pytest.mark.parametrize(
-    "upstream", ["cpu-core-3-12-tests", "cpu-runtime", "coverage-shard"]
+    "upstream",
+    [
+        "cpu-core-3-12-tests",
+        "cpu-runtime",
+        "coverage-shard",
+        "browser-tests",
+        "ftqc-reference",
+        "graphviz-render",
+    ],
 )
 def test_integration_aggregation_never_accepts_an_unsuccessful_suite(
     result: str, upstream: str
 ) -> None:
-    job = "coverage" if upstream == "coverage-shard" else "cpu-core-3-12"
+    job = (
+        "coverage"
+        if upstream
+        in ("coverage-shard", "browser-tests", "ftqc-reference", "graphviz-render")
+        else "cpu-core-3-12"
+    )
     command = _steps("ci.yml", job)[0]["run"]
-    for name in ("cpu-core-3-12-tests", "cpu-runtime", "coverage-shard"):
+    for name in (
+        "cpu-core-3-12-tests",
+        "cpu-runtime",
+        "coverage-shard",
+        "browser-tests",
+        "ftqc-reference",
+        "graphviz-render",
+    ):
         command = command.replace(
             "${{ needs." + name + ".result }}",
             result if name == upstream else "success",
@@ -879,7 +1128,7 @@ def test_distributed_matrix_runs_both_complete_selections_and_one_rank_probe() -
     rows = job["strategy"]["matrix"]["include"]
     assert rows == [
         {"command": command, "shard": shard, "shards": count}
-        for command, count in [(0, 4), (1, 2)]
+        for command, count in [(0, 4), (1, 4)]
         for shard in range(count)
     ]
     assert job["strategy"]["fail-fast"] is False
@@ -931,7 +1180,7 @@ def test_coverage_data_stays_outside_the_source_tree_copied_by_mutation_tests():
     )
 
 
-def test_dependency_bounds_uses_checked_mirror_without_changing_torch_spec() -> None:
+def test_dependency_bounds_uses_explicit_mirror_without_changing_torch_spec() -> None:
     job = _document("ci.yml")["jobs"]["dependency-bounds"]
     isolated = next(
         step
@@ -941,7 +1190,7 @@ def test_dependency_bounds_uses_checked_mirror_without_changing_torch_spec() -> 
     assert isolated["with"] == {
         "torch-spec": "${{ matrix.torch }}",
         "inherit-installed-dependencies": "false",
-        "self-hosted-pypi-index": "https://mirrors.aliyun.com/pypi/simple",
+        "self-hosted-pypi-index": "https://pypi.tuna.tsinghua.edu.cn/simple",
         "seed-wheel-responses": "true",
     }
     assert any(
@@ -949,3 +1198,20 @@ def test_dependency_bounds_uses_checked_mirror_without_changing_torch_spec() -> 
         and step["with"]["torch-spec"] == "${{ matrix.torch }}"
         for step in job["steps"]
     )
+
+
+def test_source_and_fast_checks_have_capacity_outside_bulk_matrices() -> None:
+    entries = {
+        "ci.yml:pre-commit",
+        "ci.yml:prepare-source",
+        "local-gpu.yml:prepare-source",
+        "pre-commit.yaml:pre-commit",
+    }
+    found = _bucketed_jobs()
+    assert entries <= found.keys()
+    for key, job in found.items():
+        groups = _groups(job)
+        if key in entries:
+            assert groups == {"flagquantum-gh-5"}, key
+        else:
+            assert "flagquantum-gh-5" not in groups, key

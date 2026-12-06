@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from .schema import KernelEvidence
-from .statevector_gates import GATE_KERNELS
 
 
 def _evidence(
@@ -476,6 +475,22 @@ EVIDENCE: tuple[KernelEvidence, ...] = (
         ),
     ),
     _evidence(
+        "FQKI-TRITON-SV-001-C",
+        "tests/gpu/test_flagtree_statevector_variants.py::test_batched_matrix",
+    ),
+    _evidence(
+        "FQKI-TRITON-SV-009-B",
+        "tests/gpu/test_flagtree_statevector_variants.py::test_batched_matrix",
+    ),
+    _evidence(
+        "FQKI-TRITON-SV-002-B",
+        "tests/gpu/test_flagtree_statevector_variants.py::test_fixed_permutation",
+    ),
+    _evidence(
+        "FQKI-TRITON-SV-021-A",
+        "tests/gpu/test_flagtree_statevector_variants.py::test_fixed_permutation",
+    ),
+    _evidence(
         "FQKI-FLAGTREE-SV-001-A",
         "tests/gpu/test_flagtree_tle_statevector.py::test_flagtree_tle_local_1q_matches_pytorch",
         capability_tests=(
@@ -543,24 +558,6 @@ EVIDENCE: tuple[KernelEvidence, ...] = (
         gradient_tests=(
             "tests/unit/test_statevector_ry_fp64.py::test_rotation_derivatives",
         ),
-    ),
-    _evidence(
-        "FQKI-TRITON-SV-015-A",
-        "tests/gpu/flagtree/test_statevector_backend.py::test_basis_and_dense_matrix",
-    ),
-    *(
-        _evidence(
-            f"FQKI-TRITON-SV-{variant}",
-            "tests/gpu/flagtree/test_statevector_backend.py::test_basis_and_dense_matrix",
-        )
-        for variant in ("001-C", "009-B")
-    ),
-    *(
-        _evidence(
-            f"FQKI-TRITON-SV-{entry.variant}",
-            "tests/gpu/flagtree/test_statevector_backend.py::test_flagtree_named_gate",
-        )
-        for entry in GATE_KERNELS.values()
     ),
 )
 

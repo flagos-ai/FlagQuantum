@@ -16,12 +16,8 @@ with their owning domains.
 
 ## Implementation and public imports
 
-Implementations live in `flagquantum/compute/remote/`. The examples below retain
-the published `flagquantum.remote` imports; those facades preserve existing
-entry points and serialized identities, rather than a second implementation.
-Change adapter behavior here. The
-[compatibility record](../../../docs/development/migration/internal-forwarder-retirement.md)
-lists each retained facade and its public or serialization basis.
+Use `flagquantum.compute.remote` for remote jobs and provider adapters.
+See the [namespace cutover](../../../docs/development/migration/post-1084-structure-qualification.md#direct-namespace-cutover) for the former import paths.
 
 `emulation.py` owns extension SDK target-description adaptation. It invokes
 Compiler operations and the existing Runtime execution entry; it does not
@@ -31,19 +27,19 @@ algorithms in Simulation.
 
 ## Choose an adapter
 
-- [QPU adapters](qpu): import providers from `flagquantum.remote.qpu` for
+- [QPU adapters](qpu): import providers from `flagquantum.compute.remote.qpu` for
   quantum submissions, counts, and provider evidence.
 - [Remote compute](compute/README.md): import `JiudingClient` from
-  `flagquantum.remote.compute` for batch jobs and reusable Jiuding workspaces.
+  `flagquantum.compute.remote.compute` for batch jobs and reusable Jiuding workspaces.
 - [Local target emulation](emulation.py): import `emulate` from
-  `flagquantum.remote.emulation` to compile a program for a declared target and
+  `flagquantum.compute.remote.emulation` to compile a program for a declared target and
   run the compiled program here, without submitting anything.
 - [Quafu guide](../../../docs/guides/QUAFU_BACKEND.md): compiler, token, and hardware setup.
 - [Jiuding guide](../../../docs/guides/JIUDING.md): jobs, workspace execution, and recovery.
 
 ## Submit one program to several targets
 
-`flagquantum.remote.jobs.submit_to_targets` takes one program and a sequence of
+`flagquantum.compute.remote.jobs.submit_to_targets` takes one program and a sequence of
 targets, submits concurrently, and returns without waiting. Each target gets its
 own `RemoteJob` -- its own status, result, cancel, and receipt -- and the report
 lists the targets in the order the caller named them, not the order the network
@@ -61,18 +57,18 @@ streams is what this is for; capacity expansion is not.
 
 Offline evidence is `tests/api_contract/test_remote_job_fanout.py`, which drives
 the fan-out through a transport double. The function is not re-exported from
-`flagquantum.remote`: reach it by module path so it cannot be mistaken for a
+`flagquantum.compute.remote`: reach it by module path so it cannot be mistaken for a
 single submission.
 
 ## Emulate a target without submitting
 
-`flagquantum.remote.emulation.emulate` takes the same `CloudBackendProfile` an
-adapter would submit against. It builds a `TargetCapabilitySnapshot` from that
-declaration, runs the target's own legalization, routing, emission, and
-conformance passes, executes the compiled program on the local CPU, and returns
-the compilation evidence next to the result. It never contacts a provider and is
-not re-exported from `flagquantum.remote`, so a caller reaches it by module path
-and cannot mistake it for a submission.
+The documented entry points
+`flagquantum.compute.remote.emulation.emulate` and
+`flagquantum.compute.remote.emulation.emulate_declared_target` use
+[Runtime target emulation](../../runtime/target_emulation.py). The extension
+adapter validates declarations and converts them into target profiles. Runtime
+uses the profile to legalize, route, emit and verify the program, then executes
+it on the local CPU and reports compilation evidence alongside the result.
 
 The returned record keeps claims that are not the same kind of claim apart:
 
@@ -96,6 +92,10 @@ is still a simulation of that program and not of the hardware.
 Keep classical compute results distinct from the QPU shots/counts contract.
 A provider response must match its submitted program, target, and task; an
 ambiguous submission must not be silently retried.
+
+Runtime preflights detached Quafu requests and seals their deployment packages.
+The remote jobs entry point hands the sealed packages to the Quafu adapter
+and owns submission, receipt creation, status and result retrieval.
 
 `fq.submit([circuit0, circuit1], target="quafu:...", shots=1024)` creates one
 Quafu collection, not separate parent jobs. The first slice requires same-width

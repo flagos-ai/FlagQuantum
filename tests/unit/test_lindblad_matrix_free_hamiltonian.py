@@ -15,8 +15,8 @@ import torch
 import flagquantum as fq
 from flagquantum.core.operators.embedding import expand_operator
 from flagquantum.core.operators.observable import Observable, _PauliTerm
+from flagquantum.core.operators.superoperator import SuperOperator
 from flagquantum.errors import SerializationError
-from flagquantum.operators import SuperOperator
 from flagquantum.simulation import (
     EvolutionValidationError,
     amplitude_damping,

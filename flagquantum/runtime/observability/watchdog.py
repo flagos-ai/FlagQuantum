@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from types import FunctionType as _FunctionType
 
 
 @dataclass(frozen=True)
@@ -79,15 +78,3 @@ class PhaseAwareWatchdog:
 
 
 __all__ = ("ProgressSnapshot", "StallDiagnosis", "PhaseAwareWatchdog")
-
-# Existing public class and method payloads retain their original import locators.
-for _public_type in (ProgressSnapshot, StallDiagnosis, PhaseAwareWatchdog):
-    _public_type.__module__ = "flagquantum.testing.watchdog"
-    for _public_member in vars(_public_type).values():
-        if (
-            isinstance(_public_member, _FunctionType)
-            and _public_member.__module__ == __name__
-        ):
-            _public_member.__module__ = "flagquantum.testing.watchdog"
-
-del _public_type, _public_member, _FunctionType

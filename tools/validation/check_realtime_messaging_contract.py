@@ -6,7 +6,7 @@ payload type system, the status vocabulary, the function-id hash, and the
 device-call abstraction, so a hardware partner can implement a channel without
 reading this repository's source. A contract nobody reads is decoration, so this
 gate is its reader: every section of the contract is reconciled with
-``flagquantum.realtime`` rather than with a second copy of the same
+``flagquantum.compute.realtime`` rather than with a second copy of the same
 numbers.
 
 Two claims are checked against sources outside this repository, because a

@@ -172,6 +172,7 @@ jobs:
           root="$(mktemp -d "$RUNNER_TEMP/fq-source.XXXXXXXX")"
           echo "path=$root/input" >> "$GITHUB_OUTPUT"
           echo "FQ_CI_SOURCE_DIR=$root/input" >> "$GITHUB_ENV"
+          echo "FQ_CI_INDEX_FILE=$root/runner.index" >> "$GITHUB_ENV"
       - &source_transport_1
         uses: actions/download-artifact@v8.0.2
         id: source-incremental-download
@@ -185,14 +186,14 @@ jobs:
         name: Recover source artifact using verified HTTP/1 transport
         id: source-incremental-retry
         if: ${{ !cancelled() && steps.source-incremental-download.outcome == 'failure' }}
-        timeout-minutes: 2
+        timeout-minutes: 7
         env:
           GH_TOKEN: ${{ github.token }}
           FQ_CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           FQ_CI_SOURCE_ARTIFACT: ci-source-incremental-${{ needs.prepare-source.outputs.artifact-key }}
           FQ_CI_SOURCE_OUTPUT: "${{ steps.source-stage.outputs.path }}-incremental-retry"
         run: &source_artifact_retry_loader |
-          timeout --kill-after=5s 110s python3 - <<'PYTHON'
+          timeout --kill-after=5s 415s python3 - <<'PYTHON'
           import hashlib
           import json
           import os
@@ -200,6 +201,8 @@ jobs:
           import sys
           import tempfile
           from pathlib import Path
+          from http.client import IncompleteRead, RemoteDisconnected
+          from urllib.error import HTTPError, URLError
           from urllib.request import Request, urlopen
 
           owner, repository = os.environ["GITHUB_REPOSITORY"].split("/", 1)
@@ -217,8 +220,19 @@ jobs:
               headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"],
                        "Content-Type": "application/json"},
           )
-          with urlopen(request, timeout=15) as response:
-              result = json.load(response)
+          for attempt in range(3):
+              try:
+                  with urlopen(request, timeout=10) as response:
+                      result = json.load(response)
+                  break
+              except HTTPError as error:
+                  if error.code not in (408, 429) and not 500 <= error.code <= 599:
+                      raise
+                  if attempt == 2:
+                      raise
+              except (URLError, RemoteDisconnected, IncompleteRead, TimeoutError):
+                  if attempt == 2:
+                      raise
           if result.get("errors"):
               raise ValueError("GitHub rejected the source retry helper query")
           metadata = result["data"]["repository"]["object"]
@@ -297,7 +311,7 @@ jobs:
         name: Recover source artifact using verified HTTP/1 transport
         id: source-full-retry
         if: ${{ !cancelled() && steps.source-full-download.outcome == 'failure' }}
-        timeout-minutes: 2
+        timeout-minutes: 7
         env:
           GH_TOKEN: ${{ github.token }}
           FQ_CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -331,10 +345,11 @@ jobs:
           git config --worktree core.sparseCheckout false
           git config --worktree core.sparseCheckoutCone false
           rm -f .git/info/sparse-checkout
-          git read-tree --empty
-          git checkout --force --detach "$sha"
-          git clean -ffdx
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git read-tree --empty
+          GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git checkout --force --detach "$sha"
+          GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git clean -ffdx
+          test "$(GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "GIT_INDEX_FILE=$FQ_CI_INDEX_FILE" >> "$GITHUB_ENV"
       - name: Install FlagQuantum without replacing the runner's framework stack
         run: |
           python -c "import pytest, torch, numpy"
@@ -496,10 +511,11 @@ jobs:
           git config --worktree core.sparseCheckout false
           git config --worktree core.sparseCheckoutCone false
           rm -f .git/info/sparse-checkout
-          git read-tree --empty
-          git checkout --force --detach "$sha"
-          git clean -ffdx
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git read-tree --empty
+          GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git checkout --force --detach "$sha"
+          GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git clean -ffdx
+          test "$(GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "GIT_INDEX_FILE=$FQ_CI_INDEX_FILE" >> "$GITHUB_ENV"
       - name: Install FlagQuantum without replacing the runner's framework stack
         run: |
           python -c "import pytest, torch"
@@ -734,10 +750,11 @@ jobs:
           git config --worktree core.sparseCheckout false
           git config --worktree core.sparseCheckoutCone false
           rm -f .git/info/sparse-checkout
-          git read-tree --empty
-          git checkout --force --detach "$sha"
-          git clean -ffdx
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git read-tree --empty
+          GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git checkout --force --detach "$sha"
+          GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git clean -ffdx
+          test "$(GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "GIT_INDEX_FILE=$FQ_CI_INDEX_FILE" >> "$GITHUB_ENV"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"

@@ -3,10 +3,11 @@
 from dataclasses import replace
 from typing import Literal
 
-from ...core.classical_control import instruction_condition_clauses
-from ...core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
+
+from ...core.classical.control import instruction_condition_clauses
 from ...errors import ValidationError
-from ..registers.unary_iteration import (
+from ..registers.lookup.unary_iteration import (
     append_unary_iteration,
     unary_iteration_workspace,
 )

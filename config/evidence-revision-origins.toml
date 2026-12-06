@@ -1,5 +1,19 @@
 schema = "flagquantum.evidence_revision_origins.v1"
 
+# The quickstarter receipt pins the frozen upstream commit and HTML Git blob.
+[[artifact]]
+path = "artifacts/validation/component_quickstarter/20261126/receipt.json"
+
+[[artifact.revision]]
+value = "bcb17bb25360ed68ce3bc084645db3e929799389"
+origin = "external_dependency"
+repository = "quantumlib/Qualtran"
+
+[[artifact.revision]]
+value = "fed8cda3ee0c55e415342c1750a6ff843acb7552"
+origin = "external_dependency"
+repository = "quantumlib/Qualtran"
+
 [[artifact]]
 path = "artifacts/validation/compiler-linear-cnot.json"
 

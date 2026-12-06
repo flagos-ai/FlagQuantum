@@ -615,3 +615,25 @@ The follow-up Runtime direct-seam retirement is recorded in
 [its migration record](runtime-direct-seam-retirement.md). It must qualify its
 own source, installed artifact and exact-head CI independently. Incoming G0,
 the remaining ownership review and Rust retain their existing closeout gates.
+
+
+## Exact-head queued shard runner recovery
+
+Before implementation: db0c7f0d run46712882283 has three Python3.12 core shards queued on labels with no online recipient. Runner inventory confirms bw1100-14 pilot and cpu16 offline; bw1100-11 cpu02 has no online recipient. Route only shards4,5,7 to currently online idle bw1100-14 cpu12,cpu11 and bw1100-11 cpu03 respectively. Preserve all eight partitions, commands, scientific nodes, CPU thread limits, artifacts and aggregation. Validate existing capacity and partition tests; publish on the existing PR, no extra CI PR. This changes runner eligibility, not scientific workloads or capacity guarantees. Earlier CI does not qualify the new head.
+
+
+Runner recovery correction before implementation: a9403e82c exposes a real separation violation in test_cpu_runner_routing. Online status alone was insufficient: replacement recipients overlapped fixed Runtime assignments. Keep the existing qualification/disjointness assertions, select qualified online core-only slots bw1100-14cpu14,cpu15 andbw1100-11cpu15, and run both complete runner-routing and hosted-capacity files before publication. No test relaxation.
+
+Inventory intersection correction: only seven certified online slots are disjoint from Runtime, older-Python integration and fixed coverage assignments. Preserve eight test partitions over seven core-only recipients; shards4,5 reuse core slots14cpu13 and15cpu14, shard7 uses17cpu14. Eight unique core312 slots cannot be asserted from this inventory. Update only the explicit recipient cardinality witness (ten to seven across core jobs), keeping qualification, host diversity, Runtime/integration/coverage separation and fork isolation assertions. Synchronize the exact hardware route fixture. This permits sequential scheduling on a shared recipient without introducing concurrent fixed workload contention.
+
+
+Before partition correction: current470 CI46804162870 job143201173777 passed but executed731seconds including618seconds testing. Expand older interpreter selections16to32 partitions using the same eight qualified slots. Preserve complete selection, aggregate and isolation assertions. Remote timing acceptance remains pending.
+
+Policy qualification: routing/sharding36passed3.10s; hardware/capacity initial
+95passed1expected command-count witness mismatch14.22s. Synchronize that
+existing exact command witness to32without changing suite or aggregate.
+
+Exact remaining policy witness passes0.30s after updating full32partition range
+and eight jobs per unchanged recipient. Prior complete capacity replay66other
+cases passed12.68s; hardware29passed in initial replay. All132unique policy/
+sharding cases have passing receipts; no test removed or markers changed.

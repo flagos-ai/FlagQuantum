@@ -12,7 +12,7 @@ import math
 import torch
 
 import flagquantum as fq
-import flagquantum.lindblad as fql
+import flagquantum.runtime.evolution as fql
 from flagquantum.core.operators.boson import annihilate, create, number
 
 # Frozen independent scalar E_ab reference: N=5, g=0.6, rates=(0.3,0.1), T=0.7.

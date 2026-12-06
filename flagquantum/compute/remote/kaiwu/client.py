@@ -542,9 +542,3 @@ class KaiwuSDKClient:
         if not math.isfinite(energy):
             raise KaiwuSDKError("Kaiwu result energy is not finite")
         return float(energy)
-
-
-# Preserve historical import identities for pickles and public introspection.
-for _identity_export in (KaiwuSDKClient,):
-    _identity_export.__module__ = "flagquantum.remote.kaiwu.client"
-del _identity_export

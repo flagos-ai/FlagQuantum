@@ -9,9 +9,9 @@ from pathlib import Path
 
 import pytest
 import torch
+from flagquantum_benchmarks import ftqc_mixed_reference as mixed
 
 import flagquantum as fq
-from flagquantum.benchmarking import ftqc_mixed_reference as mixed
 from flagquantum.errors import CapabilityError
 
 pytestmark = pytest.mark.benchmark_contract

@@ -6,8 +6,8 @@ Run with ``python -m examples.simulation.lindblad_output_names`` on CPU.
 import torch
 
 import flagquantum as fq
-import flagquantum.lindblad as fql
-from flagquantum.simulation.dynamics.lindblad import EvolutionValidationError
+import flagquantum.runtime.evolution as fql
+from flagquantum.simulation.dynamics.lindblad.evolution import EvolutionValidationError
 
 
 def main() -> None:

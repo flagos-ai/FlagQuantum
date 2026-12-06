@@ -22,13 +22,13 @@ from tools.architecture.check_repository_hygiene import (
     repository_metrics,
     violations,
 )
+from tools.docs.check_docs_links import link_targets
 from tools.docs.fetch_example_assets import verify_asset
 from tools.release.verify_distribution_artifacts import _forbidden
 from tools.validation.check_import_time import sample_imports
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
-MARKDOWN_LINK = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
 
 
 def test_repository_has_no_tracked_cache_dataset_model_or_oversized_artifact():
@@ -104,9 +104,25 @@ def test_artifact_and_large_file_rejections_survive_policy_change(
         assert any("generated cache" in error for error in errors)
 
 
-def test_repository_budgets_fail_closed_when_a_ceiling_is_exceeded() -> None:
+def test_repository_budgets_fail_closed_when_a_ceiling_is_exceeded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import tools.architecture.check_repository_hygiene as hygiene
+
+    files = tuple(
+        tmp_path / name
+        for name in (
+            "source.py",
+            "artifacts/benchmarks/comparison/result.json",
+            "docs/development/report.md",
+        )
+    )
+    for path in files:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("fixture\n")
+    monkeypatch.setattr(hygiene, "tracked_files", lambda root: files)
     errors = violations(
-        ROOT,
+        tmp_path,
         max_file_bytes=DEFAULT_MAX_FILE_BYTES,
         max_total_bytes=0,
         max_tracked_files=0,
@@ -154,7 +170,7 @@ def test_repository_root_has_no_generated_benchmark_or_retired_logo() -> None:
 def test_local_markdown_links_resolve() -> None:
     broken: list[str] = []
     for document in ROOT.rglob("*.md"):
-        for target in MARKDOWN_LINK.findall(document.read_text(encoding="utf-8")):
+        for _, target in link_targets(document.read_text(encoding="utf-8")):
             if target.startswith(("http://", "https://", "mailto:", "#")):
                 continue
             local_target = target.split("#", 1)[0]

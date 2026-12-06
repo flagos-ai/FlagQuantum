@@ -1181,16 +1181,3 @@ def validate_research_evidence(
             ),
         ),
     )
-
-
-# Preserve historical import identities for pickles and public introspection.
-for _identity_export in (
-    ResearchCapabilityRef,
-    ResearchCapabilityError,
-    ResearchCapabilityAttempt,
-    ResearchCapabilityEvidenceBundle,
-    execute_research_capability,
-    validate_research_evidence,
-):
-    _identity_export.__module__ = "flagquantum.services.research_execution"
-del _identity_export

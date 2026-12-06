@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from .schema import KernelDomain, KernelSemantic
-from .statevector_gates import GATE_KERNELS, gate_semantic_id
 
 
 def _semantic(
@@ -137,6 +136,14 @@ SEMANTICS: tuple[KernelSemantic, ...] = (
         "qft",
         "circuit_routing",
         "circuit_optimization",
+    ),
+    _semantic(
+        "FQK-SV-021",
+        "statevector.apply.swap.local",
+        "statevector",
+        "Apply one locally addressed SWAP as an in-place amplitude permutation.",
+        "circuit_simulation",
+        "circuit_routing",
     ),
     _semantic(
         "FQK-GR-001",
@@ -309,24 +316,6 @@ SEMANTICS: tuple[KernelSemantic, ...] = (
         "gradient",
         "Apply the RY adjoint and reduce its angle derivative.",
         "variational_algorithms",
-    ),
-    _semantic(
-        "FQK-SV-015",
-        "statevector.initialize.basis.local",
-        "statevector",
-        "Initialize each batch row to a computational basis state.",
-        "statevector_simulation",
-    ),
-    *(
-        _semantic(
-            f"FQK-SV-{entry.variant[:3]}",
-            gate_semantic_id(gate),
-            "statevector",
-            f"Apply the {gate.upper()} gate to local statevector amplitudes.",
-            "circuit_simulation",
-        )
-        for gate, entry in GATE_KERNELS.items()
-        if entry.variant.endswith("-A")
     ),
 )
 

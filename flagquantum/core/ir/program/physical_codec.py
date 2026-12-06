@@ -11,9 +11,10 @@ from collections.abc import Mapping
 from dataclasses import fields
 from typing import Any
 
+from flagquantum.core.ir.circuit import _decode_value, _encode_value
+
 from ....errors import SerializationError
 from ...geometry import cartesian_pair, finite_real
-from .. import _decode_value, _encode_value
 from .model import BlockRecord, FunctionRecord, Operation, ProgramRecord
 from .physical import (
     IsingContext,
@@ -46,6 +47,10 @@ def _json(value: object) -> str:
 
 
 def _checked(record: ProgramRecord) -> None:
+    if any(function.basis_vector is not None for function in record.functions):
+        raise SerializationError(
+            "native physical Program does not serialize logical basis declarations"
+        )
     if record.physical_context is None:
         raise SerializationError("a native source requires a physical context")
     diagnostics = verify_program_record(record)
@@ -292,7 +297,10 @@ def _control_encoding(value: object) -> None:
 
 
 def _block_from_dict(value: object) -> BlockRecord:
-    payload = _keys(value, {field.name for field in fields(BlockRecord)}, "block")
+    # Physical schema fields are versioned independently of internal SSA fields.
+    payload = _keys(
+        value, {"name", "arguments", "terminator", "edges", "operations"}, "block"
+    )
     if payload["arguments"] != [] or payload["edges"] != []:
         raise SerializationError(
             "physical blocks do not admit SSA arguments or control-flow edges"
@@ -300,7 +308,17 @@ def _block_from_dict(value: object) -> BlockRecord:
     operations = []
     for value in _array(payload["operations"], "operations"):
         operation = _keys(
-            value, {field.name for field in fields(Operation)}, "operation"
+            value,
+            {
+                "opcode",
+                "operands",
+                "results",
+                "parameters",
+                "literal",
+                "condition_clauses",
+                "physical_data",
+            },
+            "operation",
         )
         if (
             any(
@@ -351,9 +369,7 @@ def native_program_from_dict(value: Mapping[str, Any]) -> ProgramRecord:
         context = _context_from_dict(payload["physical_context"])
         functions = []
         for value in _array(payload["functions"], "functions"):
-            function = _keys(
-                value, {field.name for field in fields(FunctionRecord)}, "function"
-            )
+            function = _keys(value, {"name", "blocks", "entry"}, "function")
             functions.append(
                 FunctionRecord(
                     function["name"],

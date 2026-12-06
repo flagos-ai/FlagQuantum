@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import flagquantum as fq
 import flagquantum.compiler as compiler
+from flagquantum.compute.remote.emulation import emulate
+from flagquantum.compute.remote.package import CloudBackendProfile
 from flagquantum.core.noise import NoiseModel
 from flagquantum.core.noise_profile import (
     DeviceNoiseProfile,
@@ -20,8 +22,6 @@ from flagquantum.core.operators.channels import (
     depolarizing_channel,
     two_qubit_depolarizing_channel,
 )
-from flagquantum.deployment.cloud import CloudBackendProfile
-from flagquantum.compute.remote.emulation import emulate
 
 
 def main() -> None:

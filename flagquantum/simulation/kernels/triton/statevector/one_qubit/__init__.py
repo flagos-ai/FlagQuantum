@@ -1,1 +1,0 @@
-"""Single-qubit statevector gates."""

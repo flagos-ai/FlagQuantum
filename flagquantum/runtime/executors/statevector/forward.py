@@ -12,11 +12,11 @@ from typing import Any
 import torch
 import torch.distributed as dist
 
+from flagquantum.core.ir.circuit import CircuitIR
 from flagquantum.simulation.statevector.diagonal_matrix_dispatch import (
     _apply_diagonal_matrix,
 )
 
-from ....core.ir import CircuitIR
 from ....simulation.statevector.index_basis import (
     _basis_indices_for_wires,
     _basis_offset,
@@ -576,7 +576,7 @@ def _vectorized_local_gate(
             amplitudes.numel() * amplitudes.element_size(),
         )
     if triton_decision.accelerated:
-        from flagquantum.simulation.kernels.triton.statevector_gates import (
+        from flagquantum.simulation.kernels.triton.statevector.gates import (
             apply_complex64_local_1q,
         )
 
@@ -627,7 +627,7 @@ def _vectorized_local_cx_gate(
 ) -> tuple[StatevectorShardState, int]:
     """Apply a fully local CNOT with no basis-index or matrix temporaries."""
 
-    from flagquantum.simulation.kernels.triton.statevector_gates import (
+    from flagquantum.simulation.kernels.triton.statevector.gates import (
         apply_complex64_local_cx_inplace,
     )
 
@@ -897,7 +897,7 @@ def _vectorized_cross_shard_cx(
         out,
     )
     if pack_decision.accelerated or unpack_decision.accelerated:
-        from flagquantum.simulation.kernels.triton.statevector_gates import (
+        from flagquantum.simulation.kernels.triton.statevector.gates import (
             pack_complex64_control_one,
             unpack_complex64_control_one,
         )

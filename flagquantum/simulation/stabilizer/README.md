@@ -73,7 +73,7 @@ the ones no amplitude store can hold.
   probability the frames before it did not fire. Handing the engine the caller's
   own weights would make every frame after the first too rare.
 - That class is decided by the operators, not by the instruction's name, and
-  `flagquantum.noise.KrausChannel.unitary_mixture` is what decides it. A channel
+  `flagquantum.core.operators.channels.KrausChannel.unitary_mixture` is what decides it. A channel
   the engine cannot express is refused rather than approximated: a depolarizing
   channel is four frames and samples as four frames, a two-qubit depolarizing
   channel is sixteen, an amplitude damping or thermal relaxation channel is not a

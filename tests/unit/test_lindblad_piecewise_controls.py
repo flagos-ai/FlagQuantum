@@ -11,11 +11,11 @@ import pytest
 import torch
 
 import flagquantum as fq
-import flagquantum.lindblad as fql
+import flagquantum.runtime.evolution as fql
 from flagquantum.core.operators import boson
 from flagquantum.errors import SerializationError
-from flagquantum.simulation.dynamics import lindblad as dynamics
-from flagquantum.simulation.dynamics.lindblad import EvolutionValidationError
+from flagquantum.simulation.dynamics.lindblad import evolution as dynamics
+from flagquantum.simulation.dynamics.lindblad.evolution import EvolutionValidationError
 
 pytestmark = pytest.mark.unit
 

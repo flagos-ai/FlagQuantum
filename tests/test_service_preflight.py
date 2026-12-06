@@ -4,10 +4,9 @@ import pytest
 import torch
 
 import flagquantum as fq
-import flagquantum.deployment as deployment
-from flagquantum.compute.remote.packages import CloudBackendProfile
-from flagquantum.services import (
-    capabilities,
+import flagquantum.compute.remote.package as deployment_package
+from flagquantum.compute.remote.package import CloudBackendProfile
+from flagquantum.runtime.planner.preflight import (
     preflight_deployment,
     preflight_execution,
 )
@@ -60,7 +59,9 @@ def test_deployment_preflight_builds_and_seals_package() -> None:
 
     assert report.approved_for_submission
     assert report.package is not None
-    assert deployment.validate_deployment_package(report.package) is report.package
+    assert (
+        deployment_package.validate_deployment_package(report.package) is report.package
+    )
     assert "package" not in report.to_dict()
 
 
@@ -74,7 +75,9 @@ def test_deployment_preflight_fails_closed_for_invalid_shots() -> None:
 
 
 def test_capability_manifest_is_versioned() -> None:
-    manifest = capabilities()
+    from flagquantum.runtime import describe_runtime_capabilities
+
+    manifest = describe_runtime_capabilities()
 
     assert manifest["schema"] == "flagquantum_service_capabilities_v1"
     assert manifest["version"] == fq.__version__

@@ -389,8 +389,3 @@ class PauliSum:
 
 
 __all__ = ("DEFAULT_COMMUTATOR_BLOCK_BYTES", "PauliSum", "PauliSumTerm")
-
-
-# Serialized public LindbladPlan objects contain these concrete numerical values.
-PauliSumTerm.__module__ = "flagquantum.simulation.matrix_free_hamiltonian"
-PauliSum.__module__ = "flagquantum.simulation.matrix_free_hamiltonian"

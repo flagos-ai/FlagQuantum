@@ -10,19 +10,20 @@ sampling statistics, and the MPS path additionally reports truncation data.
 ```python
 import flagquantum as fq
 import flagquantum.runtime as fqr
-import flagquantum.noise as fqn
+from flagquantum.core.noise import NoiseModel, ReadoutError
+from flagquantum.core.operators.channels import depolarizing_channel, thermal_relaxation_channel
 from flagquantum.runtime.planner import plan_noise_execution_selection
 
 circuit = fq.Circuit(2).h(0).cx(0, 1)
 noise = (
-    fqn.NoiseModel()
-    .add("h", fqn.thermal_relaxation_channel(
+    NoiseModel()
+    .add("h", thermal_relaxation_channel(
         t1=50_000,
         t2=70_000,
         duration=35,
     ))
-    .add("cx", fqn.depolarizing_channel(0.01))
-    .add_readout(0, fqn.ReadoutError(((0.98, 0.02), (0.07, 0.93))))
+    .add("cx", depolarizing_channel(0.01))
+    .add_readout(0, ReadoutError(((0.98, 0.02), (0.07, 0.93))))
 )
 
 exact = fq.run(
@@ -59,7 +60,8 @@ semantics. This example is directly runnable on CPU:
 
 ```python
 import flagquantum as fq
-import flagquantum.noise as fqn
+from flagquantum.core.noise import NoiseModel, ReadoutError
+from flagquantum.core.operators.channels import depolarizing_channel
 
 n_qubits = 24
 circuit = fq.Circuit(n_qubits).h(0)
@@ -67,9 +69,9 @@ for qubit in range(n_qubits - 1):
     circuit.cx(qubit, qubit + 1)
 
 noise = (
-    fqn.NoiseModel()
-    .add("cx", fqn.depolarizing_channel(0.01))
-    .add_readout(0, fqn.ReadoutError(((0.98, 0.02), (0.03, 0.97))))
+    NoiseModel()
+    .add("cx", depolarizing_channel(0.01))
+    .add_readout(0, ReadoutError(((0.98, 0.02), (0.03, 0.97))))
 )
 
 result = fq.run(
@@ -498,14 +500,14 @@ outside `[0, 1]`, and a value that is not a real number are all refused before
 execution. Passing `matrix=` for a channel is refused too, because the declared
 parameters are what define its Kraus operators.
 
-`flagquantum.noise.channel_from_parameters(name, parameters)` builds the same
+`flagquantum.core.operators.channels.channel_from_parameters(name, parameters)` builds the same
 `KrausChannel` the opcode would, which is the route to use when the parameters
 come from configuration rather than from source:
 
 ```python
-import flagquantum.noise as fqn
+from flagquantum.core.operators.channels import channel_from_parameters
 
-channel = fqn.channel_from_parameters("amplitude_damping", {"gamma": 0.02})
+channel = channel_from_parameters("amplitude_damping", {"gamma": 0.02})
 ```
 
 A program is treated as noisy because it carries a channel, not because a
@@ -557,7 +559,7 @@ would fire independently of each other.
 
 `bit_flip`, `phase_flip`, `depolarizing`, and `amplitude_damping` are also
 registered circuit opcodes, so `circuit.bit_flip(0, 0.01)` and
-`fqn.channel_from_parameters("bit_flip", {"probability": 0.01})` both reach them.
+`channel_from_parameters("bit_flip", {"probability": 0.01})` both reach them.
 `y_flip` is a channel rather than an opcode: it is built from the factory and
 attached through a `NoiseModel`, a lowered channel, or a record that places
 channels itself, and it has no `circuit.y_flip(...)` method.
@@ -579,7 +581,7 @@ device model carries the gate vocabulary of the whole device and is routinely
 applied to a circuit that uses a subset of it, which is how the composed regional
 `twin` model works. The distinction is deliberate — a model with no effect at all
 is a caller error, while a model with some effect is not. Before this check,
-`NoiseModel().add(("not_a_gate",), fqn.depolarizing_channel(0.01))` ran a circuit
+`NoiseModel().add(("not_a_gate",), depolarizing_channel(0.01))` ran a circuit
 successfully and returned clean samples.
 
 ## Reproducibility and identity
@@ -611,25 +613,28 @@ probability distribution.
 gate durations in one declared time unit:
 
 ```python
-profile = fqn.DeviceNoiseProfile(
+from flagquantum.core.noise_profile import DeviceNoiseProfile, GateDuration, QubitNoiseCalibration
+from flagquantum.core.noise import NoiseModel, ReadoutError
+
+profile = DeviceNoiseProfile(
     qubits=(
-        fqn.QubitNoiseCalibration(
+        QubitNoiseCalibration(
             0,
             t1=50_000,
             t2=70_000,
-            readout_error=fqn.ReadoutError(((0.98, 0.02), (0.07, 0.93))),
+            readout_error=ReadoutError(((0.98, 0.02), (0.07, 0.93))),
         ),
-        fqn.QubitNoiseCalibration(1, t1=48_000, t2=65_000),
+        QubitNoiseCalibration(1, t1=48_000, t2=65_000),
     ),
     gate_durations=(
-        fqn.GateDuration("h", 35),
-        fqn.GateDuration("cx", 280),
+        GateDuration("h", 35),
+        GateDuration("cx", 280),
     ),
     source="device-calibration-export",
     captured_at="2026-08-06T12:00:00+08:00",
     time_unit="ns",
 )
-noise = fqn.NoiseModel.from_device_profile(profile)
+noise = NoiseModel.from_device_profile(profile)
 ```
 
 Lowering uses an ASAP qubit-clock schedule. It inserts per-qubit thermal

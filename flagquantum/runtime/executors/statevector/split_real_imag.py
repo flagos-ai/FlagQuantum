@@ -10,8 +10,8 @@ from typing import Any
 import torch
 
 from flagquantum.compute.local import get_platform_runtime, resolve_platform_device
+from flagquantum.core.ir.circuit import CircuitIR, ensure_circuit_ir
 
-from ....core.ir import CircuitIR, ensure_circuit_ir
 from ....core.numerics import AccuracyRequirementContract, PrecisionPlanContract
 from ....core.parameters import (
     Parameter,

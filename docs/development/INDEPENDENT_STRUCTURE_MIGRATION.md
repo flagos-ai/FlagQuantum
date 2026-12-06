@@ -56,8 +56,12 @@ workflows show maxima of 582 and 586 seconds respectively, with no executed
 job at or above 600 seconds. Those observations apply only to those commits;
 new history reconciliation and documentation commits require fresh CI.
 
-PR #1084 remains open and draft. Its active changes, integrated developer
-module union, all-domain G0 and deferred Rust work retain the scope below.
+PR #1084 remains open and is no longer a draft. The last audited head before
+the Graphviz notebook-import repair is
+`a7384dcb55482b00741f8c1fbeceafd917677170`; its final exact-head CI is
+pending, so the results below qualify earlier/current-main revisions only until
+those runs finish. Its active changes, integrated developer module union,
+all-domain G0 and deferred Rust work retain the scope below.
 An incremental audit from `df28d6d9024d173c428ea1ff50a27c8991fcb182` through
 `c8e77f8932b1d6b6cd2afe81fd6fc511046ec3da` verifies all four changed Git
 blobs against their object identities. The new Compiler format factory
@@ -90,19 +94,67 @@ The latest published independent closures are:
   selections, real wheel/sdist builds, independent installation and native
   numerical tests were verified; preceding-head CI was not substituted.
 
-Both remain unmerged. These qualifications apply to those exact published
-sources, not subsequent local G0 changes. The local
+Both were merged on 2026-11-30. These qualifications apply to those exact published
+sources, not subsequent local G0 changes. The
 [expert Compiler consumer closeout](migration/expert-compiler-consumer-closeout.md)
 removes internal reliance on retained public facades without changing their
 exports or definitions. Documentation and acceptance fixes do not create new
 migration work packages or change the approved final scope.
 
 The remaining scope is the integrated #1084 Core/Compiler/Simulation/Drawer
-families, the complete 56-module main/incoming developer-distribution union,
-and final all-domain G0 acceptance. The current 46-module subset is not an
-acceptable replacement for that union; incoming product dependencies and its
-ten additional developer modules must be integrated before extraction. Rust
+families, the complete main/incoming developer-distribution union,
+and final all-domain G0 acceptance. At incoming head
+`0f813d6f25940a2c301d4e1468c1d34579a223cb`, the destination-aware union still
+contains 65 Python modules: 38 Benchmarking and 27 Testing modules. All 65
+current destination paths exist in #1084; 46 are present in main and 19
+remain incoming-only. The earlier 56-module inventory is historical. The
+current 46-module subset is not an acceptable replacement for this union.
+Comparison of the 46 overlapping destination blobs finds one incoming change:
+`benchmarks/src/flagquantum_benchmarks/dynamic_remote_preflight.py` imports the
+canonical `flagquantum.runtime.dynamic.circuit` locator when classifying a
+static circuit. The other 45 blobs are byte-identical to main; the 19
+incoming-only blobs remain distinct integration inputs. Incoming product
+dependencies must be integrated before extraction. The exact legacy source,
+current destination and blob inventory is
+[recorded separately](migration/developer-distribution-incoming-inventory.json);
+it is planning evidence, not a claim that those paths have moved. The existing
+Runtime watchdog implementation and justified public facades remain exceptions
+to ordinary developer-tool extraction. Rust
 continues to wait for #1084 closeout and architecture acceptance.
+
+At the last audited head, `a7384dcb`, all 19 incoming-only destination blobs
+match the recorded incoming object IDs byte for byte: four Benchmarking
+timing/physical workload modules and fifteen Validation component,
+physical-fuzz, example and notebook modules. Their maintained callers import
+the developer distributions' canonical destination namespaces. The two stale
+maintained documentation examples now use
+`flagquantum_validation.component_examples`,
+`flagquantum_validation.example_checks` and
+`flagquantum_validation.notebook_execution`. The Graphviz lane then found the
+separate maintained notebook import of the retired
+`flagquantum.algorithms.primitives.multiplexers.select_sparse` locator; it now
+uses the canonical `flagquantum.algorithms.chemistry.sparse.select_sparse`
+module in the executable notebook and documentation. This closes the physical
+reconciliation work while preserving the two documented public compatibility
+bindings: the released watchdog pickle locators and the frozen lazy
+`require_general_mps_capacity` workload binding. Exact-head CI remains the
+qualification gate.
+
+The new [Core type ownership evidence](migration/core-types-ownership.md)
+records the complete direct-consumer replay for the eight shared register and
+type source relocations: all 422 files completed in 27 isolated groups, with
+group 25 replayed in a fresh Python 3.12 dependency stack. Zero bindings remain
+unresolved. The source rows deliberately retain `planned` and `unclassified`
+status until final package/publication acceptance. This evidence does not
+resolve #1084's dirty merge state or authorize the coupled
+Core/Compiler/Simulation/Drawer migration.
+
+Execution priority remains completion of the approved structure. CI correctness,
+packaging and required checks remain acceptance gates. The 600-second shard
+target remains an unresolved performance objective, but further performance-only
+work must not displace independent structural closure. Directly coupled changes
+wait for #1084 functional closeout; integration rehearsals do not authorize
+publishing or merging its draft feature state.
 
 For context, the earlier named-result stage
 [#1354](https://github.com/flagos-ai/FlagQuantum/pull/1354), head

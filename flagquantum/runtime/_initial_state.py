@@ -8,10 +8,10 @@ from typing import TYPE_CHECKING
 
 import torch
 
+from flagquantum.core.ir.circuit import CircuitIR, MeasurementNode
 from flagquantum.core.operators.schema import get_operator_schema
 
-from ..core.classical_control import is_classical_control_instruction
-from ..core.ir import CircuitIR, MeasurementNode
+from ..core.classical.control import is_classical_control_instruction
 from ..errors import CapabilityError, ValidationError
 from .options import ExecutionOptions
 from .options_resolver import circuit_execution_constraints, resolve_execution_options

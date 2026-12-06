@@ -62,7 +62,16 @@ CI_TIERS: dict[str, CITier] = {
         trigger="Every pull request and ordinary local issue verification.",
         proves="Fast smoke and unit health for import, local Circuit behavior, IR, planner, and pure audit helpers.",
         does_not_prove="Distributed transport, benchmark performance, GPU execution, or scalability claims.",
-        commands=(("{python}", "-m", "pytest", "-m", "smoke or unit", "-q"),),
+        commands=(
+            (
+                "{python}",
+                "-m",
+                "pytest",
+                "-m",
+                "(smoke or unit) and not ftqc_reference and not graphviz_render",
+                "-q",
+            ),
+        ),
         blocks_default_pr=True,
     ),
     "pr-runtime": CITier(
@@ -71,8 +80,38 @@ CI_TIERS: dict[str, CITier] = {
         proves="Local cross-module runtime/API behavior selected by the integration marker.",
         does_not_prove="Multi-process transport, accelerator execution, or scalability claims.",
         commands=(
-            ("{python}", "-m", "pytest", "-m", "integration and not slow", "-q"),
+            (
+                "{python}",
+                "-m",
+                "pytest",
+                "-m",
+                "integration and not slow and not graphviz_render",
+                "-q",
+            ),
         ),
+    ),
+    "pr-ftqc-reference": CITier(
+        name="pr-ftqc-reference",
+        trigger="Pull-request locked FTQC reference comparisons.",
+        proves="All seeded ftqc_reference source, amplitude and resource comparisons.",
+        does_not_prove="Hardware performance or scalability claims.",
+        commands=(
+            (
+                "{python}",
+                "-m",
+                "pytest",
+                "-m",
+                "ftqc_reference and not graphviz_render",
+                "-q",
+            ),
+        ),
+    ),
+    "pr-graphviz": CITier(
+        name="pr-graphviz",
+        trigger="Pull-request SVG and notebook rendering.",
+        proves="The selected Graphviz rendering and notebook reference tests.",
+        does_not_prove="Hardware behavior or scalability claims.",
+        commands=(("{python}", "-m", "pytest", "-m", "graphviz_render", "-q"),),
     ),
     "pr-distributed": CITier(
         name="pr-distributed",
@@ -102,7 +141,7 @@ CI_TIERS: dict[str, CITier] = {
                 "-m",
                 "pytest",
                 "-m",
-                "not benchmark_contract and not scalability and not distributed_multinode and not distributed_accel and not gpu",
+                "not benchmark_contract and not scalability and not distributed_multinode and not distributed_accel and not gpu and not graphviz_render",
                 "-q",
             ),
         ),
@@ -304,6 +343,8 @@ def _exclusive_environment(
     if set(admitted) != allowed or admitted["FQ_PYTEST_WORKERS"] != "1":
         raise ValueError("Exclusive CPU admission returned an unexpected environment")
     environment.update(admitted)
+    if "NUMBA_NUM_THREADS" in environment:
+        environment["NUMBA_NUM_THREADS"] = admitted["OMP_NUM_THREADS"]
     # Preserve serial collection, its initial admission and refusal evidence.
     destination_report = Path(admitted["FQ_CI_REPORT_DIR"])
     if destination_report.resolve().is_relative_to(directory.resolve()):
@@ -350,10 +391,21 @@ def run_planned_partition(
             "--junitxml",
             str(directory / "collection.xml"),
         )
-        print("+ " + " ".join(collect), flush=True)
-        result = subprocess.run(collect, cwd=cwd, env=environment)
-        if result.returncode:
-            return result.returncode
+        if shared_plan := os.environ.get("FQ_PYTEST_SHARD_PLAN"):
+            source = Path(shared_plan) / f"shard-{index}"
+            _verified_selection(source)
+            payload = json.loads((source / "selection.json").read_text())
+            if payload["shard_count"] != count or payload["shard_index"] != index:
+                raise ValueError("Shared pytest plan has the wrong shard coordinates")
+            shutil.copytree(source, selection)
+            collection_report = Path(shared_plan) / "collection.xml"
+            if collection_report.is_file():
+                shutil.copyfile(collection_report, directory / "collection.xml")
+        else:
+            print("+ " + " ".join(collect), flush=True)
+            result = subprocess.run(collect, cwd=cwd, env=environment)
+            if result.returncode:
+                return result.returncode
         nodes, exclusive = _verified_selection(selection)
         environment = dict(os.environ)
         if exclusive and int(environment.get("FQ_PYTEST_WORKERS", "1")) > 1:
@@ -407,7 +459,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     parser.add_argument(
         "--plan-shard",
         action="store_true",
-        help="Collect a Runtime shard once before starting its test workers",
+        help="Collect a Runtime or reference shard once before starting its workers",
     )
     parser.add_argument("--shard-count", type=int, default=1)
     parser.add_argument("--shard-index", type=int, default=0)
@@ -437,9 +489,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         return 2
     if args.plan_shard:
-        if args.tier != "pr-runtime" or len(commands) != 1:
+        if (
+            args.tier not in ("pr-runtime", "pr-ftqc-reference", "pr-graphviz")
+            or len(commands) != 1
+        ):
             print(
-                "error: planned collection is supported only for pr-runtime",
+                "error: planned collection requires pr-runtime, pr-ftqc-reference, or pr-graphviz",
                 file=sys.stderr,
             )
             return 2

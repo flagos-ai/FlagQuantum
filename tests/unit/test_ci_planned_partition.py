@@ -16,10 +16,117 @@ from tools.ci import ci_tier
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
-COMMAND = (sys.executable, "-m", "pytest", "-m", "integration and not slow", "-q")
+COMMAND = (
+    sys.executable,
+    "-m",
+    "pytest",
+    "-m",
+    "integration and not slow and not graphviz_render",
+    "-q",
+)
+
+
+def test_shared_plan_preserves_selection_without_global_recollection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tools.ci.pytest_shard import _write_shard_plan
+
+    monkeypatch.setenv("GITHUB_SHA", "shared-plan-source")
+    monkeypatch.delenv("FQ_CI_REPORT_DIR", raising=False)
+    monkeypatch.setenv("FQ_PYTEST_WORKERS", "1")
+    nodes = tuple(f"tests/test_selected.py::test_case[{i}]" for i in range(6))
+    plan = tmp_path / "plan"
+    _write_shard_plan(plan, nodes, count=3)
+    monkeypatch.setenv("FQ_PYTEST_SHARD_PLAN", str(plan))
+    executed: list[str] = []
+
+    def run(command: Sequence[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        assert "--collect-only" not in command
+        selected = next(part[1:] for part in command if part.startswith("@"))
+        executed.extend(Path(selected).read_text().splitlines())
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(ci_tier.subprocess, "run", run)
+    for index in range(3):
+        assert (
+            ci_tier.run_planned_partition(
+                COMMAND, cwd=tmp_path, count=3, index=index, dry_run=False
+            )
+            == 0
+        )
+    assert len(executed) == len(set(executed)) == len(nodes)
+    assert set(executed) == set(nodes)
+    with pytest.raises(ValueError, match="coordinates"):
+        ci_tier.run_planned_partition(
+            COMMAND, cwd=tmp_path, count=2, index=0, dry_run=False
+        )
+    monkeypatch.setenv("GITHUB_SHA", "another-source")
+    with pytest.raises(ValueError, match="source or content"):
+        ci_tier.run_planned_partition(
+            COMMAND, cwd=tmp_path, count=3, index=0, dry_run=False
+        )
+
+
+def test_file_batches_keep_small_files_together_and_split_large_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tools.ci.pytest_shard import _write_shard_plan
+
+    monkeypatch.setenv("GITHUB_SHA", "file-batch-source")
+    nodes = tuple(
+        f"tests/test_{name}.py::test_case[{index}]"
+        for name, size in (("first", 4), ("second", 4), ("large", 24))
+        for index in range(size)
+    )
+    plan = tmp_path / "plan"
+    _write_shard_plan(plan, nodes, count=4, file_batch_size=4)
+    shards = [
+        (plan / f"shard-{index}" / "nodes.txt").read_text().splitlines()
+        for index in range(4)
+    ]
+    assert sorted(node for shard in shards for node in shard) == sorted(nodes)
+    assert {len(shard) for shard in shards} == {8}
+    for name in ("first", "second"):
+        assert (
+            sum(
+                any(node.startswith(f"tests/test_{name}.py::") for node in shard)
+                for shard in shards
+            )
+            == 1
+        )
+    assert (
+        sum(
+            any(node.startswith("tests/test_large.py::") for node in shard)
+            for shard in shards
+        )
+        > 1
+    )
+
+
+def test_long_tests_from_one_file_can_run_in_different_shards(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tools.ci import pytest_shard
+
+    nodes = tuple(f"tests/test_long.py::test_case[{index}]" for index in range(8))
+    monkeypatch.setattr(
+        pytest_shard,
+        "load_duration_hints",
+        lambda: (0.05, dict.fromkeys(nodes[:2], 600)),
+    )
+    plan = tmp_path / "plan"
+    pytest_shard._write_shard_plan(plan, nodes, count=4, file_batch_size=8)
+    shards = [
+        (plan / f"shard-{index}" / "nodes.txt").read_text().splitlines()
+        for index in range(4)
+    ]
+    assert sorted(node for shard in shards for node in shard) == sorted(nodes)
+    assert [nodes[0]] in shards
+    assert [nodes[1]] in shards
 
 
 def environment(root: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.delenv("FQ_PYTEST_SHARD_PLAN", raising=False)
     (root / "tests").mkdir()
     (root / "pytest.ini").write_text(
         "[pytest]\nmarkers =\n    integration\n    slow\n    unit\n"
@@ -185,6 +292,7 @@ def test_sole_heavy_case_uses_the_existing_admission_owner_and_retains_evidence(
     github_env = tmp_path / "github.env"
     github_env.touch()
     monkeypatch.setenv("GITHUB_ENV", str(github_env))
+    monkeypatch.setenv("NUMBA_NUM_THREADS", "1")
     (tmp_path / "conftest.py").write_text(
         "from tools.ci import pytest_shard\n"
         "pytest_shard.load_duration_hints = lambda: (0.05, {'tests/test_heavy.py::test_case': 150.0})\n"
@@ -194,7 +302,7 @@ def test_sole_heavy_case_uses_the_existing_admission_owner_and_retains_evidence(
         "import os, pytest\nfrom pathlib import Path\n"
         "@pytest.mark.integration\ndef test_case():\n"
         "    assert os.environ['FQ_PYTEST_WORKERS'] == '1'\n"
-        "    for name in ['OMP_NUM_THREADS', 'MKL_NUM_THREADS', 'OPENBLAS_NUM_THREADS']:\n"
+        "    for name in ['OMP_NUM_THREADS', 'MKL_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'NUMBA_NUM_THREADS']:\n"
         "        assert os.environ[name] == '2'\n"
         f"    Path({str(executed)!r}).touch()\n"
     )
@@ -304,3 +412,41 @@ def test_planned_cli_keeps_the_original_runtime_selector_and_exit_status(
 
 def test_planned_cli_refuses_to_drop_other_tier_commands() -> None:
     assert ci_tier.main(["pr-distributed", "--plan-shard"]) == 2
+
+
+def test_reference_cli_preserves_the_complete_marker_and_failure_status(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = []
+
+    def planned(command: ci_tier.Command, **kwargs: Any) -> int:
+        calls.append((command, kwargs))
+        return 1
+
+    monkeypatch.setattr(ci_tier, "run_planned_partition", planned)
+    assert (
+        ci_tier.main(
+            [
+                "pr-ftqc-reference",
+                "--plan-shard",
+                "--shard-count",
+                "32",
+                "--shard-index",
+                "3",
+            ]
+        )
+        == 1
+    )
+    assert calls == [
+        (
+            (
+                sys.executable,
+                "-m",
+                "pytest",
+                "-m",
+                "ftqc_reference and not graphviz_render",
+                "-q",
+            ),
+            {"cwd": ROOT, "count": 32, "index": 3, "dry_run": False},
+        )
+    ]

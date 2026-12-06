@@ -5,7 +5,13 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING
 
-from flagquantum.compiler.frontends._structured.model import (
+from flagquantum.compiler.construction.semantics.clean_unitary_proof import (
+    verify_zero_preparation,
+)
+from flagquantum.compiler.construction.verification.register_profile import (
+    register_type,
+)
+from flagquantum.compiler.frontends.structured.model import (
     QUANTUM_EFFECT,
     Block,
     HybridProgram,
@@ -15,10 +21,6 @@ from flagquantum.compiler.frontends._structured.model import (
     ValueId,
 )
 
-from ...compiler._construction.semantics.clean_unitary_proof import (
-    verify_zero_preparation,
-)
-from ...compiler._construction.verification.register_profile import register_type
 from .amplification import exact_rotation
 from .callback_arrays import capture_effects
 from .masked_selection import emit_selected

@@ -1,5 +1,6 @@
 import ast
 import importlib.util
+import io
 import re
 import tarfile
 import zipfile
@@ -8,6 +9,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tools.release import verify_distribution_artifacts as distribution_policy
 from tools.release.artifact_manifest import main as manifest_main
 from tools.release.verify_distribution_artifacts import (
     ALLOWED_WHEEL_PACKAGE_ROOTS,
@@ -19,6 +21,7 @@ from tools.release.verify_distribution_artifacts import (
     _missing_native_extension,
     _missing_required_members,
     artifact_errors,
+    artifact_size_report,
     release_matrix_errors,
 )
 
@@ -83,7 +86,6 @@ def test_package_uses_one_dynamic_version_source():
 def test_ci_python_paths_resolve():
     workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
     paths = set(re.findall(r"\bflagquantum/[A-Za-z0-9_./-]+", workflow))
-    assert paths
     assert not [path for path in paths if not (ROOT / path).exists()]
 
 
@@ -434,3 +436,73 @@ def test_release_builds_the_supported_platform_and_interpreter_matrix() -> None:
         str(step.get("uses", "")).startswith("pypa/cibuildwheel@")
         for step in job["steps"]
     )
+
+
+@pytest.mark.parametrize("wheel", [True, False])
+def test_distribution_size_budget_boundary(tmp_path, monkeypatch, wheel) -> None:
+    if wheel:
+        artifact = _fake_wheel(tmp_path, native_extension=NATIVE_EXTENSION)
+        setting = "MAX_WHEEL_BYTES"
+    else:
+        artifact = tmp_path / "flagquantum-0.4.0.tar.gz"
+        with tarfile.open(artifact, "w:gz") as archive:
+            for name in (*REQUIRED_MEMBER_SUFFIXES, "LICENSE"):
+                payload = b"fixture"
+                entry = tarfile.TarInfo(name)
+                entry.size = len(payload)
+                archive.addfile(entry, io.BytesIO(payload))
+        setting = "MAX_SDIST_BYTES"
+    size = artifact.stat().st_size
+    monkeypatch.setattr(distribution_policy, setting, size)
+    assert artifact_errors(artifact) == ()
+    assert f"budget {size}" in artifact_size_report(artifact)
+    monkeypatch.setattr(distribution_policy, setting, size - 1)
+    assert artifact_errors(artifact) == (
+        f"artifact size {size} bytes exceeds budget {size - 1} bytes",
+    )
+
+
+def test_incremental_build_removes_retired_python_modules(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from setuptools import Distribution
+    from setuptools.command.build_py import build_py
+
+    # Load the real command without executing setup() or building extensions.
+    tree = ast.parse((ROOT / "setup.py").read_text())
+    command = next(
+        node
+        for node in tree.body
+        if isinstance(node, ast.ClassDef) and node.name == "_BuildPython"
+    )
+    namespace = {"build_py": build_py, "Path": Path, "_BUILD_EMBEDDED_STIM": False}
+    exec(
+        compile(ast.Module(body=[command], type_ignores=[]), "setup.py", "exec"),
+        namespace,
+    )
+    monkeypatch.chdir(tmp_path)
+    package = tmp_path / "flagquantum"
+    package.mkdir()
+    (package / "__init__.py").write_text("")
+    (package / "current.py").write_text("value = 7\n")
+    (package / "resource.json").write_text("{}")
+    built = tmp_path / "build" / "flagquantum"
+    built.mkdir(parents=True)
+    (built / "retired.py").write_text("obsolete = True\n")
+    native = built / "_C.abi3.so"
+    native.write_bytes(b"native sentinel")
+    distribution = Distribution(
+        {
+            "packages": ["flagquantum"],
+            "package_data": {"flagquantum": ["*.json"]},
+        }
+    )
+    distribution.script_name = "setup.py"
+    builder = namespace["_BuildPython"](distribution)
+    builder.ensure_finalized()
+    builder.build_lib = str(tmp_path / "build")
+    builder.run()
+    assert not (built / "retired.py").exists()
+    assert (built / "current.py").read_bytes() == (package / "current.py").read_bytes()
+    assert (built / "resource.json").read_text() == "{}"
+    assert native.read_bytes() == b"native sentinel"

@@ -6,7 +6,8 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
 from typing import Any
 
-from ...core.ir import CircuitIR, ensure_circuit_ir
+from flagquantum.core.ir.circuit import CircuitIR, ensure_circuit_ir
+
 from ...core.runtime_config import RuntimeConfig, get_runtime_config
 from ..optimization.optimization_levels import (
     DEFAULT_OPTIMIZATION_LEVEL,

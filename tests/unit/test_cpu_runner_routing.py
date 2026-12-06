@@ -1,5 +1,6 @@
 """Trusted CPU CI uses the dedicated pool without exposing it to fork PRs."""
 
+import json
 from itertools import product
 from pathlib import Path
 
@@ -41,9 +42,14 @@ def test_cpu_pool_routes_require_a_same_repository_pull_request() -> None:
         "&& 'flagquantum-a100-cpu' || 'ubuntu-latest' }}"
     )
     for job in routed:
-        assert " ".join(job["runs-on"].split()).replace(
-            "fromJSON( ", "fromJSON("
-        ).replace(" " + ") }}", ") }}") in (
+        route = job["runs-on"]
+        if "fromJSON('{" in route:
+            prefix, _, rest = route.partition("fromJSON('{")
+            _, _, suffix = rest.partition("]")
+            route = prefix + "matrix.runner" + suffix
+        assert " ".join(route.split()).replace("fromJSON( ", "fromJSON(").replace(
+            " " + ") }}", ") }}"
+        ) in (
             expected,
             FULL_CPU_ROUTE,
             FULL_CPU_ROUTE.replace(
@@ -55,7 +61,13 @@ def test_cpu_pool_routes_require_a_same_repository_pull_request() -> None:
                 '"flagquantum-cpu"]', '"flagquantum-cpu","flagquantum-a800-cpu"]'
             ),
             FULL_CPU_ROUTE.replace(
+                '"flagquantum-cpu"]', '"flagquantum-cpu","flagquantum-bw1100-cpu"]'
+            ),
+            FULL_CPU_ROUTE.replace(
                 '"flagquantum-cpu"]', '"flagquantum-cpu","flagquantum-mc550-cpu"]'
+            ),
+            FULL_CPU_ROUTE.replace(
+                '"flagquantum-cpu"]', '"flagquantum-cpu","flagquantum-core-qualified"]'
             ),
             FULL_CPU_ROUTE.replace("!= 'pull_request' ||", "== 'pull_request' &&"),
             expected.replace("flagquantum-a100-cpu", "flagquantum-a100-cpu-entry"),
@@ -66,12 +78,21 @@ def test_cpu_pool_routes_require_a_same_repository_pull_request() -> None:
             ),
         )
         steps = job["steps"]
-        for index, step in enumerate(steps):
+        for step in steps:
             if str(step.get("uses", "")).startswith("actions/setup-python@"):
                 assert "cache" not in step.get("with", {})
-                assert steps[index + 1].get("uses") == (
-                    "./.github/actions/isolated-python"
-                )
+        if any(
+            str(step.get("uses", "")).startswith("actions/setup-python@")
+            for step in steps
+        ):
+            isolated = next(
+                index
+                for index, step in enumerate(steps)
+                if step.get("uses") == "./.github/actions/isolated-python"
+            )
+            assert not any(
+                "pip install" in str(step.get("run", "")) for step in steps[:isolated]
+            )
     assert "pull_request_target" not in (document.get("on") or document.get(True, {}))
 
 
@@ -111,11 +132,18 @@ def test_trusted_cpu_jobs_and_matrix_legs_do_not_share_hosted_buckets() -> None:
                 if ("flagcicd-r300-" in job["runs-on"] or "fromJSON(" in job["runs-on"])
                 else "a100-cpu"
             )
+            if name == "graphviz-render":
+                prefix = "a100-cpu"
+            stable_key = (
+                "matrix.shard"
+                if name == "ftqc-reference"
+                else "strategy.job-index || 0"
+            )
             selector = (
                 "${{ (github.event_name != 'pull_request' || "
                 "github.event.pull_request.head.repo.full_name == github.repository) "
                 f"&& format('{prefix}-{{0}}-{name}-{{1}}', "
-                "github.run_id, strategy.job-index || 0) || 'gh' }}"
+                f"github.run_id, {stable_key}) || 'gh' }}"
             )
             template = job["concurrency"]["group"]
             assert selector in template
@@ -133,8 +161,9 @@ def test_trusted_cpu_jobs_and_matrix_legs_do_not_share_hosted_buckets() -> None:
             # GitHub run IDs are globally unique, including across workflows.
             for run_id in (100 + 2 * workflow_index, 101 + 2 * workflow_index):
                 for index, row in enumerate(rows):
+                    stable_value = row["shard"] if name == "ftqc-reference" else index
                     group = template.replace(
-                        selector, f"a100-cpu-{run_id}-{name}-{index}"
+                        selector, f"a100-cpu-{run_id}-{name}-{stable_value}"
                     )
                     group = group.replace(
                         "${{ github.event.pull_request.number || github.ref_name }}",
@@ -175,11 +204,8 @@ def test_dependency_matrix_separates_cpu_wheels_from_ordinary_dependencies() -> 
 def test_portable_cpu_work_uses_general_or_validated_scale_sets() -> None:
     jobs = yaml.safe_load((WORKFLOWS / "ci.yml").read_text())["jobs"]
     portable = {
-        "qiskit-optional",
         "dependency-bounds",
-        "distributed-cpu",
         "cpu-core-3-12",
-        "ci-complete",
     }
     for name in portable:
         job = jobs[name]
@@ -222,6 +248,11 @@ def test_portable_cpu_work_uses_general_or_validated_scale_sets() -> None:
     ):
         job = jobs[name]
         labels = '["self-hosted","linux","x64","flagquantum-cpu"]'
+        if name == "distributed-cpu-shard":
+            labels = (
+                '["self-hosted","linux","x64","flagquantum-cpu",'
+                '"flagquantum-a800-cpu"]'
+            )
         if name == "triton-optional":
             # The generic CPU label also exists on legacy A800 hosts without
             # the provisioned MC550 wheel directories and network path.
@@ -247,6 +278,10 @@ def test_portable_cpu_work_uses_general_or_validated_scale_sets() -> None:
         step.get("with", {}).get("fetch-depth") == 0
         for step in jobs["quality"]["steps"]
     ), "Evidence provenance still needs full Git history"
+
+    for name in ("distributed-cpu", "qiskit-optional", "ci-complete"):
+        assert jobs[name]["runs-on"] == "ubuntu-latest"
+        assert jobs[name]["concurrency"]["group"] == "flagquantum-gh-4"
 
     assert jobs["supply-chain"]["runs-on"] == "ubuntu-latest"
     assert jobs["supply-chain"]["concurrency"] == {
@@ -369,9 +404,7 @@ def test_r300_is_not_a_dependency_of_pr_source_preparation() -> None:
 def test_cpu_suites_attach_the_locked_image(job: str, profile: str) -> None:
     jobs = yaml.safe_load((WORKFLOWS / "ci.yml").read_text())["jobs"]
     suite = jobs[job]
-    if job in {"cpu-core", "cpu-core-3-12-tests"}:
-        assert '"flagquantum-a800-cpu"' in suite["runs-on"]
-    elif job == "cpu-runtime":
+    if job == "cpu-runtime":
         assert "matrix.runner" in suite["runs-on"]
         assert all("runner" in row for row in suite["strategy"]["matrix"]["include"])
 
@@ -388,6 +421,131 @@ def test_cpu_suites_attach_the_locked_image(job: str, profile: str) -> None:
     assert not any(
         "setup-python" in step.get("uses", "") or "pip install" in step.get("run", "")
         for step in steps
+    )
+
+
+def test_core_routes_verify_their_actual_qualified_recipient_before_image_attach() -> (
+    None
+):
+    jobs = yaml.safe_load((WORKFLOWS / "ci.yml").read_text())["jobs"]
+    record = json.loads(
+        (
+            ROOT / "docs/development/migration/ci-cpu-cache-qualification.json"
+        ).read_text()
+    )
+    core_route = FULL_CPU_ROUTE.replace(
+        '"flagquantum-cpu"]', '"flagquantum-cpu","flagquantum-core-qualified"]'
+    )
+    for name, key, values, profile in (
+        (
+            "cpu-core",
+            "python-version",
+            ["3.10", "3.11"],
+            "core-py${{ matrix.python-version }}",
+        ),
+        ("cpu-core-3-12-tests", "shard", list(range(8)), "core-py3.12"),
+    ):
+        job = jobs[name]
+        assert job["strategy"]["matrix"] == {key: values}
+        assert "name" not in job
+        assert " ".join(job["runs-on"].split()) == core_route
+        steps = job["steps"]
+        qualification_index = next(
+            index
+            for index, step in enumerate(steps)
+            if step.get("name")
+            == "Verify the selected Core pool recipient qualification"
+        )
+        attach_index = next(
+            index
+            for index, step in enumerate(steps)
+            if step.get("uses") == "./.github/actions/offline-cpu"
+        )
+        assert qualification_index < attach_index
+        qualification = steps[qualification_index]
+        if name == "cpu-core":
+            assert qualification["env"]["FQ_CPU_PROFILE"] == profile
+            assert qualification["run"] == (
+                "python3 -I tools/ci/ci_cpu_cache_qualification.py "
+                '--profile "$FQ_CPU_PROFILE"'
+            )
+        else:
+            assert "env" not in qualification
+            assert qualification["run"] == (
+                "python3 -I tools/ci/ci_cpu_cache_qualification.py "
+                "--profile core-py3.12"
+            )
+    slots = record["qualified_slots"]
+    assert len({row["runner"] for row in slots}) == len(slots)
+    assert sum(row["runner"].startswith("fq-bw1100-") for row in slots) == 126
+    assert any(row["runner"].startswith("fq-mc550-") for row in slots)
+    assert all(row["runner"].startswith(("fq-bw1100-", "fq-mc550-")) for row in slots)
+
+
+def test_mixed_runtime_partitions_use_distinct_qualified_bw_recipients() -> None:
+    jobs = yaml.safe_load((WORKFLOWS / "ci.yml").read_text())["jobs"]
+    rows = jobs["cpu-runtime"]["strategy"]["matrix"]["include"]
+    assert [row["shard"] for row in rows] == list(range(128))
+    assert all(
+        row["hosted-bucket"] == (4 if row["shard"] % 8 == 5 else row["shard"] % 8)
+        for row in rows
+    )
+    assert all(row["hosted-bucket"] != 5 for row in rows)
+    expected = {
+        30: "fq-bw1100-16-cpu15-validation",
+        31: "fq-bw1100-2-cpu14-validation",
+    }
+    assert {index: rows[index]["runner"] for index in expected} == expected
+    pooled = set(range(30)) | {47, 68, 69, 85, 96, 124}
+    assert {
+        row["shard"] for row in rows if row["runner"] == "flagquantum-a800-cpu"
+    } == pooled
+    recipients = [row["runner"] for row in rows if row["shard"] not in pooled]
+    assert len(set(recipients)) == 92
+    record = json.loads(
+        (
+            ROOT / "docs/development/migration/ci-cpu-cache-qualification.json"
+        ).read_text()
+    )
+    assert set(recipients) <= {row["selector"] for row in record["qualified_slots"]}
+    for name in ("cpu-core", "cpu-core-3-12-tests"):
+        assert all(value not in jobs[name]["runs-on"] for value in expected.values())
+    coverage = (ROOT / "tools/ci/ci_coverage_plan.py").read_text()
+    assert all(value not in coverage for value in expected.values())
+
+
+def test_full_older_python_selections_cover_all_sixteen_shards_on_qualified_pool() -> (
+    None
+):
+    jobs = yaml.safe_load((WORKFLOWS / "ci.yml").read_text())["jobs"]
+    job = jobs["cpu-core-integration-tests"]
+    rows = job["strategy"]["matrix"]["include"]
+    assert {(row["python-version"], row["shard"]) for row in rows} == set(
+        product(("3.10", "3.11"), range(32))
+    )
+    assert len(rows) == 64
+    assert not any("runner" in row for row in rows)
+    assert job["runs-on"] == FULL_CPU_ROUTE.replace(
+        '"flagquantum-cpu"]', '"flagquantum-cpu","flagquantum-core-qualified"]'
+    )
+    assert "cpu-core-integration-tests" in jobs["ci-complete"]["needs"]
+    assert "if" not in job
+    attach = next(
+        step
+        for step in job["steps"]
+        if step.get("uses") == "./.github/actions/offline-cpu"
+    )
+    qualification = next(
+        step
+        for step in job["steps"]
+        if step.get("name") == "Verify the selected Core pool recipient qualification"
+    )
+    assert attach["with"]["profile"] == "core-py${{ matrix.python-version }}"
+    assert (
+        attach["with"]["require-cached"] == "${{ runner.environment == 'self-hosted' }}"
+    )
+    assert qualification["env"]["FQ_CPU_PROFILE"] == (
+        "core-py${{ matrix.python-version }}"
     )
 
 
@@ -417,7 +575,7 @@ def test_linux_prerequisites_keep_forks_off_private_cpu_runners(
     else:
         assert job["runs-on"] == "ubuntu-latest"
         if name == "pre-commit":
-            assert job["concurrency"]["group"] == "flagquantum-gh-2"
+            assert job["concurrency"]["group"] == "flagquantum-gh-5"
     assert "pull_request_target" not in document.get("on", document.get(True, {}))
     assert job["concurrency"]["queue"] == "max"
     assert not job.get("continue-on-error", False)
@@ -533,6 +691,7 @@ def test_quality_capacity_is_independent_of_platform_and_package_builds() -> Non
         )
     }
     build_groups = platform_groups | package_groups
-    assert len(build_groups) == 3
+    assert len(build_groups) == 2
+    assert "flagquantum-gh-5" not in build_groups
     assert quality_group not in build_groups
     assert build_groups <= {f"flagquantum-gh-{slot}" for slot in range(8)}

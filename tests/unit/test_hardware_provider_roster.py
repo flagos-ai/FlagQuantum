@@ -19,7 +19,8 @@ import pytest
 
 import flagquantum as fq
 import flagquantum.compute.remote as remote
-import flagquantum.deployment as fqd
+import flagquantum.compute.remote.package as fqd_package
+import flagquantum.runtime.planner.deployment as fqd_deployment
 from flagquantum.compute.remote.qpu import http
 from flagquantum.compute.remote.qpu.contracts import (
     ProviderTaskHandle,
@@ -102,7 +103,7 @@ class FakeTransport:
 
 def _package(profile: Any, *, shots: int = 100, qasm_version: float = 3.0) -> Any:
     circuit = fq.Circuit(profile.n_qubits).h(0).cx(0, 1)
-    return fqd.create_deployment_package(
+    return fqd_deployment.create_deployment_package(
         circuit, backend=profile, shots=shots, qasm_version=qasm_version
     )
 
@@ -288,7 +289,7 @@ def test_preflight_reports_a_package_that_fails_its_own_validator() -> None:
 
 def test_preflight_records_a_provider_mismatch_and_a_dynamic_circuit() -> None:
     profile = iqm_backend_profile({"name": "IQM Garnet", "n_qubits": 2})
-    dynamic = fqd.CloudBackendProfile(
+    dynamic = fqd_package.CloudBackendProfile(
         provider=profile.provider,
         name=profile.name,
         n_qubits=profile.n_qubits,

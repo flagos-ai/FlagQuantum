@@ -6,11 +6,11 @@ import math
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
-from flagquantum.compiler.frontends._structured.model import Operation, Value
-from flagquantum.compiler.frontends._structured.unitary_effects import (
+from flagquantum.compiler.frontends.structured.model import Operation, Value
+from flagquantum.compiler.frontends.structured.unitary_effects import (
     PURE_EFFECTS as PURE_EFFECTS,
 )
-from flagquantum.compiler.frontends._structured.unitary_effects import (
+from flagquantum.compiler.frontends.structured.unitary_effects import (
     inverse_effects as _compiler_inverse_effects,
 )
 

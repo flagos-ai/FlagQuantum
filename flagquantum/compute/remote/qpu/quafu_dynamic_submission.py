@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from flagquantum.compute.remote.packages import DeploymentPackage
+from flagquantum.compute.remote.package import DeploymentPackage
 from flagquantum.runtime.dynamic.remote_sealing import (
     _validate_dynamic_remote_package_seal,
 )

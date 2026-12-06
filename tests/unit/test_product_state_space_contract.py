@@ -18,11 +18,11 @@ import torch
 
 from flagquantum.core.ir.state_space import ProductStateSpace
 from flagquantum.core.operators.boson import annihilate
-from flagquantum.simulation.dynamics.generator import Liouvillian
 from flagquantum.simulation.dynamics.integrators import (
     INTEGRATOR_NAMES,
     advance_interval,
 )
+from flagquantum.simulation.dynamics.lindblad.generator import Liouvillian
 
 pytestmark = pytest.mark.unit
 

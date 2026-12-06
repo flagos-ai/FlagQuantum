@@ -7,8 +7,9 @@ a threshold the code passes gets reported as a regression. These rules are about
 the workflow's own job graph, which the workflow fully controls, rather than
 about the containers a neighbour happens to be running, which it does not.
 
-Pull requests may reach the explicitly provisioned A800 CPU and GPU jobs.
-Other self-hosted hardware remains available only through its existing triggers.
+Pull requests may reach explicitly provisioned BW1100 CPU jobs and explicitly
+provisioned A800 CPU and GPU jobs. Other self-hosted hardware remains available
+only through its existing triggers.
 """
 
 from __future__ import annotations
@@ -44,6 +45,11 @@ QUALIFIED_RUNTIME_CPU_ROUTE = A800_CPU_ROUTE.replace(
     'format(\'["self-hosted","linux","x64","flagquantum-cpu","{0}"]\', matrix.runner)',
 )
 
+QUALIFIED_CORE_CPU_ROUTE = A800_CPU_ROUTE.replace(
+    '"flagquantum-cpu"]', '"flagquantum-cpu","flagquantum-core-qualified"]'
+)
+QUALIFIED_CORE_312_CPU_ROUTE = QUALIFIED_CORE_CPU_ROUTE
+
 PREWARM_CPU_LABELS = [
     "self-hosted",
     "linux",
@@ -66,6 +72,16 @@ COVERAGE_CPU_ROUTE = (
     "  (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)\n"
     '  && \'["self-hosted","linux","x64","flagquantum-cpu"]\' || \'["ubuntu-latest"]\'\n'
     ") }}"
+)
+PROVISIONED_COVERAGE_CPU_ROUTE = COVERAGE_CPU_ROUTE.replace(
+    '"flagquantum-cpu"]', '"flagquantum-cpu","flagquantum-a800-cpu"]'
+)
+PROVISIONED_BW1100_CPU_ROUTE = COVERAGE_CPU_ROUTE.replace(
+    '"flagquantum-cpu"]', '"flagquantum-cpu","flagquantum-bw1100-cpu"]'
+)
+
+PROVISIONED_COVERAGE_CPU_ROUTE = COVERAGE_CPU_ROUTE.replace(
+    '"flagquantum-cpu"]', '"flagquantum-cpu","flagquantum-a800-cpu"]'
 )
 
 HEAVY_COVERAGE_CPU_ROUTE = '${{ fromJSON(\n  (github.event_name != \'pull_request\' || github.event.pull_request.head.repo.full_name == github.repository)\n  && (matrix.runner && format(\'["self-hosted","linux","x64","flagquantum-cpu","{0}"]\', matrix.runner)\n    || matrix.a800 && \'["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]\'\n    || \'["self-hosted","linux","x64","flagquantum-cpu"]\') || \'["ubuntu-latest"]\'\n) }}'
@@ -225,8 +241,12 @@ def _allows_untrusted_code(job: dict[str, object], reaching: frozenset[str]) -> 
             PREINSTALLED_A800_CPU_ROUTE,
             MC550_CPU_ROUTE,
             COVERAGE_CPU_ROUTE,
+            PROVISIONED_COVERAGE_CPU_ROUTE,
+            PROVISIONED_BW1100_CPU_ROUTE,
             HEAVY_COVERAGE_CPU_ROUTE,
             QUALIFIED_RUNTIME_CPU_ROUTE,
+            QUALIFIED_CORE_CPU_ROUTE,
+            QUALIFIED_CORE_312_CPU_ROUTE,
         )
     )
 
@@ -449,8 +469,12 @@ def test_trigger_parsing_reads_both_ways_a_workflow_can_spell_on(
         MC550_CPU_ROUTE,
         PREINSTALLED_A800_CPU_ROUTE,
         COVERAGE_CPU_ROUTE,
+        PROVISIONED_COVERAGE_CPU_ROUTE,
+        PROVISIONED_BW1100_CPU_ROUTE,
         HEAVY_COVERAGE_CPU_ROUTE,
         QUALIFIED_RUNTIME_CPU_ROUTE,
+        QUALIFIED_CORE_CPU_ROUTE,
+        QUALIFIED_CORE_312_CPU_ROUTE,
     ],
 )
 def test_cpu_route_rejects_missing_guards_and_other_untrusted_events(
@@ -476,11 +500,18 @@ def test_cpu_route_rejects_missing_guards_and_other_untrusted_events(
 
 def test_dedicated_cpu_lanes_keep_fork_code_on_hosted_runners() -> None:
     jobs = _jobs(WORKFLOWS / "ci.yml")
+    planning = jobs["coverage-plan"]
+    assert planning["runs-on"] == PROVISIONED_BW1100_CPU_ROUTE
+    assert not _allows_untrusted_code(planning, frozenset({"pull_request"}))
     for name in ("cpu-core", "cpu-core-3-12-tests", "cpu-runtime"):
         assert jobs[name]["runs-on"] == (
             QUALIFIED_RUNTIME_CPU_ROUTE
             if name == "cpu-runtime"
-            else PREINSTALLED_A800_CPU_ROUTE
+            else (
+                QUALIFIED_CORE_CPU_ROUTE
+                if name == "cpu-core"
+                else QUALIFIED_CORE_312_CPU_ROUTE
+            )
         )
         assert _is_self_hosted(jobs[name])
         assert not _allows_untrusted_code(jobs[name], frozenset({"pull_request"}))

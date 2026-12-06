@@ -13,9 +13,38 @@ from tools.architecture.source_relocations import (
     retired_import_errors,
     source_identity,
     source_location,
+    source_path,
 )
 
 pytestmark = pytest.mark.unit
+
+
+def test_repository_relocation_ledger_has_unique_current_owners() -> None:
+    assert relocation_errors(Path(__file__).resolve().parents[2]) == ()
+
+
+def test_whole_file_lookup_observes_manifest_changes_in_the_same_process(
+    tmp_path: Path,
+) -> None:
+    manifest = tmp_path / "docs/development/migration/independent-structure-moves.json"
+    manifest.parent.mkdir(parents=True)
+    old = "flagquantum/original.py"
+
+    def write(rows):
+        manifest.write_text(json.dumps({"moves": rows}))
+
+    row = {"old": old, "new": "flagquantum/first.py", "symbols": []}
+    write([row])
+    assert source_path(tmp_path, old) == tmp_path / row["new"]
+    changed = {**row, "new": "flagquantum/other.py"}
+    write([changed])
+    assert source_path(tmp_path, old) == tmp_path / changed["new"]
+    write([row, changed])
+    assert source_path(tmp_path, old) == tmp_path / old
+    write([{**row, "partial": True}])
+    assert source_path(tmp_path, old) == tmp_path / old
+    manifest.unlink()
+    assert source_path(tmp_path, old) == tmp_path / old
 
 
 def _moved_package(tmp_path: Path) -> Path:
@@ -184,3 +213,42 @@ def test_relocated_artifact_keeps_bytes_and_rejects_retained_source(
             "retained": "retired artifact still exists",
         }[state]
         assert len(errors) == 1 and expected in errors[0]
+
+
+def test_partial_extraction_tracks_module_to_package_without_allowing_duplicates(
+    tmp_path,
+):
+    package = tmp_path / "flagquantum"
+    package.mkdir()
+    destination = package / "original"
+    destination.mkdir()
+    current = destination / "__init__.py"
+    current.write_text("from flagquantum.moved import Model as Model\n")
+    (package / "moved.py").write_text("class Model:\n    pass\n")
+    manifest = tmp_path / "docs/development/migration/independent-structure-moves.json"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text(
+        json.dumps(
+            {
+                "moves": [
+                    {
+                        "old": "flagquantum/original.py",
+                        "new": "flagquantum/moved.py",
+                        "symbols": ["Model"],
+                        "partial": True,
+                    },
+                    {
+                        "old": "flagquantum/original.py",
+                        "new": "flagquantum/original/__init__.py",
+                        "symbols": [],
+                    },
+                ]
+            }
+        )
+    )
+    assert relocation_errors(tmp_path) == ()
+    current.write_text("class Model:\n    pass\n")
+    assert any(
+        "still defines implementations" in error
+        for error in relocation_errors(tmp_path)
+    )

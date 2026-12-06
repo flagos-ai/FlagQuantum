@@ -11,7 +11,7 @@ import pytest
 import flagquantum as fq
 from flagquantum.compiler import CouplingMap
 from flagquantum.compiler.artifacts.routing_evidence import stable_payload_sha256
-from flagquantum.compute.remote.packages import CloudBackendProfile, DeploymentPackage
+from flagquantum.compute.remote.package import CloudBackendProfile, DeploymentPackage
 from flagquantum.compute.remote.qpu._quafu_sdk import _QuafuSdkAdapter
 from flagquantum.compute.remote.qpu.quafu_dynamic_submission import (
     _normalize_quafu_dynamic_mock_result,

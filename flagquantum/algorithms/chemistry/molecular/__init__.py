@@ -43,7 +43,7 @@ here reproduces both SCF energies.
 **Why the operator handed to the qubit mapping is symmetrised first.** The
 assembled coefficients satisfy ``c(a^dag_P a_Q) = conj(c(a^dag_Q a_P))`` only to
 the assembly's own rounding: the largest such defect is 2.546e-15 over the eight
-reference molecules below, and it is nonzero. :func:`flagquantum.observables.jordan_wigner`
+reference molecules below, and it is nonzero. :func:`flagquantum.core.operators.fermion.jordan_wigner`
 refuses a non-Hermitian operator by name rather than dropping the imaginary part
 of a coefficient, so the constructor replaces the assembled operator with its
 exact Hermitian part ``(H + H^dag) / 2``. The replacement is a projection whose
@@ -265,7 +265,7 @@ class MolecularHamiltonian:
     molecular-orbital basis, with ``two_body[p, q, r, s] = (pq|rs)`` in the
     chemist convention. ``hamiltonian`` is the second-quantised electronic
     Hamiltonian those integrals define, mapped to the Pauli basis by
-    :func:`flagquantum.observables.jordan_wigner`; it already carries
+    :func:`flagquantum.core.operators.fermion.jordan_wigner`; it already carries
     ``nuclear_repulsion + core_energy`` as a constant term, so its ground state is
     an energy rather than an energy difference. ``n_electrons`` and
     ``n_orbitals`` count the active space, which is the space ``hamiltonian`` acts
@@ -545,7 +545,7 @@ def second_quantized_hamiltonian(
     enumerates the four surviving spin patterns, and ``constant`` enters as a
     degree-zero term so the operator's eigenvalues are energies. The result is
     exactly Hermitian, which is the property
-    :func:`flagquantum.observables.jordan_wigner` requires of it.
+    :func:`flagquantum.core.operators.fermion.jordan_wigner` requires of it.
     """
 
     n = one_body.shape[0]
@@ -707,7 +707,7 @@ def create_molecular_hamiltonian(
     both integral arrays into the canonical molecular orbitals, folds away the
     frozen core an active space asks for, assembles the second-quantised
     Hamiltonian of the active integrals, and maps it onto Pauli operators with
-    :func:`flagquantum.observables.jordan_wigner`.
+    :func:`flagquantum.core.operators.fermion.jordan_wigner`.
 
     A ``driver`` argument is deliberately absent. CUDA-Q's C++ entry point accepts
     one, resolves the driver out of a registry keyed on the literal ``"pyscf"``, and

@@ -6,17 +6,17 @@ import math
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from flagquantum.compiler.frontends._structured.model import (
+from flagquantum.compiler.construction.verification.register_profile import (
+    register_type,
+    register_width,
+)
+from flagquantum.compiler.frontends.structured.model import (
     Operation,
     Value,
     ValueId,
 )
-from flagquantum.compiler.frontends._structured.verifier import HybridVerificationError
+from flagquantum.compiler.frontends.structured.verifier import HybridVerificationError
 
-from ...compiler._construction.verification.register_profile import (
-    register_type,
-    register_width,
-)
 from .adapter_model import (
     _Expression,
 )

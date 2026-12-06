@@ -11,6 +11,7 @@ import torch
 import torch.distributed as dist
 
 from flagquantum.compute.local import get_platform_runtime
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.runtime.distributed import placement as _placement
 from flagquantum.runtime.executors.statevector.reverse_adjoint_kernels import (
     _apply_matrix_gate,
@@ -24,7 +25,6 @@ from flagquantum.simulation.statevector.adjoint import (
     _fused_single_process_cpu_reversible_vjp,
 )
 
-from ....core.ir import CircuitIR, Instruction
 from ....core.runtime_config import get_runtime_config, runtime_config
 from ....simulation.kernels.native_cpu import (
     fused_hadamard_block_adjoint_,
@@ -579,7 +579,7 @@ class _ReversibleAdjointSweep:
                 execution_instruction, accelerated_matrix
             )
             if derivative_matrix is not None:
-                from flagquantum.simulation.kernels.triton.statevector_adjoint import (
+                from flagquantum.simulation.kernels.triton.statevector.adjoint import (
                     fused_complex64_local_1q_reversible_vjp,
                 )
 
@@ -698,7 +698,7 @@ class _ReversibleAdjointSweep:
                         segment_start=segment_start,
                         index=index,
                     )
-                from flagquantum.simulation.kernels.triton.statevector_gates import (
+                from flagquantum.simulation.kernels.triton.statevector.gates import (
                     apply_complex64_local_cx_segment,
                 )
 
@@ -1004,7 +1004,7 @@ class _ReversibleAdjointSweep:
                     runtime_supported=len(active) == 1,
                 )
                 if vjp_decision.accelerated:
-                    from flagquantum.simulation.kernels.triton.statevector_adjoint import (
+                    from flagquantum.simulation.kernels.triton.statevector.adjoint import (
                         fused_complex64_local_1q_vjp_adjoint,
                     )
 

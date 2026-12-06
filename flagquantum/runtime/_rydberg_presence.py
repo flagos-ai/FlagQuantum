@@ -240,7 +240,7 @@ def build_presence_plan(
 def execute_presence_plan(plan: LindbladPlan) -> ExecutionResult:
     from flagquantum.runtime.evolution import LindbladPlan
     from flagquantum.simulation import density_matrix as _density_simulation
-    from flagquantum.simulation.dynamics.rydberg_presence import (
+    from flagquantum.simulation.dynamics.rydberg.presence import (
         _continue_rydberg_presence,
         _presence_operators,
         _rydberg_presence_prefix,
@@ -311,7 +311,7 @@ def execute_presence_plan(plan: LindbladPlan) -> ExecutionResult:
     if index not in (0, 1) or weights[0, index] <= 0:
         raise ExecutionError("presence selected a zero-probability or invalid branch")
     trajectory = _continue_rydberg_presence(record, numeric, prefix, index, **settings)
-    from flagquantum.simulation.dynamics.rydberg_presence import (
+    from flagquantum.simulation.dynamics.rydberg.presence import (
         _presence_output_expectation,
     )
 

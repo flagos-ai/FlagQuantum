@@ -14,12 +14,14 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 import tarfile
 import tempfile
 import time
 import zipfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from http.client import HTTPMessage, IncompleteRead, RemoteDisconnected
@@ -460,7 +462,7 @@ def _source_artifact_range(
     chunks: list[bytes] = []
     received = 0
     location = url
-    for attempt in range(3):
+    for attempt in range(6):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise TimeoutError("Source artifact transport deadline exceeded")
@@ -519,7 +521,7 @@ def _source_artifact_range(
                 return b"".join(chunks), location
         except HTTPError as error:
             error.close()
-            if error.code not in (408, 429, 500, 502, 503, 504) or attempt == 2:
+            if error.code not in (408, 429, 500, 502, 503, 504) or attempt == 5:
                 raise
         except IncompleteRead as error:
             if body_started:
@@ -529,13 +531,13 @@ def _source_artifact_range(
                     ) from error
                 chunks.append(error.partial)
                 received += len(error.partial)
-            if attempt == 2:
+            if attempt == 5:
                 raise
         except (URLError, RemoteDisconnected, TimeoutError):
-            if attempt == 2:
+            if attempt == 5:
                 raise
         print(
-            f"Resuming source artifact range at byte {start + received} ({attempt + 1}/2)",
+            f"Resuming source artifact range at byte {start + received} ({attempt + 1}/5)",
             flush=True,
         )
         time.sleep(min(attempt + 1, max(0.0, deadline - time.monotonic())))
@@ -546,7 +548,7 @@ def _source_artifact_zip(url: str, token: str, deadline: float, size: int) -> by
     """Bound parallel range reads and verify the assembled archive downstream."""
     if not 0 < size <= 128 * 1024 * 1024:
         raise ValueError("Source artifact size exceeds its byte limit")
-    block = 256 * 1024
+    block = 4 * 1024 * 1024
     first, location = _source_artifact_range(url, token, deadline, 0, 0, size)
     print(f"Recovered first {len(first)} source artifact bytes", flush=True)
     if len(first) == size:
@@ -561,8 +563,106 @@ def _source_artifact_zip(url: str, token: str, deadline: float, size: int) -> by
         print(f"Recovered source artifact bytes {start}-{end}", flush=True)
         return data
 
-    with ThreadPoolExecutor(max_workers=16) as executor:
+    with ThreadPoolExecutor(max_workers=8) as executor:
         return first + b"".join(executor.map(fetch, ranges))
+
+
+@contextmanager
+def _artifact_cache_lock(cache: Path, digest: str, deadline: float) -> Iterator[Path]:
+    """Serialize same-host transfers using a cross-account immutable lock."""
+    import fcntl
+
+    try:
+        cache.mkdir(mode=0o1777)
+        cache.chmod(0o1777)
+    except FileExistsError as error:
+        if cache.is_symlink() or not cache.is_dir():
+            raise ValueError("Shared artifact cache is not a directory") from error
+    key = digest.removeprefix("sha256:")
+    target = cache / (key + ".zip")
+    # Sticky-directory entries cannot be replaced by another runner account.
+    # The lock contains no data and supports locking through a read descriptor.
+    lock_path = cache / (key + ".lock")
+    try:
+        descriptor = os.open(lock_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        try:
+            descriptor = os.open(
+                lock_path,
+                os.O_RDONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_NONBLOCK,
+                0o444,
+            )
+            os.fchmod(descriptor, 0o444)
+        except FileExistsError:
+            descriptor = os.open(lock_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(descriptor, "rb") as lock:
+        if not stat.S_ISREG(os.fstat(lock.fileno()).st_mode):
+            raise ValueError("Artifact cache lock is not a regular file")
+        waiting = False
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError as error:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError(
+                        "Shared artifact wait deadline exceeded"
+                    ) from error
+                if not waiting:
+                    print(
+                        "Waiting for this host's identical artifact transfer",
+                        flush=True,
+                    )
+                    waiting = True
+                time.sleep(min(0.25, max(0.0, deadline - time.monotonic())))
+        yield target
+
+
+def _shared_source_artifact_zip(
+    url: str,
+    token: str,
+    deadline: float,
+    size: int,
+    digest: str,
+    *,
+    cache: Path = Path("/dev/shm/flagquantum-source-artifacts"),
+) -> bytes:
+    """Coalesce identical Linux runner downloads and reverify every cache hit."""
+    if os.environ.get("RUNNER_ENVIRONMENT") != "self-hosted" or sys.platform != "linux":
+        return _source_artifact_zip(url, token, deadline, size)
+    with _artifact_cache_lock(cache, digest, deadline) as target:
+        if target.exists() or target.is_symlink():
+            with os.fdopen(
+                os.open(target, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb"
+            ) as stream:
+                if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                    raise ValueError("Cached source artifact is not a regular file")
+                raw = stream.read(size + 1)
+            if (
+                len(raw) != size
+                or "sha256:" + hashlib.sha256(raw).hexdigest() != digest
+            ):
+                raise ValueError("Cached source artifact size or SHA-256 differs")
+            print("Reused and SHA-256 verified this host's source artifact", flush=True)
+            return raw
+        raw = _source_artifact_zip(url, token, deadline, size)
+        if len(raw) != size or "sha256:" + hashlib.sha256(raw).hexdigest() != digest:
+            raise ValueError("Source artifact size or SHA-256 differs")
+        with tempfile.NamedTemporaryFile(prefix=".source-", dir=cache) as staged:
+            staged.write(raw)
+            staged.flush()
+            os.fchmod(staged.fileno(), 0o444)
+            os.link(staged.name, target)
+        # Each runner removes only its own expired immutable files.
+        cutoff = time.time() - 86400
+        for path in cache.glob("*.zip"):
+            try:
+                metadata = path.lstat()
+            except FileNotFoundError:
+                continue
+            if metadata.st_uid == os.getuid() and metadata.st_mtime < cutoff:
+                path.unlink(missing_ok=True)
+        return raw
 
 
 def download_source_artifact(
@@ -578,11 +678,17 @@ def download_source_artifact(
 ) -> None:
     """Recover the exact source bundle atomically after a stalled first transfer."""
     address = urlsplit(api)
-    expected_names = {
-        f"ci-source-incremental-{run_id}-{attempt}",
-        f"ci-source-{run_id}-{attempt}",
-        f"coverage-plan-{source_sha}",
-    }
+    # A failed-job rerun can keep the successful prepare-source job and its
+    # original artifact key. The run, head, digest, and packed commit still
+    # have to match the current consumer.
+    source_artifact = re.fullmatch(
+        rf"ci-source(?:-incremental)?-{run_id}-([1-9][0-9]*)", name
+    )
+    matching_source = (
+        source_artifact is not None
+        and type(attempt) is int
+        and int(source_artifact.group(1)) <= attempt
+    )
     maximum = 128 * 1024 * 1024
     if (
         address.scheme != "https"
@@ -598,13 +704,15 @@ def download_source_artifact(
         or attempt <= 0
         or not re.fullmatch(r"[0-9a-f]{40}", head_sha)
         or not re.fullmatch(r"[0-9a-f]{40}", source_sha)
-        or name not in expected_names
+        or (not matching_source and name != f"coverage-plan-{source_sha}")
         or output.exists()
         or output.is_symlink()
         or not token
     ):
         raise ValueError("Invalid source artifact identity or existing retry output")
-    deadline = time.monotonic() + 95
+    deadline = time.monotonic() + (
+        400 if os.environ.get("RUNNER_ENVIRONMENT") == "self-hosted" else 220
+    )
     base = f"{api.rstrip('/')}/repos/{repository}/actions"
     print("Verifying source artifact workflow identity", flush=True)
     run = json.loads(
@@ -657,8 +765,8 @@ def download_source_artifact(
     ):
         raise ValueError("Source artifact identity or integrity metadata differs")
     print("Recovering verified source artifact byte ranges", flush=True)
-    raw = _source_artifact_zip(
-        f"{base}/artifacts/{identifier}/zip", token, deadline, size
+    raw = _shared_source_artifact_zip(
+        f"{base}/artifacts/{identifier}/zip", token, deadline, size, digest
     )
     if len(raw) != size or "sha256:" + hashlib.sha256(raw).hexdigest() != digest:
         raise ValueError("Source artifact size or SHA-256 differs")
@@ -969,6 +1077,22 @@ def cleanup_runner_containers() -> None:
             "Runner identity and workspace are required for container cleanup"
         )
     workspace = Path(workspace_text).resolve()
+    if (
+        not os.environ.get("DOCKER_HOST")
+        and not os.environ.get("DOCKER_CONTEXT")
+        and not os.environ.get("DOCKER_CONFIG")
+        and not (Path.home() / ".docker" / "config.json").exists()
+        and Path("/proc/self/status").is_file()
+        and not os.access("/var/run/docker.sock", os.R_OK | os.W_OK)
+    ):
+        status = Path("/proc/self/status").read_text()
+        if "NoNewPrivs:\t1" in status and "CapEff:\t0000000000000000" in status:
+            print(
+                "Docker cleanup is inapplicable to this unprivileged runner: "
+                "the default socket is inaccessible and privilege escalation is disabled",
+                flush=True,
+            )
+            return
 
     def docker(*arguments: str, check: bool = True) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
@@ -979,7 +1103,29 @@ def cleanup_runner_containers() -> None:
             timeout=20,
         )
 
-    listing = docker("ps", "--all", "--no-trunc", "--format", "{{.ID}} {{.Image}}")
+    for attempt in range(2):
+        try:
+            listing = docker(
+                "ps",
+                "--all",
+                "--no-trunc",
+                "--format",
+                "{{.ID}} {{.Image}}",
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            detail = "Docker inventory timed out after 20 seconds"
+        else:
+            if listing.returncode == 0:
+                break
+            detail = (
+                f"Docker inventory exited {listing.returncode}: "
+                f"{listing.stderr.strip()[:500]}"
+            )
+        if attempt == 1:
+            raise RuntimeError(f"Cannot inventory previous CI containers: {detail}")
+        print(f"{detail}; retrying inventory once", flush=True)
+        time.sleep(0.5)
     candidates = []
     for line in listing.stdout.splitlines():
         identifier, _, image = line.partition(" ")
@@ -1046,8 +1192,44 @@ def cleanup_runner_containers() -> None:
     raise RuntimeError(f"Could not remove previous CI containers: {failure_detail}")
 
 
+def cleanup_runner_index_lock() -> None:
+    """Remove an abandoned index lock only in this runner's exclusive workspace."""
+    if os.environ.get("RUNNER_ENVIRONMENT") != "self-hosted":
+        return
+    workspace_text = os.environ.get("GITHUB_WORKSPACE")
+    if not workspace_text or not os.environ.get("RUNNER_NAME"):
+        raise RuntimeError("Runner identity and workspace are required for Git cleanup")
+    workspace = Path(workspace_text).resolve()
+    metadata = workspace / ".git"
+    lock = metadata / "index.lock"
+    if not lock.exists():
+        return
+    if metadata.is_symlink() or not metadata.is_dir() or lock.is_symlink():
+        raise RuntimeError("Runner index lock must belong to its private checkout")
+    before = lock.stat()
+    if not stat.S_ISREG(before.st_mode) or time.time() - before.st_mtime < 60:
+        raise RuntimeError("Runner index lock may still have an active writer")
+    if not shutil.which("fuser"):
+        raise RuntimeError("Cannot verify runner index lock ownership without fuser")
+    owners = subprocess.run(
+        ["fuser", str(lock)], capture_output=True, text=True, timeout=20, check=False
+    )
+    if owners.returncode != 1 or owners.stdout.strip() or owners.stderr.strip():
+        raise RuntimeError("Runner index lock has a writer or cannot be inspected")
+    after = lock.stat()
+    if (before.st_ino, before.st_mtime_ns, before.st_size) != (
+        after.st_ino,
+        after.st_mtime_ns,
+        after.st_size,
+    ):
+        raise RuntimeError("Runner index lock changed during ownership inspection")
+    lock.unlink()
+    print("Removed abandoned index lock from the exclusive runner checkout", flush=True)
+
+
 def _main() -> None:
     cleanup_runner_containers()
+    cleanup_runner_index_lock()
     sha = os.environ["GITHUB_SHA"]
     if not re.fullmatch(r"[0-9a-f]{40}", sha):
         raise ValueError("GITHUB_SHA must identify a Git commit")
@@ -1123,5 +1305,6 @@ if __name__ == "__main__":
         parser.error("--artifact-output requires --download-artifact")
     elif args.cleanup_containers:
         cleanup_runner_containers()
+        cleanup_runner_index_lock()
     else:
         _main()

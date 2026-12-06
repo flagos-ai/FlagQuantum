@@ -3,7 +3,6 @@
 -p
 no:cacheprovider
 tests/gpu/test_flagtree_kernel_provider.py
-tests/gpu/flagtree/test_statevector_backend.py
 tests/unit/test_statevector_reversible_3q_triton.py
 tests/unit/test_statevector_reversible_3q_catalog_dispatch.py
 tests/unit/test_statevector_swap_triton.py
@@ -46,3 +45,4 @@ tests/unit/test_two_qubit_pauli_tangent_triton.py
 tests/unit/test_mps_environment_channels_catalog_dispatch.py
 tests/unit/test_statevector_ry_fp64.py
 tests/unit/test_statevector_cx_fp64.py
+tests/gpu/test_flagtree_statevector_variants.py

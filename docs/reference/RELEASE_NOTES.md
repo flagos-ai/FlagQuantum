@@ -17,6 +17,12 @@ Benchmark claims require audited artifacts and are not inferred from this file.
 
 ## Unreleased
 
+- The package layout now uses the domain-owned modules directly. Imports from
+  the old top-level deployment, Lindblad, noise, observables, operators,
+  realtime, remote, services, and testing packages must be updated. Python
+  pickles that name removed modules require the previous release to read.
+  See the [namespace cutover and replacement table](../development/migration/post-1084-structure-qualification.md#direct-namespace-cutover).
+
 - Native `flagquantum.compiler.compile` now defaults to `routing_strategy="auto"`
   when a topology is supplied. It chooses among deployable routing strategies
   and records the selection, while preserving calibration restrictions and final

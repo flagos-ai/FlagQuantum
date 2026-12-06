@@ -9,7 +9,7 @@ import pytest
 import torch
 
 import flagquantum as fq
-import flagquantum.lindblad as fql
+import flagquantum.runtime.evolution as fql
 from examples.training.train_rydberg_controls import moving_pair_program
 from flagquantum.core.ising import IsingBraidProgram
 from flagquantum.runtime.executors.jax.statevector import records as sv_records
@@ -18,7 +18,8 @@ from flagquantum.runtime.executors.statevector import reverse_adjoint
 from flagquantum.runtime.executors.statevector.forward_executor import (
     execute_torch_distributed_statevector,
 )
-from flagquantum.simulation.dynamics import ising_braid, rydberg_presence
+from flagquantum.simulation.dynamics.ising import braid as ising_braid
+from flagquantum.simulation.dynamics.rydberg import presence as rydberg_presence
 from flagquantum.simulation.kernels import native_cpu
 from flagquantum.simulation.numerics import probabilities
 from flagquantum.simulation.statevector import adjoint

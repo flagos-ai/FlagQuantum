@@ -379,11 +379,12 @@ def _uncorrelated_rate(samples: torch.Tensor) -> float:
 def test_a_channel_in_the_program_reaches_the_tableau_route() -> None:
     """The inline form and an equivalent model must land on the same route."""
 
-    import flagquantum.noise as noise
+    import flagquantum.core.noise as noise_noise
+    import flagquantum.core.operators.channels as noise_channels
 
     circuit = _noisy_ghz()
-    model = noise.NoiseModel()
-    model.add(("cx",), noise.depolarizing_channel(_CHANNEL_PROBABILITY))
+    model = noise_noise.NoiseModel()
+    model.add(("cx",), noise_channels.depolarizing_channel(_CHANNEL_PROBABILITY))
 
     inline = fq.run(
         circuit,
@@ -420,10 +421,11 @@ def test_a_channel_breaks_the_correlation_the_noiseless_circuit_keeps() -> None:
     draw the noiseless law, which is exactly the zero this test would then see.
     """
 
-    import flagquantum.noise as noise
+    import flagquantum.core.noise as noise_noise
+    import flagquantum.core.operators.channels as noise_channels
 
-    model = noise.NoiseModel()
-    model.add(("cx",), noise.depolarizing_channel(_CHANNEL_PROBABILITY))
+    model = noise_noise.NoiseModel()
+    model.add(("cx",), noise_channels.depolarizing_channel(_CHANNEL_PROBABILITY))
     options = fq.ExecutionOptions(mode="stabilizer", shots=_SHOTS, seed=_SEED)
 
     clean = fq.run(_ghz(3), options=options, outputs=fq.samples())
@@ -451,10 +453,11 @@ def test_a_model_route_is_lowered_once_rather_than_twice() -> None:
     propagates through the next controlled gate.
     """
 
-    import flagquantum.noise as noise
+    import flagquantum.core.noise as noise_noise
+    import flagquantum.core.operators.channels as noise_channels
 
-    model = noise.NoiseModel()
-    model.add(("cx",), noise.depolarizing_channel(_CHANNEL_PROBABILITY))
+    model = noise_noise.NoiseModel()
+    model.add(("cx",), noise_channels.depolarizing_channel(_CHANNEL_PROBABILITY))
     routed = fq.run(
         _ghz(3),
         options=fq.ExecutionOptions(mode="stabilizer", shots=_SHOTS, seed=_SEED),

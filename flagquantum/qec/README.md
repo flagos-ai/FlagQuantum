@@ -814,14 +814,15 @@ itself, since a readout is flipped in the basis it is read in.
 
 ## Bind a channel to a gate
 
-`flagquantum.noise.NoiseModel` is the second record the three entry points accept,
+`flagquantum.core.noise.NoiseModel` is the second record the three entry points accept,
 and which record you state is what selects the grammar. It names gates rather than
 round boundaries, and its fault follows the gate its rule matched, once per round
 that gate appears in. That is where upstream CUDA-Q places a channel bound to a
 named gate: the channel acts on the state the gate leaves behind.
 
 ```python
-from flagquantum.noise import NoiseModel, bit_flip_channel
+from flagquantum.core.noise import NoiseModel
+from flagquantum.core.operators.channels import bit_flip_channel
 from flagquantum.qec import DetectorErrorModel, RotatedSurfaceCode, build_memory_circuit
 
 circuit = build_memory_circuit(RotatedSurfaceCode(distance=3), rounds=3)
@@ -853,12 +854,12 @@ than dropped so the model cannot be silently thinner than the record.
 Two sentences in the paragraphs above are earlier readings, corrected here rather
 than left standing, and both corrections were read off the tree. The engine does
 execute one channel, but the merged sampler does not conjugate it:
-[channels.py](../noise/channels.py) declares `y_flip_channel`, and
+[channels.py](../core/operators/channels.py) declares `y_flip_channel`, and
 [sampling.py](execution/sampling.py) places each of the three data families as its own channel
 at the one data location, which is the reading the paragraph before this one states
 and the reason a pair rate is one draw at one family's rate rather than a
 conjugation around the engine's flip. And a fault placed after a named gate does
-have a location: `flagquantum.noise.NoiseModel` is a record the sampler accepts
+have a location: `flagquantum.core.noise.NoiseModel` is a record the sampler accepts
 beside `PhenomenologicalNoise`, and a gate-bound fault is placed immediately after
 the gate its rule matched -- the grammar the section below states. What the
 paragraph before this one keeps is the part that is still refused by name on both

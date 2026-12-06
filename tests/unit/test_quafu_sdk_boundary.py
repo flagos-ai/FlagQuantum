@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 import flagquantum as fq
-from flagquantum.compute.remote.packages import CloudBackendProfile
+from flagquantum.compute.remote.package import CloudBackendProfile
 from flagquantum.compute.remote.qpu import QuafuProvider, _quafu_sdk
 from flagquantum.errors import ExecutionError, ValidationError
 from flagquantum.runtime.planner.deployment import create_deployment_package

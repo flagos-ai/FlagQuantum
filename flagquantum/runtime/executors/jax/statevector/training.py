@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from flagquantum.core.ir import ensure_circuit_ir
+from flagquantum.core.ir.circuit import ensure_circuit_ir
 
 from ....distributed.backend_policy import DistributedBackendPolicy
 from ..backend_dispatch import plan_jax_distributed_quantum_backend

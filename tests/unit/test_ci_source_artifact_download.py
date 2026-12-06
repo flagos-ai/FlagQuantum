@@ -28,11 +28,79 @@ ROOT = Path(__file__).resolve().parents[2]
 HEAD = "b" * 40
 
 
+@pytest.fixture(autouse=True)
+def isolate_runner_artifact_cache(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Transport fixtures start cold unless they explicitly test host caching."""
+    monkeypatch.delenv("RUNNER_ENVIRONMENT", raising=False)
+
+
+@pytest.mark.parametrize("corrupt", (False, True))
+def test_same_host_downloads_share_only_checksum_verified_bytes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    corrupt: bool,
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    monkeypatch.setenv("RUNNER_ENVIRONMENT", "self-hosted")
+    monkeypatch.setattr(source.sys, "platform", "linux")
+    data = b"sealed source artifact" * 1024
+    digest = "sha256:" + hashlib.sha256(data).hexdigest()
+    calls = 0
+    entered = threading.Event()
+    release = threading.Event()
+
+    def fetch(url: str, token: str, deadline: float, size: int) -> bytes:
+        nonlocal calls
+        calls += 1
+        entered.set()
+        assert release.wait(timeout=5)
+        return data
+
+    monkeypatch.setattr(source, "_source_artifact_zip", fetch)
+    cache = tmp_path / "host-cache"
+
+    def consume() -> bytes:
+        return source._shared_source_artifact_zip(
+            "https://api.example/archive",
+            "token",
+            time.monotonic() + 10,
+            len(data),
+            digest,
+            cache=cache,
+        )
+
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        futures = [executor.submit(consume) for _ in range(8)]
+        assert entered.wait(timeout=5)
+        release.set()
+        assert [future.result(timeout=10) for future in futures] == [data] * 8
+    assert calls == 1
+    target = cache / (digest.removeprefix("sha256:") + ".zip")
+    assert target.stat().st_mode & 0o777 == 0o444
+    if corrupt:
+        target.chmod(0o644)
+        target.write_bytes(b"corrupt")
+        with pytest.raises(ValueError, match="SHA-256"):
+            consume()
+        assert calls == 1
+    else:
+        assert consume() == data
+        assert calls == 1
+
+
 def _git(directory: Path, *arguments: str, data: bytes | None = None) -> bytes:
     return subprocess.check_output(
         ["git", "-C", str(directory), *arguments],
         input=data,
-        env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
+        env={
+            **{
+                key: value
+                for key, value in os.environ.items()
+                if key != "GIT_INDEX_FILE"
+            },
+            "GIT_NO_LAZY_FETCH": "1",
+        },
         stderr=subprocess.PIPE,
         timeout=15,
     )
@@ -131,12 +199,21 @@ def _download(
     )
 
 
-@pytest.mark.parametrize("coverage", [False, True])
+@pytest.mark.parametrize(
+    ("coverage", "artifact_key"),
+    [
+        (False, "ci-source-incremental-17-2"),
+        (False, "ci-source-incremental-17-1"),
+        (False, "ci-source-17-1"),
+        (True, ""),
+    ],
+)
 def test_retry_restores_real_git_pack_without_cached_objects_and_preserves_first_attempt(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     bundle: dict[str, Any],
     coverage: bool,
+    artifact_key: str,
 ) -> None:
     members = dict(bundle["members"])
     if coverage:
@@ -146,9 +223,7 @@ def test_retry_restores_real_git_pack_without_cached_objects_and_preserves_first
                 "shard-0.txt": b"original::test_case\n",
             }
         )
-    name = (
-        "coverage-plan-" + bundle["sha"] if coverage else "ci-source-incremental-17-2"
-    )
+    name = "coverage-plan-" + bundle["sha"] if coverage else artifact_key
     output = tmp_path / "retry output;$()"
     first = tmp_path / "first"
     first.mkdir()
@@ -177,6 +252,8 @@ def test_retry_restores_real_git_pack_without_cached_objects_and_preserves_first
         "head",
         "artifact-head",
         "artifact-run",
+        "artifact-future-attempt",
+        "artifact-foreign-name",
         "missing",
         "duplicate-selector",
         "expired",
@@ -194,6 +271,10 @@ def test_retry_refuses_misidentified_or_unsafe_inputs_without_publishing(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, bundle: dict[str, Any], fault: str
 ) -> None:
     name = "ci-source-17-2"
+    if fault == "artifact-future-attempt":
+        name = "ci-source-17-3"
+    if fault == "artifact-foreign-name":
+        name = "ci-source-18-1"
     members = dict(bundle["members"])
     if fault == "source":
         members["source.sha"] = ("c" * 40 + "\n").encode()
@@ -373,7 +454,7 @@ def test_actual_precheckout_loader_verifies_blob_before_running_real_source_reco
     )
     lines = step["run"].splitlines()
     assert (
-        lines[0] == "timeout --kill-after=5s 110s python3 - <<'PYTHON'"
+        lines[0] == "timeout --kill-after=5s 415s python3 - <<'PYTHON'"
         and lines[-1] == "PYTHON"
     )
     script = "\n".join(lines[1:-1])
@@ -391,7 +472,7 @@ def test_actual_precheckout_loader_verifies_blob_before_running_real_source_reco
         metadata["text"] += "\nraise RuntimeError('must never execute')\n"
 
     def query(request: source.Request, timeout: float) -> io.BytesIO:
-        assert timeout == 15 and request.data is not None
+        assert timeout == 10 and request.data is not None
         assert (
             json.loads(request.data)["variables"]["expression"]
             == bundle["sha"] + ":tools/ci/ci_source_archive.py"
@@ -463,7 +544,7 @@ class _RangeResponse(io.BytesIO):
 def test_ranges_keep_completed_bytes_retry_only_a_broken_range_and_strip_credentials(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    block = 256 * 1024
+    block = 4 * 1024 * 1024
     original = b"".join(bytes([i]) * block for i in range(9)) + b"original tail"
     calls: list[tuple[int, int]] = []
     lock = threading.Lock()
@@ -511,12 +592,12 @@ def test_ranges_keep_completed_bytes_retry_only_a_broken_range_and_strip_credent
     assert set(attempts) == set(range(0, len(original), block)) | {1, block * 2 + 1024}
 
 
-def test_range_requests_never_exceed_sixteen_in_flight(
+def test_range_requests_never_exceed_eight_in_flight(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    block = 256 * 1024
-    original = b"".join(bytes([i]) * block for i in range(32))
-    barrier = threading.Barrier(16)
+    block = 4 * 1024 * 1024
+    original = b"".join(bytes([i]) * block for i in range(16))
+    barrier = threading.Barrier(8)
     lock = threading.Lock()
     active = 0
     peak = 0
@@ -561,7 +642,7 @@ def test_range_requests_never_exceed_sixteen_in_flight(
         )
         == original
     )
-    assert peak == 16 and active == 0
+    assert peak == 8 and active == 0
 
 
 @pytest.mark.parametrize(
@@ -685,7 +766,7 @@ def test_range_authorization_and_missing_artifact_refusals_are_not_retried(
     assert calls == 1
 
 
-def test_a_persistently_broken_range_has_only_two_retries(
+def test_a_persistently_broken_range_has_only_five_retries(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls = 0
@@ -702,7 +783,7 @@ def test_a_persistently_broken_range_has_only_two_retries(
         source._source_artifact_range(
             "https://api.example/archive", "fixture", time.monotonic() + 60, 0, 7, 8
         )
-    assert calls == 3
+    assert calls == 6
 
 
 def test_a_truncated_range_is_never_accepted_as_complete(
@@ -732,7 +813,7 @@ def test_a_truncated_range_is_never_accepted_as_complete(
         source._source_artifact_range(
             "https://api.example/archive", "fixture", time.monotonic() + 60, 0, 7, 8
         )
-    assert calls == 3
+    assert calls == 6
 
 
 @pytest.mark.parametrize("corrupt", [False, True])
@@ -742,7 +823,7 @@ def test_large_range_archive_preserves_real_cold_git_or_refuses_mixed_bytes(
     bundle: dict[str, Any],
     corrupt: bool,
 ) -> None:
-    original = b"".join(hashlib.sha256(str(i).encode()).digest() for i in range(80000))
+    original = b"".join(hashlib.sha256(str(i).encode()).digest() for i in range(180000))
     repository = tmp_path / "original repo"
     (repository / "range-payload.bin").write_bytes(original)
     _git(repository, "add", "range-payload.bin")
@@ -771,7 +852,7 @@ def test_large_range_archive_preserves_real_cold_git_or_refuses_mixed_bytes(
     name = "ci-source-incremental-17-2"
     raw = _zip(bundle["members"])
     replies = _responses(bundle, name, raw)
-    assert len(raw) > 8 * 256 * 1024
+    assert len(raw) > 4 * 1024 * 1024
 
     def metadata(url: str, token: str, deadline: float, maximum: int) -> bytes:
         assert not url.endswith("/zip")
@@ -783,7 +864,7 @@ def test_large_range_archive_preserves_real_cold_git_or_refuses_mixed_bytes(
                 int, request.get_header("Range").removeprefix("bytes=").split("-")
             )
             data = raw[start : end + 1]
-            if corrupt and start == 256 * 1024:
+            if corrupt and start == 4 * 1024 * 1024:
                 data = bytes([data[0] ^ 1]) + data[1:]
             return _RangeResponse(
                 data,
@@ -917,7 +998,7 @@ def test_incomplete_redirect_bytes_do_not_advance_the_archive_offset(
 def test_slow_first_payload_does_not_serialize_other_ranges(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    block = 256 * 1024
+    block = 4 * 1024 * 1024
     original = b"".join(bytes([i]) * block for i in range(4))
     another_payload_started = threading.Event()
     lock = threading.Lock()

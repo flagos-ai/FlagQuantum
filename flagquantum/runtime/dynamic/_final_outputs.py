@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from flagquantum.core.ir.circuit import CircuitIR, MeasurementNode
 from flagquantum.runtime.results import ExecutionResult, MeasurementResult
 
-from ...core.ir import CircuitIR, MeasurementNode
 from ...errors import CapabilityError, ExecutionError, ValidationError
 from ..options import ExecutionOptions
 

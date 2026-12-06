@@ -6,8 +6,8 @@ import torch
 import flagquantum as fq
 import flagquantum.algorithms as algorithms
 import flagquantum.compiler as compiler
-import flagquantum.noise as fqn
-import flagquantum.noise as noise
+import flagquantum.core.noise as fqn_noise
+import flagquantum.core.noise as noise_noise
 import flagquantum.runtime as fqr
 import flagquantum.runtime.execution as execution
 from flagquantum.algorithms.primitives.hamiltonian import Hamiltonian
@@ -126,4 +126,4 @@ def test_top_level_subsystems_remain_easy_to_use():
     assert algorithms.Hamiltonian is Hamiltonian
     assert compiler.CouplingMap is CouplingMap
     assert execution.run_native is fqr.run_native
-    assert noise.NoiseModel is fqn.NoiseModel
+    assert noise_noise.NoiseModel is fqn_noise.NoiseModel

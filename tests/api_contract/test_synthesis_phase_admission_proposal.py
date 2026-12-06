@@ -8,8 +8,8 @@ import pytest
 
 import flagquantum as fq
 from flagquantum import _api, synth
-from flagquantum.compiler._construction.frontend.python import capture
-from flagquantum.compiler._construction.scheduling.selection import select_arithmetic
+from flagquantum.compiler.construction.scheduling.selection import select_arithmetic
+from flagquantum.compiler.frontends.python.python import capture
 from flagquantum.synth._workflow import _complete
 from tools.architecture.public_api_snapshot import _initial_state_run_signature
 

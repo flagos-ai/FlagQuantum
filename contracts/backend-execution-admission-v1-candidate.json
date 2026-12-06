@@ -114,8 +114,7 @@
   "builtin_fast_path": {
     "builtin_backends": [
       "pytorch",
-      "torch",
-      "flagtree"
+      "torch"
     ],
     "extension_lookup_on_the_builtin_path": false,
     "negotiation_on_the_builtin_path": false,

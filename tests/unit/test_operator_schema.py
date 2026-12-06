@@ -4,7 +4,7 @@ from types import MappingProxyType
 import pytest
 import torch
 
-import flagquantum.operators as fqo
+import flagquantum.core.operators.schema as fqo_schema
 from flagquantum import Circuit
 from flagquantum.compiler.operator_lowering import (
     DEFAULT_LOWERING_REGISTRY,
@@ -113,16 +113,16 @@ def test_schema_shift_rule_names_the_parameter_it_differentiates():
 
 
 def test_gate_info_exposes_user_facing_parameter_contract():
-    info = fqo.gate_info("u")
+    info = fqo_schema.gate_info("u")
 
-    assert isinstance(info, fqo.GateInfo)
+    assert isinstance(info, fqo_schema.GateInfo)
     assert info.name == "u3"
     assert info.n_qubits == 1
     assert info.parameters == ("theta", "phi", "lbd")
     assert info.n_parameters == 3
     assert dict(info.parameter_shapes) == {"theta": (), "phi": (), "lbd": ()}
     with pytest.raises(ValueError, match="unknown FlagQuantum gate"):
-        fqo.gate_info("missing")
+        fqo_schema.gate_info("missing")
 
 
 def test_schema_is_immutable_and_aliases_are_canonical():

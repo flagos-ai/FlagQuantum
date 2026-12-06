@@ -24,8 +24,8 @@
       "flagquantum.compiler.layout_planning.plan_dense_layout"
     ],
     "compiler_restore_removal": "flagquantum.compiler.layout.remove_layout_restore",
-    "deployment_plan_validator": "flagquantum.deployment.routing_evidence.validate_deployment_routing_plan",
-    "deployment_reuse_decision": "flagquantum.deployment.cloud.create_deployment_package",
+    "deployment_plan_validator": "flagquantum.compiler.artifacts.routing_evidence.validate_deployment_routing_plan",
+    "deployment_reuse_decision": "flagquantum.runtime.planner.deployment.create_deployment_package",
     "post_routing_optimization_record": "flagquantum.compiler.routing.record_post_routing_optimization"
   },
   "v1_policy": "strict_read_only_compatibility",

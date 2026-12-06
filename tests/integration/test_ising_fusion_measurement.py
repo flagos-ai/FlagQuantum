@@ -8,7 +8,7 @@ import pytest
 import torch
 
 from examples.simulation.ising_fusion_measurement import fusion_state, main
-from flagquantum.operators import SuperOperator
+from flagquantum.core.operators.superoperator import SuperOperator
 
 pytestmark = pytest.mark.integration
 

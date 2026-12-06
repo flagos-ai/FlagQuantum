@@ -10,13 +10,14 @@ from typing import TYPE_CHECKING, Any
 
 import torch
 
+from flagquantum.core.ir.circuit import IR_VERSION, CircuitIR, IRSerializationError
+
 from ..core.contracts import (
     CapabilityContract,
     EstimatedResources,
     RequestedExecution,
     RuntimePlanContract,
 )
-from ..core.ir import IR_VERSION, CircuitIR, IRSerializationError
 from ..errors import PlanningError
 from ..version import __version__
 
@@ -436,6 +437,13 @@ def _validate_plan_payload(
     payload: Mapping[str, Any], *, compiler_identity: Mapping[str, str]
 ) -> dict[str, Any]:
     """Validate a historical data snapshot without authorizing its execution."""
+    return _inspect_plan_payload(payload, compiler_identity=compiler_identity)[0]
+
+
+def _inspect_plan_payload(
+    payload: Mapping[str, Any], *, compiler_identity: Mapping[str, str]
+) -> tuple[dict[str, Any], CircuitIR | None]:
+    """Retain the IR decoded during this validation, without cross-call reuse."""
     if not isinstance(payload, Mapping):
         raise TypeError("execution plan payload must be a mapping")
     values = dict(payload)
@@ -443,7 +451,7 @@ def _validate_plan_payload(
     if values["version"] in ("1.1", "1.2", "1.3"):
         from ._ising_plan import validate_ising_payload
 
-        return validate_ising_payload(values)
+        return validate_ising_payload(values), None
 
     program_payload = _require_mapping("program", values["program"])
     try:
@@ -515,7 +523,18 @@ def _validate_plan_payload(
         raise ExecutionPlanContractError(
             "unsupported_schema", "serialized ExecutionPlan must be a JSON object"
         )
-    return normalized
+    return normalized, program
+
+
+def _inspect_plan(plan: ExecutionPlan) -> tuple[dict[str, Any], CircuitIR]:
+    # Match the canonical transport ordering before decoding nested metadata.
+    snapshot = json.loads(canonical_json(_payload(plan)))
+    payload, program = _inspect_plan_payload(
+        snapshot, compiler_identity=_compiler_identity()
+    )
+    if program is None:
+        program = CircuitIR.from_dict(_require_mapping("program", payload["program"]))
+    return payload, program
 
 
 def validate_plan_environment(plan: ExecutionPlan) -> None:
@@ -563,9 +582,7 @@ def _validate_plan_environment_payload(payload: Mapping[str, Any]) -> None:
 
 
 def plan_program(plan: ExecutionPlan) -> CircuitIR:
-    return CircuitIR.from_dict(
-        _require_mapping("ExecutionPlan.program", plan_to_dict(plan)["program"])
-    )
+    return _inspect_plan(plan)[1]
 
 
 def plan_execution_program(plan: ExecutionPlan) -> CircuitIR:
@@ -648,7 +665,9 @@ def _noise_extension(noise_model: Any) -> dict[str, object]:
     from flagquantum.core.noise import NoiseModel
 
     if not isinstance(noise_model, NoiseModel):
-        raise TypeError("noise_model must be a flagquantum.noise.NoiseModel or None")
+        raise TypeError(
+            "noise_model must be a flagquantum.core.noise.NoiseModel or None"
+        )
     return {
         "namespace": NOISE_EXTENSION_NAMESPACE,
         "kind": NOISE_EXTENSION_KIND,

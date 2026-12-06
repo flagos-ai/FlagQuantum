@@ -128,7 +128,7 @@ def _apply_cataloged_reversible_3q(
         device_type=state.device.type,
         dtype=str(state.dtype).removeprefix("torch."),
     )
-    from flagquantum.simulation.kernels.triton.statevector_reversible_3q import (
+    from flagquantum.simulation.kernels.triton.statevector.reversible_3q import (
         apply_complex64_local_reversible_3q,
     )
 

@@ -19,7 +19,7 @@ runner was cancelled or administered.
 The actual consumer inventory contains 41 raw source-artifact download steps:
 35 in `ci.yml` and six in `local-gpu.yml`, all lacking individual timeouts.
 Bound incremental downloads to one minute and full-source downloads to two.
-Allow exactly one independent retry, bounded to two minutes, in a clean,
+Allow exactly one independent retry, bounded to four minutes, in a clean,
 different directory with the same exact artifact name and `digest-mismatch:
 error`. The retry must fail the job if unsuccessful. Promote only a successful
 retry to the original canonical source directory, preserving the abandoned
@@ -66,6 +66,21 @@ uses the existing recovery window without changing any test or runner.
 Run the existing source archive, transport and download policy regressions;
 then require fresh exact-head CI. Retain the original failures as failures.
 
+### PR1084 current-head recovery deadline correction
+
+Run47061264294job144097425733athead
+`d5b9ad841452787b0ce2a9a3edf923dfdf5a18aa`again hits the one-minute Node
+artifact limit. The verified HTTP/1 retry recovers every range of the
+18,642,798-byte incremental artifact except the final 161,308 observed bytes,
+then the 110-second outer deadline terminates the helper before any test runs.
+The CI workflow already uses a 235-second helper deadline inside a four-minute
+step; use the same bound for Local GPU incremental and full-source recovery.
+The helper's 220-second internal transport budget remains below the outer
+deadline. No source identity, range concurrency, digest, closure, fallback,
+checkout, cleanliness, runner or scientific-test assertion changes. Verify both
+workflow anchors and rerun source archive, transport and capacity regressions
+before publishing a new exact head. The failed run remains failed evidence.
+
 Compare parsed/expanded YAML while normalizing only declared source transport
 steps and Runtime35's recipient. Compare the complete planner AST while
 normalizing only the one serial recipient string. Existing routing/source/
@@ -78,3 +93,69 @@ scientific calls, resource checks, installed-source and complete CI gates with
 all executed jobs below 600 seconds before qualification. Prior local default,
 cold source and immutable-original-artifact proofs are not relabelled as that
 new head's acceptance. No merge, force push, workload cut or Rust is included.
+
+## Persistent runner Git index isolation
+
+Follow-up before implementation: run46751914610 restores the exact source but
+offline containers omit GIT_INDEX_FILE and read stale shared tracked paths.
+Forward the already-mounted private index into offline-cpu containers; retain
+all isolation, dependency, network and source assertions. Validate the actual
+Docker invocation using the offline environment fixture.
+
+PR 1374 head a671b84025d2aa26cce9c8d48ffc91de174504da has three failed coverage
+shards on runner fq-mc550-121-cpu07. Each failed before tests at source restore;
+the log reports that the shared repository .git/index.lock already exists.
+Give each source-restoring job in CI and Local GPU a private FQ_CI_INDEX_FILE
+under its already unique RUNNER_TEMP source area. Keep it unset for index-pack;
+apply it to read-tree, checkout and clean, verify HEAD through that index, then
+export it for the remainder of the job. Keep exact commit, tree, source-pack
+verification and cleanup unchanged. Extend the
+source-restore fixture to execute against a private index and prove the shared
+repository .git/index is not used. Validate every affected YAML job and the
+existing restore tests before updating the existing PR. Do not delete a lock or
+change runner concurrency based on this evidence.
+
+Local acceptance: source-artifact and transport-bound regressions pass all 62
+cases in 15.75 seconds; shared-runner checkout and routing regressions pass all
+32 cases in 1.75 seconds. All 22 expanded restore steps require the private
+index. The executable fixtures preserve a pre-existing shared index lock across
+two exact-source restores, sparse-checkout recovery, full source-byte checks
+and wrong-commit refusal. Ruff and diff checks pass. Current-head CI remains
+required; these local results do not certify the 600-second execution target.
+
+## Docker inventory failure before source restore
+
+Before implementation: run46869289051 jobs143420443508 and143420446370 fail
+before tests because Docker inventory exits1. Captured stderr is absent from
+the traceback, so daemon availability is not yet diagnosed. Retry the read-only
+inventory once within its existing20second per-call bound, emit bounded stderr,
+and refuse checkout if inventory still fails. Keep ownership filters, container
+removal confirmation and all source/scientific checks unchanged. Exercise
+transient nonzero/timeout recovery and persistent failure without destructive
+commands, then run the complete source-archive regressions. No CI acceptance
+or daemon root-cause claim follows from local recovery tests.
+
+Local acceptance: all88 source-archive and source-artifact cases pass21.44seconds,
+including transient and persistent inventory failures and existing ownership/
+removal checks. Ruff, Black and diff checks pass. Current-head CI is still required.
+
+## Provisioned locked-container pool
+
+Before incominga6d1c4c3 routing integration: use its explicit A800 pool label
+for distributed-cpu-shard, coverage-plan and coverage aggregation. These locked
+container jobs currently accept any generic CPU runner, including unprovisioned
+hosts where Docker inventory failed. Preserve workload, container image, all
+source checks, shard counts and existing per-shard runner routing. Validate
+complete capacity and source-artifact policies before publication.
+
+Validation incomplete:103cases pass and one pack fixture restores an empty
+file. Next pytest startup cannot create a temporary file. Focused replay after
+task cache cleanup1passes1fails at index-pack128, leaving a partial1953280byte
+pack. Disk reports116MiB but writes remain unreliable. Only task-owned compiled
+cache and disposable fixture directories removed; code and failure records
+retained. Routing edits remain uncommitted/unpublished pending valid replay.
+
+After available space recovers to232MiB, a fresh task-owned temporary directory
+supports complete104capacity/source-artifact cases25.03seconds, zero skips.
+Earlier failed runs remain recorded. Ruff/Black/diff pass. Publish the reviewed
+pool routing; actual current-head CI and duration qualification remain required.

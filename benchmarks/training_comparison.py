@@ -24,6 +24,7 @@ from typing import Any
 
 import numpy as np
 import torch
+from flagquantum_benchmarks.contract import runtime_metadata, write_json_atomic
 
 from benchmarks.training_engines import (
     Engine,
@@ -43,7 +44,6 @@ from benchmarks.training_workloads import (
     pauli_matrix,
     terms,
 )
-from flagquantum.benchmarking.contract import runtime_metadata, write_json_atomic
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "benchmarks/manifests/training_comparison_cpu_v1.json"

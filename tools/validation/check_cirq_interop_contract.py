@@ -17,9 +17,9 @@ from pathlib import Path
 from typing import Any
 
 try:
-    import tomllib
+    tomllib = importlib.import_module("tomllib")
 except ModuleNotFoundError:  # pragma: no cover - Python 3.10 compatibility
-    import tomli as tomllib
+    tomllib = importlib.import_module("tomli")
 
 from flagquantum.core.ir import IR_VERSION
 from flagquantum.core.operators.schema import OPERATOR_SCHEMAS
@@ -31,28 +31,43 @@ POLICY = ROOT / "config" / "dependency-policy.toml"
 CONVERSION = ROOT / "flagquantum/ecosystem/cirq/conversion.py"
 EXPECTED_VERSIONS = ["1.6.1", "1.7.0"]
 EXPECTED_SEMANTICS = {
-    "artifact": "cirq.Circuit",
+    "global_phase": "existing_phase_primitives_with_declared_anchor",
+    "artifact": "cirq.Circuit_or_FrozenCircuit",
     "qubit_mapping": "contiguous_line_qubit_index_equals_flagquantum_wire",
     "operation_order": "stable_moment_then_operation_order",
     "moment_packing": "flattened_and_not_preserved",
     "statevector_order": ("explicit_line_qubit_order_with_wire_zero_most_significant"),
-    "parameters": "bound_real_scalars_or_v1_symbolic_arithmetic",
+    "parameters": "bound_real_scalars_or_owned_real_expressions",
     "loss_policy": "fail_closed_unless_allow_lossy_true",
 }
 EXPECTED_SYMBOLIC_PARAMETER_CONTRACT = {
+    "proposal": "API_CHANGE_PROPOSAL_128_PARAMETER_ACOS_FLOOR",
+    "approval": "explicit_user_approval_2026-11-26",
     "implementation_status": "implemented",
     "public_api_change": False,
     "source_protocol": "cirq_parameter_protocol_with_sympy_expressions",
-    "symbol_discovery": "cirq.parameter_symbols",
+    "symbol_discovery": "cirq.parameter_symbols_with_original_sympy_identity",
     "binding_reference": "cirq.resolve_parameters",
     "target_representation": "flagquantum_parameter_or_parameter_expression",
     "parameter_identity": "unique_name",
-    "supported_nodes": ["symbol", "real_constant", "add", "mul", "neg"],
+    "supported_nodes": [
+        "symbol",
+        "real_constant",
+        "add",
+        "mul",
+        "neg",
+        "sin",
+        "cos",
+        "exp",
+        "log",
+        "pow",
+        "div",
+        "acos",
+        "floor",
+    ],
     "unsupported_nodes": [
         "complex_constant",
-        "function",
-        "power",
-        "division_by_unbound_parameter",
+        "unsupported_function",
         "unknown_symbol",
     ],
     "canonicalization": "deterministic_left_fold_after_sympy_canonicalization",
@@ -173,7 +188,8 @@ EXPECTED_CUSTOM_UNITARY_CONTRACT = {
 
 
 def load_toml(path: Path) -> dict[str, Any]:
-    return tomllib.loads(path.read_text(encoding="utf-8"))
+    result: dict[str, Any] = tomllib.loads(path.read_text(encoding="utf-8"))
+    return result
 
 
 def conversion_issue_codes(path: Path = CONVERSION) -> set[str]:
@@ -249,9 +265,9 @@ def contract_errors(
     excluded = set(unsupported.get("flagquantum_opcodes", ()))
     operations = contract.get("operations", ())
     mapped = [
-        operation.get("flagquantum")
+        operation["flagquantum"]
         for operation in operations
-        if isinstance(operation, dict)
+        if isinstance(operation, dict) and isinstance(operation.get("flagquantum"), str)
     ]
     if len(mapped) != len(set(mapped)):
         errors.append("Cirq operation mappings must be unique")
@@ -262,12 +278,40 @@ def contract_errors(
     }
     if pairs != _CIRQ_SYMBOL_TO_FLAGQUANTUM:
         errors.append("Cirq operation contract and adapter mapping drifted")
-    expected = set(OPERATOR_SCHEMAS) - excluded
-    if set(mapped) != expected:
+    controlled_h = [
+        op
+        for op in operations
+        if isinstance(op, dict) and op.get("flagquantum") == "ch"
+    ]
+    if controlled_h != [
+        {
+            "cirq_symbol": "CH",
+            "cirq_gate_type": "ControlledGate",
+            "cirq_form": "one_positive_binary_control;HPowGate_exponent=1;global_shift=0",
+            "flagquantum": "ch",
+        }
+    ]:
+        errors.append("Cirq controlled-Hadamard contract drifted from Proposal 122")
+    controlled_y = [
+        op
+        for op in operations
+        if isinstance(op, dict) and op.get("flagquantum") == "cy"
+    ]
+    if controlled_y != [
+        {
+            "cirq_symbol": "CY",
+            "cirq_gate_type": "ControlledGate",
+            "cirq_form": "one_positive_binary_control;YPowGate_or_CYPowGate_exponent=1;global_shift=0",
+            "flagquantum": "cy",
+        }
+    ]:
+        errors.append("Cirq controlled-Y contract drifted from Proposal 127")
+    expected_opcodes = set(OPERATOR_SCHEMAS) - excluded
+    if set(mapped) != expected_opcodes:
         errors.append(
             "Cirq opcode coverage drifted: "
-            f"missing={sorted(expected-set(mapped))}, "
-            f"unexpected={sorted(set(mapped)-expected)}"
+            f"missing={sorted(expected_opcodes-set(mapped))}, "
+            f"unexpected={sorted(set(mapped)-expected_opcodes)}"
         )
     for operation in operations:
         if not isinstance(operation, dict):
@@ -306,6 +350,12 @@ def sdk_errors(contract: dict[str, Any]) -> tuple[str, ...]:
         if tuple(unitary_protocol(probe).shape) != (2, 2):
             errors.append("Cirq MatrixGate unitary protocol shape drifted")
     constructors = {
+        "CH": cirq.H.controlled(),
+        "CY": cirq.Y.controlled(),
+        "SDG": cirq.S**-1,
+        "TDG": cirq.T**-1,
+        "ZPowGate": cirq.ZPowGate(exponent=0.5),
+        "CZPowGate": cirq.CZPowGate(exponent=0.5),
         "rx": cirq.rx(0.5),
         "ry": cirq.ry(0.5),
         "rz": cirq.rz(0.5),
@@ -322,6 +372,7 @@ def sdk_errors(contract: dict[str, Any]) -> tuple[str, ...]:
         gate_type = type(gate).__name__
         declared_type = operation["cirq_gate_type"]
         compatible_types = {
+            "CY": {"ControlledGate", "CYPowGate"},
             "X": {"XPowGate", "_PauliX"},
             "Y": {"YPowGate", "_PauliY"},
             "Z": {"ZPowGate", "_PauliZ"},

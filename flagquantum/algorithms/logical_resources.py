@@ -85,8 +85,8 @@ from flagquantum.compiler.optimization.resource_estimation import (
     ResourceEstimate,
     estimate_resources,
 )
+from flagquantum.core.ir.circuit import ensure_circuit_ir
 
-from ..core.ir import ensure_circuit_ir
 from ..errors import CapabilityError
 
 LOGICAL_RESOURCE_BASIS = "clifford_t_tally_times_surface_code_distance"

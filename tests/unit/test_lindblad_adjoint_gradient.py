@@ -1,6 +1,6 @@
 """The adjoint gradient, and what it is and is not allowed to claim.
 
-:mod:`flagquantum.simulation.lindblad_adjoint` returns the cotangent of a
+:mod:`flagquantum.simulation.dynamics.lindblad.adjoint` returns the cotangent of a
 Lindblad trajectory by propagating the cost gradient backwards through the
 Hilbert--Schmidt adjoint of the generator on the same grid, instead of retaining
 the forward graph. Four separate claims are tested here, and each is written so
@@ -34,14 +34,14 @@ from collections.abc import Callable
 import pytest
 import torch
 
-import flagquantum.lindblad as fql
+import flagquantum.runtime.evolution as fql
 from flagquantum import ExecutionOptions
 from flagquantum.simulation import (
     EvolutionValidationError,
     adjoint_gradient,
     evolve_density_matrix,
 )
-from flagquantum.simulation.dynamics.generator import Liouvillian
+from flagquantum.simulation.dynamics.lindblad.generator import Liouvillian
 from flagquantum.simulation.dynamics.problem import (
     _normalize_collapse_operators,
     _normalize_hamiltonian,
@@ -910,7 +910,7 @@ class TestWhatTheRouteRefuses:
         # is driven directly: a step that reports a defect above the target has
         # to fail the call rather than return a cotangent that silently carries
         # the missed defect.
-        from flagquantum.simulation.dynamics import adjoint as module
+        from flagquantum.simulation.dynamics.lindblad import adjoint as module
 
         def unsatisfied_interval(*args: object, **kwargs: object):
             return args[1], 0.5

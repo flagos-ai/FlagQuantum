@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 
-import flagquantum as fq
+from flagquantum.compute.remote import AmazonBraketProvider
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic import create_dynamic_deployment_package
 
@@ -16,7 +16,7 @@ def main() -> None:
         tuple(int(wire) for wire in group)
         for group in json.loads(os.environ["FLAGQUANTUM_IQM_DYNAMIC_GROUPS"])
     )
-    provider = fq.deployment.AmazonBraketProvider(
+    provider = AmazonBraketProvider(
         device_arn,
         dynamic_qubit_groups=dynamic_qubit_groups,
     )

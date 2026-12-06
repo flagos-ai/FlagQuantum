@@ -17,6 +17,24 @@ from tools.ci.ci_source_archive import _Commit, _Redirect, _restore, _verified_c
 pytestmark = pytest.mark.unit
 
 
+@pytest.fixture(autouse=True)
+def isolated_git_index(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep temporary repositories independent of the runner source index."""
+    # Fixture repositories must never inherit the runner checkout's private
+    # index. Production restoration and helper subprocesses use the same env.
+    monkeypatch.delenv("GIT_INDEX_FILE", raising=False)
+    from tools.ci import ci_source_archive as archive
+
+    access = archive.os.access
+    monkeypatch.setattr(
+        archive.os,
+        "access",
+        lambda path, mode: (
+            True if path == "/var/run/docker.sock" else access(path, mode)
+        ),
+    )
+
+
 def _git(directory: Path, *args: str, data: bytes | None = None) -> bytes:
     return subprocess.run(
         ["git", *args],
@@ -398,6 +416,121 @@ def test_cleanup_only_removes_previous_container_for_this_runner_and_workspace(
     )
 
 
+@pytest.mark.parametrize("failure", ["nonzero", "timeout"])
+@pytest.mark.parametrize("recovers", [False, True])
+def test_cleanup_inventory_retries_once_and_refuses_unknown_containers(
+    tmp_path, monkeypatch, capsys, failure, recovers
+):
+    from tools.ci import ci_source_archive as archive
+
+    monkeypatch.setenv("RUNNER_ENVIRONMENT", "self-hosted")
+    monkeypatch.setenv("RUNNER_NAME", "cpu01")
+    monkeypatch.setenv("GITHUB_WORKSPACE", str(tmp_path))
+    monkeypatch.setattr(archive.shutil, "which", lambda _: "/usr/bin/docker")
+    monkeypatch.setattr(archive.time, "sleep", lambda _: None)
+    calls = []
+
+    def command(arguments, **kwargs):
+        calls.append(arguments)
+        assert arguments[1:] == [
+            "ps",
+            "--all",
+            "--no-trunc",
+            "--format",
+            "{{.ID}} {{.Image}}",
+        ]
+        assert kwargs["timeout"] == 20
+        assert kwargs["check"] is False
+        if recovers and len(calls) == 2:
+            return subprocess.CompletedProcess(arguments, 0, "", "")
+        if failure == "timeout":
+            raise subprocess.TimeoutExpired(arguments, 20)
+        return subprocess.CompletedProcess(
+            arguments, 1, "", "Cannot connect to the Docker daemon"
+        )
+
+    monkeypatch.setattr(archive.subprocess, "run", command)
+    if recovers:
+        archive.cleanup_runner_containers()
+    else:
+        with pytest.raises(
+            RuntimeError, match="Cannot inventory previous CI containers"
+        ) as error:
+            archive.cleanup_runner_containers()
+        assert ("timed out" if failure == "timeout" else "Cannot connect") in str(
+            error.value
+        )
+    assert len(calls) == 2
+    assert "retrying inventory once" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("no_new_privileges", "capabilities", "socket_access", "endpoint", "skip"),
+    [
+        (1, "0000000000000000", False, None, True),
+        (0, "0000000000000000", False, None, False),
+        (1, "0000000000000001", False, None, False),
+        (1, "0000000000000000", True, None, False),
+        (1, "0000000000000000", False, "DOCKER_HOST", False),
+        (1, "0000000000000000", False, "DOCKER_CONTEXT", False),
+        (1, "0000000000000000", False, "DOCKER_CONFIG", False),
+        (1, "0000000000000000", False, "saved-context", False),
+    ],
+)
+def test_cleanup_recognizes_runner_without_docker_authority(
+    tmp_path,
+    monkeypatch,
+    capsys,
+    no_new_privileges,
+    capabilities,
+    socket_access,
+    endpoint,
+    skip,
+):
+    from tools.ci import ci_source_archive as archive
+
+    monkeypatch.setenv("RUNNER_ENVIRONMENT", "self-hosted")
+    monkeypatch.setenv("RUNNER_NAME", "cpu03")
+    monkeypatch.setenv("GITHUB_WORKSPACE", str(tmp_path))
+    for name in ("DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    if endpoint == "saved-context":
+        (tmp_path / ".docker").mkdir()
+        (tmp_path / ".docker" / "config.json").write_text(
+            '{"currentContext": "remote"}'
+        )
+    elif endpoint:
+        monkeypatch.setenv(endpoint, "test-endpoint")
+    monkeypatch.setattr(archive.shutil, "which", lambda _: "/usr/bin/docker")
+    monkeypatch.setattr(archive.os, "access", lambda *args: socket_access)
+    original_is_file = Path.is_file
+    original_read_text = Path.read_text
+    status = Path("/proc/self/status")
+    monkeypatch.setattr(
+        Path, "is_file", lambda path: path == status or original_is_file(path)
+    )
+    monkeypatch.setattr(
+        Path,
+        "read_text",
+        lambda path, *args, **kwargs: (
+            f"NoNewPrivs:\t{no_new_privileges}\nCapEff:\t{capabilities}\n"
+            if path == status
+            else original_read_text(path, *args, **kwargs)
+        ),
+    )
+    calls = []
+
+    def command(arguments, **kwargs):
+        calls.append(arguments)
+        return subprocess.CompletedProcess(arguments, 0, "", "")
+
+    monkeypatch.setattr(archive.subprocess, "run", command)
+    archive.cleanup_runner_containers()
+    assert bool(calls) is not skip
+    assert ("cleanup is inapplicable" in capsys.readouterr().out) is skip
+
+
 def test_cleanup_does_not_access_docker_on_hosted_or_non_docker_runners(monkeypatch):
     from tools.ci import ci_source_archive as archive
 
@@ -621,3 +754,47 @@ def test_source_archive_restores_complete_local_upload_action(tmp_path: Path) ->
     for name in paths:
         assert (destination / name).read_bytes() == (root / name).read_bytes()
     assert _git(destination, "status", "--porcelain") == b""
+
+
+@pytest.mark.parametrize(
+    "state", ["abandoned", "active", "recent", "changed", "uninspectable"]
+)
+def test_runner_index_lock_requires_abandoned_private_file(
+    tmp_path, monkeypatch, state
+):
+    import os
+    import time
+
+    from tools.ci import ci_source_archive as archive
+
+    metadata = tmp_path / ".git"
+    metadata.mkdir()
+    lock = metadata / "index.lock"
+    lock.write_text("index")
+    past = time.time() - 120
+    if state != "recent":
+        os.utime(lock, (past, past))
+    monkeypatch.setenv("RUNNER_ENVIRONMENT", "self-hosted")
+    monkeypatch.setenv("RUNNER_NAME", "cpu07")
+    monkeypatch.setenv("GITHUB_WORKSPACE", str(tmp_path))
+    monkeypatch.setattr(archive.shutil, "which", lambda _: "/usr/bin/fuser")
+
+    def inspect(arguments, **kwargs):
+        assert arguments == ["fuser", str(lock)]
+        if state == "changed":
+            lock.write_text("changed")
+        return subprocess.CompletedProcess(
+            arguments,
+            0 if state == "active" else 2 if state == "uninspectable" else 1,
+            "123" if state == "active" else "",
+            "",
+        )
+
+    monkeypatch.setattr(archive.subprocess, "run", inspect)
+    if state == "abandoned":
+        archive.cleanup_runner_index_lock()
+        assert not lock.exists()
+    else:
+        with pytest.raises(RuntimeError):
+            archive.cleanup_runner_index_lock()
+        assert lock.exists()

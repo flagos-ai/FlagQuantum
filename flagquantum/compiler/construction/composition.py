@@ -36,13 +36,14 @@ runs are the same instructions.
 
 from __future__ import annotations
 
+from collections.abc import Iterator, Sequence
 from typing import Any
 
 import torch
 
-from flagquantum.core.classical_control import is_classical_control_instruction
+from flagquantum.core.classical.control import is_classical_control_instruction
 from flagquantum.core.controlled import controlled_instructions
-from flagquantum.core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
 from flagquantum.core.operators.schema import (
     get_operator_schema,
     inverse_operator,
@@ -183,19 +184,18 @@ def powered_instructions(instruction: Instruction, *, count: int) -> list[Instru
     return [copy_instruction(instruction) for _ in range(count)]
 
 
-def copy_instruction(instruction: Instruction) -> Instruction:
-    """Return an independent record of one instruction.
+def copy_instruction(
+    instruction: Instruction, *, qubits: tuple[int, ...] | None = None
+) -> Instruction:
+    """Return a fresh instruction, optionally placed on already mapped qubits.
 
-    A power writes the same operation more than once, and appending the same
-    :class:`Instruction` object twice would make the program's length a claim about a
-    list rather than about a program. ``Instruction`` is frozen, so a copy differs from
-    its source only in identity -- which is exactly what is wanted here, and what keeps
-    a later in-place edit of one copy from reaching the others.
+    Keep the matrix operand and copy the parameter and metadata dictionaries so
+    repeated or composed instructions do not share those containers.
     """
 
     return Instruction(
         name=instruction.name,
-        wires=instruction.wires,
+        wires=instruction.wires if qubits is None else qubits,
         params=dict(instruction.params),
         matrix=instruction.matrix,
         metadata=dict(instruction.metadata),
@@ -329,3 +329,16 @@ def controlled_instruction(
         f"Cannot control instruction {instruction.name!r} on qubits "
         f"{instruction.wires}: {reason}."
     )
+
+
+def adjoint_instructions(instructions: Sequence[Instruction]) -> Iterator[Instruction]:
+    """Invert instructions in reverse order without executing their program."""
+    return (inverted_instruction(instruction) for instruction in reversed(instructions))
+
+
+def controlled_program(
+    instructions: Sequence[Instruction], controls: tuple[int, ...]
+) -> Iterator[Instruction]:
+    """Yield each instruction's exact controlled expansion in program order."""
+    for instruction in instructions:
+        yield from controlled_instruction(instruction, controls)

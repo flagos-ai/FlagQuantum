@@ -7,7 +7,7 @@ import pytest
 import torch
 
 import flagquantum as fq
-from flagquantum.algorithms.primitives.multiplexers import THCRotations
+from flagquantum.algorithms.chemistry.factorization.thc_rotations import THCRotations
 
 
 def test_thc_rotations_complex_amplitudes_and_inverse() -> None:

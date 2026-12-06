@@ -10,9 +10,9 @@ from dataclasses import dataclass
 
 import pytest
 import torch
+from flagquantum_benchmarks.ftqc_mixed_reference import _reference
 
 import flagquantum as fq
-from flagquantum.benchmarking.ftqc_mixed_reference import _reference
 
 pytestmark = pytest.mark.integration
 

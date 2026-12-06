@@ -23,13 +23,13 @@ from examples.synthesis.tutorials.technology_demonstrations.oracle_generation.th
 )
 from flagquantum import synth
 from flagquantum.compiler import ResourceEstimate
-from flagquantum.compiler._construction.frontend.python import _QuantumFunction
-from flagquantum.compiler._construction.scheduling.selection import (
+from flagquantum.compiler.construction.scheduling.selection import (
     select_register_program,
 )
-from flagquantum.compiler._construction.semantics import cnf_phase
-from flagquantum.compiler._construction.semantics.cnf_phase import Clause, Location
-from flagquantum.compiler.frontends._structured.model import Value
+from flagquantum.compiler.construction.semantics import cnf_phase
+from flagquantum.compiler.construction.semantics.cnf_phase import Clause, Location
+from flagquantum.compiler.frontends.python.python import _QuantumFunction
+from flagquantum.compiler.frontends.structured.model import Value
 from flagquantum.core.ir import Instruction
 from flagquantum.ecosystem._qmod.source import load_qmod
 from flagquantum.runtime.results.adapters import native_mps

@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 import torch
 
-from flagquantum.compiler.frontends._structured import (
+from flagquantum.compiler.frontends.structured import (
     BOOL,
     INDEX,
     SpecializationError,

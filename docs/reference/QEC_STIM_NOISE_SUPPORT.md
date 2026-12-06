@@ -109,7 +109,7 @@ Install `python -m pip install -e '.[stim]'` from the checkout, then run:
 
 ```python
 import stim
-from flagquantum.noise import bit_flip_channel
+from flagquantum.core.operators.channels import bit_flip_channel
 from flagquantum.qec import PhenomenologicalNoise, RepetitionCode, build_memory_circuit
 from flagquantum.qec.adapters.stim import memory_to_stim_text
 

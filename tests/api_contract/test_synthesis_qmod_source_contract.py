@@ -16,13 +16,13 @@ import pytest
 import torch
 
 import flagquantum as fq
-from flagquantum.compiler._construction.codegen.arithmetic import lower_arithmetic
-from flagquantum.compiler._construction.frontend.python import capture
-from flagquantum.compiler._construction.verification.profile import (
+from flagquantum.compiler.construction.codegen.arithmetic import lower_arithmetic
+from flagquantum.compiler.construction.verification.profile import (
     uint_type,
     verify_construction,
 )
-from flagquantum.compiler.frontends._structured.model import (
+from flagquantum.compiler.frontends.python.python import capture
+from flagquantum.compiler.frontends.structured.model import (
     INDEX,
     Block,
     HybridProgram,
@@ -32,7 +32,7 @@ from flagquantum.compiler.frontends._structured.model import (
     Value,
     ValueId,
 )
-from flagquantum.compiler.frontends._structured.verifier import HybridVerificationError
+from flagquantum.compiler.frontends.structured.verifier import HybridVerificationError
 
 CORPUS = Path(__file__).resolve().parents[1] / "fixtures/classiq_qmod"
 UPSTREAM = "2bfd835e73b6882fcc515a725098b04766c238e7"

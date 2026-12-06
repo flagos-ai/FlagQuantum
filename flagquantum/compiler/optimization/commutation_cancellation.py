@@ -60,9 +60,9 @@ from dataclasses import replace
 from types import MappingProxyType
 from typing import Any, cast
 
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.operators.schema import canonical_opcode
 
-from ...core.ir import CircuitIR, Instruction
 from .canonicalization import (
     _ROTATION_PARAM,
     _SELF_INVERSE,

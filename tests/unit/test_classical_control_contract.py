@@ -8,7 +8,7 @@ import flagquantum as fq
 import flagquantum.core as fqc
 import flagquantum.errors as fqe
 import flagquantum.runtime.execution as runtime_execution
-from flagquantum.core.classical_control import (
+from flagquantum.core.classical.control import (
     CLASSICAL_CONTROL_KEYS,
     is_classical_control_instruction,
     validate_classical_control,

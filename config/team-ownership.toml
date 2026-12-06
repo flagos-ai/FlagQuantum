@@ -11,6 +11,7 @@ protected_paths = [
     "pyproject.toml",
     "flagquantum/__init__.py",
     "flagquantum/_api.py",
+    "flagquantum/_benchmark_cli.py",
     # PEP 561 package marker: changing its presence changes distribution typing
     # semantics, so it is governed with the other release-level package files.
     "flagquantum/py.typed",
@@ -41,6 +42,7 @@ protected_paths = [
     # team owns these; a change here is coordinated by Integration.
     "docker/**",
     ".dockerignore",
+    ".editorconfig",
     ".env.example",
     ".gitattributes",
     ".gitignore",
@@ -55,9 +57,11 @@ protected_paths = [
     "CONTRIBUTING.md",
     "GOVERNANCE.md",
     "LICENSE",
+    "NOTICE",
     "MANIFEST.in",
     "README.md",
     "SECURITY.md",
+    "SUPPORT.md",
     "tests/conftest.py",
     # The declaration table `tools/release/check_evidence_revisions.py` reads. It records
     # which revisions of the checked-in evidence are obtainable and which are not,
@@ -107,15 +111,12 @@ owns = [
     "flagquantum/core/**",
     "flagquantum/circuit.py",
     "flagquantum/experimental/**",
-    "flagquantum/noise/**",
-    "flagquantum/observables/**",
     "flagquantum/qec/**",
     # Top-level package modules owned by core: the backend-neutral exception
     # vocabulary, the stable operator face over `core/operator_schema.py`, and
     # the parameter-shift utilities that operate on `core/ir/` programs.
     "flagquantum/errors.py",
     "flagquantum/gradients.py",
-    "flagquantum/operators/**",
 ]
 
 [teams.compiler]
@@ -142,7 +143,6 @@ branch = "refactor/vnext-team-simulation"
 worktree = "FlagQuantum-vNext-simulation"
 owns = [
     "flagquantum/simulation/**",
-    "flagquantum/lindblad/**",
     "flagquantum/runtime/executors/**",
 ]
 
@@ -160,9 +160,6 @@ worktree = "FlagQuantum-vNext-execution"
 owns = [
     "flagquantum/compute/remote/**",
     "flagquantum/compute/realtime/**",
-    "flagquantum/realtime/**",
-    "flagquantum/remote/**",
-    "flagquantum/deployment/**",
     "flagquantum/runtime/target_execution.py",
 ]
 
@@ -177,7 +174,6 @@ owns = [
 branch = "refactor/vnext-team-agent-services"
 worktree = "FlagQuantum-vNext-agent"
 owns = [
-    "flagquantum/services/**",
     "flagquantum/synth/**",
 ]
 
@@ -195,6 +191,6 @@ owns = [
 branch = "refactor/vnext-team-verification"
 worktree = "FlagQuantum-vNext-verification"
 owns = [
-    "flagquantum/benchmarking/**",
-    "flagquantum/testing/**",
+    "benchmarks/src/flagquantum_benchmarks/**",
+    "tools/validation/src/flagquantum_validation/**",
 ]

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import torch
 
+from flagquantum.core.ir.circuit import CircuitIR
+
 from ...circuit import Circuit
-from ...core.ir import CircuitIR
 from .decomposition import decompose_orbital_rotation
 from .fourier import fourier_decomposition
 from .numerics import static_tensor

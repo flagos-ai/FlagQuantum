@@ -10,6 +10,12 @@ import pytest
 import torch
 
 import flagquantum as fq
+from flagquantum.algorithms.optimization.ground_state import (
+    GroundStateOptimizer,
+    GroundStateVQERequest,
+    PauliSum,
+    PauliSumTerm,
+)
 from flagquantum.core import CircuitIR, Instruction
 from flagquantum.ecosystem.extensions import (
     CapabilityRequest,
@@ -24,12 +30,6 @@ from flagquantum.ecosystem.extensions.admission import (
 from flagquantum.ecosystem.qiskit import QiskitAerBackend, run
 from flagquantum.ecosystem.qiskit.research_provider import (
     QiskitAerResearchVQEProvider,
-)
-from flagquantum.services import (
-    GroundStateOptimizer,
-    GroundStateVQERequest,
-    PauliSum,
-    PauliSumTerm,
 )
 
 pytestmark = [

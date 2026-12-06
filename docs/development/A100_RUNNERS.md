@@ -17,9 +17,14 @@ HTTPS Git route without adding checkout credentials. Source restoration clears
 sparse checkout state, dirty files and files left by preceding jobs.
 
 Quality checks need full Git history for evidence provenance and retain the A100
-pool's existing authenticated Git transport. Coverage aggregation also retains that pool; manual source hygiene uses the entry pool. A800 CPU compatibility, smoke/unit, runtime, coverage and distributed contract
-jobs retain their dedicated label and verified source transport. The long suites
-use the measured A800 service budget rather than a two-worker general-pool slot;
+pool's existing authenticated Git transport. Coverage aggregation also retains
+that pool; manual source hygiene uses the entry pool. Reference correctness jobs
+use the general pool so their thirty-two shards can run without a seven-job
+cap. Coverage planning uses the explicitly provisioned BW1100 CPU pool, whose
+capacity avoids waiting behind the ten A800 CPU slots. A800 CPU compatibility,
+smoke/unit, runtime, coverage and distributed contract jobs retain their
+dedicated label and verified source transport. The long A800 suites use the
+measured A800 service budget rather than a two-worker general-pool slot;
 the eight A800 services per host each expose 12 CPU time units and 64 GiB,
 admitting six coverage workers or one eight-rank distributed launcher. The
 aggregate CPU ceiling remains 96 units per host. macOS,

@@ -189,20 +189,20 @@ class Hamiltonian:
 
     @classmethod
     def from_observable(cls, observable: Observable) -> "Hamiltonian":
-        """Return an :class:`~flagquantum.observables.Observable` as this type.
+        """Return an :class:`~flagquantum.core.operators.observable.Observable` as this type.
 
         The two types describe the same object -- a real linear combination of
         Pauli products -- and they are not interchangeable because they answer
         different questions.  An ``Observable`` is what a circuit run *requests*:
         it belongs to ``fq.expectation(observable)`` and travels with a
-        :class:`~flagquantum.observables.OutputRequest` into ``fq.run``.  This type
+        :class:`~flagquantum.core.measurement.OutputRequest` into ``fq.run``.  This type
         is what the loops in this module *evaluate*: it takes a circuit, an MPS
         state, a statevector or a density matrix directly, and it can differentiate
         the result by ``adjoint`` as well as by autograd.  So the conversion runs
         in one direction only, into the richer evaluating form, and a caller who
         already holds an ``Observable`` -- from
         :func:`~flagquantum.algorithms.molecular.create_molecular_hamiltonian`, from
-        :func:`~flagquantum.observables.jordan_wigner`, or from Pauli arithmetic
+        :func:`~flagquantum.core.operators.fermion.jordan_wigner`, or from Pauli arithmetic
         like ``0.5 * (fq.X(0) @ fq.X(1))`` -- needs it to reach
         :func:`run_vqe`, :func:`run_adapt_vqe` and :func:`vqe_objective` at all.
 
@@ -219,7 +219,7 @@ class Hamiltonian:
 
         Raises:
             TypeError: If ``observable`` is not an
-                :class:`~flagquantum.observables.Observable`.
+                :class:`~flagquantum.core.operators.observable.Observable`.
 
         Examples:
             A mapped molecule's operator reaches the VQE objective, and the

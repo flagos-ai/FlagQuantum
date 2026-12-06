@@ -49,6 +49,7 @@ import math
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from flagquantum.core.ir.circuit import Instruction
 from flagquantum.core.operators.schema import (
     CONTROL_PARTNERS,
     MAX_LADDER_LEVEL,
@@ -56,8 +57,6 @@ from flagquantum.core.operators.schema import (
     control_ladder_level,
     get_operator_schema,
 )
-
-from .ir import Instruction
 
 __all__ = ["controlled_instructions"]
 

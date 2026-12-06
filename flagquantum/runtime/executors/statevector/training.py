@@ -21,13 +21,13 @@ import torch.distributed as dist
 
 from flagquantum.compute.local import get_platform_runtime, resolve_platform_device
 from flagquantum.compute.local._memory import _peak_allocated_memory
+from flagquantum.core.ir.circuit import ensure_circuit_ir
 from flagquantum.runtime.distributed import placement as _placement
 from flagquantum.runtime.observability.watchdog import (
     PhaseAwareWatchdog,
     ProgressSnapshot,
 )
 
-from ....core.ir import ensure_circuit_ir
 from .gradient_reduction import OWNER_SHARDED_REDUCE_SCATTER, REPLICATED_ALL_REDUCE
 from .reverse import (
     StatevectorCheckpointPolicy,

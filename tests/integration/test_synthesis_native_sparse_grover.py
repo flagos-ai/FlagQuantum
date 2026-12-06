@@ -139,7 +139,7 @@ def uninitialized_phase(
 
 
 def test_zero_angle_does_not_hide_uninitialized_reads() -> None:
-    from flagquantum.compiler.frontends._structured.verifier import (
+    from flagquantum.compiler.frontends.structured.verifier import (
         HybridVerificationError,
     )
 
@@ -219,7 +219,7 @@ def alias_main(x: Output[Annotated[QNum, 6]]) -> None:
 
 
 def test_repeated_mutable_helper_actual_refuses_before_lowering() -> None:
-    from flagquantum.compiler.frontends._structured.verifier import (
+    from flagquantum.compiler.frontends.structured.verifier import (
         HybridVerificationError,
     )
 

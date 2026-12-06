@@ -9,9 +9,9 @@ from typing import Literal, NoReturn, SupportsIndex
 import torch
 
 from flagquantum.compiler.topology.layout import Layout
+from flagquantum.core.ir.circuit import CircuitIR, ensure_circuit_ir
 
 from ...circuit import Circuit
-from ...core.ir import CircuitIR, ensure_circuit_ir
 from ...errors import CapabilityError
 from ...simulation.stabilizer._record_conversion import (
     _convert_stim_measurements,

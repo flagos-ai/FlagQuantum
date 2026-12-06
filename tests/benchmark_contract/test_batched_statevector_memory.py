@@ -3,11 +3,10 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import flagquantum_benchmarks as runners
+import flagquantum_benchmarks.batched_statevector_memory as memory_runner
 import pytest
-
-import flagquantum.benchmarking as runners
-import flagquantum.benchmarking.batched_statevector_memory as memory_runner
-from flagquantum.benchmarking.batched_statevector_memory import (
+from flagquantum_benchmarks.batched_statevector_memory import (
     SCHEMA,
     render_markdown,
     run_benchmark,

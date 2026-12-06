@@ -221,7 +221,9 @@ def test_unsupported_cirq_semantics_fail_closed_with_diagnostics() -> None:
     q0, q1 = cirq.LineQubit.range(2)
     cases = (
         (
-            cirq.Circuit(cirq.X(q0), cirq.global_phase_operation(1j)),
+            cirq.Circuit(
+                cirq.X(q0), cirq.global_phase_operation(sympy.Symbol("coefficient"))
+            ),
             "global_phase_not_represented",
         ),
         (cirq.Circuit(cirq.ISWAP(q0, q1)), "unsupported_operation"),
@@ -534,9 +536,8 @@ def test_symbolic_rzz_parameter_round_trips_and_binds_equivalently() -> None:
 @pytest.mark.parametrize(
     "expression",
     [
-        lambda symbol: sympy.sin(symbol),
-        lambda symbol: symbol**2,
-        lambda symbol: 1 / symbol,
+        lambda symbol: sympy.tan(symbol),
+        lambda symbol: sympy.Abs(symbol),
         lambda symbol: symbol + sympy.I,
     ],
 )
@@ -553,7 +554,7 @@ def test_unsupported_cirq_parameter_expressions_fail_closed(expression) -> None:
 def test_symbolic_nonrotation_and_malformed_owned_expression_fail_closed() -> None:
     theta = sympy.Symbol("theta")
     with pytest.raises(CirqConversionError, match="unsupported_parameter_expression"):
-        from_cirq(cirq.Circuit((cirq.X**theta)(cirq.LineQubit(0))))
+        from_cirq(cirq.Circuit((cirq.H**theta)(cirq.LineQubit(0))))
 
     malformed = CircuitIR(
         1,

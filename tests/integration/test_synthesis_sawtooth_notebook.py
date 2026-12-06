@@ -36,7 +36,8 @@ def test_absolute_native_and_exact_target_states(kicks: int) -> None:
     assert row.resources.n_qubits == 3
     assert set(row.resources.operation_counts) <= {"cx", "u3"}
     assert row.resources.operation_counts.get("cx", 0) == 28 * kicks
-    assert row.resources.depth == 1 + 56 * kicks
+    # Source-ordered Fourier blocks schedule 58 layers per kick.
+    assert row.resources.depth == 1 + 58 * kicks
     values = probabilities(row.program)
     assert sum(values) == pytest.approx(1.0)
     if kicks:

@@ -7,11 +7,11 @@ from typing import TypedDict
 
 import torch
 
+from flagquantum.core.ir.circuit import _encode_value
 from flagquantum.core.operators.boson import DEFAULT_DENSE_MATRIX_BYTES
 from flagquantum.runtime.results import MeasurementResult
 from flagquantum.simulation import density_matrix as _density_simulation
 
-from ..core.ir import _encode_value
 from ..errors import CapabilityError, ValidationError
 
 

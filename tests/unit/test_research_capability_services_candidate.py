@@ -24,7 +24,7 @@ def test_candidate_names_the_transport_neutral_boundary() -> None:
     assert candidate["status"] == "approved_for_external_adapter"
     assert candidate["stable_core_change"] is False
     assert candidate["transport_neutral"] is True
-    assert candidate["namespace"] == "flagquantum.services"
+    assert candidate["namespace"] == "flagquantum.algorithms.optimization"
     assert candidate["authorities"] == {
         "research_capability_contract": "flagquantum",
         "target_requirement_matching": "flagquantum.core.target_capabilities",
@@ -58,7 +58,7 @@ def test_candidate_has_exactly_the_p0_capability_identities() -> None:
         "available_experimental_service"
     }
     assert {item["implementation"] for item in capabilities} == {
-        "flagquantum.services.execute_research_capability"
+        "flagquantum.algorithms.optimization._research_execution.execute_research_capability"
     }
     assert by_id["ground_state.solve.vqe"]["fallback_allowed"] is True
     assert by_id["ground_state.solve.vqe"]["fallback_policy"] == (
@@ -83,25 +83,35 @@ def test_candidate_uses_domain_specific_service_names() -> None:
 
 
 def test_candidate_pins_the_exact_review_signatures() -> None:
-    from flagquantum import services
+    from flagquantum.algorithms.optimization import (
+        _research_capabilities as capabilities,
+    )
+    from flagquantum.algorithms.optimization import (
+        _research_execution as execution,
+    )
 
     candidate = _candidate()
     expected = candidate["operation_signatures"]
+    owners = {
+        "execute_research_capability": execution,
+        "validate_research_evidence": execution,
+    }
 
     assert set(expected) == set(candidate["operations"])
     assert {
-        name: str(inspect.signature(getattr(services, name))) for name in expected
+        name: str(inspect.signature(getattr(owners.get(name, capabilities), name)))
+        for name in expected
     } == expected
 
 
 def test_candidate_pins_schema_resources_to_installed_flagquantum() -> None:
-    from flagquantum import services
+    from flagquantum.algorithms.optimization import _research_schemas as schemas
 
     candidate = _candidate()
     expected = candidate["schema_resource_operations"]
 
     assert {
-        name: str(inspect.signature(getattr(services, name))) for name in expected
+        name: str(inspect.signature(getattr(schemas, name))) for name in expected
     } == expected
     assert candidate["schema_resource_policy"] == {
         "authority": "installed_flagquantum",

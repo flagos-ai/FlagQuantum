@@ -1,0 +1,122 @@
+{
+  "basis": "observed_internal_program_scope",
+  "contract_version": "0.9",
+  "contract_status": "implementation_authorized",
+  "sha256": {
+    "contracts/multi-level-ir-internal-v1-candidate.json": "e9ff30216707a7b64875279fd3b29dad3f759fbc3f56f40a91eab3bdf57598b4",
+    "docs/public_api_v1.json": "e85c03a07c45554d87660a3ed9806be6bb1532325554e1aa21fdfe22ea4d9add",
+    "flagquantum/core/ir/program/model.py": "8c6b415b77ffbbfb75ae9b4f021c06ee5ad4c8dd9cc32e5183dceab9a1c423b7",
+    "flagquantum/core/ir/program/verifier.py": "9e157c9ff5143aa568f81f4d5cdf3d60c91e43fc6ed94774fe850ab5f0765f92",
+    "flagquantum/core/ir/program/call_verifier.py": "97360526b5c2593e3c1d5acd039fe25249e66d7b300d14774826f8ba87536630",
+    "flagquantum/core/ir/program/register_verifier.py": "ee5c884ae8d5170d18a5c56a2ea7e374de50ac48d65e13acf1f485c0f88037d4",
+    "flagquantum/core/ir/program/lowering.py": "2676364fad4a78847322415e874e08bf226074c62cb187871e8e150bdcdd35a2",
+    "flagquantum/core/ir/program/physical_codec.py": "82057f368dbfd0907cffde6d7086ecccd65fccae8500ab4922e60a22e047883b",
+    "flagquantum/core/operator_schema.py": "cea682d43477c112bf46d5a6aebdc5981f94e118994caf577d15e36037577e05"
+  },
+  "record_fields": {
+    "ValueRef": [
+      "scope",
+      "index",
+      "kind"
+    ],
+    "Operation": [
+      "opcode",
+      "operands",
+      "results",
+      "parameters",
+      "literal",
+      "condition_clauses",
+      "physical_data",
+      "callee",
+      "register_type",
+      "workspace_dirty",
+      "matrix",
+      "kraus"
+    ],
+    "BlockRecord": [
+      "name",
+      "arguments",
+      "terminator",
+      "edges",
+      "operations",
+      "return_values"
+    ],
+    "FunctionRecord": [
+      "name",
+      "blocks",
+      "entry",
+      "registers",
+      "basis_vector"
+    ],
+    "ProgramRecord": [
+      "functions",
+      "canonical_payload",
+      "physical_context"
+    ]
+  },
+  "standalone_metadata_fields": {
+    "RegisterType": [
+      "encoding",
+      "quantum_bits",
+      "classical_bits",
+      "parameters"
+    ],
+    "Register": [
+      "name",
+      "dtype",
+      "_shape",
+      "side"
+    ]
+  },
+  "gate_signature": {
+    "opcode": "x",
+    "operand_kinds": [
+      "qubit"
+    ],
+    "result_kinds": [
+      "qubit"
+    ]
+  },
+  "probes": {
+    "gate_on_qubit": [],
+    "gate_on_index": [
+      "program.operand_kind",
+      "program.result_kind"
+    ],
+    "component_call": [
+      "program.opcode_unknown"
+    ],
+    "finite_gate_call": [],
+    "typed_register_rebinding": [],
+    "quantum_register_kind": [
+      "program.operand_kind",
+      "program.result_kind",
+      "value.identity"
+    ]
+  },
+  "round_trips": {
+    "static": {
+      "lowering_state": "supported_exact",
+      "restoration_state": "supported_exact",
+      "diagnostics": [],
+      "verified": true,
+      "canonical_payload_equal": true
+    },
+    "dynamic": {
+      "lowering_state": "supported_exact",
+      "restoration_state": "supported_exact",
+      "diagnostics": [],
+      "verified": true,
+      "canonical_payload_equal": true
+    }
+  },
+  "claims": {
+    "register_component_execution": false,
+    "finite_gate_call_structure": true,
+    "typed_register_structure": true,
+    "standalone_register_metadata": true,
+    "complete_source_register_metadata_ported": false,
+    "resource_dag_is_execution_graph": false,
+    "protected_contract_changed": true
+  }
+}

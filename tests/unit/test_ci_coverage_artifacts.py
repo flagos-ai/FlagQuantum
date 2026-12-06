@@ -80,6 +80,34 @@ def _download(output: Path, count: int) -> dict[str, str]:
     )
 
 
+def test_reference_partitions_restore_after_native_partitions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    payloads = [_zip(f".coverage.{i}", b"measured lines") for i in range(3)]
+    records = _records(payloads)
+    records[2]["name"] = f"coverage-reference-shard-0-{SOURCE}"
+    monkeypatch.setattr(transport, "_fetch", _api(records, payloads))
+    output = tmp_path / "inputs"
+    hashes = transport.download(
+        "https://api.github.com",
+        "owner/repo",
+        RUN,
+        1,
+        HEAD,
+        SOURCE,
+        2,
+        output,
+        "fixture-secret",
+        reference_count=1,
+    )
+    assert set(hashes) == {".coverage.0", ".coverage.1", ".coverage.2"}
+    assert all((output / name).read_bytes() == b"measured lines" for name in hashes)
+    with pytest.raises(ValueError, match="incomplete"):
+        transport._select(records[:2], 2, RUN, HEAD, SOURCE, reference_count=1)
+    with pytest.raises(ValueError, match="identity"):
+        transport._select(records, 2, RUN, HEAD, SOURCE)
+
+
 def test_roundtrip_preserves_original_sqlite_bytes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

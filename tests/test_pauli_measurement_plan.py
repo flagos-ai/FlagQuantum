@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import pytest
 import torch
+from flagquantum_validation import InMemoryRemoteTarget
 
 import flagquantum as fq
-import flagquantum.deployment as fqd
+import flagquantum.runtime.planner.deployment as fqd_deployment
+import flagquantum.runtime.results.counts as fqd_counts
 from flagquantum.algorithms.primitives.hamiltonian import Hamiltonian, pauli_term
-from flagquantum.testing import InMemoryRemoteTarget
 
 pytestmark = pytest.mark.integration
 
@@ -26,14 +27,14 @@ def test_pauli_measurement_plan_rotates_each_group_into_z_basis() -> None:
     circuit = fq.Circuit(2).ry(0, theta=0.37).rx(1, theta=-0.21)
     hamiltonian = _hamiltonian()
 
-    plan = fqd.create_pauli_measurement_plan(
+    plan = fqd_deployment.create_pauli_measurement_plan(
         circuit,
         hamiltonian,
         shots=100,
         optimize=False,
     )
 
-    assert isinstance(plan, fqd.PauliMeasurementPlan)
+    assert isinstance(plan, fqd_counts.PauliMeasurementPlan)
     assert len(plan.groups) == len(plan.packages) == 2
     assert plan.groups[0].basis == ((0, "x"), (1, "z"))
     assert plan.groups[1].basis == ((0, "y"),)
@@ -58,7 +59,7 @@ def test_pauli_measurement_plan_rotates_each_group_into_z_basis() -> None:
 
 
 def test_grouped_counts_reconstruct_general_pauli_hamiltonian() -> None:
-    plan = fqd.create_pauli_measurement_plan(
+    plan = fqd_deployment.create_pauli_measurement_plan(
         fq.Circuit(2),
         _hamiltonian(),
         shots=10,
@@ -69,7 +70,7 @@ def test_grouped_counts_reconstruct_general_pauli_hamiltonian() -> None:
         {"10": 10},
     )
 
-    value = fqd.hamiltonian_expectation_from_grouped_counts(counts, plan)
+    value = fqd_counts.hamiltonian_expectation_from_grouped_counts(counts, plan)
 
     torch.testing.assert_close(value, torch.tensor([-0.4]))
     torch.testing.assert_close(plan.expectation(counts), value)
@@ -78,7 +79,7 @@ def test_grouped_counts_reconstruct_general_pauli_hamiltonian() -> None:
 
 def test_grouped_standard_error_includes_within_group_covariance() -> None:
     hamiltonian = Hamiltonian((pauli_term(1.0, "Z", (0,)), pauli_term(1.0, "Z", (1,))))
-    plan = fqd.create_pauli_measurement_plan(
+    plan = fqd_deployment.create_pauli_measurement_plan(
         fq.Circuit(2),
         hamiltonian,
         shots=10,
@@ -97,7 +98,7 @@ def test_local_provider_executes_grouped_measurement_packages() -> None:
     torch.manual_seed(19)
     circuit = fq.Circuit(2).ry(0, theta=0.37).rx(1, theta=-0.21)
     hamiltonian = _hamiltonian()
-    plan = fqd.create_pauli_measurement_plan(
+    plan = fqd_deployment.create_pauli_measurement_plan(
         circuit,
         hamiltonian,
         shots=8192,
@@ -114,7 +115,7 @@ def test_local_provider_executes_grouped_measurement_packages() -> None:
 
 
 def test_grouped_measurement_aggregation_fails_closed() -> None:
-    plan = fqd.create_pauli_measurement_plan(
+    plan = fqd_deployment.create_pauli_measurement_plan(
         fq.Circuit(2),
         _hamiltonian(),
         shots=10,

@@ -5,12 +5,12 @@ from typing import Literal
 
 import pytest
 
-from flagquantum.compiler._construction.verification.bindings import verify_bindings
-from flagquantum.compiler._construction.verification.profile import (
+from flagquantum.compiler.construction.verification.bindings import verify_bindings
+from flagquantum.compiler.construction.verification.profile import (
     uint_type,
     verify_construction,
 )
-from flagquantum.compiler.frontends._structured.model import (
+from flagquantum.compiler.frontends.structured.model import (
     INDEX,
     Block,
     HybridProgram,
@@ -20,7 +20,7 @@ from flagquantum.compiler.frontends._structured.model import (
     Value,
     ValueId,
 )
-from flagquantum.compiler.frontends._structured.verifier import (
+from flagquantum.compiler.frontends.structured.verifier import (
     HybridVerificationError,
     verify_program,
 )
@@ -231,7 +231,7 @@ def test_external_zero_is_a_precondition_not_state_inspection(
         {x.id: (0, 1), y.id: (2, 3)},
         (4, 5, 6, 7),
         entry="main",
-        n_wires=9,
+        n_qubits=9,
         workspace=(8,),
         workspace_state=state,
     )
@@ -241,7 +241,7 @@ def test_external_zero_is_a_precondition_not_state_inspection(
             {x.id: (0, 1), y.id: (2, 3)},
             (4, 5, 6, 7),
             entry="main",
-            n_wires=9,
+            n_qubits=9,
             workspace=(8,),
         )
 
@@ -258,7 +258,7 @@ def test_input_ports_cannot_alias(
             {x.id: (0, 1), y.id: other},
             (4, 5, 6, 7),
             entry="main",
-            n_wires=8,
+            n_qubits=8,
         )
 
 
@@ -269,14 +269,14 @@ def test_output_and_workspace_cannot_overlap_input(
     x, y = main.body.blocks[0].arguments
     inputs = {x.id: (0, 1), y.id: (2, 3)}
     with pytest.raises(HybridVerificationError, match="binding.alias"):
-        verify_bindings(polynomial, inputs, (0, 5, 6, 7), entry="main", n_wires=9)
+        verify_bindings(polynomial, inputs, (0, 5, 6, 7), entry="main", n_qubits=9)
     with pytest.raises(HybridVerificationError, match="binding.alias"):
         verify_bindings(
             polynomial,
             inputs,
             (4, 5, 6, 7),
             entry="main",
-            n_wires=9,
+            n_qubits=9,
             workspace=(7,),
             workspace_state="fresh_zero",
         )
@@ -289,7 +289,7 @@ def test_binding_count_and_wire_validation(
     x, y = main.body.blocks[0].arguments
     with pytest.raises(HybridVerificationError, match="binding.inputs"):
         verify_bindings(
-            polynomial, {x.id: (0, 1)}, (4, 5, 6, 7), entry="main", n_wires=8
+            polynomial, {x.id: (0, 1)}, (4, 5, 6, 7), entry="main", n_qubits=8
         )
     with pytest.raises(HybridVerificationError, match="binding.width"):
         verify_bindings(
@@ -297,7 +297,7 @@ def test_binding_count_and_wire_validation(
             {x.id: (0,), y.id: (2, 3)},
             (4, 5, 6, 7),
             entry="main",
-            n_wires=8,
+            n_qubits=8,
         )
     with pytest.raises(HybridVerificationError, match="binding.wire"):
         verify_bindings(
@@ -305,7 +305,7 @@ def test_binding_count_and_wire_validation(
             {x.id: (False, 1), y.id: (2, 3)},
             (4, 5, 6, 7),
             entry="main",
-            n_wires=8,
+            n_qubits=8,
         )
 
 
@@ -399,7 +399,7 @@ def test_malformed_function_structure_fails_closed(case: str) -> None:
 
 
 def test_raw_quantum_type_and_constant_obey_safety_width() -> None:
-    from flagquantum.compiler.frontends._structured.model import IRType
+    from flagquantum.compiler.frontends.structured.model import IRType
 
     forged = Value(ValueId("main", 0), IRType("quantum.uint", (True,)))
     main = function("main", (forged,), (Operation("qint.return", (forged,)),))
@@ -428,9 +428,9 @@ def test_bindings_require_verified_function_and_matching_output(
     x, y = main.body.blocks[0].arguments
     inputs = {x.id: (0, 1), y.id: (2, 3)}
     with pytest.raises(HybridVerificationError, match="binding.width"):
-        verify_bindings(polynomial, inputs, (4, 5, 6), entry="main", n_wires=8)
+        verify_bindings(polynomial, inputs, (4, 5, 6), entry="main", n_qubits=8)
     with pytest.raises(HybridVerificationError, match="function.return"):
-        verify_bindings((function("empty", (), ()),), {}, (), entry="empty", n_wires=1)
+        verify_bindings((function("empty", (), ()),), {}, (), entry="empty", n_qubits=1)
     multi = HybridProgram("multi", Region((Block(), Block())))
     with pytest.raises(HybridVerificationError, match="function.blocks"):
-        verify_bindings((multi,), {}, (), entry="multi", n_wires=1)
+        verify_bindings((multi,), {}, (), entry="multi", n_qubits=1)

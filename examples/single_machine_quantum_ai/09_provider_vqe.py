@@ -10,7 +10,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 import flagquantum as fq  # noqa: E402
-from flagquantum.services import (  # noqa: E402
+from flagquantum.algorithms.optimization.ground_state import (  # noqa: E402
     GroundStateVQERequest,
     PauliSum,
     PauliSumTerm,

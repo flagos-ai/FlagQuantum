@@ -30,9 +30,9 @@ from flagquantum.compiler.optimization.pass_manager import (
     PassRegistryError,
     extension_pass_name,
 )
+from flagquantum.core.ir.circuit import CircuitIR
 
 from ...compiler.pipeline import default_pass_registry
-from ...core.ir import CircuitIR
 from ...errors import CapabilityError
 from .sdk import (
     CapabilityRequest,

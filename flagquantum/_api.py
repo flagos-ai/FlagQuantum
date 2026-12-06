@@ -13,13 +13,13 @@ from torch import Tensor
 if TYPE_CHECKING:
     from torch import Generator
 
+    from flagquantum.core.ir.circuit import CircuitIR
     from flagquantum.core.measurement import OutputRequest
     from flagquantum.core.noise import NoiseModel
     from flagquantum.runtime.evolution import LindbladPlan
     from flagquantum.runtime.results import ExecutionResult
 
     from .circuit import Circuit
-    from .core.ir import CircuitIR
     from .core.ising import IsingBraidProgram
     from .gradients import GradientResult
     from .runtime.execution_plan import ExecutionPlan
@@ -42,7 +42,7 @@ def compile(
         2
     """
 
-    ir = import_module(".core.ir", __package__).ensure_circuit_ir(program)
+    ir = import_module(".core.ir.circuit", __package__).ensure_circuit_ir(program)
     if compiler is None or compiler == "flagquantum":
         if target is not None or target_qubits is not None:
             raise ValueError(
@@ -279,7 +279,9 @@ def run(
     # The module-presence test above excludes every LindbladPlan without importing
     # dynamics on the ordinary circuit path; express that lazy narrowing for typing.
     program_or_plan = cast("Circuit | CircuitIR | ExecutionPlan", program_or_plan)
-    import_module(".core.ir", __package__)._reject_native_circuit_input(program_or_plan)
+    import_module(".core.ir.circuit", __package__)._reject_native_circuit_input(
+        program_or_plan
+    )
 
     remote_requested = (
         compiler is not None or target is not None or target_qubits is not None
@@ -295,10 +297,12 @@ def run(
         selected_seed = getattr(options, "seed", None)
         measurements = None
         if outputs is not None:
-            ir = import_module(".core.ir", __package__).ensure_circuit_ir(
+            ir = import_module(".core.ir.circuit", __package__).ensure_circuit_ir(
                 program_or_plan
             )
-            measurements = import_module(".observables", __package__).lower_outputs(
+            measurements = import_module(
+                ".core.measurement", __package__
+            ).lower_outputs(
                 outputs,
                 # ``lower_outputs`` took the qubit spelling; ``CircuitIR.n_wires``
                 # keeps the old one because it is a frozen payload key.
@@ -316,10 +320,10 @@ def run(
                     "shots must be None when executing an ExecutionPlan; the plan "
                     "already fixes its shot count"
                 )
-            ir = import_module(".core.ir", __package__).ensure_circuit_ir(
+            ir = import_module(".core.ir.circuit", __package__).ensure_circuit_ir(
                 program_or_plan
             )
-            classical_control = import_module(".core.classical_control", __package__)
+            classical_control = import_module(".core.classical.control", __package__)
             is_dynamic = any(
                 classical_control.is_classical_control_instruction(instruction)
                 for instruction in ir.instructions
@@ -369,10 +373,10 @@ def run(
         ".runtime.dynamic.circuit", __package__
     ).DynamicCircuit
     if isinstance(program_or_plan, dynamic_circuit_type):
-        dynamic_ir = import_module(".core.ir", __package__).ensure_circuit_ir(
+        dynamic_ir = import_module(".core.ir.circuit", __package__).ensure_circuit_ir(
             program_or_plan
         )
-        classical_control = import_module(".core.classical_control", __package__)
+        classical_control = import_module(".core.classical.control", __package__)
         has_dynamic_semantics = any(
             classical_control.is_classical_control_instruction(instruction)
             for instruction in dynamic_ir.instructions
@@ -448,7 +452,7 @@ def run(
         )
 
         output = validate_azure_output(remote_program, outputs)
-        source = import_module(".core.ir", __package__).ensure_circuit_ir(
+        source = import_module(".core.ir.circuit", __package__).ensure_circuit_ir(
             remote_program
         )
         return execute_azure(
@@ -489,7 +493,9 @@ def run(
     _validate_quafu_shots(target, shots)
     if compiler is None:
         return execute_quafu(
-            import_module(".core.ir", __package__).ensure_circuit_ir(remote_program),
+            import_module(".core.ir.circuit", __package__).ensure_circuit_ir(
+                remote_program
+            ),
             output=output,
             compiler=None,
             target=target,
@@ -726,8 +732,8 @@ def plan(
         from .runtime._ising_plan import plan_ising
 
         return plan_ising(program, options=options, outputs=outputs)
-    ir = import_module(".core.ir", __package__).ensure_circuit_ir(program)
-    measurements = import_module(".observables", __package__).lower_outputs(
+    ir = import_module(".core.ir.circuit", __package__).ensure_circuit_ir(program)
+    measurements = import_module(".core.measurement", __package__).lower_outputs(
         outputs,
         n_qubits=ir.n_wires,
         shots=getattr(options, "shots", None),
@@ -778,36 +784,3 @@ def from_openqasm(source: str) -> Any:
 
 
 __all__: tuple[str, ...] = ()
-
-
-def capabilities(*, refresh: bool = False) -> dict[str, Any]:
-    """Return the installed runtime capabilities in a machine-readable shape."""
-
-    from flagquantum.algorithms.optimization.ground_state import (
-        ground_state_vqe_capability,
-    )
-    from flagquantum.runtime.backend_registry import capability_summary, list_backends
-    from flagquantum.version import __version__
-
-    backends = {}
-    for name in list_backends(refresh=refresh):
-        try:
-            backends[name] = capability_summary(name, refresh=refresh)
-        except (RuntimeError, ValueError, ImportError) as exc:
-            backends[name] = {"name": name, "available": False, "reason": str(exc)}
-    return {
-        "schema": "flagquantum_service_capabilities_v1",
-        "version": __version__,
-        "backends": backends,
-        "contracts": {
-            "ir_validation": True,
-            "execution_planning": True,
-            "deployment_preflight": True,
-            "deployment_identity_validation": True,
-            "ground_state_vqe_v1": True,
-        },
-        "ground_state_vqe": ground_state_vqe_capability(),
-    }
-
-
-capabilities.__module__ = "flagquantum.services.preflight"

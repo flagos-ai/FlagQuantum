@@ -11,60 +11,60 @@ from typing import Literal, overload
 from typing import get_type_hints as _class_type_hints
 
 from flagquantum.compiler import estimate_resources
-from flagquantum.compiler._construction import program_types
-from flagquantum.compiler._construction.codegen.arithmetic import ArithmeticCandidate
-from flagquantum.compiler._construction.frontend.python import (
-    Definition,
-    _QuantumFunction,
-    capture_named,
-)
-from flagquantum.compiler._construction.frontend.python import qfunc as qfunc
-from flagquantum.compiler._construction.program_types import (
+from flagquantum.compiler.construction import program_types
+from flagquantum.compiler.construction.codegen.arithmetic import ArithmeticCandidate
+from flagquantum.compiler.construction.program_types import (
     Const as Const,
 )
-from flagquantum.compiler._construction.program_types import (
+from flagquantum.compiler.construction.program_types import (
     Output as Output,
 )
-from flagquantum.compiler._construction.program_types import (
+from flagquantum.compiler.construction.program_types import (
     QArray as QArray,
 )
-from flagquantum.compiler._construction.program_types import (
+from flagquantum.compiler.construction.program_types import (
     QBit as QBit,
 )
-from flagquantum.compiler._construction.program_types import (
+from flagquantum.compiler.construction.program_types import (
     QNum as QNum,
 )
-from flagquantum.compiler._construction.program_types import (
+from flagquantum.compiler.construction.program_types import (
     adjoint as adjoint,
 )
-from flagquantum.compiler._construction.program_types import (
+from flagquantum.compiler.construction.program_types import (
     allocate as allocate,
 )
-from flagquantum.compiler._construction.program_types import (
+from flagquantum.compiler.construction.program_types import (
     apply as apply,
 )
-from flagquantum.compiler._construction.program_types import (
+from flagquantum.compiler.construction.program_types import (
     hadamard_transform as hadamard_transform,
 )
-from flagquantum.compiler._construction.program_types import (
+from flagquantum.compiler.construction.program_types import (
     phase as phase,
 )
-from flagquantum.compiler._construction.program_types import (
+from flagquantum.compiler.construction.program_types import (
     within as within,
 )
-from flagquantum.compiler._construction.scheduling.selection import (
+from flagquantum.compiler.construction.scheduling.selection import (
     Constraints,
     ConstructionBudget,
     Selection,
     select_arithmetic,
 )
-from flagquantum.compiler._construction.scheduling.target import Target
-from flagquantum.compiler._construction.verification.constraints import CircuitLimits
-from flagquantum.compiler._construction.verification.profile import uint_type
-from flagquantum.compiler._construction.verification.register_profile import (
+from flagquantum.compiler.construction.scheduling.target import Target
+from flagquantum.compiler.construction.verification.constraints import CircuitLimits
+from flagquantum.compiler.construction.verification.profile import uint_type
+from flagquantum.compiler.construction.verification.register_profile import (
     register_ports,
 )
-from flagquantum.compiler.frontends._structured.verifier import (
+from flagquantum.compiler.frontends.python.python import (
+    Definition,
+    _QuantumFunction,
+    capture_named,
+)
+from flagquantum.compiler.frontends.python.python import qfunc as qfunc
+from flagquantum.compiler.frontends.structured.verifier import (
     Diagnostic,
     HybridVerificationError,
 )
@@ -73,13 +73,9 @@ from flagquantum.compiler.synthesis.programs.preparation import (
     prepare_inputs as _prepare_inputs,
 )
 from flagquantum.compiler.topology.coupling import CouplingMap
-from flagquantum.core.ir import CircuitIR
+from flagquantum.core.ir.circuit import CircuitIR
 from flagquantum.errors import PlanningError
 from flagquantum.runtime.execution_plan import ExecutionPlan
-from flagquantum.runtime.execution_plan_contract import (
-    plan_execution_program,
-    plan_program,
-)
 from flagquantum.runtime.options import ExecutionOptions
 from flagquantum.runtime.planner.synthesis import (
     CheckedExecution,
@@ -88,6 +84,7 @@ from flagquantum.runtime.planner.synthesis import (
 from flagquantum.runtime.results import ExecutionResult
 from flagquantum.runtime.results.readout import Distribution
 from flagquantum.runtime.results.readout import probabilities as _probabilities
+from flagquantum.synth._numeric_readout import decode_numeric_distribution
 
 # Preserve the Qmod spelling for the captured Python operations.
 qft = program_types.qft
@@ -287,11 +284,7 @@ class Program:
             raise ValueError(
                 "execution layout or named ports differ from the selected target"
             )
-        actual = (
-            plan_program(self._checked.plan)
-            if self._checked.plan.state_mode == "density_matrix"
-            else plan_execution_program(self._checked.plan)
-        )
+        actual, resources = self._checked._inspect()
         expected = replace(
             row.target.executable,
             metadata={
@@ -327,7 +320,7 @@ class Program:
         ):
             raise ValueError("execution constraints or basis changed; synthesize again")
         if self.selection.constraints.violations(
-            self._checked.resources,
+            resources,
             row.arithmetic.peak_workspace if row.arithmetic is not None else 0,
         ):
             raise ValueError(
@@ -399,18 +392,7 @@ class Program:
             max_amplitudes=max_amplitudes,
             threshold=threshold,
         )
-        values = {}
-        for key, probability in raw.items():
-            decoded = []
-            for name, word in zip(registers, key, strict=True):
-                signed, fraction = formats[name]
-                width = len(self.registers[name])
-                integer = (
-                    word - (1 << width) if signed and word >> (width - 1) else word
-                )
-                decoded.append(Fraction(integer, 1 << fraction))
-            values[tuple(decoded)] = probability
-        return MappingProxyType(values)
+        return decode_numeric_distribution(raw, registers, formats, self.registers)
 
 
 _DEFAULT_BUDGET = ConstructionBudget()
@@ -802,7 +784,7 @@ def _synthesize(
                 "typed qfunc programs own preparation and Output ports; omit scalar "
                 "inputs/state/constants/functions/preparation and use value mode"
             )
-        from flagquantum.compiler._construction.frontend.program import capture_program
+        from flagquantum.compiler.frontends.python.program import capture_program
 
         owned_program, owned_functions = capture_program(function, classical_inputs)
         owned_source = "python"
@@ -988,8 +970,7 @@ def _complete(
     return program
 
 
-# Preserve historical import identities for pickles and public introspection.
-# Resolve field types before preserving historical public class module names.
+# Resolve field types for public dataclass introspection.
 # Dataclass constructor/field contracts stay unchanged; introspection needs no facade import.
 for _public_hint_class in (
     InputState,
@@ -1001,7 +982,3 @@ for _public_hint_class in (
         name: _public_field_hints[name] for name in _public_hint_class.__annotations__
     }
 del _public_hint_class, _public_field_hints
-
-for _identity_export in (UInt, InputState, SynthesisError, Program, synthesize):
-    _identity_export.__module__ = "flagquantum.services.synthesis"
-del _identity_export

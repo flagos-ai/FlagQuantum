@@ -114,7 +114,10 @@ Each row names the authoritative owner. Partial rows move only the listed defini
 | remote | `flagquantum/realtime/README.md` | `flagquantum/compute/realtime/README.md` | implementation moved; public or #1084-dependent facade justified in inventory |
 | dynamics | `flagquantum/simulation/lindblad.py` | `flagquantum/simulation/dynamics/lindblad.py` | implementation moved; public or #1084-dependent facade justified in inventory |
 | dynamics | `flagquantum/simulation/lindblad_adjoint.py` | `flagquantum/simulation/dynamics/adjoint.py` | implementation moved; public or #1084-dependent facade justified in inventory |
-| dynamics | `flagquantum/simulation/lindblad_integrators.py` | `flagquantum/simulation/dynamics/integrators.py` | entry removed; callers updated |
+| dynamics | `flagquantum/simulation/lindblad_integrators.py` | `flagquantum/simulation/dynamics/integrators/runge_kutta.py` | `_runge_kutta_4_step`; no compatibility |
+| dynamics | `flagquantum/simulation/lindblad_integrators.py` | `flagquantum/simulation/dynamics/integrators/krylov.py` | `_krylov_exponential_interval`; no compatibility |
+| dynamics | `flagquantum/simulation/lindblad_integrators.py` | `flagquantum/simulation/dynamics/integrators/crank_nicolson.py` | `_crank_nicolson_interval`, `_crank_nicolson_step`; no compatibility |
+| dynamics | `flagquantum/simulation/lindblad_integrators.py` | `flagquantum/simulation/dynamics/integrators/__init__.py` | `advance_interval`, `integrator_order`, `substeps_per_interval`; no compatibility |
 | dynamics | `flagquantum/simulation/lindblad_request.py` | `flagquantum/simulation/dynamics/problem.py` | implementation moved; public or #1084-dependent facade justified in inventory |
 | dynamics | `flagquantum/simulation/lindblad_generator.py` | `flagquantum/simulation/dynamics/generator.py` | entry removed; callers updated |
 | runtime | `flagquantum/runtime/training.py` | `flagquantum/runtime/training/__init__.py` | same import identity; module converted to package |
@@ -543,8 +546,8 @@ Each row names the authoritative owner. Partial rows move only the listed defini
 | shared-gradient-numerics | `flagquantum/core/finite_differences.py` | `flagquantum/simulation/numerics/finite_differences.py` | internal file removed; no compatibility |
 | runtime-state-numerics | `flagquantum/runtime/dynamic/execution.py` | `flagquantum/simulation/statevector/measurement_ops.py` | `_measure_wire`, `_measure_wires_batched`; no compatibility |
 | runtime-state-numerics | `flagquantum/runtime/dynamic/execution.py` | `flagquantum/simulation/statevector/instruction.py` | `_apply_instruction`; no compatibility |
-| density-instrument-numerics | `flagquantum/runtime/measurements.py` | `flagquantum/simulation/density_matrix.py` | `_draw_probability_indices`, `_DensityMatrixTarget`; no compatibility |
-| density-instrument-numerics | `flagquantum/runtime/_terminal_instruments.py` | `flagquantum/simulation/density_matrix.py` | `_instrument_probabilities`; no compatibility |
+| density-instrument-numerics | `flagquantum/runtime/measurements.py` | `flagquantum/simulation/density_matrix/__init__.py` | `_draw_probability_indices`, `_DensityMatrixTarget`; no compatibility |
+| density-instrument-numerics | `flagquantum/runtime/_terminal_instruments.py` | `flagquantum/simulation/density_matrix/__init__.py` | `_instrument_probabilities`; no compatibility |
 | dense-probability-numerics | `flagquantum/runtime/measurements.py` | `flagquantum/simulation/numerics/probabilities.py` | `_reduced_joint_marginal`, `_normalize_joint_marginal`, `_ideal_probabilities`, `_probabilities_from_parity_expectations`; unchanged `_TRACE_TOLERANCE`; no compatibility |
 | dynamics-normalizer-retirement | `flagquantum/simulation/dynamics/lindblad.py` | `flagquantum/simulation/dynamics/problem.py` | partial: 15 private normalizer reexports removed; callers use actual owner; seven public evolution exports unchanged |
 | simulation-private-binding-retirement | `flagquantum/simulation/stabilizer/engine.py` | `flagquantum/simulation/stabilizer/_circuit_text.py` | partial: retire `_annotated_stim_source`, `_annotated_stim_text` imported aliases; definitions unchanged |
@@ -568,6 +571,7 @@ Each row names the authoritative owner. Partial rows move only the listed defini
 | compiler-runtime-private-binding-retirement | `flagquantum/compiler/topology/routing_cost.py` | `flagquantum/compiler/topology/link_error_rates.py` | partial: retire `_quantized` imported aliases; definitions unchanged |
 | compiler-runtime-private-binding-retirement | `flagquantum/compiler/topology/sabre.py` | `flagquantum/compiler/topology/layout_restore.py` | partial: retire `_restore_path` imported aliases; definitions unchanged |
 | compiler-runtime-private-binding-retirement | `flagquantum/runtime/dynamic/__init__.py` | `flagquantum/runtime/dynamic/_conditions.py` | partial: retire `_classical_width`, `_instruction_conditions` imported aliases; definitions unchanged |
+| runtime-direct-seam-retirement | `flagquantum/runtime/dynamic/_conditions.py` | `flagquantum/core/classical/control.py` | partial: retire `instruction_is_dynamic` delegation; condition validators remain |
 
 | runtime-readout-sampling-numerics | `flagquantum/runtime/measurements.py` | `flagquantum/simulation/numerics/probabilities.py` | partial: Pauli probability clamp/normalization, draw and bit reconstruction; existing orchestration/public method remains |
 | runtime-readout-sampling-numerics | `flagquantum/runtime/dynamic/execution.py` | `flagquantum/simulation/statevector/measurement_ops.py` | partial: Single and batched final trajectory draws; existing orchestration/public method remains |

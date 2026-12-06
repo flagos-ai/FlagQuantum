@@ -50,7 +50,7 @@ rather than a measured one.
 Dense Pauli-product mathematics lives in :mod:`flagquantum.simulation.pauli` and
 is reused here rather than restated. The channel's Pauli transfer matrix is not
 computed here either: this module hands the channel's Kraus list to
-:meth:`flagquantum.operators.SuperOperator.from_kraus` and reads the map back in
+:meth:`flagquantum.core.operators.superoperator.SuperOperator.from_kraus` and reads the map back in
 the normalized Pauli basis, so the matrix this unit inverts and the spectrum it
 reads are one object seen in two bases rather than a second implementation of the
 same arithmetic. What this module owns is the quasi-probability arithmetic and the
@@ -69,10 +69,10 @@ from typing import get_type_hints as _class_type_hints
 import torch
 
 from flagquantum.algorithms.primitives.hamiltonian import Hamiltonian
-from flagquantum.core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.noise import NoiseModel
 from flagquantum.core.operators.channels import KrausChannel
-from flagquantum.operators import SuperOperator
+from flagquantum.core.operators.superoperator import SuperOperator
 from flagquantum.simulation.density_matrix import density_matrix_from_ir
 from flagquantum.simulation.pauli import (
     normalized_pauli_basis,
@@ -335,7 +335,7 @@ def pauli_twirl_decomposition(channel: KrausChannel) -> PauliTwirlDecomposition:
         the channel was admitted at.
 
     Raises:
-        TypeError: if ``channel`` is not a :class:`~flagquantum.noise.KrausChannel`.
+        TypeError: if ``channel`` is not a :class:`~flagquantum.core.operators.channels.KrausChannel`.
         ValueError: if the transfer matrix is not diagonal, if the spectrum is not
             real, or if it reaches zero. All three mean the inverse is not the
             finite signed Pauli combination this unit can apply, so the channel is
@@ -650,7 +650,7 @@ def run_pec(
         they cost, and the assumptions and limitations that go with them.
 
     Raises:
-        TypeError: if ``noise_model`` is not a :class:`~flagquantum.noise.NoiseModel`.
+        TypeError: if ``noise_model`` is not a :class:`~flagquantum.core.noise.NoiseModel`.
         ValueError: if the model puts no channel in the program, if it declares a
             readout rule the observable path cannot apply, if the circuit's batch
             size is not one, if the circuit declares its own input state, if the

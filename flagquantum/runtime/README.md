@@ -237,7 +237,7 @@ state storage remains 64 bytes. This single fixed-sector CPU path adds no
 multi-trajectory batching, gradient, feedback, other sector or hardware claim.
 
 
-One native Rydberg presence trajectory is planned by `flagquantum.lindblad.plan`
+One native Rydberg presence trajectory is planned by `flagquantum.runtime.evolution.plan`
 with explicit `ExecutionOptions(shots=1, seed=...)` and run by `fq.run(plan)`.
 Runtime owns 1.8 options/environment admission, private drawing and canonical
 ExecutionResult/MeasurementResult assembly. Simulation retains numerical work.

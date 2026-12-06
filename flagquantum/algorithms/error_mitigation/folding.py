@@ -139,7 +139,7 @@ import torch
 from flagquantum.circuit import Circuit
 
 if TYPE_CHECKING:  # pragma: no cover - imported for annotations only
-    from flagquantum.core.ir import CircuitIR
+    from flagquantum.core.ir.circuit import CircuitIR
 
 __all__ = (
     "FOLDING_ASSUMPTIONS",
@@ -551,7 +551,7 @@ def fold_program(
             count, so it changes :attr:`FoldingPlan.identity` and leaves
             :attr:`FoldingPlan.scale_factor` alone.
         noise_model: The model whose declared channel locations place the pairs, a
-            :class:`~flagquantum.noise.NoiseModel`. It is required by
+            :class:`~flagquantum.core.noise.NoiseModel`. It is required by
             ``model_weighted`` and unused by ``body_order``, which is the whole
             difference between the two rules: one reads the model and the other
             does not.
@@ -587,7 +587,7 @@ def fold_program(
         'body_order'
     """
 
-    from flagquantum.core.ir import CircuitIR, Instruction, ensure_circuit_ir
+    from flagquantum.core.ir.circuit import CircuitIR, Instruction, ensure_circuit_ir
 
     if not isinstance(program, (Circuit, CircuitIR)):
         raise TypeError(
@@ -955,7 +955,7 @@ def fold_noise_amplification(
             :class:`~flagquantum.core.ir.CircuitIR`.
         plan: The plan :func:`fold_program` returned for it.
         noise_model: The model whose channels the fold repeats, a
-            :class:`~flagquantum.noise.NoiseModel`.
+            :class:`~flagquantum.core.noise.NoiseModel`.
 
     Returns:
         The reading, carrying both location totals, the per-qubit counts, the
@@ -973,7 +973,8 @@ def fold_noise_amplification(
     Examples:
         >>> import flagquantum as fq
         >>> from flagquantum.algorithms import fold_noise_amplification, fold_program
-        >>> from flagquantum.noise import NoiseModel, depolarizing_channel
+        >>> from flagquantum.core.noise import NoiseModel
+        >>> from flagquantum.core.operators.channels import depolarizing_channel
         >>> body = fq.Circuit(2).h(0).h(1)
         >>> plan = fold_program(body, scale_factor=3.0)
         >>> model = NoiseModel().add("h", depolarizing_channel(0.03))
@@ -982,7 +983,7 @@ def fold_noise_amplification(
         (2, 6, 3.0)
     """
 
-    from flagquantum.core.ir import CircuitIR, ensure_circuit_ir
+    from flagquantum.core.ir.circuit import CircuitIR, ensure_circuit_ir
 
     if not isinstance(body, (Circuit, CircuitIR)):
         raise TypeError(

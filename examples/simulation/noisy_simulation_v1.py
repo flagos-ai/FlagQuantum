@@ -1,15 +1,18 @@
 """Exact and MPS-trajectory noisy simulation with one NoiseModel."""
 
 import flagquantum as fq
-import flagquantum.noise as fqn
+import flagquantum.core.noise as fqn_noise
+import flagquantum.core.operators.channels as fqn_channels
 import flagquantum.runtime as fqr
 
 circuit = fq.Circuit(2).h(0).cx(0, 1)
 noise = (
-    fqn.NoiseModel()
-    .add("h", fqn.thermal_relaxation_channel(t1=50_000, t2=70_000, duration=35))
-    .add("cx", fqn.depolarizing_channel(0.01))
-    .add_readout(0, fqn.ReadoutError(((0.98, 0.02), (0.07, 0.93))))
+    fqn_noise.NoiseModel()
+    .add(
+        "h", fqn_channels.thermal_relaxation_channel(t1=50_000, t2=70_000, duration=35)
+    )
+    .add("cx", fqn_channels.depolarizing_channel(0.01))
+    .add_readout(0, fqn_noise.ReadoutError(((0.98, 0.02), (0.07, 0.93))))
 )
 
 # A channel can also be written into the program where it happens. The four

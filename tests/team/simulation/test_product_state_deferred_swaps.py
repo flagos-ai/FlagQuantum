@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import pytest
 import torch
+from flagquantum_benchmarks.simulator_workload_corpus import build_workload
 
 import flagquantum as fq
-from flagquantum.benchmarking.simulator_workload_corpus import build_workload
 from flagquantum.simulation.statevector.wire_permutation import (
     _apply_wire_permutation_gather,
     _clear_wire_permutation_cache,

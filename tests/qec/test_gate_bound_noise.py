@@ -2,7 +2,7 @@
 
 A memory experiment can be described by two noise records, and the record the
 caller states is what selects the grammar. `PhenomenologicalNoise` names round
-boundaries and check readouts; `flagquantum.noise.NoiseModel` names gates, and
+boundaries and check readouts; `flagquantum.core.noise.NoiseModel` names gates, and
 its fault sits immediately after the gate its rule matched, which is upstream
 CUDA-Q's placement for a channel bound to a named gate. One function accepts both
 records -- `DetectorErrorModel.from_memory_circuit`, `sample_memory_measurements`,
@@ -25,7 +25,8 @@ from __future__ import annotations
 import pytest
 import torch
 
-import flagquantum.noise as fqn
+import flagquantum.core.noise as fqn_noise
+import flagquantum.core.operators.channels as fqn_channels
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.errors import CapabilityError
 from flagquantum.qec import (
@@ -62,8 +63,8 @@ _CODES = (
 )
 
 _PAULI_CHANNELS = (
-    pytest.param(fqn.bit_flip_channel, id="bit-flip"),
-    pytest.param(fqn.phase_flip_channel, id="phase-flip"),
+    pytest.param(fqn_channels.bit_flip_channel, id="bit-flip"),
+    pytest.param(fqn_channels.phase_flip_channel, id="phase-flip"),
 )
 
 
@@ -72,7 +73,7 @@ def _memory(code, rounds):
 
 
 def _bit_flip(gate, probability=_PROBABILITY):
-    return fqn.NoiseModel().add(gate, fqn.bit_flip_channel(probability))
+    return fqn_noise.NoiseModel().add(gate, fqn_channels.bit_flip_channel(probability))
 
 
 # --------------------------------------------------------------------------- #
@@ -90,7 +91,7 @@ def test_a_rule_on_an_absent_gate_places_nothing() -> None:
     """
 
     memory = _memory(RotatedSurfaceCode(distance=3), 2)
-    absent = fqn.NoiseModel().add("swap", fqn.bit_flip_channel(0.5))
+    absent = fqn_noise.NoiseModel().add("swap", fqn_channels.bit_flip_channel(0.5))
     assert _gate_bound_mechanisms(absent, _lowered_program(memory)) == ()
     model = DetectorErrorModel.from_memory_circuit(memory, noise=absent)
     assert model.num_detectors == len(memory.detectors.detectors)
@@ -169,7 +170,8 @@ def test_a_spliced_fault_inserts_one_sequence_and_moves_nothing() -> None:
     program = _lowered_program(memory)
     bit = _gate_bound_mechanisms(_bit_flip("cx"), program)
     phase = _gate_bound_mechanisms(
-        fqn.NoiseModel().add("cx", fqn.phase_flip_channel(_PROBABILITY)), program
+        fqn_noise.NoiseModel().add("cx", fqn_channels.phase_flip_channel(_PROBABILITY)),
+        program,
     )
     assert bit and phase
     assert bit[0].after_instruction == phase[0].after_instruction
@@ -212,7 +214,7 @@ def test_the_sampler_reproduces_the_models_own_arithmetic(
     """
 
     memory = _memory(code, rounds)
-    noise = fqn.NoiseModel().add("cx", factory(1.0))
+    noise = fqn_noise.NoiseModel().add("cx", factory(1.0))
     model = DetectorErrorModel.from_memory_circuit(memory, noise=noise)
     if not model.errors:
         pytest.skip("this code carries no cx fault this channel can place")
@@ -227,7 +229,10 @@ def test_the_sampler_reproduces_the_models_own_arithmetic(
     assert torch.equal(
         sample.observables.to(torch.int64), reference.observables.to(torch.int64)
     )
-    if isinstance(code, RotatedSurfaceCode) and factory is fqn.bit_flip_channel:
+    if (
+        isinstance(code, RotatedSurfaceCode)
+        and factory is fqn_channels.bit_flip_channel
+    ):
         # An X fault after a CX on this code reaches detectors, so the equality
         # above is not the empty signature agreeing with itself.
         assert bool(sample.detectors.any())
@@ -248,7 +253,9 @@ def test_a_bit_flip_and_a_phase_flip_are_two_different_faults() -> None:
     bit = DetectorErrorModel.from_memory_circuit(memory, noise=_bit_flip("cx"))
     phase = DetectorErrorModel.from_memory_circuit(
         memory,
-        noise=fqn.NoiseModel().add("cx", fqn.phase_flip_channel(_PROBABILITY)),
+        noise=fqn_noise.NoiseModel().add(
+            "cx", fqn_channels.phase_flip_channel(_PROBABILITY)
+        ),
     )
     assert bit.errors and phase.errors
     assert bit.num_detectors == phase.num_detectors
@@ -273,7 +280,7 @@ def test_the_sampled_detector_rates_are_the_models(code, rounds, factory) -> Non
     """
 
     memory = _memory(code, rounds)
-    noise = fqn.NoiseModel().add("h", factory(_PROBABILITY))
+    noise = fqn_noise.NoiseModel().add("h", factory(_PROBABILITY))
     model = DetectorErrorModel.from_memory_circuit(memory, noise=noise)
     sample = sample_memory_circuit(memory, noise=noise, shots=_SHOTS, seed=_SEED)
     predicted = model.detector_rates().to(torch.float64)
@@ -299,7 +306,7 @@ def test_the_measurement_route_reads_the_same_run() -> None:
     """
 
     memory = _memory(RotatedSurfaceCode(distance=3), 2)
-    noise = fqn.NoiseModel().add("cx", fqn.bit_flip_channel(0.5))
+    noise = fqn_noise.NoiseModel().add("cx", fqn_channels.bit_flip_channel(0.5))
     samples = sample_memory_measurements(memory, noise=noise, shots=32, seed=_SEED)
     sample = sample_memory_circuit(memory, noise=noise, shots=32, seed=_SEED)
     assert samples.outcomes.shape[0] == sample.detectors.shape[0] == 32
@@ -314,8 +321,10 @@ def test_the_measurement_route_reads_the_same_run() -> None:
 @pytest.mark.parametrize(
     "channel",
     (
-        pytest.param(fqn.amplitude_damping_channel(0.1), id="amplitude-damping"),
-        pytest.param(fqn.phase_damping_channel(0.1), id="phase-damping"),
+        pytest.param(
+            fqn_channels.amplitude_damping_channel(0.1), id="amplitude-damping"
+        ),
+        pytest.param(fqn_channels.phase_damping_channel(0.1), id="phase-damping"),
     ),
 )
 def test_a_channel_that_is_not_a_pauli_fault_is_refused_by_name(channel) -> None:
@@ -326,7 +335,7 @@ def test_a_channel_that_is_not_a_pauli_fault_is_refused_by_name(channel) -> None
     """
 
     memory = _memory(RotatedSurfaceCode(distance=3), 2)
-    noise = fqn.NoiseModel().add("h", channel)
+    noise = fqn_noise.NoiseModel().add("h", channel)
     with pytest.raises(CapabilityError) as raised:
         DetectorErrorModel.from_memory_circuit(memory, noise=noise)
     assert channel.name in str(raised.value)
@@ -350,7 +359,7 @@ def test_a_rule_on_a_readout_or_a_preparation_is_refused(gate: str) -> None:
     """
 
     memory = _memory(RotatedSurfaceCode(distance=3), 2)
-    noise = fqn.NoiseModel().add(gate, fqn.bit_flip_channel(0.1))
+    noise = fqn_noise.NoiseModel().add(gate, fqn_channels.bit_flip_channel(0.1))
     with pytest.raises(CapabilityError) as raised:
         DetectorErrorModel.from_memory_circuit(memory, noise=noise)
     assert gate in str(raised.value)
@@ -369,7 +378,9 @@ def test_a_rule_whose_channel_cannot_be_inferred_reaches_the_caller() -> None:
     """
 
     memory = _memory(RotatedSurfaceCode(distance=3), 2)
-    noise = fqn.NoiseModel().add("h", fqn.two_qubit_depolarizing_channel(0.1))
+    noise = fqn_noise.NoiseModel().add(
+        "h", fqn_channels.two_qubit_depolarizing_channel(0.1)
+    )
     with pytest.raises(ValueError, match="two_qubit_depolarizing"):
         DetectorErrorModel.from_memory_circuit(memory, noise=noise)
     with pytest.raises(ValueError, match="two_qubit_depolarizing"):
@@ -386,7 +397,9 @@ def test_a_one_qubit_channel_bound_to_two_wires_is_refused() -> None:
     """
 
     memory = _memory(RotatedSurfaceCode(distance=3), 2)
-    noise = fqn.NoiseModel().add("cx", fqn.bit_flip_channel(0.1), qubits=(3, 9))
+    noise = fqn_noise.NoiseModel().add(
+        "cx", fqn_channels.bit_flip_channel(0.1), qubits=(3, 9)
+    )
     with pytest.raises(CapabilityError) as raised:
         DetectorErrorModel.from_memory_circuit(memory, noise=noise)
     assert "bit_flip" in str(raised.value) and "2 qubits" in str(raised.value)

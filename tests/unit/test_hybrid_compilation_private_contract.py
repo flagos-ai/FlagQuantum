@@ -627,7 +627,7 @@ def test_phase18_bridges_bounded_noise_into_dynamic_execution() -> None:
     contract = _contract()
     phase18 = contract["phase18"]
 
-    assert phase18["noise_authority"] == "flagquantum.noise.NoiseModel"
+    assert phase18["noise_authority"] == "flagquantum.core.noise.NoiseModel"
     assert phase18["runtime_entry_points"] == [
         "flagquantum.runtime.dynamic.run_dynamic",
         "flagquantum.runtime.dynamic.hybrid_session.execute_hybrid_dynamic_session",
@@ -1285,7 +1285,7 @@ def test_phase33_connects_artifacts_without_reinterpreting_target_text() -> None
         "flagquantum.runtime.artifact_preflight.preflight_executable_artifact"
     )
     assert phase33["deployment_dry_run"] == (
-        "flagquantum.deployment.artifact_dry_run.prepare_artifact_deployment"
+        "flagquantum.compute.remote.validation.prepare_artifact_deployment"
     )
     assert phase33["runtime_local_circuit_execution"] == (
         "flagquantum.runtime.artifact_execution.execute_circuit_artifact"
@@ -1546,7 +1546,7 @@ def test_phase41_completes_directional_runtime_deployment_handoff() -> None:
         "verify_compilation_evidence_handoff"
     )
     assert phase41["deployment_dry_run"] == (
-        "flagquantum.deployment.artifact_dry_run.prepare_artifact_deployment"
+        "flagquantum.compute.remote.validation.prepare_artifact_deployment"
     )
     assert phase41["actual_source_required"] is True
     assert phase41["actual_target_snapshot_required"] is True

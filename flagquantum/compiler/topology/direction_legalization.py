@@ -6,7 +6,8 @@ import hashlib
 import json
 from dataclasses import dataclass, replace
 
-from ...core.ir import CircuitIR, Instruction, ensure_circuit_ir
+from flagquantum.core.ir.circuit import CircuitIR, Instruction, ensure_circuit_ir
+
 from ...core.target_capabilities import TargetCapabilitySnapshot
 from ...errors import CompilationError
 from ..lowering.operand_semantics import _operand_symmetry, _reverse_cx_rewrite

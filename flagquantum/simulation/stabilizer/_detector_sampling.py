@@ -7,7 +7,8 @@ from typing import Any, Protocol
 
 import torch
 
-from ...core.ir import CircuitIR
+from flagquantum.core.ir.circuit import CircuitIR
+
 from ...errors import CapabilityError
 from .engine import _stim, _stim_experiment_dem_text, _validate_stim_reference
 from .measurement_sampler import _as_torch_sample, _lower_program, _require_within_limit

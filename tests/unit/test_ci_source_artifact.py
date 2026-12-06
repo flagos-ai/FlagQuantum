@@ -43,8 +43,10 @@ def _allocate_source_area(
     )
     inherited = dict(line.split("=", 1) for line in exports.read_text().splitlines())
     assert inherited["FQ_CI_SOURCE_DIR"] == str(area)
+    assert inherited["FQ_CI_INDEX_FILE"] == str(area.parent / "runner.index")
     assert area.parent.parent == temporary and not area.exists()
     environment["FQ_CI_SOURCE_DIR"] = str(area)
+    environment["FQ_CI_INDEX_FILE"] = inherited["FQ_CI_INDEX_FILE"]
     return area
 
 
@@ -86,6 +88,12 @@ def test_source_artifact_restores_the_exact_tree_and_rejects_another_commit(
         for step in jobs[job]["steps"]
         if step.get("name") == "Restore and verify this run's exact source commit"
     )
+    assert 'GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git read-tree --empty' in restore
+    assert (
+        'GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git checkout --force --detach "$sha"'
+        in restore
+    )
+    assert 'GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git clean -ffdx' in restore
     probe = next(
         (
             step["run"]
@@ -100,17 +108,25 @@ def test_source_artifact_restores_the_exact_tree_and_rejects_another_commit(
     for directory in (source, target, temporary):
         directory.mkdir()
     environment = {
-        **os.environ,
+        **{key: value for key, value in os.environ.items() if key != "GIT_INDEX_FILE"},
         "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_CONFIG_GLOBAL": os.devnull,
         "RUNNER_TEMP": str(temporary),
+        "RUNNER_ENVIRONMENT": "github-hosted",
     }
 
-    def git(*arguments: str, cwd: Path = source) -> str:
+    def git(
+        *arguments: str, cwd: Path = source, use_private_index: bool = False
+    ) -> str:
+        git_environment = {
+            key: value for key, value in environment.items() if key != "GIT_INDEX_FILE"
+        }
+        if use_private_index:
+            git_environment["GIT_INDEX_FILE"] = environment["FQ_CI_INDEX_FILE"]
         return subprocess.run(
             ["git", *arguments],
             cwd=cwd,
-            env=environment,
+            env=git_environment,
             check=True,
             capture_output=True,
             text=True,
@@ -118,17 +134,24 @@ def test_source_artifact_restores_the_exact_tree_and_rejects_another_commit(
         ).stdout.strip()
 
     def shell(
-        script: str, cwd: Path, *, check: bool = True
+        script: str, cwd: Path, *, check: bool = True, private_index: bool = False
     ) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
+        shell_environment = dict(environment)
+        shell_environment.pop("GIT_INDEX_FILE", None)
+        if private_index:
+            shell_environment["GIT_INDEX_FILE"] = environment["FQ_CI_INDEX_FILE"]
+        completed = subprocess.run(
             ["bash", "-eo", "pipefail", "-c", script],
             cwd=cwd,
-            env=environment,
-            check=check,
+            env=shell_environment,
+            check=False,
             capture_output=True,
             text=True,
             timeout=20,
         )
+        if check and completed.returncode:
+            raise AssertionError(completed.stderr)
+        return completed
 
     git("init")
     git("config", "user.name", "FlagQuantum")
@@ -175,6 +198,7 @@ def test_source_artifact_restores_the_exact_tree_and_rejects_another_commit(
             assert step["with"]["path"] == f"${{{{ steps.pack-source.outputs.{key} }}}}"
     # Downloaded artifact contents retain their consumer-facing paths.
     consumer_source = _allocate_source_area(jobs[job], environment, target)
+    environment["GITHUB_ENV"] = str(temporary / "restored-environment")
     consumer_incremental = consumer_source.parent / "incremental"
     shutil.copytree(full, consumer_source, dirs_exist_ok=True)
     shutil.copytree(incremental, consumer_incremental, dirs_exist_ok=True)
@@ -204,26 +228,39 @@ def test_source_artifact_restores_the_exact_tree_and_rejects_another_commit(
         )
     (consumer_source / "source.pack").write_bytes(full_pack)
 
+    git("init", cwd=target)
+    shared_lock = target / ".git" / "index.lock"
+    shared_lock.write_text("retained from an interrupted runner job\n")
     for attempt in range(2):
         if attempt:
-            git("sparse-checkout", "set", "--no-cone", "tracked.txt", cwd=target)
+            git(
+                "sparse-checkout",
+                "set",
+                "--no-cone",
+                "tracked.txt",
+                cwd=target,
+                use_private_index=True,
+            )
             (target / "tracked.txt").write_text("dirty\n")
             (target / "leftover.txt").write_text("stale\n")
         shell(restore, target)
+        environment["GIT_INDEX_FILE"] = environment["FQ_CI_INDEX_FILE"]
         shutil.copyfile(
             consumer_incremental / "source.pack",
             consumer_source / "source.pack",
         )
         if probe:
-            shell(probe, target)
+            shell(probe, target, private_index=True)
             assert output.read_text().splitlines()[-1] == "complete=true"
         assert git("rev-parse", "HEAD", cwd=target) == sha
-        assert git("status", "--porcelain", cwd=target) == ""
+        assert git("status", "--porcelain", cwd=target, use_private_index=True) == ""
         assert (target / "tracked.txt").read_text() == "current\n"
         assert (target / "unchanged.txt").read_text() == "cached baseline\n"
         assert (target / "binary.dat").read_bytes() == bytes(range(256))
         assert (target / "link").is_symlink()
         assert not (target / "leftover.txt").exists()
+        assert shared_lock.read_text() == "retained from an interrupted runner job\n"
+        assert Path(environment["FQ_CI_INDEX_FILE"]).is_file()
 
     (consumer_source / "source.sha").write_text(parent + "\n")
     assert shell(restore, target, check=False).returncode != 0
@@ -268,13 +305,37 @@ def test_checkout_jobs_use_the_exact_workflow_revision(job: str) -> None:
         for step in steps
         if step.get("name") == "Restore and verify this run's exact source commit"
     )
-    assert 'test "$(git rev-parse HEAD)" = "$GITHUB_SHA"' in restore
+    assert (
+        'test "$(GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git rev-parse HEAD)" = "$GITHUB_SHA"'
+        in restore
+    )
     download = next(
         step
         for step in steps
         if step.get("uses", "").startswith("actions/download-artifact@")
     )
     assert download["with"]["digest-mismatch"] == "error"
+
+
+@pytest.mark.parametrize("workflow", ["ci.yml", "local-gpu.yml"])
+def test_every_source_checkout_uses_a_private_git_index(workflow: str) -> None:
+    jobs = yaml.safe_load((ROOT / ".github/workflows" / workflow).read_text())["jobs"]
+    restorers = [
+        step["run"]
+        for job in jobs.values()
+        for step in job["steps"]
+        if step.get("name") == "Restore and verify this run's exact source commit"
+    ]
+    assert restorers
+    for restore in restorers:
+        assert 'GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git read-tree --empty' in restore
+        assert (
+            'GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git checkout --force --detach "$sha"'
+            in restore
+        )
+        assert 'GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git clean -ffdx' in restore
+        assert 'GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git rev-parse HEAD' in restore
+        assert 'echo "GIT_INDEX_FILE=$FQ_CI_INDEX_FILE" >> "$GITHUB_ENV"' in restore
 
 
 def test_partial_source_caches_get_bounded_verified_api_repair_before_full_transfer() -> (
@@ -340,7 +401,7 @@ def test_dependency_source_repair_verifies_git_transport_before_api_fallback(
         if step.get("id") == "source-repair"
     )
     environment = {
-        **os.environ,
+        **{key: value for key, value in os.environ.items() if key != "GIT_INDEX_FILE"},
         "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_CONFIG_GLOBAL": os.devnull,
         "RUNNER_TEMP": str(tmp_path),
@@ -470,7 +531,7 @@ def test_source_pack_uses_the_previous_pr_tree_with_verified_full_fallback(
     source = tmp_path / "source"
     source.mkdir()
     environment = {
-        **os.environ,
+        **{key: value for key, value in os.environ.items() if key != "GIT_INDEX_FILE"},
         "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_CONFIG_GLOBAL": os.devnull,
         "GITHUB_RUN_ID": "123",
@@ -579,8 +640,9 @@ def test_source_pack_uses_the_previous_pr_tree_with_verified_full_fallback(
 
 @pytest.mark.skipif(os.name == "nt", reason="Source packing runs in Linux bash")
 @pytest.mark.parametrize("producer_has_newer_cache", [False, True])
+@pytest.mark.parametrize("consumer_has_older_pr", [False, True])
 def test_multi_commit_pr_pack_completes_an_older_consumer_without_api(
-    tmp_path: Path, producer_has_newer_cache: bool
+    tmp_path: Path, producer_has_newer_cache: bool, consumer_has_older_pr: bool
 ) -> None:
     import hashlib
 
@@ -594,7 +656,7 @@ def test_multi_commit_pr_pack_completes_an_older_consumer_without_api(
     source.mkdir()
     target.mkdir()
     environment = {
-        **os.environ,
+        **{key: value for key, value in os.environ.items() if key != "GIT_INDEX_FILE"},
         "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_CONFIG_GLOBAL": os.devnull,
         "GITHUB_EVENT_NAME": "pull_request",
@@ -627,17 +689,25 @@ def test_multi_commit_pr_pack_completes_an_older_consumer_without_api(
     (source / "unchanged.dat").write_bytes(large)
     git("add", ".")
     git("commit", "-m", "shared baseline")
+    baseline = git("rev-parse", "HEAD").decode().strip()
     git("checkout", "-b", "topic")
+    topic_payload = large[:65536][::-1]
+    (source / "topic-payload.dat").write_bytes(topic_payload)
     (source / "cached.txt").write_text("previous published source\n")
     git("add", ".")
     git("commit", "-m", "previous published head")
-    cached = git("rev-parse", "HEAD").decode().strip()
-    warm_objects = git("rev-list", "--objects", "--no-walk", cached)
-    warm_pack = git("pack-objects", "--stdout", data=warm_objects)
+    cached_commit = git("rev-parse", "HEAD").decode().strip()
+    cached_base = cached_commit if consumer_has_older_pr else baseline
+    cached_objects = git("rev-list", "--objects", "--no-walk", cached_base)
+    cached_pack = git("pack-objects", "--stdout", data=cached_objects)
     (source / "early.txt").write_text("first unpublished change\n")
     git("add", ".")
     git("commit", "-m", "earlier unpublished change")
     newer = git("rev-parse", "HEAD").decode().strip()
+    for index in range(6):
+        (source / "recent.txt").write_text(f"recent revision {index}\n")
+        git("add", ".")
+        git("commit", "-m", f"recent repair {index}")
     (source / "late.txt").write_text("last unpublished change\n")
     git("add", ".")
     git("commit", "-m", "last unpublished change")
@@ -667,7 +737,7 @@ def test_multi_commit_pr_pack_completes_an_older_consumer_without_api(
     full = Path(outputs["full-path"]) / "source.pack"
     assert incremental.stat().st_size < full.stat().st_size // 8
     git("init", cwd=target)
-    git("index-pack", "--stdin", cwd=target, data=warm_pack)
+    git("index-pack", "--stdin", cwd=target, data=cached_pack)
     git("index-pack", "--stdin", cwd=target, data=incremental.read_bytes())
     assert not (target / ".git/objects/info/alternates").exists()
     assert git("remote", cwd=target).strip() == b""
@@ -689,4 +759,5 @@ def test_multi_commit_pr_pack_completes_an_older_consumer_without_api(
     assert (target / "late.txt").read_text() == "last unpublished change\n"
     assert (target / "main.txt").read_text() == "target-side change\n"
     assert (target / "unchanged.dat").read_bytes() == large
+    assert (target / "topic-payload.dat").read_bytes() == topic_payload
     assert git("status", "--porcelain", cwd=target).strip() == b""

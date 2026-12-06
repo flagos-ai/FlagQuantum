@@ -15,9 +15,24 @@ Runtime owns those decisions and calls the appropriate numerical primitives.
 | Dense gates, sampling, and adjoints | [statevector/](statevector/README.md) |
 | MPS updates, factorization, and truncation | [mps/](mps/README.md) |
 | Contraction, slicing, and pullbacks | [tensor_network/](tensor_network/README.md) |
-| Exact noisy evolution | [density_matrix.py](density_matrix.py) |
-| Continuous-time Lindblad evolution | [lindblad.py](lindblad.py) |
+| Exact noisy evolution | [density_matrix.py](density_matrix/) |
+| Continuous-time Lindblad evolution | [dynamics/lindblad/evolution.py](dynamics/lindblad/evolution.py) |
 | Clifford sampling beyond an amplitude store | [stabilizer/](stabilizer/README.md) |
+| Classical XOR lookup values and checked target erasure | [classical_lookup.py](classical/lookup/lookup.py) |
+| Classical register binding, output collection and scalar/array integer bounds | [classical_registers.py](classical/components/registers.py), [integer_values.py](classical/arithmetic/integer_values.py) |
+| Classical integer arithmetic value models | [classical_addition.py](classical/arithmetic/addition.py), [classical_subtraction.py](classical/arithmetic/subtraction.py), [classical_negation.py](classical/arithmetic/negation.py) |
+| Comparison predicates, controlled flag updates and checked half erasure | [classical_comparison.py](classical/arithmetic/comparison.py), [classical_greater_comparison.py](classical/arithmetic/greater_comparison.py), [classical_half_comparison.py](classical/arithmetic/half_comparison.py) |
+| Checked signed truncation and sorted duplicate value callbacks | [classical_signed_truncation.py](classical/arithmetic/signed_truncation.py), [classical_sorted_duplicates.py](classical/arithmetic/sorted_duplicates.py) |
+| Classical multiply-accumulate and checked square erasure | [classical_product_accumulation.py](classical/arithmetic/product_accumulation.py), [classical_square.py](classical/arithmetic/square.py) |
+| Classical modular residue arithmetic and controlled value semantics | [classical_modular_addition.py](classical/arithmetic/modular_addition.py), [classical_modular_subtraction.py](classical/arithmetic/modular_subtraction.py) |
+| Classical modular negation, constant addition and scaled accumulation | [classical_modular_negation.py](classical/arithmetic/modular_negation.py), [classical_modular_constant_addition.py](classical/arithmetic/modular_constant_addition.py), [classical_modular_scaled_addition.py](classical/arithmetic/modular_scaled_addition.py) |
+| Classical modular multiplication and Montgomery history | [classical_modular_multiplication.py](classical/arithmetic/modular_multiplication.py), [classical_montgomery_multiplication.py](classical/arithmetic/montgomery_multiplication.py) |
+| Scalar/array integer value codecs and bit-array Montgomery windows | [integer_encoding.py](encoding/integer_encoding.py), [classical_montgomery_window.py](classical/arithmetic/montgomery_window.py) |
+| Shared scalar array vectorization, bit values and ones' complement codecs | [value_encoding.py](encoding/value_encoding.py), [bit_encoding.py](encoding/bit_encoding.py), [ones_complement_encoding.py](encoding/ones_complement_encoding.py) |
+| Numerical symbolic parameter dispatch and object protocol | [Core value_parameters.py](../core/value_parameters.py) |
+| Fixed-point stored integer encoding and fractional scale | [fixed_point_encoding.py](encoding/fixed_point_encoding.py) |
+| Bounded unsigned domains, validation and scalar/array codecs | [bounded_integer_values.py](classical/arithmetic/bounded_integer_values.py), [bounded_integer_encoding.py](encoding/bounded_integer_encoding.py) |
+| Montgomery numerical representation, domain, product and inverse | [montgomery_values.py](classical/arithmetic/montgomery_values.py) |
 | Reusable arithmetic and precision | [numerics/](numerics/README.md) |
 | Optional JAX kernels | [jax/](numerics/README.md) |
 
@@ -38,6 +53,33 @@ Choose the suite for the affected representation, then broaden by the
 against independent references; truncation and emulated precision need their
 own error envelope. Local numerical changes must not introduce a dependency on
 Runtime orchestration.
+
+For scalar encodings and their reversible conversion consumer, run
+`python -m examples.algorithms.classical_signed_values`. The
+[scalar encoding guide](../../docs/development/SCALAR_VALUE_ENCODINGS.md) explains
+bit order, value-versus-gate ownership, source diagnostic differences and the
+separate model and emitted resource columns.
+`python -m examples.algorithms.classical_fixed_point_values` demonstrates the
+[fixed-point stored integer slice](../../docs/development/FIXED_POINT_VALUE_ENCODING.md)
+and its existing coherent phase-gradient consumer without a real quantization
+dependency.
+`python -m examples.algorithms.classical_bounded_integer_values` constructs valid
+bounded addresses and executes existing measured Pauli SELECT. The
+[bounded integer guide](../../docs/development/BOUNDED_INTEGER_VALUES.md) explains
+the separate numerical validation, quantum padding and work ownership rules.
+The [numerical symbolic parameter guide](../../docs/development/NUMERICAL_SYMBOLIC_PARAMETERS.md)
+explains the shared predicate used by integer, bounded, fixed-point and Montgomery
+values. An integer subclass's symbolic callback must not be bypassed by a numeric
+fast path; concrete execution still works when optional Sympy is absent.
+`python -m examples.algorithms.classical_comparison_values` connects native
+[comparison values](../../docs/development/CLASSICAL_COMPARISON_VALUES.md) to the
+existing measured equality operation. Numerical target rules, quantum work and
+known source interface conflicts remain separate.
+`python -m examples.algorithms.classical_truncation_and_duplicates` exercises the
+[truncation and duplicate numerical slice](../../docs/development/CLASSICAL_TRUNCATION_AND_DUPLICATES.md)
+with existing sign-copy and measured duplicate operations. The guide records
+ndarray mutation, raw negative zero, retained IR capacity and the original
+controlled-callback discrepancy.
 
 ## One instruction, one dense operator
 
@@ -158,7 +200,7 @@ The minimal SDK call is:
 ```python
 import torch
 import flagquantum as fq
-import flagquantum.lindblad as fql
+import flagquantum.runtime.evolution as fql
 
 result = fql.run(
     0.5 * fq.X(0) + 0.1 * fq.Z(0),
@@ -200,7 +242,7 @@ example, a three-level leakage model uses a three-component vector directly:
 
 ```python
 import torch
-import flagquantum.lindblad as fql
+import flagquantum.runtime.evolution as fql
 
 transition = torch.zeros((3, 3), dtype=torch.complex128)
 transition[1, 2] = transition[2, 1] = 0.7
@@ -261,7 +303,7 @@ beside ProductStateSpace in Core and adds no program IR, registry or solver.
 
 ```python
 import torch
-import flagquantum.lindblad as fql
+import flagquantum.runtime.evolution as fql
 
 labels = ((0, 1), (1, 0))
 exchange = torch.tensor([[0., 1.], [1., 0.]], dtype=torch.complex128)
@@ -322,8 +364,8 @@ before integration.
 ```python
 import math
 import torch
-import flagquantum.lindblad as fql
-from flagquantum.observables.boson import annihilate, create
+import flagquantum.runtime.evolution as fql
+from flagquantum.core.operators.boson import annihilate, create
 
 hamiltonian = 0.7 * (create(0) * annihilate(1) + create(1) * annihilate(0))
 initial = torch.zeros(9, dtype=torch.complex128)
@@ -384,8 +426,8 @@ coefficient pairs, and unsupported inputs before integration.
 ```python
 import torch
 import flagquantum as fq
-import flagquantum.lindblad as fql
-from flagquantum.observables.boson import annihilate, create
+import flagquantum.runtime.evolution as fql
+from flagquantum.core.operators.boson import annihilate, create
 
 symbol = fq.Parameter("coupling")
 coupling = torch.tensor(0.7, dtype=torch.float64, requires_grad=True)
@@ -419,7 +461,7 @@ All three integrators use the same trajectory loop and frozen interval generator
 ```python
 import torch
 import flagquantum as fq
-import flagquantum.lindblad as fql
+import flagquantum.runtime.evolution as fql
 
 drive = fq.Parameter("drive")
 omega = torch.tensor([1., 3., 7.], dtype=torch.float64, requires_grad=True)
@@ -490,7 +532,7 @@ to use when the gradient is with respect to the Hamiltonian or a gate parameter.
 ```python
 import torch
 import flagquantum as fq
-import flagquantum.lindblad as fql
+import flagquantum.runtime.evolution as fql
 
 gradient = fql.adjoint_gradient(
     0.5 * fq.X(0) + 0.1 * fq.Z(0),
@@ -556,7 +598,7 @@ rank-local kernels, specialized precision paths, and numerical migration rules.
 
 ## Native Rydberg model assembly
 
-`dynamics/rydberg.py` consumes verified Core physical records and assembles bounded
+`dynamics/rydberg/model.py` consumes verified Core physical records and assembles bounded
 one/two-actor CPU interval Hamiltonians and absorbing loss operators. It reuses
 Core's exact path geometry and eight-ULP boundary semantics, scalar binding and
 the existing request mapping validator. The high-level Lindblad facade consumes
@@ -577,7 +619,7 @@ feedback, GPU/distributed native dynamics or hardware control is implemented.
 
 ## Fixed Ising braid and unread-charge actions
 
-`dynamics/ising_braid.py` consumes Core's approved four-sigma, total-vacuum source. Its
+`dynamics/ising/braid.py` consumes Core's approved four-sigma, total-vacuum source. Its
 internal `evolve_ising_braid` entry applies each ordered F/R generator through
 the existing `SuperOperator.left_right_multiply(...).apply(...)` algebra and
 returns one CPU complex128 density matrix in the declared fusion coordinates.
@@ -622,13 +664,393 @@ branches, original-trace normalization, unchanged inputs and unchanged RNG.
 
 ## Intermediate Rydberg presence evolution
 
-The private seams in `dynamics/rydberg_presence.py` assemble the existing full native
+The private seams in `dynamics/rydberg/presence.py` assemble the existing full native
 control schedule once, preserving absolute grid times and interval bindings.
 They evolve its prefix, apply a Runtime-selected Kraus branch using its original
 positive trace, and continue the existing numerical engine on the remaining
 bound intervals. Boundary rows are post-observation; earlier rows remain forward
 states. Runtime owns private draws and canonical result records. These seams do
 not enable unconditional `fql.plan` or the future native sampled plan reader.
+
+
+## Classical lookup values
+
+`classical_controlled_values.py` composes named child value/phase callbacks with
+the shared activation helper. It retains THRU guards, inactive keyword copies,
+active output mutation, `NotImplemented` and opaque phase identity. Run
+`python -m examples.algorithms.classical_controlled_values` for word-controlled
+X/Z, complete phases and measured clean inverse. See
+[controlled value semantics](../../docs/development/CLASSICAL_CONTROLLED_VALUES.md).
+
+`classical_control_activation.py` evaluates bound control patterns with original
+symbolic-first guards, exact shape checks and first-mismatch short circuits.
+It reuses Core `value_parameters.py`; Compiler keeps register binding and predicate
+emission. Run `python -m examples.algorithms.classical_control_activation` for
+measured word-controlled X, complex amplitudes and clean inverse. See
+[activation semantics](../../docs/development/CLASSICAL_CONTROL_ACTIVATION.md).
+
+`classical_auto_partition.py` composes bound numerical partitions, one child
+callback and output restoration while preserving unused values. It reuses
+`classical_partition.py`; Compiler retains the separate binding metadata.
+Run `python -m examples.algorithms.classical_auto_partition_values` for packed
+measured addition, complex amplitudes and clean inverse. See
+[automatic numerical partitioning](../../docs/development/CLASSICAL_AUTO_PARTITION_VALUES.md).
+
+`classical_partition.py` composes bound scalar/array codecs for shaped numerical
+Partition ports in original row-major order. Unpartition reuses the shared Join
+value boundary; Compiler retains layout legality. Run
+`python -m examples.algorithms.classical_partition_values` for a 2x2 port, scalar
+flag, full complex action and inverse. See
+[shaped partition values](../../docs/development/CLASSICAL_PARTITION_VALUES.md).
+
+`classical_bit_binding.py` composes existing scalar codecs for raw numerical
+Allocate/Free/Split/Join/Cast callbacks. Compiler keeps static register binding
+and workspace ownership; no foreign dtype enters Simulation. Run
+`python -m examples.algorithms.classical_bit_binding` for reversed signed views,
+complex amplitudes and inverse through `circuit.append(op)`. See
+[bit-binding contracts](../../docs/development/CLASSICAL_BIT_BINDING.md).
+
+`classical_pauli_values.py` separates X bit movement from unchanged Z/CZ named
+values and their basis-state signs. Compiler's existing Pauli emitter remains
+the gate authority. Run `python -m examples.algorithms.classical_pauli_values`
+for full complex action and inverse through `circuit.append(op)`. See
+[value and phase semantics](../../docs/development/CLASSICAL_PAULI_VALUES.md).
+
+`classical_basis_vectors.py` owns computational-basis numerical creation and
+checked consumption. It retains original constructor/callback ordering and
+returns configured objects unchanged. Compiler state emission and tensor-network
+effect contraction remain separate. Run
+`python -m examples.algorithms.classical_basis_values` and see
+[basis-vector values](../../docs/development/CLASSICAL_BASIS_VALUES.md).
+
+`classical_swap.py` owns raw object exchange and controlled exchange values.
+Compiler's exact and relative-phase emitters remain distinct: the approximate
+source callback specifies a permutation without its quantum relative phases.
+Run `python -m examples.algorithms.classical_swap_values` for the ordinary append
+workflow and see [exchange semantics](../../docs/development/CLASSICAL_SWAP_VALUES.md)
+for the phase and resource-counting boundaries.
+
+`classical_controlled_bits.py` retains the distinct CNOT modulo-two, Toffoli
+binary-target assertion and fanout truthiness/XOR numerical callbacks. It does
+not replace their Compiler primitive emitters or normalize diagnostic operands.
+Run `python -m examples.algorithms.classical_controlled_bits` for coherent action
+and exact inverse with no workspace. See
+[controlled-bit contracts](../../docs/development/CLASSICAL_CONTROLLED_BITS.md).
+
+`classical_and.py` owns raw And creation/checked erasure and MultiAnd numerical
+prefix outputs. It preserves the source NumPy comparison/accumulation order;
+quantum prefix outputs remain live until Compiler's existing measured inverse.
+Run `python -m examples.algorithms.classical_and_values` for compute and cleanup
+through `circuit.append(op)`. See
+[predicate value semantics](../../docs/development/CLASSICAL_AND_VALUES.md).
+
+The raw triangular-index callback lives in `classical_contiguous_index.py`.
+It preserves operand types and arithmetic order without finite-width wrapping.
+Compiler owns the separate occupied-target XOR gates. Run
+`python -m examples.algorithms.classical_contiguous_index_values` and see
+[the callback contract](../../docs/development/CLASSICAL_CONTIGUOUS_INDEX_VALUES.md)
+for original-source numerical parity and the missing root-decomposition boundary.
+
+`classical_lookup.lookup_classical_values` evaluates named register values from
+ordinary integer arrays. It owns numerical XOR lookup and checked erasure, not
+Compiler metadata or gate emission. It imports no Compiler, Runtime or external
+SDK types. `python -m examples.algorithms.register_qrom_table` composes this
+oracle with existing QROM metadata and circuit execution at the application
+boundary. Run `pytest -q tests/unit/test_classical_lookup.py` for original-source
+forward/erasure comparisons and full small measured quantum channels. Raw
+source indexing failures and omitted-singleton quirks remain explicit; this
+classical oracle does not repair them or claim quantum semantics there.
+
+
+For the register-value path, run
+`python -m examples.algorithms.classical_register_values`. It binds a 2x2 array
+in row-major order, applies the existing XOR value model, and checks an ordinary
+`circuit.append(op)` workflow without an upstream package. See
+[the register-value contract](../../docs/development/CLASSICAL_REGISTER_VALUES.md)
+for source parity and diagnostic boundaries. Reference tests require the pinned
+reference extras; they do not add runtime SDK dependencies.
+
+`value_dimensions.py` owns unknown numerical array shapes and sequence lengths.
+These native values reuse Core `value_parameters.py` symbolic classification and the
+classical control consumers; they are separate from Core register signatures.
+Run `python -m examples.algorithms.numerical_value_dimensions` for shape-only
+predicate estimates and known-value `circuit.append(op)` execution. See
+[numerical dimensions](../../docs/development/NUMERICAL_VALUE_DIMENSIONS.md)
+for source diagnostics, model scopes and exhaustive small measurement histories.
+
+`classical_control_patterns.py` groups scalar, array and nested activation inputs
+before the existing control consumers. It preserves ndarray/unknown-shape object
+identity and original grouping errors; it owns no dtype hierarchy or gate emission.
+The same numerical-dimensions example consumes this converter in both its oracle
+and append path. See [control grouping](../../docs/development/CLASSICAL_CONTROL_PATTERNS.md)
+and run `pytest -q tests/unit/test_classical_control_patterns.py` with pinned extras.
+
+`classical_distributions.py` owns numerical output distributions and resolution.
+It retains the original NumPy choice call or fixed-instance object lookup, with
+explicit RNG precedence and no implicit random fallback. It does not own graph
+traversal or validate an output register's domain. A minimal fixed-value workflow:
+
+```python
+from flagquantum.simulation.classical.components.distributions import (
+    ClassicalDistribution, draw_classical_value,
+)
+
+assert draw_classical_value(
+    ClassicalDistribution(2), instance_id=0, fixed_values={0: 1},
+) == 1
+```
+
+Run `pytest -q tests/unit/test_classical_distributions.py` with pinned extras for
+original RNG sequences/state, fixed identity, precedence and failure comparisons.
+
+`classical_measurement.py` owns X-measurement value/phase callbacks and phase
+resolution after named output indices have been bound. It consumes the shared
+distribution type; it does not implement graph traversal. Run
+`python -m examples.algorithms.classical_measurement_values` for numerical
+outcomes and coherent `circuit.append(op)` work erasure. See
+[measurement semantics](../../docs/development/CLASSICAL_MEASUREMENT.md) for
+source callback failures, all-branch complex amplitudes and separate model counts.
+
+`classical_action.py` selects direct values or recursive evaluation in the
+original value-callback, phase-callback, result-check order. Its named callback
+protocol is also used by controlled values/phases. It does not bind graph wires
+or apply returned phases. Run `python -m examples.algorithms.classical_action_dispatch`
+for a recursive numerical recipe and ordinary `circuit.append(op)` execution;
+see [action dispatch](../../docs/development/CLASSICAL_ACTION_DISPATCH.md).
+
+The existing integer-register binder accepts a graph-owned distribution resolver
+for scalar stochastic outputs. It resolves once, then uses the existing integer
+validator; arrays and ordinary symbolic values preserve their earlier paths.
+The measurement example now binds and collects sampled values before resolving
+their phase. See [stochastic output binding](../../docs/development/CLASSICAL_OUTPUT_DISTRIBUTIONS.md).
+
+`classical_updates.py` commits output assignment before pure-mode phase rejection
+or phased accumulation. It reuses the numerical binder and measurement-phase
+helper through owner callbacks; partial writes remain visible on failure.
+Both action-dispatch and measurement examples consume this update boundary.
+See [ordered output updates](../../docs/development/CLASSICAL_OUTPUT_UPDATES.md)
+for original state-after-failure comparisons and separate graph responsibilities.
+
+Bit graph ports now reuse the existing equality-based bit validators through the
+shared binder, preserving valid scalar floats and rejecting fractional/NaN arrays
+before storage conversion. Width-one integers keep their separate integer policy.
+See [bit graph values](../../docs/development/COMPONENT_BIT_VALUES.md) for original
+counterexamples and all measured branches with equivalent numeric representations.
+
+`component_classical_state.py` connects these numerical owners to explicit
+Core SSA call positions through `step`, `finalize` and `simulate`. It retains
+ordered assignment, stochastic occurrence identity and phased updates; Compiler
+still owns graph ordering and transformations. See [classical graph execution](../../docs/development/COMPONENT_CLASSICAL_STATE.md)
+for exhaustive call-by-call comparisons, complex measurement branches and the
+remaining finite-field and source-wide boundaries.
+
+`classical_field_registers.py` supplies finite-field validation and field-array
+storage to the shared binding/collection traversal in `classical_registers.py`.
+The SSA state resolves admitted binary metadata through `binary_field_encoding.py`;
+explicit matching `field_encodings` remain optional overrides. Core admission stays
+unchanged. See [field graph values](../../docs/development/CLASSICAL_FIELD_REGISTERS.md)
+for source dtype/error comparisons, complete field-add matrices and append
+roundtrips, including the retained empty-array finalization difference.
+
+`classical_truth_table.py` enumerates explicit scalar domain providers and bound
+numerical actions, including the existing SSA classical evaluator. It preserves
+source product order, output identity and text formatting; input arrays remain
+unsupported. See [truth table inspection](../../docs/development/CLASSICAL_TRUTH_TABLE.md)
+for a runnable CNOT consumer, complete Add matrix and all-branch work erasure.
+
+`classical_power.py` repeats a complete bound child numerical evaluator in source
+order, preserving constructor versus build count guards. It reuses phased output
+commit rather than implementing another phase accumulator. Run
+`python -m examples.algorithms.classical_power_values` for ordinary append,
+measured inverse and reused work. See [numerical repetition](../../docs/development/CLASSICAL_POWER_VALUES.md)
+for original count diagnostics and separate compiler/model support boundaries.
+
+`classical_on_each.py` composes bound word Split, single-bit child evaluation and
+Join through the existing codecs, bit validation and phased-output commit. It
+keeps loop count separate from bound register width and delays result conversion
+until Join collection. Run `python -m examples.algorithms.classical_on_each_values`
+for noncontiguous append and complete complex inverse checks. See
+[numerical OnEach](../../docs/development/CLASSICAL_ON_EACH_VALUES.md) for zero-width
+source topology, dtype diagnostics and metadata-owner responsibilities.
+
+[Binary field metadata resolution](../../docs/development/BINARY_FIELD_ENCODING.md)
+retains full polynomial/coefficient-field identity, validates the metadata
+roundtrip and avoids optional field resolution on integer-only graph paths.
+
+[Classical recursion diagnostics](../../docs/development/COMPONENT_CLASSICAL_RECURSION.md)
+retain source cause chains at explicit recursive callbacks while direct action
+and output-commit errors keep their original boundary.
+
+[Opaque classical graph values](../../docs/development/COMPONENT_OPAQUE_VALUES.md)
+retain QAny's unrestricted numerical domain while shared binding still validates
+shapes and collection preserves source NumPy storage conversions.
+
+[Recursive phased component evaluation](../../docs/development/COMPONENT_PHASED_EVALUATION.md)
+composes the existing classical state across stored bodies using supplied call
+orders and shared measurement policy. Step inspection remains with the state.
+
+[Persistent phased instance IDs](../../docs/development/COMPONENT_PHASED_INSTANCE_IDS.md)
+pass Compiler expansion labels through that recursive entry independently of
+stored operation positions and visitation order.
+
+[Pure recursive component evaluation](../../docs/development/COMPONENT_PURE_EVALUATION.md)
+composes the same state with the source pure helper policy: nested bodies use
+the process-default random stream independently of root fixed or seeded values.
+
+[Register codec composition](../../docs/development/CLASSICAL_REGISTER_CODEC.md)
+connects concrete metadata to existing numerical codecs. Dense classical action
+tables now have native default codecs while explicit overrides retain precedence.
+
+[Binary field register codec composition](../../docs/development/CLASSICAL_FIELD_CODEC.md)
+connects admitted descriptors through the existing field resolver, preserving
+source numerical classes and its dense-output type-loss failure boundary.
+
+[Shared finite-field metadata](../../docs/development/FINITE_FIELD_METADATA.md)
+restores quantum/classical numerical declarations, including odd characteristic.
+Executable binary admission stays separate and unchanged.
+
+Concrete register domains and the default truth-table connection reuse existing numerical owners; see [Classical register domains](../../docs/development/CLASSICAL_REGISTER_DOMAINS.md). No executable admission is expanded.
+
+[Typed classical values](../../docs/development/CLASSICAL_TYPED_VALUES.md) connect concrete declarations to existing validation and collection owners, replacing state-local dispatch without widening executable admission.
+
+[Symbolic numerical metadata](../../docs/development/CLASSICAL_SYMBOLIC_METADATA.md) reaches existing binding, collection and domain owners while binary codecs retain concrete admission.
+
+[Finite-field polynomial codecs](../../docs/development/FINITE_FIELD_POLYNOMIAL_ENCODING.md) reuse existing field and array numerical owners; polynomial layouts and gate emission remain in Compiler, and Core admission is unchanged.
+
+[Polynomial numerical metadata](../../docs/development/FINITE_FIELD_POLYNOMIAL_METADATA.md) connects concrete declarations to shared domain, codec, binding and collection owners; Core executable admission remains unchanged.
+
+[Integer basis tensor suppliers](../../docs/development/REGISTER_BASIS_VECTORS.md) provide arbitrary unsigned kets/effects on existing labels and replace the zero supplier implementation; Compiler retains physical preparation and graph construction.
+
+Explicit [A/D tensor preprocessing](../../docs/development/TENSOR_DIAGONAL_REDUCTION.md)
+uses the existing register consumers with output groups captured before simplification.
+See `examples/algorithms/tensor_diagonal_reduction.py` for the numerical golden path.
+
+The explicit [ADCR fixed-point loop](../../docs/development/TENSOR_FIXED_POINT.md)
+reuses those owners with run-local cache and ordered-neighbor state. Its golden
+path is `examples/algorithms/tensor_fixed_point.py`; automatic width planning
+and default training integration remain outside this slice.
+
+The [width policy](../../docs/development/TENSOR_WIDTH_POLICY.md) reuses optional
+Cotengra for shape-only locked-default greedy width. Internal register/component
+dense consumers accept explicit `simplification_atol`; default None retains
+unsimplified training. Run `examples/algorithms/tensor_width_policy.py` for both
+sides of the real threshold and retained complex phase gradients.
+
+`fixed_width_sampling.py` owns declared-width scalar random packing and modular
+rejection sampling. It consumes a caller-owned uint64 iterator and Core integer
+values, including the existing standard mt19937_64 stream in
+`physical_basis_rng.py`. Core owns no random state. Retry consumption is checked
+against the unchanged source, including the next draw after each result.
+
+`_packed_chacha.py` owns immutable packed ChaCha state, the shared quarter/block
+algorithm, explicit refill and buffer cursor. `physical_basis_rng.py` adapts that
+owner to the existing eager-seeded ChaCha8 spin stream and retains standard
+mt19937_64 packing. Run `pytest tests/unit/test_packed_chacha.py
+tests/unit/test_kmx_spin_command.py` for complete state and consumer conformance.
+
+The same `physical_basis_rng.py` owner initializes mt19937_64 from standard
+32-bit seed sequences. Independent test streams consume four parent words per
+child, with eager initialization and uint32 truncation verified against original
+C++. Run `pytest tests/unit/test_shared_test_fixtures.py` for deterministic stream
+replacement and test-local lifetime examples.
+
+## Physical instruction counters
+
+`physical_operation_counters.PhysicalOperationCounters` owns cumulative,
+per-lane raw instruction and exact rotation-level counts independently of
+`PackedBasisState`. Pass its `observe` method to the optional observer in
+`physical_basis_shots.apply_packed_basis_records` or `sample_basis_batch`.
+The shared execution loop supplies the classically active lane mask before
+quantum controls change it. Snapshots contain owned primitive tuples, and
+clearing counters preserves the caller's state.
+
+```python
+from random import Random
+from flagquantum.compiler.formats.kmx.kmx_circuit import read_kmx_circuit
+from flagquantum.compiler.formats.kmx.operation_statistics import PhysicalOperationStatistics
+from flagquantum.simulation.basis.physical_basis_shots import sample_basis_batch
+from flagquantum.simulation.basis.physical_operation_counters import PhysicalOperationCounters
+
+counters = PhysicalOperationCounters(4)
+batch = sample_basis_batch(
+    read_kmx_circuit("X q0\n"), shots=4, rng=Random(0), observer=counters.observe
+)
+assert PhysicalOperationStatistics.from_counts(*counters.snapshot())["X"] == 4
+assert batch.qubits[0] == 15
+```
+
+Run `tests/unit/test_physical_operation_counters.py` for native execution
+replacement, cumulative/clear ownership, the complete frozen binding's lane
+projections and all small feedback/erasure branches through circuit.append(op).
+Source objects remain confined to fixture generation.
+
+### Packed physical scalar lanes
+
+`_packed_word` owns numerical operations over the existing unsigned packed
+integers. It provides lane packing, extraction, wraparound addition, shifts,
+uint32 equality masks, bit updates, caller-owned random draws and diagnostics.
+`physical_basis_rng` and `_packed_chacha` reuse it through their existing entry
+paths. Physical record construction remains in Compiler. No packed value class
+or alternate circuit execution loop is introduced.
+
+Run `tests/unit/test_physical_packed_word.py`, `test_packed_chacha.py` and
+`test_kmx_spin_command.py` for the shortest contribution path. The complete
+source mapping, compiler-specific SSE draw order, architecture evidence and
+AVX source-gate gaps are in
+`docs/development/PHYSICAL_PACKED_WORD_AUDIT.md`.
+
+`_register_buffer.py` transposes existing LSB-first fixed-width scalar register
+rows into packed quantum/classical wire masks and back. The caller owns buffers
+and layout. Ordered overlapping members retain last-write behavior, and reads
+clear hanging bits. This numerical helper does not construct circuits or choose
+execution policy. Run `tests/unit/test_physical_register_buffer.py` for mixed
+registers, multiword values, lane counts and actual conditional execution.
+
+## Persistent physical basis lifecycle
+
+`_basis_simulation.py` composes the shared packed executor, exact phases,
+conditions, counters, random streams and scalar register buffers. It owns
+configuration, capacity, shot clearing and independent numerical snapshots.
+Compiler metadata is borrowed through a structural interface. Testing fuzzers
+and Benchmarking workloads use the same numerical owner. Full source disposition
+and the shortest source-comparison path are recorded in
+[the lifecycle audit](../../docs/development/PHYSICAL_BASIS_LIFECYCLE_AUDIT.md).
+
+`_basis_trajectories.BasisTrajectories` composes the persistent physical owner
+into seeded 256-lane chunks. Numerical state and exact valid-prefix operation
+counts stay here. Ecosystem `_physical_basis_session.PhysicalBasisSession`
+resolves Python identifiers, register aliases and NumPy layouts. The complete
+binding mapping and source boundaries are recorded in
+[the physical session audit](../../docs/development/PHYSICAL_BASIS_SESSION_AUDIT.md).
+
+`_clean_releases.py` owns exact zero-work analysis for unconditional X/CX/CCX
+circuits. It consumes only Core CircuitIR, input wires and timed clean-release
+points; it imports no Compiler or backend. Boolean algebraic normal forms prove
+all input branches, with backward slicing to avoid expanding irrelevant retained
+outputs. No basis sampling admits a release. Unsupported instructions or bounded
+symbolic expansion fail explicitly. Compiler still owns source graphs and wire
+leases. The field inverse example composes these owners before literal append;
+literal product padding exercises the same analysis. Run
+`tests/unit/test_clean_release_analysis.py` and
+`tests/unit/test_field_inverse_literal.py` for the shortest change-and-test path.
+
+## Elliptic-curve numerical values
+
+`elliptic_curve_values.py` owns the six stage callbacks, complete affine-addition
+callback and shared point value formula. It reuses the Montgomery numerical
+owner and imports no Algorithms, Compiler or reference SDK. Inputs are raw
+stored integers; outputs follow source right-port order, including RIGHT flags
+and slope and the absence of consumed LEFT fields. Physical operation classes
+in Algorithms delegate to these same functions while retaining their existing
+quantum admission, binding and scratch requirements.
+
+Direct value callbacks also cover valid source numerical domains such as
+width2/modulus3 that cannot satisfy the quantum product's extra width promise.
+A returned value supplies no gate stream or workspace cleanup certificate.
+Run `tests/unit/test_ecc_classical_value_owner.py` and
+`tests/unit/test_elliptic_curve_classical_file.py` with locked references. Point
+object identity returns remain in the Algorithms wrapper; Simulation owns only
+the coordinate values, casts and original arithmetic failures.
 
 `density_matrix.py` also owns the internal dense readout adapter, instrument
 probability calculation and probability draws through caller-owned generators.

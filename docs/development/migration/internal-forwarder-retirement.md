@@ -1,5 +1,78 @@
 # Internal forwarder retirement
 
+The [Simulation namespace cutover](simulation-namespace-cutover.md) supersedes
+the retention entries below for its four removed modules.
+
+## Registry unreachable dispatch subtraction
+
+Before implementation: register_operator is bound eagerly to its canonical
+Compiler owner, making its lazy branch unreachable; private branch members
+are rejected before dispatch. Remove the duplicate TYPE_CHECKING binding and
+unreachable branch only. Preserve public exports, schema annotation globals
+and registry identity. Run complete registry/compatibility files and gates.
+
+Publication-tree receipt: complete registry and compatibility187passed19.40s;
+frozen API, full architecture, Ruff, Black and diff checks pass. Canonical state
+and ordered public exports are unchanged. The corresponding rehearsal259passed
+28.23s. This dead-code subtraction does not qualify the separate public-path
+retention review and adds no audit exemption.
+
+## Braket preview historical annotation
+
+Before implementation: restore CloudBackendProfile in the historical Braket
+module for BraketSubmissionPreview annotation evaluation. Review the twenty
+remote public locators against canonical Compute owners and verify pickle
+globals, class annotations and complete offline remote consumer files. Typing
+aliases preserve structural equality through pickle; class/function globals
+retain identity. No provider execution, schema or submission behavior changes.
+
+Publication-tree receipt: complete compatibility and offline remote/provider
+consumer files666passed21.14seconds with no skips. All twenty remote entries
+preserve canonical exports, class/function pickle globals and class annotation
+resolution. Ruff, Black, diff, full architecture and frozen API checks pass.
+Only the missing canonical CloudBackendProfile annotation import was added.
+
+## Research execution annotation dependencies
+
+Before implementation: qualify four historical research service locators and
+restore only missing annotation bindings in research_execution. Pinned5f8e97c
+services namespace exports the recorded objects and their owners explicitly
+retain historical module identities. Preserve candidate schemas, model fields,
+execution behavior and canonical owners. Verify full compatibility and service
+consumer files, class pickle identity and annotation resolution.
+
+Publication-tree receipt: five complete compatibility/service files215passed
+23.61seconds. All four historical module export sets match canonical owners;
+class/function pickle identities and all class annotations pass. Only missing
+annotation bindings changed. Frozen API, complete architecture, Ruff, Black
+and diff checks pass; no candidate contract or model field changed.
+
+## Synthetic Git fixture isolation
+
+Before implementation: current-head CI fails synthetic repository commits after
+per-job GIT_INDEX_FILE propagation. Fixture repositories must use their own
+indexes instead of inheriting the checkout index. Remove that variable only
+from synthetic fixture Git environments, retaining it for actual checkout
+readers and explicit workflow private-index tests. Reproduce with a sentinel
+ambient index and verify its bytes remain unchanged. Do not weaken evidence or
+source restoration assertions.
+
+Before implementation: make the repository-budget refusal test construct its
+own tracked source, benchmark and development-document files. Its zero-budget
+assertions must exercise measured fixture bytes regardless of the checkout's
+artifact population. Keep production budgets and all three refusals unchanged.
+
+Qualification: four complete Git/evidence files initially passed168cases in
+168.58seconds, but the outer ambient-index hash assertion detected one remaining
+unisolated shallow clone. Its environment is now isolated too. The repeated
+fixture-focused run excludes only three unchanged checked-in corpus scans;
+all165selected cases pass and the ambient checkout index hash remains unchanged.
+The earlier complete run covers the three corpus scans. Repository hygiene
+passes19cases2.52seconds after moving ignored build outputs to temporary storage;
+the initial link failure was confined to those generated copies. Black, Ruff
+and diff checks pass. Production source restoration, budget limits, evidence
+assertions and public API are unchanged.
+
 Baseline: `5f8e97c771925ebaf0a19f8fca26ab16c328ec4a`. Audited #1084 head: `9b1a8cd196f9d8b8427b382c404f66705cc57840`.
 
 The initial retirement removed 283 tracked files, including 138 root tool command wrappers. The later structured-namespace closeout removes its three unused import files and README as well. Public compatibility entries remain individually justified below; no private merge-buffer namespace is retained.
@@ -184,3 +257,54 @@ absent; all operational consumers use their canonical owner. The published
 `core.controlled_instructions` rule remains Core-owned and unchanged, per its
 approved control contract. No retained public inventory entry or public facade
 is added. See [the scoped declaration](core-construction-ownership.md).
+
+
+## Algorithms core duplicate binding retirement
+
+Before implementation: remove duplicate TYPE_CHECKING bindings, the repeated
+owner map and public-name lazy dispatch in algorithms.core. All 22 published
+names already bind canonical owners eagerly. Preserve historical module paths,
+exports, annotation contexts and serialization identities. Keep this publication
+independent of incoming PR 1084 source changes. Verify full compatibility and
+algorithm/package workflows, frozen API, architecture and Python quality.
+
+Qualification: complete structure compatibility, algorithm and package tests
+172 passed in 20.59 seconds. Frozen API, full architecture, Ruff, Black and
+diff checks passed. This removes 104 lines without changing eager bindings,
+ordered exports or serialized public object identities.
+
+
+## Remaining qualified namespace simplification
+
+Before implementation: publish the four reviewed incoming-independent entry
+simplifications together. Remove duplicate static imports from observables and
+preflight; retain serialized _PauliTerm and all annotation globals. Replace
+single-owner numerics and tensor-network export maps with their literal canonical
+owners, preserving lazy initialization, export order and missing-name errors.
+No implementation, optional dependency policy or public identity changes.
+
+
+Publication qualification: complete compatibility/preflight/experimental/
+numerical/output-contract files280passed58device-skipped24.89s; tensor-network
+optimizer/placement35passed1.04s. Skips do not qualify devices. Frozen API,
+complete architecture, Ruff, Black and diff checks passed. Single-owner dispatch
+remains lazy; historical public object identities and _PauliTerm are retained.
+
+
+## Observable eager binding cleanup
+
+Before implementation: remove redundant _OWNERS and its lazy branch; every listed name already binds eagerly to Core. Preserve imports, __all__, _PauliTerm serialization and fermion/boson discovery. Correct README ownership. Run observable contracts, algebra and compatibility files, frozen API and architecture gates.
+
+Observable cleanup acceptance on the publication tree: five complete contract, algebra and compatibility files322passed20.95seconds; frozen public API, full architecture, Ruff, Black and diff checks pass. No new public locator or compatibility guarantee.
+
+
+## Chemistry annotation locator dependencies
+
+Before implementation: restore the historical MolecularProblem and torch annotation globals required by ActiveSpaceResult and MolecularProblem after sys.modules alias retirement. Pinned chemistry README lines32-33 and generated CAPABILITIES line1587 establish these public paths. Preserve canonical object identity and pickle module locators; add the source-qualified three-child annotation/identity regression. Run complete compatibility and chemistry workflows on this publication tree. No alias table, frozen API delta or new implementation.
+
+Publication-tree qualification: the complete structure-import compatibility,
+chemistry and orbital-rotation files passed all 188 tests in 20.65 seconds.
+The three historical child modules preserve canonical exported object identity,
+pickle resolution and annotation evaluation. Frozen public API, complete
+architecture, Ruff, Black and diff checks passed. The imports restore annotation
+globals only; no implementation or module alias registry was introduced.

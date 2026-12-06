@@ -6,7 +6,8 @@ import hashlib
 import json
 from dataclasses import dataclass, field
 
-from ...core.ir import CircuitIR, ensure_circuit_ir
+from flagquantum.core.ir.circuit import CircuitIR, ensure_circuit_ir
+
 from ...core.target_capabilities import TargetCapabilitySnapshot
 from ...errors import CompilationError
 from . import routing as topology_routing

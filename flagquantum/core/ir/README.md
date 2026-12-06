@@ -29,6 +29,20 @@ control-flow graph.
   approved typed Rydberg profile and its geometry/resource checks on that same
   graph; `physical_codec.py` encodes its actual source through the existing
   scalar codec. These are not another IR hierarchy or numerical engine.
+- `program/register_bindings.py` associates existing SSA identities with indexed
+  register metadata under proposal 103 prerequisites 0.11 and 0.12. Compiler
+  owns array grouping and ordered port traversal. These metadata associations
+  still require a later contract delta for executable register calls and returns.
+- `program/register_verifier.py` admits finite quantum words and owned CBit
+  ports under proposal 103 prerequisite 1.9. Both use linear register values.
+  CBit identity calls preserve element ownership, including arrays. Quantum
+  split/join and workspace operations reject classical handles. Execution type
+  checks additionally require matching classical widths, so the source's loose
+  opaque metadata comparison cannot erase a classical resource. The internal
+  `measure_register` transition consumes an exact owned QBit and defines a CBit
+  under prerequisite 1.10. Prerequisite 1.11 types owned classical parity
+  successors and explicit bool snapshots without permitting owned-handle fanout.
+  Compiler owns physical classical-slot binding.
 
 ## What this package must not own
 
@@ -105,3 +119,21 @@ this path. That is a protected public change: read
 `docs/development/PUBLIC_API_PROTECTION.md`, get an approved proposal, and treat
 the snapshot in `docs/public_api_v1.json` as an output of the change rather than
 something to edit.
+
+
+## Finite gate calls
+
+Internal contract 0.6 and proposal 103 prerequisite 1.1 add `Operation.callee`
+and `BlockRecord.return_values` on existing Program records.
+`program/call_verifier.py` resolves finite function definitions and refuses
+cycles, including unreachable ones. The existing verifier owns typed def-use,
+conditions and quantum linearity, including explicit returns. Gate-only implicit
+returns retain their original meaning. Physical codecs retain their versioned
+field sets independently of these additive internal fields.
+
+Run `tests/unit/test_program_calls.py` and
+`tests/unit/test_multi_level_ir_contract.py` for the smallest Core change.
+Compiler owns call expansion in `compiler/registers/program_calls.py`. Public
+restoration verifies the expanded graph and independently attests explicit
+returns in physical input-wire order. Packed register values and split/join
+retain their separate proposed admission in proposal 103.

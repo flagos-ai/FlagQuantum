@@ -29,7 +29,7 @@ The logical qubit order maps directly to the ordered physical `qubits` tuple.
 ## Native Quafu calibration
 
 ```python
-from flagquantum.remote.qpu import QuafuProvider
+from flagquantum.compute.remote.qpu import QuafuProvider
 
 provider = QuafuProvider()
 chip_info = provider.fetch_chip_info("Shenglian")
@@ -185,7 +185,7 @@ fq.twin.dump_submission(submission, "twin-submission.json")
 Resume in a later process without creating another task:
 
 ```python
-from flagquantum.remote.qpu import QuafuProvider
+from flagquantum.compute.remote.qpu import QuafuProvider
 
 provider = QuafuProvider()
 submission = fq.twin.load_submission("twin-submission.json")

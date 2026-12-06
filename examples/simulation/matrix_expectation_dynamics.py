@@ -3,7 +3,7 @@
 import torch
 
 import flagquantum as fq
-import flagquantum.lindblad as fql
+import flagquantum.runtime.evolution as fql
 from flagquantum.errors import CapabilityError
 
 
@@ -28,7 +28,7 @@ def main() -> None:
     try:
         fq.plan(fq.Circuit(1), outputs=fq.expectation(torch.eye(2)))
     except CapabilityError:
-        print("Circuit matrix output: refused; use flagquantum.lindblad")
+        print("Circuit matrix output: refused; use flagquantum.runtime.evolution")
 
 
 if __name__ == "__main__":

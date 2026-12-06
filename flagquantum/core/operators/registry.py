@@ -86,8 +86,7 @@ class OperatorRegistry:
 __all__ = ("OperatorRegistry",)
 
 
-# Preserve historical import identities for pickles and public introspection.
-# Resolve field types before preserving historical public class module names.
+# Resolve field types for public dataclass introspection.
 # Dataclass constructor/field contracts stay unchanged; introspection needs no facade import.
 for _public_hint_class in (OperatorRegistry,):
     _public_field_hints = _class_type_hints(_public_hint_class, include_extras=True)
@@ -95,7 +94,3 @@ for _public_hint_class in (OperatorRegistry,):
         name: _public_field_hints[name] for name in _public_hint_class.__annotations__
     }
 del _public_hint_class, _public_field_hints
-
-for _identity_export in (OperatorRegistry,):
-    _identity_export.__module__ = "flagquantum.operators.registry"
-del _identity_export
