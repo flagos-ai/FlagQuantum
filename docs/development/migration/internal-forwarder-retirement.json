@@ -541,7 +541,7 @@
     {
       "path": "flagquantum/algorithms/cobyla.py",
       "owners": [
-        "flagquantum/algorithms/optimizers/cobyla.py"
+        "flagquantum/algorithms/optimization/classical/cobyla.py"
       ],
       "classification": "public compatibility",
       "basis": "Published namespace exports below identify the original definition module; preserve object identity and historical public class imports.",
@@ -830,7 +830,7 @@
     {
       "path": "flagquantum/algorithms/nelder_mead.py",
       "owners": [
-        "flagquantum/algorithms/optimizers/nelder_mead.py"
+        "flagquantum/algorithms/optimization/classical/nelder_mead.py"
       ],
       "classification": "public compatibility",
       "basis": "Published namespace exports below identify the original definition module; preserve object identity and historical public class imports.",
@@ -1083,7 +1083,7 @@
     {
       "path": "flagquantum/algorithms/spsa.py",
       "owners": [
-        "flagquantum/algorithms/optimizers/spsa.py"
+        "flagquantum/algorithms/optimization/classical/spsa.py"
       ],
       "classification": "public compatibility",
       "basis": "Published namespace exports below identify the original definition module; preserve object identity and historical public class imports.",

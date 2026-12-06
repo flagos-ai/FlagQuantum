@@ -155,7 +155,7 @@ Each row names the authoritative owner. Partial rows move only the listed defini
 | algorithms | `flagquantum/algorithms/cdr.py` | `flagquantum/algorithms/error_mitigation/cdr.py` | implementation moved; public or #1084-dependent facade justified in inventory |
 | algorithms | `flagquantum/algorithms/chemistry.py` | `flagquantum/algorithms/chemistry/__init__.py` | same import identity; module converted to package |
 | algorithms | `flagquantum/algorithms/chemistry_integrals.py` | `flagquantum/algorithms/chemistry/molecular/integrals.py` | implementation moved; public or #1084-dependent facade justified in inventory |
-| algorithms | `flagquantum/algorithms/cobyla.py` | `flagquantum/algorithms/optimizers/cobyla.py` | implementation moved; public or #1084-dependent facade justified in inventory |
+| algorithms | `flagquantum/algorithms/cobyla.py` | `flagquantum/algorithms/optimization/classical/cobyla.py` | implementation moved; public or #1084-dependent facade justified in inventory |
 | algorithms | `flagquantum/algorithms/core.py` | `flagquantum/algorithms/primitives/hamiltonian.py` | implementation moved; public or #1084-dependent facade justified in inventory |
 | algorithms | `flagquantum/algorithms/data_encoding.py` | `flagquantum/algorithms/quantum_ml/encoding.py` | implementation moved; public or #1084-dependent facade justified in inventory |
 | algorithms | `flagquantum/algorithms/error_mitigation.py` | `flagquantum/algorithms/error_mitigation/__init__.py` | same import identity; module converted to package |
@@ -164,7 +164,7 @@ Each row names the authoritative owner. Partial rows move only the listed defini
 | algorithms | `flagquantum/algorithms/grover.py` | `flagquantum/algorithms/search/grover.py` | implementation moved; public or #1084-dependent facade justified in inventory |
 | algorithms | `flagquantum/algorithms/kmedians.py` | `flagquantum/algorithms/quantum_ml/kmedians.py` | implementation moved; public or #1084-dependent facade justified in inventory |
 | algorithms | `flagquantum/algorithms/molecular.py` | `flagquantum/algorithms/chemistry/molecular/__init__.py` | implementation moved; public or #1084-dependent facade justified in inventory |
-| algorithms | `flagquantum/algorithms/nelder_mead.py` | `flagquantum/algorithms/optimizers/nelder_mead.py` | implementation moved; public or #1084-dependent facade justified in inventory |
+| algorithms | `flagquantum/algorithms/nelder_mead.py` | `flagquantum/algorithms/optimization/classical/nelder_mead.py` | implementation moved; public or #1084-dependent facade justified in inventory |
 | algorithms | `flagquantum/algorithms/optimization.py` | `flagquantum/algorithms/optimization/__init__.py` | same import identity; module converted to package |
 | algorithms | `flagquantum/algorithms/pca.py` | `flagquantum/algorithms/linear_algebra/pca.py` | implementation moved; public or #1084-dependent facade justified in inventory |
 | algorithms | `flagquantum/algorithms/pec.py` | `flagquantum/algorithms/error_mitigation/pec.py` | implementation moved; public or #1084-dependent facade justified in inventory |
@@ -173,7 +173,7 @@ Each row names the authoritative owner. Partial rows move only the listed defini
 | algorithms | `flagquantum/algorithms/qubo.py` | `flagquantum/algorithms/optimization/qubo.py` | implementation moved; public or #1084-dependent facade justified in inventory |
 | algorithms | `flagquantum/algorithms/readout_mitigation.py` | `flagquantum/algorithms/error_mitigation/readout.py` | implementation moved; public or #1084-dependent facade justified in inventory |
 | algorithms | `flagquantum/algorithms/solvers.py` | `flagquantum/algorithms/optimization/solvers.py` | implementation moved; public or #1084-dependent facade justified in inventory |
-| algorithms | `flagquantum/algorithms/spsa.py` | `flagquantum/algorithms/optimizers/spsa.py` | implementation moved; public or #1084-dependent facade justified in inventory |
+| algorithms | `flagquantum/algorithms/spsa.py` | `flagquantum/algorithms/optimization/classical/spsa.py` | implementation moved; public or #1084-dependent facade justified in inventory |
 | algorithms | `flagquantum/algorithms/svd.py` | `flagquantum/algorithms/linear_algebra/svd.py` | implementation moved; public or #1084-dependent facade justified in inventory |
 | algorithms | `flagquantum/algorithms/trotter.py` | `flagquantum/algorithms/many_body/trotter.py` | implementation moved; public or #1084-dependent facade justified in inventory |
 | algorithms | `flagquantum/algorithms/variational.py` | `flagquantum/algorithms/optimization/qaoa.py` | implementation moved; public or #1084-dependent facade justified in inventory |

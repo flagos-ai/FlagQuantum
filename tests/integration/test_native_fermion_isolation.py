@@ -23,8 +23,8 @@ def test_native_workflow_without_external_science_packages() -> None:
         sys.meta_path.insert(0, NoExternalScience())
         import torch
         import flagquantum as fq
-        from flagquantum.algorithms.chemistry_domain.problem import from_native_molecule, fermion_hamiltonian
-        from flagquantum.algorithms.chemistry_domain.active_space import select_active_space
+        from flagquantum.algorithms.chemistry.models.problem import from_native_molecule, fermion_hamiltonian
+        from flagquantum.algorithms.chemistry.models.active_space import select_active_space
         from flagquantum.algorithms.molecular import create_molecular_hamiltonian
         from flagquantum.algorithms.fermion.encoding import ENCODINGS, encode_fermion
         from flagquantum.algorithms.fermion.observables import to_observable
