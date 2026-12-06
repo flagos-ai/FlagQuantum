@@ -128,6 +128,7 @@ EVIDENCE: tuple[KernelEvidence, ...] = (
         capability_tests=(
             "tests/test_statevector_triton_gates.py::test_generic_local_2q_rejects_unsupported_contracts",
             "tests/unit/test_two_qubit_matrix_catalog_dispatch.py::test_two_qubit_matrix_shape_policy_matches_evidenced_window",
+            "tests/unit/test_two_qubit_matrix_catalog_dispatch.py::test_two_qubit_matrix_runtime_uses_catalog_device_and_launcher",
         ),
         benchmark_artifacts=(
             "benchmarks/results/local/statevector_local_2q_a800.json",

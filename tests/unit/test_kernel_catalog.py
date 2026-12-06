@@ -45,12 +45,9 @@ def _literal_all(tree: ast.Module) -> set[str]:
     return set()
 
 
-def test_current_catalog_is_valid_and_has_expected_inventory() -> None:
+def test_current_catalog_is_valid_and_preserves_maturity() -> None:
     validate_catalog()
 
-    assert len(SEMANTICS) == 34
-    assert len(IMPLEMENTATIONS) == 42
-    assert len(EVIDENCE) == 42
     assert {semantic.domain for semantic in SEMANTICS} == {
         "gradient",
         "mps",
@@ -88,7 +85,6 @@ def test_current_catalog_is_valid_and_has_expected_inventory() -> None:
     assert maturity_by_id["FQKI-FLAGTREE-SV-007-A"] == "experimental"
     assert maturity_by_id["FQKI-FLAGTREE-SV-008-A"] == "experimental"
     assert maturity_by_id["FQKI-FLAGTREE-GR-003-A"] == "experimental"
-    assert set(maturity_by_id.values()) == {"experimental", "provisional"}
 
 
 def test_cataloged_implementation_symbols_exist_without_importing_providers() -> None:

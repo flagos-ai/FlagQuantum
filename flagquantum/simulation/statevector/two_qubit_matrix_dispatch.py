@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-import os
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from functools import lru_cache
+from importlib import import_module
+from typing import cast
 
 import torch
 
@@ -14,7 +15,11 @@ from flagquantum.simulation.kernels.catalog import (
     KernelRequest,
     match_kernel_implementations,
 )
-from flagquantum.simulation.kernels.dispatch import _require_cataloged_kernel
+from flagquantum.simulation.kernels.dispatch import (
+    _operand_kernel_axis,
+    _opt_in_environment_flag,
+    _require_cataloged_kernel,
+)
 
 from . import two_qubit_cpu
 
@@ -27,10 +32,7 @@ _EVIDENCED_BATCHES = frozenset((1, 4))
 def _two_qubit_matrix_dispatch_enabled() -> bool:
     """Return whether the measured SV-009 runtime route is enabled."""
 
-    return os.getenv(
-        "FQ_TRITON_TWO_QUBIT_MATRIX",
-        "1",
-    ).strip().lower() not in {"0", "false", "off", "no"}
+    return _opt_in_environment_flag("FQ_TRITON_TWO_QUBIT_MATRIX", default="1")
 
 
 def _two_qubit_matrix_shape_supported(
@@ -42,13 +44,9 @@ def _two_qubit_matrix_shape_supported(
 ) -> bool:
     """Return whether structural inputs stay inside the measured rollout window."""
 
-    state_shape = tuple(int(item) for item in state_shape)
-    matrix_shape = tuple(int(item) for item in matrix_shape)
-    qubits = tuple(int(qubit) for qubit in qubits)
-    n_qubits = int(n_qubits)
     if (
         len(state_shape) != 2
-        or matrix_shape != (4, 4)
+        or tuple(matrix_shape) != (4, 4)
         or len(qubits) != 2
         or n_qubits < 2
     ):
@@ -72,23 +70,11 @@ def _two_qubit_matrix_kernel_enabled(
 ) -> bool:
     """Return whether SV-009 supports this exact public runtime request."""
 
-    if not _two_qubit_matrix_dispatch_enabled():
-        return False
-    if state.ndim != 2 or matrix.shape != (4, 4) or len(qubits) != 2 or n_qubits < 2:
-        return False
-    batch, amplitudes = state.shape
-    return bool(
-        batch in _EVIDENCED_BATCHES
-        and _MIN_AMPLITUDES_PER_STATE <= amplitudes <= _MAX_AMPLITUDES_PER_STATE
-        and amplitudes == 1 << n_qubits
-        and qubits[0] != qubits[1]
-        and 0 <= qubits[0] < n_qubits
-        and 0 <= qubits[1] < n_qubits
-        and state.is_cuda
-        and matrix.is_cuda
-        and state.device == matrix.device
-        and state.dtype == torch.complex64
-        and matrix.dtype == state.dtype
+    if not (
+        _two_qubit_matrix_dispatch_enabled()
+        and _two_qubit_matrix_shape_supported(
+            state.shape, matrix.shape, qubits=qubits, n_qubits=n_qubits
+        )
         and state.is_contiguous()
         and matrix.is_contiguous()
         and not state.is_conj()
@@ -97,9 +83,21 @@ def _two_qubit_matrix_kernel_enabled(
         and not matrix.is_neg()
         and not state.requires_grad
         and not matrix.requires_grad
+    ):
+        return False
+    axis = _operand_kernel_axis((state, matrix))
+    if axis is None:
+        return False
+    device_type, dtype = axis
+    return any(
+        candidate.implementation.implementation_id == _IMPLEMENTATION_ID
+        for candidate in _two_qubit_matrix_kernel_match(
+            device_type=device_type, dtype=dtype
+        ).candidates
     )
 
 
+@lru_cache(maxsize=32)
 def _two_qubit_matrix_kernel_match(
     *, device_type: str, dtype: str
 ) -> KernelMatchResult:
@@ -118,7 +116,6 @@ def _two_qubit_matrix_kernel_match(
     )
 
 
-@lru_cache(maxsize=None)
 def _require_two_qubit_matrix_kernel(
     *, device_type: str, dtype: str
 ) -> KernelImplementation:
@@ -144,15 +141,16 @@ def _apply_cataloged_two_qubit_matrix(
     """Execute SV-009 after exact catalog authorization."""
 
     normalized_qubits = tuple(int(qubit) for qubit in qubits)
-    _require_two_qubit_matrix_kernel(
+    implementation = _require_two_qubit_matrix_kernel(
         device_type=state.device.type,
         dtype=str(state.dtype).removeprefix("torch."),
     )
-    from flagquantum.simulation.kernels.triton.statevector.gates import (
-        apply_complex64_local_2q,
+    launcher = cast(
+        Callable[..., torch.Tensor],
+        getattr(import_module(implementation.module), implementation.symbol),
     )
 
-    return apply_complex64_local_2q(
+    return launcher(
         state,
         matrix,
         first_bit_position=int(n_qubits) - 1 - normalized_qubits[0],
