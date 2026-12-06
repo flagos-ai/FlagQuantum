@@ -475,6 +475,22 @@ EVIDENCE: tuple[KernelEvidence, ...] = (
         ),
     ),
     _evidence(
+        "FQKI-TRITON-SV-001-C",
+        "tests/gpu/test_flagtree_statevector_variants.py::test_batched_matrix",
+    ),
+    _evidence(
+        "FQKI-TRITON-SV-009-B",
+        "tests/gpu/test_flagtree_statevector_variants.py::test_batched_matrix",
+    ),
+    _evidence(
+        "FQKI-TRITON-SV-002-B",
+        "tests/gpu/test_flagtree_statevector_variants.py::test_fixed_permutation",
+    ),
+    _evidence(
+        "FQKI-TRITON-SV-021-A",
+        "tests/gpu/test_flagtree_statevector_variants.py::test_fixed_permutation",
+    ),
+    _evidence(
         "FQKI-FLAGTREE-SV-001-A",
         "tests/gpu/test_flagtree_tle_statevector.py::test_flagtree_tle_local_1q_matches_pytorch",
         capability_tests=(
