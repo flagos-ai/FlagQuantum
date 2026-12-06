@@ -34,6 +34,16 @@ def test_old_matrix_free_plan_executes_with_an_explicit_type_remap() -> None:
         def find_class(self, module: str, name: str):
             if (module, name) == ("flagquantum.lindblad._plan", "LindbladPlan"):
                 return fql.LindbladPlan
+            if module == "flagquantum.simulation.matrix_free_hamiltonian":
+                if name == "PauliSum":
+                    return PauliSum
+                if name == "PauliSumTerm":
+                    return PauliSumTerm
+            if (
+                module == "flagquantum.simulation.lindblad_request"
+                and name == "CollapseOperator"
+            ):
+                return fql.CollapseOperator
             return super().find_class(module, name)
 
     plan = CapturedPlanReader(io.BytesIO(raw)).load()
@@ -43,10 +53,9 @@ def test_old_matrix_free_plan_executes_with_an_explicit_type_remap() -> None:
     torch.testing.assert_close(
         result, torch.tensor(data["expected_expectation"], dtype=result.dtype)
     )
-    locator = importlib.import_module("flagquantum.simulation.matrix_free_hamiltonian")
-    assert locator.PauliSum is PauliSum
-    assert locator.PauliSumTerm is PauliSumTerm
-    assert get_type_hints(locator.PauliSumTerm)["coefficient"] is complex
+    current = pickle.dumps(plan, protocol=4)
+    assert b"flagquantum.simulation.numerics.matrix_free.hamiltonian" in current
+    assert get_type_hints(PauliSumTerm)["coefficient"] is complex
 
 
 @pytest.mark.parametrize("name", ["autograd", "exponential", "linear_solve"])

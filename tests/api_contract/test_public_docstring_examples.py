@@ -139,8 +139,8 @@ from flagquantum.qec.execution.shot_data import (
 from flagquantum.runtime import planner
 from flagquantum.runtime.evolution import plan as plan_lindblad_evolution
 from flagquantum.runtime.executors.statevector import gather_distributed_statevector
-from flagquantum.simulation.dynamics.adjoint import adjoint_gradient
-from flagquantum.simulation.dynamics.lindblad import evolve_density_matrix
+from flagquantum.simulation.dynamics.lindblad.adjoint import adjoint_gradient
+from flagquantum.simulation.dynamics.lindblad.evolution import evolve_density_matrix
 from flagquantum.simulation.pauli import exponential_pauli_operator
 from flagquantum.simulation.stabilizer import pauli_readout
 from flagquantum.simulation.unitary import get_unitary

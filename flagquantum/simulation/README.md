@@ -16,7 +16,7 @@ Runtime owns those decisions and calls the appropriate numerical primitives.
 | MPS updates, factorization, and truncation | [mps/](mps/README.md) |
 | Contraction, slicing, and pullbacks | [tensor_network/](tensor_network/README.md) |
 | Exact noisy evolution | [density_matrix.py](density_matrix/) |
-| Continuous-time Lindblad evolution | [lindblad.py](lindblad.py) |
+| Continuous-time Lindblad evolution | [dynamics/lindblad/evolution.py](dynamics/lindblad/evolution.py) |
 | Clifford sampling beyond an amplitude store | [stabilizer/](stabilizer/README.md) |
 | Classical XOR lookup values and checked target erasure | [classical_lookup.py](classical/lookup/lookup.py) |
 | Classical register binding, output collection and scalar/array integer bounds | [classical_registers.py](classical/components/registers.py), [integer_values.py](classical/arithmetic/integer_values.py) |
@@ -598,7 +598,7 @@ rank-local kernels, specialized precision paths, and numerical migration rules.
 
 ## Native Rydberg model assembly
 
-`dynamics/rydberg.py` consumes verified Core physical records and assembles bounded
+`dynamics/rydberg/model.py` consumes verified Core physical records and assembles bounded
 one/two-actor CPU interval Hamiltonians and absorbing loss operators. It reuses
 Core's exact path geometry and eight-ULP boundary semantics, scalar binding and
 the existing request mapping validator. The high-level Lindblad facade consumes
@@ -619,7 +619,7 @@ feedback, GPU/distributed native dynamics or hardware control is implemented.
 
 ## Fixed Ising braid and unread-charge actions
 
-`dynamics/ising_braid.py` consumes Core's approved four-sigma, total-vacuum source. Its
+`dynamics/ising/braid.py` consumes Core's approved four-sigma, total-vacuum source. Its
 internal `evolve_ising_braid` entry applies each ordered F/R generator through
 the existing `SuperOperator.left_right_multiply(...).apply(...)` algebra and
 returns one CPU complex128 density matrix in the declared fusion coordinates.
@@ -664,7 +664,7 @@ branches, original-trace normalization, unchanged inputs and unchanged RNG.
 
 ## Intermediate Rydberg presence evolution
 
-The private seams in `dynamics/rydberg_presence.py` assemble the existing full native
+The private seams in `dynamics/rydberg/presence.py` assemble the existing full native
 control schedule once, preserving absolute grid times and interval bindings.
 They evolve its prefix, apply a Runtime-selected Kraus branch using its original
 positive trace, and continue the existing numerical engine on the remaining

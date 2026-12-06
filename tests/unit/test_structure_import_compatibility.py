@@ -33,6 +33,12 @@ _CUTOVER = json.loads(
         Path(__file__).parents[2] / "contracts/post-1084-namespace-cutover.json"
     ).read_text()
 )["module_replacements"]
+_SIMULATION_CUTOVER = json.loads(
+    (
+        Path(__file__).parents[2] / "contracts/simulation-namespace-cutover.json"
+    ).read_text()
+)["module_replacements"]
+_CUTOVER.update(_SIMULATION_CUTOVER)
 
 
 @pytest.mark.parametrize("historical,owners", tuple(_CUTOVER.items()))
@@ -293,9 +299,7 @@ for old, current in pairs:
 def test_historical_pickles_observe_the_namespace_cutover() -> None:
     path = Path(__file__).parents[1] / "fixtures/structure/pre_retirement_pickles.json"
     fixtures = json.loads(path.read_text())["fixtures"]
-    from flagquantum.simulation.dynamics.problem import CollapseOperator
-
-    expected = {"MemorySnapshot": MemorySnapshot, "CollapseOperator": CollapseOperator}
+    expected = {"MemorySnapshot": MemorySnapshot}
     values = {}
     for row in fixtures:
         payload = base64.b64decode(row["pickle_base64"])
@@ -308,14 +312,65 @@ def test_historical_pickles_observe_the_namespace_cutover() -> None:
         assert type(value).__module__ == row["module"]
         values[row["type"]] = value
     assert values["MemorySnapshot"].allocated_bytes == 12
-    assert values["CollapseOperator"].rate == 0.2
 
 
-def test_public_pickle_locators_do_not_forward_internal_helpers() -> None:
-    import flagquantum.simulation.lindblad_request as public_request
+@pytest.mark.parametrize(
+    "owner,names",
+    (
+        (
+            "flagquantum.simulation.dynamics.lindblad.evolution",
+            (
+                "EvolutionPlan",
+                "EvolutionResult",
+                "amplitude_damping",
+                "evolve_density_matrix",
+                "plan_density_matrix_evolution",
+            ),
+        ),
+        ("flagquantum.simulation.dynamics.lindblad.adjoint", ("adjoint_gradient",)),
+        (
+            "flagquantum.simulation.dynamics.problem",
+            ("CollapseOperator", "EvolutionValidationError"),
+        ),
+        (
+            "flagquantum.simulation.numerics.matrix_free.hamiltonian",
+            ("PauliSum", "PauliSumTerm"),
+        ),
+    ),
+)
+def test_simulation_cutover_writes_pickle_at_canonical_owners(
+    owner: str, names: tuple[str, ...]
+) -> None:
+    import flagquantum.simulation as simulation
 
-    assert public_request.__all__ == ("CollapseOperator", "EvolutionValidationError")
-    assert not hasattr(public_request, "_complex_tensor")
+    for name in names:
+        definition = getattr(importlib.import_module(owner), name)
+        assert definition.__module__ == owner
+        assert pickle.loads(pickle.dumps(definition, protocol=4)) is definition
+        if name in simulation.__all__:
+            assert getattr(simulation, name) is definition
+
+
+def test_simulation_dynamics_aliases_and_new_collapse_pickle() -> None:
+    import flagquantum.simulation as simulation
+
+    assert simulation.lindblad is importlib.import_module(
+        "flagquantum.simulation.dynamics.lindblad"
+    )
+    for name in simulation.lindblad.__all__:
+        assert getattr(simulation.lindblad, name) is getattr(simulation, name)
+    assert simulation.lindblad_adjoint is importlib.import_module(
+        "flagquantum.simulation.dynamics.lindblad.adjoint"
+    )
+    operator = simulation.amplitude_damping(0.2, 0)
+    current = pickle.dumps(operator, protocol=4)
+    assert b"flagquantum.simulation.dynamics.problem" in current
+    restored = pickle.loads(current)
+    assert type(restored) is simulation.CollapseOperator
+    assert restored == operator
+
+
+def test_public_owners_do_not_forward_internal_helpers() -> None:
 
     from flagquantum.runtime.audit import engine as audit_engine
     from flagquantum.simulation.mps.state import MPSState

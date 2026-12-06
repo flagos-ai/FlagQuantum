@@ -1,5 +1,8 @@
 # Internal forwarder retirement
 
+The [Simulation namespace cutover](simulation-namespace-cutover.md) supersedes
+the retention entries below for its four removed modules.
+
 ## Registry unreachable dispatch subtraction
 
 Before implementation: register_operator is bound eagerly to its canonical

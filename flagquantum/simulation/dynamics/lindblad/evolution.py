@@ -16,8 +16,7 @@ from flagquantum.errors import (
     ExecutionError,
 )
 
-from .generator import Liouvillian
-from .integrators import (
+from ..integrators import (
     DEFAULT_INTEGRATOR,
     INTEGRATOR_NAMES,
     KRYLOV_SCHEMES,
@@ -25,7 +24,7 @@ from .integrators import (
     integrator_order,
     substeps_per_interval,
 )
-from .problem import (
+from ..problem import (
     CollapseOperator,
     EvolutionValidationError,
     _error,
@@ -40,6 +39,7 @@ from .problem import (
     _solve_max_iterations,
     _solve_tolerance,
 )
+from .generator import Liouvillian
 
 
 def amplitude_damping(rate: float, qubit: int) -> CollapseOperator:
@@ -714,13 +714,3 @@ for _public_hint_class in (
         name: _public_field_hints[name] for name in _public_hint_class.__annotations__
     }
 del _public_hint_class, _public_field_hints
-
-for _identity_export in (
-    amplitude_damping,
-    EvolutionResult,
-    EvolutionPlan,
-    plan_density_matrix_evolution,
-    evolve_density_matrix,
-):
-    _identity_export.__module__ = "flagquantum.simulation.lindblad"
-del _identity_export

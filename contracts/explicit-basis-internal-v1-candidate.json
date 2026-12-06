@@ -25,7 +25,7 @@
       "flagquantum.runtime.evolution.adjoint_gradient",
       "flagquantum.simulation.plan_density_matrix_evolution",
       "flagquantum.simulation.evolve_density_matrix",
-      "flagquantum.simulation.lindblad_adjoint.adjoint_gradient"
+      "flagquantum.simulation.dynamics.lindblad.adjoint.adjoint_gradient"
     ],
     "optional_keyword": "basis_labels",
     "default": null,

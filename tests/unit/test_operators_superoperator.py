@@ -27,7 +27,7 @@ from flagquantum.core.operators.superoperator import (
     SuperOperator,
 )
 from flagquantum.simulation.density_matrix import apply_kraus_density
-from flagquantum.simulation.dynamics.generator import Liouvillian
+from flagquantum.simulation.dynamics.lindblad.generator import Liouvillian
 
 pytestmark = pytest.mark.unit
 

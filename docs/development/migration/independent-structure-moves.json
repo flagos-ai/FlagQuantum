@@ -17,7 +17,7 @@
     {
       "group": "post-1084-layout",
       "old": "flagquantum/simulation/dynamics/rydberg_presence.py",
-      "new": "flagquantum/simulation/dynamics/trajectories/rydberg_presence.py",
+      "new": "flagquantum/simulation/dynamics/rydberg/presence.py",
       "compatibility": "none",
       "symbols": [
         "_presence_output_expectation"
@@ -2052,7 +2052,7 @@
     {
       "group": "dynamics",
       "old": "flagquantum/simulation/lindblad.py",
-      "new": "flagquantum/simulation/dynamics/lindblad.py",
+      "new": "flagquantum/simulation/dynamics/lindblad/evolution.py",
       "symbols": [
         "EvolutionPlan",
         "EvolutionResult",
@@ -2064,36 +2064,26 @@
         "plan_density_matrix_evolution"
       ],
       "same_import_path": false,
-      "public_compatibility_symbols": [
-        "EvolutionPlan",
-        "EvolutionResult",
-        "amplitude_damping",
-        "evolve_density_matrix",
-        "plan_density_matrix_evolution"
-      ],
-      "required_private_annotation_or_payload_globals": [],
       "retired_private_members": [
         "_complex_tensor_to_json",
         "_evolve_density_matrix",
         "_plan_density_matrix_evolution"
-      ]
+      ],
+      "compatibility": "none"
     },
     {
       "group": "dynamics",
       "old": "flagquantum/simulation/lindblad_adjoint.py",
-      "new": "flagquantum/simulation/dynamics/adjoint.py",
+      "new": "flagquantum/simulation/dynamics/lindblad/adjoint.py",
       "symbols": [
         "_adjoint_gradient",
         "adjoint_gradient"
       ],
       "same_import_path": false,
-      "public_compatibility_symbols": [
-        "adjoint_gradient"
-      ],
-      "required_private_annotation_or_payload_globals": [],
       "retired_private_members": [
         "_adjoint_gradient"
-      ]
+      ],
+      "compatibility": "none"
     },
     {
       "group": "dynamics",
@@ -2133,11 +2123,6 @@
         "_statevectors_to_density"
       ],
       "same_import_path": false,
-      "public_compatibility_symbols": [
-        "CollapseOperator",
-        "EvolutionValidationError"
-      ],
-      "required_private_annotation_or_payload_globals": [],
       "retired_private_members": [
         "_as_complex_matrix",
         "_dense_operator_terms",
@@ -2168,12 +2153,13 @@
         "_solve_max_iterations",
         "_solve_tolerance",
         "_statevectors_to_density"
-      ]
+      ],
+      "compatibility": "none"
     },
     {
       "group": "dynamics",
       "old": "flagquantum/simulation/lindblad_generator.py",
-      "new": "flagquantum/simulation/dynamics/generator.py",
+      "new": "flagquantum/simulation/dynamics/lindblad/generator.py",
       "symbols": [
         "Liouvillian"
       ],
@@ -9222,17 +9208,13 @@
         "PauliSum"
       ],
       "same_import_path": false,
-      "public_compatibility_symbols": [
-        "PauliSum",
-        "PauliSumTerm"
-      ],
       "retired_private_members": [
         "_sign_vector"
       ],
       "retired_reexports": [
         "DEFAULT_COMMUTATOR_BLOCK_BYTES"
       ],
-      "required_private_annotation_or_payload_globals": []
+      "compatibility": "none"
     },
     {
       "group": "matrix-free-numerics",
@@ -9248,7 +9230,7 @@
     {
       "group": "physical-dynamics",
       "old": "flagquantum/simulation/rydberg_model.py",
-      "new": "flagquantum/simulation/dynamics/rydberg.py",
+      "new": "flagquantum/simulation/dynamics/rydberg/model.py",
       "symbols": [
         "native_record",
         "_invalid",
@@ -9262,7 +9244,7 @@
     {
       "group": "physical-dynamics",
       "old": "flagquantum/simulation/rydberg_presence.py",
-      "new": "flagquantum/simulation/dynamics/trajectories/rydberg_presence.py",
+      "new": "flagquantum/simulation/dynamics/rydberg/presence.py",
       "symbols": [
         "_presence_model",
         "_presence_operators",
@@ -9276,7 +9258,7 @@
     {
       "group": "physical-dynamics",
       "old": "flagquantum/simulation/ising_braid.py",
-      "new": "flagquantum/simulation/dynamics/ising_braid.py",
+      "new": "flagquantum/simulation/dynamics/ising/braid.py",
       "symbols": [
         "_fusion_matrices",
         "_exchange_unitary",
@@ -9994,7 +9976,7 @@
     {
       "group": "runtime-observable-numerics",
       "old": "flagquantum/runtime/_ising_plan.py",
-      "new": "flagquantum/simulation/dynamics/ising_braid.py",
+      "new": "flagquantum/simulation/dynamics/ising/braid.py",
       "symbols": [],
       "partial": true,
       "same_import_path": false,
@@ -10008,7 +9990,7 @@
     {
       "group": "runtime-observable-numerics",
       "old": "flagquantum/runtime/_rydberg_presence.py",
-      "new": "flagquantum/simulation/dynamics/trajectories/rydberg_presence.py",
+      "new": "flagquantum/simulation/dynamics/rydberg/presence.py",
       "symbols": [],
       "partial": true,
       "same_import_path": false,
@@ -39170,6 +39152,42 @@
       ],
       "group": "ftqc-tool-ownership",
       "compatibility": "none"
+    },
+    {
+      "group": "simulation-dynamics-layout",
+      "old": "flagquantum/simulation/dynamics/lindblad.py",
+      "new": "flagquantum/simulation/dynamics/lindblad/__init__.py",
+      "symbols": [],
+      "same_import_path": true,
+      "compatibility": "Owning package publishes the same Lindblad entry points."
+    },
+    {
+      "group": "simulation-dynamics-layout",
+      "old": "flagquantum/simulation/dynamics/adjoint.py",
+      "new": "flagquantum/simulation/dynamics/lindblad/adjoint.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "simulation-dynamics-layout",
+      "old": "flagquantum/simulation/dynamics/generator.py",
+      "new": "flagquantum/simulation/dynamics/lindblad/generator.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "simulation-dynamics-layout",
+      "old": "flagquantum/simulation/dynamics/trajectories/rydberg_presence.py",
+      "new": "flagquantum/simulation/dynamics/rydberg/presence.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "simulation-dynamics-layout",
+      "old": "flagquantum/simulation/dynamics/ising_braid.py",
+      "new": "flagquantum/simulation/dynamics/ising/braid.py",
+      "symbols": [],
+      "compatibility": "none"
     }
   ],
   "retired_namespace_parents": [
@@ -39186,6 +39204,7 @@
     "flagquantum.realtime",
     "flagquantum.remote",
     "flagquantum.services",
+    "flagquantum.simulation.dynamics.trajectories",
     "flagquantum.simulation.jax",
     "flagquantum.simulation.native_cpu",
     "flagquantum.testing"
@@ -39212,6 +39231,7 @@
     "flagquantum/realtime",
     "flagquantum/remote",
     "flagquantum/services",
+    "flagquantum/simulation/dynamics/trajectories",
     "flagquantum/simulation/jax",
     "flagquantum/simulation/native_cpu",
     "flagquantum/testing"

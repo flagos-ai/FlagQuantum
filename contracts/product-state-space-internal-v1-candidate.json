@@ -19,12 +19,12 @@
     "public_ir": "flagquantum.core.ir.CircuitIR",
     "public_ir_version": "1.0",
     "pass_manager": "flagquantum.compiler.pass_manager.PassManager",
-    "request_validation": "flagquantum.simulation.lindblad_request",
+    "request_validation": "flagquantum.simulation.dynamics.problem",
     "generator": "flagquantum.simulation.lindblad_generator.Liouvillian",
     "operator_algebra": "flagquantum.core.operators.superoperator.SuperOperator",
     "integration": "flagquantum.simulation.lindblad_integrators.advance_interval",
     "plan": "flagquantum.runtime.evolution.LindbladPlan",
-    "result": "flagquantum.simulation.lindblad.EvolutionResult",
+    "result": "flagquantum.simulation.dynamics.lindblad.evolution.EvolutionResult",
     "boson_matrices": "flagquantum.core.operators.boson.BosonOperator.to_matrix"
   },
   "implementation_order": [
