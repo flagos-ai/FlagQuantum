@@ -138,6 +138,14 @@ SEMANTICS: tuple[KernelSemantic, ...] = (
         "circuit_optimization",
     ),
     _semantic(
+        "FQK-SV-021",
+        "statevector.apply.swap.local",
+        "statevector",
+        "Apply one locally addressed SWAP as an in-place amplitude permutation.",
+        "circuit_simulation",
+        "circuit_routing",
+    ),
+    _semantic(
         "FQK-GR-001",
         "gradient.vjp.adjoint_1q.local",
         "gradient",
