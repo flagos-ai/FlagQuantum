@@ -82,7 +82,9 @@ def _apply_cataloged_mps_one_site(
         device_type=tensor.device.type,
         dtype=str(tensor.dtype).removeprefix("torch."),
     )
-    from flagquantum.simulation.kernels.triton.mps_one_site import fused_mps_one_site
+    from flagquantum.simulation.kernels.triton.mps.mps_one_site import (
+        fused_mps_one_site,
+    )
 
     return fused_mps_one_site(tensor, gate)
 

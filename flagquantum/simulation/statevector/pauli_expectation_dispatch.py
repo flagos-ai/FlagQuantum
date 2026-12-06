@@ -106,7 +106,7 @@ def _apply_cataloged_statevector_pauli_expectation(
         dtype=str(state.dtype).removeprefix("torch."),
         direction="backward" if state.requires_grad else "forward",
     )
-    from flagquantum.simulation.kernels.triton.statevector_measurement import (
+    from flagquantum.simulation.kernels.triton.statevector.statevector_measurement import (
         statevector_pauli_expectation,
     )
 

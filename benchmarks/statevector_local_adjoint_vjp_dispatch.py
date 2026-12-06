@@ -108,7 +108,7 @@ def _case(
     repeats: int,
     group_size: int,
 ) -> dict[str, object]:
-    from flagquantum.simulation.kernels.triton.statevector_adjoint import (
+    from flagquantum.simulation.kernels.triton.statevector.statevector_adjoint import (
         fused_complex64_local_1q_vjp_adjoint,
     )
 

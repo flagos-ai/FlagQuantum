@@ -9,6 +9,10 @@ in their existing simulation, runtime, and algorithm modules. Callers should
 reach kernels through those APIs unless they are developing or validating a
 kernel.
 
+The [TritonQ extraction plan](../../../docs/development/migration/tritonq-extraction-plan.md)
+defines the source layout, dependency boundary, and acceptance criteria for
+extracting the Triton implementations into a standalone package.
+
 ## Catalog model
 
 The catalog has two layers:

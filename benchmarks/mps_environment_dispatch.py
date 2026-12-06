@@ -143,7 +143,7 @@ def _case(
     repeats: int,
     group_size: int,
 ) -> dict[str, object]:
-    from flagquantum.simulation.kernels.triton.mps_environment import (
+    from flagquantum.simulation.kernels.triton.mps.mps_environment import (
         fused_mps_environment_transfer,
     )
     from flagquantum.simulation.mps.site_kernels import (

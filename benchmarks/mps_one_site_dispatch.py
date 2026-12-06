@@ -212,7 +212,9 @@ def _case(
     repeats: int,
     group_size: int,
 ) -> dict[str, object]:
-    from flagquantum.simulation.kernels.triton.mps_one_site import fused_mps_one_site
+    from flagquantum.simulation.kernels.triton.mps.mps_one_site import (
+        fused_mps_one_site,
+    )
     from flagquantum.simulation.mps.site_kernels import (
         apply_ry_bucket,
         reset_site_kernel_stats,

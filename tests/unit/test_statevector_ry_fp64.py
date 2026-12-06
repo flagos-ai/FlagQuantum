@@ -46,7 +46,7 @@ def matrix(p):
 @pytest.mark.parametrize("w", [0, 3, 5])
 @pytest.mark.parametrize("batch,shared", [(1, True), (2, True), (2, False)])
 def test_fused_actions(w, batch, shared):
-    from flagquantum.simulation.kernels.triton.statevector_ry_fp64 import (
+    from flagquantum.simulation.kernels.triton.statevector.statevector_ry_fp64 import (
         backward,
         forward,
     )

@@ -84,7 +84,7 @@ def _case(
     group_size: int,
 ) -> dict[str, object]:
     from flagquantum.simulation.kernels.flagtree import apply_complex64_local_1q_tle
-    from flagquantum.simulation.kernels.triton.statevector_gates import (
+    from flagquantum.simulation.kernels.triton.statevector.statevector_gates import (
         apply_complex64_local_1q,
     )
 

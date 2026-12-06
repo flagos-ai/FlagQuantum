@@ -25,7 +25,8 @@ def bmm_module(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     monkeypatch.setitem(sys.modules, "triton.language", language)
     assert fq.__file__ is not None
     path = (
-        Path(fq.__file__).resolve().parent / "simulation/kernels/triton/complex_bmm.py"
+        Path(fq.__file__).resolve().parent
+        / "simulation/kernels/triton/numerics/complex_bmm.py"
     )
     spec = importlib.util.spec_from_file_location("_test_complex_bmm", path)
     assert spec is not None and spec.loader is not None

@@ -297,7 +297,7 @@ def _case(
     repeats: int,
     group_size: int,
 ) -> dict[str, object]:
-    from flagquantum.simulation.kernels.triton.mps_two_site import (
+    from flagquantum.simulation.kernels.triton.mps.mps_two_site import (
         fused_mps_range_projection,
     )
     from flagquantum.simulation.mps.low_rank import fixed_rank_two_site_range_qr

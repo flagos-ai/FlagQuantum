@@ -99,7 +99,9 @@ def _case(
     repeats: int,
     group_size: int,
 ) -> dict[str, object]:
-    from flagquantum.simulation.kernels.triton.single_qubit_loop import repeated_rx_rz
+    from flagquantum.simulation.kernels.triton.statevector.single_qubit_loop import (
+        repeated_rx_rz,
+    )
 
     generator = torch.Generator(device="cuda").manual_seed(seed)
     state = torch.randn(

@@ -166,7 +166,7 @@ def _case(
     repeats: int,
     group_size: int,
 ) -> dict[str, object]:
-    from flagquantum.simulation.kernels.triton.hva_forward_tangent import (
+    from flagquantum.simulation.kernels.triton.statevector.hva_forward_tangent import (
         heisenberg_hva_forward_tangents,
     )
 

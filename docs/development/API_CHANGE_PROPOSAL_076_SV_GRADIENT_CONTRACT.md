@@ -28,7 +28,7 @@ Measured:
 
 ```
 $ find flagquantum -name 'statevector_adjoint.py'
-flagquantum/simulation/kernels/triton/statevector_adjoint.py
+flagquantum/simulation/kernels/triton/statevector/statevector_adjoint.py
 ```
 
 The only match is a Triton kernel module of 406 lines, which is not a
@@ -869,7 +869,7 @@ double-backward-incapable with the honest marker (`once_differentiable`-style
 refusal) so that the refusal is a statement rather than an accident, rather than
 being left to produce a silent wrong second derivative. Every existing
 higher-order path in the tree that works —
-`flagquantum/simulation/kernels/triton/single_qubit_loop.py:38`,
+`flagquantum/simulation/kernels/triton/statevector/single_qubit_loop.py:38`,
 `flagquantum/algorithms/optimization.py:41` — works through
 `torch.autograd.functional.jacobian` over ordinary differentiable tensor
 operations, which is a different mechanism and is not claimed here.
@@ -1166,7 +1166,7 @@ and observing the test fail.
   adjoint boundary.
 - The accelerator and multi-rank adjoint paths. `W2-03` is declared
   `pr-runtime + gpu-scheduled`, and the Triton module
-  `flagquantum/simulation/kernels/triton/statevector_adjoint.py` and the distributed
+  `flagquantum/simulation/kernels/triton/statevector/statevector_adjoint.py` and the distributed
   sharded paths (`_explicit_sharded_adjoint`,
   `flagquantum/runtime/executors/statevector/reverse_adjoint.py:238`) are
   measured here only as reachable code; no distributed or accelerator

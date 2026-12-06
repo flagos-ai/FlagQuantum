@@ -147,7 +147,7 @@ def _case(
     repeats: int,
     group_size: int,
 ) -> dict[str, object]:
-    from flagquantum.simulation.kernels.triton.two_qubit_pauli_tangent import (
+    from flagquantum.simulation.kernels.triton.statevector.two_qubit_pauli_tangent import (
         repeated_rxx_ryy_rzz_tangents,
     )
 

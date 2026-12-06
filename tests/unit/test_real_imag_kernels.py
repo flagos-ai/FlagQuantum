@@ -21,7 +21,7 @@ from flagquantum.simulation.kernels.real_imag import (
 pytestmark = pytest.mark.unit
 
 if importlib.util.find_spec("triton") is not None:
-    import flagquantum.simulation.kernels.triton.complex_bmm as triton_bmm_runtime
+    import flagquantum.simulation.kernels.triton.numerics.complex_bmm as triton_bmm_runtime
 else:
     triton_bmm_runtime = None
 

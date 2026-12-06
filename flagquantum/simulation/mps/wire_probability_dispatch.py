@@ -104,7 +104,7 @@ def _apply_cataloged_mps_wire_probabilities(tensor: torch.Tensor) -> torch.Tenso
         device_type=tensor.device.type,
         dtype=str(tensor.dtype).removeprefix("torch."),
     )
-    from flagquantum.simulation.kernels.triton.mps_wire_probabilities import (
+    from flagquantum.simulation.kernels.triton.mps.mps_wire_probabilities import (
         fused_mps_qubit_probabilities,
     )
 

@@ -107,7 +107,7 @@ def _direct(
     right: torch.Tensor,
     shapes: LayoutShapes,
 ) -> torch.Tensor:
-    from flagquantum.simulation.kernels.triton.complex_bmm import (
+    from flagquantum.simulation.kernels.triton.numerics.complex_bmm import (
         fused_complex_layout_bmm,
     )
 

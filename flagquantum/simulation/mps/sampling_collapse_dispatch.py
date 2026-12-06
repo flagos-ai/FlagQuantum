@@ -125,7 +125,7 @@ def _apply_cataloged_mps_sampling_collapse(
         device_type=site.device.type,
         dtype=str(site.dtype).removeprefix("torch."),
     )
-    from flagquantum.simulation.kernels.triton.mps_sampling_collapse import (
+    from flagquantum.simulation.kernels.triton.mps.mps_sampling_collapse import (
         fused_mps_sampling_collapse,
     )
 

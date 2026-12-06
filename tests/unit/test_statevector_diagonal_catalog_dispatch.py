@@ -104,7 +104,9 @@ def test_diagonal_matrix_cpu_preserves_reference_and_lazy_import(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("FQ_TRITON_DIAGONAL_MATRIX", "1")
-    sys.modules.pop("flagquantum.simulation.kernels.triton.statevector_diagonal", None)
+    sys.modules.pop(
+        "flagquantum.simulation.kernels.triton.statevector.statevector_diagonal", None
+    )
     state = torch.randn(1, 1 << 4, dtype=torch.complex64)
     matrix = torch.diag(torch.randn(4, dtype=torch.complex64))
 
@@ -112,7 +114,8 @@ def test_diagonal_matrix_cpu_preserves_reference_and_lazy_import(
 
     assert actual.shape == state.shape
     assert (
-        "flagquantum.simulation.kernels.triton.statevector_diagonal" not in sys.modules
+        "flagquantum.simulation.kernels.triton.statevector.statevector_diagonal"
+        not in sys.modules
     )
 
 

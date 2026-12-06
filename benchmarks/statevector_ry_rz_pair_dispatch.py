@@ -109,7 +109,9 @@ def _case(
     repeats: int,
     group_size: int,
 ) -> dict[str, object]:
-    from flagquantum.simulation.kernels.triton.statevector_gates import ry_rz_pair
+    from flagquantum.simulation.kernels.triton.statevector.statevector_gates import (
+        ry_rz_pair,
+    )
 
     n_wires = amplitudes.bit_length() - 1
     generator = torch.Generator(device="cuda").manual_seed(seed)
