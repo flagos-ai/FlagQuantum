@@ -112,6 +112,48 @@ def test_compiler_owner_relocations_preserve_published_identity(
         assert get_type_hints(value)["_owner"]
 
 
+@pytest.mark.parametrize(
+    "historical,owner,name",
+    (
+        ("_artifacts", "artifacts.program.v1", "ProgramArtifact"),
+        ("_artifacts", "artifacts.program.v2", "ProgramArtifactV2"),
+        ("_artifacts", "artifacts.program.v3", "ProgramArtifactV3"),
+        ("_artifacts", "artifacts.program.binding", "CircuitArtifactBindingResult"),
+        (
+            "_compilation_evidence",
+            "artifacts.compilation._v1",
+            "CompilationEvidenceBundle",
+        ),
+        (
+            "_compilation_evidence_v2",
+            "artifacts.compilation._v2",
+            "CompilationEvidenceBundleV2",
+        ),
+        (
+            "_compilation_evidence_v3",
+            "artifacts.compilation._v3",
+            "PhysicalPlanEvidenceV3",
+        ),
+        (
+            "_compilation_evidence_v4",
+            "artifacts.compilation._v4",
+            "CompilationEvidenceBundleV4",
+        ),
+        ("target_capabilities", "targets.model", "TargetCapabilitySnapshot"),
+    ),
+)
+def test_core_contract_relocations_preserve_published_identity(
+    historical: str, owner: str, name: str
+) -> None:
+    legacy = importlib.import_module(f"flagquantum.core.{historical}")
+    current = importlib.import_module(f"flagquantum.core.{owner}")
+    value = getattr(legacy, name)
+    assert value is getattr(current, name)
+    assert value.__module__ == legacy.__name__
+    assert pickle.loads(pickle.dumps(value, protocol=4)) is value
+    assert get_type_hints(value)
+
+
 def test_relocated_registry_and_public_entry_share_provider_state(monkeypatch) -> None:
     provider = object()
     monkeypatch.setattr(registry, "_PLATFORMS", {"test": provider})

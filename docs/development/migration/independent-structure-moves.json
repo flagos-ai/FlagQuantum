@@ -2394,7 +2394,6 @@
         "_channel",
         "_control_partner_errors",
         "_negate_angle",
-        "_scale_angle",
         "_shift_angle",
         "_unitary",
         "canonical_opcode",
@@ -2429,6 +2428,17 @@
         "_shift_angle",
         "_unitary"
       ]
+    },
+    {
+      "group": "core-contract-ownership",
+      "old": "flagquantum/core/operator_schema.py",
+      "new": "flagquantum/core/operators/_angles.py",
+      "symbols": [
+        "_scale_angle"
+      ],
+      "partial": true,
+      "public_compatibility_symbols": [],
+      "compatibility": "Existing operator schema imports"
     },
     {
       "group": "core",
@@ -39691,6 +39701,254 @@
       "old": "flagquantum/simulation/kernels/triton/extensions/tle/statevector_transport.py",
       "new": "flagquantum/simulation/kernels/triton/extensions/tle/statevector/transport.py",
       "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "core-contract-ownership",
+      "old": "flagquantum/core/_artifacts.py",
+      "new": "flagquantum/core/artifacts/program/_shared.py",
+      "symbols": [
+        "ArtifactKind",
+        "_json_value",
+        "_freeze",
+        "_canonical_json_bytes",
+        "_strict_v2_value",
+        "_strict_fields",
+        "_thaw_v2",
+        "_require_sha256",
+        "_reject_sensitive_v2",
+        "_profile",
+        "_parameter_names"
+      ],
+      "partial": true,
+      "public_compatibility_symbols": [],
+      "compatibility": "Existing contract imports"
+    },
+    {
+      "group": "core-contract-ownership",
+      "old": "flagquantum/core/_artifacts.py",
+      "new": "flagquantum/core/artifacts/program/v1.py",
+      "symbols": [
+        "ProgramArtifact"
+      ],
+      "partial": true,
+      "public_compatibility_symbols": [],
+      "compatibility": "Existing contract imports"
+    },
+    {
+      "group": "core-contract-ownership",
+      "old": "flagquantum/core/_artifacts.py",
+      "new": "flagquantum/core/artifacts/program/v2.py",
+      "symbols": [
+        "ProgramArtifactV2"
+      ],
+      "partial": true,
+      "public_compatibility_symbols": [],
+      "compatibility": "Existing contract imports"
+    },
+    {
+      "group": "core-contract-ownership",
+      "old": "flagquantum/core/_artifacts.py",
+      "new": "flagquantum/core/artifacts/program/v3.py",
+      "symbols": [
+        "ProgramArtifactV3"
+      ],
+      "partial": true,
+      "public_compatibility_symbols": [],
+      "compatibility": "Existing contract imports"
+    },
+    {
+      "group": "core-contract-ownership",
+      "old": "flagquantum/core/_artifacts.py",
+      "new": "flagquantum/core/artifacts/program/binding.py",
+      "symbols": [
+        "CircuitArtifactBindingResult",
+        "_circuit_artifact_binding_identity",
+        "bind_circuit_artifact"
+      ],
+      "partial": true,
+      "public_compatibility_symbols": [],
+      "compatibility": "Existing contract imports"
+    },
+    {
+      "group": "core-contract-ownership",
+      "old": "flagquantum/core/_artifacts.py",
+      "new": "flagquantum/core/artifacts/program/reader.py",
+      "symbols": [
+        "read_program_artifact",
+        "read_program_artifact_json",
+        "migrate_v1_circuit_artifact"
+      ],
+      "partial": true,
+      "public_compatibility_symbols": [],
+      "compatibility": "Existing contract imports"
+    },
+    {
+      "group": "core-contract-ownership",
+      "old": "flagquantum/core/_compilation_evidence.py",
+      "new": "flagquantum/core/artifacts/compilation/_shared.py",
+      "symbols": [
+        "_canonical_bytes",
+        "_closed",
+        "_sha256",
+        "_bounded_string",
+        "_index",
+        "_int_tuple",
+        "_wire_pair",
+        "CouplingEvidence",
+        "MappingTransitionEvidence",
+        "_swap_layout",
+        "_coupling_identity"
+      ],
+      "partial": true,
+      "public_compatibility_symbols": [],
+      "compatibility": "Existing contract imports"
+    },
+    {
+      "group": "core-contract-ownership",
+      "old": "flagquantum/core/_compilation_evidence.py",
+      "new": "flagquantum/core/artifacts/compilation/_v1.py",
+      "symbols": [
+        "PhysicalInstructionEvidence",
+        "_critical_path",
+        "PhysicalPlanEvidence",
+        "CompilationEvidenceBundle"
+      ],
+      "partial": true,
+      "public_compatibility_symbols": [],
+      "compatibility": "Existing contract imports"
+    },
+    {
+      "group": "core-contract-ownership",
+      "old": "flagquantum/core/_compilation_evidence.py",
+      "new": "flagquantum/core/artifacts/compilation/reader.py",
+      "symbols": [
+        "read_compilation_evidence_bundle_json"
+      ],
+      "partial": true,
+      "public_compatibility_symbols": [],
+      "compatibility": "Existing contract imports"
+    },
+    {
+      "group": "core-contract-ownership",
+      "old": "flagquantum/core/_compilation_evidence_v2.py",
+      "new": "flagquantum/core/artifacts/compilation/_v2.py",
+      "symbols": [
+        "DirectedCouplingEvidence",
+        "PhysicalInstructionEvidenceV2",
+        "_critical_path",
+        "_validate_direction_groups",
+        "PhysicalPlanEvidenceV2",
+        "CompilationEvidenceBundleV2"
+      ],
+      "partial": true,
+      "public_compatibility_symbols": [],
+      "compatibility": "Existing contract imports"
+    },
+    {
+      "group": "core-contract-ownership",
+      "old": "flagquantum/core/_compilation_evidence_v3.py",
+      "new": "flagquantum/core/artifacts/compilation/_v3.py",
+      "symbols": [
+        "_layout",
+        "_occupancy",
+        "_layout_from_occupancy",
+        "MappingTransitionEvidenceV3",
+        "PhysicalPlanEvidenceV3",
+        "CompilationEvidenceBundleV3"
+      ],
+      "partial": true,
+      "public_compatibility_symbols": [],
+      "compatibility": "Existing contract imports"
+    },
+    {
+      "group": "core-contract-ownership",
+      "old": "flagquantum/core/_compilation_evidence_v4.py",
+      "new": "flagquantum/core/artifacts/compilation/_v4.py",
+      "symbols": [
+        "_array",
+        "_indices",
+        "_qubits",
+        "_opcode",
+        "NativeInputInstructionEvidence",
+        "BlockRewriteEvidence",
+        "PhysicalInstructionEvidenceV4",
+        "PhysicalPlanEvidenceV4",
+        "CompilationEvidenceBundleV4"
+      ],
+      "partial": true,
+      "public_compatibility_symbols": [],
+      "compatibility": "Existing contract imports"
+    },
+    {
+      "group": "core-contract-ownership",
+      "old": "flagquantum/core/target_capabilities.py",
+      "new": "flagquantum/core/targets/model.py",
+      "symbols": [
+        "CapabilityContractError",
+        "UnknownCapabilityFieldError",
+        "CapabilityVersionError",
+        "CapabilityIdentityError",
+        "ComparisonOperator",
+        "RequirementStrength",
+        "RequirementSource",
+        "EvidenceLevel",
+        "SupportStatus",
+        "FactExposure",
+        "MatchBlockerCode",
+        "_FrozenJSONObject",
+        "_freeze_json",
+        "_thaw_json",
+        "_canonical_json",
+        "_canonical_sha256",
+        "_strict_fields",
+        "_enum",
+        "_require_non_empty_string",
+        "_parse_timestamp",
+        "_canonical_timestamp",
+        "_validate_capability_value",
+        "CapabilityBlocker",
+        "CapabilityScope",
+        "TargetIdentity",
+        "FactSource",
+        "EvidenceReference",
+        "CapabilityFact",
+        "CapabilityRequirement",
+        "FallbackAuthorizations",
+        "RequirementSet",
+        "_validate_precision_path",
+        "TargetCapabilitySnapshot",
+        "CapabilityMatchResult",
+        "_compare_values",
+        "_covers",
+        "_freeze_extensions",
+        "_reject_conflicting_mandatory_requirements",
+        "_blocker_key"
+      ],
+      "partial": true,
+      "public_compatibility_symbols": [],
+      "compatibility": "Existing contract imports"
+    },
+    {
+      "group": "core-contract-ownership",
+      "old": "flagquantum/core/_target_capability_matching.py",
+      "new": "flagquantum/core/targets/matching.py",
+      "symbols": [
+        "match_target_capabilities"
+      ],
+      "partial": false,
+      "public_compatibility_symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "core-contract-ownership",
+      "old": "flagquantum/core/_population_counter.py",
+      "new": "tests/unit/_population_counter.py",
+      "symbols": [
+        "PopulationCounter"
+      ],
+      "partial": false,
+      "public_compatibility_symbols": [],
       "compatibility": "none"
     }
   ],

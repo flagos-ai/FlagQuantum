@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from datetime import datetime, timezone
 
-from .target_capabilities import (
+from .model import (
     _EVIDENCE_RANK,
     AUTHORITATIVE_STATIC_DECLARATION_ALLOWED,
     OBSERVED_REQUIRED,
