@@ -3,8 +3,9 @@
 ## Interface and ownership before implementation
 
 The frozen group is Kickmix `util/pop_counter.h`, `.test.cc` and `.perf.cc`
-at `9a0c11a4ee7697c082fbf8f2e1e8bf4a71fcb453`, Apache-2.0. Core owns a
-private immutable PopulationCounter with width 64/128/256/512, six packed
+at `9a0c11a4ee7697c082fbf8f2e1e8bf4a71fcb453`, Apache-2.0. The Python
+reference counter lives alongside its frozen-state tests in `tests/unit/`.
+The immutable PopulationCounter has widths 64/128/256/512, six packed
 striped accumulators, 32 paired accumulators, uint32 shared count and uint8 step.
 Bit k selects the k-th lane, ordered from the least significant bit. Each
 uint64 segment contains two uint32 counters. Carry wraps independently at each

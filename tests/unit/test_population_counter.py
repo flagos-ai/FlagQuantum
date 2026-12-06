@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from flagquantum.core._population_counter import PopulationCounter
 from flagquantum.core.types._word_operations import WORD_MASK, add_carry
 from flagquantum.simulation._rng import _mt19937_64
+from tests.unit._population_counter import PopulationCounter
 
 pytestmark = pytest.mark.unit
 

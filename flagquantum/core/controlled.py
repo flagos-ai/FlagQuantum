@@ -58,6 +58,8 @@ from flagquantum.core.operators.schema import (
     get_operator_schema,
 )
 
+from .operators._angles import _scale_angle as scale_angle
+
 __all__ = ["controlled_instructions"]
 
 #: A half turn, used as the base angle of the flip and as the factor that halves one.
@@ -232,17 +234,17 @@ def _dispatch(
         # RZ(t) = exp(-i t/2) P(t) and P is already diagonal, so the conjugation is the
         # identity and only the eigenvalue phase has to be restored.
         theta = params["theta"]
-        _correction(level, controls, _scale_angle(theta, -_HALF), out)
+        _correction(level, controls, scale_angle(theta, -_HALF), out)
         _phase_ladder(level, controls, target, theta, out)
         return
     if rule == "rx_ladder":
         theta = params["theta"]
-        _correction(level, controls, _scale_angle(theta, -_HALF), out)
+        _correction(level, controls, scale_angle(theta, -_HALF), out)
         _conjugated(level, controls, target, _BASIS_H, _BASIS_H, theta, out)
         return
     if rule == "ry_ladder":
         theta = params["theta"]
-        _correction(level, controls, _scale_angle(theta, -_HALF), out)
+        _correction(level, controls, scale_angle(theta, -_HALF), out)
         _conjugated(level, controls, target, _BASIS_V_DAGGER, _BASIS_V, theta, out)
         return
     if rule == "u_angle_ladder":
@@ -252,7 +254,7 @@ def _dispatch(
         # eigenvalue phases cancel pairwise and only one is left. U2(phi, lbd) is
         # U3(pi/2, phi, lbd), so both share this rule.
         theta = params.get("theta", _PI / 2)
-        _correction(level, controls, _scale_angle(theta, -_HALF), out)
+        _correction(level, controls, scale_angle(theta, -_HALF), out)
         _phase_ladder(level, controls, target, params["lbd"], out)
         _conjugated(level, controls, target, _BASIS_V_DAGGER, _BASIS_V, theta, out)
         _phase_ladder(level, controls, target, params["phi"], out)
@@ -362,8 +364,8 @@ def _phase_ladder(
     head = tuple(controls[:-1])
     for factor in (-_HALF, _HALF):
         _flip(level - 1, head, rung, _PI, out)
-        out.append(_angle_gate("cphase", (rung, target), _scale_angle(theta, factor)))
-    _phase_ladder(level - 1, head, target, _scale_angle(theta, _HALF), out)
+        out.append(_angle_gate("cphase", (rung, target), scale_angle(theta, factor)))
+    _phase_ladder(level - 1, head, target, scale_angle(theta, _HALF), out)
 
 
 def _flip(
@@ -400,7 +402,7 @@ def _rz(
 ) -> None:
     """Append ``C^level(RZ(theta))``, the diagonal rotation the interaction needs."""
 
-    _correction(level, controls, _scale_angle(theta, -_HALF), out)
+    _correction(level, controls, scale_angle(theta, -_HALF), out)
     _phase_ladder(level, controls, target, theta, out)
 
 
@@ -448,11 +450,3 @@ def _ladder_angle(schema: OperatorSchema, params: Mapping[str, Any]) -> Any:
 
 def _angle_gate(opcode: str, qubits: Sequence[int], theta: Any) -> Instruction:
     return Instruction(opcode, tuple(qubits), {"theta": theta})
-
-
-def _scale_angle(value: Any, factor: float) -> Any:
-    """Multiply one angle, or every angle of a per-batch sequence of angles."""
-
-    if isinstance(value, (list, tuple)):
-        return type(value)(_scale_angle(item, factor) for item in value)
-    return value * factor

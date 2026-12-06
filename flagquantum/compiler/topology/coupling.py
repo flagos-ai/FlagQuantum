@@ -9,12 +9,12 @@ decides it.
 
 from __future__ import annotations
 
-import hashlib
-import json
 from collections import OrderedDict, deque
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from threading import Lock
+
+from flagquantum.core.artifacts._topology import topology_identity
 
 # Dense distance-matrix entry for a physical qubit pair with no coupling path.
 # A coupling map is a graph, so most pairs of a production device are far
@@ -233,14 +233,7 @@ class CouplingMap:
 
     @property
     def topology_identity(self) -> str:
-        """Return the serialized identity used by undirected routing evidence."""
-        payload = {
-            "n_wires": self.n_qubits,
-            "edges": self.edges,
-            "direction_semantics": "undirected",
-        }
-        encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))
-        return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+        return topology_identity(self.n_qubits, self.edges)
 
     def has_edge(self, left: int, right: int) -> bool:
         left = self._validate_qubit(left)
