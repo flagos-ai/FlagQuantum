@@ -371,9 +371,10 @@ contiguous CUDA `complex64` statevectors, a constant 4-by-4 matrix, two
 distinct local bit positions, and an optional matching output buffer. Exact
 input/output aliasing is supported because each Triton program loads its
 complete disjoint four-amplitude group before storing any result. Public
-statevector dispatch is catalog-authorized before the Triton provider is
-imported. The default runtime window is a contiguous CUDA `complex64` state,
-a contiguous same-device constant 4-by-4 `complex64` matrix, batch size one or
+statevector dispatch matches the input device and dtype against the catalog
+and loads the selected implementation's registered launcher. Its default
+rollout admits a contiguous CUDA `complex64` state, a contiguous same-device
+constant 4-by-4 `complex64` matrix, batch size one or
 four, and `2**16` through `2**24` amplitudes per state. Requests with gradients,
 views, other dtypes, other batch sizes, or inputs outside that bounded window
 keep the general PyTorch layout/BMM path. Set
