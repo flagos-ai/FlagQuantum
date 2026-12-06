@@ -15,7 +15,7 @@ from examples.synthesis.graph_optimization import (
     lower_tail_cost,
 )
 from flagquantum import synth
-from flagquantum.algorithms.optimizers.nelder_mead import (
+from flagquantum.algorithms.optimization.classical.nelder_mead import (
     NelderMeadOptimizer,
     NelderMeadResult,
 )
