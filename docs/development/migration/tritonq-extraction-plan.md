@@ -1,15 +1,16 @@
-# TritonQ extraction plan
+# TritonQ source synchronization plan
 
-`flagquantum/simulation/kernels/triton/` is the source from which the future
-`tritonq` Python package will be extracted. Organize that subtree around its
-standalone package boundary now. `statevector/`, `mps/`, and the other Simulation
-domains continue to own their algorithms and call the implementations through
-FlagQuantum's kernel dispatch.
+FlagQuantum is the source of truth and keeps the complete in-tree Triton kernel
+implementation. Synchronize `flagquantum/simulation/kernels/triton/` in one
+direction from FlagQuantum to the standalone
+[`triton-quantum/tritonq`](https://github.com/triton-quantum/tritonq) repository.
+FlagQuantum continues to build, test, and run those kernels from its own tree.
+The standalone package publishes the synchronized source for independent use.
 
 ## Source layout
 
 The following paths are relative to `kernels/triton/` and to the future
-`tritonq/` package root after extraction.
+`tritonq/` package root in the downstream repository.
 
 | Path | Source to place there |
 | --- | --- |
@@ -86,12 +87,12 @@ ownership when implementations exist.
 | --- | --- |
 | Kernel bodies, launch wrappers, shared JIT and validation helpers, and optional TLE source. | Circuit and program IR, numerical drivers, target and resource selection, dispatch, and cross-device orchestration. |
 | Direct numerical tests and benchmarks over tensors for each supported kernel and provider. | Simulator integration tests, application benchmarks, catalog IDs, and the mapping from those IDs to validation evidence. |
-| Package dependencies and supported compiler/device combinations documented for its release. | The optional dependency declaration for TritonQ, the provider adapter, and fallback selection. |
+| Standalone packaging, release metadata, and supported compiler/device combinations for its release. | The complete in-tree implementation, provider adapter, and fallback selection. |
 
 Before release, expose a small set of documented launch callables selected from
 the exercised contracts. Keep JIT bodies and tuning helpers private so tuning
-can evolve independently of the API. The copied source can use the same module
-layout before and after release. Choose any package-level exports at the point
+can evolve independently of the API. The in-tree source and its downstream
+copy use the same module layout. Choose any package-level exports at the point
 where their launch signatures and supported combinations have evidence.
 
 
@@ -100,8 +101,8 @@ where their launch signatures and supported combinations have evidence.
 1. **Organize the source.** Move the existing files into the families above and
    replace absolute self-imports in the lazy loader. Update catalog locators,
    consumers and source-based tests together. Keep implementation IDs, wrapper
-   signatures, fallback behavior and evidence links stable. Keep one copy of
-   each implementation in the repository.
+   signatures, fallback behavior and evidence links stable. Maintain each
+   implementation at its canonical location in FlagQuantum.
 2. **Concentrate provider loading.** Use the existing dispatch and catalog
    boundary to make implementation lookup use one stock Triton loader. Route
    current direct Runtime and Simulation imports through it. Keep FlagTree
@@ -109,28 +110,28 @@ where their launch signatures and supported combinations have evidence.
    locating the TLE implementation. Cover the change by substituting a provider
    at that boundary with consumer code unchanged. Catalog-only imports must
    continue to load metadata without importing Triton or initializing CUDA.
-3. **Rehearse extraction in CI.** Copy only the source subtree into a temporary
-   `tritonq/` package in a clean environment outside the checkout, with FlagQuantum
-   absent. Check imports and validate representative calls with the extracted
-   package. Exercise stock Triton and FlagTree TLE in their respective device
-   lanes. Run FlagQuantum's existing tests against the in-tree implementation
-   and the rehearsed package through the same dispatch path.
-4. **Cut over when TritonQ is released.** Move the rehearsed subtree and its
-   kernel-level tests into TritonQ. Point the FlagQuantum provider loader and
-   catalog locators to the released package, declare the compatible optional
-   dependency, and remove the in-tree implementation in the same cutover.
-   Keep end-to-end FlagQuantum tests and the catalog's evidence mapping in
-   FlagQuantum.
+3. **Rehearse synchronization in CI.** Copy the source subtree into a temporary
+   `tritonq/` package outside the checkout. Validate representative calls with
+   FlagQuantum absent. Exercise stock Triton and FlagTree TLE in their respective
+   device lanes. Keep the full in-tree FlagQuantum test path and verify that the
+   same callable contracts work in the standalone package.
+4. **Synchronize and publish downstream.** Copy the kernel subtree from an
+   identified FlagQuantum commit into `tritonq/` in the downstream repository.
+   Record the upstream commit SHA with each sync and verify source parity.
+   Synchronize standalone-compatible kernel tests from FlagQuantum where they
+   are maintained there. TritonQ owns its packaging and release metadata.
+   Land kernel changes in FlagQuantum first, then synchronize them downstream.
+   FlagQuantum releases continue to use the full in-tree implementation.
 
-## Extraction acceptance
+## Synchronization acceptance
 
 - The copied subtree imports as `tritonq` with no Python imports or dynamic
   lookups into `flagquantum`. Its package import remains lazy. Ordinary kernel
   families load with stock Triton, and TLE uses its separate FlagTree lane.
-- All catalog entries resolve to the intended implementation and callable in
-  the extracted package. A provider substitution leaves engine consumers and
-  semantic IDs unchanged. Missing optional dependencies follow the existing
-  fallback and error paths.
+- The synchronized kernel subtree matches its recorded FlagQuantum commit.
+  FlagQuantum's catalog locators resolve in-tree, and corresponding callables
+  resolve under the standalone `tritonq` namespace. Each distribution passes
+  its own tests without requiring installation of the other.
 - Real-device tests compare forward results, gradients, layout and addressing
   behavior, and fallback cases to the current references. Include a statevector
   gate or measurement, an MPS contraction, shared batched complex multiplication,
@@ -140,4 +141,4 @@ where their launch signatures and supported combinations have evidence.
 The [kernel catalog README](../../../flagquantum/simulation/kernels/README.md)
 defines the registration and evidence conventions. The source layout and the
 CPU-only import rehearsal land together. Provider consolidation and real-device
-validation of the extracted package are follow-up work.
+validation of the synchronized package are follow-up work.
