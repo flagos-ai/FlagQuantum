@@ -256,7 +256,7 @@ def _fused_sharded_1q_vjp_adjoint(
 ) -> tuple[torch.Tensor, torch.Tensor, int, int, int]:
     """Exchange before/adjoint chunks once and fuse the sharded 1q reverse work."""
 
-    from flagquantum.simulation.kernels.triton.statevector.statevector_adjoint import (
+    from flagquantum.simulation.kernels.triton.statevector.adjoint import (
         fused_complex64_sharded_1q_vjp_adjoint,
     )
 

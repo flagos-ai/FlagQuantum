@@ -207,7 +207,7 @@ def _case(
     repeats: int,
     group_size: int,
 ) -> dict[str, object]:
-    from flagquantum.simulation.kernels.triton.mps.mps_sampling_collapse import (
+    from flagquantum.simulation.kernels.triton.mps.sampling_collapse import (
         fused_mps_sampling_collapse,
     )
     from flagquantum.simulation.mps.site_kernels import (

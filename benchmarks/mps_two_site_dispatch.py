@@ -221,7 +221,7 @@ def _case(
     repeats: int,
     group_size: int,
 ) -> dict[str, object]:
-    from flagquantum.simulation.kernels.triton.mps.mps_two_site import (
+    from flagquantum.simulation.kernels.triton.mps.two_site import (
         fused_mps_two_site,
     )
     from flagquantum.simulation.mps.two_site_dispatch import (

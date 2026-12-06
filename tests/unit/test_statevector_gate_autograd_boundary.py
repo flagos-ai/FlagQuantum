@@ -23,7 +23,7 @@ def gate_module(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     monkeypatch.setitem(sys.modules, "triton.language", language)
     path = (
         Path(__file__).resolve().parents[2]
-        / "flagquantum/simulation/kernels/triton/statevector/statevector_gates.py"
+        / "flagquantum/simulation/kernels/triton/statevector/gates.py"
     )
     spec = importlib.util.spec_from_file_location(
         "flagquantum.simulation.kernels.triton.statevector._test_statevector_gates",

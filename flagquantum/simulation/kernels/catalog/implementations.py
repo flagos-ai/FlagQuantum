@@ -67,7 +67,7 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
     _triton(
         "FQKI-TRITON-SV-001-A",
         "statevector.apply.matrix_1q.local",
-        "statevector.statevector_gates",
+        "statevector.gates",
         "apply_complex64_local_1q",
         layouts=("flat_statevector",),
         directions=("forward",),
@@ -76,7 +76,7 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
     _triton(
         "FQKI-TRITON-SV-001-B",
         "statevector.apply.matrix_1q.local",
-        "statevector.statevector_gates",
+        "statevector.gates",
         "single_qubit_matrix",
         layouts=("flat_statevector",),
         directions=("forward", "backward"),
@@ -84,7 +84,7 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
     _triton(
         "FQKI-TRITON-SV-002-A",
         "statevector.apply.cnot.local",
-        "statevector.statevector_gates",
+        "statevector.gates",
         "apply_complex64_local_cx_inplace",
         layouts=("flat_statevector",),
         maturity="provisional",
@@ -92,7 +92,7 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
     _triton(
         "FQKI-TRITON-SV-003-A",
         "statevector.apply.cnot_sequence.local",
-        "statevector.statevector_gates",
+        "statevector.gates",
         "apply_complex64_local_cx_segment",
         layouts=("flat_statevector",),
         maturity="provisional",
@@ -100,7 +100,7 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
     _triton(
         "FQKI-TRITON-SV-003-B",
         "statevector.apply.cnot_sequence.local",
-        "statevector.statevector_gates",
+        "statevector.gates",
         "cx_sequence",
         layouts=("flat_statevector",),
         directions=("forward", "backward"),
@@ -108,7 +108,7 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
     _triton(
         "FQKI-TRITON-SV-004-A",
         "statevector.apply.ry_rz_pair.local",
-        "statevector.statevector_gates",
+        "statevector.gates",
         "ry_rz_pair",
         layouts=("flat_statevector",),
         directions=("forward",),
@@ -127,7 +127,7 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
     _triton(
         "FQKI-TRITON-SV-006-A",
         "statevector.distributed.transpose_apply_1q",
-        "statevector.statevector_gates",
+        "statevector.gates",
         "apply_complex64_transpose_1q_inplace",
         layouts=("sharded_statevector",),
         addressing=("distributed", "transpose"),
@@ -136,7 +136,7 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
     _triton(
         "FQKI-TRITON-SV-007-A",
         "statevector.transport.control_subspace_pack",
-        "statevector.statevector_gates",
+        "statevector.gates",
         "pack_complex64_control_one",
         layouts=("flat_statevector", "packed_subspace"),
         addressing=("distributed", "control_subspace"),
@@ -145,7 +145,7 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
     _triton(
         "FQKI-TRITON-SV-008-A",
         "statevector.transport.control_subspace_unpack",
-        "statevector.statevector_gates",
+        "statevector.gates",
         "unpack_complex64_control_one",
         layouts=("packed_subspace", "flat_statevector"),
         addressing=("distributed", "control_subspace"),
@@ -154,7 +154,7 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
     _triton(
         "FQKI-TRITON-SV-009-A",
         "statevector.apply.matrix_2q.local",
-        "statevector.statevector_gates",
+        "statevector.gates",
         "apply_complex64_local_2q",
         layouts=("flat_statevector",),
         maturity="provisional",
@@ -162,7 +162,7 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
     _triton(
         "FQKI-TRITON-SV-010-A",
         "statevector.apply.diagonal.local",
-        "statevector.statevector_diagonal",
+        "statevector.diagonal",
         "apply_complex64_local_diagonal",
         layouts=("flat_statevector", "diagonal_operator"),
         maturity="provisional",
@@ -170,7 +170,7 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
     _triton(
         "FQKI-TRITON-SV-011-A",
         "statevector.apply.pauli_rotation_2q.local",
-        "statevector.statevector_pauli_rotation",
+        "statevector.pauli_rotation",
         "apply_complex64_local_pauli_rotation_2q",
         layouts=("flat_statevector", "pauli_rotation_coefficients"),
         maturity="provisional",
@@ -178,7 +178,7 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
     _triton(
         "FQKI-TRITON-SV-013-A",
         "statevector.apply.reversible_permutation_3q.local",
-        "statevector.statevector_reversible_3q",
+        "statevector.reversible_3q",
         "apply_complex64_local_reversible_3q",
         layouts=("flat_statevector",),
         maturity="provisional",
@@ -186,7 +186,7 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
     _triton(
         "FQKI-TRITON-SV-014-A",
         "statevector.apply.swap_sequence.local",
-        "statevector.statevector_swap",
+        "statevector.swap",
         "apply_complex64_local_swap_sequence",
         layouts=("flat_statevector",),
         maturity="provisional",
@@ -194,7 +194,7 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
     _triton(
         "FQKI-TRITON-GR-001-A",
         "gradient.vjp.adjoint_1q.local",
-        "statevector.statevector_adjoint",
+        "statevector.adjoint",
         "fused_complex64_local_1q_vjp_adjoint",
         layouts=("flat_statevector",),
         directions=("vjp",),
@@ -203,7 +203,7 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
     _triton(
         "FQKI-TRITON-GR-002-A",
         "gradient.vjp.reversible_1q.local",
-        "statevector.statevector_adjoint",
+        "statevector.adjoint",
         "fused_complex64_local_1q_reversible_vjp",
         layouts=("flat_statevector",),
         directions=("vjp",),
@@ -212,7 +212,7 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
     _triton(
         "FQKI-TRITON-GR-003-A",
         "gradient.vjp.adjoint_1q.sharded",
-        "statevector.statevector_adjoint",
+        "statevector.adjoint",
         "fused_complex64_sharded_1q_vjp_adjoint",
         layouts=("sharded_statevector",),
         directions=("vjp",),
@@ -251,7 +251,7 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
     _triton(
         "FQKI-TRITON-MPS-001-A",
         "mps.contract.two_site_gate",
-        "mps.mps_two_site",
+        "mps.two_site",
         "fused_mps_two_site",
         layouts=("mps_two_site",),
         directions=("forward",),
@@ -261,7 +261,7 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
     _triton(
         "FQKI-TRITON-MPS-002-A",
         "mps.contract.two_site_gate_projected",
-        "mps.mps_two_site",
+        "mps.two_site",
         "fused_mps_range_projection",
         layouts=("mps_two_site", "projected_range"),
         maturity="provisional",
@@ -270,7 +270,7 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
     _triton(
         "FQKI-TRITON-MPS-003-A",
         "mps.contract.one_site_gate",
-        "mps.mps_one_site",
+        "mps.one_site",
         "fused_mps_one_site",
         layouts=("mps_one_site",),
         directions=("forward", "backward"),
@@ -280,7 +280,7 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
     _triton(
         "FQKI-TRITON-MPS-004-A",
         "mps.environment.transfer_identity_z",
-        "mps.mps_environment",
+        "mps.environment",
         "fused_mps_environment_transfer",
         layouts=("mps_environment",),
         maturity="provisional",
@@ -289,7 +289,7 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
     _triton(
         "FQKI-TRITON-MPS-005-A",
         "mps.environment.transfer_channels",
-        "mps.mps_environment",
+        "mps.environment",
         "fused_mps_environment_channels",
         layouts=("mps_environment_channels",),
         maturity="provisional",
@@ -298,7 +298,7 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
     _triton(
         "FQKI-TRITON-MPS-006-A",
         "mps.gradient.hermitian_observable_adjoint.local",
-        "mps.mps_observable_adjoint",
+        "mps.observable_adjoint",
         "fused_mps_hermitian_observable_adjoint",
         layouts=("mps_local_observable",),
         directions=("vjp",),
@@ -308,7 +308,7 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
     _triton(
         "FQKI-TRITON-MPS-007-A",
         "mps.measurement.wire_probabilities.local",
-        "mps.mps_wire_probabilities",
+        "mps.wire_probabilities",
         "fused_mps_qubit_probabilities",
         layouts=("mps_site_tensor",),
         maturity="provisional",
@@ -317,7 +317,7 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
     _triton(
         "FQKI-TRITON-MPS-008-A",
         "mps.sampling.collapse_wire.local",
-        "mps.mps_sampling_collapse",
+        "mps.sampling_collapse",
         "fused_mps_sampling_collapse",
         layouts=("mps_sampling_step",),
         maturity="provisional",
@@ -326,7 +326,7 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
     _triton(
         "FQKI-TRITON-MEAS-001-A",
         "measurement.probabilities.statevector",
-        "statevector.statevector_measurement",
+        "statevector.measurement",
         "statevector_probabilities",
         layouts=("flat_statevector",),
         directions=("forward", "backward"),
@@ -336,7 +336,7 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
     _triton(
         "FQKI-TRITON-MEAS-002-A",
         "measurement.expectation.pauli_product.statevector",
-        "statevector.statevector_measurement",
+        "statevector.measurement",
         "statevector_pauli_expectation",
         layouts=("flat_statevector",),
         directions=("forward", "backward"),
@@ -346,7 +346,7 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
     _triton(
         "FQKI-TRITON-MEAS-003-A",
         "measurement.probabilities.marginal.statevector",
-        "statevector.statevector_measurement",
+        "statevector.measurement",
         "statevector_marginal_probabilities",
         layouts=("flat_statevector", "selected_wire_order"),
         directions=("forward", "backward"),
@@ -415,7 +415,7 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
         implementation_id="FQKI-TRITON-SV-003-C",
         semantic_id="statevector.apply.cnot_sequence.local",
         provider="triton",
-        module="flagquantum.simulation.kernels.triton.statevector.statevector_cx_fp64",
+        module="flagquantum.simulation.kernels.triton.statevector.cx_fp64",
         symbol="apply_cx",
         devices=("flagos",),
         dtypes=("complex128",),
@@ -428,7 +428,7 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
         implementation_id="FQKI-TRITON-SV-090-A",
         semantic_id="statevector.apply.ry.local",
         provider="triton",
-        module="flagquantum.simulation.kernels.triton.statevector.statevector_ry_fp64",
+        module="flagquantum.simulation.kernels.triton.statevector.ry_fp64",
         symbol="forward",
         devices=("flagos",),
         dtypes=("complex128",),
@@ -441,7 +441,7 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
         implementation_id="FQKI-TRITON-GR-090-A",
         semantic_id="gradient.vjp.ry.local",
         provider="triton",
-        module="flagquantum.simulation.kernels.triton.statevector.statevector_ry_fp64",
+        module="flagquantum.simulation.kernels.triton.statevector.ry_fp64",
         symbol="backward",
         devices=("flagos",),
         dtypes=("complex128",),

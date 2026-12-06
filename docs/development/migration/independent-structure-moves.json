@@ -595,7 +595,7 @@
     {
       "group": "kernels",
       "old": "flagquantum/kernels/triton/statevector_pauli_rotation.py",
-      "new": "flagquantum/simulation/kernels/triton/statevector/statevector_pauli_rotation.py",
+      "new": "flagquantum/simulation/kernels/triton/statevector/pauli_rotation.py",
       "symbols": [
         "_complex64_local_pauli_rotation_kernel",
         "apply_complex64_local_pauli_rotation_2q"
@@ -621,7 +621,7 @@
     {
       "group": "kernels",
       "old": "flagquantum/kernels/triton/mps_observable_adjoint.py",
-      "new": "flagquantum/simulation/kernels/triton/mps/mps_observable_adjoint.py",
+      "new": "flagquantum/simulation/kernels/triton/mps/observable_adjoint.py",
       "symbols": [
         "_launch",
         "_mps_hermitian_observable_adjoint_kernel",
@@ -637,7 +637,7 @@
     {
       "group": "kernels",
       "old": "flagquantum/kernels/triton/statevector_ry_fp64.py",
-      "new": "flagquantum/simulation/kernels/triton/statevector/statevector_ry_fp64.py",
+      "new": "flagquantum/simulation/kernels/triton/statevector/ry_fp64.py",
       "symbols": [
         "_ry",
         "_validate",
@@ -652,7 +652,7 @@
     {
       "group": "kernels",
       "old": "flagquantum/kernels/triton/statevector_reversible_3q.py",
-      "new": "flagquantum/simulation/kernels/triton/statevector/statevector_reversible_3q.py",
+      "new": "flagquantum/simulation/kernels/triton/statevector/reversible_3q.py",
       "symbols": [
         "_complex64_local_reversible_3q_kernel",
         "apply_complex64_local_reversible_3q"
@@ -664,7 +664,7 @@
     {
       "group": "kernels",
       "old": "flagquantum/kernels/triton/statevector_diagonal.py",
-      "new": "flagquantum/simulation/kernels/triton/statevector/statevector_diagonal.py",
+      "new": "flagquantum/simulation/kernels/triton/statevector/diagonal.py",
       "symbols": [
         "_complex64_local_diagonal_kernel",
         "apply_complex64_local_diagonal"
@@ -676,7 +676,7 @@
     {
       "group": "kernels",
       "old": "flagquantum/kernels/triton/mps_wire_probabilities.py",
-      "new": "flagquantum/simulation/kernels/triton/mps/mps_wire_probabilities.py",
+      "new": "flagquantum/simulation/kernels/triton/mps/wire_probabilities.py",
       "symbols": [
         "_launch",
         "_mps_qubit_probabilities_kernel",
@@ -692,7 +692,7 @@
     {
       "group": "kernels",
       "old": "flagquantum/kernels/triton/mps_one_site.py",
-      "new": "flagquantum/simulation/kernels/triton/mps/mps_one_site.py",
+      "new": "flagquantum/simulation/kernels/triton/mps/one_site.py",
       "symbols": [
         "_FusedMPSOneSite",
         "_OneSiteContext",
@@ -719,7 +719,7 @@
     {
       "group": "kernels",
       "old": "flagquantum/kernels/triton/mps_sampling_collapse.py",
-      "new": "flagquantum/simulation/kernels/triton/mps/mps_sampling_collapse.py",
+      "new": "flagquantum/simulation/kernels/triton/mps/sampling_collapse.py",
       "symbols": [
         "_launch",
         "_mps_sampling_collapse_kernel",
@@ -755,7 +755,7 @@
     {
       "group": "kernels",
       "old": "flagquantum/kernels/triton/mps_two_site.py",
-      "new": "flagquantum/simulation/kernels/triton/mps/mps_two_site.py",
+      "new": "flagquantum/simulation/kernels/triton/mps/two_site.py",
       "symbols": [
         "_FusedMPSTwoSite",
         "_TwoSiteContext",
@@ -772,7 +772,7 @@
     {
       "group": "kernels",
       "old": "flagquantum/kernels/triton/statevector_adjoint.py",
-      "new": "flagquantum/simulation/kernels/triton/statevector/statevector_adjoint.py",
+      "new": "flagquantum/simulation/kernels/triton/statevector/adjoint.py",
       "symbols": [
         "_complex64_local_1q_vjp_adjoint_kernel",
         "_complex64_sharded_1q_vjp_adjoint_kernel",
@@ -787,7 +787,7 @@
     {
       "group": "kernels",
       "old": "flagquantum/kernels/triton/statevector_gates.py",
-      "new": "flagquantum/simulation/kernels/triton/statevector/statevector_gates.py",
+      "new": "flagquantum/simulation/kernels/triton/statevector/gates.py",
       "symbols": [
         "_CXSequence",
         "_GateContext",
@@ -848,7 +848,7 @@
     {
       "group": "kernels",
       "old": "flagquantum/kernels/triton/mps_environment.py",
-      "new": "flagquantum/simulation/kernels/triton/mps/mps_environment.py",
+      "new": "flagquantum/simulation/kernels/triton/mps/environment.py",
       "symbols": [
         "_launch",
         "_launch_channels",
@@ -870,7 +870,7 @@
     {
       "group": "kernels",
       "old": "flagquantum/kernels/triton/statevector_measurement.py",
-      "new": "flagquantum/simulation/kernels/triton/statevector/statevector_measurement.py",
+      "new": "flagquantum/simulation/kernels/triton/statevector/measurement.py",
       "symbols": [
         "_MarginalProbabilityContext",
         "_PauliExpectationContext",
@@ -913,7 +913,7 @@
     {
       "group": "kernels",
       "old": "flagquantum/kernels/triton/statevector_swap.py",
-      "new": "flagquantum/simulation/kernels/triton/statevector/statevector_swap.py",
+      "new": "flagquantum/simulation/kernels/triton/statevector/swap.py",
       "symbols": [
         "_complex64_local_swap_sequence_kernel",
         "_swap_source_bit_positions",
@@ -926,7 +926,7 @@
     {
       "group": "kernels",
       "old": "flagquantum/kernels/triton/statevector_cx_fp64.py",
-      "new": "flagquantum/simulation/kernels/triton/statevector/statevector_cx_fp64.py",
+      "new": "flagquantum/simulation/kernels/triton/statevector/cx_fp64.py",
       "symbols": [
         "_cx",
         "apply_cx"
@@ -969,7 +969,7 @@
     {
       "group": "kernels",
       "old": "flagquantum/kernels/triton/extensions/tle/statevector_transport.py",
-      "new": "flagquantum/simulation/kernels/triton/extensions/tle/statevector_transport.py",
+      "new": "flagquantum/simulation/kernels/triton/extensions/tle/statevector/transport.py",
       "symbols": [
         "_complex64_control_one_pack_tle_kernel",
         "_complex64_control_one_unpack_tle_kernel",
@@ -983,7 +983,7 @@
     {
       "group": "kernels",
       "old": "flagquantum/kernels/triton/extensions/tle/statevector_adjoint.py",
-      "new": "flagquantum/simulation/kernels/triton/extensions/tle/statevector_adjoint.py",
+      "new": "flagquantum/simulation/kernels/triton/extensions/tle/statevector/adjoint.py",
       "symbols": [
         "_complex64_sharded_1q_vjp_adjoint_tle_kernel",
         "launch_complex64_sharded_1q_vjp_adjoint_tle"
@@ -995,7 +995,7 @@
     {
       "group": "kernels",
       "old": "flagquantum/kernels/triton/extensions/tle/statevector_gates.py",
-      "new": "flagquantum/simulation/kernels/triton/extensions/tle/statevector_gates.py",
+      "new": "flagquantum/simulation/kernels/triton/extensions/tle/statevector/gates.py",
       "symbols": [
         "_complex64_local_1q_tle_kernel",
         "_complex64_transpose_1q_tle_kernel",
@@ -39199,7 +39199,7 @@
     {
       "group": "tritonq-source-layout",
       "old": "flagquantum/simulation/kernels/triton/statevector_pauli_rotation.py",
-      "new": "flagquantum/simulation/kernels/triton/statevector/statevector_pauli_rotation.py",
+      "new": "flagquantum/simulation/kernels/triton/statevector/pauli_rotation.py",
       "symbols": [],
       "compatibility": "none"
     },
@@ -39213,49 +39213,49 @@
     {
       "group": "tritonq-source-layout",
       "old": "flagquantum/simulation/kernels/triton/mps_observable_adjoint.py",
-      "new": "flagquantum/simulation/kernels/triton/mps/mps_observable_adjoint.py",
+      "new": "flagquantum/simulation/kernels/triton/mps/observable_adjoint.py",
       "symbols": [],
       "compatibility": "none"
     },
     {
       "group": "tritonq-source-layout",
       "old": "flagquantum/simulation/kernels/triton/statevector_ry_fp64.py",
-      "new": "flagquantum/simulation/kernels/triton/statevector/statevector_ry_fp64.py",
+      "new": "flagquantum/simulation/kernels/triton/statevector/ry_fp64.py",
       "symbols": [],
       "compatibility": "none"
     },
     {
       "group": "tritonq-source-layout",
       "old": "flagquantum/simulation/kernels/triton/statevector_reversible_3q.py",
-      "new": "flagquantum/simulation/kernels/triton/statevector/statevector_reversible_3q.py",
+      "new": "flagquantum/simulation/kernels/triton/statevector/reversible_3q.py",
       "symbols": [],
       "compatibility": "none"
     },
     {
       "group": "tritonq-source-layout",
       "old": "flagquantum/simulation/kernels/triton/statevector_diagonal.py",
-      "new": "flagquantum/simulation/kernels/triton/statevector/statevector_diagonal.py",
+      "new": "flagquantum/simulation/kernels/triton/statevector/diagonal.py",
       "symbols": [],
       "compatibility": "none"
     },
     {
       "group": "tritonq-source-layout",
       "old": "flagquantum/simulation/kernels/triton/mps_wire_probabilities.py",
-      "new": "flagquantum/simulation/kernels/triton/mps/mps_wire_probabilities.py",
+      "new": "flagquantum/simulation/kernels/triton/mps/wire_probabilities.py",
       "symbols": [],
       "compatibility": "none"
     },
     {
       "group": "tritonq-source-layout",
       "old": "flagquantum/simulation/kernels/triton/mps_one_site.py",
-      "new": "flagquantum/simulation/kernels/triton/mps/mps_one_site.py",
+      "new": "flagquantum/simulation/kernels/triton/mps/one_site.py",
       "symbols": [],
       "compatibility": "none"
     },
     {
       "group": "tritonq-source-layout",
       "old": "flagquantum/simulation/kernels/triton/mps_sampling_collapse.py",
-      "new": "flagquantum/simulation/kernels/triton/mps/mps_sampling_collapse.py",
+      "new": "flagquantum/simulation/kernels/triton/mps/sampling_collapse.py",
       "symbols": [],
       "compatibility": "none"
     },
@@ -39269,21 +39269,21 @@
     {
       "group": "tritonq-source-layout",
       "old": "flagquantum/simulation/kernels/triton/mps_two_site.py",
-      "new": "flagquantum/simulation/kernels/triton/mps/mps_two_site.py",
+      "new": "flagquantum/simulation/kernels/triton/mps/two_site.py",
       "symbols": [],
       "compatibility": "none"
     },
     {
       "group": "tritonq-source-layout",
       "old": "flagquantum/simulation/kernels/triton/statevector_adjoint.py",
-      "new": "flagquantum/simulation/kernels/triton/statevector/statevector_adjoint.py",
+      "new": "flagquantum/simulation/kernels/triton/statevector/adjoint.py",
       "symbols": [],
       "compatibility": "none"
     },
     {
       "group": "tritonq-source-layout",
       "old": "flagquantum/simulation/kernels/triton/statevector_gates.py",
-      "new": "flagquantum/simulation/kernels/triton/statevector/statevector_gates.py",
+      "new": "flagquantum/simulation/kernels/triton/statevector/gates.py",
       "symbols": [],
       "compatibility": "none"
     },
@@ -39297,28 +39297,49 @@
     {
       "group": "tritonq-source-layout",
       "old": "flagquantum/simulation/kernels/triton/mps_environment.py",
-      "new": "flagquantum/simulation/kernels/triton/mps/mps_environment.py",
+      "new": "flagquantum/simulation/kernels/triton/mps/environment.py",
       "symbols": [],
       "compatibility": "none"
     },
     {
       "group": "tritonq-source-layout",
       "old": "flagquantum/simulation/kernels/triton/statevector_measurement.py",
-      "new": "flagquantum/simulation/kernels/triton/statevector/statevector_measurement.py",
+      "new": "flagquantum/simulation/kernels/triton/statevector/measurement.py",
       "symbols": [],
       "compatibility": "none"
     },
     {
       "group": "tritonq-source-layout",
       "old": "flagquantum/simulation/kernels/triton/statevector_swap.py",
-      "new": "flagquantum/simulation/kernels/triton/statevector/statevector_swap.py",
+      "new": "flagquantum/simulation/kernels/triton/statevector/swap.py",
       "symbols": [],
       "compatibility": "none"
     },
     {
       "group": "tritonq-source-layout",
       "old": "flagquantum/simulation/kernels/triton/statevector_cx_fp64.py",
-      "new": "flagquantum/simulation/kernels/triton/statevector/statevector_cx_fp64.py",
+      "new": "flagquantum/simulation/kernels/triton/statevector/cx_fp64.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "tritonq-source-layout",
+      "old": "flagquantum/simulation/kernels/triton/extensions/tle/statevector_adjoint.py",
+      "new": "flagquantum/simulation/kernels/triton/extensions/tle/statevector/adjoint.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "tritonq-source-layout",
+      "old": "flagquantum/simulation/kernels/triton/extensions/tle/statevector_gates.py",
+      "new": "flagquantum/simulation/kernels/triton/extensions/tle/statevector/gates.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "tritonq-source-layout",
+      "old": "flagquantum/simulation/kernels/triton/extensions/tle/statevector_transport.py",
+      "new": "flagquantum/simulation/kernels/triton/extensions/tle/statevector/transport.py",
       "symbols": [],
       "compatibility": "none"
     }

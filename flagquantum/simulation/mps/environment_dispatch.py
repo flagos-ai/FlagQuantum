@@ -196,7 +196,7 @@ def _apply_cataloged_mps_environment(
         device_type=environment.device.type,
         dtype=str(environment.dtype).removeprefix("torch."),
     )
-    from flagquantum.simulation.kernels.triton.mps.mps_environment import (
+    from flagquantum.simulation.kernels.triton.mps.environment import (
         fused_mps_environment_transfer,
     )
 
@@ -217,7 +217,7 @@ def _apply_cataloged_mps_environment_channels(
         device_type=channels.device.type,
         dtype=str(channels.dtype).removeprefix("torch."),
     )
-    from flagquantum.simulation.kernels.triton.mps.mps_environment import (
+    from flagquantum.simulation.kernels.triton.mps.environment import (
         fused_mps_environment_channels,
     )
 

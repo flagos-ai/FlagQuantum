@@ -148,7 +148,7 @@ def _apply_cataloged_two_qubit_matrix(
         device_type=state.device.type,
         dtype=str(state.dtype).removeprefix("torch."),
     )
-    from flagquantum.simulation.kernels.triton.statevector.statevector_gates import (
+    from flagquantum.simulation.kernels.triton.statevector.gates import (
         apply_complex64_local_2q,
     )
 

@@ -51,7 +51,7 @@ class _CXSequence(torch.autograd.Function):
             implementation_id="FQKI-TRITON-SV-003-C",
             description="double-precision CX kernel",
         )
-        from flagquantum.simulation.kernels.triton.statevector.statevector_cx_fp64 import (
+        from flagquantum.simulation.kernels.triton.statevector.cx_fp64 import (
             apply_cx,
         )
 

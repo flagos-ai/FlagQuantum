@@ -576,7 +576,7 @@ def _vectorized_local_gate(
             amplitudes.numel() * amplitudes.element_size(),
         )
     if triton_decision.accelerated:
-        from flagquantum.simulation.kernels.triton.statevector.statevector_gates import (
+        from flagquantum.simulation.kernels.triton.statevector.gates import (
             apply_complex64_local_1q,
         )
 
@@ -627,7 +627,7 @@ def _vectorized_local_cx_gate(
 ) -> tuple[StatevectorShardState, int]:
     """Apply a fully local CNOT with no basis-index or matrix temporaries."""
 
-    from flagquantum.simulation.kernels.triton.statevector.statevector_gates import (
+    from flagquantum.simulation.kernels.triton.statevector.gates import (
         apply_complex64_local_cx_inplace,
     )
 
@@ -897,7 +897,7 @@ def _vectorized_cross_shard_cx(
         out,
     )
     if pack_decision.accelerated or unpack_decision.accelerated:
-        from flagquantum.simulation.kernels.triton.statevector.statevector_gates import (
+        from flagquantum.simulation.kernels.triton.statevector.gates import (
             pack_complex64_control_one,
             unpack_complex64_control_one,
         )

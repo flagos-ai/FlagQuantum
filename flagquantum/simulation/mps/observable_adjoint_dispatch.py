@@ -125,7 +125,7 @@ def _apply_cataloged_mps_observable_adjoint(
         device_type=tensor.device.type,
         dtype=str(tensor.dtype).removeprefix("torch."),
     )
-    from flagquantum.simulation.kernels.triton.mps.mps_observable_adjoint import (
+    from flagquantum.simulation.kernels.triton.mps.observable_adjoint import (
         fused_mps_hermitian_observable_adjoint,
     )
 

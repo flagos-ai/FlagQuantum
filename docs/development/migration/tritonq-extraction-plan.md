@@ -13,11 +13,16 @@ The following paths are relative to `kernels/triton/` and to the future
 
 | Path | Source to place there |
 | --- | --- |
-| `statevector/` | Gate, measurement, adjoint and transport kernels over flat or sharded statevectors. Include `single_qubit_loop.py`, `two_qubit_pauli_tangent.py`, and `hva_forward_tangent.py` with the existing statevector families because they operate on flat statevectors. |
-| `mps/` | One- and two-site contraction, environment transfer, observable adjoint, probabilities, and sampling collapse. |
+| `statevector/` | `gates.py`, `adjoint.py`, `measurement.py`, `diagonal.py`, `pauli_rotation.py`, `reversible_3q.py`, `swap.py`, `cx_fp64.py`, `ry_fp64.py`, `single_qubit_loop.py`, `two_qubit_pauli_tangent.py`, and `hva_forward_tangent.py`. |
+| `mps/` | `one_site.py`, `two_site.py`, `environment.py`, `observable_adjoint.py`, `wire_probabilities.py`, and `sampling_collapse.py`. |
 | `numerics/` | Shared Triton tensor primitives, starting with `complex_bmm.py`. |
-| `extensions/tle/` | FlagTree TLE implementations and their low-level launch functions. |
+| `extensions/tle/statevector/` | `gates.py`, `adjoint.py`, and `transport.py` for FlagTree TLE. |
 | `__init__.py`, `_jit.py` | Lazy exports and typed Triton launch helpers. Put launch limits in the subpackage whose address calculations they protect. |
+
+Use package names for the method and file names for the operation or
+specialization. Examples include `statevector.gates`, `mps.environment`, and
+`extensions.tle.statevector.transport`. Keep qualifiers such as `fp64` when
+they distinguish a specialization within the same family.
 
 ## Dependency and ownership boundary
 

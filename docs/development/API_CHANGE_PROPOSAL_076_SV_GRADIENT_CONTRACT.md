@@ -28,7 +28,7 @@ Measured:
 
 ```
 $ find flagquantum -name 'statevector_adjoint.py'
-flagquantum/simulation/kernels/triton/statevector/statevector_adjoint.py
+flagquantum/simulation/kernels/triton/statevector/adjoint.py
 ```
 
 The only match is a Triton kernel module of 406 lines, which is not a
@@ -702,7 +702,7 @@ visible only as a counter that did not increment.
 implementation of the local adjoint primitives, and
 `flagquantum/runtime/executors/statevector/reverse.py` is the one authoritative
 adjoint gradient boundary. A new file named
-`flagquantum/simulation/statevector/statevector_adjoint.py` is refused: the row's
+`flagquantum/simulation/statevector/adjoint.py` is refused: the row's
 phrase names an artifact that does not exist, and creating it would put two
 sources of truth for one arithmetic in one directory. The row's intent —
 productionize the adjoint and wrap it — is satisfied by (a) giving
@@ -1151,7 +1151,7 @@ and observing the test fail.
 
 ## Non-goals
 
-- A file named `flagquantum/simulation/statevector/statevector_adjoint.py`. The
+- A file named `flagquantum/simulation/statevector/adjoint.py`. The
   plan row's phrase names an artifact that does not exist; the contract is
   stated over the module that does, and creating a second name for one
   arithmetic is refused.
@@ -1166,7 +1166,7 @@ and observing the test fail.
   adjoint boundary.
 - The accelerator and multi-rank adjoint paths. `W2-03` is declared
   `pr-runtime + gpu-scheduled`, and the Triton module
-  `flagquantum/simulation/kernels/triton/statevector/statevector_adjoint.py` and the distributed
+  `flagquantum/simulation/kernels/triton/statevector/adjoint.py` and the distributed
   sharded paths (`_explicit_sharded_adjoint`,
   `flagquantum/runtime/executors/statevector/reverse_adjoint.py:238`) are
   measured here only as reachable code; no distributed or accelerator

@@ -106,7 +106,7 @@ def _case(
     from flagquantum.simulation.kernels.flagtree import (
         fused_complex64_sharded_1q_vjp_adjoint_tle,
     )
-    from flagquantum.simulation.kernels.triton.statevector.statevector_adjoint import (
+    from flagquantum.simulation.kernels.triton.statevector.adjoint import (
         fused_complex64_sharded_1q_vjp_adjoint,
     )
 

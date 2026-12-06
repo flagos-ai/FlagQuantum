@@ -138,7 +138,7 @@ def distributed_swap_rank_local_bits(
     if fused_matrix is not None:
         if result.data_ptr() != amplitudes.data_ptr():
             raise ValueError("fused transpose gate currently requires in-place output")
-        from flagquantum.simulation.kernels.triton.statevector.statevector_gates import (
+        from flagquantum.simulation.kernels.triton.statevector.gates import (
             apply_complex64_transpose_1q_inplace,
         )
 

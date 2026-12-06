@@ -111,7 +111,7 @@ def _apply_cataloged_statevector_marginal(
         dtype=str(state.dtype).removeprefix("torch."),
         direction="backward" if state.requires_grad else "forward",
     )
-    from flagquantum.simulation.kernels.triton.statevector.statevector_measurement import (
+    from flagquantum.simulation.kernels.triton.statevector.measurement import (
         statevector_marginal_probabilities,
     )
 

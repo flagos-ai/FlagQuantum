@@ -104,7 +104,7 @@ def collect_run(args: argparse.Namespace) -> dict[str, object]:
     """Execute one host/compiler lane of the fixed SV-010 matrix."""
 
     from flagquantum.simulation.kernels.provenance import triton_compiler_provenance
-    from flagquantum.simulation.kernels.triton.statevector.statevector_diagonal import (
+    from flagquantum.simulation.kernels.triton.statevector.diagonal import (
         apply_complex64_local_diagonal,
     )
     from flagquantum.simulation.statevector.diagonal_matrix_dispatch import (

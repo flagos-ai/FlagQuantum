@@ -18,28 +18,28 @@ from typing import TYPE_CHECKING, Any
 from .statevector import FLAT_LOCAL_MAX_AMPLITUDES
 
 if TYPE_CHECKING:
-    from .mps.mps_one_site import fused_mps_one_site
-    from .mps.mps_two_site import fused_mps_two_site
+    from .mps.one_site import fused_mps_one_site
+    from .mps.two_site import fused_mps_two_site
     from .numerics.complex_bmm import (
         fused_complex_bmm,
         fused_complex_layout_bmm,
     )
-    from .statevector.hva_forward_tangent import (
-        heisenberg_hva_forward_tangents,
-    )
-    from .statevector.single_qubit_loop import (
-        repeated_rx_rz,
-        repeated_rx_rz_tangents,
-    )
-    from .statevector.statevector_gates import (
+    from .statevector.gates import (
         cx_sequence,
         ry_rz_pair,
         single_qubit_matrix,
     )
-    from .statevector.statevector_measurement import (
+    from .statevector.hva_forward_tangent import (
+        heisenberg_hva_forward_tangents,
+    )
+    from .statevector.measurement import (
         statevector_marginal_probabilities,
         statevector_pauli_expectation,
         statevector_probabilities,
+    )
+    from .statevector.single_qubit_loop import (
+        repeated_rx_rz,
+        repeated_rx_rz_tangents,
     )
     from .statevector.two_qubit_pauli_tangent import (
         repeated_rxx_ryy_rzz_tangents,
@@ -51,13 +51,13 @@ def __getattr__(name: str) -> Any:
     if name in ("fused_complex_bmm", "fused_complex_layout_bmm"):
         module = import_module(".numerics.complex_bmm", __name__)
     elif name == "fused_mps_one_site":
-        module = import_module(".mps.mps_one_site", __name__)
+        module = import_module(".mps.one_site", __name__)
     elif name == "fused_mps_two_site":
-        module = import_module(".mps.mps_two_site", __name__)
+        module = import_module(".mps.two_site", __name__)
     elif name == "heisenberg_hva_forward_tangents":
         module = import_module(".statevector.hva_forward_tangent", __name__)
     elif name in ("cx_sequence", "ry_rz_pair", "single_qubit_matrix"):
-        module = import_module(".statevector.statevector_gates", __name__)
+        module = import_module(".statevector.gates", __name__)
     elif name in ("repeated_rx_rz", "repeated_rx_rz_tangents"):
         module = import_module(".statevector.single_qubit_loop", __name__)
     elif name in (
@@ -65,7 +65,7 @@ def __getattr__(name: str) -> Any:
         "statevector_pauli_expectation",
         "statevector_probabilities",
     ):
-        module = import_module(".statevector.statevector_measurement", __name__)
+        module = import_module(".statevector.measurement", __name__)
     elif name == "repeated_rxx_ryy_rzz_tangents":
         module = import_module(".statevector.two_qubit_pauli_tangent", __name__)
     else:

@@ -488,7 +488,7 @@ class _ShardedForwardSweep:
                         gathered.numel() * gathered.element_size(),
                     )
                     return segment_cursor
-                from flagquantum.simulation.kernels.triton.statevector.statevector_gates import (
+                from flagquantum.simulation.kernels.triton.statevector.gates import (
                     apply_complex64_local_cx_segment,
                 )
 

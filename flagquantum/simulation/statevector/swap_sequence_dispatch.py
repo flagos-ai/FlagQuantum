@@ -132,7 +132,7 @@ def _apply_cataloged_swap_sequence(
         device_type=state.device.type,
         dtype=str(state.dtype).removeprefix("torch."),
     )
-    from flagquantum.simulation.kernels.triton.statevector.statevector_swap import (
+    from flagquantum.simulation.kernels.triton.statevector.swap import (
         apply_complex64_local_swap_sequence,
     )
 
