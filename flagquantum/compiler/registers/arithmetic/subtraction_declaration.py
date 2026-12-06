@@ -17,8 +17,8 @@ from flagquantum.core.types.signatures import Signature
 from ....core.ir.program import ProgramRecord
 from ....core.value_math import SymbolicInt
 from ....core.value_parameters import is_symbolic_value
-from ..._component_trace.arithmetic_call import ArithmeticCall, ArithmeticEncoding
-from ..._component_trace.resource_generalization import CliffordCall, OnEachCall
+from ...resource_analysis.arithmetic_call import ArithmeticCall, ArithmeticEncoding
+from ...resource_analysis.resource_generalization import CliffordCall, OnEachCall
 from .subtraction_component import subtract_from_program, subtraction_program
 
 _ENCODINGS: dict[str, ArithmeticEncoding] = {

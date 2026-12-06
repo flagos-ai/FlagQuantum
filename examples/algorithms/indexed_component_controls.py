@@ -10,7 +10,6 @@ from collections import Counter
 import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, GateCost
 from flagquantum.compiler.registers.control.control_predicate import ControlRegister
 from flagquantum.compiler.registers.control.indexed_component_control import (
     conjoined_indexed_component_ir,
@@ -20,10 +19,14 @@ from flagquantum.compiler.registers.control.indexed_component_control_resource_m
     conjoined_indexed_component_cost,
     specialized_indexed_component_cost,
 )
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    GateCost,
+)
 from flagquantum.core.ir import Instruction
 from flagquantum.dynamic import DynamicCircuit
-from flagquantum.qec.resources.estimation import estimate_ftqc_resources
 from flagquantum.experimental.dynamic import run_dynamic
+from flagquantum.qec.resources.estimation import estimate_ftqc_resources
 
 
 def main(*, stacked: bool = False) -> None:

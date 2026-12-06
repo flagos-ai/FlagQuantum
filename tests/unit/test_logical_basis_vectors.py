@@ -66,13 +66,13 @@ def test_complete_ket_bra_traversal_and_refused_execution(
         assert inverse.basis_vector == replace(descriptor, state=not descriptor.state)
         assert _adjoint_register_view(inverse, definition.name) == definition
         assert not verify_program_record(ProgramRecord((inverse,)))
-    from flagquantum.compiler.formats.legacy_component_export import (
+    from flagquantum.compiler.formats.component_library.export import (
         component_library_from_program,
     )
-    from flagquantum.compiler.formats.legacy_component_library import (
+    from flagquantum.compiler.formats.component_library.library import (
         ComponentDeclaration,
     )
-    from flagquantum.compiler.formats.legacy_component_resolution import (
+    from flagquantum.compiler.formats.component_library.resolution import (
         resolve_component_program,
     )
     from flagquantum.ecosystem.legacy.basis_vector_factories import (
@@ -137,15 +137,15 @@ def test_symbolic_width_and_empty_declarations_keep_values() -> None:
 def test_logical_basis_component_library_roundtrip(
     value: int | float | sympy.Expr, width: int | sympy.Expr
 ) -> None:
-    from flagquantum.compiler.formats.legacy_component_export import (
+    from flagquantum.compiler.formats.component_library.export import (
         component_library_from_program,
     )
-    from flagquantum.compiler.formats.legacy_component_library import (
+    from flagquantum.compiler.formats.component_library.library import (
         ComponentDeclaration,
         deserialize_component_library,
         serialize_component_library,
     )
-    from flagquantum.compiler.formats.legacy_component_resolution import (
+    from flagquantum.compiler.formats.component_library.resolution import (
         resolve_component_program,
     )
     from flagquantum.ecosystem.legacy.basis_vector_factories import (

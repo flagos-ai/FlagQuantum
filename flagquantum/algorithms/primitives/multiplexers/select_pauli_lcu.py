@@ -8,11 +8,11 @@ from dataclasses import dataclass
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 
 from ....circuit import Circuit
-from ....compiler._component_trace.resource_model import ComponentCost
 from ....compiler.registers.lookup.bounded_pauli_select import (
     bounded_pauli_select_ir,
     source_bounded_pauli_select_cost,
 )
+from ....compiler.resource_analysis.resource_model import ComponentCost
 from ....core.value_math import SymbolicInt
 from ....errors import ValidationError
 

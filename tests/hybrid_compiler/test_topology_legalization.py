@@ -58,6 +58,13 @@ def _state(program: CircuitIR) -> torch.Tensor:
     )
 
 
+def test_undirected_topology_identity_keeps_the_artifact_digest() -> None:
+    coupling = CouplingMap.line(3)
+    assert coupling.topology_identity == (
+        "a9b08f071940915cd8fb1b282f98e8a0fea2f0d5935d3e9c5e80cb9c34f1ae95"
+    )
+
+
 def test_sabre_strategy_legalizes_topology_and_preserves_state() -> None:
     source = CircuitIR(
         4,

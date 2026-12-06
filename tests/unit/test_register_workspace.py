@@ -4,18 +4,18 @@ import pytest
 import torch
 
 import flagquantum as fq
-from flagquantum.compiler._component_trace.qec_gate_cost import (
+from flagquantum.compiler.registers.layout.int_vector import int_effect_bindings
+from flagquantum.compiler.registers.layout.workspace import RegisterWorkspace
+from flagquantum.compiler.resource_analysis.qec_gate_cost import (
     QECGateCost,
     query_qec_gate_cost,
 )
-from flagquantum.compiler._component_trace.resource_generalization import (
+from flagquantum.compiler.resource_analysis.resource_generalization import (
     BookkeepingCall,
 )
-from flagquantum.compiler._component_trace.resource_width import (
+from flagquantum.compiler.resource_analysis.resource_width import (
     query_resource_logical_width,
 )
-from flagquantum.compiler.registers.layout.int_vector import int_effect_bindings
-from flagquantum.compiler.registers.layout.workspace import RegisterWorkspace
 from flagquantum.simulation.tensor_network.entrypoints import (
     tensor_network_basis_effect,
 )

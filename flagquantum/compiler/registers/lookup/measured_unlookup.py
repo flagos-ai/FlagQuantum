@@ -6,8 +6,8 @@
 
 from functools import partial
 
-from ..._component_trace.trace import ComponentCall, ComponentTrace
 from ...artifacts.reversible_phase import ReversiblePhaseOperation as Operation
+from ...resource_analysis.trace import ComponentCall, ComponentTrace
 from ..bits.binary_unary_conversion import (
     binary_to_unary_operations,
     unary_to_binary_operations,

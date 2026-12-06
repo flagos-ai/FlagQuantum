@@ -12,11 +12,11 @@ import numpy as np
 import torch
 
 import flagquantum as fq
-from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
-from flagquantum.compiler._component_trace.resource_generalization import (
+from flagquantum.compiler.registers.primitives.measurement import measure_x_clear_ir
+from flagquantum.compiler.resource_analysis.qec_gate_cost import query_qec_gate_cost
+from flagquantum.compiler.resource_analysis.resource_generalization import (
     MeasurementCall,
 )
-from flagquantum.compiler.registers.primitives.measurement import measure_x_clear_ir
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.experimental.dynamic import run_dynamic

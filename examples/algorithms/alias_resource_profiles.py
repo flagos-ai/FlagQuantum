@@ -9,7 +9,7 @@ import argparse
 from flagquantum.algorithms.primitives.symbolic_alias_preparation import (
     AliasPreparationShape,
 )
-from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
+from flagquantum.compiler.resource_analysis.symbolic_math import SymbolicInt
 from flagquantum.qec.resources.estimation import estimate_symbolic_ftqc_resources
 
 

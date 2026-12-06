@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     resolve_component_program,
 )
 from flagquantum.compiler.registers.layout.register_binding import bind_register_program
@@ -102,7 +102,7 @@ def test_original_wrapper_source_call_and_bodyless_leaf_remain_distinct(
     from qualtran import DecomposeNotImplementedError
     from qualtran.resource_counting import QECGatesCost, get_cost_value
 
-    from flagquantum.compiler._component_trace.resource_model import (
+    from flagquantum.compiler.resource_analysis.resource_model import (
         estimate_component_resources,
     )
 

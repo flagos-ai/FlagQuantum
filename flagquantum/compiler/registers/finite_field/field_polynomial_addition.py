@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from flagquantum.core.ir.circuit import Instruction
 
-from ..._component_trace.symbolic_math import SymbolicInt
+from ...resource_analysis.symbolic_math import SymbolicInt
 from ..resources.symbolic_resource_model import SymbolicResourceFormula
 from .coefficients import gf2_add_constant_ir, gf2_add_ir
 from .field_polynomial_layout import FieldPolynomialLayout

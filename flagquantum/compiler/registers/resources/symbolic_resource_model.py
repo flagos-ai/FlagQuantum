@@ -19,11 +19,11 @@ from flagquantum.core.types.register_types import unsigned_register_type
 from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature
 
-from ..._component_trace.arithmetic_call import ArithmeticCall
-from ..._component_trace.gate_budget import GateCategories
-from ..._component_trace.qec_gate_cost import query_qec_gate_cost
-from ..._component_trace.resource_model import estimate_component_resources
-from ..._component_trace.symbolic_math import SymbolicInt, bit_length, smax
+from ...resource_analysis.arithmetic_call import ArithmeticCall
+from ...resource_analysis.gate_budget import GateCategories
+from ...resource_analysis.qec_gate_cost import query_qec_gate_cost
+from ...resource_analysis.resource_model import estimate_component_resources
+from ...resource_analysis.symbolic_math import SymbolicInt, bit_length, smax
 from ..arithmetic.arithmetic_declarations import arithmetic_callees
 from ..arithmetic.arithmetic_resource_model import source_add_cost
 from ..control.control_predicate_resource_model import control_predicate_cost

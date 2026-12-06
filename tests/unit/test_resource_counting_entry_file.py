@@ -11,13 +11,16 @@ import torch
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.circuit import Circuit
 from flagquantum.compiler import estimate_resources
-from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
-from flagquantum.compiler._component_trace.resource_generalization import FixedTCall
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, GateCost
 from flagquantum.compiler.registers.primitives.controlled_swap import (
     controlled_swap_bit_ir,
 )
-from flagquantum.compiler.resource_reporting import resource_model_report
+from flagquantum.compiler.resource_analysis.qec_gate_cost import query_qec_gate_cost
+from flagquantum.compiler.resource_analysis.reporting import resource_model_report
+from flagquantum.compiler.resource_analysis.resource_generalization import FixedTCall
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    GateCost,
+)
 from flagquantum.core.ir import ensure_circuit_ir
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

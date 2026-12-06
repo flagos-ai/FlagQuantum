@@ -10,7 +10,10 @@ from flagquantum.algorithms.many_body.hubbard.resource_model import (
     source_hubbard_interaction_cost,
     source_hubbard_interaction_signature,
 )
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, CostCall
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    CostCall,
+)
 
 
 def _suzuki_schedule(strip_layer: bool) -> tuple[tuple[str, float], ...]:

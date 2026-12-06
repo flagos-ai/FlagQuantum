@@ -31,8 +31,8 @@ from flagquantum.algorithms.chemistry.factorization.double_factorization_encodin
 from flagquantum.algorithms.chemistry.models.chemistry_number_phase import (
     ChemistryNumberPhase,
 )
-from flagquantum.compiler._component_trace.call_graph import modeled_call_graph
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.call_graph import modeled_call_graph
+from flagquantum.compiler.resource_analysis.resource_model import (
     estimate_component_resources,
 )
 from flagquantum.qec.resources.estimation import estimate_ftqc_resources

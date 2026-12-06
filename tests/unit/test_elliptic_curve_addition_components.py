@@ -25,11 +25,11 @@ from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.algorithms.cryptography.elliptic_curve_addition_flags import (
     addition_flags_signature,
 )
-from flagquantum.compiler.formats.legacy_component_library import (
+from flagquantum.compiler.formats.component_library.library import (
     deserialize_component_library,
     serialize_component_library,
 )
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     resolve_component_program,
 )
 from flagquantum.compiler.registers.comparison.equality_component import (

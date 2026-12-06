@@ -11,7 +11,7 @@ from flagquantum.core.types.signatures import Signature
 
 from ....core.value_math import SymbolicInt
 from ....core.value_parameters import is_symbolic_value
-from ..._component_trace.call_graph import SymbolAllocator
+from ...resource_analysis.call_graph import SymbolAllocator
 
 
 @dataclass(frozen=True)

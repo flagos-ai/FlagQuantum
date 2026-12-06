@@ -13,7 +13,7 @@ from typing import cast
 
 from flagquantum.core.ir.circuit import Instruction
 
-from ..._component_trace.symbolic_math import SymbolicInt, smax
+from ...resource_analysis.symbolic_math import SymbolicInt, smax
 from ..resources.symbolic_resource_model import SymbolicResourceFormula
 from .field_multiplication import (
     FieldDecomposition,

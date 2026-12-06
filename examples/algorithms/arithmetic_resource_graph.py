@@ -7,12 +7,6 @@ its terminal T estimate is 20. These are model counts, not emitted gates.
 
 from sympy import Integer, Symbol, sympify
 
-from flagquantum.compiler._component_trace.arithmetic_call import ArithmeticCall
-from flagquantum.compiler._component_trace.call_graph import symbolic_call_graph
-from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
-from flagquantum.compiler._component_trace.terminal_t_cost import (
-    estimate_terminal_t_cost,
-)
 from flagquantum.compiler.registers.arithmetic.arithmetic_declarations import (
     arithmetic_call_graph,
 )
@@ -35,6 +29,12 @@ from flagquantum.compiler.registers.bits.xor_resource_model import (
     source_xor_resource_formula,
 )
 from flagquantum.compiler.registers.control.control_predicate import ControlRegister
+from flagquantum.compiler.resource_analysis.arithmetic_call import ArithmeticCall
+from flagquantum.compiler.resource_analysis.call_graph import symbolic_call_graph
+from flagquantum.compiler.resource_analysis.qec_gate_cost import query_qec_gate_cost
+from flagquantum.compiler.resource_analysis.terminal_t_cost import (
+    estimate_terminal_t_cost,
+)
 
 
 def main() -> None:

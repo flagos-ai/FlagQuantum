@@ -20,7 +20,7 @@ import torch
 from flagquantum.algorithms.primitives.fermionic_fourier import (
     two_bit_fermionic_fourier_program,
 )
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     ResolvedArgument,
     resolve_component_program,
 )

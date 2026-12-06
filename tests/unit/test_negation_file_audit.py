@@ -10,7 +10,7 @@ from examples.algorithms.negation_catalog import (
     negation_example_graph,
     negation_examples,
 )
-from flagquantum.compiler._component_trace.arithmetic_call import ArithmeticCall
+from flagquantum.compiler.resource_analysis.arithmetic_call import ArithmeticCall
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 SOURCE = (

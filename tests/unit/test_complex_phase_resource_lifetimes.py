@@ -16,10 +16,10 @@ import pytest
 import sympy
 
 from flagquantum.algorithms.primitives.complex_phase_oracle import ComplexPhaseOracle
-from flagquantum.compiler._component_trace.resource_model import GateCost
 from flagquantum.compiler.registers.resources.symbolic_resource_model import (
     SymbolicResourceFormula,
 )
+from flagquantum.compiler.resource_analysis.resource_model import GateCost
 from flagquantum.core.types.register_types import (
     bounded_unsigned_register_type,
     opaque_register_type,

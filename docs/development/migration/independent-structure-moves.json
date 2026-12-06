@@ -39154,6 +39154,356 @@
       "compatibility": "none"
     },
     {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/artifacts/_array_views.py",
+      "new": "flagquantum/compiler/operands/_array_views.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/artifacts/_operand_tags.py",
+      "new": "flagquantum/compiler/operands/_operand_tags.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/artifacts/_operand_views.py",
+      "new": "flagquantum/compiler/operands/_operand_views.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/artifacts/_unsigned_size.py",
+      "new": "flagquantum/compiler/operands/_unsigned_size.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/artifacts/_word_arena.py",
+      "new": "flagquantum/compiler/operands/_word_arena.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/artifacts/_word_storage.py",
+      "new": "flagquantum/compiler/operands/_word_storage.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/artifacts/operand_array.py",
+      "new": "flagquantum/compiler/operands/operand_array.py",
+      "symbols": [],
+      "compatibility": "Published import path"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/artifacts/operand_identity.py",
+      "new": "flagquantum/compiler/operands/operand_identity.py",
+      "symbols": [],
+      "compatibility": "Published import path"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/artifacts/phase_angle.py",
+      "new": "flagquantum/compiler/operands/phase_angle.py",
+      "symbols": [],
+      "compatibility": "Published import path"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/_component_trace/qec_gate_cost.py",
+      "new": "flagquantum/compiler/resource_analysis/qec_gate_cost.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/_component_trace/selected_call_count.py",
+      "new": "flagquantum/compiler/resource_analysis/selected_call_count.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/_component_trace/trace.py",
+      "new": "flagquantum/compiler/resource_analysis/trace.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/_component_trace/program_call_graph.py",
+      "new": "flagquantum/compiler/resource_analysis/program_call_graph.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/_component_trace/program_logical_width.py",
+      "new": "flagquantum/compiler/resource_analysis/program_logical_width.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/_component_trace/adjoint.py",
+      "new": "flagquantum/compiler/resource_analysis/adjoint.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/_component_trace/always.py",
+      "new": "flagquantum/compiler/resource_analysis/always.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/_component_trace/resource_decomposition.py",
+      "new": "flagquantum/compiler/resource_analysis/resource_decomposition.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/_component_trace/resource_classification.py",
+      "new": "flagquantum/compiler/resource_analysis/resource_classification.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/_component_trace/resource_model.py",
+      "new": "flagquantum/compiler/resource_analysis/resource_model.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/_component_trace/arithmetic_call.py",
+      "new": "flagquantum/compiler/resource_analysis/arithmetic_call.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/_component_trace/resource_comparison.py",
+      "new": "flagquantum/compiler/resource_analysis/resource_comparison.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/_component_trace/resource_width.py",
+      "new": "flagquantum/compiler/resource_analysis/resource_width.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/_component_trace/__init__.py",
+      "new": "flagquantum/compiler/resource_analysis/__init__.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/_component_trace/cost_query.py",
+      "new": "flagquantum/compiler/resource_analysis/cost_query.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/_component_trace/width_schedule.py",
+      "new": "flagquantum/compiler/resource_analysis/width_schedule.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/_component_trace/controlled.py",
+      "new": "flagquantum/compiler/resource_analysis/controlled.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/_component_trace/program_cost_query.py",
+      "new": "flagquantum/compiler/resource_analysis/program_cost_query.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/_component_trace/compound_control_resource.py",
+      "new": "flagquantum/compiler/resource_analysis/compound_control_resource.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/_component_trace/call_graph.py",
+      "new": "flagquantum/compiler/resource_analysis/call_graph.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/_component_trace/logical_width.py",
+      "new": "flagquantum/compiler/resource_analysis/logical_width.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/_component_trace/gate_budget.py",
+      "new": "flagquantum/compiler/resource_analysis/gate_budget.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/_component_trace/resource_generalization.py",
+      "new": "flagquantum/compiler/resource_analysis/resource_generalization.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/_component_trace/symbolic_math.py",
+      "new": "flagquantum/compiler/resource_analysis/symbolic_math.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/_component_trace/declared_fixture.py",
+      "new": "flagquantum/compiler/resource_analysis/declared_fixture.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/_component_trace/terminal_t_cost.py",
+      "new": "flagquantum/compiler/resource_analysis/terminal_t_cost.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/resource_reporting.py",
+      "new": "flagquantum/compiler/resource_analysis/reporting.py",
+      "symbols": [],
+      "compatibility": "Published import path"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/formats/_legacy_component_schema.py",
+      "new": "flagquantum/compiler/formats/component_library/_schema.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/formats/_legacy_expression.py",
+      "new": "flagquantum/compiler/formats/component_library/_expression.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/formats/_legacy_protobuf.py",
+      "new": "flagquantum/compiler/formats/component_library/_protobuf.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/formats/legacy_arguments.py",
+      "new": "flagquantum/compiler/formats/component_library/argument_codec.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/formats/legacy_component_arguments.py",
+      "new": "flagquantum/compiler/formats/component_library/arguments.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/formats/legacy_component_discovery.py",
+      "new": "flagquantum/compiler/formats/component_library/discovery.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/formats/legacy_component_export.py",
+      "new": "flagquantum/compiler/formats/component_library/export.py",
+      "symbols": [],
+      "compatibility": "Published import path"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/formats/legacy_component_library.py",
+      "new": "flagquantum/compiler/formats/component_library/library.py",
+      "symbols": [],
+      "compatibility": "Published import path"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/formats/legacy_component_resolution.py",
+      "new": "flagquantum/compiler/formats/component_library/resolution.py",
+      "symbols": [],
+      "compatibility": "Published import path"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/formats/legacy_control_specs.py",
+      "new": "flagquantum/compiler/formats/component_library/control_specs.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/formats/legacy_curve_points.py",
+      "new": "flagquantum/compiler/formats/component_library/curve_points.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/formats/legacy_register_types.py",
+      "new": "flagquantum/compiler/formats/component_library/register_types.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/formats/legacy_registers.py",
+      "new": "flagquantum/compiler/formats/component_library/registers.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "compiler-ownership",
+      "old": "flagquantum/compiler/formats/legacy_symbolic_terms.py",
+      "new": "flagquantum/compiler/formats/component_library/symbolic_terms.py",
+      "symbols": [],
+      "compatibility": "none"
+    },
+    {
       "group": "simulation-dynamics-layout",
       "old": "flagquantum/simulation/dynamics/lindblad.py",
       "new": "flagquantum/simulation/dynamics/lindblad/__init__.py",
@@ -39368,6 +39718,7 @@
   "retired_namespace_parents": [
     "flagquantum.algorithms.optimizers",
     "flagquantum.compiler._hybrid",
+    "flagquantum.compiler._component_trace",
     "flagquantum.compiler.frontends._structured",
     "flagquantum.core._composition",
     "flagquantum.core._gate_methods",
@@ -39397,6 +39748,7 @@
     "flagquantum/compiler/_hybrid/dynamic",
     "flagquantum/compiler/_hybrid/frontend",
     "flagquantum/compiler/_torch",
+    "flagquantum/compiler/_component_trace",
     "flagquantum/compiler/frontends/_structured",
     "flagquantum/core/algebra",
     "flagquantum/deployment",

@@ -13,12 +13,14 @@ except ModuleNotFoundError as _dependency_error:
 import pytest
 import sympy
 
-from flagquantum.compiler.formats._legacy_expression import parse_legacy_expression
-from flagquantum.compiler.formats.legacy_arguments import (
+from flagquantum.compiler.formats.component_library._expression import (
+    parse_legacy_expression,
+)
+from flagquantum.compiler.formats.component_library.argument_codec import (
     deserialize_integer_argument,
     serialize_integer_argument,
 )
-from flagquantum.compiler.formats.legacy_component_library import (
+from flagquantum.compiler.formats.component_library.library import (
     deserialize_component_library,
     serialize_component_library,
 )

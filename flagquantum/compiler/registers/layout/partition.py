@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from ..._component_trace.symbolic_math import SymbolicInt
+from ...resource_analysis.symbolic_math import SymbolicInt
 from ..bits.bitwise import _validate_wires
 from .register_bits import join_integer, split_integer
 

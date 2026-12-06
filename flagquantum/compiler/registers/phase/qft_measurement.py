@@ -4,12 +4,12 @@
 
 """Source-ordered demolition Fourier measurement with exact phase feedback."""
 
-from ..._component_trace.trace import ComponentCall
-from ...artifacts.phase_angle import PhaseAngle128
 from ...artifacts.reversible_phase import (
     ReversiblePhaseOperation,
     ReversiblePhaseProgram,
 )
+from ...operands.phase_angle import PhaseAngle128
+from ...resource_analysis.trace import ComponentCall
 from ..finite_field.polynomial import _validate_registers
 
 

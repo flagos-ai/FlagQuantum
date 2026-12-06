@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from flagquantum.compiler._component_trace.call_graph import (
+from flagquantum.compiler.resource_analysis.call_graph import (
     SymbolAllocator,
     symbolic_call_graph,
 )
@@ -206,7 +206,7 @@ def test_existing_strict_gate_checks_native_declaration_contract(
     }
     file = tmp_path / "declaration.py"
     file.write_text(
-        "from flagquantum.compiler._component_trace.call_graph import CallDeclaration, SymbolAllocator\n"
+        "from flagquantum.compiler.resource_analysis.call_graph import CallDeclaration, SymbolAllocator\n"
         + definitions[variant]
         + "declaration: CallDeclaration[str] = declare\n"
     )

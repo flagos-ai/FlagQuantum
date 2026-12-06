@@ -7,14 +7,14 @@
 
 from math import isfinite, ldexp
 
-from flagquantum.compiler._component_trace.resource_model import (
-    ComponentCost,
-    CostCall,
-    GateCost,
-)
 from flagquantum.compiler.registers.bits.bitwise import _validate_wires
 from flagquantum.compiler.registers.phase.grid_qvr_declaration import (
     GridVariableRotationDeclaration,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    CostCall,
+    GateCost,
 )
 from flagquantum.core.ir.circuit import Instruction
 from flagquantum.core.types.signatures import Signature

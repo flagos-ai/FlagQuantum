@@ -18,7 +18,7 @@ import torch
 
 import flagquantum as fq
 from examples.algorithms.binary_field_arithmetic import FieldOperation
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     resolve_component_program,
 )
 from flagquantum.compiler.registers.bits.on_each import on_each_word_program

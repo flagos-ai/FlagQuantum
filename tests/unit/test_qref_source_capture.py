@@ -185,7 +185,7 @@ def test_classical_measurement_and_cirq_leaf_labels_have_source_metadata(
 
 
 def test_explicit_empty_and_disconnected_occurrences_are_validated(source: Any) -> None:
-    from flagquantum.compiler.formats.legacy_component_library import (
+    from flagquantum.compiler.formats.component_library.library import (
         ComponentDeclaration,
         ComponentLibrary,
         ComponentLibraryEntry,

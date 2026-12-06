@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Hashable, Mapping
 
 from ....core.value_parameters import is_symbolic_value
-from ..._component_trace.symbolic_math import SymbolicInt, bit_length
+from ...resource_analysis.symbolic_math import SymbolicInt, bit_length
 from .multiplication_model import CX, TOFFOLI, field_multiplication_gate_model
 
 

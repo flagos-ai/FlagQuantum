@@ -7,8 +7,8 @@
 
 from flagquantum.core.types.finite_field import BinaryField
 
-from ..._component_trace.trace import ComponentCall
 from ...artifacts.reversible_phase import ReversiblePhaseProgram
+from ...resource_analysis.trace import ComponentCall
 from ..layout.operand_word import bind_quantum_word
 from ._binding import (
     field_for_width,

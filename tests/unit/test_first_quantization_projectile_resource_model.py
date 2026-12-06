@@ -54,7 +54,7 @@ from flagquantum.algorithms.chemistry.first_quantization.projectile_resource_mod
     source_projectile_select_uv_cost,
     source_projectile_select_uv_gate_cost,
 )
-from flagquantum.compiler._component_trace.call_graph import modeled_call_graph
+from flagquantum.compiler.resource_analysis.call_graph import modeled_call_graph
 from flagquantum.qec.resources.estimation import estimate_ftqc_resources
 from tests.unit.test_first_quantization_nu_resource_model import _assert_signature
 from tests.unit.test_first_quantization_resource_model import assert_source_model

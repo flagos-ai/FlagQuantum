@@ -21,8 +21,11 @@ from flagquantum.algorithms.primitives.alias_sampling import (
     alias_sampling_table,
     sparse_alias_sampling_table,
 )
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, GateCost
 from flagquantum.compiler.registers.lookup.qrom_table import QromTable
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    GateCost,
+)
 from flagquantum.core.ir import Instruction
 from tests.unit.test_alias_preparation import layout
 

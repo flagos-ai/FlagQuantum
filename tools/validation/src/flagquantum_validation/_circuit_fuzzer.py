@@ -12,10 +12,10 @@ from collections.abc import Callable, Iterator
 from types import TracebackType
 from typing import Literal
 
-from flagquantum.compiler.artifacts.phase_angle import PhaseAngle128
 from flagquantum.compiler.formats.kmb import KmxRegister
 from flagquantum.compiler.formats.kmx.kmx_builder import KmxCircuitBuilder
 from flagquantum.compiler.formats.kmx.kmx_circuit import KmxCircuit
+from flagquantum.compiler.operands.phase_angle import PhaseAngle128
 from flagquantum.core.types.integers import FixedWidthInteger
 from flagquantum.drawer.reversible_phase.text import render_circuit_text
 from flagquantum.simulation.basis._basis_simulation import PackedBasisSimulation

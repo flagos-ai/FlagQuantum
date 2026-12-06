@@ -18,10 +18,6 @@ import pytest
 import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
-from flagquantum.compiler._component_trace.resource_model import (
-    ComponentCost,
-    estimate_component_resources,
-)
 from flagquantum.compiler.registers.preparation.prepare_reflection import (
     prepare_reflection_ir,
     prepare_reflection_requirements,
@@ -30,6 +26,10 @@ from flagquantum.compiler.registers.preparation.prepare_reflection import (
 from flagquantum.compiler.registers.preparation.uniform_preparation import (
     uniform_preparation_ir,
     uniform_preparation_requirements,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    estimate_component_resources,
 )
 from flagquantum.core.ir import Instruction
 from flagquantum.dynamic import DynamicCircuit

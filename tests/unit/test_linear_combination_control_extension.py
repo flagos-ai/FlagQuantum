@@ -249,8 +249,8 @@ def test_extension_model_never_requests_emission_and_rejects_ambiguous_modes(
     from flagquantum.algorithms.primitives.linear_combination_block_encoding import (
         LinearCombinationBlockEncoding,
     )
-    from flagquantum.compiler._component_trace.resource_model import ComponentCost
     from flagquantum.compiler.registers.control.control_predicate import ControlRegister
+    from flagquantum.compiler.resource_analysis.resource_model import ComponentCost
 
     native, _, _, _, _, _, _, _, _, _, _, _ = fixture(
         CASES[0], "supplied", False, precision=1

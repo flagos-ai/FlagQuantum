@@ -9,13 +9,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal, TypeAlias
 
-from flagquantum.compiler._component_trace.trace import ComponentCall
-from flagquantum.compiler.artifacts._operand_tags import (
-    MAX_NUM_QUBITS as _MAX_MEMBERS_PER_KIND,
-)
-from flagquantum.compiler.artifacts._operand_tags import (
-    MAX_NUM_REGISTERS as _MAX_REGISTERS,
-)
 from flagquantum.compiler.artifacts.reversible_phase import ReversiblePhaseProgram
 from flagquantum.compiler.formats._shared.kmx_text import (
     QUOTED_UNIT,
@@ -26,6 +19,13 @@ from flagquantum.compiler.formats.kmx.kmx_block_marks import (
     decode_kmx_block_marks,
     encode_kmx_block_marks,
 )
+from flagquantum.compiler.operands._operand_tags import (
+    MAX_NUM_QUBITS as _MAX_MEMBERS_PER_KIND,
+)
+from flagquantum.compiler.operands._operand_tags import (
+    MAX_NUM_REGISTERS as _MAX_REGISTERS,
+)
+from flagquantum.compiler.resource_analysis.trace import ComponentCall
 
 _REGISTER = re.compile(rf'REGISTER[ \t]+r([0-9]+)(?:[ \t]+"({QUOTED_UNIT}*)")?')
 _APPEND = re.compile(r"APPEND_TO_REGISTER[ \t]+([qb])([0-9]+)[ \t]+r([0-9]+)")

@@ -15,9 +15,6 @@ except ModuleNotFoundError:
     pytest.skip("Reference trace checks require NumPy", allow_module_level=True)
 import torch
 
-from flagquantum.compiler._component_trace.program_call_graph import (
-    program_component_call_graph,
-)
 from flagquantum.compiler.registers.component_adjoint import adjoint_component_hierarchy
 from flagquantum.compiler.registers.component_builder import (
     BindingCollection,
@@ -32,6 +29,9 @@ from flagquantum.compiler.registers.component_gate_function import bit_gate_func
 from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.primitives.controlled_rotation import (
     controlled_z_power_ir,
+)
+from flagquantum.compiler.resource_analysis.program_call_graph import (
+    program_component_call_graph,
 )
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record

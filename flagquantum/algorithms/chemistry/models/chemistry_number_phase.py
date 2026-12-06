@@ -11,8 +11,11 @@ from flagquantum.algorithms.primitives._block_binding import (
     _BoundBlockOperation,
     _validate_block_work,
 )
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, GateCost
 from flagquantum.compiler.registers.control.multi_control import multi_control_z_ir
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    GateCost,
+)
 from flagquantum.core.types.signatures import Signature
 
 

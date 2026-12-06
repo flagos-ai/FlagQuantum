@@ -26,7 +26,10 @@ from flagquantum.algorithms.primitives.product_block_encoding import (
 from flagquantum.algorithms.primitives.unitary_block_encoding import (
     UnitaryBlockEncoding,
 )
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, GateCost
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    GateCost,
+)
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.simulation.unitary import get_unitary
 from tests.unit.test_first_quantization_resource_model import assert_source_model

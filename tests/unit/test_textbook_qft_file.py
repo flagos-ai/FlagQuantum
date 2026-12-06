@@ -20,7 +20,7 @@ from flagquantum.algorithms.primitives.qft_resource_model import (
     source_textbook_qft_symbolic_formula,
 )
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     estimate_component_resources,
 )
 from flagquantum.core.types.registers import RegisterSide

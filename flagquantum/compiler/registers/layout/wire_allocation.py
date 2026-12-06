@@ -5,8 +5,8 @@
 
 """Grow one physical ID space while reusing authoritative workspace leases."""
 
-from ...artifacts._operand_tags import MAX_NUM_QUBITS
-from ...artifacts._unsigned_size import unsigned_size
+from ...operands._operand_tags import MAX_NUM_QUBITS
+from ...operands._unsigned_size import unsigned_size
 from .workspace import RegisterWorkspace
 
 

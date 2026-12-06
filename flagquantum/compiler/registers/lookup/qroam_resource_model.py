@@ -8,7 +8,7 @@
 from dataclasses import dataclass
 from math import prod
 
-from ..._component_trace.resource_model import ComponentCost, CostCall, GateCost
+from ...resource_analysis.resource_model import ComponentCost, CostCall, GateCost
 from .qrom_resource_model import source_qrom_cost
 from .source_qroam_clean import QroamCleanTable
 

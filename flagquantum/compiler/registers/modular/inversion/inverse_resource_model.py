@@ -8,9 +8,12 @@ from __future__ import annotations
 
 from .....core.value_math import SymbolicInt
 from .....core.value_parameters import is_symbolic_value
-from ...._component_trace.arithmetic_call import ArithmeticCall, ArithmeticOperation
-from ...._component_trace.qec_gate_cost import QECGateCost, query_qec_gate_cost
-from ...._component_trace.resource_generalization import ConjunctionCall, ControlPattern
+from ....resource_analysis.arithmetic_call import ArithmeticCall, ArithmeticOperation
+from ....resource_analysis.qec_gate_cost import QECGateCost, query_qec_gate_cost
+from ....resource_analysis.resource_generalization import (
+    ConjunctionCall,
+    ControlPattern,
+)
 from ...arithmetic.arithmetic_declarations import arithmetic_call_graph
 from ...arithmetic.constant_add_resource_model import (
     source_constant_add_resource_formula,

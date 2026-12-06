@@ -9,7 +9,6 @@ from typing import Any
 
 import pytest
 
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, GateCost
 from flagquantum.compiler.registers.control.control_predicate import ControlRegister
 from flagquantum.compiler.registers.control.control_predicate_resource_model import (
     control_predicate_cost,
@@ -19,6 +18,10 @@ from flagquantum.compiler.registers.control.indexed_component_control_resource_m
 )
 from flagquantum.compiler.registers.control.indexed_component_resource_model import (
     indexed_component_cost,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    GateCost,
 )
 from flagquantum.qec.resources.estimation import estimate_ftqc_resources
 from tests._reference_dependencies import unavailable_reference
@@ -233,8 +236,8 @@ def test_phase_children_keep_actual_frontend_identity(
     except ModuleNotFoundError as error:
         unavailable_reference(error)
 
-    from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
-    from flagquantum.compiler._component_trace.resource_generalization import (
+    from flagquantum.compiler.resource_analysis.qec_gate_cost import query_qec_gate_cost
+    from flagquantum.compiler.resource_analysis.resource_generalization import (
         ControlledRotationCall,
         ControlledZPowerCall,
         PhaseCall,

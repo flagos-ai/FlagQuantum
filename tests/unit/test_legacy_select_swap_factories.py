@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     resolve_component_program,
 )
 from flagquantum.compiler.registers.lookup.select_swap_qrom_component import (

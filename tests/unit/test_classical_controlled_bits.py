@@ -110,8 +110,8 @@ def test_original_model_categories_reuse_shared_qec_query(kind, legacy):
     from qualtran.bloqs.mcmt.multi_target_cnot import MultiTargetCNOT
     from qualtran.resource_counting import QECGatesCost, get_cost_value
 
-    from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
-    from flagquantum.compiler._component_trace.resource_generalization import (
+    from flagquantum.compiler.resource_analysis.qec_gate_cost import query_qec_gate_cost
+    from flagquantum.compiler.resource_analysis.resource_generalization import (
         CliffordCall,
         FanoutCall,
         FixedTCall,

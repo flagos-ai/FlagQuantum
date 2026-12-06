@@ -5,9 +5,9 @@ from dataclasses import dataclass, field, replace
 from flagquantum.core.classical.dataflow import ClassicalXor
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 
-from .._component_trace.trace import ComponentCall
 from ..artifacts.reversible_phase import ReversiblePhaseOperation as Operation
 from ..artifacts.reversible_phase import ReversiblePhaseProgram
+from ..resource_analysis.trace import ComponentCall
 from .reversible_phase import lower_reversible_phase
 
 

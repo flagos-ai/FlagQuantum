@@ -5,11 +5,11 @@ from typing import get_args
 
 import pytest
 
-from flagquantum.compiler._component_trace.call_graph import (
+from flagquantum.compiler.resource_analysis.call_graph import (
     modeled_call_graph,
     symbolic_call_graph,
 )
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     ComponentCost,
     CostCall,
     GateCost,

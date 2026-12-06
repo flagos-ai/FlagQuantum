@@ -33,7 +33,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 def test_negative_control_source_wrapper(adjoint: bool) -> None:
     from qualtran import CtrlSpec
 
-    from flagquantum.compiler.formats.legacy_component_resolution import (
+    from flagquantum.compiler.formats.component_library.resolution import (
         resolve_component_program,
     )
     from flagquantum.ecosystem.legacy.modular_multiplication_factories import (
@@ -174,7 +174,7 @@ def test_literal_primitives_feedback_and_coherent_clean_sector(adjoint: bool) ->
 @pytest.mark.parametrize("adjoint", (False, True))
 @pytest.mark.parametrize("depth", (0, 1))
 def test_source_constructor_roundtrip(adjoint: bool, depth: int) -> None:
-    from flagquantum.compiler.formats.legacy_component_resolution import (
+    from flagquantum.compiler.formats.component_library.resolution import (
         resolve_component_program,
     )
     from flagquantum.compiler.registers.component_definition_match import (

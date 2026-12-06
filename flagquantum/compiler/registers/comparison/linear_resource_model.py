@@ -6,8 +6,8 @@
 """Independent default categories for linear and controlled comparisons."""
 
 from ....core.value_math import SymbolicInt
-from ..._component_trace.qec_gate_cost import QECGateCost, query_qec_gate_cost
-from ..._component_trace.resource_generalization import ConjunctionCall
+from ...resource_analysis.qec_gate_cost import QECGateCost, query_qec_gate_cost
+from ...resource_analysis.resource_generalization import ConjunctionCall
 from ..arithmetic.out_of_place_add_resource_model import (
     source_out_of_place_add_resource_formula,
 )

@@ -7,8 +7,8 @@
 
 from typing import TypedDict
 
-from ..compiler._component_trace.gate_budget import legacy_gate_budget
-from ..compiler._component_trace.resource_model import ModeledResources
+from ..compiler.resource_analysis.gate_budget import legacy_gate_budget
+from ..compiler.resource_analysis.resource_model import ModeledResources
 
 
 class MicrosoftLogicalCounts(TypedDict):

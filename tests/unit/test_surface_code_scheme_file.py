@@ -11,7 +11,7 @@ from pathlib import Path
 
 from qualtran.surface_code import qec_scheme as source
 
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     GateCost,
     ModeledResources,
 )

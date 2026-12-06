@@ -56,21 +56,21 @@ def test_native_replaces_source_declaration_contract(
 
 
 def test_declared_leaf_survives_traversal_copy_expansion_and_resource_queries() -> None:
-    from flagquantum.compiler._component_trace.program_call_graph import (
-        program_component_call_graph,
-    )
-    from flagquantum.compiler._component_trace.program_cost_query import (
-        query_program_qec_gate_cost,
-    )
-    from flagquantum.compiler._component_trace.program_logical_width import (
-        query_program_logical_width,
-    )
-    from flagquantum.compiler._component_trace.resource_generalization import (
-        CliffordCall,
-    )
     from flagquantum.compiler.registers.component_expansion import (
         NoComponentExpansionError,
         expand_component_calls_once,
+    )
+    from flagquantum.compiler.resource_analysis.program_call_graph import (
+        program_component_call_graph,
+    )
+    from flagquantum.compiler.resource_analysis.program_cost_query import (
+        query_program_qec_gate_cost,
+    )
+    from flagquantum.compiler.resource_analysis.program_logical_width import (
+        query_program_logical_width,
+    )
+    from flagquantum.compiler.resource_analysis.resource_generalization import (
+        CliffordCall,
     )
     from flagquantum.drawer.components.component_graph import export_component_graph_dot
 

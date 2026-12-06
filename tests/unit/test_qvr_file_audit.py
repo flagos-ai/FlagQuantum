@@ -14,9 +14,6 @@ import torch
 from sympy import symbols
 
 from examples.algorithms.qvr_catalog import QvrExample
-from flagquantum.compiler._component_trace.resource_model import (
-    estimate_component_resources,
-)
 from flagquantum.compiler.registers.phase.phase_gradient import phase_gradient_state_ir
 from flagquantum.compiler.registers.phase.qvr_phase_gradient import (
     qvr_phase_sizing,
@@ -26,6 +23,9 @@ from flagquantum.compiler.registers.phase.qvr_phase_gradient import (
 from flagquantum.compiler.registers.phase.qvr_zpow import (
     source_qvr_zpow_declaration,
     source_qvr_zpow_synthesis_t_count,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    estimate_component_resources,
 )
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.dynamic import DynamicCircuit

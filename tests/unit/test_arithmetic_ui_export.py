@@ -169,7 +169,7 @@ def test_all_word_dependencies_retain_existing_compiler_edges() -> None:
         ComponentFunction,
         dependency_graph,
     )
-    from flagquantum.compiler._component_trace.program_call_graph import (
+    from flagquantum.compiler.resource_analysis.program_call_graph import (
         program_component_call_graph,
     )
 

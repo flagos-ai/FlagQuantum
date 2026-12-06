@@ -20,11 +20,11 @@ import pytest
 import sympy
 import torch
 
-from flagquantum.compiler.formats.legacy_component_library import (
+from flagquantum.compiler.formats.component_library.library import (
     deserialize_component_library,
     serialize_component_library,
 )
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     ComponentFactory,
     resolve_component_program,
 )

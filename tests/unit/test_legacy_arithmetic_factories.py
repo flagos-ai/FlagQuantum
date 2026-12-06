@@ -21,12 +21,12 @@ import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum import Circuit
-from flagquantum.compiler.formats.legacy_component_library import (
+from flagquantum.compiler.formats.component_library.library import (
     ComponentLibrary,
     deserialize_component_library,
     serialize_component_library,
 )
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     ComponentFactory,
     resolve_component_program,
 )

@@ -14,9 +14,6 @@ from typing import cast, overload
 
 from flagquantum.core.ir.circuit import Instruction
 
-from ...compiler._component_trace.qec_gate_cost import QECGateCost, query_qec_gate_cost
-from ...compiler._component_trace.resource_model import ComponentCost
-from ...compiler._component_trace.symbolic_math import SymbolicInt, SymbolicReal, smax
 from ...compiler.registers.lookup.bounded_pauli_select import (
     source_bounded_pauli_select_cost,
 )
@@ -24,6 +21,9 @@ from ...compiler.registers.preparation.prepare_reflection import (
     prepare_reflection_requirements,
     source_uncontrolled_prepare_reflection_cost,
 )
+from ...compiler.resource_analysis.qec_gate_cost import QECGateCost, query_qec_gate_cost
+from ...compiler.resource_analysis.resource_model import ComponentCost
+from ...compiler.resource_analysis.symbolic_math import SymbolicInt, SymbolicReal, smax
 from ...core.value_parameters import is_symbolic_value
 from ..core import Hamiltonian
 from .alias_preparation import (

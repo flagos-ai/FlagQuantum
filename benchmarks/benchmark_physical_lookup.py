@@ -10,7 +10,6 @@ from dataclasses import dataclass
 from statistics import median
 from time import perf_counter_ns
 
-from flagquantum.compiler._component_trace.trace import ComponentCall, ComponentTrace
 from flagquantum.compiler.artifacts.reversible_phase import ReversiblePhaseProgram
 from flagquantum.compiler.registers.finite_field.coefficients import (
     ClassicalFieldCoefficient,
@@ -21,6 +20,7 @@ from flagquantum.compiler.registers.lookup.measured_unlookup import (
 from flagquantum.compiler.registers.lookup.recursive_lookup import (
     recursive_lookup_operations,
 )
+from flagquantum.compiler.resource_analysis.trace import ComponentCall, ComponentTrace
 
 
 @dataclass(frozen=True)

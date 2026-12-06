@@ -20,7 +20,7 @@ from ...core.ir.program.register_verifier import (
     register_port_types,
 )
 from ...core.value_math import SymbolicInt
-from .._component_trace.width_schedule import (
+from ..resource_analysis.width_schedule import (
     WidthConnection,
     WidthStep,
     schedule_width_steps,

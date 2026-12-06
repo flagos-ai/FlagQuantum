@@ -15,7 +15,7 @@ from flagquantum.core.types.signatures import Signature
 from flagquantum.ecosystem.legacy.fixed_gate_factories import fixed_gate_factories
 from flagquantum.ecosystem.legacy.linear_combination_factories import ExactPair
 
-from ..compiler.formats.legacy_registers import deserialize_registers
+from ..compiler.formats.component_library.registers import deserialize_registers
 from ..compiler.registers.component_builder import ComponentProgramBuilder
 from ..compiler.registers.component_gate_function import bit_gate_function
 from ..compiler.registers.control.indexed_selection_component import (

@@ -24,16 +24,16 @@ import pytest
 from sympy import Symbol, pretty
 
 from examples.algorithms.resource_call_graphs import declared_example
-from flagquantum.compiler._component_trace.resource_generalization import (
+from flagquantum.compiler.resource_analysis.resource_generalization import (
     CliffordCall,
     ConjunctionCall,
     ControlledSwapCall,
     PhaseCall,
     ResourceCall,
 )
-from flagquantum.compiler._component_trace.resource_model import ComponentCost
-from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
-from flagquantum.compiler._component_trace.width_schedule import (
+from flagquantum.compiler.resource_analysis.resource_model import ComponentCost
+from flagquantum.compiler.resource_analysis.symbolic_math import SymbolicInt
+from flagquantum.compiler.resource_analysis.width_schedule import (
     WidthConnection,
     WidthStep,
     estimate_connection_width,

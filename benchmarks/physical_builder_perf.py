@@ -8,7 +8,6 @@
 from flagquantum_benchmarks._adaptive_timing import TimingSample
 from flagquantum_benchmarks._timing_suite import TimingSuite
 
-from flagquantum.compiler.artifacts.operand_identity import OperandIdentity, OperandKind
 from flagquantum.compiler.formats.kmb import KmxRegister
 from flagquantum.compiler.formats.kmx import encode_kmx
 from flagquantum.compiler.formats.kmx.kmx_block_marks import encode_kmx_block_marks
@@ -17,6 +16,7 @@ from flagquantum.compiler.lowering.physical_trace import (
     PhysicalTrace,
     lower_physical_trace,
 )
+from flagquantum.compiler.operands.operand_identity import OperandIdentity, OperandKind
 from flagquantum.compiler.registers.arithmetic.addition_binding import (
     physical_addition_binding,
 )

@@ -40,7 +40,7 @@ def test_wrapper_matches_existing_source_call_without_filling_its_model_leaf() -
     from qualtran._infra.bloq import DecomposeNotImplementedError
     from qualtran.bloqs.data_loading.qroam_clean import QROAMClean
 
-    from flagquantum.compiler.formats.legacy_component_resolution import (
+    from flagquantum.compiler.formats.component_library.resolution import (
         resolve_component_program,
     )
     from flagquantum.ecosystem.legacy.qroam_factories import qroam_factories

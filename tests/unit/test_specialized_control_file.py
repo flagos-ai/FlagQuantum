@@ -27,10 +27,6 @@ from examples.algorithms.specialized_control_catalog import (
     controlled_adjoint_phase_conjugated_x,
     doubly_controlled_phase_conjugated_x,
 )
-from flagquantum.compiler._component_trace.program_call_graph import (
-    program_component_call_graph,
-)
-from flagquantum.compiler._component_trace.resource_generalization import RotationCall
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.component_control import control_component_hierarchy
 from flagquantum.compiler.registers.control.controlled_component_resource_model import (
@@ -42,6 +38,10 @@ from flagquantum.compiler.registers.control.specialized_component_control import
 from flagquantum.compiler.registers.resources.symbolic_resource_model import (
     SymbolicResourceFormula,
 )
+from flagquantum.compiler.resource_analysis.program_call_graph import (
+    program_component_call_graph,
+)
+from flagquantum.compiler.resource_analysis.resource_generalization import RotationCall
 from flagquantum.core.ir.program import verify_program_record
 from flagquantum.core.types.register_types import (
     opaque_register_type,

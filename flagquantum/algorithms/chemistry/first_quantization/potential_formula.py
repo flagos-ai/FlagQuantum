@@ -12,10 +12,10 @@ from flagquantum.algorithms.chemistry.first_quantization.nu_resource_model impor
     source_nu_gate_cost,
     source_nu_resource_formula,
 )
-from flagquantum.compiler._component_trace.qec_gate_cost import QECGateCost
 from flagquantum.compiler.registers.resources.symbolic_resource_model import (
     SymbolicResourceFormula,
 )
+from flagquantum.compiler.resource_analysis.qec_gate_cost import QECGateCost
 from flagquantum.core.value_math import SymbolicInt, smax
 
 

@@ -7,7 +7,7 @@ from math import sqrt
 import pytest
 
 from flagquantum.algorithms.chemistry.grid.polynomial import GridInverseSqrtPolynomial
-from flagquantum.compiler._component_trace.resource_comparison import (
+from flagquantum.compiler.resource_analysis.resource_comparison import (
     count_emitted_instructions,
 )
 from flagquantum.dynamic import DynamicCircuit

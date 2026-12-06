@@ -28,7 +28,6 @@ from examples.algorithms.field_addition_catalog import (
     field_signature_svg,
 )
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.resource_generalization import CliffordCall
 from flagquantum.compiler.registers.finite_field.addition_model import (
     field_add_constant_calls,
     field_addition_calls,
@@ -38,6 +37,7 @@ from flagquantum.compiler.registers.finite_field.coefficients import (
     gf2_add_constant_ir,
     gf2_add_ir,
 )
+from flagquantum.compiler.resource_analysis.resource_generalization import CliffordCall
 from flagquantum.simulation.classical.finite_field.addition import (
     binary_field_encoding,
     field_add_classical_values,

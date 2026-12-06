@@ -31,12 +31,12 @@ from ._inverse_iteration_library import (
     inverse_step_root,
 )
 from ._modular_library_builder import _ModularGraph
-from .legacy_component_arguments import (
+from .component_library.arguments import (
     ComponentArgument,
     ComponentReference,
     ControlSpecification,
 )
-from .legacy_component_library import ComponentDeclaration, ComponentLibrary
+from .component_library.library import ComponentDeclaration, ComponentLibrary
 
 InverseGraphKind = Literal[
     "_KaliskiIterationStep3",

@@ -17,7 +17,7 @@ import pytest
 
 from flagquantum import Circuit
 from flagquantum.algorithms.primitives._block_binding import _BoundBlockOperation
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     resolve_component_program,
 )
 from flagquantum.core.ir.program import verify_program_record

@@ -3,12 +3,12 @@
 from flagquantum.core.classical.control import validate_classical_control
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 
-from ...compiler._component_trace.resource_model import (
+from ...compiler.registers.primitives.circuit_binding import bind_primitive_circuit
+from ...compiler.resource_analysis.resource_model import (
     ComponentCost,
     CostCall,
     GateCost,
 )
-from ...compiler.registers.primitives.circuit_binding import bind_primitive_circuit
 from ._block_binding import _validate_block_work
 
 

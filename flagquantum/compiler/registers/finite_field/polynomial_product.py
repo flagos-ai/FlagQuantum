@@ -8,9 +8,9 @@ from collections.abc import Iterator
 
 from flagquantum.core.ir.circuit import Instruction
 
-from ..._component_trace.trace import ComponentCall
 from ...artifacts.reversible_phase import ReversiblePhaseProgram
 from ...lowering.physical_trace import PhysicalTrace, lower_physical_trace
+from ...resource_analysis.trace import ComponentCall
 from ..primitives.measurement import reset_x_register_ir
 from ._physical_calls import append_field_call, lower_field_erasure_trace
 from .binary_linear_map import (

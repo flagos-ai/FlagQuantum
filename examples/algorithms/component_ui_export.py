@@ -12,8 +12,8 @@ from flagquantum_validation.component_examples import (
 
 from examples.algorithms import register_component_tutorial
 from examples.algorithms.register_component_tutorial import WordSwap
-from flagquantum.compiler._component_trace.call_graph import SymbolAllocator
-from flagquantum.compiler._component_trace.resource_model import ComponentCost
+from flagquantum.compiler.resource_analysis.call_graph import SymbolAllocator
+from flagquantum.compiler.resource_analysis.resource_model import ComponentCost
 from flagquantum.drawer.components.component_score import component_register_score
 from flagquantum.drawer.registers.register_score_data import register_score_data
 from tools.development.component_ui_export import (

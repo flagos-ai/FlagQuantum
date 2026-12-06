@@ -12,11 +12,6 @@ from functools import cached_property
 from flagquantum.algorithms.chemistry.sparse.data import SparseChemistryData
 from flagquantum.algorithms.primitives.prepare_oracle import PrepareOracle
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.resource_model import (
-    ComponentCost,
-    CostCall,
-    GateCost,
-)
 from flagquantum.compiler.registers.bits.bitwise import _validate_wires
 from flagquantum.compiler.registers.comparison.less_equal import (
     less_equal_ir,
@@ -45,6 +40,11 @@ from flagquantum.compiler.registers.preparation.uniform_preparation import (
     uniform_preparation_requirements,
 )
 from flagquantum.compiler.registers.primitives.controlled_swap import controlled_swap_ir
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    CostCall,
+    GateCost,
+)
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.types.register_types import (
     quantum_bit_type,

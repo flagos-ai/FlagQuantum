@@ -7,12 +7,6 @@ import torch
 
 import flagquantum as fq
 from examples.algorithms.binary_field_arithmetic import FieldOperation
-from flagquantum.compiler._component_trace.call_graph import symbolic_call_graph
-from flagquantum.compiler._component_trace.resource_generalization import (
-    CliffordCall,
-    ControlledSwapCall,
-)
-from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
 from flagquantum.compiler.registers.primitives.controlled_swap import (
     controlled_swap_bit_ir,
     controlled_swap_ir,
@@ -22,6 +16,12 @@ from flagquantum.compiler.registers.primitives.swap import (
     swap_bit_ir,
     swap_register_ir,
 )
+from flagquantum.compiler.resource_analysis.call_graph import symbolic_call_graph
+from flagquantum.compiler.resource_analysis.resource_generalization import (
+    CliffordCall,
+    ControlledSwapCall,
+)
+from flagquantum.compiler.resource_analysis.symbolic_math import SymbolicInt
 from flagquantum.core.types.signatures import Signature
 
 pytestmark = pytest.mark.unit

@@ -10,8 +10,8 @@ from math import isfinite
 
 from flagquantum.core.ir.circuit import Instruction
 
-from ..._component_trace.resource_model import ComponentCost, CostCall
-from ..._component_trace.symbolic_math import SymbolicInt
+from ...resource_analysis.resource_model import ComponentCost, CostCall
+from ...resource_analysis.symbolic_math import SymbolicInt
 from ..arithmetic.arithmetic_resource_model import source_phase_add_cost
 from ..bits.bitwise import _validate_wires
 from ..resources.symbolic_resource_model import SymbolicResourceFormula

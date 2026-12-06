@@ -9,11 +9,11 @@ from typing import Literal
 
 from flagquantum.core.ir.circuit import Instruction
 
-from ..._component_trace.resource_generalization import (
+from ...resource_analysis.resource_generalization import (
     CliffordCall,
     arbitrary_clifford_cost_key,
 )
-from ..._component_trace.symbolic_math import SymbolicInt
+from ...resource_analysis.symbolic_math import SymbolicInt
 from ..bits.bitwise import xor_constant_ir
 from .register_bits import split_integer, split_register
 

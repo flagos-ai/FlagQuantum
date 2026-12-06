@@ -18,10 +18,10 @@ from flagquantum.algorithms.chemistry.first_quantization.potential_formula impor
 from flagquantum.algorithms.chemistry.first_quantization.projectile import (
     _projectile_prepare_declaration,
 )
-from flagquantum.compiler._component_trace.qec_gate_cost import QECGateCost
 from flagquantum.compiler.registers.resources.symbolic_resource_model import (
     SymbolicResourceFormula,
 )
+from flagquantum.compiler.resource_analysis.qec_gate_cost import QECGateCost
 from flagquantum.core.value_math import SymbolicInt, smax
 
 

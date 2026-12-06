@@ -23,7 +23,7 @@ from flagquantum.algorithms.primitives.rotation_resource_model import (
 from flagquantum.algorithms.primitives.sparse_rotation_preparation import (
     SparseRotationPreparation,
 )
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     ComponentCost,
     estimate_component_resources,
 )

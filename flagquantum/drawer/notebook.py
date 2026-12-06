@@ -9,12 +9,12 @@ from collections.abc import Callable, Mapping, Sequence
 from importlib import import_module
 from pathlib import Path
 
-from flagquantum.compiler._component_trace.call_graph import Node, SymbolicCallGraph
-from flagquantum.compiler._component_trace.resource_generalization import (
+from flagquantum.compiler.resource_analysis.call_graph import Node, SymbolicCallGraph
+from flagquantum.compiler.resource_analysis.resource_generalization import (
     DeclaredResourceCalls,
     ResourceCall,
 )
-from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
+from flagquantum.compiler.resource_analysis.symbolic_math import SymbolicInt
 from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.drawer.circuits.latex_figure import LatexFigure
 from flagquantum.drawer.components.component_graph import export_component_graph_dot

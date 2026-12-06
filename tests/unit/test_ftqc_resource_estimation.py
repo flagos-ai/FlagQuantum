@@ -22,10 +22,13 @@ from flagquantum.algorithms.chemistry.factorization.thc_resource_model import (
     select_thc_cost,
 )
 from flagquantum.algorithms.primitives.multiplexers import SelectTHC
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, GateCost
 from flagquantum.compiler.registers.resources.symbolic_resource_model import (
     SymbolicResourceFormula,
     source_qrom_resource_formula,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    GateCost,
 )
 from flagquantum.qec.resources.estimation import (
     estimate_ftqc_resources,

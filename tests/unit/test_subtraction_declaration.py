@@ -16,10 +16,6 @@ from typing import Any
 import pytest
 import sympy
 
-from flagquantum.compiler._component_trace.arithmetic_call import (
-    ArithmeticCall,
-    ArithmeticEncoding,
-)
 from flagquantum.compiler.registers.arithmetic.subtraction_component import (
     subtract_from_program,
     subtraction_program,
@@ -27,6 +23,10 @@ from flagquantum.compiler.registers.arithmetic.subtraction_component import (
 from flagquantum.compiler.registers.arithmetic.subtraction_declaration import (
     SubtractFromDeclaration,
     SubtractionDeclaration,
+)
+from flagquantum.compiler.resource_analysis.arithmetic_call import (
+    ArithmeticCall,
+    ArithmeticEncoding,
 )
 from flagquantum.core.types.register_types import (
     bounded_unsigned_register_type,

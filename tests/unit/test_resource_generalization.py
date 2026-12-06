@@ -2,11 +2,11 @@
 
 import pytest
 
-from flagquantum.compiler._component_trace.call_graph import (
+from flagquantum.compiler.resource_analysis.call_graph import (
     compose_cost_generalizer,
     symbolic_call_graph,
 )
-from flagquantum.compiler._component_trace.resource_generalization import (
+from flagquantum.compiler.resource_analysis.resource_generalization import (
     BookkeepingCall,
     ConjunctionCall,
     ControlledSwapCall,
@@ -20,8 +20,8 @@ from flagquantum.compiler._component_trace.resource_generalization import (
     ignore_allocation,
     ignore_register_partition,
 )
-from flagquantum.compiler._component_trace.resource_model import ComponentCost
-from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
+from flagquantum.compiler.resource_analysis.resource_model import ComponentCost
+from flagquantum.compiler.resource_analysis.symbolic_math import SymbolicInt
 
 pytestmark = pytest.mark.unit
 

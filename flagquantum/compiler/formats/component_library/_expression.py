@@ -7,7 +7,7 @@ import operator
 import re
 from typing import TYPE_CHECKING, TypeAlias
 
-from ...errors import SerializationError
+from ....errors import SerializationError
 
 if TYPE_CHECKING:
     from sympy import Expr, Poly

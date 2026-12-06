@@ -17,9 +17,6 @@ except ModuleNotFoundError as _reference_import_error:
 import pytest
 import torch
 
-from flagquantum.compiler._component_trace.program_call_graph import (
-    program_component_call_graph,
-)
 from flagquantum.compiler.registers.component_builder import (
     BindingCollection,
     ComponentProgramBuilder,
@@ -29,6 +26,9 @@ from flagquantum.compiler.registers.component_expansion import expand_component_
 from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.primitives.controlled_rotation import (
     controlled_z_power_ir,
+)
+from flagquantum.compiler.resource_analysis.program_call_graph import (
+    program_component_call_graph,
 )
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import (

@@ -8,10 +8,10 @@
 from dataclasses import fields
 from typing import cast
 
-from ..._component_trace.arithmetic_call import ArithmeticCall, ArithmeticEncoding
-from ..._component_trace.qec_gate_cost import query_qec_gate_cost
-from ..._component_trace.resource_generalization import ControlPattern
-from ..._component_trace.symbolic_math import SymbolicInt, smax
+from ...resource_analysis.arithmetic_call import ArithmeticCall, ArithmeticEncoding
+from ...resource_analysis.qec_gate_cost import query_qec_gate_cost
+from ...resource_analysis.resource_generalization import ControlPattern
+from ...resource_analysis.symbolic_math import SymbolicInt, smax
 from ..arithmetic.arithmetic_declarations import arithmetic_call_graph
 from ..control.control_predicate import ControlRegister
 from ..control.controlled_component_resource_model import (

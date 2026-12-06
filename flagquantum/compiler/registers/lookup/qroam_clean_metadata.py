@@ -17,7 +17,7 @@ from flagquantum.core.types.register_types import (
 from flagquantum.core.types.registers import Register, RegisterSide
 from flagquantum.core.types.signatures import Signature
 
-from ..._component_trace.symbolic_math import SymbolicInt, bit_length
+from ...resource_analysis.symbolic_math import SymbolicInt, bit_length
 from .source_qroam_clean import QroamCleanTable
 from .swap_with_zero import swap_with_zero_stages
 

@@ -22,13 +22,13 @@ import torch
 from examples.algorithms.programmable_rotation_array_catalog import (
     ProgrammableRotationArrayExample,
 )
-from flagquantum.compiler._component_trace.resource_model import (
-    GateCost,
-    estimate_component_resources,
-)
 from flagquantum.compiler.registers.lookup.source_qrom import source_qrom_workspace_size
 from flagquantum.compiler.registers.phase.programmable_rotation_array import (
     programmable_rotation_array_ir,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    GateCost,
+    estimate_component_resources,
 )
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.dynamic import DynamicCircuit

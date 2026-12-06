@@ -7,8 +7,8 @@
 from __future__ import annotations
 
 from ....core.value_math import SymbolicInt
-from ..._component_trace.qec_gate_cost import QECGateCost, query_qec_gate_cost
-from ..._component_trace.resource_generalization import ConjunctionCall
+from ...resource_analysis.qec_gate_cost import QECGateCost, query_qec_gate_cost
+from ...resource_analysis.resource_generalization import ConjunctionCall
 from ..arithmetic.constant_add_resource_model import (
     source_constant_add_resource_formula,
     source_controlled_constant_add_resource_formula,

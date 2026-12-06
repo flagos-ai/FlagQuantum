@@ -23,11 +23,6 @@ from flagquantum.algorithms.primitives.black_box_prepare import BlackBoxPrepare
 from flagquantum.algorithms.primitives.circuit_register_emitter import (
     CircuitRegisterEmitter,
 )
-from flagquantum.compiler._component_trace.resource_model import (
-    ComponentCost,
-    CostCall,
-    GateCost,
-)
 from flagquantum.compiler.registers.phase.cost_function_phasing import (
     RegisterPorts,
     cost_function_phasing_ir,
@@ -44,6 +39,11 @@ from flagquantum.compiler.registers.phase.qvr_zpow import (
 )
 from flagquantum.compiler.registers.phase.scaled_phase_addition import (
     scaled_phase_add_terms,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    CostCall,
+    GateCost,
 )
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.ecosystem.cirq._register_emitter import import_register_emitter

@@ -8,11 +8,6 @@ from __future__ import annotations
 
 from collections.abc import Hashable
 
-from flagquantum.compiler._component_trace.call_graph import (
-    SymbolicCallGraph,
-    symbolic_call_graph,
-)
-from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
 from flagquantum.compiler.registers.finite_field.inverse_model import (
     inverse_gate_model,
     inverse_junk_register_count,
@@ -21,6 +16,11 @@ from flagquantum.compiler.registers.finite_field.inverse_model import (
 from flagquantum.compiler.registers.finite_field.linear_resource_model import (
     source_binary_linear_resource_formula,
 )
+from flagquantum.compiler.resource_analysis.call_graph import (
+    SymbolicCallGraph,
+    symbolic_call_graph,
+)
+from flagquantum.compiler.resource_analysis.symbolic_math import SymbolicInt
 from flagquantum.core.types.registers import Register, RegisterSide
 from flagquantum.core.types.signatures import Signature
 from flagquantum.core.value_parameters import is_symbolic_value

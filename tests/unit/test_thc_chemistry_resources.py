@@ -38,7 +38,7 @@ from flagquantum.algorithms.chemistry.factorization.thc_resource_model import (
 from flagquantum.algorithms.chemistry.factorization.thc_uniform_preparation import (
     THCUniformPreparation,
 )
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     estimate_component_resources,
 )
 from tests.unit.test_first_quantization_resource_model import assert_source_model
@@ -98,7 +98,7 @@ def test_original_examples_and_rendered_costs():
 
 
 def test_tutorial_resource_generalization_is_local():
-    from flagquantum.compiler._component_trace.resource_generalization import (
+    from flagquantum.compiler.resource_analysis.resource_generalization import (
         BookkeepingCall,
         CliffordCall,
         ConjunctionCall,

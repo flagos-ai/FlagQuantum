@@ -16,17 +16,6 @@ from flagquantum.core.types.register_types import quantum_bit_type
 from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature
 
-from ...compiler._component_trace.call_graph import (
-    SymbolicCallGraph,
-    symbolic_call_graph,
-)
-from ...compiler._component_trace.gate_budget import legacy_gate_budget
-from ...compiler._component_trace.qec_gate_cost import QECGateCost, query_qec_gate_cost
-from ...compiler._component_trace.resource_generalization import (
-    CliffordCall,
-    PredicateControlledCall,
-)
-from ...compiler._component_trace.resource_model import ComponentCost
 from ...compiler.registers.bits.bitwise import on_each_ir
 from ...compiler.registers.bits.on_each import on_each_word_program
 from ...compiler.registers.component_adjoint import adjoint_component_hierarchy
@@ -48,6 +37,17 @@ from ...compiler.registers.primitives.controlled_rotation import controlled_rz_i
 from ...compiler.registers.primitives.controlled_rotation_component import (
     controlled_rz_program,
 )
+from ...compiler.resource_analysis.call_graph import (
+    SymbolicCallGraph,
+    symbolic_call_graph,
+)
+from ...compiler.resource_analysis.gate_budget import legacy_gate_budget
+from ...compiler.resource_analysis.qec_gate_cost import QECGateCost, query_qec_gate_cost
+from ...compiler.resource_analysis.resource_generalization import (
+    CliffordCall,
+    PredicateControlledCall,
+)
+from ...compiler.resource_analysis.resource_model import ComponentCost
 from ...core.ir.program import ProgramRecord
 from ...core.value_math import SymbolicInt, SymbolicReal, ceil, log2
 from ...core.value_math import acos as symbolic_acos

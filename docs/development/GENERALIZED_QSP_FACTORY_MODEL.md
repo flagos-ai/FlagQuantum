@@ -75,7 +75,7 @@ import torch
 import flagquantum as fq
 from flagquantum.algorithms.primitives.generalized_qsp import GeneralizedQSP
 from flagquantum.algorithms.primitives.generalized_qsp_model import source_generalized_qsp_cost
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     ComponentCost, GateCost, estimate_component_resources,
 )
 from flagquantum.compiler.registers.primitives.pauli_rotation import pauli_power_ir

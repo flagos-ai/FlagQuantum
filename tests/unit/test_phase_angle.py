@@ -11,7 +11,7 @@ import pytest
 import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
-from flagquantum.compiler.artifacts.phase_angle import PhaseAngle128 as Angle
+from flagquantum.compiler.operands.phase_angle import PhaseAngle128 as Angle
 from flagquantum.core.ir import Instruction
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic.execution import run_dynamic

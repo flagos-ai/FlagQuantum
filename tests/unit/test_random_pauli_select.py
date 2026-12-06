@@ -180,7 +180,7 @@ def test_original_foreign_factories_retain_transport_failures(depth: int) -> Non
     )
     from qualtran.serialization.bloq import bloqs_from_proto, bloqs_to_proto
 
-    from flagquantum.compiler.formats.legacy_component_library import (
+    from flagquantum.compiler.formats.component_library.library import (
         deserialize_component_library,
         serialize_component_library,
     )

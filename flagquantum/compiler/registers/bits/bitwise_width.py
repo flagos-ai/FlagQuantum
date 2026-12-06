@@ -9,14 +9,14 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 
-from ..._component_trace.arithmetic_call import ArithmeticCall
-from ..._component_trace.resource_generalization import (
+from ...resource_analysis.arithmetic_call import ArithmeticCall
+from ...resource_analysis.resource_generalization import (
     BookkeepingCall,
     CliffordCall,
     OnEachCall,
     ResourceCall,
 )
-from ..._component_trace.symbolic_math import SymbolicInt
+from ...resource_analysis.symbolic_math import SymbolicInt
 from ..arithmetic.arithmetic_declarations import arithmetic_callees
 from ..resources.through_call_width import through_call_width
 from .bitwise import xor_constant_ir, xor_ir

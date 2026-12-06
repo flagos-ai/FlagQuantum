@@ -20,13 +20,13 @@ import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum import Circuit
-from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
-from flagquantum.compiler._component_trace.resource_generalization import RotationCall
 from flagquantum.compiler.registers.primitives.pauli_rotation import (
     PauliAxis,
     pauli_power_ir,
     pauli_rotation_ir,
 )
+from flagquantum.compiler.resource_analysis.qec_gate_cost import query_qec_gate_cost
+from flagquantum.compiler.resource_analysis.resource_generalization import RotationCall
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.ecosystem.cirq._register_emitter import import_register_emitter
 from flagquantum.simulation.unitary import get_unitary
@@ -327,7 +327,7 @@ def test_actual_crz_named_capture_and_all_original_factories() -> None:
             from qualtran.resource_counting._bloq_counts import QECGatesCost
             from qualtran.resource_counting._costing import get_cost_value
 
-            from flagquantum.compiler._component_trace.resource_generalization import (
+            from flagquantum.compiler.resource_analysis.resource_generalization import (
                 ControlledZRotationCall,
             )
 

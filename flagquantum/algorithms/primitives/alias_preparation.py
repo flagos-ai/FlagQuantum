@@ -9,11 +9,6 @@ from collections.abc import Mapping
 
 from flagquantum.core.ir.circuit import Instruction
 
-from ...compiler._component_trace.resource_model import (
-    ComponentCost,
-    CostCall,
-    GateCost,
-)
 from ...compiler.registers.bits.bitwise import _validate_wires
 from ...compiler.registers.comparison.less_equal import (
     less_equal_ir,
@@ -30,6 +25,11 @@ from ...compiler.registers.preparation.uniform_preparation import (
     uniform_preparation_requirements,
 )
 from ...compiler.registers.primitives.controlled_swap import controlled_swap_ir
+from ...compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    CostCall,
+    GateCost,
+)
 from ...core.ir.program import ProgramRecord
 from .alias_sampling import AliasSamplingTable
 from .black_box_prepare import BlackBoxPrepare, PackedPrepareDeclaration

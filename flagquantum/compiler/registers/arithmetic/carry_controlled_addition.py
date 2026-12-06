@@ -7,9 +7,9 @@
 
 from flagquantum.core.ir.circuit import Instruction
 
-from ..._component_trace.trace import ComponentCall
 from ...artifacts.reversible_phase import ReversiblePhaseProgram
 from ...lowering.physical_trace import PhysicalTrace, lower_physical_trace
+from ...resource_analysis.trace import ComponentCall
 from ..finite_field.coefficients import ClassicalFieldCoefficient
 from ..finite_field.polynomial import _validate_registers
 from ..primitives._mixed_gates import _flip

@@ -8,8 +8,8 @@
 
 from flagquantum.core.ir.circuit import Instruction
 
-from ..._component_trace.resource_model import ComponentCost
-from ..._component_trace.symbolic_math import SymbolicInt
+from ...resource_analysis.resource_model import ComponentCost
+from ...resource_analysis.symbolic_math import SymbolicInt
 from ..bits.bitwise import _validate_wires
 from ..control.control_predicate import ControlRegister, bind_control_registers
 from ..control.controlled_component import controlled_component_ir

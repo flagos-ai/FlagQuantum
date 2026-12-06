@@ -5,15 +5,15 @@ import torch
 
 import flagquantum as fq
 from examples.algorithms.binary_field_arithmetic import FieldOperation
-from flagquantum.compiler._component_trace.qec_gate_cost import (
-    QECGateCost,
-    query_qec_gate_cost,
-)
 from flagquantum.compiler.registers.primitives.basis_state import (
     Basis,
     basis_effect_cost_key,
     basis_state_cost_key,
     basis_state_ir,
+)
+from flagquantum.compiler.resource_analysis.qec_gate_cost import (
+    QECGateCost,
+    query_qec_gate_cost,
 )
 from flagquantum.core.ir import Instruction
 

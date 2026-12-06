@@ -8,7 +8,7 @@
 from collections import Counter
 from math import prod
 
-from ..._component_trace.resource_model import ComponentCost, GateCost
+from ...resource_analysis.resource_model import ComponentCost, GateCost
 from .source_qrom import _uniform
 
 

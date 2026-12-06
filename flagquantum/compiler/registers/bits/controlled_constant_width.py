@@ -11,13 +11,13 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from dataclasses import replace
 
-from ..._component_trace.arithmetic_call import ArithmeticCall
-from ..._component_trace.resource_generalization import (
+from ...resource_analysis.arithmetic_call import ArithmeticCall
+from ...resource_analysis.resource_generalization import (
     BookkeepingCall,
     CliffordCall,
     ResourceCall,
 )
-from ..._component_trace.symbolic_math import SymbolicInt
+from ...resource_analysis.symbolic_math import SymbolicInt
 from ..arithmetic.arithmetic_declarations import arithmetic_callees
 from ..control.single_zero_control_width import single_zero_control_width
 from ..resources.through_call_width import through_call_width

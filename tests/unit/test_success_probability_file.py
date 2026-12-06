@@ -7,13 +7,19 @@ from pathlib import Path
 import pytest
 from sympy import Expr, Symbol
 
-from flagquantum.compiler._component_trace.call_graph import RawCallees, SymbolAllocator
-from flagquantum.compiler._component_trace.cost_query import (
+from flagquantum.compiler.resource_analysis.call_graph import (
+    RawCallees,
+    SymbolAllocator,
+)
+from flagquantum.compiler.resource_analysis.cost_query import (
     SUCCESS_PROBABILITY,
     query_component_cost,
     query_declared_success_probability,
 )
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, CostCall
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    CostCall,
+)
 from flagquantum.core.value_math import SymbolicReal
 from flagquantum.errors import CapabilityError
 

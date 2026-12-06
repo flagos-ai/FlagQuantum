@@ -2,7 +2,7 @@
 
 import pytest
 
-from flagquantum.compiler._component_trace.symbolic_math import (
+from flagquantum.compiler.resource_analysis.symbolic_math import (
     bit_length,
     ceil,
     floor,
@@ -53,7 +53,7 @@ def test_concrete_math_and_empty_extrema() -> None:
 
 
 def test_compiler_functions_share_core_authority() -> None:
-    from flagquantum.compiler._component_trace import symbolic_math
+    from flagquantum.compiler.resource_analysis import symbolic_math
     from flagquantum.core import value_math
 
     for name in ("ceil", "floor", "log2", "bit_length", "smax", "smin"):

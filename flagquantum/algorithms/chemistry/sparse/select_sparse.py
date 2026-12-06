@@ -18,11 +18,6 @@ from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.types.signatures import Signature
 
 from ....circuit import Circuit
-from ....compiler._component_trace.resource_model import (
-    ComponentCost,
-    CostCall,
-    GateCost,
-)
 from ....compiler.registers.bits.bitwise import _validate_wires
 from ....compiler.registers.control.control_predicate import ControlRegister
 from ....compiler.registers.control.control_predicate_resource_model import (
@@ -45,6 +40,11 @@ from ....compiler.registers.lookup.sparse_chemistry_select_component import (
 from ....compiler.registers.primitives.global_phase import (
     global_phase_ir,
     scalar_phase_ir,
+)
+from ....compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    CostCall,
+    GateCost,
 )
 from ....errors import ValidationError
 

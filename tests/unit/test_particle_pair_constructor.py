@@ -20,17 +20,17 @@ import pytest
 from flagquantum.algorithms.chemistry.first_quantization.resource_model import (
     source_prepare_ij_cost,
 )
-from flagquantum.compiler._component_trace.resource_model import (
-    estimate_component_resources,
-)
-from flagquantum.compiler.formats.legacy_component_library import (
+from flagquantum.compiler.formats.component_library.library import (
     deserialize_component_library,
     serialize_component_library,
 )
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     resolve_component_program,
 )
 from flagquantum.compiler.registers.layout.register_binding import bind_register_program
+from flagquantum.compiler.resource_analysis.resource_model import (
+    estimate_component_resources,
+)
 from flagquantum.core.ir.program import verify_program_record
 from flagquantum.ecosystem._first_quantization_component_library import (
     first_quantization_component_factories,

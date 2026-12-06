@@ -13,15 +13,15 @@ from numpy.typing import NDArray
 
 from flagquantum.core.types.registers import RegisterType
 
-from ...errors import SerializationError
-from ..registers.control.control_predicate import ControlRegister, IntegerEncoding
-from ._legacy_protobuf import message_factory, parse_message
-from .legacy_arguments import (
+from ....errors import SerializationError
+from ...registers.control.control_predicate import ControlRegister, IntegerEncoding
+from ._protobuf import message_factory, parse_message
+from .argument_codec import (
     _array_message,
     _read_array_argument,
     _write_array_argument,
 )
-from .legacy_register_types import (
+from .register_types import (
     _read_register_type,
     _register_type_message,
     _write_register_type,

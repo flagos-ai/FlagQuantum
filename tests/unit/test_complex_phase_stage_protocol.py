@@ -29,7 +29,7 @@ def test_pauli_controls_merge_existing_toffoli_clause_in_source_order(
     from qualtran import CtrlSpec, QBit, QUInt
     from qualtran.bloqs.basic_gates import Toffoli
 
-    from flagquantum.compiler.formats.legacy_component_arguments import (
+    from flagquantum.compiler.formats.component_library.arguments import (
         ControlSpecification,
     )
     from flagquantum.core.types.register_types import quantum_bit_type

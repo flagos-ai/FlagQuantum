@@ -20,9 +20,6 @@ from typing import Any
 import pytest
 import torch
 
-from flagquantum.compiler._component_trace.program_call_graph import (
-    program_component_call_graph,
-)
 from flagquantum.compiler.registers.component_builder import (
     BindingCollection,
     ComponentProgramBuilder,
@@ -43,6 +40,9 @@ from flagquantum.compiler.registers.layout.component_auto_partition import (
     auto_partition_component_program,
 )
 from flagquantum.compiler.registers.layout.register_binding import bind_register_program
+from flagquantum.compiler.resource_analysis.program_call_graph import (
+    program_component_call_graph,
+)
 from flagquantum.core.ir import Instruction
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
 from flagquantum.core.types.register_types import quantum_bit_type

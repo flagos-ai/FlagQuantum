@@ -24,7 +24,7 @@ The shortest ordinary append flow is:
 from math import pi
 from flagquantum import Circuit
 from flagquantum.algorithms.primitives.circuit_block_encoding import CircuitBlockEncoding
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, GateCost
+from flagquantum.compiler.resource_analysis.resource_model import ComponentCost, GateCost
 from flagquantum.core.ir import CircuitIR, Instruction
 
 snapshots = (

@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     resolve_component_program,
 )
 from flagquantum.compiler.registers.component_schedule import local_operation_order
@@ -167,7 +167,7 @@ def test_complete_custom_banks_and_source_resource_categories(
     from flagquantum.algorithms.chemistry.grid.potential_resource_model import (
         source_grid_pair_potential_cost,
     )
-    from flagquantum.compiler._component_trace.resource_model import (
+    from flagquantum.compiler.resource_analysis.resource_model import (
         estimate_component_resources,
     )
 

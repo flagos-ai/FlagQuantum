@@ -24,7 +24,7 @@ except ModuleNotFoundError as error:
 
 from flagquantum_validation.component_examples import ComponentExample
 
-from flagquantum.compiler._component_trace.call_graph import (
+from flagquantum.compiler.resource_analysis.call_graph import (
     SymbolAllocator,
     symbolic_call_graph,
     symbolic_call_graph_union,
@@ -277,8 +277,8 @@ def test_complete_original_library_graph(
 
 
 def test_native_resource_profile_reuses_owned_generalizers() -> None:
-    from flagquantum.compiler._component_trace.call_graph import RawCallees
-    from flagquantum.compiler._component_trace.resource_generalization import (
+    from flagquantum.compiler.resource_analysis.call_graph import RawCallees
+    from flagquantum.compiler.resource_analysis.resource_generalization import (
         BookkeepingCall,
         CliffordCall,
         PhaseCall,
@@ -316,10 +316,10 @@ def test_native_resource_profile_reuses_owned_generalizers() -> None:
 
 
 def test_native_profile_missing_capability_warns_and_keeps_leaf() -> None:
-    from flagquantum.compiler._component_trace.resource_generalization import (
+    from flagquantum.compiler.resource_analysis.resource_generalization import (
         ResourceCall,
     )
-    from flagquantum.compiler._component_trace.resource_model import ComponentCost
+    from flagquantum.compiler.resource_analysis.resource_model import ComponentCost
 
     missing = ComponentCost("Missing", 1)
 

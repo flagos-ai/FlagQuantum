@@ -6,8 +6,8 @@
 
 from typing import Literal
 
-from ..._component_trace.trace import ComponentCall, ComponentTrace
 from ...artifacts.reversible_phase import ReversiblePhaseOperation as Operation
+from ...resource_analysis.trace import ComponentCall, ComponentTrace
 from ..finite_field.coefficients import ClassicalFieldCoefficient
 from ..finite_field.polynomial import _validate_registers
 from ..layout.workspace import RegisterWorkspace

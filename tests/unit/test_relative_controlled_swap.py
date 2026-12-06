@@ -271,16 +271,16 @@ def test_outer_relative_swap_declaration_and_append(
     )
 
     from examples.algorithms.swap_network_catalog import RelativeSwapExample
-    from flagquantum.compiler._component_trace.resource_generalization import (
+    from flagquantum.compiler.registers.primitives.relative_controlled_swap import (
+        PositiveControlledSwapChild,
+    )
+    from flagquantum.compiler.resource_analysis.resource_generalization import (
         CliffordCall,
         ControlledSwapCall,
         ControlPredicateCall,
         PhaseCall,
     )
-    from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
-    from flagquantum.compiler.registers.primitives.relative_controlled_swap import (
-        PositiveControlledSwapChild,
-    )
+    from flagquantum.compiler.resource_analysis.symbolic_math import SymbolicInt
     from flagquantum.dynamic import DynamicCircuit
 
     base = CSwapApprox(width)

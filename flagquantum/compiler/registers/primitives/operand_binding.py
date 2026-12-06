@@ -1,7 +1,7 @@
 """Normalize typed operands for the existing register emitters."""
 
-from ...artifacts._operand_views import OperandDomain, admit_operand_identity
-from ...artifacts.operand_identity import OperandIdentity, OperandKind
+from ...operands._operand_views import OperandDomain, admit_operand_identity
+from ...operands.operand_identity import OperandIdentity, OperandKind
 from ..finite_field.coefficients import ClassicalFieldCoefficient
 from ._mixed_gates import _Control, _XBasisTarget
 

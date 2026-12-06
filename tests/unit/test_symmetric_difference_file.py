@@ -16,9 +16,6 @@ from pathlib import Path
 
 import pytest
 
-from flagquantum.compiler._component_trace.resource_model import (
-    estimate_component_resources,
-)
 from flagquantum.compiler.registers.comparison.compare_exchange import (
     source_compare_exchange_cost,
 )
@@ -35,6 +32,9 @@ from flagquantum.compiler.registers.sorting.bitonic_merge import (
 from flagquantum.compiler.registers.sorting.symmetric_difference_declaration import (
     source_symmetric_difference_cost,
     symmetric_difference_signature,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    estimate_component_resources,
 )
 from flagquantum.core.types.register_types import unsigned_register_type
 from tests.unit.source_example_protocols import source_example_protocols
@@ -73,14 +73,14 @@ def test_original_symbolic_t_bound_with_native_formula(equal_size: bool) -> None
     )
     from qualtran.resource_counting import QECGatesCost, get_cost_value
 
-    from flagquantum.compiler._component_trace.gate_budget import t_and_ccz_budget
-    from flagquantum.compiler._component_trace.symbolic_math import (
+    from flagquantum.compiler.registers.sorting.symmetric_difference_declaration import (
+        source_symmetric_difference_resource_formula,
+    )
+    from flagquantum.compiler.resource_analysis.gate_budget import t_and_ccz_budget
+    from flagquantum.compiler.resource_analysis.symbolic_math import (
         asymptotic_order,
         ceil,
         log2,
-    )
-    from flagquantum.compiler.registers.sorting.symmetric_difference_declaration import (
-        source_symmetric_difference_resource_formula,
     )
 
     source = (_symm_diff_equal_size_symb if equal_size else _symm_diff_symb).make()

@@ -14,13 +14,13 @@ from flagquantum.core.ir.circuit import Instruction
 from flagquantum.core.types.fixed_point import fixed_point_register_type
 from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
 
-from ...compiler._component_trace.call_graph import (
-    SymbolicCallGraph,
-    symbolic_call_graph,
-)
 from ...compiler.registers.bits.bitwise import on_each_ir
 from ...compiler.registers.phase.window_component import (
     rectangular_window_program as _rectangular_window_program,
+)
+from ...compiler.resource_analysis.call_graph import (
+    SymbolicCallGraph,
+    symbolic_call_graph,
 )
 from ...core.ir.program import ProgramRecord
 from ...core.value_math import SymbolicInt, SymbolicReal, ceil, log2, pi

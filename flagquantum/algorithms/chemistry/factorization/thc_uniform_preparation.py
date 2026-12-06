@@ -10,11 +10,6 @@ from dataclasses import dataclass
 from math import acos, pi, sin, sqrt
 
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.resource_model import (
-    ComponentCost,
-    CostCall,
-    GateCost,
-)
 from flagquantum.compiler.registers.bits.bitwise import _validate_wires
 from flagquantum.compiler.registers.comparison.equality import equality_constant_ir
 from flagquantum.compiler.registers.comparison.less_equal import (
@@ -35,6 +30,11 @@ from flagquantum.compiler.registers.preparation.prepare_reflection import (
     prepare_reflection_ir,
     prepare_reflection_requirements,
     source_uncontrolled_prepare_reflection_cost,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    CostCall,
+    GateCost,
 )
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.types.register_types import opaque_register_type, quantum_bit_type

@@ -24,9 +24,12 @@ from flagquantum.algorithms.estimation.mean_estimation_operator import (
     MeanEstimationOperator,
 )
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, GateCost
 from flagquantum.compiler.registers.resources.symbolic_resource_model import (
     SymbolicResourceFormula,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    GateCost,
 )
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.types.register_types import (

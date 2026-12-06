@@ -10,12 +10,6 @@ from collections.abc import Hashable
 
 from sympy import Symbol
 
-from flagquantum.compiler._component_trace.call_graph import (
-    SymbolicCallGraph,
-    symbolic_call_graph,
-)
-from flagquantum.compiler._component_trace.resource_generalization import CliffordCall
-from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
 from flagquantum.compiler.registers.finite_field.field_linear import (
     source_gf2_square_resource_bound,
 )
@@ -25,6 +19,12 @@ from flagquantum.compiler.registers.finite_field.linear_resource_model import (
 from flagquantum.compiler.registers.resources.symbolic_resource_model import (
     SymbolicResourceFormula,
 )
+from flagquantum.compiler.resource_analysis.call_graph import (
+    SymbolicCallGraph,
+    symbolic_call_graph,
+)
+from flagquantum.compiler.resource_analysis.resource_generalization import CliffordCall
+from flagquantum.compiler.resource_analysis.symbolic_math import SymbolicInt
 from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature
 from flagquantum.simulation.classical.finite_field.addition import binary_field_encoding

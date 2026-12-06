@@ -12,7 +12,6 @@ from flagquantum.algorithms.many_body.hubbard.qubitization_resource_model import
     source_hubbard_spin_up_formula,
 )
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, GateCost
 from flagquantum.compiler.registers.bits.bitwise import _validate_wires
 from flagquantum.compiler.registers.layout.partition import (
     RegisterLayout,
@@ -24,6 +23,10 @@ from flagquantum.compiler.registers.lookup.unary_iteration import (
 from flagquantum.compiler.registers.primitives.and_compute import (
     and_compute_ir,
     and_uncompute_ir,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    GateCost,
 )
 from flagquantum.core.classical.control import validate_classical_control
 from flagquantum.core.ir.circuit import CircuitIR, Instruction

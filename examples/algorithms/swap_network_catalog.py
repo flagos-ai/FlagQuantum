@@ -14,23 +14,6 @@ from typing import Any
 from numpy.typing import NDArray
 
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.call_graph import (
-    SymbolicCallGraph,
-    symbolic_call_graph,
-)
-from flagquantum.compiler._component_trace.resource_decomposition import (
-    decomposed_resource_callees,
-)
-from flagquantum.compiler._component_trace.resource_generalization import (
-    CliffordCall,
-    ControlledSwapCall,
-    ControlPredicateCall,
-)
-from flagquantum.compiler._component_trace.resource_model import ComponentCost
-from flagquantum.compiler._component_trace.resource_width import (
-    query_resource_logical_width,
-)
-from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
 from flagquantum.compiler.registers.control.control_predicate import ControlRegister
 from flagquantum.compiler.registers.lookup.multiplexed_swap import MultiplexedSwapLayout
 from flagquantum.compiler.registers.lookup.swap_with_zero import (
@@ -49,6 +32,23 @@ from flagquantum.compiler.registers.primitives.relative_controlled_swap import (
 from flagquantum.compiler.registers.primitives.relative_controlled_swap import (
     relative_swap_signature as relative_swap_signature,
 )
+from flagquantum.compiler.resource_analysis.call_graph import (
+    SymbolicCallGraph,
+    symbolic_call_graph,
+)
+from flagquantum.compiler.resource_analysis.resource_decomposition import (
+    decomposed_resource_callees,
+)
+from flagquantum.compiler.resource_analysis.resource_generalization import (
+    CliffordCall,
+    ControlledSwapCall,
+    ControlPredicateCall,
+)
+from flagquantum.compiler.resource_analysis.resource_model import ComponentCost
+from flagquantum.compiler.resource_analysis.resource_width import (
+    query_resource_logical_width,
+)
+from flagquantum.compiler.resource_analysis.symbolic_math import SymbolicInt
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.types.register_types import (
     bounded_unsigned_register_type,

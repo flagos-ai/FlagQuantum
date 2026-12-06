@@ -11,10 +11,6 @@ from flagquantum.algorithms.optimization.kxor.kikuchi_guiding_state import (
     GuidingState,
     ProbabilisticUncompute,
 )
-from flagquantum.compiler._component_trace.call_graph import (
-    SymbolicCallGraph,
-    symbolic_call_graph,
-)
 from flagquantum.compiler.registers.comparison.half_ordering import (
     source_unsigned_half_less_than_calls,
 )
@@ -26,6 +22,10 @@ from flagquantum.compiler.registers.sorting.in_place_sort_declaration import (
 )
 from flagquantum.compiler.registers.sorting.sorted_duplicates_resource_model import (
     source_unsigned_sorted_duplicates_calls,
+)
+from flagquantum.compiler.resource_analysis.call_graph import (
+    SymbolicCallGraph,
+    symbolic_call_graph,
 )
 from flagquantum.core.value_math import SymbolicInt
 

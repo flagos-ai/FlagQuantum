@@ -6,7 +6,7 @@
 
 from sympy import Symbol
 
-from ..._component_trace.symbolic_math import SymbolicInt
+from ...resource_analysis.symbolic_math import SymbolicInt
 
 
 def source_arcsine_toffoli_count(

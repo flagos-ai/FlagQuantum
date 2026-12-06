@@ -222,7 +222,7 @@ def test_colliding_source_root_filename_keeps_both_dependency_bodies() -> None:
         ComponentFunction,
         dependency_graph,
     )
-    from flagquantum.compiler._component_trace.program_call_graph import (
+    from flagquantum.compiler.resource_analysis.program_call_graph import (
         program_component_call_graph,
     )
 

@@ -24,7 +24,7 @@ from flagquantum.algorithms.cryptography.elliptic_curve_phase_estimation import 
     EllipticCurvePhaseEstimation,
 )
 from flagquantum.algorithms.cryptography.elliptic_curve_point import ECPoint
-from flagquantum.compiler._component_trace.call_graph import SymbolAllocator
+from flagquantum.compiler.resource_analysis.call_graph import SymbolAllocator
 
 if TYPE_CHECKING:
     from qualtran.bloqs.cryptography._factoring_shims import MeasureQFT

@@ -14,7 +14,7 @@ from flagquantum.algorithms.primitives.gradient_givens import (
     gradient_givens_on,
     gradient_givens_signature,
 )
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     estimate_component_resources,
 )
 from flagquantum.core.ir import Instruction

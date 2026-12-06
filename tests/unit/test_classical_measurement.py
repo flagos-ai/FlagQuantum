@@ -269,12 +269,12 @@ def test_complete_complex_measurement_channels_and_copy_erasure_all_branches() -
     from qualtran.resource_counting import QECGatesCost, get_cost_value
 
     from examples.algorithms.classical_measurement_values import ClearCopiedWork
-    from flagquantum.compiler._component_trace.gate_budget import t_and_ccz_budget
-    from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
-    from flagquantum.compiler._component_trace.resource_generalization import (
+    from flagquantum.compiler.registers.primitives.measurement import measure_x_clear_ir
+    from flagquantum.compiler.resource_analysis.gate_budget import t_and_ccz_budget
+    from flagquantum.compiler.resource_analysis.qec_gate_cost import query_qec_gate_cost
+    from flagquantum.compiler.resource_analysis.resource_generalization import (
         MeasurementCall,
     )
-    from flagquantum.compiler.registers.primitives.measurement import measure_x_clear_ir
     from flagquantum.dynamic import DynamicCircuit
     from tests.unit.measurement_checks import forced_branch
 

@@ -65,18 +65,6 @@ class PhysicalInstructionRecord:
     dependency_kinds: tuple[str, ...]
 
 
-def _topology_identity(coupling: CouplingMap | DirectedCouplingMap) -> str:
-    if isinstance(coupling, DirectedCouplingMap):
-        return coupling.topology_identity
-    payload = {
-        "n_wires": coupling.n_qubits,
-        "edges": coupling.edges,
-        "direction_semantics": "undirected",
-    }
-    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
-
-
 def _coupling_allows_instruction(
     coupling: CouplingMap | DirectedCouplingMap,
     opcode: str,
@@ -405,7 +393,7 @@ class PhysicalCircuitPlan:
                 raise PhysicalPlanError(
                     "physical plan coupling map is invalid"
                 ) from error
-            if _topology_identity(recorded_coupling) != self.topology_identity:
+            if recorded_coupling.topology_identity != self.topology_identity:
                 raise PhysicalPlanError(
                     "physical plan coupling map does not match topology identity"
                 )
@@ -1032,7 +1020,7 @@ def build_physical_circuit_plan(
             raise PhysicalPlanError(
                 "topology-legalized plans require the exact coupling map"
             )
-        if _topology_identity(coupling_map) != topology.topology_identity:
+        if coupling_map.topology_identity != topology.topology_identity:
             raise PhysicalPlanError(
                 "coupling map does not match topology legalization identity"
             )

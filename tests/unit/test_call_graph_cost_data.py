@@ -11,13 +11,13 @@ from xml.etree import ElementTree
 import pytest
 from sympy import Symbol
 
-from flagquantum.compiler._component_trace.cost_query import (
+from flagquantum.compiler.resource_analysis.cost_query import (
     GATE_COST,
     PEAK_LOGICAL_QUBITS,
     query_component_costs,
 )
-from flagquantum.compiler._component_trace.qec_gate_cost import QECGateCost
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.qec_gate_cost import QECGateCost
+from flagquantum.compiler.resource_analysis.resource_model import (
     ComponentCost,
     CostCall,
     GateCost,

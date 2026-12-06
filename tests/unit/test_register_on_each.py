@@ -19,20 +19,20 @@ import torch
 
 import flagquantum as fq
 from examples.algorithms.binary_field_arithmetic import FieldOperation
-from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
-from flagquantum.compiler._component_trace.resource_generalization import (
-    CliffordCall,
-    OnEachCall,
-    RotationCall,
-)
-from flagquantum.compiler._component_trace.selected_call_count import (
-    count_selected_calls,
-)
 from flagquantum.compiler.registers.bits.bitwise import bitwise_not_ir, on_each_ir
 from flagquantum.compiler.registers.bits.on_each import on_each_word_program
 from flagquantum.compiler.registers.component_gate_function import bit_gate_function
 from flagquantum.compiler.registers.component_graph import iter_component_calls
 from flagquantum.compiler.registers.layout.register_binding import bind_register_program
+from flagquantum.compiler.resource_analysis.qec_gate_cost import query_qec_gate_cost
+from flagquantum.compiler.resource_analysis.resource_generalization import (
+    CliffordCall,
+    OnEachCall,
+    RotationCall,
+)
+from flagquantum.compiler.resource_analysis.selected_call_count import (
+    count_selected_calls,
+)
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import FunctionRecord, verify_program_record
 from flagquantum.core.types.register_types import unsigned_register_type
@@ -288,7 +288,7 @@ def test_concrete_dtypes_and_actual_phase_adjoint(
     from qualtran.resource_counting._costing import get_cost_value
     from qualtran.resource_counting._qubit_counts import QubitCount
 
-    from flagquantum.compiler._component_trace.resource_generalization import PhaseCall
+    from flagquantum.compiler.resource_analysis.resource_generalization import PhaseCall
     from flagquantum.core.types.fixed_point import fixed_point_register_type
     from flagquantum.core.types.register_types import (
         ones_complement_register_type,

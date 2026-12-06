@@ -19,17 +19,11 @@ import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum import Circuit
-from flagquantum.compiler._component_trace.always import AlwaysCall
-from flagquantum.compiler._component_trace.call_graph import (
-    SymbolAllocator,
-    symbolic_call_graph,
-)
-from flagquantum.compiler._component_trace.resource_generalization import CliffordCall
-from flagquantum.compiler.formats.legacy_component_library import (
+from flagquantum.compiler.formats.component_library.library import (
     deserialize_component_library,
     serialize_component_library,
 )
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     ResolvedArgument,
     resolve_component_program,
 )
@@ -38,6 +32,12 @@ from flagquantum.compiler.registers.layout.register_binding import bind_register
 from flagquantum.compiler.registers.primitives.always_component import (
     always_component_program,
 )
+from flagquantum.compiler.resource_analysis.always import AlwaysCall
+from flagquantum.compiler.resource_analysis.call_graph import (
+    SymbolAllocator,
+    symbolic_call_graph,
+)
+from flagquantum.compiler.resource_analysis.resource_generalization import CliffordCall
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
 from flagquantum.core.types.registers import Register
@@ -86,15 +86,15 @@ def test_generic_wrapper_delegates_original_direct_graph_without_child_edge(
 
     from qualtran.resource_counting import QECGatesCost, get_cost_value
 
-    from flagquantum.compiler._component_trace.cost_query import (
+    from flagquantum.compiler.resource_analysis.cost_query import (
         CostMetric,
         query_component_cost,
     )
-    from flagquantum.compiler._component_trace.qec_gate_cost import (
+    from flagquantum.compiler.resource_analysis.qec_gate_cost import (
         QECGateCost,
         query_qec_gate_cost,
     )
-    from flagquantum.compiler._component_trace.resource_generalization import (
+    from flagquantum.compiler.resource_analysis.resource_generalization import (
         ControlledSwapCall,
     )
 
@@ -219,7 +219,7 @@ def test_actual_foreign_wrapper_references_resolve_to_existing_child_body(
 
 
 def test_undeclared_typed_child_stays_logical_until_body_replacement() -> None:
-    from flagquantum.compiler._component_trace.program_cost_query import (
+    from flagquantum.compiler.resource_analysis.program_cost_query import (
         query_program_qec_gate_cost,
     )
     from flagquantum.core.types.signatures import Signature

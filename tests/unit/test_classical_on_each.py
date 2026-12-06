@@ -355,8 +355,8 @@ def test_noncontiguous_append_stream_tensor_complex_phases_inverse_and_models(in
 
     import flagquantum as fq
     from examples.algorithms.classical_on_each_values import EachBitXZ, evaluate_word
-    from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
-    from flagquantum.compiler._component_trace.resource_generalization import (
+    from flagquantum.compiler.resource_analysis.qec_gate_cost import query_qec_gate_cost
+    from flagquantum.compiler.resource_analysis.resource_generalization import (
         CliffordCall,
         OnEachCall,
     )

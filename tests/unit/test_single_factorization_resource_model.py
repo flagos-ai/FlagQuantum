@@ -22,7 +22,7 @@ from flagquantum.algorithms.chemistry.factorization.single_factorization_resourc
     source_single_factorization_select_cost,
     source_single_factorization_select_signature,
 )
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     estimate_component_resources,
 )
 

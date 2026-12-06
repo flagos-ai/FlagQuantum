@@ -23,15 +23,6 @@ from flagquantum.algorithms.primitives.measure_qft import (
     source_measure_qft_cost,
     source_measure_qft_symbolic_formula,
 )
-from flagquantum.compiler._component_trace.qec_gate_cost import (
-    QECGateCost,
-    query_qec_gate_cost,
-)
-from flagquantum.compiler._component_trace.resource_generalization import (
-    ConjunctionCall,
-    ControlPattern,
-    ControlPredicateCall,
-)
 from flagquantum.compiler.registers.bits.xor_resource_model import (
     source_xor_resource_formula,
 )
@@ -56,6 +47,15 @@ from flagquantum.compiler.registers.modular.montgomery_resource_model import (
 from flagquantum.compiler.registers.modular.subtraction_resource_model import (
     source_modular_negation_qec_cost,
     source_modular_subtraction_qec_cost,
+)
+from flagquantum.compiler.resource_analysis.qec_gate_cost import (
+    QECGateCost,
+    query_qec_gate_cost,
+)
+from flagquantum.compiler.resource_analysis.resource_generalization import (
+    ConjunctionCall,
+    ControlPattern,
+    ControlPredicateCall,
 )
 from flagquantum.core.types.registers import RegisterType
 from flagquantum.core.value_math import SymbolicInt

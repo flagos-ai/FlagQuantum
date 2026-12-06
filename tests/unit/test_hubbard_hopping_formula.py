@@ -20,7 +20,7 @@ from flagquantum.algorithms.many_body.hubbard.resource_model import (
     source_hubbard_hopping_tile_cost,
     source_hubbard_hopping_tile_formula,
 )
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     estimate_component_resources,
 )
 from tests.unit.test_hubbard_hopping_symbols import frozen_source as frozen_source

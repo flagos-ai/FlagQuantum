@@ -15,12 +15,12 @@ from flagquantum.core.classical.control import is_classical_control_instruction
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 
 from ...circuit import Circuit
-from ...compiler._component_trace.call_graph import (
+from ...compiler.registers.bits.bitwise import _validate_wires
+from ...compiler.registers.layout.partition import RegisterLayout, partition_register
+from ...compiler.resource_analysis.call_graph import (
     SymbolicCallGraph,
     symbolic_call_graph,
 )
-from ...compiler.registers.bits.bitwise import _validate_wires
-from ...compiler.registers.layout.partition import RegisterLayout, partition_register
 from ...core.value_math import SymbolicInt, SymbolicReal
 from ...dynamic import DynamicCircuit
 from ...simulation.numerics.hamiltonian_qsp_coefficients import (

@@ -18,9 +18,6 @@ import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.program_call_graph import (
-    program_component_call_graph,
-)
 from flagquantum.compiler.registers.arithmetic.controlled_add_resource_model import (
     source_controlled_add_resource_formula,
 )
@@ -28,6 +25,9 @@ from flagquantum.compiler.registers.arithmetic.controlled_addition_component imp
     controlled_addition_program,
 )
 from flagquantum.compiler.registers.layout.register_binding import bind_register_program
+from flagquantum.compiler.resource_analysis.program_call_graph import (
+    program_component_call_graph,
+)
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
 from flagquantum.core.types.registers import RegisterType

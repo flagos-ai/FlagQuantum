@@ -7,13 +7,6 @@
 from dataclasses import dataclass
 
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.call_graph import (
-    SymbolicCallGraph,
-    symbolic_call_graph,
-)
-from flagquantum.compiler._component_trace.resource_generalization import RotationCall
-from flagquantum.compiler._component_trace.resource_model import ComponentCost
-from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
 from flagquantum.compiler.registers.arithmetic.arithmetic_resource_model import (
     source_phase_add_cost,
 )
@@ -40,6 +33,13 @@ from flagquantum.compiler.registers.phase.scaled_phase_addition import (
 from flagquantum.compiler.registers.resources.symbolic_resource_model import (
     SymbolicResourceFormula,
 )
+from flagquantum.compiler.resource_analysis.call_graph import (
+    SymbolicCallGraph,
+    symbolic_call_graph,
+)
+from flagquantum.compiler.resource_analysis.resource_generalization import RotationCall
+from flagquantum.compiler.resource_analysis.resource_model import ComponentCost
+from flagquantum.compiler.resource_analysis.symbolic_math import SymbolicInt
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.types.signatures import Signature
 

@@ -21,8 +21,8 @@ from typing import Literal
 import pytest
 from sympy import Symbol
 
-from flagquantum.compiler._component_trace.arithmetic_call import ArithmeticCall
-from flagquantum.compiler._component_trace.resource_generalization import (
+from flagquantum.compiler.resource_analysis.arithmetic_call import ArithmeticCall
+from flagquantum.compiler.resource_analysis.resource_generalization import (
     CliffordCall,
     PredicateControlledCall,
 )

@@ -17,13 +17,13 @@ from flagquantum.algorithms.chemistry.sparse.prepare import (
     PrepareSparseChemistry,
 )
 from flagquantum.algorithms.chemistry.sparse.walk import SparseChemistryWalk
-from flagquantum.compiler._component_trace.resource_comparison import (
-    count_emitted_instructions,
-)
 from flagquantum.compiler.registers.layout.partition import partition_register
 from flagquantum.compiler.registers.preparation.prepare_reflection import (
     prepare_reflection_ir,
     prepare_reflection_requirements,
+)
+from flagquantum.compiler.resource_analysis.resource_comparison import (
+    count_emitted_instructions,
 )
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.qec.resources.estimation import estimate_ftqc_resources

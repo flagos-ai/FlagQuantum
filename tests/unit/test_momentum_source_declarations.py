@@ -23,11 +23,11 @@ from flagquantum.algorithms.chemistry.first_quantization.nu_resource_model impor
     source_nu_gate_cost,
     source_nu_resource_formula,
 )
-from flagquantum.compiler.formats.legacy_component_library import (
+from flagquantum.compiler.formats.component_library.library import (
     deserialize_component_library,
     serialize_component_library,
 )
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     resolve_component_program,
 )
 from flagquantum.compiler.registers.component_definition_match import _named_definitions

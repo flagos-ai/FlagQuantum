@@ -15,15 +15,6 @@ from flagquantum.algorithms.primitives._block_binding import (
 )
 from flagquantum.algorithms.primitives.complex_phase_oracle import ComplexPhaseOracle
 from flagquantum.circuit import Circuit, _CircuitOperation
-from flagquantum.compiler._component_trace.call_graph import (
-    SymbolicCallGraph,
-    symbolic_call_graph,
-)
-from flagquantum.compiler._component_trace.qec_gate_cost import QECGateCost
-from flagquantum.compiler._component_trace.resource_model import (
-    ComponentCost,
-    estimate_component_resources,
-)
 from flagquantum.compiler.registers.component_control import quantum_control_signature
 from flagquantum.compiler.registers.preparation.prepare_reflection import (
     prepare_reflection_ir,
@@ -32,6 +23,15 @@ from flagquantum.compiler.registers.preparation.prepare_reflection import (
 )
 from flagquantum.compiler.registers.resources.symbolic_resource_model import (
     SymbolicResourceFormula,
+)
+from flagquantum.compiler.resource_analysis.call_graph import (
+    SymbolicCallGraph,
+    symbolic_call_graph,
+)
+from flagquantum.compiler.resource_analysis.qec_gate_cost import QECGateCost
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    estimate_component_resources,
 )
 from flagquantum.core.ir.circuit import CircuitIR
 from flagquantum.core.types.register_types import quantum_bit_type

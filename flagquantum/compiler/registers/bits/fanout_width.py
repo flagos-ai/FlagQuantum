@@ -9,13 +9,13 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 
-from ..._component_trace.resource_generalization import (
+from ...resource_analysis.resource_generalization import (
     BookkeepingCall,
     CliffordCall,
     FanoutCall,
     ResourceCall,
 )
-from ..._component_trace.symbolic_math import SymbolicInt
+from ...resource_analysis.symbolic_math import SymbolicInt
 from ..resources.through_call_width import through_call_width
 from .bitwise import fanout_ir
 

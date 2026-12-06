@@ -6,7 +6,7 @@
 
 from ....core.value_math import SymbolicInt
 from ....core.value_parameters import is_symbolic_value
-from ..._component_trace.qec_gate_cost import QECGateCost
+from ...resource_analysis.qec_gate_cost import QECGateCost
 from ..arithmetic.constant_add_resource_model import (
     source_constant_add_resource_formula,
     source_controlled_constant_add_resource_formula,

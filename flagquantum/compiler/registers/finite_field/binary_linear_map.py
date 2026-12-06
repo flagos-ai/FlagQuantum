@@ -9,9 +9,9 @@ from math import gcd
 from flagquantum.core.ir.circuit import Instruction
 from flagquantum.core.types._binary_matrix import BinaryMatrix
 
-from ..._component_trace.trace import ComponentCall
 from ...artifacts.reversible_phase import ReversiblePhaseProgram
 from ...lowering.physical_trace import PhysicalTrace, lower_physical_trace
+from ...resource_analysis.trace import ComponentCall
 from ._physical_calls import append_field_call
 from .field_multiplication import (
     _field_plu,

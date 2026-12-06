@@ -9,7 +9,7 @@ from collections.abc import Mapping
 import numpy as np
 import sympy
 
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     ComponentFactory,
     ResolvedArgument,
 )

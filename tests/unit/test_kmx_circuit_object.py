@@ -9,7 +9,6 @@ from struct import pack_into
 
 import pytest
 
-from flagquantum.compiler.artifacts.phase_angle import PhaseAngle128
 from flagquantum.compiler.artifacts.reaction_depth import reaction_depth_for_operations
 from flagquantum.compiler.artifacts.reversible_phase import ReversiblePhaseOperation
 from flagquantum.compiler.formats.kmb import (
@@ -25,6 +24,7 @@ from flagquantum.compiler.formats.kmx.kmx_circuit import (
     read_kmb_circuit,
     read_kmx_circuit,
 )
+from flagquantum.compiler.operands.phase_angle import PhaseAngle128
 
 pytestmark = pytest.mark.unit
 

@@ -30,9 +30,12 @@ from flagquantum.algorithms.primitives.textbook_phase_estimation import (
     TextbookPhaseEstimation,
 )
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, GateCost
 from flagquantum.compiler.registers.primitives.circuit_binding import (
     bind_primitive_circuit,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    GateCost,
 )
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.types.signatures import Signature

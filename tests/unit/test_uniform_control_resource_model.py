@@ -46,12 +46,12 @@ def test_all_source_categories_and_lifetimes_in_both_directions(count, values, l
 
 @pytest.mark.parametrize("values", PATTERNS[1:])
 def test_each_initial_h_retains_a_separate_predicate_model(values):
-    from flagquantum.compiler._component_trace.compound_control_resource import (
-        CONTROLLED_HADAMARD_COST,
-    )
     from flagquantum.compiler.registers.control.control_predicate import ControlRegister
     from flagquantum.compiler.registers.control.controlled_component_resource_model import (
         controlled_component_cost,
+    )
+    from flagquantum.compiler.resource_analysis.compound_control_resource import (
+        CONTROLLED_HADAMARD_COST,
     )
 
     child = estimate_ftqc_resources(

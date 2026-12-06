@@ -8,11 +8,11 @@ from examples.algorithms.classical_tensor_crosscheck import (
     crosscheck_program,
     crosscheck_values,
 )
-from flagquantum.compiler._component_trace.call_graph import (
+from flagquantum.compiler.resource_analysis.call_graph import (
     SymbolicCallGraph,
     symbolic_call_graph,
 )
-from flagquantum.compiler._component_trace.resource_generalization import CliffordCall
+from flagquantum.compiler.resource_analysis.resource_generalization import CliffordCall
 from flagquantum.core.types.signatures import Signature
 from flagquantum.drawer.registers.register_score import (
     RegisterStep,

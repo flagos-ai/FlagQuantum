@@ -27,13 +27,10 @@ from examples.algorithms.resource_interchange_catalog import (
     uniform_preparation_qref,
 )
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.call_graph import symbolic_call_graph
-from flagquantum.compiler._component_trace.gate_budget import legacy_gate_budget
-from flagquantum.compiler._component_trace.resource_model import GateCost
-from flagquantum.compiler.formats.legacy_component_export import (
+from flagquantum.compiler.formats.component_library.export import (
     component_entry_from_program,
 )
-from flagquantum.compiler.formats.legacy_component_library import (
+from flagquantum.compiler.formats.component_library.library import (
     ComponentDeclaration,
     ComponentLibrary,
     ComponentLibraryEntry,
@@ -48,6 +45,9 @@ from flagquantum.compiler.formats.qref import (
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.component_gate_function import bit_gate_function
 from flagquantum.compiler.registers.layout.register_binding import bind_register_program
+from flagquantum.compiler.resource_analysis.call_graph import symbolic_call_graph
+from flagquantum.compiler.resource_analysis.gate_budget import legacy_gate_budget
+from flagquantum.compiler.resource_analysis.resource_model import GateCost
 from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.core.types.register_types import (
     opaque_register_type,

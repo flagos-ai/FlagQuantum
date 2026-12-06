@@ -22,7 +22,7 @@ from flagquantum.algorithms.chemistry.factorization.double_factorization_prepare
     source_double_factorization_outer_prepare_cost,
     source_double_factorization_outer_prepare_signature,
 )
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     estimate_component_resources,
 )
 from tests.unit.test_single_factorization_resource_model import _assert_model

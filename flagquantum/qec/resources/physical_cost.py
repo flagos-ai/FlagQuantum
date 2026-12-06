@@ -9,7 +9,7 @@
 from dataclasses import dataclass
 from functools import cached_property, lru_cache
 
-from ...compiler._component_trace.resource_model import ModeledResources
+from ...compiler.resource_analysis.resource_model import ModeledResources
 from .ccz_to_t_factory import CCZToTFactory
 from .data_block import DataBlock, DataLayout
 from .data_layout import RoutingDataLayout, SurfaceCodeDataLayout

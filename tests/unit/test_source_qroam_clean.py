@@ -19,9 +19,6 @@ from typing import Any
 import pytest
 import torch
 
-from flagquantum.compiler._component_trace.resource_model import (
-    estimate_component_resources,
-)
 from flagquantum.compiler.registers.lookup.qroam_resource_model import (
     source_qroam_clean_cost,
     source_qroam_measurement_erase_cost,
@@ -31,6 +28,9 @@ from flagquantum.compiler.registers.lookup.source_qroam_clean import (
     optimal_qroam_clean_log_block_size,
     source_qroam_clean_ir,
     source_qroam_clean_uncompute_ir,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    estimate_component_resources,
 )
 from flagquantum.core.ir import Instruction
 from tests.unit.measurement_checks import certified_and_channel_map, forced_branch

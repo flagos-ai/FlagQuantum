@@ -10,11 +10,6 @@ from dataclasses import dataclass
 from math import acos
 
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.call_graph import (
-    SymbolicCallGraph,
-    symbolic_call_graph,
-)
-from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
 from flagquantum.compiler.registers.preparation.uniform_preparation import (
     _odd_factor,
     uniform_preparation_ir,
@@ -29,6 +24,11 @@ from flagquantum.compiler.registers.preparation.uniform_preparation_resource_mod
 from flagquantum.compiler.registers.resources.symbolic_resource_model import (
     SymbolicResourceFormula,
 )
+from flagquantum.compiler.resource_analysis.call_graph import (
+    SymbolicCallGraph,
+    symbolic_call_graph,
+)
+from flagquantum.compiler.resource_analysis.symbolic_math import SymbolicInt
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.types.signatures import Signature
 

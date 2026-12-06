@@ -15,7 +15,7 @@ import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum import Circuit
-from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
+from flagquantum.compiler.resource_analysis.qec_gate_cost import query_qec_gate_cost
 from tests.unit.atomic_register_fixtures import AtomicRegisterFixture, AtomKind
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

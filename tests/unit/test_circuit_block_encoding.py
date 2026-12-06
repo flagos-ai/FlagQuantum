@@ -20,11 +20,11 @@ from flagquantum import Circuit
 from flagquantum.algorithms.primitives.circuit_block_encoding import (
     CircuitBlockEncoding,
 )
-from flagquantum.compiler._component_trace.resource_model import ComponentCost
 from flagquantum.compiler.registers.primitives.and_compute import (
     and_compute_ir,
     and_uncompute_ir,
 )
+from flagquantum.compiler.resource_analysis.resource_model import ComponentCost
 from flagquantum.core.ir import CircuitIR, Instruction
 from tests.unit.measurement_checks import forced_branch
 

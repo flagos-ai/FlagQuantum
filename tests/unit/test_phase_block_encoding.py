@@ -16,9 +16,12 @@ import pytest
 import torch
 
 from flagquantum.algorithms.primitives.phase_block_encoding import PhaseBlockEncoding
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, GateCost
 from flagquantum.compiler.registers.arithmetic.arithmetic_resource_model import (
     source_add_cost,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    GateCost,
 )
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.qec.resources.estimation import estimate_ftqc_resources
@@ -403,10 +406,10 @@ def test_generic_control_phase_tensor_branches_and_model(
     from flagquantum.algorithms.primitives.unitary_block_encoding import (
         UnitaryBlockEncoding,
     )
-    from flagquantum.compiler._component_trace.compound_control_resource import (
+    from flagquantum.compiler.registers.control.control_predicate import ControlRegister
+    from flagquantum.compiler.resource_analysis.compound_control_resource import (
         CONTROLLED_HADAMARD_COST,
     )
-    from flagquantum.compiler.registers.control.control_predicate import ControlRegister
     from flagquantum.core.ir import Instruction
 
     native = PhaseBlockEncoding(

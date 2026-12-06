@@ -4,9 +4,9 @@
 
 """Export mixed addition with its physical call and feedback boundaries."""
 
-from ..._component_trace.trace import ComponentCall
 from ...artifacts.reversible_phase import ReversiblePhaseProgram
 from ...lowering.physical_trace import PhysicalTrace, lower_physical_trace
+from ...resource_analysis.trace import ComponentCall
 from .carry_parity import _Coefficient, carry_parity_ir
 from .measured_carry_addition import measured_carry_addition_ir
 from .mixed_addition import mixed_addition_ir

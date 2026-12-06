@@ -14,12 +14,12 @@ from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature
 
 from ...circuit import Circuit
-from ...compiler._component_trace.resource_model import ComponentCost, CostCall
 from ...compiler.registers.bits.bitwise import _validate_wires
 from ...compiler.registers.layout.partition import RegisterLayout, partition_register
 from ...compiler.registers.preparation.block_encoding_component import (
     select_block_signature,
 )
+from ...compiler.resource_analysis.resource_model import ComponentCost, CostCall
 from ...core.value_math import SymbolicReal
 from .black_box_prepare import BlackBoxPrepare
 

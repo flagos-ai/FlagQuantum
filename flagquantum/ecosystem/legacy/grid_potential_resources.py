@@ -13,14 +13,7 @@ import numpy as np
 from flagquantum.algorithms.chemistry.grid.inverse_sqrt import (
     source_grid_inverse_sqrt_resource_formula,
 )
-from flagquantum.compiler._component_trace.program_cost_query import (
-    query_program_qec_gate_cost,
-)
-from flagquantum.compiler._component_trace.program_logical_width import (
-    query_program_logical_width,
-)
-from flagquantum.compiler._component_trace.qec_gate_cost import QECGateCost
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     ComponentFactory,
     ResolvedArgument,
     resolve_component_program,
@@ -32,6 +25,13 @@ from flagquantum.compiler.registers.lookup.qrom_resource_model import source_qro
 from flagquantum.compiler.registers.resources.symbolic_resource_model import (
     SymbolicResourceFormula,
 )
+from flagquantum.compiler.resource_analysis.program_cost_query import (
+    query_program_qec_gate_cost,
+)
+from flagquantum.compiler.resource_analysis.program_logical_width import (
+    query_program_logical_width,
+)
+from flagquantum.compiler.resource_analysis.qec_gate_cost import QECGateCost
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
 from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature

@@ -10,7 +10,7 @@ from flagquantum.compiler.registers.sorting.contiguous_index import (
     contiguous_index_columns_ir,
     source_contiguous_index_cost,
 )
-from flagquantum.compiler.resource_reporting import resource_model_report
+from flagquantum.compiler.resource_analysis.reporting import resource_model_report
 from flagquantum.core.ir import CircuitIR
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.experimental.dynamic import run_dynamic

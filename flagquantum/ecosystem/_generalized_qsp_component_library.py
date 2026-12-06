@@ -3,7 +3,7 @@
 from flagquantum.ecosystem.legacy.gqsp_factories import generalized_qsp_factories
 from flagquantum.ecosystem.legacy.unitary_block_factories import UnitaryPairOwner
 
-from ..compiler.formats.legacy_component_resolution import ComponentFactory
+from ..compiler.formats.component_library.resolution import ComponentFactory
 from ..simulation.numerics.qsp_phases import qsp_phase_factors
 
 

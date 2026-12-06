@@ -24,7 +24,7 @@ import pytest
 from flagquantum.algorithms.primitives.modular_exponentiation import (
     ModularExponentiation,
 )
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     GateCost,
     ModeledResources,
 )

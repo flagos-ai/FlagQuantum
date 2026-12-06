@@ -20,7 +20,7 @@ from flagquantum.ecosystem.legacy.modular_subtraction_factories import (
     modular_subtraction_factories,
 )
 
-from ..compiler.formats.legacy_component_resolution import ResolvedArgument
+from ..compiler.formats.component_library.resolution import ResolvedArgument
 from ..compiler.formats.montgomery_port_views import restore_montgomery_ports
 from ..compiler.registers.modular.controlled_modular_addition_component import (
     controlled_modular_addition_program,

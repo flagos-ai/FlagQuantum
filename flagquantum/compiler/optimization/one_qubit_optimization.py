@@ -89,6 +89,7 @@ from typing import Any
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.operators.schema import canonical_opcode
 
+from ..synthesis.rotations._static_angle import static_real_angle
 from .one_qubit_synthesis import (
     _FIXED_EULER_ANGLES,
     _PARAMETERIZED_EULER_ANGLES,
@@ -98,7 +99,6 @@ from .one_qubit_synthesis import (
     _euler_scalar_phase,
     _has_small_component,
     _is_unitary,
-    _polar_angle,
     _synthesize_u3,
 )
 
@@ -168,7 +168,7 @@ def _as_complex_matrix(matrix: Any) -> Matrix | None:
 def _scalar_angle(value: Any) -> float | None:
     """`value` as one angle, or None when it is not exactly one angle.
 
-    `one_qubit_synthesis._polar_angle` answers "does this value have a number",
+    `static_real_angle` answers "does this value have a number",
     which a one-element array also does. This asks the narrower question a fold
     needs: is this value *the* angle. Only a true scalar passes; anything
     carrying a shape does not, however few elements it holds.
@@ -176,7 +176,7 @@ def _scalar_angle(value: Any) -> float | None:
 
     if getattr(value, "ndim", 0) != 0:
         return None
-    return _polar_angle(value)
+    return static_real_angle(value)
 
 
 def _instruction_matrix(instruction: Instruction) -> Matrix | None:

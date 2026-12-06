@@ -29,12 +29,12 @@ from flagquantum.algorithms.chemistry.factorization.double_factorization_rotatio
     source_double_factorization_programmed_rotation_cost,
     source_double_factorization_programmed_rotation_signature,
 )
-from flagquantum.compiler._component_trace.resource_model import (
-    estimate_component_resources,
-)
-from flagquantum.compiler.formats.legacy_component_library import (
+from flagquantum.compiler.formats.component_library.library import (
     deserialize_component_library,
     serialize_component_library,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    estimate_component_resources,
 )
 from flagquantum.ecosystem.cirq._register_graph import import_register_graph
 

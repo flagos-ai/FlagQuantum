@@ -23,7 +23,7 @@ import pytest
 from sympy import Symbol
 
 from examples.algorithms.uniform_preparation_catalog import UniformPreparationExample
-from flagquantum.compiler._component_trace.resource_model import GateCost
+from flagquantum.compiler.resource_analysis.resource_model import GateCost
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.dynamic import DynamicCircuit
 from tests.unit.sparse_register_execution import execute_sparse_register
@@ -182,10 +182,10 @@ def test_original_state_grid(
 
 @pytest.mark.parametrize("count", range(3, 41, 3))
 def test_original_t_complexity_bounds(count: int, source_module: Any) -> None:
-    from flagquantum.compiler._component_trace.gate_budget import legacy_gate_budget
     from flagquantum.compiler.registers.preparation.uniform_preparation_resource_model import (
         source_uniform_preparation_resource_formula,
     )
+    from flagquantum.compiler.resource_analysis.gate_budget import legacy_gate_budget
 
     for values in ((), (1,)):
         model = source_uniform_preparation_resource_formula(

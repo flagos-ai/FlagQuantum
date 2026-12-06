@@ -10,10 +10,10 @@ from functools import cached_property
 
 from examples.algorithms.basic_gate_child_decomposition import child_decomposition
 from examples.algorithms.basic_gate_decomposition import decomposition_program
-from flagquantum.compiler._component_trace.program_call_graph import (
+from flagquantum.compiler.registers.component_expansion import _has_call_decomposition
+from flagquantum.compiler.resource_analysis.program_call_graph import (
     program_component_call_graph,
 )
-from flagquantum.compiler.registers.component_expansion import _has_call_decomposition
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
 from flagquantum.core.types.signatures import Signature
 from flagquantum.drawer.components.component_score import component_register_score

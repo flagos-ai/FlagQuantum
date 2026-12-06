@@ -19,19 +19,19 @@ from xml.etree import ElementTree
 import pytest
 
 from examples.algorithms.resource_call_graphs import declared_example
-from flagquantum.compiler._component_trace.call_graph import (
+from flagquantum.compiler.resource_analysis.call_graph import (
     SymbolicCallGraph,
     _build_call_graph,
     symbolic_call_graph,
 )
-from flagquantum.compiler._component_trace.cost_query import _query_cost
-from flagquantum.compiler._component_trace.resource_generalization import (
+from flagquantum.compiler.resource_analysis.cost_query import _query_cost
+from flagquantum.compiler.resource_analysis.resource_generalization import (
     ConjunctionCall,
     ResourceCall,
 )
-from flagquantum.compiler._component_trace.resource_model import ComponentCost
-from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
-from flagquantum.compiler._component_trace.terminal_t_cost import (
+from flagquantum.compiler.resource_analysis.resource_model import ComponentCost
+from flagquantum.compiler.resource_analysis.symbolic_math import SymbolicInt
+from flagquantum.compiler.resource_analysis.terminal_t_cost import (
     _terminal_resource_callees,
 )
 from flagquantum.drawer.resources.call_graph import (

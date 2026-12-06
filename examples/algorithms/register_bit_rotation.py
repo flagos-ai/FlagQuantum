@@ -6,7 +6,7 @@ Run: python -m examples.algorithms.register_bit_rotation
 from dataclasses import dataclass
 
 import flagquantum as fq
-from flagquantum.compiler.artifacts.operand_array import OperandArray
+from flagquantum.compiler.operands.operand_array import OperandArray
 from flagquantum.compiler.registers.arithmetic.carry_parity import _Coefficient
 from flagquantum.compiler.registers.bits.bit_rotation_binding import (
     bound_bit_rotation_ir,

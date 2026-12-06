@@ -14,7 +14,7 @@ try:
 except ModuleNotFoundError as _reference_import_error:
     unavailable_reference(_reference_import_error)
 
-from flagquantum.compiler.formats.legacy_symbolic_terms import (
+from flagquantum.compiler.formats.component_library.symbolic_terms import (
     _term_message,
     deserialize_symbolic_term,
     serialize_symbolic_term,

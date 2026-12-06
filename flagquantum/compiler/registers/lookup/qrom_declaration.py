@@ -23,8 +23,8 @@ from flagquantum.core.types.signatures import Signature
 
 from ....core.value_math import ssum
 from ....core.value_parameters import is_symbolic_value
-from ..._component_trace.symbolic_math import SymbolicInt, bit_length
 from ...formats.array_literals import freeze_array, thaw_array
+from ...resource_analysis.symbolic_math import SymbolicInt, bit_length
 
 if TYPE_CHECKING:
     from .qrom_table import QromTable

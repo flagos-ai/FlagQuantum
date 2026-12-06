@@ -13,7 +13,7 @@ from flagquantum.algorithms.chemistry.models.chemistry_qroam_model import (
 from flagquantum.core.types.registers import Register
 from flagquantum.ecosystem.legacy.thc_selection_factories import thc_selection_factories
 
-from ..compiler.formats.legacy_component_resolution import (
+from ..compiler.formats.component_library.resolution import (
     ComponentFactory,
     ResolvedArgument,
 )

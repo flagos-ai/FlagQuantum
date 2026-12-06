@@ -11,7 +11,7 @@ from flagquantum.ecosystem.legacy.sparse_chemistry_factories import (
     sparse_chemistry_factories,
 )
 
-from ...compiler.formats.legacy_component_resolution import ComponentFactory
+from ...compiler.formats.component_library.resolution import ComponentFactory
 from ._majorana_library import majorana_library_factories
 from ._named_gate_definitions import _NamedGateDefinitions
 from .conversion import _cirq

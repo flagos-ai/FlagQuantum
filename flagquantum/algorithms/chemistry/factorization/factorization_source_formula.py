@@ -22,10 +22,6 @@ from flagquantum.algorithms.chemistry.factorization.single_factorization_encodin
 from flagquantum.algorithms.chemistry.factorization.single_factorization_resource_model import (
     source_single_factorization_inner_prepare_signature,
 )
-from flagquantum.compiler._component_trace.qec_gate_cost import QECGateCost
-from flagquantum.compiler._component_trace.resource_model import (
-    estimate_component_resources,
-)
 from flagquantum.compiler.registers.comparison.comparison_resource_model import (
     source_less_equal_resource_formula,
 )
@@ -37,6 +33,10 @@ from flagquantum.compiler.registers.resources.symbolic_resource_model import (
 )
 from flagquantum.compiler.registers.sorting.contiguous_index import (
     source_contiguous_index_cost,
+)
+from flagquantum.compiler.resource_analysis.qec_gate_cost import QECGateCost
+from flagquantum.compiler.resource_analysis.resource_model import (
+    estimate_component_resources,
 )
 from flagquantum.core.value_math import SymbolicInt, smax
 

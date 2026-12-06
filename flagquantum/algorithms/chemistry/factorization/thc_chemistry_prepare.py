@@ -17,12 +17,6 @@ from flagquantum.algorithms.chemistry.factorization.thc_uniform_preparation impo
 )
 from flagquantum.algorithms.primitives.prepare_oracle import PrepareOracle
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.resource_model import (
-    ComponentCost,
-    CostCall,
-    GateCost,
-    estimate_component_resources,
-)
 from flagquantum.compiler.registers.bits.bitwise import _validate_wires
 from flagquantum.compiler.registers.comparison.equality import equality_constant_ir
 from flagquantum.compiler.registers.comparison.less_equal import (
@@ -49,6 +43,12 @@ from flagquantum.compiler.registers.sorting.contiguous_index import (
     contiguous_index_columns_ir,
     contiguous_index_columns_workspace_size,
     source_contiguous_index_cost,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    CostCall,
+    GateCost,
+    estimate_component_resources,
 )
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.types.registers import Register

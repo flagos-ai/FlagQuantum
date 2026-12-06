@@ -11,8 +11,8 @@ from operator import index
 from typing import SupportsIndex
 
 from ....core.value_parameters import is_symbolic_value
-from ..._component_trace.resource_generalization import CliffordCall
-from ..._component_trace.symbolic_math import SymbolicInt
+from ...resource_analysis.resource_generalization import CliffordCall
+from ...resource_analysis.symbolic_math import SymbolicInt
 from ..resources.symbolic_resource_model import SymbolicResourceFormula
 
 

@@ -6,8 +6,8 @@
 
 from collections.abc import Callable, Mapping
 
-from flagquantum.compiler.formats.legacy_component_arguments import ExternalGatePayload
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.arguments import ExternalGatePayload
+from flagquantum.compiler.formats.component_library.resolution import (
     ComponentFactory,
     ResolvedArgument,
 )

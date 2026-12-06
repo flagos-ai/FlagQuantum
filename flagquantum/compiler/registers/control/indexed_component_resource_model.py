@@ -10,7 +10,7 @@
 from collections.abc import Callable
 from math import prod
 
-from ..._component_trace.resource_model import ComponentCost, CostCall, GateCost
+from ...resource_analysis.resource_model import ComponentCost, CostCall, GateCost
 from .control_predicate_resource_model import control_predicate_cost
 from .indexed_component import indexed_component_workspace
 

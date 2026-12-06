@@ -24,10 +24,10 @@ from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.algorithms.many_body.hubbard.plaquette import HubbardPlaquette
 from flagquantum.algorithms.primitives import fermionic_fourier as algorithm
 from flagquantum.circuit import Circuit
-from flagquantum.compiler.formats.legacy_component_library import (
+from flagquantum.compiler.formats.component_library.library import (
     serialize_component_library,
 )
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     resolve_component_program,
 )
 from flagquantum.compiler.registers.component_definition_match import (
@@ -189,8 +189,8 @@ class Reject(importlib.abc.MetaPathFinder):
   if fullname.split('.')[0] in {'qualtran','cirq','kickmix'} or fullname.startswith('flagquantum.algorithms'):
    raise AssertionError('Forbidden dependency: '+fullname)
 sys.meta_path.insert(0,Reject())
-from flagquantum.compiler.formats.legacy_component_library import deserialize_component_library
-from flagquantum.compiler.formats.legacy_component_resolution import resolve_component_program
+from flagquantum.compiler.formats.component_library.library import deserialize_component_library
+from flagquantum.compiler.formats.component_library.resolution import resolve_component_program
 from flagquantum.ecosystem.legacy.fermionic_fourier_factories import fermionic_fourier_factories
 from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 library=deserialize_component_library(base64.b64decode(sys.stdin.buffer.read()))

@@ -20,7 +20,7 @@ from flagquantum.algorithms.chemistry.first_quantization.components import (
     ControlledMultiplexedCSwap3D,
     MultiplexedCSwap3D,
 )
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     resolve_component_program,
 )
 from flagquantum.compiler.registers.layout.momentum_exchange_component import (

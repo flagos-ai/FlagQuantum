@@ -167,13 +167,13 @@ def test_transported_values_control_actual_appended_program() -> None:
     from qualtran.bloqs.basic_gates import XGate
     from qualtran.resource_counting import QECGatesCost, get_cost_value
 
-    from flagquantum.compiler._component_trace.resource_model import (
+    from flagquantum.compiler.registers.control.controlled_component_resource_model import (
+        controlled_component_cost,
+    )
+    from flagquantum.compiler.resource_analysis.resource_model import (
         ComponentCost,
         GateCost,
         estimate_component_resources,
-    )
-    from flagquantum.compiler.registers.control.controlled_component_resource_model import (
-        controlled_component_cost,
     )
     from tests.unit.test_register_control_tutorial import _source_gates
     from tests.unit.test_register_subtraction import assert_source

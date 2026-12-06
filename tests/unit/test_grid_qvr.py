@@ -12,7 +12,7 @@ from flagquantum.algorithms.chemistry.grid.qvr import (
     source_grid_qvr_signature,
 )
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     estimate_component_resources,
 )
 

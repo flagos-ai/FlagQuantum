@@ -4,11 +4,11 @@ import argparse
 from importlib.resources import as_file, files
 from pathlib import Path
 
-from flagquantum.compiler._component_trace.resource_generalization import (
+from flagquantum.compiler.resource_analysis.resource_generalization import (
     DeclaredResourceCalls,
     PhaseCall,
 )
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     ComponentCost,
     CostCall,
 )

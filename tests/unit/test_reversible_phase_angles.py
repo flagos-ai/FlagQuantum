@@ -8,7 +8,6 @@ import pytest
 import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
-from flagquantum.compiler.artifacts.phase_angle import PhaseAngle128 as Angle
 from flagquantum.compiler.artifacts.reversible_phase import (
     ReversiblePhaseOperation as Op,
 )
@@ -18,6 +17,7 @@ from flagquantum.compiler.artifacts.reversible_phase import (
 from flagquantum.compiler.formats.kmx import decode_kmx, encode_kmx
 from flagquantum.compiler.lowering import reversible_phase_execution as binding
 from flagquantum.compiler.lowering.reversible_phase import lower_reversible_phase
+from flagquantum.compiler.operands.phase_angle import PhaseAngle128 as Angle
 from flagquantum.core.classical.dataflow import ClassicalXor
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.dynamic import DynamicCircuit

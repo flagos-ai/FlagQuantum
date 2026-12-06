@@ -20,12 +20,6 @@ import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum import Circuit
-from flagquantum.compiler._component_trace.program_call_graph import (
-    program_component_call_graph,
-)
-from flagquantum.compiler._component_trace.resource_model import (
-    estimate_component_resources,
-)
 from flagquantum.compiler.registers.arithmetic.arithmetic_resource_model import (
     source_add_cost,
 )
@@ -40,6 +34,12 @@ from flagquantum.compiler.registers.layout.register_binding import bind_register
 from flagquantum.compiler.registers.primitives.always import always_component_cost
 from flagquantum.compiler.registers.primitives.always_component import (
     always_component_program,
+)
+from flagquantum.compiler.resource_analysis.program_call_graph import (
+    program_component_call_graph,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    estimate_component_resources,
 )
 from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.core.types.register_types import (

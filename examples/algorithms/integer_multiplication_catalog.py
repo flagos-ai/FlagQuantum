@@ -6,19 +6,19 @@
 
 from collections.abc import Hashable
 
-from flagquantum.compiler._component_trace.call_graph import (
-    SymbolicCallGraph,
-    symbolic_call_graph,
-)
-from flagquantum.compiler._component_trace.resource_generalization import (
-    CliffordCall,
-    FixedTCall,
-)
-from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
 from flagquantum.compiler.registers.arithmetic.arithmetic_resource_model import (
     source_product_cost,
     source_sum_of_squares_cost,
 )
+from flagquantum.compiler.resource_analysis.call_graph import (
+    SymbolicCallGraph,
+    symbolic_call_graph,
+)
+from flagquantum.compiler.resource_analysis.resource_generalization import (
+    CliffordCall,
+    FixedTCall,
+)
+from flagquantum.compiler.resource_analysis.symbolic_math import SymbolicInt
 from flagquantum.core.types.fixed_point import fixed_point_register_type
 from flagquantum.core.types.register_types import unsigned_register_type
 from flagquantum.core.types.registers import Register, RegisterSide

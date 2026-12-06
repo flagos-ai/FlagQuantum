@@ -7,8 +7,8 @@ live SDK objects and numerical coefficient payloads before invoking these
 owners. Compiler must not execute statevectors, choose backends or import
 Algorithms or Simulation to reconstruct a Program.
 
-Use legacy_component_resolution.resolve_component_program with an explicit
-factory mapping. Existing legacy_component_library codecs own the wire format.
+Use [component library resolution](component_library/README.md) with an explicit
+factory mapping. The component library codecs own the wire format.
 Individual factory modules validate constructor fields and delegate to shared
 register component owners. Exact inverse/control recipes remain scoped to the
 factory mapping for one compilation. Unknown same-signature children must be

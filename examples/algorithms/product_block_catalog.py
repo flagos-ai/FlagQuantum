@@ -12,7 +12,7 @@ from flagquantum.algorithms.primitives.unitary_block_encoding import (
     UnitaryBlockEncoding,
 )
 from flagquantum.circuit import _CircuitOperation
-from flagquantum.compiler._component_trace.symbolic_math import (
+from flagquantum.compiler.resource_analysis.symbolic_math import (
     SymbolicInt,
     SymbolicReal,
     smax,

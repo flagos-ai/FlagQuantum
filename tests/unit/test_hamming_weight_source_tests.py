@@ -18,9 +18,6 @@ import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.arithmetic_call import ArithmeticCall
-from flagquantum.compiler._component_trace.gate_budget import legacy_gate_budget
-from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
 from flagquantum.compiler.registers.arithmetic.arithmetic_declarations import (
     arithmetic_call_graph,
 )
@@ -28,6 +25,9 @@ from flagquantum.compiler.registers.bits.hamming_weight import (
     hamming_weight_ir,
     hamming_weight_requirements,
 )
+from flagquantum.compiler.resource_analysis.arithmetic_call import ArithmeticCall
+from flagquantum.compiler.resource_analysis.gate_budget import legacy_gate_budget
+from flagquantum.compiler.resource_analysis.qec_gate_cost import query_qec_gate_cost
 from tests.unit.measurement_checks import forced_branch
 from tools.ci.ftqc_source_inputs import FTQC_SOURCE_INVENTORY
 

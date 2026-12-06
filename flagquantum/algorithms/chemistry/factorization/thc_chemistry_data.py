@@ -14,7 +14,6 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from flagquantum.algorithms.primitives.alias_sampling import alias_numerators
-from flagquantum.compiler._component_trace.resource_model import ComponentCost
 from flagquantum.compiler.registers.layout.partition import RegisterLayout
 from flagquantum.compiler.registers.lookup.qroam_bank_binding import (
     bind_clean_banks,
@@ -29,6 +28,7 @@ from flagquantum.compiler.registers.lookup.source_qroam_clean import (
     source_qroam_clean_ir,
     source_qroam_clean_uncompute_ir,
 )
+from flagquantum.compiler.resource_analysis.resource_model import ComponentCost
 from flagquantum.core.ir.circuit import Instruction
 
 

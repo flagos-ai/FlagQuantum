@@ -9,17 +9,17 @@
 from dataclasses import fields
 from typing import cast
 
-from ..._component_trace.gate_budget import GateCategories
-from ..._component_trace.qec_gate_cost import QECGateCost, query_qec_gate_cost
-from ..._component_trace.resource_generalization import (
+from ...resource_analysis.gate_budget import GateCategories
+from ...resource_analysis.qec_gate_cost import QECGateCost, query_qec_gate_cost
+from ...resource_analysis.resource_generalization import (
     ControlPattern,
     ControlPredicateCall,
     PredicateControlledCall,
     ResourceCall,
 )
-from ..._component_trace.resource_model import ComponentCost, CostCall, GateCost
-from ..._component_trace.symbolic_math import SymbolicInt, smax
-from ..._component_trace.width_schedule import (
+from ...resource_analysis.resource_model import ComponentCost, CostCall, GateCost
+from ...resource_analysis.symbolic_math import SymbolicInt, smax
+from ...resource_analysis.width_schedule import (
     WidthConnection,
     WidthStep,
     estimate_connection_width,

@@ -12,7 +12,7 @@ from sympy import Dummy, Expr, pi, simplify, sympify
 from flagquantum.algorithms.primitives.guided_hamiltonian_resource_model import (
     GuidedHamiltonianModel,
 )
-from flagquantum.compiler._component_trace.call_graph import (
+from flagquantum.compiler.resource_analysis.call_graph import (
     SymbolicCallGraph,
     symbolic_call_graph,
 )

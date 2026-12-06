@@ -20,7 +20,7 @@ from flagquantum.algorithms.chemistry.factorization.thc_resource_model import (
     thc_rotations_cost,
     thc_rotations_signature,
 )
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     estimate_component_resources,
 )
 from tests.unit.test_sparse_chemistry_prepare import _assert_sparse_signature

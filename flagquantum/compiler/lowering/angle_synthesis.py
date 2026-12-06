@@ -51,6 +51,7 @@ from flagquantum.core.ir.circuit import Instruction
 from flagquantum.core.operators.schema import get_operator_schema
 
 from ..optimization.one_qubit_synthesis import Z_ROTATION_OPCODES
+from ..synthesis.rotations._static_angle import static_real_angle
 
 _QUARTER_PI = 0.25 * math.pi
 
@@ -75,28 +76,6 @@ QUARTER_TURN_WORDS: Mapping[int, tuple[tuple[str, ...], ...]] = MappingProxyType
 )
 
 
-def _real_angle(value: Any) -> float | None:
-    """Return `value` as a float, or None when it is not a static real angle.
-
-    A trainable value never selects a word, for the same reason
-    `one_qubit_synthesis` refuses to let one select a short Euler form: the
-    words drop the parameter entirely, which would silently detach a rotation
-    from the autograd graph.
-    """
-
-    if bool(getattr(value, "requires_grad", False)):
-        return None
-    item = getattr(value, "item", None)
-    if callable(item):
-        try:
-            value = item()
-        except (RuntimeError, ValueError):
-            return None
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    return float(value)
-
-
 def quarter_turns(angle: Any) -> int | None:
     """Return `angle` in units of `pi/4` modulo 8, or None when it is not one.
 
@@ -114,7 +93,7 @@ def quarter_turns(angle: Any) -> int | None:
     phase.
     """
 
-    value = _real_angle(angle)
+    value = static_real_angle(angle)
     if value is None:
         return None
     turns = round(value / _QUARTER_PI)

@@ -7,14 +7,14 @@
 
 from typing import Any
 
-from ._legacy_protobuf import message_factory
-from .legacy_arguments import _array_message, _complex_message, _integer_message
-from .legacy_control_specs import _control_spec_message
-from .legacy_curve_points import _curve_message
-from .legacy_register_types import _register_type_message
-from .legacy_registers import _register_message, _registers_message
-from .legacy_symbolic_terms import _term_message
-from .resource_annotations import _annotation_factory
+from ..resource_annotations import _annotation_factory
+from ._protobuf import message_factory
+from .argument_codec import _array_message, _complex_message, _integer_message
+from .control_specs import _control_spec_message
+from .curve_points import _curve_message
+from .register_types import _register_type_message
+from .registers import _register_message, _registers_message
+from .symbolic_terms import _term_message
 
 
 def _component_argument_message() -> Any:

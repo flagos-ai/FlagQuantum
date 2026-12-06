@@ -12,15 +12,15 @@ from collections.abc import Callable
 from dataclasses import replace
 from typing import Literal
 
-from ..._component_trace.arithmetic_call import ArithmeticCall
-from ..._component_trace.resource_generalization import (
+from ...resource_analysis.arithmetic_call import ArithmeticCall
+from ...resource_analysis.resource_generalization import (
     BookkeepingCall,
     CliffordCall,
     ConjunctionCall,
     ResourceCall,
 )
-from ..._component_trace.symbolic_math import SymbolicInt
-from ..._component_trace.width_schedule import (
+from ...resource_analysis.symbolic_math import SymbolicInt
+from ...resource_analysis.width_schedule import (
     WidthConnection,
     WidthStep,
     estimate_connection_width,

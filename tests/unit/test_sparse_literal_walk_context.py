@@ -65,7 +65,7 @@ def test_actual_sparse_walk_constructor_control_orders(
 ) -> None:
     from qualtran import Adjoint, CtrlSpec
 
-    from flagquantum.compiler.formats.legacy_component_resolution import (
+    from flagquantum.compiler.formats.component_library.resolution import (
         resolve_component_program,
     )
     from flagquantum.compiler.registers.component_definition_match import (

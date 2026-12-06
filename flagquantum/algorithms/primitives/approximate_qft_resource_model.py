@@ -14,18 +14,18 @@ from flagquantum.core.types.register_types import unsigned_register_type
 from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature
 
-from ...compiler._component_trace.symbolic_math import (
-    SymbolicInt,
-    SymbolicReal,
-    ceil,
-    log2,
-    smax,
-)
 from ...compiler.registers.arithmetic.arithmetic_resource_model import (
     source_phase_add_cost,
 )
 from ...compiler.registers.resources.symbolic_resource_model import (
     SymbolicResourceFormula,
+)
+from ...compiler.resource_analysis.symbolic_math import (
+    SymbolicInt,
+    SymbolicReal,
+    ceil,
+    log2,
+    smax,
 )
 from .approximate_qft import approximate_qft_precision
 

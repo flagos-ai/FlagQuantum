@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from flagquantum.core.ir.circuit import Instruction
 from flagquantum.core.types.signatures import Signature
 
-from ..._component_trace.symbolic_math import SymbolicInt
+from ...resource_analysis.symbolic_math import SymbolicInt
 from ..bits.bitwise import _validate_wires
 from ..lookup.qrom_table import QromTable
 from .phase_addition import (

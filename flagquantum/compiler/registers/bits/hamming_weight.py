@@ -8,7 +8,7 @@
 
 from flagquantum.core.ir.circuit import Instruction
 
-from ..._component_trace.symbolic_math import SymbolicInt, bit_length
+from ...resource_analysis.symbolic_math import SymbolicInt, bit_length
 from .bit_compression import compress_three_bits_ir
 from .bitwise import xor_ir
 from .hamming_weight_structure import hamming_weight_stages

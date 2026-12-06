@@ -14,7 +14,7 @@ from flagquantum.core.types.register_types import quantum_bit_type
 from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature
 
-from ..._component_trace.symbolic_math import SymbolicInt, smax
+from ...resource_analysis.symbolic_math import SymbolicInt, smax
 from ..arithmetic.addition import add_adjoint_ir, add_ir
 from ..arithmetic.controlled_addition import (
     controlled_add_adjoint_ir,

@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from math import prod
 from typing import cast
 
-from ..._component_trace.symbolic_math import SymbolicInt, bit_length, ceil, log2, smax
+from ...resource_analysis.symbolic_math import SymbolicInt, bit_length, ceil, log2, smax
 from ..resources.symbolic_resource_model import (
     SymbolicResourceFormula,
     source_qrom_resource_formula,

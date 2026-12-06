@@ -12,19 +12,19 @@ from dataclasses import dataclass
 from sympy import Symbol
 
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.resource_decomposition import (
-    decomposed_resource_callees,
-)
-from flagquantum.compiler._component_trace.resource_generalization import (
-    ConjunctionCall,
-    ControlPredicateCall,
-)
 from flagquantum.compiler.registers.control.component_predicate import (
     control_predicate_signature,
 )
 from flagquantum.compiler.registers.control.control_predicate import (
     ControlRegister,
     control_predicate_ir,
+)
+from flagquantum.compiler.resource_analysis.resource_decomposition import (
+    decomposed_resource_callees,
+)
+from flagquantum.compiler.resource_analysis.resource_generalization import (
+    ConjunctionCall,
+    ControlPredicateCall,
 )
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.types.register_types import (

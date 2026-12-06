@@ -10,7 +10,7 @@ from typing import cast
 
 from flagquantum.core.ir.circuit import Instruction
 
-from ..._component_trace.symbolic_math import (
+from ...resource_analysis.symbolic_math import (
     SymbolicInt,
     SymbolicReal,
     ceil,

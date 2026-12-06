@@ -27,7 +27,6 @@ from flagquantum.algorithms.chemistry.factorization.select_double_factorization 
     SelectDoubleFactorization,
 )
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.resource_model import ComponentCost
 from flagquantum.compiler.registers.bits.bitwise import _validate_wires
 from flagquantum.compiler.registers.control.multi_control import multi_and_ir
 from flagquantum.compiler.registers.layout.partition import (
@@ -37,6 +36,7 @@ from flagquantum.compiler.registers.layout.partition import (
 from flagquantum.compiler.registers.preparation.prepare_reflection import (
     prepare_reflection_ir,
 )
+from flagquantum.compiler.resource_analysis.resource_model import ComponentCost
 from flagquantum.core.classical.control import validate_classical_control
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.dynamic import DynamicCircuit

@@ -1,7 +1,7 @@
 # Automatic native resource widths
 
 Compiler binds supported resource identities in
-`flagquantum/compiler/_component_trace/resource_width.py`. The existing recursive
+`flagquantum/compiler/resource_analysis/resource_width.py`. The existing recursive
 query owns caching and failure detection. The connection-width owner accounts
 for live bystanders. Drawer now uses these bindings when its optional
 `logical_width` callback is omitted.
@@ -9,7 +9,7 @@ for live bystanders. Drawer now uses these bindings when its optional
 ## Shortest workflow
 
 ```python
-from flagquantum.compiler._component_trace.resource_generalization import (
+from flagquantum.compiler.resource_analysis.resource_generalization import (
     OnEachCall, PhaseCall, PowerCall,
 )
 from flagquantum.drawer.resources.call_graph import export_resource_call_graph_dot

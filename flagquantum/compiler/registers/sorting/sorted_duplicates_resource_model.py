@@ -9,9 +9,9 @@ from collections.abc import Hashable
 from dataclasses import fields
 from typing import cast
 
-from ..._component_trace.qec_gate_cost import QECGateCost
-from ..._component_trace.resource_model import ComponentCost, CostCall, GateCost
-from ..._component_trace.symbolic_math import SymbolicInt, smax
+from ...resource_analysis.qec_gate_cost import QECGateCost
+from ...resource_analysis.resource_model import ComponentCost, CostCall, GateCost
+from ...resource_analysis.symbolic_math import SymbolicInt, smax
 from ..comparison.half_ordering import (
     source_half_comparison_gate_cost,
     source_half_comparison_resource_formula,

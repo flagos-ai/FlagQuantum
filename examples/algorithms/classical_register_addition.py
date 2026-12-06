@@ -6,14 +6,14 @@ from dataclasses import dataclass
 import torch
 
 import flagquantum as fq
-from flagquantum.compiler._component_trace.resource_model import (
-    estimate_component_resources,
-)
 from flagquantum.compiler.registers.arithmetic.arithmetic_resource_model import (
     source_controlled_add_cost,
 )
 from flagquantum.compiler.registers.arithmetic.controlled_addition import (
     controlled_add_ir,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    estimate_component_resources,
 )
 from flagquantum.core.ir import CircuitIR
 from flagquantum.dynamic import DynamicCircuit

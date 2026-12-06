@@ -22,7 +22,7 @@ from flagquantum.algorithms.chemistry.first_quantization.preparation_formula imp
     source_first_quantization_prepare_formula,
     source_first_quantization_prepare_gate_cost,
 )
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     resolve_component_program,
 )
 from flagquantum.compiler.registers.layout.register_binding import bind_register_program

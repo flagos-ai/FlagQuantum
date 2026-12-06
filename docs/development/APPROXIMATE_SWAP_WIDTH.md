@@ -17,10 +17,10 @@ and sparse cache visitation. Source zero-width decomposition raises RuntimeError
 Native admission raises ValueError. The fallback can underestimate workspace.
 
 ```python
-from flagquantum.compiler._component_trace.resource_generalization import (
+from flagquantum.compiler.resource_analysis.resource_generalization import (
     ControlledSwapCall, FanoutCall,
 )
-from flagquantum.compiler._component_trace.resource_width import (
+from flagquantum.compiler.resource_analysis.resource_width import (
     query_resource_logical_width,
 )
 from flagquantum.drawer.resources.call_graph import export_resource_call_graph_dot

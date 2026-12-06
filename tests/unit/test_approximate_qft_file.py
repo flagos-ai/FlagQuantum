@@ -18,7 +18,7 @@ from flagquantum.algorithms.primitives.approximate_qft_resource_model import (
     source_approximate_qft_formula,
     source_approximate_qft_signature,
 )
-from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
+from flagquantum.compiler.resource_analysis.symbolic_math import SymbolicInt
 from flagquantum.core.types.registers import RegisterSide
 
 pytestmark = pytest.mark.unit

@@ -23,20 +23,6 @@ from flagquantum_validation.component_examples import (
 from sympy import Symbol
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
-from flagquantum.compiler._component_trace.compound_control_resource import (
-    CONTROLLED_HADAMARD_COST,
-    global_phase_cost_key,
-)
-from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
-from flagquantum.compiler._component_trace.resource_generalization import (
-    CliffordCall,
-    FixedTCall,
-    MeasurementCall,
-    PhaseCall,
-    ResourceCall,
-    ZeroCostCall,
-    identity_cost_key,
-)
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.control.multi_control import multi_control_h_ir
 from flagquantum.compiler.registers.primitives.global_phase import global_phase_ir
@@ -46,6 +32,20 @@ from flagquantum.compiler.registers.primitives.measurement import (
     measure_z_clear_ir,
 )
 from flagquantum.compiler.registers.primitives.pauli_gate import pauli_gate_ir
+from flagquantum.compiler.resource_analysis.compound_control_resource import (
+    CONTROLLED_HADAMARD_COST,
+    global_phase_cost_key,
+)
+from flagquantum.compiler.resource_analysis.qec_gate_cost import query_qec_gate_cost
+from flagquantum.compiler.resource_analysis.resource_generalization import (
+    CliffordCall,
+    FixedTCall,
+    MeasurementCall,
+    PhaseCall,
+    ResourceCall,
+    ZeroCostCall,
+    identity_cost_key,
+)
 from flagquantum.core.ir import Instruction
 from flagquantum.core.ir.program import FunctionRecord
 from flagquantum.core.types.register_types import (

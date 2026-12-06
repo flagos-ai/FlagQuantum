@@ -14,12 +14,14 @@ except ModuleNotFoundError as _reference_import_error:
 
 import pytest
 
-from flagquantum.compiler.formats.legacy_component_arguments import ControlSpecification
-from flagquantum.compiler.formats.legacy_component_library import (
+from flagquantum.compiler.formats.component_library.arguments import (
+    ControlSpecification,
+)
+from flagquantum.compiler.formats.component_library.library import (
     deserialize_component_library,
     serialize_component_library,
 )
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     ResolvedArgument,
     resolve_component_program,
 )

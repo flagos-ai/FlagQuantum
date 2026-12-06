@@ -8,9 +8,9 @@
 from typing import cast
 
 from ....core.value_parameters import is_symbolic_value
-from ..._component_trace.qec_gate_cost import QECGateCost
-from ..._component_trace.resource_model import ComponentCost, GateCost
-from ..._component_trace.symbolic_math import SymbolicInt, smax
+from ...resource_analysis.qec_gate_cost import QECGateCost
+from ...resource_analysis.resource_model import ComponentCost, GateCost
+from ...resource_analysis.symbolic_math import SymbolicInt, smax
 from ..control.control_predicate_resource_model import control_predicate_cost
 from ..resources.symbolic_resource_model import SymbolicResourceFormula
 from .less_equal import (

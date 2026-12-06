@@ -24,9 +24,12 @@ from flagquantum.algorithms.primitives.black_box_prepare import (
     _identity_prepare,
 )
 from flagquantum.algorithms.primitives.select_block_encoding import SelectBlockEncoding
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, GateCost
 from flagquantum.compiler.registers.control.indexed_component_resource_model import (
     indexed_component_cost,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    GateCost,
 )
 from flagquantum.core.ir import CircuitIR
 from flagquantum.ecosystem.cirq._register_emitter import import_register_emitter

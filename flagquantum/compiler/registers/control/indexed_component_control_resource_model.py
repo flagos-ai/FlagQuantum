@@ -5,7 +5,7 @@
 
 """Compose indexed control-system models without constructing instructions."""
 
-from ..._component_trace.resource_model import ComponentCost, CostCall, GateCost
+from ...resource_analysis.resource_model import ComponentCost, CostCall, GateCost
 from .control_predicate import ControlRegister
 from .control_predicate_resource_model import control_predicate_cost
 from .indexed_component_resource_model import indexed_component_cost

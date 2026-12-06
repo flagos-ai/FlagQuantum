@@ -28,8 +28,8 @@ from flagquantum.algorithms.many_body.hubbard.qubitization_resource_model import
     source_hubbard_majorana_formula,
     source_hubbard_spin_up_formula,
 )
-from flagquantum.compiler._component_trace.call_graph import modeled_call_graph
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.call_graph import modeled_call_graph
+from flagquantum.compiler.resource_analysis.resource_model import (
     ModeledResources,
     estimate_component_resources,
 )

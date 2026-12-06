@@ -18,7 +18,7 @@ from flagquantum_validation._example_make import check_component_example_make
 from flagquantum_validation.component_examples import ComponentExample
 from flagquantum_validation.example_checks import CheckStatus
 
-from flagquantum.compiler.formats.legacy_component_library import ComponentLibrary
+from flagquantum.compiler.formats.component_library.library import ComponentLibrary
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 

@@ -22,11 +22,11 @@ from xml.etree import ElementTree as ET
 
 import pytest
 
-from flagquantum.compiler._component_trace.resource_generalization import (
+from flagquantum.compiler.resource_analysis.resource_generalization import (
     FixedTCall,
     ResourceCall,
 )
-from flagquantum.compiler._component_trace.resource_model import ComponentCost
+from flagquantum.compiler.resource_analysis.resource_model import ComponentCost
 from flagquantum.drawer.resources import flame_graph
 from flagquantum.drawer.resources.flame_graph import (
     iter_resource_flame_graph_data,

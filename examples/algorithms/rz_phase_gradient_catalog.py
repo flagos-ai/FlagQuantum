@@ -7,11 +7,6 @@
 from dataclasses import dataclass
 
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.call_graph import (
-    SymbolicCallGraph,
-    symbolic_call_graph,
-)
-from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
 from flagquantum.compiler.registers.phase.rz_phase_gradient import (
     rz_via_phase_gradient_ir,
 )
@@ -19,6 +14,11 @@ from flagquantum.compiler.registers.resources.symbolic_resource_model import (
     SymbolicResourceFormula,
     source_controlled_add_or_subtract_resource_formula,
 )
+from flagquantum.compiler.resource_analysis.call_graph import (
+    SymbolicCallGraph,
+    symbolic_call_graph,
+)
+from flagquantum.compiler.resource_analysis.symbolic_math import SymbolicInt
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.types.fixed_point import fixed_point_register_type
 from flagquantum.core.types.register_types import quantum_bit_type

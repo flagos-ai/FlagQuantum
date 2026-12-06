@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from flagquantum.core.classical.dataflow import ClassicalXor
 from flagquantum.core.ir.circuit import Instruction
 
-from ...artifacts.operand_identity import OperandIdentity
+from ...operands.operand_identity import OperandIdentity
 from ..arithmetic.carry_parity import _Coefficient
 from ..finite_field.coefficients import ClassicalFieldCoefficient
 from ..finite_field.polynomial import _validate_registers

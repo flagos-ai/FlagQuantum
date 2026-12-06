@@ -10,13 +10,13 @@ from math import ceil, inf, isnan
 from flagquantum.core.classical.dataflow import ClassicalXor
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 
-from ..._component_trace.trace import ComponentCall, ComponentTrace
 from ...artifacts.reversible_phase import (
     ReversiblePhaseOperation,
     ReversiblePhaseProgram,
 )
 from ...lowering.physical_trace import PhysicalTrace, lower_physical_trace
 from ...lowering.reversible_phase import lower_reversible_phase
+from ...resource_analysis.trace import ComponentCall, ComponentTrace
 from ..arithmetic.carry_parity import _Coefficient
 from ..arithmetic.mixed_addition import mixed_addition_ir
 from ..bits.bit_rotation import bit_rotation_ir

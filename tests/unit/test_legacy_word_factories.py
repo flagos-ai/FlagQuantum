@@ -21,12 +21,12 @@ import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum import Circuit
-from flagquantum.compiler.formats.legacy_component_library import (
+from flagquantum.compiler.formats.component_library.library import (
     ComponentLibrary,
     deserialize_component_library,
     serialize_component_library,
 )
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     ComponentFactory,
     ResolvedArgument,
     resolve_component_program,
@@ -346,7 +346,7 @@ def test_on_each_keeps_child_dependencies_in_the_enclosing_namespace() -> None:
 
 
 def test_controlled_complement_dependency_context_and_symbolic_boundary() -> None:
-    from flagquantum.compiler.formats.legacy_component_arguments import (
+    from flagquantum.compiler.formats.component_library.arguments import (
         ControlSpecification,
     )
     from flagquantum.core.types.register_types import quantum_bit_type

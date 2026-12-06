@@ -8,8 +8,8 @@
 
 from flagquantum.core.ir.circuit import Instruction
 
-from ..._component_trace.resource_model import ComponentCost, CostCall, GateCost
-from ..._component_trace.symbolic_math import SymbolicInt
+from ...resource_analysis.resource_model import ComponentCost, CostCall, GateCost
+from ...resource_analysis.symbolic_math import SymbolicInt
 from ..primitives.controlled_swap import controlled_swap_ir
 from ..resources.symbolic_resource_model import SymbolicResourceFormula
 from .comparison_resource_model import source_less_equal_resource_formula

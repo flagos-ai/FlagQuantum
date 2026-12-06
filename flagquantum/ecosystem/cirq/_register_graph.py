@@ -16,7 +16,7 @@ from flagquantum.core.types.register_types import (
 from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature
 
-from ...compiler.formats.legacy_component_library import (
+from ...compiler.formats.component_library.library import (
     ComponentConnection,
     ComponentDeclaration,
     ComponentLibraryEntry,
@@ -24,8 +24,8 @@ from ...compiler.formats.legacy_component_library import (
     ComponentPort,
     LibraryBoundary,
 )
-from ...compiler.formats.legacy_component_resolution import _build_composite
-from ...compiler.formats.legacy_registers import deserialize_registers
+from ...compiler.formats.component_library.registers import deserialize_registers
+from ...compiler.formats.component_library.resolution import _build_composite
 from ...compiler.registers.component_graph import _namespace_helpers
 from ...compiler.registers.component_rebindings import (
     join_word_function,

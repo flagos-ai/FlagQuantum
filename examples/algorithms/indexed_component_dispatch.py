@@ -8,11 +8,11 @@ from collections import Counter
 import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
-from flagquantum.compiler._component_trace.resource_comparison import (
-    count_emitted_instructions,
-)
 from flagquantum.compiler.registers.control.indexed_component import (
     indexed_component_ir,
+)
+from flagquantum.compiler.resource_analysis.resource_comparison import (
+    count_emitted_instructions,
 )
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.dynamic import DynamicCircuit

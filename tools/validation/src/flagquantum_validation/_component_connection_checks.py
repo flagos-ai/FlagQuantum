@@ -6,7 +6,7 @@
 
 from collections.abc import Iterable, Mapping
 
-from flagquantum.compiler.formats.legacy_component_library import (
+from flagquantum.compiler.formats.component_library.library import (
     ComponentConnection,
     ComponentDeclaration,
     ComponentOccurrence,

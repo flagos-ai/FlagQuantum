@@ -21,20 +21,7 @@ import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum import Circuit
-from flagquantum.compiler._component_trace.compound_control_resource import (
-    CONTROLLED_HADAMARD_COST,
-)
-from flagquantum.compiler._component_trace.qec_gate_cost import (
-    QECGateCost,
-    query_qec_gate_cost,
-)
-from flagquantum.compiler._component_trace.resource_generalization import (
-    CliffordCall,
-    ControlledRotationCall,
-    PhaseCall,
-)
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, GateCost
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     resolve_component_program,
 )
 from flagquantum.compiler.registers.control.control_predicate import ControlRegister
@@ -42,6 +29,22 @@ from flagquantum.compiler.registers.control.controlled_component_resource_model 
     controlled_component_cost,
 )
 from flagquantum.compiler.registers.layout.register_binding import bind_register_program
+from flagquantum.compiler.resource_analysis.compound_control_resource import (
+    CONTROLLED_HADAMARD_COST,
+)
+from flagquantum.compiler.resource_analysis.qec_gate_cost import (
+    QECGateCost,
+    query_qec_gate_cost,
+)
+from flagquantum.compiler.resource_analysis.resource_generalization import (
+    CliffordCall,
+    ControlledRotationCall,
+    PhaseCall,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    GateCost,
+)
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import verify_program_record
 from flagquantum.ecosystem.legacy.multi_control_factories import (

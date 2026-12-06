@@ -9,7 +9,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from math import ceil, sqrt
 
-from ...compiler._component_trace.gate_budget import GateCategories, t_and_ccz_budget
+from ...compiler.resource_analysis.gate_budget import GateCategories, t_and_ccz_budget
 from ...core.value_math import SymbolicInt
 from .error_model import LogicalErrorModel, SurfaceCodeScheme
 

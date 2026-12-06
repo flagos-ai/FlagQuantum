@@ -10,7 +10,7 @@ from flagquantum.compiler.frontends.structured.model import (
     ValueId,
 )
 
-from .._component_trace.width_schedule import (
+from ..resource_analysis.width_schedule import (
     WidthConnection,
     WidthStep,
     estimate_connection_width,

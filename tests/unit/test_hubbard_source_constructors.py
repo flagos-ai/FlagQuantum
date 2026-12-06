@@ -19,18 +19,18 @@ from typing import Any, cast
 import pytest
 import sympy
 
-from flagquantum.compiler.formats.legacy_component_arguments import (
+from flagquantum.compiler.formats.component_library.arguments import (
     serialize_component_argument,
 )
-from flagquantum.compiler.formats.legacy_component_export import (
+from flagquantum.compiler.formats.component_library.export import (
     component_entry_from_program,
 )
-from flagquantum.compiler.formats.legacy_component_library import (
+from flagquantum.compiler.formats.component_library.library import (
     ComponentDeclaration,
     deserialize_component_library,
     serialize_component_library,
 )
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     resolve_component_program,
 )
 from flagquantum.compiler.registers.layout.register_binding import bind_register_program

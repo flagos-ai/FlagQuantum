@@ -13,11 +13,11 @@ except ModuleNotFoundError as _dependency_error:
 import pytest
 
 from examples.algorithms.resource_call_graphs import declared_example as example_model
-from flagquantum.compiler._component_trace.declared_fixture import declared_example
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     resolve_component_program,
 )
 from flagquantum.compiler.registers.layout.register_binding import bind_register_program
+from flagquantum.compiler.resource_analysis.declared_fixture import declared_example
 from flagquantum.core.ir.program import verify_program_record
 from flagquantum.core.types.signatures import Signature
 from flagquantum.ecosystem.legacy.declared_fixture_factories import (

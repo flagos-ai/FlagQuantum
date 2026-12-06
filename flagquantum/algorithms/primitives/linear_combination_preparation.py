@@ -10,7 +10,7 @@ from math import isfinite
 
 import numpy as np
 
-from ...compiler._component_trace.resource_model import ComponentCost
+from ...compiler.resource_analysis.resource_model import ComponentCost
 from ._block_binding import _BoundBlockOperation
 from .alias_preparation import (
     alias_black_box_prepare,

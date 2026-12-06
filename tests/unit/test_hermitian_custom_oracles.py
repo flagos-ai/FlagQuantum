@@ -19,7 +19,7 @@ from examples.algorithms.custom_sparse_oracles import (
     custom_hermitian_block,
 )
 from flagquantum import Circuit
-from flagquantum.compiler._component_trace.resource_comparison import (
+from flagquantum.compiler.resource_analysis.resource_comparison import (
     count_emitted_instructions,
 )
 from flagquantum.core.ir import CircuitIR, Instruction

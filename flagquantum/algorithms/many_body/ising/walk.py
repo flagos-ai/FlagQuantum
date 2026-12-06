@@ -20,7 +20,7 @@ from flagquantum.algorithms.primitives.pauli_hamiltonian_walk import (
     pauli_hamiltonian_walk,
     symbolic_pauli_hamiltonian_walk,
 )
-from flagquantum.compiler._component_trace.symbolic_math import SymbolicReal
+from flagquantum.compiler.resource_analysis.symbolic_math import SymbolicReal
 
 
 @overload

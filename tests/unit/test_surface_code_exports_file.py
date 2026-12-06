@@ -23,7 +23,7 @@ def test_complete_surface_code_export_disposition() -> None:
     )
     owners = {
         "AlgorithmSummary": (
-            "flagquantum.compiler._component_trace.resource_model",
+            "flagquantum.compiler.resource_analysis.resource_model",
             "ModeledResources",
         ),
         "PhysicalCostsSummary": ("physical_cost", "PhysicalResourceEstimate"),

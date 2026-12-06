@@ -8,7 +8,7 @@
 from collections.abc import Sized
 from typing import cast
 
-from flagquantum.compiler.artifacts.operand_identity import OperandIdentity, OperandKind
+from flagquantum.compiler.operands.operand_identity import OperandIdentity, OperandKind
 from flagquantum.compiler.registers.layout.operand_word import bind_operand_array
 from flagquantum.ecosystem._physical_basis_session import PhysicalBasisSession
 

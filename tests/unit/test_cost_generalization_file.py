@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from flagquantum.compiler._component_trace.call_graph import compose_cost_generalizer
+from flagquantum.compiler.resource_analysis.call_graph import compose_cost_generalizer
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 

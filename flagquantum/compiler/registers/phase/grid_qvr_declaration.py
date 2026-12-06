@@ -12,8 +12,8 @@ from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature
 
 from ....core.value_math import SymbolicInt, smax
-from ..._component_trace.call_graph import SymbolAllocator
-from ..._component_trace.resource_generalization import RotationCall
+from ...resource_analysis.call_graph import SymbolAllocator
+from ...resource_analysis.resource_generalization import RotationCall
 from ..resources.symbolic_resource_model import SymbolicResourceFormula
 
 

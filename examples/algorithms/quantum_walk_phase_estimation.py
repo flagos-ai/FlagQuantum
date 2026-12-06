@@ -29,14 +29,6 @@ from flagquantum.algorithms.primitives.qft_resource_model import (
 from flagquantum.algorithms.primitives.qubitization_phase_estimation import (
     QubitizationPhaseEstimation,
 )
-from flagquantum.compiler._component_trace.call_graph import modeled_call_graph
-from flagquantum.compiler._component_trace.gate_budget import legacy_gate_budget
-from flagquantum.compiler._component_trace.resource_model import (
-    ComponentCost,
-    CostCall,
-    GateCost,
-    estimate_component_resources,
-)
 from flagquantum.compiler.registers.control.control_predicate import ControlRegister
 from flagquantum.compiler.registers.lookup.bounded_pauli_select import (
     source_bounded_pauli_select_cost,
@@ -46,6 +38,14 @@ from flagquantum.compiler.registers.preparation.prepare_reflection import (
 )
 from flagquantum.compiler.registers.primitives.circuit_binding import (
     bind_primitive_circuit,
+)
+from flagquantum.compiler.resource_analysis.call_graph import modeled_call_graph
+from flagquantum.compiler.resource_analysis.gate_budget import legacy_gate_budget
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    CostCall,
+    GateCost,
+    estimate_component_resources,
 )
 from flagquantum.core.ir import Instruction
 from flagquantum.core.types.signatures import Signature

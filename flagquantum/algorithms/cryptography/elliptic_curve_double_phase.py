@@ -14,7 +14,7 @@ from flagquantum.algorithms.cryptography.elliptic_curve_phase_estimation import 
 )
 from flagquantum.algorithms.cryptography.elliptic_curve_point import ECPoint
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.call_graph import (
+from flagquantum.compiler.resource_analysis.call_graph import (
     SymbolAllocator,
     SymbolicCallGraph,
     symbolic_call_graph,

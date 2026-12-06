@@ -12,7 +12,7 @@ from __future__ import annotations
 from flagquantum.core.classical.dataflow import ClassicalXor
 from flagquantum.core.ir.circuit import Instruction
 
-from ..._component_trace.symbolic_math import SymbolicInt
+from ...resource_analysis.symbolic_math import SymbolicInt
 from ..bits.bitwise import _validate_wires
 from ..finite_field.coefficients import ClassicalFieldCoefficient
 from ..resources.symbolic_resource_model import SymbolicResourceFormula

@@ -12,8 +12,8 @@ from flagquantum_benchmarks._physical_basis_workloads import (
     transpose_workload,
 )
 
-from flagquantum.compiler.artifacts.phase_angle import PhaseAngle128
 from flagquantum.compiler.formats.kmx.kmx_circuit import read_kmx_circuit
+from flagquantum.compiler.operands.phase_angle import PhaseAngle128
 from flagquantum.core.types._binary_matrix import BinaryMatrix
 from tests.unit.test_physical_basis_lifecycle import _word
 

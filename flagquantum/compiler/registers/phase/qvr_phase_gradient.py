@@ -13,18 +13,18 @@ from sympy import Expr
 
 from flagquantum.core.ir.circuit import Instruction
 
-from ..._component_trace.resource_model import (
+from ...resource_analysis.resource_model import (
     ComponentCost,
     estimate_component_resources,
 )
-from ..._component_trace.symbolic_math import (
+from ...resource_analysis.symbolic_math import (
     SymbolicInt,
     SymbolicReal,
     bit_length,
     smax,
 )
-from ..._component_trace.symbolic_math import ceil as source_ceil
-from ..._component_trace.symbolic_math import log2 as source_log2
+from ...resource_analysis.symbolic_math import ceil as source_ceil
+from ...resource_analysis.symbolic_math import log2 as source_log2
 from ..resources.symbolic_resource_model import SymbolicResourceFormula
 from .scaled_phase_addition import (
     _coefficient_word,

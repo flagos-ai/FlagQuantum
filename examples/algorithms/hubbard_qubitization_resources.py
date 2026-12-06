@@ -19,9 +19,9 @@ from flagquantum.algorithms.many_body.hubbard.qubitization_resource_model import
     source_hubbard_spin_up_formula,
 )
 from flagquantum.algorithms.many_body.hubbard.select import SelectHubbard
-from flagquantum.compiler._component_trace.call_graph import modeled_call_graph
-from flagquantum.compiler._component_trace.resource_model import ComponentCost
-from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt, ceil, log2
+from flagquantum.compiler.resource_analysis.call_graph import modeled_call_graph
+from flagquantum.compiler.resource_analysis.resource_model import ComponentCost
+from flagquantum.compiler.resource_analysis.symbolic_math import SymbolicInt, ceil, log2
 from flagquantum.core.types.register_types import (
     bounded_unsigned_register_type,
     opaque_register_type,

@@ -11,9 +11,9 @@ from dataclasses import fields
 
 from flagquantum.core.ir.circuit import Instruction
 
-from ..._component_trace.arithmetic_call import ArithmeticCall
-from ..._component_trace.qec_gate_cost import query_qec_gate_cost
-from ..._component_trace.resource_model import ComponentCost, GateCost
+from ...resource_analysis.arithmetic_call import ArithmeticCall
+from ...resource_analysis.qec_gate_cost import query_qec_gate_cost
+from ...resource_analysis.resource_model import ComponentCost, GateCost
 from ..arithmetic.arithmetic_declarations import arithmetic_call_graph
 from ..control.control_predicate import ControlRegister, bind_control_registers
 from ..control.controlled_component import controlled_component_ir

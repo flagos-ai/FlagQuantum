@@ -25,7 +25,7 @@ try:
 except ModuleNotFoundError as _reference_import_error:
     unavailable_reference(_reference_import_error)
 
-from flagquantum.compiler.formats.legacy_register_types import (
+from flagquantum.compiler.formats.component_library.register_types import (
     _register_type_message,
     deserialize_register_type,
     serialize_register_type,

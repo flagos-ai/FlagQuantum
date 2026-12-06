@@ -17,7 +17,6 @@ from typing import Any
 
 import pytest
 
-from flagquantum.compiler.artifacts.operand_identity import OperandIdentity, OperandKind
 from flagquantum.compiler.artifacts.reversible_phase import ReversiblePhaseProgram
 from flagquantum.compiler.formats.kmx import encode_kmx
 from flagquantum.compiler.formats.kmx.kmx_block_marks import decode_kmx_block_marks
@@ -27,6 +26,7 @@ from flagquantum.compiler.lowering.reversible_phase import lower_reversible_phas
 from flagquantum.compiler.lowering.reversible_phase_execution import (
     bind_reversible_phase_execution,
 )
+from flagquantum.compiler.operands.operand_identity import OperandIdentity, OperandKind
 from flagquantum.compiler.registers.layout.wire_allocation import WireAllocation
 from flagquantum.compiler.registers.primitives.broadcast_binding import broadcast_x_ir
 from flagquantum.compiler.registers.primitives.broadcast_ccx import broadcast_ccx_ir

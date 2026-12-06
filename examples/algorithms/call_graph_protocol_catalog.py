@@ -8,26 +8,26 @@
 from dataclasses import replace
 
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.call_graph import (
+from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
+from flagquantum.compiler.registers.component_gate_function import bit_gate_function
+from flagquantum.compiler.registers.control.multi_control import multi_and_stages
+from flagquantum.compiler.resource_analysis.call_graph import (
     RawCallees,
     SymbolAllocator,
     SymbolicCallGraph,
     component_callee_counts,
     symbolic_call_graph,
 )
-from flagquantum.compiler._component_trace.resource_generalization import (
+from flagquantum.compiler.resource_analysis.resource_generalization import (
     CliffordCall,
     ConjunctionCall,
     ResourceCall,
     generalize_control_values,
 )
-from flagquantum.compiler._component_trace.resource_model import ComponentCost
-from flagquantum.compiler._component_trace.terminal_t_cost import (
+from flagquantum.compiler.resource_analysis.resource_model import ComponentCost
+from flagquantum.compiler.resource_analysis.terminal_t_cost import (
     _terminal_resource_callees,
 )
-from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
-from flagquantum.compiler.registers.component_gate_function import bit_gate_function
-from flagquantum.compiler.registers.control.multi_control import multi_and_stages
 from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.core.types.register_types import quantum_bit_type
 from flagquantum.core.types.registers import Register

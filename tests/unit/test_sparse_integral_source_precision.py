@@ -23,7 +23,7 @@ from flagquantum.algorithms.chemistry.sparse.data import (
     sparse_chemistry_data,
 )
 from flagquantum.algorithms.primitives._block_binding import _BoundBlockOperation
-from flagquantum.compiler.formats.legacy_component_resolution import ResolvedArgument
+from flagquantum.compiler.formats.component_library.resolution import ResolvedArgument
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.core.types.signatures import Signature

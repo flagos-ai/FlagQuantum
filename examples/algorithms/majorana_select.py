@@ -5,7 +5,7 @@ from collections import Counter
 from flagquantum.algorithms.primitives.multiplexers.selected_majorana_fermion import (
     SelectedMajoranaFermion,
 )
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     estimate_component_resources,
 )
 from flagquantum.drawer.circuits.text_drawer import draw_text

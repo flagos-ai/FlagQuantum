@@ -23,10 +23,13 @@ import pytest
 import torch
 
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.call_graph import SymbolAllocator
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, GateCost
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.component_gate_function import bit_gate_function
+from flagquantum.compiler.resource_analysis.call_graph import SymbolAllocator
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    GateCost,
+)
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.types.bindings import RegisterBinding
 from flagquantum.core.types.register_types import quantum_bit_type

@@ -15,10 +15,10 @@ from typing import Any
 
 import pytest
 
-from flagquantum.compiler._component_trace.resource_model import ComponentCost
 from flagquantum.compiler.registers.preparation.prepare_reflection import (
     source_reflection_declared_cost,
 )
+from flagquantum.compiler.resource_analysis.resource_model import ComponentCost
 from tests.unit.test_first_quantization_resource_model import assert_source_model
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

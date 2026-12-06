@@ -11,7 +11,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import cast
 
-from ..._component_trace.symbolic_math import SymbolicInt, smax
+from ...resource_analysis.symbolic_math import SymbolicInt, smax
 from ..bits.bitwise import _validate_wires
 from .partition import (
     RegisterLayout,
