@@ -263,78 +263,23 @@ def _upstream_sample_program(
 
 
 @dataclass(frozen=True)
-class _PreparedUpstreamCompiler:
-    """Reuse a native Target and compiler resources for one device and snapshot."""
+class _PreparedNativeTopology:
+    """Own native compiler resources independently of provider qualification."""
 
-    snapshot: TargetCapabilitySnapshot
     coupling: CouplingMap | DirectedCouplingMap
     weak_coupling: CouplingMap
     basis: tuple[str, ...]
-    evaluated_at: datetime | None
     native: _NativePreparedTarget
-    active_slots: tuple[int, ...] | None = None
+    active_slots: tuple[int, ...] | None
 
-    def compile(
-        self,
-        source: CircuitIR | ProgramArtifactV2,
-        *,
-        producer: str,
-        seed: int = 19,
-        initial_layout: tuple[int, ...] | None = None,
-    ) -> _UpstreamStaticCompilation:
-        source = self._source_circuit(source)
-        if source.n_wires != self.coupling.n_qubits:
-            raise ArtifactCompilationError(
-                "restored upstream compilation requires equal widths"
-            )
-        source_hash = source.content_hash
-        legalization, initial, final, phase, restoration_phase = (
-            self._compile_restored_unitary(
-                source,
-                seed=seed,
-                initial_layout=initial_layout,
-            )
-        )
-        emission, conformance = _emit_and_verify_native_openqasm3(
-            legalization,
-            fresh_circuit_hash=legalization.native_gate_legalization.source_content_hash,
-        )
-        executable = _build_verified_target_artifact(
-            legalization,
-            emission,
-            conformance,
-            producer=producer,
-            physical_plan=None,
-        )
-        if (
-            not isinstance(executable, ProgramArtifactV2)
-            or source.content_hash != source_hash
-        ):
-            raise ArtifactCompilationError(
-                "upstream compilation source or output changed"
-            )
-        return _UpstreamStaticCompilation(
-            source_hash,
-            initial,
-            final,
-            phase,
-            legalization,
-            emission,
-            conformance,
-            executable,
-            restoration_global_phase=restoration_phase,
-        )
-
-    def _compile_restored_unitary(
+    def _compile_restored_word(
         self,
         source: CircuitIR,
         *,
-        seed: int = 19,
-        initial_layout: tuple[int, ...] | None = None,
-    ) -> tuple[
-        TargetLegalizationResult, tuple[int, ...], tuple[int, ...], float, float
-    ]:
-        """Return a native unitary word on canonical logical slots and its scalar phase."""
+        seed: int,
+        initial_layout: tuple[int, ...] | None,
+    ) -> tuple[CircuitIR, tuple[int, ...], tuple[int, ...], float, float]:
+        """Return the target word on canonical logical slots and its scalar phase."""
         source = self._source_circuit(source)
         if self.active_slots is not None and not set(range(source.n_wires)).issubset(
             self.active_slots
@@ -367,38 +312,7 @@ class _PreparedUpstreamCompiler:
         physical = replace(
             source, n_wires=width, shape=shape, instructions=tuple(instructions)
         )
-        return self._legalize(physical), initial, final, phase, entry_phase + exit_phase
-
-    def compile_samples(
-        self,
-        source: CircuitIR | ProgramArtifactV2,
-        *,
-        seed: int = 19,
-        initial_layout: tuple[int, ...] | None = None,
-    ) -> _UpstreamSampleCompilation:
-        """Compile terminal samples for a device initialized to the all-zero state."""
-        source = self._source_circuit(source)
-        _validate_upstream_sample_source(source)
-        source_hash = source.content_hash
-        instructions, initial, final, phase = self._compile_word(
-            source, seed, initial_layout
-        )
-        physical = _upstream_sample_program(
-            source,
-            self.coupling.n_qubits,
-            final,
-            tuple(instructions),
-        )
-        legalization = self._legalize(physical)
-        text = emit_openqasm(physical, version=3.0, result_qubits=final)
-        result = _UpstreamSampleCompilation(
-            source_hash, initial, final, phase, legalization, text
-        )
-        # The device record and the sample receipt share the same strict parse.
-        _ = result.device_evidence
-        if source.content_hash != source_hash:
-            raise ArtifactCompilationError("upstream compilation source changed")
-        return result
+        return physical, initial, final, phase, entry_phase + exit_phase
 
     def _source_circuit(self, source: CircuitIR | ProgramArtifactV2) -> CircuitIR:
         if isinstance(source, ProgramArtifactV2):
@@ -520,6 +434,113 @@ class _PreparedUpstreamCompiler:
             else:
                 instructions.append(Instruction(opcode, (left,)))
         return instructions, initial, final, phase
+
+
+@dataclass(frozen=True)
+class _PreparedUpstreamCompiler(_PreparedNativeTopology):
+    """Compile and verify artifacts against a qualified device snapshot."""
+
+    snapshot: TargetCapabilitySnapshot
+    evaluated_at: datetime | None
+
+    def compile(
+        self,
+        source: CircuitIR | ProgramArtifactV2,
+        *,
+        producer: str,
+        seed: int = 19,
+        initial_layout: tuple[int, ...] | None = None,
+    ) -> _UpstreamStaticCompilation:
+        source = self._source_circuit(source)
+        if source.n_wires != self.coupling.n_qubits:
+            raise ArtifactCompilationError(
+                "restored upstream compilation requires equal widths"
+            )
+        source_hash = source.content_hash
+        legalization, initial, final, phase, restoration_phase = (
+            self._compile_restored_unitary(
+                source,
+                seed=seed,
+                initial_layout=initial_layout,
+            )
+        )
+        emission, conformance = _emit_and_verify_native_openqasm3(
+            legalization,
+            fresh_circuit_hash=legalization.native_gate_legalization.source_content_hash,
+        )
+        executable = _build_verified_target_artifact(
+            legalization,
+            emission,
+            conformance,
+            producer=producer,
+            physical_plan=None,
+        )
+        if (
+            not isinstance(executable, ProgramArtifactV2)
+            or source.content_hash != source_hash
+        ):
+            raise ArtifactCompilationError(
+                "upstream compilation source or output changed"
+            )
+        return _UpstreamStaticCompilation(
+            source_hash,
+            initial,
+            final,
+            phase,
+            legalization,
+            emission,
+            conformance,
+            executable,
+            restoration_global_phase=restoration_phase,
+        )
+
+    def _compile_restored_unitary(
+        self,
+        source: CircuitIR,
+        *,
+        seed: int = 19,
+        initial_layout: tuple[int, ...] | None = None,
+    ) -> tuple[
+        TargetLegalizationResult, tuple[int, ...], tuple[int, ...], float, float
+    ]:
+        """Compile a restored word and verify its admission to the device."""
+        physical, initial, final, phase, restoration_phase = (
+            self._compile_restored_word(
+                source, seed=seed, initial_layout=initial_layout
+            )
+        )
+        return self._legalize(physical), initial, final, phase, restoration_phase
+
+    def compile_samples(
+        self,
+        source: CircuitIR | ProgramArtifactV2,
+        *,
+        seed: int = 19,
+        initial_layout: tuple[int, ...] | None = None,
+    ) -> _UpstreamSampleCompilation:
+        """Compile terminal samples for a device initialized to the all-zero state."""
+        source = self._source_circuit(source)
+        _validate_upstream_sample_source(source)
+        source_hash = source.content_hash
+        instructions, initial, final, phase = self._compile_word(
+            source, seed, initial_layout
+        )
+        physical = _upstream_sample_program(
+            source,
+            self.coupling.n_qubits,
+            final,
+            tuple(instructions),
+        )
+        legalization = self._legalize(physical)
+        text = emit_openqasm(physical, version=3.0, result_qubits=final)
+        result = _UpstreamSampleCompilation(
+            source_hash, initial, final, phase, legalization, text
+        )
+        # The device record and the sample receipt share the same strict parse.
+        _ = result.device_evidence
+        if source.content_hash != source_hash:
+            raise ArtifactCompilationError("upstream compilation source changed")
+        return result
 
     def _legalize(self, output: CircuitIR) -> TargetLegalizationResult:
         return _legalize_upstream_output(output, self.snapshot, self.evaluated_at)
@@ -666,7 +687,6 @@ def _prepare_upstream_compiler(
 ) -> _PreparedUpstreamCompiler:
     """Select the target basis and construct its native compiler resources once."""
     basis = _upstream_target_basis(snapshot, coupling, evaluated_at)
-    directed = isinstance(coupling, DirectedCouplingMap)
     unavailable = snapshot.extensions.get(_UNAVAILABLE_WIRES, ())
     if (
         not isinstance(unavailable, tuple)
@@ -679,6 +699,45 @@ def _prepare_upstream_compiler(
         raise ArtifactCompilationError(
             "invalid unavailable physical slots in target snapshot"
         )
+    weak, native, slots = _native_topology_resources(
+        coupling, basis, unavailable=unavailable, feedback=feedback
+    )
+    return _PreparedUpstreamCompiler(
+        coupling, weak, basis, native, slots, snapshot, evaluated_at
+    )
+
+
+def _prepare_native_topology(
+    coupling: CouplingMap | DirectedCouplingMap, basis: tuple[str, ...]
+) -> _PreparedNativeTopology:
+    """Prepare the same native chain for an explicitly specified offline target."""
+    if not isinstance(coupling, (CouplingMap, DirectedCouplingMap)):
+        raise TypeError("native topology requires an unweighted coupling map")
+    names = set(basis)
+    entanglers = names & {"cx", "cz"}
+    rotations = names & {"rx", "sx"}
+    if (
+        len(names) != len(basis)
+        or len(entanglers) != 1
+        or len(rotations) != 1
+        or "rz" not in names
+        or names - set(_DEVICE_OPCODE.values())
+        or (isinstance(coupling, DirectedCouplingMap) and "cx" not in names)
+    ):
+        raise ArtifactCompilationError("unsupported upstream compiler target basis")
+    canonical = tuple(opcode for opcode in _DEVICE_OPCODE.values() if opcode in names)
+    weak, native, slots = _native_topology_resources(coupling, canonical)
+    return _PreparedNativeTopology(coupling, weak, canonical, native, slots)
+
+
+def _native_topology_resources(
+    coupling: CouplingMap | DirectedCouplingMap,
+    basis: tuple[str, ...],
+    *,
+    unavailable: tuple[int, ...] = (),
+    feedback: bool = False,
+) -> tuple[CouplingMap, _NativePreparedTarget, tuple[int, ...] | None]:
+    directed = isinstance(coupling, DirectedCouplingMap)
     try:
         extension = import_module("flagquantum.compiler._upstream_compiler")
     except ImportError as error:
@@ -712,6 +771,4 @@ def _prepare_upstream_compiler(
         edges = tuple((indices[left], indices[right]) for left, right in edges)
         width = len(slots)
     native = extension.PreparedTarget(width, edges, basis, feedback)
-    return _PreparedUpstreamCompiler(
-        snapshot, coupling, weak, basis, evaluated_at, native, slots
-    )
+    return weak, native, slots
