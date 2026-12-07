@@ -304,6 +304,104 @@ def test_artifact_compilation_rejects_symbolic_and_embedded_shots() -> None:
         _compile(_artifact(shots=100))
 
 
+def test_projected_artifact_entry_replays_bound_samples_and_layout() -> None:
+    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    from flagquantum.compiler.artifacts.projected_handoff import (
+        PROJECTED_TOPOLOGY,
+        _handoff_state,
+    )
+
+    coupling = DirectedCouplingMap(3, ((2, 1), (1, 0)))
+    snapshot = replace(
+        _snapshot(
+            width=3,
+            native_gates=(("rz", ("theta",)), ("sx", ()), ("x", ()), ("cx", ())),
+        ),
+        snapshot_id="",
+        extensions={PROJECTED_TOPOLOGY: coupling.topology_identity},
+    )
+    circuit = CircuitIR(
+        2,
+        (
+            Instruction("rx", (0,), {"theta": Parameter("theta")}),
+            Instruction("cx", (0, 1)),
+            Instruction("x", (1,)),
+        ),
+        measurements=(MeasurementNode("samples", (0, 1)),),
+        dtype="complex128",
+    )
+    source = ProgramArtifactV2.from_circuit_ir(circuit, producer="native-source")
+    binding = bind_circuit_artifact(source, {"theta": math.pi}, producer="bind-test")
+    compile_projected = partial(
+        compile_circuit_artifact_for_target,
+        backend="qasm",
+        profile="openqasm-3.0",
+        snapshot=snapshot,
+        producer="flagquantum.compiler",
+        evaluated_at=_NOW,
+        coupling_map=coupling,
+        initial_layout=(2, 0),
+        evidence_version="5.0",
+    )
+    executable, evidence = compile_projected(binding)
+    receipt = json.loads(evidence.receipt)
+    assert receipt["binding_identity"] == binding.binding_identity
+    assert receipt["initial_layout"] == [2, 0]
+    _handoff_state.__dict__.clear()
+    provider = snapshot.target_identity
+    prepare = partial(
+        prepare_artifact_deployment,
+        read_program_artifact_json(executable.to_json()),
+        snapshot=snapshot,
+        compilation_evidence=read_compilation_evidence_bundle_json(evidence.to_json()),
+        provider=provider.provider,
+        target_id=provider.target_id,
+        shots=256,
+        evaluated_at=_NOW,
+    )
+    handoff = prepare(source=binding)
+    with pytest.raises(ExecutionError):
+        prepare(
+            source=bind_circuit_artifact(source, {"theta": 0.0}, producer="bind-test")
+        )
+    parsed = fq.from_openqasm(handoff.program)
+    assert handoff.physical_result_slots == parsed.measurement_qubits
+    assert handoff.physical_result_slots == tuple(receipt["final_layout"])
+    slots = parsed.measurement_qubits
+    order = (*slots, *(wire for wire in range(3) if wire not in slots))
+    state = fq.run(
+        parsed.to_circuit(), options=fq.ExecutionOptions(precision="complex128")
+    ).statevector()
+    logical = state.abs().square().reshape(2, 2, 2).permute(order).reshape(4, 2).sum(-1)
+    torch.testing.assert_close(
+        logical, torch.tensor([0, 0, 1, 0], dtype=torch.float64), atol=1e-12, rtol=0
+    )
+    with pytest.raises(ArtifactCompilationError, match="logical schedule depth"):
+        compile_projected(binding, max_schedule_depth=0)
+    with pytest.raises(ArtifactCompilationError, match="target operation limits"):
+        compile_projected(binding, max_native_added_operations=0)
+    limited = replace(
+        snapshot,
+        snapshot_id="",
+        facts=tuple(
+            replace(fact, value=1)
+            if fact.name == "limits.maximum_program_operations"
+            else fact
+            for fact in snapshot.facts
+        ),
+    )
+    with pytest.raises(ArtifactCompilationError, match="limits.maximum_program_operations"):
+        compile_projected(binding, snapshot=limited)
+    with pytest.raises(ArtifactCompilationError, match="full-width sample"):
+        source = ProgramArtifactV2.from_circuit_ir(
+            replace(circuit, measurements=(MeasurementNode("samples", (0,)),)),
+            producer="native-source",
+        )
+        compile_projected(
+            bind_circuit_artifact(source, {"theta": 0.0}, producer="bind-test")
+        )
+
+
 def test_artifact_compilation_rejects_executable_as_source() -> None:
     executable = _compile(_artifact()).executable_artifact
 

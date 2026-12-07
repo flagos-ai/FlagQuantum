@@ -8,6 +8,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import Literal, overload
 
 from flagquantum.core.ir.circuit import CircuitIR
 
@@ -17,6 +18,7 @@ from ...core._artifacts import (
     ProgramArtifactV2,
     ProgramArtifactV3,
 )
+from ...core.artifacts.compilation._v5 import CompilationEvidenceBundleV5
 from ...core.target_capabilities import TargetCapabilitySnapshot
 from ...errors import CompilationError
 from ..formats.target_emission import TargetEmissionResult
@@ -198,6 +200,7 @@ class ArtifactCompilationResult:
         object.__setattr__(self, "compilation_identity", expected)
 
 
+@overload
 def compile_circuit_artifact_for_target(
     artifact: ProgramArtifactV2 | CircuitArtifactBindingResult,
     *,
@@ -213,8 +216,56 @@ def compile_circuit_artifact_for_target(
     max_routing_added_operations: int = 256,
     max_direction_added_operations: int = 256,
     max_schedule_depth: int | None = None,
-) -> ArtifactCompilationResult:
-    """Compile a fully bound circuit artifact through every verified stage."""
+    evidence_version: None = None,
+) -> ArtifactCompilationResult: ...
+
+
+@overload
+def compile_circuit_artifact_for_target(
+    artifact: ProgramArtifactV2 | CircuitArtifactBindingResult,
+    *,
+    backend: str,
+    profile: str,
+    snapshot: TargetCapabilitySnapshot,
+    producer: str,
+    evaluated_at: datetime | None = None,
+    coupling_map: CouplingMap | DirectedCouplingMap | None = None,
+    routing_strategy: str = "auto",
+    initial_layout: tuple[int, ...] | None = None,
+    max_native_added_operations: int = 256,
+    max_routing_added_operations: int = 256,
+    max_direction_added_operations: int = 256,
+    max_schedule_depth: int | None = None,
+    evidence_version: Literal["5.0"],
+) -> tuple[ProgramArtifactV3, CompilationEvidenceBundleV5]: ...
+
+
+def compile_circuit_artifact_for_target(
+    artifact: ProgramArtifactV2 | CircuitArtifactBindingResult,
+    *,
+    backend: str,
+    profile: str,
+    snapshot: TargetCapabilitySnapshot,
+    producer: str,
+    evaluated_at: datetime | None = None,
+    coupling_map: CouplingMap | DirectedCouplingMap | None = None,
+    routing_strategy: str = "auto",
+    initial_layout: tuple[int, ...] | None = None,
+    max_native_added_operations: int = 256,
+    max_routing_added_operations: int = 256,
+    max_direction_added_operations: int = 256,
+    max_schedule_depth: int | None = None,
+    evidence_version: Literal["5.0"] | None = None,
+) -> ArtifactCompilationResult | tuple[ProgramArtifactV3, CompilationEvidenceBundleV5]:
+    """Compile a fully bound circuit artifact through every verified stage.
+
+    Request evidence version 5.0 for a native OpenQASM 3 sampler executable and
+    its replay evidence. This contract requires a qualified coupling map and
+    one full-width computational-basis sample request in logical order. The
+    execution request supplies the shot count. Source placement and schedule
+    depth constraints apply to the native output. The separate operation
+    budgets belong to the default stage-by-stage compilation contract.
+    """
 
     circuit_artifact, source_identity, binding_identity = (
         _resolve_circuit_artifact_lineage(artifact)
@@ -222,6 +273,37 @@ def compile_circuit_artifact_for_target(
     circuit = _read_bound_circuit_artifact(circuit_artifact)
 
     try:
+        if evidence_version == "5.0":
+            if (
+                str(backend).strip().lower() != "qasm"
+                or profile != "openqasm-3.0"
+                or not isinstance(coupling_map, (CouplingMap, DirectedCouplingMap))
+            ):
+                raise ArtifactCompilationError(
+                    "evidence 5.0 requires a qualified OpenQASM 3 target and coupling map"
+                )
+            if routing_strategy != "auto" or (
+                max_native_added_operations,
+                max_routing_added_operations,
+                max_direction_added_operations,
+            ) != (256, 256, 256):
+                raise ArtifactCompilationError(
+                    "evidence 5.0 requires automatic routing and uses target operation limits"
+                )
+            return _compile_projected_artifact(
+                artifact,
+                circuit,
+                snapshot,
+                coupling_map,
+                producer=producer,
+                evaluated_at=evaluated_at,
+                initial_layout=initial_layout,
+                max_schedule_depth=max_schedule_depth,
+            )
+        if evidence_version is not None:
+            raise ArtifactCompilationError(
+                "unsupported artifact compilation evidence version"
+            )
         legalization = legalize_circuit_for_target(
             circuit,
             backend=backend,
@@ -253,6 +335,46 @@ def compile_circuit_artifact_for_target(
         conformance=conformance,
         executable_artifact=executable,
     )
+
+
+def _compile_projected_artifact(
+    artifact: ProgramArtifactV2 | CircuitArtifactBindingResult,
+    circuit: CircuitIR,
+    snapshot: TargetCapabilitySnapshot,
+    coupling: CouplingMap | DirectedCouplingMap,
+    *,
+    producer: str,
+    evaluated_at: datetime | None,
+    initial_layout: tuple[int, ...] | None,
+    max_schedule_depth: int | None,
+) -> tuple[ProgramArtifactV3, CompilationEvidenceBundleV5]:
+    from .projected_handoff import _compile_projected_handoff
+
+    if len(circuit.measurements) != 1:
+        raise ArtifactCompilationError(
+            "evidence 5.0 requires one full-width sample request"
+        )
+    measurement = circuit.measurements[0]
+    if (
+        measurement.kind not in {"sample", "samples"}
+        or measurement.wires != tuple(range(circuit.n_wires))
+        or measurement.shots is not None
+        or measurement.metadata
+    ):
+        raise ArtifactCompilationError(
+            "evidence 5.0 requires one full-width sample request in logical order"
+        )
+    _, executable, evidence = _compile_projected_handoff(
+        artifact,
+        snapshot,
+        coupling,
+        producer=producer,
+        evaluated_at=evaluated_at,
+        initial_layout=initial_layout,
+        local_program=circuit,
+        max_schedule_depth=max_schedule_depth,
+    )
+    return executable, evidence
 
 
 def _resolve_circuit_artifact_lineage(

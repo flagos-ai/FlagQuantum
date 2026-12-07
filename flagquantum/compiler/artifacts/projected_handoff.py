@@ -253,7 +253,14 @@ def _compile_projected_handoff(
     evaluated_at: datetime | None,
     initial_layout: tuple[int, ...] | None,
     local_program: CircuitIR | None = None,
+    max_schedule_depth: int | None = None,
 ) -> tuple[_UpstreamSampleCompilation, ProgramArtifactV3, CompilationEvidenceBundleV5]:
+    if max_schedule_depth is not None and (
+        type(max_schedule_depth) is not int or max_schedule_depth < 0
+    ):
+        raise ArtifactCompilationError(
+            "max_schedule_depth must be a non-negative integer"
+        )
     _check_freshness(snapshot, evaluated_at)
     _check_topology(snapshot, coupling)
     compiler = _prepared_target(snapshot, coupling, evaluated_at)
@@ -266,6 +273,11 @@ def _compile_projected_handoff(
         # exact canonical source artifact created by the caller.
         program = local_program
     compiled = compiler.compile_samples(program, seed=19, initial_layout=initial_layout)
+    depth = compiled.legalization.schedule.depth
+    if max_schedule_depth is not None and depth > max_schedule_depth:
+        raise ArtifactCompilationError(
+            f"logical schedule depth {depth} exceeds maximum {max_schedule_depth}"
+        )
     device = _seal_upstream_sample_device(
         source,
         compiled,
