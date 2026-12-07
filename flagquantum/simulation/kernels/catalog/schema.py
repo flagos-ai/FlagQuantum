@@ -33,6 +33,32 @@ class KernelSemantic:
 
 
 @dataclass(frozen=True, slots=True)
+class KernelPrecision:
+    """One verified combination of storage and arithmetic for a launcher."""
+
+    operand_dtypes: tuple[str, ...]
+    output_dtype: str
+    compute_dtype: str
+    accumulator_dtype: str | None = None
+    representation: str = "native_complex"
+
+    def __post_init__(self) -> None:
+        if not self.operand_dtypes or not all(
+            (
+                *self.operand_dtypes,
+                self.output_dtype,
+                self.compute_dtype,
+                self.representation,
+            )
+        ):
+            raise ValueError(
+                "kernel precision requires operand, output and compute types"
+            )
+        if self.accumulator_dtype == "":
+            raise ValueError("kernel accumulator dtype must be nonempty when specified")
+
+
+@dataclass(frozen=True, slots=True)
 class KernelImplementation:
     """One executable implementation of a cataloged kernel semantic."""
 
@@ -48,6 +74,8 @@ class KernelImplementation:
     addressing: tuple[str, ...]
     maturity: KernelMaturity
     internal_fallback: bool = False
+    precision: KernelPrecision | None = None
+    backward_precision: KernelPrecision | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,6 +99,7 @@ __all__ = [
     "KernelEvidence",
     "KernelImplementation",
     "KernelMaturity",
+    "KernelPrecision",
     "KernelProvider",
     "KernelSemantic",
 ]

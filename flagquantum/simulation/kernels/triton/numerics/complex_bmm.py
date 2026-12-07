@@ -10,6 +10,7 @@ import torch
 import triton
 import triton.language as tl
 
+from .._precision import require_complex_operands, require_fp32_kernel
 from . import LayoutBMMRankError
 
 if TYPE_CHECKING:
@@ -456,4 +457,72 @@ def fused_complex_bmm(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
     return result
 
 
-__all__ = ["fused_complex_bmm", "fused_complex_layout_bmm"]
+def matmul(
+    left: torch.Tensor,
+    right: torch.Tensor,
+    *,
+    compute_dtype: torch.dtype | None = None,
+    accumulation_dtype: torch.dtype | None = None,
+) -> torch.Tensor:
+    """Multiply two equally batched rank-three complex tensors.
+
+    The CUDA complex64 route uses FP32 compute and accumulation. Other complex
+    inputs use torch.bmm when the caller leaves both precision options unset.
+    """
+    require_complex_operands(left, right)
+    require_fp32_kernel(left, compute_dtype=compute_dtype)
+    require_fp32_kernel(left, compute_dtype=accumulation_dtype)
+    if (
+        left.ndim != 3
+        or right.ndim != 3
+        or left.shape[0] != right.shape[0]
+        or left.shape[2] != right.shape[1]
+    ):
+        raise ValueError("expected [batch, m, k] and [batch, k, n] operands")
+    if not left.numel() or not right.numel():
+        if compute_dtype is not None or accumulation_dtype is not None:
+            raise ValueError(
+                "explicit compute precision requires nonempty BMM operands"
+            )
+        return torch.bmm(left, right)
+    return fused_complex_bmm(left, right)
+
+
+def matmul_layout(
+    left: torch.Tensor,
+    right: torch.Tensor,
+    left_permutation: tuple[int, ...],
+    right_permutation: tuple[int, ...],
+    shapes: tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...], tuple[int, ...]],
+    *,
+    compute_dtype: torch.dtype | None = None,
+    accumulation_dtype: torch.dtype | None = None,
+) -> torch.Tensor:
+    """Multiply explicitly grouped complex operands and return batched matrices.
+
+    The four shape groups describe batch, row, contracted, and column axes.
+    Permutations define their order in the original buffers. Precision choices
+    follow the same contract as `matmul`.
+    """
+    require_complex_operands(left, right)
+    require_fp32_kernel(left, compute_dtype=compute_dtype)
+    require_fp32_kernel(left, compute_dtype=accumulation_dtype)
+    batch, rows, reduction, columns = shapes
+    for operand, permutation, expected in (
+        (left, left_permutation, (*batch, *rows, *reduction)),
+        (right, right_permutation, (*batch, *reduction, *columns)),
+    ):
+        if sorted(permutation) != list(range(operand.ndim)):
+            raise ValueError("layout BMM permutation must contain every operand axis")
+        if tuple(operand.shape[axis] for axis in permutation) != expected:
+            raise ValueError(
+                "layout BMM axis groups do not match the permuted operands"
+            )
+    if not left.numel() or not right.numel():
+        raise ValueError("layout BMM requires nonempty operands")
+    return fused_complex_layout_bmm(
+        left, right, left_permutation, right_permutation, shapes
+    )
+
+
+__all__ = ["fused_complex_bmm", "fused_complex_layout_bmm", "matmul", "matmul_layout"]

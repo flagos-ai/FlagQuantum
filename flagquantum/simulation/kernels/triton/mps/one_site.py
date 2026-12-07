@@ -9,6 +9,8 @@ import torch
 import triton
 import triton.language as tl
 
+from .._precision import require_complex_operands, require_fp32_kernel
+
 if TYPE_CHECKING:
     from .._jit import jit
 else:
@@ -155,4 +157,29 @@ def fused_mps_one_site(tensor: torch.Tensor, gate: torch.Tensor) -> torch.Tensor
     return result
 
 
-__all__ = ["fused_mps_one_site"]
+def apply_gate(
+    tensor: torch.Tensor,
+    gate: torch.Tensor,
+    *,
+    compute_dtype: torch.dtype | None = None,
+) -> torch.Tensor:
+    """Apply a shared or batched gate to an MPS site and return a new tensor.
+
+    CUDA complex64 uses the FP32 Triton contraction. The compute option
+    selects forward arithmetic. Backward uses PyTorch contractions.
+    Other complex inputs use the PyTorch reference under default precision.
+    """
+    require_complex_operands(tensor, gate)
+    require_fp32_kernel(tensor, compute_dtype=compute_dtype)
+    if tensor.ndim != 4 or tensor.shape[2] != 2:
+        raise ValueError("MPS one-site tensor must have shape [batch,left,2,right]")
+    if gate.shape not in {(2, 2), (tensor.shape[0], 2, 2)}:
+        raise ValueError("one-site gate must have shape [2,2] or [batch,2,2]")
+    if not tensor.numel():
+        if compute_dtype is not None:
+            raise ValueError("explicit compute precision requires a nonempty MPS site")
+        return _reference(tensor, gate)
+    return fused_mps_one_site(tensor, gate)
+
+
+__all__ = ["apply_gate", "fused_mps_one_site"]
