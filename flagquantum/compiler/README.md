@@ -70,6 +70,13 @@ loaded both Rust extensions and both C++ extensions and verified static
 sampling and dynamic feedback by compiling, reading the device text back,
 and executing it without Qiskit or Cirq installed.
 
+The target snapshot supplies the native gate descriptors. This path can emit
+`rx`, `rz`, `sx`, `x`, `cx`, and `cz`. It requires `rz`, either `rx`
+or `sx`, and a supported entangling gate. A directed coupling map describes
+directed CX links. An undirected map can be used with bidirectional CX or CZ.
+A target may declare additional operations without requiring this compiler to
+emit them.
+
 The upstream candidate accepts bound one- and two-qubit matrix operations in
 static inputs and feedback branches. It checks their shape, finite entries,
 and unitarity with the existing `1e-9` tolerance. The native adapter maps both

@@ -45,9 +45,6 @@ from .target_conformance import (
     _record_target_conformance,
 )
 
-_ROTATIONAL = ("rx", "rz", "cz")
-_SYMMETRIC_PULSE = ("rz", "sx", "x", "cz")
-_DIRECTED_PULSE = ("rz", "sx", "x", "cx")
 _UNAVAILABLE_WIRES = "org.flagquantum.projected-unavailable-wires-v1"
 # Matches pack_device_word in the private Rust extension.
 _DEVICE_GATE = Struct("<BIId")
@@ -588,10 +585,10 @@ def _restore_word_with_phase(
     """Return the native restoration word and the phase correcting its operator."""
     instructions = []
     phase_quarter_turns = 0
+    pulse = "sx" in basis
     for left, right in swaps:
         for control, target in ((left, right), (right, left), (left, right)):
-            if "cz" in basis:
-                pulse = "sx" in basis
+            if "cx" not in basis:
                 hadamard = _native_hadamard(target, pulse=pulse)
                 instructions.extend(hadamard)
                 instructions.append(Instruction("cz", (control, target)))
@@ -605,14 +602,14 @@ def _restore_word_with_phase(
                     raise ArtifactCompilationError(
                         "restore SWAP has no physical CX edge"
                     )
-                hadamards = _native_hadamard(control, pulse=True) + _native_hadamard(
-                    target, pulse=True
+                hadamards = _native_hadamard(control, pulse=pulse) + _native_hadamard(
+                    target, pulse=pulse
                 )
                 instructions.extend(hadamards)
                 instructions.append(Instruction("cx", (target, control)))
                 instructions.extend(hadamards)
-                # Four SX-based Hadamards each contribute exp(-i*pi/4).
-                phase_quarter_turns += 2
+                # The four Hadamards contribute a phase of -pi for SX and -2pi for RX.
+                phase_quarter_turns += 2 if pulse else 4
     return instructions, (phase_quarter_turns % 4) * (pi / 2)
 
 
@@ -636,19 +633,20 @@ def _upstream_target_basis(
     if not isinstance(coupling, (CouplingMap, DirectedCouplingMap)):
         raise TypeError("upstream compilation requires a coupling map")
     descriptors = _native_descriptors(snapshot, evaluated_at=evaluated_at)
-    bases = (
-        (_DIRECTED_PULSE,)
-        if isinstance(coupling, DirectedCouplingMap)
-        else (
-            _ROTATIONAL,
-            _SYMMETRIC_PULSE,
-        )
+    # The native word encoder defines the operations this path can read back.
+    # A directed map declares directed CX links and does not describe CZ support.
+    basis = tuple(
+        opcode
+        for opcode in _DEVICE_OPCODE.values()
+        if (opcode != "cz" or not isinstance(coupling, DirectedCouplingMap))
+        and _supports_opcode(descriptors, opcode)
     )
-    for basis in bases:
-        if descriptors.keys() == frozenset(basis) and all(
-            _supports_opcode(descriptors, opcode) for opcode in basis
-        ):
-            return basis
+    if (
+        "rz" in basis
+        and ("rx" in basis or "sx" in basis)
+        and ("cx" in basis or "cz" in basis)
+    ):
+        return basis
     raise ArtifactCompilationError("unsupported upstream compiler target basis")
 
 
@@ -659,7 +657,7 @@ def _prepare_upstream_compiler(
     evaluated_at: datetime | None = None,
     feedback: bool = False,
 ) -> _PreparedUpstreamCompiler:
-    """Admit a supported static target and construct its native resources once."""
+    """Select the target basis and construct its native compiler resources once."""
     basis = _upstream_target_basis(snapshot, coupling, evaluated_at)
     directed = isinstance(coupling, DirectedCouplingMap)
     unavailable = snapshot.extensions.get(_UNAVAILABLE_WIRES, ())

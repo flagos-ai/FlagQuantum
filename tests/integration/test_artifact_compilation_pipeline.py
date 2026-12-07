@@ -1925,9 +1925,101 @@ def test_upstream_custom_unitaries_preserve_operand_order_and_phase(
         compiler.compile_samples(invalid)
 
 
-def test_upstream_feedback_synthesizes_a_conditional_matrix_on_directed_device() -> (
-    None
-):
+@pytest.mark.parametrize(
+    ("coupling", "declared", "basis"),
+    (
+        (CouplingMap.line(3), ("rz", "sx", "cx", "ecr"), ("rz", "sx", "cx")),
+        (
+            DirectedCouplingMap(3, ((0, 1), (2, 1))),
+            ("rx", "rz", "cx"),
+            ("rx", "rz", "cx"),
+        ),
+        (
+            CouplingMap.line(3),
+            ("cz", "x", "sx", "rz", "rx", "cx"),
+            ("rx", "rz", "sx", "x", "cx", "cz"),
+        ),
+    ),
+)
+def test_native_target_basis_is_selected_from_snapshot(
+    coupling: CouplingMap | DirectedCouplingMap,
+    declared: tuple[str, ...],
+    basis: tuple[str, ...],
+) -> None:
+    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    from flagquantum.compiler.artifacts.upstream_static_compilation import (
+        _prepare_upstream_compiler,
+    )
+    from flagquantum.compiler.registers.primitives.global_phase import scalar_phase_ir
+    from flagquantum.simulation.statevector.local import run_local_statevector
+
+    snapshot = _snapshot(
+        width=3,
+        maximum_program_operations=512,
+        native_gates=tuple(
+            (gate, ("theta",) if gate in ("rx", "rz") else ()) for gate in declared
+        ),
+    )
+    compiler = _prepare_upstream_compiler(snapshot, coupling, evaluated_at=_NOW)
+    assert compiler.basis == basis
+    source = CircuitIR(
+        3,
+        (
+            Instruction("h", (0,)),
+            Instruction("cx", (0, 2)),
+            Instruction("rz", (2,), {"theta": 0.3}),
+        ),
+        dtype="complex128",
+    )
+    layout = (2, 1, 0)
+    legalized, initial, _, phase, restoration = compiler._compile_restored_unitary(
+        source, initial_layout=layout
+    )
+    assert initial == layout
+    native = legalized.program
+    assert all(op.name in basis for op in native.instructions)
+    assert all(
+        coupling.has_edge(*op.wires) for op in native.instructions if len(op.wires) == 2
+    )
+    compiled = replace(
+        native,
+        instructions=native.instructions + scalar_phase_ir(0, phase + restoration),
+    )
+
+    def simulate(program: CircuitIR, inputs: tuple[Instruction, ...]) -> torch.Tensor:
+        return run_local_statevector(
+            replace(program, instructions=inputs + program.instructions),
+            batch_size=1,
+            device=torch.device("cpu"),
+            dtype=torch.complex128,
+        )
+
+    for state in range(8):
+        inputs = tuple(
+            Instruction("x", (wire,)) for wire in range(3) if state & (4 >> wire)
+        )
+        torch.testing.assert_close(
+            simulate(compiled, inputs), simulate(source, inputs), atol=1e-10, rtol=0
+        )
+
+
+@pytest.mark.parametrize(
+    ("basis", "coupling"),
+    (
+        (
+            (("rz", ("theta",)), ("sx", ()), ("x", ()), ("cx", ())),
+            DirectedCouplingMap(4, ((0, 1), (2, 1), (2, 3))),
+        ),
+        (
+            (("rx", ("theta",)), ("rz", ("theta",)), ("cx", ()), ("ecr", ())),
+            CouplingMap.line(4),
+        ),
+    ),
+)
+def test_upstream_feedback_synthesizes_a_conditional_matrix_on_native_target(
+    basis: tuple[tuple[str, tuple[str, ...]], ...],
+    coupling: CouplingMap | DirectedCouplingMap,
+) -> None:
     pytest.importorskip("flagquantum.compiler._upstream_compiler")
     from flagquantum.compiler.artifacts.upstream_feedback_artifact import (
         _compile_upstream_feedback_device,
@@ -1943,8 +2035,6 @@ def test_upstream_feedback_synthesizes_a_conditional_matrix_on_directed_device()
     from flagquantum.dynamic import DynamicCircuit
     from flagquantum.experimental.dynamic import run_dynamic
 
-    coupling = DirectedCouplingMap(4, ((0, 1), (2, 1), (2, 3)))
-    basis = (("rz", ("theta",)), ("sx", ()), ("x", ()), ("cx", ()))
     snapshot = _snapshot(width=4, native_gates=basis)
     compiler = _prepare_upstream_compiler(
         snapshot, coupling, evaluated_at=_NOW, feedback=True
@@ -3138,7 +3228,10 @@ def test_serialized_static_route_replays_without_searching(
 
 
 @pytest.mark.parametrize("kind", ("sample", "counts", "samples"))
-def test_qualified_static_entry_preserves_terminal_measurement(kind: str) -> None:
+@pytest.mark.parametrize("entangler", ("cz", "cx"))
+def test_qualified_static_entry_preserves_terminal_measurement(
+    kind: str, entangler: str
+) -> None:
     pytest.importorskip("flagquantum.compiler._upstream_compiler")
     from flagquantum.compiler.artifacts.projected_handoff import PROJECTED_TOPOLOGY
     from flagquantum.compute.remote.validation import (
@@ -3151,7 +3244,14 @@ def test_qualified_static_entry_preserves_terminal_measurement(kind: str) -> Non
     from flagquantum.runtime.results import ExecutionResult
 
     coupling = CouplingMap(3, ((0, 1), (1, 2)))
-    base = _snapshot(native_gates=(("rx", ("theta",)), ("rz", ("theta",)), ("cz", ())))
+    base = _snapshot(
+        native_gates=(
+            ("rx", ("theta",)),
+            ("rz", ("theta",)),
+            (entangler, ()),
+            ("ecr", ()),
+        ),
+    )
     backend = "flagquantum.test:line"
     snapshot = replace(
         base,
@@ -3210,13 +3310,14 @@ def test_qualified_static_entry_preserves_terminal_measurement(kind: str) -> Non
     target = _ProjectedStaticTarget(snapshot, coupling, adapter, _NOW)
     with _bind_qualified_projected_static_target(target):
         compiled = fq.compile(program, target=backend, target_qubits=(1, 2, 0))
+        portable = CircuitIR.from_json(compiled.to_json())
         if kind == "samples":
             assert compiled.measurements == (replace(request, wires=(1, 2, 0)),)
-            result = fq.run(program, target=backend, target_qubits=(1, 2, 0), shots=8)
+            result = fq.run(portable, target=backend, shots=8)
             assert result.samples.tolist() == [[1, 0, 0]] * 8
         else:
             assert compiled.measurements == (replace(request, wires=(0, 1)),)
-            result = fq.run(program, target=backend, target_qubits=(1, 2, 0))
+            result = fq.run(portable, target=backend)
             assert result.measurements[0].metadata["name"] == "readback"
             assert result.measurements[0].qubits == (2, 0)
             if kind == "sample":
