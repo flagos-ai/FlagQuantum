@@ -129,8 +129,7 @@ def run(
 
         Run a dynamic circuit through the same stable entry point:
 
-        >>> from flagquantum.dynamic import DynamicCircuit
-        >>> dynamic = DynamicCircuit(2).h(0).measure(0, classical_bit=0)
+        >>> dynamic = fq.Circuit(2).h(0).measure(0, classical_bit=0)
         >>> _ = dynamic.conditional("x", 1, classical_bit=0)
         >>> fq.run(dynamic, shots=8).samples.shape
         torch.Size([8, 2])
@@ -367,21 +366,15 @@ def run(
             noise_model=noise_model,
         )
 
+    from .circuit import Circuit
+    from .core.classical.control import is_classical_control_instruction
+    from .dynamic import DynamicCircuit
+
     provider_name, separator, _ = (target or "").partition(":")
     terminal_measurement: Any | None = None
-    dynamic_circuit_type = import_module(
-        ".runtime.dynamic.circuit", __package__
-    ).DynamicCircuit
-    if isinstance(program_or_plan, dynamic_circuit_type):
-        dynamic_ir = import_module(".core.ir.circuit", __package__).ensure_circuit_ir(
-            program_or_plan
-        )
-        classical_control = import_module(".core.classical.control", __package__)
-        has_dynamic_semantics = any(
-            classical_control.is_classical_control_instruction(instruction)
-            for instruction in dynamic_ir.instructions
-        )
-        if has_dynamic_semantics:
+    if isinstance(program_or_plan, Circuit):
+        dynamic_ir = program_or_plan.to_ir()
+        if any(map(is_classical_control_instruction, dynamic_ir.instructions)):
             if (
                 separator == ":"
                 and provider_name.lower() == "quafu"
@@ -398,18 +391,21 @@ def run(
                 preflight = import_module(
                     ".runtime.dynamic.remote_preflight", __package__
                 )
+                preflight_circuit = (
+                    program_or_plan
+                    if isinstance(program_or_plan, DynamicCircuit)
+                    else cast(
+                        DynamicCircuit,
+                        DynamicCircuit.from_ir(
+                            dynamic_ir, **dict(program_or_plan.circuit_param)
+                        ),
+                    )
+                )
                 preflight.require_dynamic_remote_preflight(
-                    program_or_plan,
-                    target=target,
+                    preflight_circuit, target=target
                 )
             else:
                 program_or_plan = terminal_measurement.unitary_ir
-
-    # The runtime-loaded DynamicCircuit check above obscures the earlier
-    # narrowing from static type checkers.  At this boundary, native Ising and
-    # Lindblad inputs have already returned or failed closed, while a dynamic
-    # program has either passed preflight or been normalized to CircuitIR.
-    remote_program = cast("Circuit | CircuitIR | ExecutionPlan", program_or_plan)
 
     if target is not None and separator == ":" and provider_name.lower() == "jiuding":
         from flagquantum.compute.remote.compute.execution import execute_jiuding
@@ -451,9 +447,9 @@ def run(
             validate_azure_output,
         )
 
-        output = validate_azure_output(remote_program, outputs)
+        output = validate_azure_output(program_or_plan, outputs)
         source = import_module(".core.ir.circuit", __package__).ensure_circuit_ir(
-            remote_program
+            program_or_plan
         )
         return execute_azure(
             source,
@@ -489,12 +485,12 @@ def run(
     )
     from flagquantum.compute.remote.qpu.quafu import _validate_quafu_shots
 
-    output = validate_quafu_output(remote_program, outputs)
+    output = validate_quafu_output(program_or_plan, outputs)
     _validate_quafu_shots(target, shots)
     if compiler is None:
         return execute_quafu(
             import_module(".core.ir.circuit", __package__).ensure_circuit_ir(
-                remote_program
+                program_or_plan
             ),
             output=output,
             compiler=None,
@@ -505,7 +501,7 @@ def run(
             terminal_measurement=terminal_measurement,
         )
     compiled = compile(
-        remote_program,
+        program_or_plan,
         compiler=compiler,
         target=target,
         target_qubits=target_qubits,

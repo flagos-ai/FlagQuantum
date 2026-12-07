@@ -12,10 +12,59 @@ import torch
 import flagquantum as fq
 from flagquantum.core.measurement import OutputRequest
 from flagquantum.dynamic import DynamicCircuit
+from flagquantum.errors import CapabilityError, ValidationError
 from flagquantum.runtime.dynamic import execution
 from flagquantum.runtime.dynamic.result import DynamicExecutionResult
 
 pytestmark = pytest.mark.integration
+
+
+def test_circuit_runs_static_and_dynamic_programs_through_the_same_entry() -> None:
+    shots = 32
+    options = fq.ExecutionOptions(device="cpu", seed=7)
+    outputs = (fq.samples(), fq.counts())
+
+    static = fq.Circuit(2).x(0).cx(0, 1)
+    static_result = fq.run(static, outputs=outputs, options=options, shots=shots)
+    assert static_result.runtime["execution_path"] == "local_statevector"
+    assert static_result.counts == [{"11": shots}]
+
+    def feedback(circuit: fq.Circuit) -> fq.Circuit:
+        return (
+            circuit.h(0)
+            .measure(0, classical_bit=0)
+            .reset(0)
+            .conditional("x", 1, classical_bit=0)
+        )
+
+    dynamic = feedback(fq.Circuit(2))
+    compatible = feedback(DynamicCircuit(2))
+    assert dynamic.to_ir() == compatible.to_ir()
+
+    result = fq.run(dynamic, outputs=outputs, options=options, shots=shots)
+    legacy = fq.run(compatible, outputs=outputs, options=options, shots=shots)
+    assert result.samples is not None and legacy.samples is not None
+    assert torch.equal(result.samples, legacy.samples)
+    mid = result.measurement("mid_circuit_measurement").value
+    assert isinstance(mid, torch.Tensor)
+    assert torch.equal(result.samples[:, 0], torch.zeros_like(mid[:, 0]))
+    assert torch.equal(result.samples[:, 1], mid[:, 0])
+    assert set(result.counts[0]) == {"00", "01"}
+
+
+def test_circuit_validates_classical_feedback_and_invalidates_cached_state() -> None:
+    circuit = fq.Circuit(1).x(0)
+    ir = circuit.to_ir()
+    circuit.state()
+
+    with pytest.raises(ValidationError, match="read before measurement"):
+        circuit.conditional("x", 0, classical_bit=0)
+    assert circuit.to_ir() is ir
+
+    assert circuit.measure(0) is circuit
+    assert circuit.to_ir().instructions[-1].name == "measure"
+    with pytest.raises(CapabilityError, match="dynamic circuits require"):
+        circuit.state()
 
 
 @pytest.mark.parametrize("strategy", ["trajectory", "batched"])

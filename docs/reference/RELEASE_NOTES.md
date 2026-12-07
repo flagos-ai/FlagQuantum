@@ -17,6 +17,11 @@ Benchmark claims require audited artifacts and are not inferred from this file.
 
 ## Unreleased
 
+- `fq.Circuit` supports `measure()`, `reset()`, and `conditional()` for local
+  dynamic circuits executed through `fq.run`. The existing
+  `flagquantum.dynamic.DynamicCircuit` remains compatible.
+  See the [API change](../api-changes/FQ-CIRCUIT-DYNAMIC-CONSTRUCTION-20261207.md).
+
 - The package layout now uses the domain-owned modules directly. Imports from
   the old top-level deployment, Lindblad, noise, observables, operators,
   realtime, remote, services, and testing packages must be updated. Python

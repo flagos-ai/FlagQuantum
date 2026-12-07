@@ -59,6 +59,7 @@ def _declared_snapshot(
     )
 
 
+@pytest.mark.parametrize("builder", [fq.Circuit, DynamicCircuit])
 @pytest.mark.parametrize(
     "target",
     (
@@ -71,6 +72,7 @@ def _declared_snapshot(
 )
 def test_stable_remote_dynamic_targets_fail_before_external_boundaries(
     monkeypatch: pytest.MonkeyPatch,
+    builder: type[fq.Circuit],
     target: str,
 ) -> None:
     imported: list[str] = []
@@ -87,9 +89,11 @@ def test_stable_remote_dynamic_targets_fail_before_external_boundaries(
     monkeypatch.setattr(fq_api, "compile", reject_compile)
     before = torch.random.get_rng_state()
 
+    circuit = builder(2).h(0).measure(0, classical_bit=0)
+    circuit.conditional("x", 1, classical_bit=0)
     with pytest.raises(fqe.CapabilityError) as raised:
         fq.run(
-            _feedback_program(),
+            circuit,
             compiler="qsteed",
             target=target,
             shots=128,
