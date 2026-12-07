@@ -21,9 +21,9 @@ def _insert_zero_bit(index: tl.tensor, bit: tl.constexpr) -> tl.tensor:
 
 @jit
 def _group_base(
-    group: tl.tensor, first: tl.constexpr, second: tl.constexpr
+    group: tl.tensor, first: tl.constexpr, second: tl.constexpr, width: tl.constexpr
 ) -> tl.tensor:
-    if second < 0:
+    if width == 2:
         return _insert_zero_bit(group, first)
     low = min(first, second)
     high = max(first, second)
@@ -32,8 +32,12 @@ def _group_base(
 
 @jit
 def _basis_address(
-    base: tl.tensor, basis: tl.constexpr, first: tl.constexpr, second: tl.constexpr
+    base: tl.tensor,
+    basis: tl.constexpr,
+    first: tl.constexpr,
+    second: tl.constexpr,
+    width: tl.constexpr,
 ) -> tl.tensor:
-    if second < 0:
+    if width == 2:
         return base + (basis << first)
     return base + ((basis >> 1) << first) + ((basis & 1) << second)

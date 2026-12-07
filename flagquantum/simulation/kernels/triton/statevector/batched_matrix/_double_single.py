@@ -61,12 +61,12 @@ def _apply(
     groups = tl.program_id(0).to(tl.int64) * block + tl.arange(0, block)
     batch = tl.program_id(1).to(tl.int64)
     valid = groups < size // width
-    base = batch * size + _group_base(groups, first, second)
+    base = batch * size + _group_base(groups, first, second, width)
     zero = tl.full((block,), 0, tl.float32)
     for row in tl.static_range(width):
         rh, rl, ih, il = zero, zero, zero, zero
         for col in tl.static_range(width):
-            i = 2 * _basis_address(base, col, first, second)
+            i = 2 * _basis_address(base, col, first, second, width)
             k = 2 * ((batch * width + row) * width + col)
             xr = tl.load(state_hi + i, valid, 0)
             xi = tl.load(state_hi + i + 1, valid, 0)
@@ -82,7 +82,7 @@ def _apply(
             rh, rl = _add_product(rh, rl, -mi, -mil, xi, xil)
             ih, il = _add_product(ih, il, mr, mrl, xi, xil)
             ih, il = _add_product(ih, il, mi, mil, xr, xrl)
-        i = 2 * _basis_address(base, row, first, second)
+        i = 2 * _basis_address(base, row, first, second, width)
         if split:
             tl.store(output_hi + i, rh, valid)
             tl.store(output_hi + i + 1, ih, valid)
@@ -123,7 +123,7 @@ def _launch(
                 torch.view_as_real(out_lo if out_lo is not None else out),
                 size,
                 bits[0],
-                bits[1] if len(bits) == 2 else -1,
+                bits[1] if len(bits) == 2 else 0,
                 width,
                 block,
                 lower is not None,
