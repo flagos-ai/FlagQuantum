@@ -248,11 +248,17 @@ def _validate_direction_groups(
             if len(group) != 1 or group[0].direction_replacement_ordinal != 0:
                 raise ValueError("unchanged direction group must contain one record")
             continue
-        if (
-            len(group) != 5
-            or tuple(item.direction_replacement_ordinal for item in group)
-            != tuple(range(5))
-            or tuple(item.opcode for item in group) != ("h", "h", "cx", "h", "h")
+        opcodes = tuple(item.opcode for item in group)
+        if opcodes == ("h", "h", "cx", "h", "h"):
+            hadamard = ("h",)
+        elif len(opcodes) == 13 and opcodes[1] in {"sx", "rx"}:
+            hadamard = ("rz", opcodes[1], "rz")
+        else:
+            raise ValueError("reverse-CX direction group has invalid expansion")
+        pair = hadamard * 2
+        if opcodes != (*pair, "cx", *pair) or any(
+            item.direction_replacement_ordinal != ordinal
+            for ordinal, item in enumerate(group)
         ):
             raise ValueError("reverse-CX direction group has invalid expansion")
         if (
@@ -269,12 +275,15 @@ def _validate_direction_groups(
             != 1
         ):
             raise ValueError("reverse-CX direction group has inconsistent lineage")
-        first, second, controlled, fourth, fifth = group
-        if (
-            first.physical_wires != fourth.physical_wires
-            or second.physical_wires != fifth.physical_wires
-            or controlled.physical_wires
-            != (second.physical_wires[0], first.physical_wires[0])
+        controlled_wires = group[len(pair)].physical_wires
+        if len(controlled_wires) != 2:
+            raise ValueError("reverse-CX direction group has invalid wire semantics")
+        target, control = controlled_wires
+        pair_wires = ((control,),) * len(hadamard) + ((target,),) * len(hadamard)
+        if tuple(item.physical_wires for item in group) != (
+            *pair_wires,
+            controlled_wires,
+            *pair_wires,
         ):
             raise ValueError("reverse-CX direction group has invalid wire semantics")
         reversed_count += 1

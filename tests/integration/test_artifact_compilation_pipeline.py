@@ -588,6 +588,86 @@ def test_synthesized_bell_legalizes_reverse_cx_for_offline_preflight() -> None:
         compile_with_direction_budget(0)
 
 
+@pytest.mark.parametrize(("rotation", "parameters"), [("sx", ()), ("rx", ("theta",))])
+def test_reverse_cx_replays_without_native_h(
+    rotation: str, parameters: tuple[str, ...]
+) -> None:
+    circuit = CircuitIR(
+        2,
+        (
+            Instruction("rz", (0,), {"theta": 0.37}),
+            Instruction("cx", (0, 1)),
+            Instruction("rz", (1,), {"theta": -0.21}),
+        ),
+        dtype="complex128",
+        measurements=(MeasurementNode("samples", (0, 1)),),
+    )
+    source = ProgramArtifactV2.from_circuit_ir(circuit, producer="direction-source")
+    snapshot = _snapshot(
+        width=2, native_gates=(("rz", ("theta",)), (rotation, parameters), ("cx", ()))
+    )
+    coupling = DirectedCouplingMap(2, ((1, 0),))
+    compile_artifact = partial(
+        compile_circuit_artifact_for_target,
+        source,
+        backend="qasm",
+        profile="openqasm-3.0",
+        snapshot=snapshot,
+        producer="flagquantum.compiler",
+        evaluated_at=_NOW,
+        coupling_map=coupling,
+        initial_layout=(0, 1),
+        max_routing_added_operations=0,
+    )
+    with pytest.raises(
+        ArtifactCompilationError,
+        match="directed-CX legalization exceeds max_added_operations",
+    ):
+        compile_artifact(max_direction_added_operations=11)
+    result = compile_artifact(max_direction_added_operations=12)
+    evidence = read_compilation_evidence_bundle_json(
+        build_compilation_evidence_bundle(
+            result, snapshot=snapshot, producer="flagquantum.compiler"
+        ).to_json()
+    )
+    assert isinstance(evidence, CompilationEvidenceBundleV2)
+    assert evidence.physical_plan.reversed_cx_count == 1
+    assert evidence.physical_plan.initial_logical_to_physical == (0, 1)
+    assert evidence.physical_plan.final_logical_to_physical == (0, 1)
+    identity = snapshot.target_identity
+    prepared = prepare_artifact_deployment(
+        result.executable_artifact,
+        snapshot=snapshot,
+        source=source,
+        compilation_evidence=evidence,
+        provider=identity.provider,
+        target_id=identity.target_id,
+        shots=256,
+        evaluated_at=_NOW,
+    )
+    assert prepared.capability_match.executable
+    imported = fq.from_openqasm(prepared.program)
+    assert imported.measurement_qubits == (0, 1)
+    assert {instruction.name for instruction in imported.instructions} == {
+        "rz",
+        rotation,
+        "cx",
+    }
+    assert tuple(op.wires for op in imported.instructions if op.name == "cx") == (
+        (1, 0),
+    )
+    state = torch.tensor([1, 2j, 3 + 4j, -2], dtype=torch.complex128)
+    state /= torch.linalg.vector_norm(state)
+    expected_source = fq.Circuit.from_ir(replace(circuit, measurements=()))
+    restored = fq.Circuit.from_ir(
+        replace(imported.to_circuit().to_ir(), measurements=())
+    )
+    options = fq.ExecutionOptions(precision="complex128")
+    expected = fq.run(expected_source, options=options, initial_state=state).statevector()
+    actual = fq.run(restored, options=options, initial_state=state).statevector()
+    torch.testing.assert_close(actual, expected, atol=1e-12, rtol=0)
+
+
 def test_qmod_bell_reaches_verified_offline_preflight() -> None:
     qmod_path = (
         Path(__file__).resolve().parents[1]

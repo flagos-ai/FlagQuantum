@@ -27,6 +27,7 @@ from ..lowering.native_gate_legalization import (
     _supports_opcode,
     legalize_native_gates,
 )
+from ..lowering.operand_semantics import _native_hadamard, _reverse_cx_native_word
 from ..lowering.operator_lowering import DEFAULT_LOWERING_REGISTRY
 from ..lowering.target_legalization import (
     TargetLegalizationResult,
@@ -631,27 +632,12 @@ def _restore_word_with_phase(
                     raise ArtifactCompilationError(
                         "restore SWAP has no physical CX edge"
                     )
-                hadamards = _native_hadamard(control, pulse=pulse) + _native_hadamard(
-                    target, pulse=pulse
+                instructions.extend(
+                    _reverse_cx_native_word(control, target, pulse=pulse)
                 )
-                instructions.extend(hadamards)
-                instructions.append(Instruction("cx", (target, control)))
-                instructions.extend(hadamards)
                 # The four Hadamards contribute a phase of -pi for SX and -2pi for RX.
                 phase_quarter_turns += 2 if pulse else 4
     return instructions, (phase_quarter_turns % 4) * (pi / 2)
-
-
-def _native_hadamard(wire: int, *, pulse: bool) -> list[Instruction]:
-    half_turn = {"theta": pi / 2}
-    middle = (
-        Instruction("sx", (wire,)) if pulse else Instruction("rx", (wire,), half_turn)
-    )
-    return [
-        Instruction("rz", (wire,), half_turn),
-        middle,
-        Instruction("rz", (wire,), half_turn),
-    ]
 
 
 def _upstream_target_basis(
