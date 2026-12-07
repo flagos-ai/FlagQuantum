@@ -31,7 +31,10 @@ if TYPE_CHECKING:
     from flagquantum.compiler.formats._measurement_readback import _MeasurementReadback
     from flagquantum.compute.remote.package import CloudBackendProfile
     from flagquantum.compute.remote.validation import ArtifactDeploymentDryRun
-    from flagquantum.core._artifacts import ProgramArtifactV2
+    from flagquantum.core._artifacts import (
+        CircuitArtifactBindingResult,
+        ProgramArtifactV2,
+    )
     from flagquantum.core.artifacts.compilation._v5 import CompilationEvidenceBundleV5
     from flagquantum.core.ir import CircuitIR
     from flagquantum.runtime.dynamic.projected_deployment import (
@@ -805,7 +808,7 @@ class _IbmExecutorStaticAdapter:
         self,
         request: ArtifactDeploymentDryRun,
         *,
-        source: ProgramArtifactV2,
+        source: ProgramArtifactV2 | CircuitArtifactBindingResult,
         evidence: CompilationEvidenceBundleV5,
         name: str | None,
         expected_producer_identity: str,

@@ -343,6 +343,16 @@ def verify_projected_handoff(
             raise ValueError(
                 "projected source evidence requires emission and conformance"
             )
+        bound, source_id, binding_id = _resolve_circuit_artifact_lineage(source)
+        if (
+            fields["source_artifact"] != source_id
+            or fields.get("binding_identity") != binding_id
+            or (
+                binding_id is not None
+                and fields.get("circuit_artifact") != bound.artifact_identity
+            )
+        ):
+            raise ValueError("projected receipt source binding mismatch")
         seed = fields["seed"]
         placement = fields["requested_initial_layout"]
         if type(seed) is not int or not 0 <= seed < 2**64:

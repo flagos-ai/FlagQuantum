@@ -37,7 +37,7 @@ if TYPE_CHECKING:
     from ..compiler.topology.coupling import CouplingMap
     from ..compiler.topology.directed_topology import DirectedCouplingMap
     from ..compute.remote.validation import ArtifactDeploymentDryRun
-    from ..core._artifacts import ProgramArtifactV3
+    from ..core._artifacts import CircuitArtifactBindingResult, ProgramArtifactV3
     from ..core.artifacts.compilation._v5 import CompilationEvidenceBundleV5
     from ..core.target_capabilities import TargetCapabilitySnapshot
     from .results import ExecutionResult
@@ -48,7 +48,7 @@ class _ProjectedStaticAdapter(Protocol):
         self,
         request: ArtifactDeploymentDryRun,
         *,
-        source: ProgramArtifactV2,
+        source: ProgramArtifactV2 | CircuitArtifactBindingResult,
         evidence: CompilationEvidenceBundleV5,
         name: str | None,
         expected_producer_identity: str,
@@ -394,8 +394,6 @@ def _execute_projected_static(
     name: str | None,
     target_qubits: Sequence[int] | None,
 ) -> ExecutionResult:
-    from ..compute.remote.validation import prepare_artifact_deployment
-
     submitted = program
     program, target_qubits = _projected_static_source(submitted, target, target_qubits)
     sampling_view = submitted is not program and bool(program.measurements)
@@ -445,15 +443,28 @@ def _execute_projected_static(
             )
             _verify_projected_sampling_view(submitted, view)
             _remember_projected_sampling_proof(view, target, source, artifact, evidence)
-        expected_producer_identity = _projected_handoff_identity(
-            source, target.snapshot, artifact, evidence
-        )
     else:
         source, artifact, evidence = proof.source, proof.artifact, proof.evidence
-        expected_producer_identity = proof.producer_identity
         # The cache is scoped to the target binding. Restore the sender's
         # local proof even if an unrelated compilation replaced its thread slot.
-        _record_projected_handoff_proof(expected_producer_identity)
+        _record_projected_handoff_proof(proof.producer_identity)
+    result = _submit_projected_static_artifact(
+        target, source, artifact, evidence, shots=shots, name=name
+    )
+    return _project_execution_result(result, output, wires, shots, program.n_wires)
+
+
+def _submit_projected_static_artifact(
+    target: _ProjectedStaticTarget,
+    source: ProgramArtifactV2 | CircuitArtifactBindingResult,
+    artifact: ProgramArtifactV3,
+    evidence: CompilationEvidenceBundleV5,
+    *,
+    shots: int,
+    name: str | None,
+) -> ExecutionResult:
+    from ..compute.remote.validation import prepare_artifact_deployment
+
     identity = target.snapshot.target_identity
     request = prepare_artifact_deployment(
         artifact,
@@ -465,13 +476,15 @@ def _execute_projected_static(
         shots=shots,
         evaluated_at=target.evaluated_at,
     )
-    # The adapter must transfer this expected identity independently of the
-    # executable and its evidence if it wants to use the fast receiver path.
-    result = target.adapter.run_admitted(
+    # Authorize the receiver's fast path only after the local source replay
+    # has matched the executable (or reused an exact trusted producer proof).
+    expected_producer_identity = _projected_handoff_identity(
+        source, target.snapshot, artifact, evidence
+    )
+    return target.adapter.run_admitted(
         request,
         source=source,
         evidence=evidence,
         name=name,
         expected_producer_identity=expected_producer_identity,
     )
-    return _project_execution_result(result, output, wires, shots, program.n_wires)

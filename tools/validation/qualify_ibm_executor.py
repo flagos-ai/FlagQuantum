@@ -4,7 +4,7 @@ import json
 import os
 import sys
 from argparse import ArgumentParser
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from datetime import datetime, timezone
 from hashlib import sha256
@@ -13,7 +13,16 @@ from tempfile import NamedTemporaryFile
 from urllib.error import HTTPError
 
 import flagquantum as fq
-from flagquantum.compiler.artifacts.projected_handoff import PROJECTED_TOPOLOGY
+from flagquantum.compiler.artifacts.artifact_compilation import (
+    compile_circuit_artifact_for_target,
+)
+from flagquantum.compiler.artifacts.projected_feedback_handoff import (
+    FeedbackCompilationArtifact,
+)
+from flagquantum.compiler.artifacts.projected_handoff import (
+    PROJECTED_TOPOLOGY,
+    _handoff_state,
+)
 from flagquantum.compiler.artifacts.upstream_static_compilation import (
     _upstream_target_basis,
 )
@@ -37,7 +46,19 @@ from flagquantum.compute.remote.qpu._ibm_qualification import (
     _ibm_probe_source,
     _prepare_ibm_qualification_probe,
 )
-from flagquantum.compute.remote.qpu.ibm import _IbmTransport
+from flagquantum.compute.remote.qpu.ibm import (
+    _IbmTransport,
+    run_ibm_executor_artifact,
+)
+from flagquantum.core._artifacts import (
+    ProgramArtifactV2,
+    ProgramArtifactV3,
+    read_program_artifact_json,
+)
+from flagquantum.core._compilation_evidence import (
+    read_compilation_evidence_bundle_json,
+)
+from flagquantum.core.artifacts.compilation._v5 import CompilationEvidenceBundleV5
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.target_capabilities import (
     RequirementSet,
@@ -231,49 +252,97 @@ class _ReadOnlyPreview:
         raise _CapturedRequestError(payload)
 
 
+def _capture_public_request(action: Callable[[], object]) -> Mapping[str, object]:
+    try:
+        action()
+    except _CapturedRequestError as request:
+        return request.payload
+    raise ExecutionError(
+        "IBM device request preview did not reach the submission boundary"
+    )
+
+
 def _check_public_request(client, candidate, device, plan, mode, now):
-    # The SDK-free adapter runs normally, but no execution request can leave
-    # this transport. The optional check can use unqualified capability facts.
+    # Both SDK-free entry points run normally, stopping at the in-memory
+    # submission boundary. They can be checked before the probe qualifies a target.
     readonly = replace(client, transport=_ReadOnlyPreview())
     snapshots = {f"{mode}_snapshot": candidate}
-    try:
-        with _bind_qualified_ibm_executor(
-            readonly,
-            backend=device.backend,
-            evaluated_at=now,
-            discovered_device=device,
-            **snapshots,
-        ):
-            source = _ibm_probe_source(mode)
-            if mode == "static":
-                precision = next(
-                    (
-                        fact.value
-                        for fact in candidate.facts
-                        if fact.name == "precision.effective_dtype"
-                    ),
-                    None,
-                )
-                if precision in ("complex64", "complex128"):
-                    source = replace(source, dtype=precision)
-            fq.run(
-                source,
-                target=candidate.target_identity.target_id,
-                target_qubits=plan.initial_layout if mode == "static" else None,
-                shots=_SHOTS,
-            )
-    except _CapturedRequestError as request:
-        payload = request.payload
-    else:
-        raise ExecutionError(
-            "IBM device request preview did not reach the submission boundary"
-        )
-    if (payload.get("backend"), payload.get("calibration_id")) != (
-        device.backend,
-        device.calibration_id,
+    with _bind_qualified_ibm_executor(
+        readonly,
+        backend=device.backend,
+        evaluated_at=now,
+        discovered_device=device,
+        **snapshots,
     ):
-        raise ExecutionError("IBM public request does not bind to the calibrated probe")
-    _verify_probe_job_input(payload.get("params"), plan.qpy, _SHOTS)
+        source = _ibm_probe_source(mode)
+        if mode == "static":
+            precision = next(
+                (
+                    fact.value
+                    for fact in candidate.facts
+                    if fact.name == "precision.effective_dtype"
+                ),
+                None,
+            )
+            if precision in ("complex64", "complex128"):
+                source = replace(source, dtype=precision)
+        target = candidate.target_identity.target_id
+        layout = plan.initial_layout if mode == "static" else None
+        direct = _capture_public_request(
+            lambda: fq.run(source, target=target, target_qubits=layout, shots=_SHOTS)
+        )
+        portable = _preview_artifact_request(
+            source, candidate, device, mode, now, layout
+        )
+    for payload in (direct, portable):
+        if (payload.get("backend"), payload.get("calibration_id")) != (
+            device.backend,
+            device.calibration_id,
+        ):
+            raise ExecutionError(
+                "IBM public request does not bind to the calibrated probe"
+            )
+        _verify_probe_job_input(payload.get("params"), plan.qpy, _SHOTS)
+
+
+def _preview_artifact_request(source, snapshot, device, mode, now, layout):
+    bound = ProgramArtifactV2.from_circuit_ir(source, producer="flagquantum.probe")
+    settings = dict(
+        backend="qasm",
+        profile="openqasm-3.0",
+        snapshot=snapshot,
+        producer="flagquantum.compiler",
+        evaluated_at=now,
+        coupling_map=CouplingMap(device.qubit_count, sorted(device.cz_edges)),
+        initial_layout=layout,
+    )
+    if mode == "static":
+        executable, bundle = compile_circuit_artifact_for_target(
+            bound, evidence_version="5.0", **settings
+        )
+        artifact = read_program_artifact_json(executable.to_json())
+        evidence = read_compilation_evidence_bundle_json(bundle.to_json())
+        assert isinstance(artifact, ProgramArtifactV3)
+        assert isinstance(evidence, CompilationEvidenceBundleV5)
+        # Force the same independent source replay as a different process.
+        _handoff_state.__dict__.pop("proof", None)
+    else:
+        compiled = compile_circuit_artifact_for_target(
+            bound, evidence_version="feedback-1.0", **settings
+        )
+        artifact = FeedbackCompilationArtifact.from_json(compiled.to_json())
+        evidence = None
+    source_artifact = read_program_artifact_json(bound.to_json())
+    assert isinstance(source_artifact, ProgramArtifactV2)
+    return _capture_public_request(
+        lambda: run_ibm_executor_artifact(
+            source_artifact,
+            artifact,
+            target=snapshot.target_identity.target_id,
+            shots=_SHOTS,
+            evidence=evidence,
+        )
+    )
 
 
 def _executor_contract(calibration):
@@ -345,6 +414,7 @@ def _export_snapshot(client, record, candidate, now):
         "result_sha256": verified_digest,
         "region": client.region,
         "instance_sha256": record["instance_sha256"],
+        "portable_artifact_request_checked": True,
     }
     extensions = candidate.to_dict()["extensions"]
     extensions[_TARGET_EXTENSION] = {
@@ -442,6 +512,7 @@ def main(argv=None, *, environment=None, transport=None):
                 )
                 _check_public_request(client, preview, device, plan, args.mode, now)
                 record["public_request_checked"] = True
+                record["portable_artifact_request_checked"] = True
             if args.command == "submit":
                 record["instance_sha256"] = sha256(
                     client.service_crn.encode()

@@ -815,6 +815,94 @@ def test_public_ibm_static_sampling_compilation_can_round_trip(
     )
 
 
+def test_ibm_static_artifact_submission_verifies_the_transport_binding(
+    monkeypatch,
+) -> None:
+    from math import pi
+
+    from flagquantum.compiler.artifacts.artifact_compilation import (
+        compile_circuit_artifact_for_target,
+    )
+    from flagquantum.compiler.artifacts.projected_handoff import _handoff_state
+    from flagquantum.compute.remote.qpu.ibm import (
+        ibm_executor_target,
+        run_ibm_executor_artifact,
+    )
+    from flagquantum.core._artifacts import (
+        ProgramArtifactV2,
+        bind_circuit_artifact,
+        read_program_artifact_json,
+    )
+    from flagquantum.core._compilation_evidence import (
+        read_compilation_evidence_bundle_json,
+    )
+    from flagquantum.core.ir import MeasurementNode
+    from flagquantum.core.parameters import Parameter
+
+    transport = _ProbeBackend("static")
+    now = datetime.now(timezone.utc)
+    snapshot = _public_ibm_snapshot(transport, now)
+    coupling = CouplingMap(3, ((0, 1),))
+    source = ProgramArtifactV2.from_circuit_ir(
+        CircuitIR(
+            2,
+            (Instruction("rx", (1,), {"theta": Parameter("angle")}),),
+            measurements=(MeasurementNode("samples", (0, 1)),),
+            dtype="complex128",
+        ),
+        producer="executor-artifact-test",
+    )
+    binding = bind_circuit_artifact(source, {"angle": pi}, producer="binding-test")
+    artifact, evidence = compile_circuit_artifact_for_target(
+        binding,
+        backend="qasm",
+        profile="openqasm-3.0",
+        snapshot=snapshot,
+        producer="flagquantum.compiler",
+        coupling_map=coupling,
+        evaluated_at=now,
+        initial_layout=(1, 0),
+        evidence_version="5.0",
+    )
+    portable = read_program_artifact_json(artifact.to_json())
+    independent = read_compilation_evidence_bundle_json(evidence.to_json())
+    _handoff_state.__dict__.clear()
+    calls = 0
+    compile_word = _PreparedUpstreamCompiler._compile_word
+
+    def count_replay(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        return compile_word(*args, **kwargs)
+
+    monkeypatch.setattr(_PreparedUpstreamCompiler, "_compile_word", count_replay)
+    with ibm_executor_target(
+        "ibm_fez",
+        token="fixture-token",
+        service_crn="fixture-crn",
+        static_snapshot=snapshot,
+        transport=transport,
+    ) as target:
+        with pytest.raises(ExecutionError, match="binding"):
+            run_ibm_executor_artifact(
+                bind_circuit_artifact(source, {"angle": 0.0}, producer="binding-test"),
+                portable,
+                evidence=independent,
+                target=target,
+                shots=256,
+            )
+        assert transport.request is None
+        result = run_ibm_executor_artifact(
+            binding,
+            portable,
+            evidence=independent,
+            target=target,
+            shots=256,
+        )
+    assert calls == 1
+    assert result.samples.tolist() == [[0, 1]] * 256
+
+
 def test_public_ibm_unitary_compilation_preserves_source_width_on_execution() -> None:
     import flagquantum as fq
     from flagquantum.compute.remote import ibm_executor_target
@@ -931,7 +1019,7 @@ def test_public_ibm_target_rejects_stale_snapshot_without_network() -> None:
 
 @pytest.mark.parametrize("mode", ("static", "dynamic"))
 def test_ibm_probe_cli_exports_only_verified_snapshot(
-    probe_cli, tmp_path, capsys, mode
+    probe_cli, tmp_path, capsys, mode, monkeypatch
 ):
     from flagquantum.compute.remote.qpu import ibm_executor_target
     from flagquantum.core.target_capabilities import TargetCapabilitySnapshot
@@ -1046,7 +1134,18 @@ def test_ibm_probe_cli_exports_only_verified_snapshot(
     assert run("check", *probe_options) == 0
     preview = json.loads(capsys.readouterr().out)
     assert preview["public_request_checked"] is True
+    assert preview["portable_artifact_request_checked"] is True
     assert transport.submissions == 0 and not journal.exists()
+
+    def reject_artifact(*args, **kwargs):
+        raise ExecutionError("portable artifact replay failed")
+
+    with monkeypatch.context() as staged:
+        staged.setattr(probe_cli, "run_ibm_executor_artifact", reject_artifact)
+        assert run("submit", *probe_options, *journal_args) == 1
+    assert "portable artifact replay failed" in capsys.readouterr().err
+    assert transport.submissions == 0 and not journal.exists()
+
     assert run("submit", *probe_options, *journal_args) == 0
     assert run(*export) == 1 and not exported.exists()
     assert run("resume", *journal_args) == 0
@@ -1088,6 +1187,7 @@ def test_ibm_probe_cli_exports_only_verified_snapshot(
     assert qualified.valid_until == candidate.valid_until
     proof = qualified.extensions[_TARGET_EXTENSION]["probe"]
     assert proof["mode"] == mode and proof["job_id"] == "qualification-job"
+    assert proof["portable_artifact_request_checked"] is True
     assert proof["qpy_sha256"] == accepted_record["qpy_sha256"]
     assert proof["result_sha256"] == accepted_record["result_sha256"]
     assert "fixture-iam-token" not in exported.read_text()
