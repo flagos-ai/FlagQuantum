@@ -6,15 +6,15 @@ from dataclasses import replace
 from typing import Any
 
 import pytest
-from flagquantum.core._artifacts import ProgramArtifactV2
-from flagquantum.core.parameters import Parameter
 
 from flagquantum.compiler.artifacts.upstream_sample_artifact import (
     ArtifactCompilationError,
     _sample_replay_source,
 )
+from flagquantum.core._artifacts import ProgramArtifactV2
 from flagquantum.core.ir import CircuitIR, Instruction, MeasurementNode
 from flagquantum.core.ir import circuit as codec
+from flagquantum.core.parameters import Parameter
 
 
 def _source() -> CircuitIR:

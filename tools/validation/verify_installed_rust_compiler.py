@@ -13,12 +13,12 @@ def main() -> None:
             raise RuntimeError(f"Expected a clean environment without {name}")
 
     import torch
-    from flagquantum.simulation.kernels.native_cpu.adjoint import (
-        native_cpu_adjoint_available,
-    )
 
     import flagquantum as fq
     from flagquantum.compiler.optimization import one_qubit_optimization
+    from flagquantum.simulation.kernels.native_cpu.adjoint import (
+        native_cpu_adjoint_available,
+    )
 
     rust = import_module("flagquantum.compiler._rust")
     sparse_blossom = import_module("flagquantum.qec.decoders._sparse_blossom")

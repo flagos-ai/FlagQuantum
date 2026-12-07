@@ -13,14 +13,27 @@ from pathlib import Path
 
 import pytest
 import torch
+
+import flagquantum as fq
 from examples.synthesis.synthesis_offline_deployment import bell
+from flagquantum.compiler.artifacts.artifact_compilation import (
+    ArtifactCompilationError,
+    ArtifactCompilationResult,
+    compile_circuit_artifact_for_target,
+)
 from flagquantum.compiler.artifacts.compilation_evidence import (
     CompilationEvidenceError,
     build_compilation_evidence_bundle,
     verify_compilation_evidence_bundle,
 )
+from flagquantum.compiler.artifacts.target_artifact import build_target_artifact
+from flagquantum.compiler.lowering.native_block_optimization import (
+    NativeBlockOptimizationError,
+    verify_native_block_optimization,
+)
 from flagquantum.compiler.routing import CouplingMap
 from flagquantum.compiler.topology.directed_topology import DirectedCouplingMap
+from flagquantum.compute.remote.validation import prepare_artifact_deployment
 from flagquantum.core._artifacts import (
     ArtifactKind,
     ProgramArtifactV2,
@@ -31,6 +44,7 @@ from flagquantum.core._compilation_evidence import (
     read_compilation_evidence_bundle_json,
 )
 from flagquantum.core._compilation_evidence_v2 import CompilationEvidenceBundleV2
+from flagquantum.core.ir import CircuitIR, Instruction, MeasurementNode
 from flagquantum.core.parameters import Parameter
 from flagquantum.core.target_capabilities import (
     CapabilityFact,
@@ -44,25 +58,11 @@ from flagquantum.core.target_capabilities import (
     TargetIdentity,
 )
 from flagquantum.errors import ExecutionError
+from flagquantum.runtime.artifact_preflight import preflight_executable_artifact
 from flagquantum.runtime.compilation_evidence import (
     verify_compilation_evidence_handoff,
 )
 from flagquantum.synth import CX, H, Output, QBit, allocate, qfunc, synthesize
-
-import flagquantum as fq
-from flagquantum.compiler.artifacts.artifact_compilation import (
-    ArtifactCompilationError,
-    ArtifactCompilationResult,
-    compile_circuit_artifact_for_target,
-)
-from flagquantum.compiler.artifacts.target_artifact import build_target_artifact
-from flagquantum.compiler.lowering.native_block_optimization import (
-    NativeBlockOptimizationError,
-    verify_native_block_optimization,
-)
-from flagquantum.compute.remote.validation import prepare_artifact_deployment
-from flagquantum.core.ir import CircuitIR, Instruction, MeasurementNode
-from flagquantum.runtime.artifact_preflight import preflight_executable_artifact
 
 pytestmark = pytest.mark.integration
 
@@ -973,8 +973,6 @@ def test_direct_static_pulses_preserve_order_on_asymmetric_cx_links(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     rust = pytest.importorskip("flagquantum.compiler._rust")
-    from flagquantum.simulation.statevector.local import run_local_statevector
-
     from flagquantum.compiler.artifacts.static_block_compilation import (
         _compile_static_block_artifact,
         _verify_static_block_compilation,
@@ -991,6 +989,7 @@ def test_direct_static_pulses_preserve_order_on_asymmetric_cx_links(
         EMISSION_PROFILES,
         _bind_emission,
     )
+    from flagquantum.simulation.statevector.local import run_local_statevector
 
     source = CircuitIR(
         3,
@@ -1116,8 +1115,6 @@ def test_upstream_rust_compiler_restores_both_placements(
     initial_layout: tuple[int, ...] | None,
 ) -> None:
     pytest.importorskip("flagquantum.compiler._upstream_compiler")
-    from flagquantum.simulation.statevector.local import run_local_statevector
-
     from flagquantum.compiler.artifacts.target_conformance import (
         TargetConformanceError,
         verify_target_emission,
@@ -1125,6 +1122,7 @@ def test_upstream_rust_compiler_restores_both_placements(
     from flagquantum.compiler.artifacts.upstream_static_compilation import (
         _prepare_upstream_compiler,
     )
+    from flagquantum.simulation.statevector.local import run_local_statevector
 
     if directed:
         coupling = DirectedCouplingMap(3, ((1, 0), (1, 2)))
@@ -1235,11 +1233,10 @@ def test_upstream_sample_layout_on_wider_device(
     initial_layout: tuple[int, ...] | None,
 ) -> None:
     pytest.importorskip("flagquantum.compiler._upstream_compiler")
-    from flagquantum.simulation.statevector.local import run_local_statevector
-
     from flagquantum.compiler.artifacts.upstream_static_compilation import (
         _prepare_upstream_compiler,
     )
+    from flagquantum.simulation.statevector.local import run_local_statevector
 
     width = 5
     if directed:
@@ -1313,9 +1310,6 @@ def test_upstream_sample_layout_on_wider_device(
 
 def test_upstream_sample_receipt_replays_wider_projected_readout() -> None:
     pytest.importorskip("flagquantum.compiler._upstream_compiler")
-    from flagquantum.compiler.formats.openqasm import emit_openqasm
-    from flagquantum.simulation.statevector.local import run_local_statevector
-
     from flagquantum.compiler.artifacts.upstream_sample_artifact import (
         _compile_upstream_sample_device,
         _replay_upstream_sample_device,
@@ -1325,6 +1319,8 @@ def test_upstream_sample_receipt_replays_wider_projected_readout() -> None:
     from flagquantum.compiler.artifacts.upstream_static_compilation import (
         _prepare_upstream_compiler,
     )
+    from flagquantum.compiler.formats.openqasm import emit_openqasm
+    from flagquantum.simulation.statevector.local import run_local_statevector
 
     coupling = DirectedCouplingMap(5, ((0, 1), (2, 1), (2, 3), (4, 3)))
     basis = (("rz", ("theta",)), ("sx", ()), ("x", ()), ("cx", ()))
@@ -1554,11 +1550,6 @@ def test_upstream_sample_execution_retains_binding_and_logical_order(
     physical_width: int,
 ) -> None:
     pytest.importorskip("flagquantum.compiler._upstream_compiler")
-    from flagquantum.core._artifacts import ArtifactKind, ProgramArtifactV3
-    from flagquantum.runtime.compilation_evidence import (
-        validate_executable_result_samples,
-    )
-
     from flagquantum.compiler.artifacts.target_conformance import (
         TargetConformanceError,
         verify_target_emission,
@@ -1569,6 +1560,10 @@ def test_upstream_sample_execution_retains_binding_and_logical_order(
     )
     from flagquantum.compiler.artifacts.upstream_static_compilation import (
         _prepare_upstream_compiler,
+    )
+    from flagquantum.core._artifacts import ArtifactKind, ProgramArtifactV3
+    from flagquantum.runtime.compilation_evidence import (
+        validate_executable_result_samples,
     )
     from flagquantum.runtime.target_emulation import _emulate_upstream_sample_device
 
@@ -1733,12 +1728,11 @@ def test_upstream_standard_unitary_registry_preserves_full_operators(
     target_basis: str,
 ) -> None:
     pytest.importorskip("flagquantum.compiler._upstream_compiler")
-    from flagquantum.core.operators.schema import OPERATOR_SCHEMAS
-    from flagquantum.simulation.statevector.local import run_local_statevector
-
     from flagquantum.compiler.artifacts.upstream_static_compilation import (
         _prepare_upstream_compiler,
     )
+    from flagquantum.core.operators.schema import OPERATOR_SCHEMAS
+    from flagquantum.simulation.statevector.local import run_local_statevector
 
     if target_basis == "directed_cx":
         coupling = DirectedCouplingMap(4, ((1, 0), (1, 2), (3, 2)))
@@ -1844,8 +1838,6 @@ def test_upstream_custom_unitaries_preserve_operand_order_and_phase(
     directed: bool,
 ) -> None:
     pytest.importorskip("flagquantum.compiler._upstream_compiler")
-    from flagquantum.simulation.statevector.local import run_local_statevector
-
     from flagquantum.compiler.artifacts.upstream_sample_artifact import (
         _compile_upstream_sample_device,
         _verify_upstream_sample_recompilation,
@@ -1853,6 +1845,7 @@ def test_upstream_custom_unitaries_preserve_operand_order_and_phase(
     from flagquantum.compiler.artifacts.upstream_static_compilation import (
         _prepare_upstream_compiler,
     )
+    from flagquantum.simulation.statevector.local import run_local_statevector
 
     if directed:
         coupling = DirectedCouplingMap(4, ((0, 1), (2, 1), (2, 3)))
@@ -1936,13 +1929,6 @@ def test_upstream_feedback_synthesizes_a_conditional_matrix_on_directed_device()
     None
 ):
     pytest.importorskip("flagquantum.compiler._upstream_compiler")
-    from flagquantum.compiler.construction.dynamic import (
-        conditional_instruction,
-        measurement_instruction,
-    )
-    from flagquantum.dynamic import DynamicCircuit
-    from flagquantum.experimental.dynamic import run_dynamic
-
     from flagquantum.compiler.artifacts.upstream_feedback_artifact import (
         _compile_upstream_feedback_device,
         _replay_upstream_feedback_device,
@@ -1950,6 +1936,12 @@ def test_upstream_feedback_synthesizes_a_conditional_matrix_on_directed_device()
     from flagquantum.compiler.artifacts.upstream_static_compilation import (
         _prepare_upstream_compiler,
     )
+    from flagquantum.compiler.construction.dynamic import (
+        conditional_instruction,
+        measurement_instruction,
+    )
+    from flagquantum.dynamic import DynamicCircuit
+    from flagquantum.experimental.dynamic import run_dynamic
 
     coupling = DirectedCouplingMap(4, ((0, 1), (2, 1), (2, 3)))
     basis = (("rz", ("theta",)), ("sx", ()), ("x", ()), ("cx", ()))
@@ -2109,15 +2101,14 @@ for _ in range(4):
 @pytest.mark.parametrize("opcode", ["ccx", "cswap"])
 def test_upstream_feedback_unrolls_conditional_three_qubit_gate(opcode: str) -> None:
     pytest.importorskip("flagquantum.compiler._upstream_compiler")
-    from flagquantum.dynamic import DynamicCircuit
-    from flagquantum.experimental.dynamic import run_dynamic
-
     from flagquantum.compiler.artifacts.upstream_feedback_compilation import (
         _compile_upstream_feedback,
     )
     from flagquantum.compiler.artifacts.upstream_static_compilation import (
         _prepare_upstream_compiler,
     )
+    from flagquantum.dynamic import DynamicCircuit
+    from flagquantum.experimental.dynamic import run_dynamic
 
     coupling = CouplingMap.line(4)
     basis = (("rx", ("theta",)), ("rz", ("theta",)), ("cz", ()))
@@ -2176,15 +2167,14 @@ def test_upstream_rust_feedback_preserves_measurements_and_samples(
     physical_width: int,
 ) -> None:
     pytest.importorskip("flagquantum.compiler._upstream_compiler")
-    from flagquantum.dynamic import DynamicCircuit
-    from flagquantum.experimental.dynamic import run_dynamic
-
     from flagquantum.compiler.artifacts.upstream_feedback_compilation import (
         _compile_upstream_feedback,
     )
     from flagquantum.compiler.artifacts.upstream_static_compilation import (
         _prepare_upstream_compiler,
     )
+    from flagquantum.dynamic import DynamicCircuit
+    from flagquantum.experimental.dynamic import run_dynamic
     from flagquantum.runtime.dynamic.dialects.openqasm3 import export_dynamic_qasm3
 
     if directed:
@@ -2233,15 +2223,14 @@ def test_upstream_feedback_multiple_bits_and_measurement_overwrite(
     values: tuple[int, int],
 ) -> None:
     pytest.importorskip("flagquantum.compiler._upstream_compiler")
-    from flagquantum.dynamic import DynamicCircuit
-    from flagquantum.experimental.dynamic import run_dynamic
-
     from flagquantum.compiler.artifacts.upstream_feedback_compilation import (
         _compile_upstream_feedback,
     )
     from flagquantum.compiler.artifacts.upstream_static_compilation import (
         _prepare_upstream_compiler,
     )
+    from flagquantum.dynamic import DynamicCircuit
+    from flagquantum.experimental.dynamic import run_dynamic
     from flagquantum.runtime.dynamic.dialects.openqasm3 import export_dynamic_qasm3
 
     source = DynamicCircuit(5, dtype=torch.complex128)
@@ -2298,6 +2287,12 @@ def test_upstream_feedback_classical_assignments_use_old_values(
     values: tuple[int, int],
 ) -> None:
     pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    from flagquantum.compiler.artifacts.upstream_feedback_compilation import (
+        _compile_upstream_feedback,
+    )
+    from flagquantum.compiler.artifacts.upstream_static_compilation import (
+        _prepare_upstream_compiler,
+    )
     from flagquantum.compiler.construction.dynamic import (
         conditional_instruction,
         measurement_instruction,
@@ -2305,13 +2300,6 @@ def test_upstream_feedback_classical_assignments_use_old_values(
     from flagquantum.core.classical.dataflow import ClassicalXor
     from flagquantum.dynamic import DynamicCircuit
     from flagquantum.experimental.dynamic import run_dynamic
-
-    from flagquantum.compiler.artifacts.upstream_feedback_compilation import (
-        _compile_upstream_feedback,
-    )
-    from flagquantum.compiler.artifacts.upstream_static_compilation import (
-        _prepare_upstream_compiler,
-    )
     from flagquantum.runtime.dynamic.dialects.openqasm3 import export_dynamic_qasm3
 
     def guard(assignment: ClassicalXor, bit: int) -> Instruction:
@@ -2365,16 +2353,15 @@ def test_upstream_feedback_classical_assignments_use_old_values(
 
 def test_upstream_feedback_drops_idle_quantum_operands_after_cancellation() -> None:
     pytest.importorskip("flagquantum.compiler._upstream_compiler")
-    from flagquantum.compiler.construction.dynamic import (
-        conditional_instruction,
-        measurement_instruction,
-    )
-
     from flagquantum.compiler.artifacts.upstream_feedback_compilation import (
         _compile_upstream_feedback,
     )
     from flagquantum.compiler.artifacts.upstream_static_compilation import (
         _prepare_upstream_compiler,
+    )
+    from flagquantum.compiler.construction.dynamic import (
+        conditional_instruction,
+        measurement_instruction,
     )
 
     coupling = DirectedCouplingMap(5, ((1, 0), (1, 2), (3, 2), (3, 4)))
@@ -2444,9 +2431,6 @@ def test_upstream_feedback_keeps_algorithmic_swaps_inside_routed_branches(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     pytest.importorskip("flagquantum.compiler._upstream_compiler")
-    from flagquantum.dynamic import DynamicCircuit
-    from flagquantum.experimental.dynamic import run_dynamic
-
     from flagquantum.compiler.artifacts import upstream_feedback_artifact as device
     from flagquantum.compiler.artifacts.upstream_feedback_compilation import (
         _compile_upstream_feedback,
@@ -2454,6 +2438,8 @@ def test_upstream_feedback_keeps_algorithmic_swaps_inside_routed_branches(
     from flagquantum.compiler.artifacts.upstream_static_compilation import (
         _prepare_upstream_compiler,
     )
+    from flagquantum.dynamic import DynamicCircuit
+    from flagquantum.experimental.dynamic import run_dynamic
 
     coupling = CouplingMap.line(5)
     basis = (("rx", ("theta",)), ("rz", ("theta",)), ("cz", ()))
@@ -2670,14 +2656,6 @@ def test_upstream_feedback_device_replays_layout_and_classical_writes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     pytest.importorskip("flagquantum.compiler._upstream_compiler")
-    from flagquantum.compiler.construction.dynamic import (
-        conditional_instruction,
-        measurement_instruction,
-    )
-    from flagquantum.core.classical.dataflow import ClassicalXor
-    from flagquantum.dynamic import DynamicCircuit
-    from flagquantum.experimental.dynamic import run_dynamic
-
     from flagquantum.compiler.artifacts import upstream_feedback_artifact as device
     from flagquantum.compiler.artifacts.upstream_feedback_compilation import (
         _compile_upstream_feedback,
@@ -2685,6 +2663,13 @@ def test_upstream_feedback_device_replays_layout_and_classical_writes(
     from flagquantum.compiler.artifacts.upstream_static_compilation import (
         _prepare_upstream_compiler,
     )
+    from flagquantum.compiler.construction.dynamic import (
+        conditional_instruction,
+        measurement_instruction,
+    )
+    from flagquantum.core.classical.dataflow import ClassicalXor
+    from flagquantum.dynamic import DynamicCircuit
+    from flagquantum.experimental.dynamic import run_dynamic
 
     coupling = DirectedCouplingMap(7, ((1, 0), (1, 2), (3, 2), (3, 4), (5, 4), (5, 6)))
     basis = (("rz", ("theta",)), ("sx", ()), ("x", ()), ("cx", ()))
@@ -2797,13 +2782,6 @@ def test_projected_dynamic_admission_rematches_compiled_branch_and_readout(
     tmp_path: Path,
 ) -> None:
     pytest.importorskip("flagquantum.compiler._upstream_compiler")
-    from flagquantum.compute.remote.package import CloudBackendProfile
-    from flagquantum.core.classical.dataflow import ClassicalXor
-    from flagquantum.dynamic import DynamicCircuit
-    from flagquantum.errors import CapabilityError
-    from flagquantum.experimental.dynamic import run_dynamic
-    from flagquantum.runtime.dynamic.conformance import DynamicFeatureSet
-
     from flagquantum.compiler.artifacts.upstream_feedback_artifact import (
         _compile_upstream_feedback_device,
         _replay_upstream_feedback_device,
@@ -2811,6 +2789,12 @@ def test_projected_dynamic_admission_rematches_compiled_branch_and_readout(
     from flagquantum.compiler.artifacts.upstream_static_compilation import (
         _prepare_upstream_compiler,
     )
+    from flagquantum.compute.remote.package import CloudBackendProfile
+    from flagquantum.core.classical.dataflow import ClassicalXor
+    from flagquantum.dynamic import DynamicCircuit
+    from flagquantum.errors import CapabilityError
+    from flagquantum.experimental.dynamic import run_dynamic
+    from flagquantum.runtime.dynamic.conformance import DynamicFeatureSet
     from flagquantum.runtime.dynamic.projected_remote import (
         _admit_projected_dynamic_device,
         _read_projected_dynamic_package,

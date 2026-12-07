@@ -16,15 +16,14 @@ from flagquantum.core._compilation_evidence import CompilationEvidenceBundle
 from flagquantum.core._compilation_evidence_v2 import CompilationEvidenceBundleV2
 from flagquantum.core._compilation_evidence_v3 import CompilationEvidenceBundleV3
 from flagquantum.core._compilation_evidence_v4 import CompilationEvidenceBundleV4
+from flagquantum.core.artifacts.compilation._v5 import CompilationEvidenceBundleV5
 from flagquantum.core.target_capabilities import (
     CapabilityMatchResult,
     TargetCapabilitySnapshot,
 )
 from flagquantum.errors import ExecutionError
-from flagquantum.runtime.compilation_evidence import verify_compilation_evidence_handoff
-
-from flagquantum.core.artifacts.compilation._v5 import CompilationEvidenceBundleV5
 from flagquantum.runtime.artifact_preflight import preflight_executable_artifact
+from flagquantum.runtime.compilation_evidence import verify_compilation_evidence_handoff
 
 if TYPE_CHECKING:
     from flagquantum.compiler.artifacts.upstream_static_compilation import (
@@ -228,11 +227,10 @@ def _prepare_artifact_deployment(
         )
     replay = None
     if isinstance(compilation_evidence, CompilationEvidenceBundleV5):
-        from flagquantum.errors import CompilationError
-
         from flagquantum.compiler.artifacts.projected_handoff import (
             verify_projected_handoff,
         )
+        from flagquantum.errors import CompilationError
 
         if not isinstance(artifact, ProgramArtifactV3) or source is None:
             raise ExecutionError(

@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 import pytest
+
 from flagquantum.core._artifacts import (
     ArtifactKind,
     ProgramArtifactV3,

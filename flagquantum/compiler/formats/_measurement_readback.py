@@ -2,12 +2,11 @@
 
 from dataclasses import dataclass, replace
 
-from flagquantum.core.classical.dataflow import ClassicalXor, parse_classical_xor
-
 from flagquantum.core.classical.control import (
     instruction_condition_clauses,
     validate_classical_control,
 )
+from flagquantum.core.classical.dataflow import ClassicalXor, parse_classical_xor
 from flagquantum.core.ir import CircuitIR
 
 

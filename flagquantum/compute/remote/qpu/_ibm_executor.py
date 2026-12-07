@@ -18,28 +18,26 @@ from urllib.parse import urlencode
 from zlib import compress, decompressobj
 from zlib import error as zlib_error
 
-from flagquantum.core.target_capabilities import TargetCapabilitySnapshot
-from flagquantum.errors import CapabilityError, ExecutionError
-
 from flagquantum.compiler.formats._measurement_readback import (
     _preserve_measurement_readback,
 )
 from flagquantum.compiler.formats._provider_qpy import _physical_provider_qpy
+from flagquantum.core.target_capabilities import TargetCapabilitySnapshot
+from flagquantum.errors import CapabilityError, ExecutionError
 
 from .http import QuantumCloudTransport
 
 if TYPE_CHECKING:
-    from flagquantum.compute.remote.package import CloudBackendProfile
-    from flagquantum.core._artifacts import ProgramArtifactV2
-    from flagquantum.runtime.results import ExecutionResult
-
     from flagquantum.compiler.formats._measurement_readback import _MeasurementReadback
+    from flagquantum.compute.remote.package import CloudBackendProfile
     from flagquantum.compute.remote.validation import ArtifactDeploymentDryRun
+    from flagquantum.core._artifacts import ProgramArtifactV2
     from flagquantum.core.artifacts.compilation._v5 import CompilationEvidenceBundleV5
     from flagquantum.core.ir import CircuitIR
     from flagquantum.runtime.dynamic.projected_deployment import (
         _ProjectedDeploymentPackage,
     )
+    from flagquantum.runtime.results import ExecutionResult
 
 _PROVIDER = "ibm-quantum"
 _EXECUTOR_VERSION = "v2.0"
@@ -766,6 +764,10 @@ class _IbmExecutorStaticAdapter:
         expected_producer_identity: str,
     ) -> ExecutionResult:
         import torch
+
+        from flagquantum.compute.remote.validation import (
+            _prepare_attested_projected_deployment,
+        )
         from flagquantum.core._artifacts import (
             ProgramArtifactV3,
             read_program_artifact_json,
@@ -774,10 +776,6 @@ class _IbmExecutorStaticAdapter:
             read_compilation_evidence_bundle_json,
         )
         from flagquantum.runtime.results import ExecutionResult
-
-        from flagquantum.compute.remote.validation import (
-            _prepare_attested_projected_deployment,
-        )
 
         artifact = read_program_artifact_json(request.artifact.to_json())
         independent_evidence = read_compilation_evidence_bundle_json(evidence.to_json())
@@ -837,16 +835,15 @@ def _bind_qualified_ibm_executor(
     evaluated_at: datetime | None = None,
 ) -> Iterator[_IbmDeviceBinding]:
     """Bind the current calibration's physical topology to the stable execution facade."""
+    from flagquantum.compiler.artifacts.projected_handoff import PROJECTED_TOPOLOGY
+    from flagquantum.compiler.artifacts.upstream_static_compilation import (
+        _upstream_target_basis,
+    )
     from flagquantum.compiler.topology.coupling import CouplingMap
     from flagquantum.compute.remote.package import CloudBackendProfile
     from flagquantum.core.target_capabilities import (
         RequirementSet,
         match_target_capabilities,
-    )
-
-    from flagquantum.compiler.artifacts.projected_handoff import PROJECTED_TOPOLOGY
-    from flagquantum.compiler.artifacts.upstream_static_compilation import (
-        _upstream_target_basis,
     )
     from flagquantum.runtime.dynamic.projected_deployment import _ProjectedDynamicTarget
     from flagquantum.runtime.dynamic.projected_execution import (

@@ -46,12 +46,11 @@ class ProgramArtifactV2:
     version: str = PROGRAM_ARTIFACT_V2_VERSION
 
     def __post_init__(self) -> None:
-        from flagquantum.core.target_capabilities import RequirementSet
-
         from flagquantum.core.ir.circuit import (
             CircuitIR,
             _canonical_plain_sampling_payload,
         )
+        from flagquantum.core.target_capabilities import RequirementSet
 
         if self.version != PROGRAM_ARTIFACT_V2_VERSION:
             raise ValueError(f"unsupported artifact envelope version {self.version!r}")

@@ -11,13 +11,6 @@ from zlib import compress
 
 import numpy as np
 import pytest
-from flagquantum.compiler.construction.dynamic import (
-    conditional_instruction,
-    measurement_instruction,
-)
-from flagquantum.compiler.topology.coupling import CouplingMap
-from flagquantum.core.classical.dataflow import ClassicalXor
-from flagquantum.errors import CapabilityError, ExecutionError
 
 from flagquantum.compiler.artifacts.artifact_compilation import ArtifactCompilationError
 from flagquantum.compiler.artifacts.upstream_feedback_artifact import (
@@ -26,7 +19,12 @@ from flagquantum.compiler.artifacts.upstream_feedback_artifact import (
 from flagquantum.compiler.artifacts.upstream_static_compilation import (
     _prepare_upstream_compiler,
 )
+from flagquantum.compiler.construction.dynamic import (
+    conditional_instruction,
+    measurement_instruction,
+)
 from flagquantum.compiler.formats._provider_qpy import _physical_provider_qpy
+from flagquantum.compiler.topology.coupling import CouplingMap
 from flagquantum.compute.remote.qpu._ibm_executor import (
     _TARGET_EXTENSION,
     _classified_rows,
@@ -36,7 +34,9 @@ from flagquantum.compute.remote.qpu._ibm_qualification import (
     _compilation_snapshot,
     _run_ibm_qualification_probe,
 )
+from flagquantum.core.classical.dataflow import ClassicalXor
 from flagquantum.core.ir import CircuitIR, Instruction
+from flagquantum.errors import CapabilityError, ExecutionError
 
 pytestmark = pytest.mark.unit
 

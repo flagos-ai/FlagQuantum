@@ -6,17 +6,17 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+
+import flagquantum as fq
+from flagquantum.core import _artifacts as artifacts
 from flagquantum.core._artifacts import (
     ArtifactKind,
     ProgramArtifactV2,
     ProgramArtifactV3,
     read_program_artifact_json,
 )
-from flagquantum.core.target_capabilities import RequirementSet
-
-import flagquantum as fq
-from flagquantum.core import _artifacts as artifacts
 from flagquantum.core.ir import CircuitIR
+from flagquantum.core.target_capabilities import RequirementSet
 
 pytestmark = pytest.mark.unit
 

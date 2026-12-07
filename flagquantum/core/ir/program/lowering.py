@@ -32,7 +32,6 @@ from math import isfinite
 from typing import Any
 
 from flagquantum.core.classical.dataflow import parse_classical_xor
-
 from flagquantum.core.ir.circuit import (
     CircuitIR,
     Instruction,

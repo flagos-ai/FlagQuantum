@@ -11,13 +11,13 @@ from typing import TYPE_CHECKING, Any, cast
 from torch import Tensor
 
 if TYPE_CHECKING:
+    from torch import Generator
+
+    from flagquantum.core.ir.circuit import CircuitIR
     from flagquantum.core.measurement import OutputRequest
     from flagquantum.core.noise import NoiseModel
     from flagquantum.runtime.evolution import LindbladPlan
     from flagquantum.runtime.results import ExecutionResult
-    from torch import Generator
-
-    from flagquantum.core.ir.circuit import CircuitIR
 
     from .circuit import Circuit
     from .core.ising import IsingBraidProgram
