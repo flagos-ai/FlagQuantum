@@ -29,7 +29,7 @@ under-restored.
 from __future__ import annotations
 
 from math import isfinite
-from typing import Any
+from typing import Any, cast
 
 from flagquantum.core.classical.dataflow import parse_classical_xor
 from flagquantum.core.ir.circuit import (
@@ -471,6 +471,7 @@ def _admits_straight_line_circuit(program: CircuitIR) -> bool:
     qubit once and gives its successor a fresh value. Measurement and XOR are
     the only producers of the classical slots this lowering can read.
     """
+    restored: CircuitIR | None
     if _has_plain_circuit_encoding(program):
         if _classical_lowering_blocker(program) is not None:
             return False
@@ -507,7 +508,7 @@ def _admits_straight_line_circuit(program: CircuitIR) -> bool:
             if type(literal) not in (int, float):
                 return False
             try:
-                if not isfinite(literal):
+                if not isfinite(cast(int | float, literal)):
                     return False
             except OverflowError:
                 return False

@@ -5,6 +5,10 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import replace
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from torch import Tensor
 
 from ..core.measurement import OutputRequest
 from ..errors import CapabilityError, ExecutionError
@@ -15,6 +19,7 @@ def _projected_output(
     outputs: OutputRequest | Sequence[OutputRequest] | None,
     n_wires: int,
 ) -> tuple[OutputRequest, tuple[int, ...]]:
+    requests: tuple[OutputRequest, ...]
     if outputs is None:
         requests = (OutputRequest("counts"),)
     elif isinstance(outputs, OutputRequest):
@@ -55,17 +60,21 @@ def _project_execution_result(
     }
     if output.name is not None:
         metadata["name"] = output.name
+    output_samples: Tensor | None
     if output.kind == "counts":
-        counts = Counter("".join(map(str, row)) for row in projected.tolist())
+        counts: Counter[str | int] = Counter(
+            "".join(map(str, row)) for row in projected.tolist()
+        )
         final = MeasurementResult(
             "counts", wires, [dict(counts)], shots=shots, metadata=metadata
         )
-        projected = None
+        output_samples = None
     else:
+        output_samples = projected
         final = MeasurementResult(
             "sample", wires, projected, shots=shots, metadata=metadata
         )
     classical = tuple(
         item for item in result.measurements if item.kind == "mid_circuit_measurement"
     )
-    return replace(result, samples=projected, measurements=(final, *classical))
+    return replace(result, samples=output_samples, measurements=(final, *classical))

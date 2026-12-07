@@ -109,10 +109,10 @@ def compact_routed_target_for_simulation(
     for indices, recipe in zip(positions, _compact_runs(runs), strict=True):
         if recipe is None:
             continue
-        wire = program.instructions[indices[0]].wires
+        wires = program.instructions[indices[0]].wires
         for index, (about_x, angle) in zip(indices[: len(recipe)], recipe, strict=True):
             output[index] = Instruction(
-                "rx" if about_x else "rz", wire, params={"theta": angle}
+                "rx" if about_x else "rz", wires, params={"theta": angle}
             )
         for index in indices[len(recipe) :]:
             output[index] = None

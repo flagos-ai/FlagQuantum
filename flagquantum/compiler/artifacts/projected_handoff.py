@@ -79,7 +79,9 @@ def _prepared_target(
 ) -> _PreparedUpstreamCompiler:
     # PreparedTarget owns mutable Rust resources and is confined to its thread.
     key = (getpid(), snapshot.snapshot_id, coupling.topology_identity)
-    prepared = getattr(_handoff_state, "prepared", None)
+    prepared: tuple[tuple[int, str, str], _PreparedUpstreamCompiler] | None = getattr(
+        _handoff_state, "prepared", None
+    )
     if prepared is None or prepared[0] != key:
         compiler = _prepare_upstream_compiler(
             snapshot, coupling, evaluated_at=evaluated_at

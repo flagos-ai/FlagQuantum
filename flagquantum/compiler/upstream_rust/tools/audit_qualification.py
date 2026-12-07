@@ -8,6 +8,11 @@ import json
 import math
 from pathlib import Path
 from statistics import median
+from typing import Any, TypeAlias
+
+_JsonObject: TypeAlias = dict[str, Any]
+_CaseKey: TypeAlias = tuple[str, str]
+_BasisCaseKey: TypeAlias = tuple[str, str, str]
 
 _ROTATIONAL = ["rx", "rz", "cz"]
 _DIRECTED = ["rz", "sx", "x", "cx"]
@@ -31,15 +36,15 @@ def _digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def _key(case: dict) -> tuple[str, str]:
+def _key(case: _JsonObject) -> tuple[str, str]:
     return case["circuit"], case["topology"]
 
 
-def _feedback_key(row: dict) -> tuple[tuple[str, str], list[str], int, int]:
+def _feedback_key(row: _JsonObject) -> tuple[tuple[str, str], list[str], int, int]:
     return _key(row), row["basis"], row["width"]["logical"], row["width"]["physical"]
 
 
-def _ratios(pairs: list[tuple[float, float]]) -> dict:
+def _ratios(pairs: list[tuple[float, float]]) -> dict[str, int | float]:
     values = []
     for candidate, reference in pairs:
         _require(
@@ -58,7 +63,9 @@ def _ratios(pairs: list[tuple[float, float]]) -> dict:
     }
 
 
-def _static(report: dict, cases: list[dict], basis: list[str]) -> tuple[dict, dict]:
+def _static(
+    report: _JsonObject, cases: list[_JsonObject], basis: list[str]
+) -> tuple[_JsonObject, dict[tuple[str, str], str]]:
     _require(
         report["complete"] and report["sample_receipts"], "incomplete static report"
     )
@@ -68,7 +75,7 @@ def _static(report: dict, cases: list[dict], basis: list[str]) -> tuple[dict, di
         "static fixture cases or order differ",
     )
     payloads = {}
-    native_qiskit = {
+    native_qiskit: dict[str, list[tuple[float, float]]] = {
         key: []
         for key in (
             "full_compile_ms",
@@ -128,7 +135,7 @@ def _static(report: dict, cases: list[dict], basis: list[str]) -> tuple[dict, di
     }, payloads
 
 
-def _feedback(report: dict, cases: list[dict]) -> dict:
+def _feedback(report: _JsonObject, cases: list[_JsonObject]) -> _JsonObject:
     _require(
         report["complete"] and report["source_recompiled"], "incomplete feedback report"
     )
@@ -143,7 +150,7 @@ def _feedback(report: dict, cases: list[dict]) -> dict:
     ]
     actual = list(map(_feedback_key, report["cases"]))
     _require(actual == ordered, "feedback fixture cases, topology or basis differ")
-    timings = {
+    timings: dict[str, list[tuple[float, float]]] = {
         stage: []
         for stage in ("compile", "seal", "receipt_replay", "simulation", "total")
     }
@@ -198,7 +205,9 @@ def _feedback(report: dict, cases: list[dict]) -> dict:
     }
 
 
-def _feedback_main(report: dict, measured: dict, main_revision: str) -> dict:
+def _feedback_main(
+    report: _JsonObject, measured: _JsonObject, main_revision: str
+) -> _JsonObject:
     _require(
         report["main"] == main_revision,
         "feedback main revision differs from static main",
@@ -224,8 +233,12 @@ def _feedback_main(report: dict, measured: dict, main_revision: str) -> dict:
 
 
 def _static_operators(
-    report: dict, layouts: dict, payloads: dict, receipts: dict, widths: dict
-) -> dict:
+    report: _JsonObject,
+    layouts: dict[_BasisCaseKey, tuple[list[int], list[int]]],
+    payloads: dict[_BasisCaseKey, str],
+    receipts: dict[_BasisCaseKey, str],
+    widths: dict[_CaseKey, int],
+) -> _JsonObject:
     _require(
         report["complete"] is True and report["seed"] == 19,
         "incomplete static operator report",
@@ -256,7 +269,7 @@ def _static_operators(
     }
 
 
-def _feedback_instruments(report: dict, measured: dict) -> dict:
+def _feedback_instruments(report: _JsonObject, measured: _JsonObject) -> _JsonObject:
     _require(
         report["complete"] is True and report["seed"] == measured["seed"],
         "incomplete feedback instrument report",
@@ -306,8 +319,11 @@ def _feedback_instruments(report: dict, measured: dict) -> dict:
 
 
 def _projected_v3(
-    report: dict, cases: list[dict], payloads: dict, receipts: dict
-) -> dict:
+    report: _JsonObject,
+    cases: list[_JsonObject],
+    payloads: dict[_BasisCaseKey, str],
+    receipts: dict[_BasisCaseKey, str],
+) -> _JsonObject:
     _require(
         report["complete"] is True and report["seed"] == 19 and report["shots"] == 2048,
         "incomplete projected V3 rehearsal",
@@ -363,7 +379,7 @@ def _projected_v3(
     }
 
 
-def _dynamic_provider_cohort(report: dict, measured: dict) -> dict:
+def _dynamic_provider_cohort(report: _JsonObject, measured: _JsonObject) -> _JsonObject:
     _require(
         report["complete"] is True
         and report["seed"] == measured["seed"]
@@ -406,7 +422,7 @@ def _dynamic_provider_cohort(report: dict, measured: dict) -> dict:
     }
 
 
-def audit(paths: dict[str, Path]) -> dict:
+def audit(paths: dict[str, Path]) -> _JsonObject:
     data = {name: json.loads(path.read_text()) for name, path in paths.items()}
     fixture_hash = _digest(paths["fixtures"])
     cases = data.pop("fixtures")["cases"]
@@ -431,17 +447,19 @@ def audit(paths: dict[str, Path]) -> dict:
     rot_summary, rot_payloads = _static(rot, cases, _ROTATIONAL)
     dir_summary, dir_payloads = _static(directed, cases, _DIRECTED)
     expected = {}
-    for basis, payloads in (
+    for basis, by_case in (
         ("rotational", rot_payloads),
         ("ibm-rz-sx-cx", dir_payloads),
     ):
-        expected.update({(*key, basis): digest for key, digest in payloads.items()})
+        expected.update({(*key, basis): digest for key, digest in by_case.items()})
     receipts = {}
     for name in ("runtime", "handoff"):
         rows = data[name]["cases"]
-        payloads = {(*_key(row), row["basis"]): row["openqasm_sha256"] for row in rows}
+        observed_payloads = {
+            (*_key(row), row["basis"]): row["openqasm_sha256"] for row in rows
+        }
         _require(
-            len(rows) == len(payloads) and payloads == expected,
+            len(rows) == len(observed_payloads) and observed_payloads == expected,
             f"{name} payloads differ from the measured native results",
         )
         receipts[name] = {(*_key(row), row["basis"]): row["receipt"] for row in rows}

@@ -10,7 +10,7 @@ import sys
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from numbers import Real
-from typing import Any
+from typing import Any, cast
 
 from flagquantum.core.operators.schema import (
     OPERATOR_SCHEMAS,
@@ -814,7 +814,7 @@ def _has_plain_instruction_encoding(instruction: Instruction) -> bool:
         if type(angle) not in (int, float):
             return False
         try:
-            if not math.isfinite(angle):
+            if not math.isfinite(cast(int | float, angle)):
                 return False
         except OverflowError:
             return False
@@ -906,7 +906,7 @@ def _canonical_plain_gate_payload(row: object, width: int) -> bool:
         if type(angle) not in (float, int):
             return False
         try:
-            if not math.isfinite(angle):
+            if not math.isfinite(cast(int | float, angle)):
                 return False
         except OverflowError:
             return False

@@ -50,7 +50,9 @@ def _projected_requirements(
         requires_classical_readout,
         admit_straight_line,
     )
-    previous = getattr(_projected_requirements_state, role, None)
+    previous: tuple[tuple[int, str, bool, bool], RequirementSet] | None = getattr(
+        _projected_requirements_state, role, None
+    )
     if previous is not None and previous[0] == key:
         return previous[1]
     requirements = _dynamic_remote_requirements_from_ir(
@@ -468,12 +470,16 @@ def _admit_projected_dynamic_device(
                 )
                 proof = _ProjectedProgramRequirements(circuit_hash, requirements)
             captured.append(proof)
+
+        def derive_requirements(value: RequirementSet = requirements) -> RequirementSet:
+            return value
+
         decisions.append(
             _evaluate_dynamic_remote_preflight(
                 target=target,
                 snapshot=snapshot,
                 evaluated_at=evaluated_at,
-                derive_requirements=lambda requirements=requirements: requirements,
+                derive_requirements=derive_requirements,
             )
         )
     for decision in decisions:

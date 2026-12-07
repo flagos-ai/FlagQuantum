@@ -145,7 +145,7 @@ def _propose_candidate(
         except ValueError:
             reject("synthesis_unavailable")
             return None
-        candidate = tuple(
+        candidate: tuple[Instruction, ...] | None = tuple(
             Instruction(
                 ("rx", "rz", "cz")[gate],
                 (pair[left], pair[right]) if gate == 2 else (pair[left],),

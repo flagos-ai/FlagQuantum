@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from http.client import HTTPResponse
 from typing import Any, Protocol, cast
 from typing import get_type_hints as _class_type_hints
 from urllib import parse, request
@@ -63,8 +64,8 @@ class QuantumCloudTransport(Protocol):
 class UrllibTransport:
     """Standard-library JSON/form transport."""
 
-    def _open(self, req: request.Request, *, timeout: float):
-        return request.urlopen(req, timeout=timeout)
+    def _open(self, req: request.Request, *, timeout: float) -> HTTPResponse:
+        return cast(HTTPResponse, request.urlopen(req, timeout=timeout))
 
     def post_json(
         self,

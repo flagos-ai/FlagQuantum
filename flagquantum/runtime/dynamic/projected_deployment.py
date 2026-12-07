@@ -45,7 +45,9 @@ def _prepare_projected_feedback(
 ) -> _PreparedUpstreamCompiler:
     # Compilation resources are mutable and confined to the calling thread.
     key = (getpid(), snapshot.snapshot_id, coupling.topology_identity, evaluated_at)
-    previous = getattr(_prepared_feedback_state, "compiler", None)
+    previous: (
+        tuple[tuple[int, str, str, datetime | None], _PreparedUpstreamCompiler] | None
+    ) = getattr(_prepared_feedback_state, "compiler", None)
     if previous is not None and previous[0] == key:
         return previous[1]
     compiler = _prepare_upstream_compiler(

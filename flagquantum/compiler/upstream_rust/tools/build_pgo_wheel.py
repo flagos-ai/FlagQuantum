@@ -32,6 +32,7 @@ def _train(binary: Path) -> None:
             if seed % 2:
                 edges.extend((wire, wire + 2) for wire in range(0, width - 2, 3))
             for directed in (False, True):
+                basis: tuple[str, ...]
                 if directed:
                     basis = ("rz", "sx", "x", "cx")
                     coupling = [
@@ -40,7 +41,7 @@ def _train(binary: Path) -> None:
                 else:
                     basis = ("rx", "rz", "cz")
                     coupling = [edge for a, b in edges for edge in ((a, b), (b, a))]
-                gates = []
+                gates: list[tuple[str, tuple[int, ...], tuple[float, ...]]] = []
                 for _ in range(width * (seed + 1)):
                     left, right = rng.sample(range(width), 2)
                     angles = tuple(rng.uniform(-3, 3) for _ in range(3))

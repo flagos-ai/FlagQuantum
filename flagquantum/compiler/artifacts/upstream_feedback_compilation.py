@@ -169,8 +169,10 @@ def _decode_feedback(
                     )
                     instruction = replace(
                         instruction,
-                        metadata=instruction.metadata
-                        | {"routing_branch_anchor": anchor},
+                        metadata={
+                            **instruction.metadata,
+                            "routing_branch_anchor": anchor,
+                        },
                     )
             instructions.append(instruction)
     return tuple(instructions)

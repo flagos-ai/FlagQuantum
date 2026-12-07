@@ -662,7 +662,11 @@ def _prepare_upstream_compiler(
         raise ArtifactCompilationError(
             "the upstream compiler extension is unavailable"
         ) from error
-    weak = CouplingMap(coupling.n_qubits, coupling.edges) if directed else coupling
+    weak = (
+        CouplingMap(coupling.n_qubits, coupling.edges)
+        if isinstance(coupling, DirectedCouplingMap)
+        else coupling
+    )
     edges = (
         coupling.edges
         if directed

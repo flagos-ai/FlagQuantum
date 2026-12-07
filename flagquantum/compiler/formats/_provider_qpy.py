@@ -15,6 +15,7 @@ from struct import pack
 from ...core.ir import CircuitIR, Instruction
 from ..artifacts.upstream_feedback_compilation import _encode_feedback
 from ..artifacts.upstream_static_compilation import (
+    _FeedbackGate,
     _FeedbackInputOperation,
     _FeedbackInputWord,
     _FeedbackPredicate,
@@ -185,6 +186,12 @@ def _circuit(
     )
 
 
+def _provider_gate(operation: _FeedbackInputOperation) -> _FeedbackGate:
+    if len(operation) != 2 or not isinstance(operation[1], (int, type(None))):
+        raise ValueError("physical provider QPY does not allow matrix instructions")
+    return operation
+
+
 def _instruction(
     operation: _FeedbackInputOperation,
     quantum: Callable[[int], int],
@@ -202,10 +209,9 @@ def _instruction(
                 _value(b"x", _chain(_XOR, terms)),
             ),
         )
-    gate, bit = operation
-    if not isinstance(bit, (int, type(None))):
+    if not isinstance(operation[1], (int, type(None))):
         raise ValueError("physical provider QPY does not allow matrix instructions")
-    opcode, wires, values = gate
+    (opcode, wires, values), bit = operation
     if opcode not in _GATES:
         raise ValueError(f"unsupported provider QPY gate {opcode!r}")
     if len(values) != (opcode in {"rx", "rz"}) or not all(
@@ -273,7 +279,7 @@ def _encode_provider_qpy(
                 continue
             if condition == _TRUE:
                 for operation in operations:
-                    _, bit = operation
+                    _, bit = _provider_gate(operation)
                     if type(bit) is int:
                         slot = classical(bit)
                         current[slot] = _QpyBool(_bit(slot), frozenset({slot}))
@@ -295,12 +301,7 @@ def _encode_provider_qpy(
                 sources, target, _ = operation
                 bits.update(map(classical, (*sources, target)))
             else:
-                gate, bit = operation
-                if not isinstance(bit, (int, type(None))):
-                    raise ValueError(
-                        "physical provider QPY does not allow matrix instructions"
-                    )
-                opcode, operands, _ = gate
+                (opcode, operands, _), bit = _provider_gate(operation)
                 if bit is not None or opcode == "reset":
                     raise ValueError(
                         "guarded measurement and reset are unsupported by the provider"

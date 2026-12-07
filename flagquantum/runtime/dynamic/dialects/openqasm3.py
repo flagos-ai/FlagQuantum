@@ -70,8 +70,8 @@ def _statements(
             terms = [f"c[{bit}]" for bit in operation.sources]
             if operation.constant:
                 terms.append("true")
-            expression = " ^ ".join(terms) or "false"
-            statement = f"c[{operation.target}] = {expression};"
+            xor_expression = " ^ ".join(terms) or "false"
+            statement = f"c[{operation.target}] = {xor_expression};"
         elif instruction.name == "measure":
             bit = int(instruction.metadata["classical_bit"])
             statement = f"c[{bit}] = measure {wire_text};"

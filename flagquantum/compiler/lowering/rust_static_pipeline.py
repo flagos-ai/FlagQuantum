@@ -7,7 +7,7 @@ from datetime import datetime
 from importlib import import_module
 from math import isfinite
 from os import environ
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 
@@ -90,7 +90,7 @@ def try_rust_static_pipeline(
         or source.observables
     ):
         return None
-    operands = []
+    operands: list[tuple[str, tuple[int, ...], tuple[float | None, ...]]] = []
     unitaries = []
     for index, instruction in enumerate(source.instructions):
         if instruction.metadata:
@@ -179,7 +179,7 @@ def _static_routing_metadata(
     coupling: CouplingMap | DirectedCouplingMap,
     pre_restore: tuple[int, ...],
     inserted_swaps: int,
-) -> dict:
+) -> dict[str, Any]:
     model = _topology_cost_model(coupling, source.n_wires, "rust_static")
     # The grouped operators are routed on weak links before CZ is converted
     # to a specific supported CX direction. Count moved blocks on that graph.
@@ -230,8 +230,10 @@ def _adapt_result(
     for index, (anchor, phase, wires, leaves) in enumerate(records):
         original = source.instructions[anchor]
         if phase:
+            left, right = wires
             original = _swap_instruction(
-                *wires,
+                left,
+                right,
                 original,
                 strategy=_STRATEGY,
                 phase="final_restore" if phase == 2 else "forward",

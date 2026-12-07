@@ -47,10 +47,11 @@ def _guarded_branch_word(
                 phase="branch_forward" if phase == 1 else "branch_restore",
                 source_instruction_index=index,
             )
-            emitted = replace(emitted, metadata=emitted.metadata | guard)
+            emitted = replace(emitted, metadata={**emitted.metadata, **guard})
         if length > 1:
             emitted = replace(
-                emitted, metadata=emitted.metadata | {"routing_branch_anchor": anchor}
+                emitted,
+                metadata={**emitted.metadata, "routing_branch_anchor": anchor},
             )
         word.append(emitted)
     return word

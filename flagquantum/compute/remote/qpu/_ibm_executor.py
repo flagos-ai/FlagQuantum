@@ -155,10 +155,14 @@ class _IbmDeviceBinding:
 
         basis = configuration.get("basis_gates")
         supported = configuration.get("supported_instructions")
-        if any(
-            not isinstance(names, list)
-            or any(not isinstance(name, str) for name in names)
-            for names in (basis, supported)
+        if (
+            not isinstance(basis, list)
+            or not isinstance(supported, list)
+            or any(
+                not isinstance(name, str)
+                for names in (basis, supported)
+                for name in names
+            )
         ):
             raise CapabilityError(
                 "IBM device returned invalid instruction capabilities"
@@ -194,18 +198,21 @@ class _IbmDeviceBinding:
         unavailable = frozenset(
             index for index, params in enumerate(qubits) if not _operational(params)
         )
-        enabled, disabled = set(), set()
+        enabled: set[tuple[int, int]] = set()
+        disabled: set[tuple[int, int]] = set()
         for gate in gates:
             if gate.get("gate") == "cz":
                 target = enabled if _operational(gate.get("parameters")) else disabled
                 target.add(edge(gate.get("qubits")))
-        cz_edges = (set(map(edge, couplings)) & enabled) - disabled
-        cz_edges = frozenset(link for link in cz_edges if unavailable.isdisjoint(link))
+        calibrated_edges = (set(map(edge, couplings)) & enabled) - disabled
+        cz_edges = frozenset(
+            link for link in calibrated_edges if unavailable.isdisjoint(link)
+        )
         if not cz_edges:
             raise CapabilityError(
                 "IBM device returned no operational calibrated CZ edges"
             )
-        digests = tuple(
+        configuration_digest, properties_digest, status_digest = (
             sha256(
                 json.dumps(reply, sort_keys=True, separators=(",", ":")).encode()
             ).hexdigest()
@@ -221,7 +228,7 @@ class _IbmDeviceBinding:
             instructions,
             unavailable,
             cz_edges,
-            digests,
+            (configuration_digest, properties_digest, status_digest),
         )
 
     def check_program(

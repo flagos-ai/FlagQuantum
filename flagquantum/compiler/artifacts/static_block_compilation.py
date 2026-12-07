@@ -429,7 +429,7 @@ def _compile_compact_source(
     )
 
 
-def _encode_routing(routed: tuple) -> bytes:
+def _encode_routing(routed: tuple[object, ...]) -> bytes:
     return json.dumps(routed, separators=(",", ":"), allow_nan=False).encode()
 
 
@@ -749,7 +749,7 @@ def _verify_static_block_compilation(
         )
     ):
         raise ArtifactCompilationError("physical rotation compaction does not replay")
-    if direct:
+    if isinstance(routing, _DirectRoutingReceipt):
         _verify_replayed_native_openqasm3(
             result.emission,
             result.conformance,

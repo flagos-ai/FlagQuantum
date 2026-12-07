@@ -200,6 +200,8 @@ def _assess_ibm_probe_rows(
     archive: _MeasurementReadback | None,
     rows: dict[str, tuple[tuple[int, ...], ...]],
 ) -> tuple[tuple[int, ...], tuple[int, ...], int | None, bool]:
+    totals: tuple[int, ...]
+    matches: tuple[int, ...]
     if archive is None:
         totals = (_SHOTS,)
         matches = (sum(bits == (0, 1) for bits in rows["out"]),)

@@ -43,7 +43,7 @@ def _preserve_measurement_readback(
 ) -> tuple[CircuitIR, _MeasurementReadback]:
     width = validate_classical_control(physical.instructions, n_qubits=physical.n_wires)
     current = list(range(width))
-    archived = []
+    archived: list[int] = []
     rewritten = []
     for op in physical.instructions:
         if "guarded_effect" in op.metadata:

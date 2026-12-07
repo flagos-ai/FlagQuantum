@@ -50,7 +50,7 @@ def compile(
             if projected is None
             else projected._resolve_qualified_projected_static_target(target)
         )
-        if qualified is not None:
+        if projected is not None and qualified is not None:
             return projected._compile_projected_static(ir, qualified, target_qubits)
         if target is not None or target_qubits is not None:
             raise ValueError(
@@ -412,7 +412,7 @@ def run(
                     if projected is None
                     else projected._resolve_qualified_projected_target(target)
                 )
-                if qualified_target is not None:
+                if projected is not None and qualified_target is not None:
                     if (
                         compiler not in (None, "flagquantum")
                         or target_qubits is not None
@@ -424,12 +424,15 @@ def run(
                         raise TypeError(
                             "options and noise_model are local execution inputs"
                         )
-                    return projected._execute_projected_dynamic(
-                        program_or_plan,
-                        qualified_target,
-                        outputs=outputs,
-                        shots=shots,
-                        name=name,
+                    return cast(
+                        "ExecutionResult",
+                        projected._execute_projected_dynamic(
+                            program_or_plan,
+                            qualified_target,
+                            outputs=outputs,
+                            shots=shots,
+                            name=name,
+                        ),
                     )
                 preflight = import_module(
                     ".runtime.dynamic.remote_preflight", __package__
@@ -464,13 +467,16 @@ def run(
             source = import_module(".core.ir.circuit", __package__).ensure_circuit_ir(
                 remote_program
             )
-            return static_projected._execute_projected_static(
-                source,
-                qualified,
-                outputs=outputs,
-                shots=shots,
-                name=name,
-                target_qubits=target_qubits,
+            return cast(
+                "ExecutionResult",
+                static_projected._execute_projected_static(
+                    source,
+                    qualified,
+                    outputs=outputs,
+                    shots=shots,
+                    name=name,
+                    target_qubits=target_qubits,
+                ),
             )
 
     if target is not None and separator == ":" and provider_name.lower() == "jiuding":
