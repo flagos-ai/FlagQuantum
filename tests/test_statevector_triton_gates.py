@@ -1,12 +1,18 @@
+from contextlib import contextmanager
+from weakref import ref
+
 import pytest
 import torch
 
 import flagquantum as fq
 import flagquantum.simulation.statevector.batching as statevector_batching
 import flagquantum.simulation.statevector.cx_sequence_dispatch as cx_sequence_dispatch
+import flagquantum.simulation.statevector.local as local_statevector
 import flagquantum.simulation.statevector.ry_rz_dispatch as ry_rz_dispatch
 import flagquantum.simulation.statevector.single_qubit_matrix_dispatch as single_qubit_matrix_dispatch
 import flagquantum.simulation.statevector.two_qubit_matrix_dispatch as two_qubit_matrix_dispatch
+from flagquantum.errors import ExecutionError
+from flagquantum.runtime.execution_plan_contract import local_statevector_execution
 from flagquantum.simulation.statevector.operations import _apply_matrix
 
 pytestmark = [pytest.mark.gpu, pytest.mark.integration, pytest.mark.triton]
@@ -561,3 +567,282 @@ def test_static_plan_prepares_only_consumed_rotation_batches(
         assert sorted(prepared_wires) == expected_wires
         torch.testing.assert_close(state.cpu(), cpu_state, atol=3e-6, rtol=3e-6)
         torch.testing.assert_close(gradient.cpu(), cpu_grad, atol=3e-6, rtol=3e-6)
+
+
+def test_cuda_graph_plan_reuses_capture_and_owns_results(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _require_cuda()
+    monkeypatch.setenv("FQ_TRITON_SINGLE_QUBIT_MATRIX", "1")
+    monkeypatch.setenv("FQ_TRITON_RY_RZ_PAIR", "0")
+    monkeypatch.setenv("FQ_CUDA_STATEVECTOR_GRAPH", "0")
+    circuit = fq.Circuit(4, device="cuda", dtype=torch.complex64)
+    circuit.ry(0, 0.31).rz(0, 0.21).ry(2, -0.24).rz(2, 0.38)
+    circuit.cx(0, 1).cx(2, 3)
+    circuit.u3(0, -0.42, 0.17, 0.28).rz(0, 0.18).ry(2, 0.37).rz(2, -0.29)
+
+    with torch.inference_mode():
+        reference = fq.run(fq.plan(circuit)).statevector()
+
+    captures = []
+    capture = local_statevector._capture_statevector_graph
+
+    def counted_capture(workspace, steps):
+        prepared = capture(workspace, steps)
+        captures.append(torch.cuda.current_stream().cuda_stream)
+        return prepared
+
+    monkeypatch.setattr(
+        local_statevector, "_capture_statevector_graph", counted_capture
+    )
+    monkeypatch.setenv("FQ_CUDA_STATEVECTOR_GRAPH", "1")
+    plan = fq.plan(circuit)
+    with torch.inference_mode():
+        first = fq.run(plan).statevector()
+        assert not captures
+        snapshot = fq.run(plan).statevector()
+        assert len(captures) == 1
+        torch.testing.assert_close(snapshot, reference, atol=0, rtol=0)
+        snapshot.fill_(3)
+        with monkeypatch.context() as warm:
+
+            def unexpected_key(*args, **kwargs):
+                pytest.fail("a sealed graph hit must avoid fingerprinting operands")
+
+            warm.setattr(local_statevector, "statevector_cache_key", unexpected_key)
+            replay = fq.run(plan).statevector()
+        assert len(captures) == 1
+        torch.testing.assert_close(replay, reference, atol=0, rtol=0)
+        torch.testing.assert_close(first, reference, atol=0, rtol=0)
+        assert snapshot.data_ptr() != replay.data_ptr()
+        assert torch.all(snapshot == 3)
+
+        original_stream = torch.cuda.current_stream()
+        new_stream = torch.cuda.Stream()
+        new_stream.wait_stream(original_stream)
+        with torch.cuda.stream(new_stream):
+            fq.run(plan)
+            assert len(captures) == 1
+            other_stream_result = fq.run(plan).statevector()
+            torch.testing.assert_close(other_stream_result, reference, atol=0, rtol=0)
+        assert captures == [original_stream.cuda_stream, new_stream.cuda_stream]
+        monkeypatch.setenv("FQ_TRITON_SINGLE_QUBIT_MATRIX", "0")
+        with torch.cuda.stream(new_stream):
+            torch.testing.assert_close(
+                fq.run(plan).statevector(), reference, atol=3e-6, rtol=3e-6
+            )
+        monkeypatch.setenv("FQ_TRITON_SINGLE_QUBIT_MATRIX", "1")
+        with torch.cuda.stream(new_stream):
+            fq.run(plan)
+        assert captures[-1] == new_stream.cuda_stream
+        assert len(captures) == 3
+        monkeypatch.setenv("FQ_CUDA_STATEVECTOR_GRAPH", "0")
+        torch.testing.assert_close(
+            fq.run(plan).statevector(), reference, atol=0, rtol=0
+        )
+        assert len(captures) == 3
+
+
+def test_cuda_graph_opt_in_preserves_trainable_plan(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _require_cuda()
+    monkeypatch.setenv("FQ_CUDA_STATEVECTOR_GRAPH", "1")
+    theta = torch.tensor(0.31, device="cuda", requires_grad=True)
+    circuit = fq.Circuit(2, device="cuda", dtype=torch.complex64)
+    circuit.ry(0, theta).rz(0, 0.23).cx(0, 1).ry(1, 0.7).rz(1, -0.23)
+    plan = fq.plan(circuit)
+
+    def unexpected_capture(*args):
+        pytest.fail("a plan with a tensor parameter must use eager execution")
+
+    monkeypatch.setattr(
+        local_statevector, "_capture_statevector_graph", unexpected_capture
+    )
+    for _ in range(2):
+        state = fq.run(plan).statevector()
+        (gradient,) = torch.autograd.grad(state[0, 0].abs().square(), theta)
+        expected = -0.5 * theta.sin() * torch.cos(torch.tensor(0.35)).square()
+        torch.testing.assert_close(gradient, expected, atol=3e-6, rtol=3e-6)
+    with torch.inference_mode():
+        torch.testing.assert_close(
+            fq.run(plan).statevector(), fq.run(plan).statevector(), atol=0, rtol=0
+        )
+
+
+def test_sealed_cuda_graph_plan_owns_constant_operands_after_reload(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _require_cuda()
+    monkeypatch.setenv("FQ_CUDA_STATEVECTOR_GRAPH", "1")
+    monkeypatch.setenv("FQ_TRITON_SINGLE_QUBIT_MATRIX", "1")
+    monkeypatch.setenv("FQ_TRITON_RY_RZ_PAIR", "0")
+    circuit = fq.Circuit(4, device="cuda", dtype=torch.complex64)
+    circuit.ry(0, 0.31).rz(0, 0.23).ry(2, -0.42).rz(2, 0.29)
+    circuit.cx(0, 1).cx(2, 3)
+    circuit.ry(0, 0.47).rz(0, 0.14).ry(2, 0.37).rz(2, -0.29)
+    plan = fq.plan(circuit, options=fq.ExecutionOptions(mode="statevector"))
+    restored = fq.ExecutionPlan.from_json(plan.to_json())
+
+    with torch.inference_mode():
+        reference = fq.run(plan).statevector()
+        fq.run(plan)
+        for active in (plan, restored):
+            rotation = next(
+                gate
+                for layer in active.layers
+                for gate in layer.instructions
+                if "theta" in gate.params
+            )
+            assert isinstance(rotation.params, dict)
+            rotation.params["theta"] = 1.43
+            payload = active.to_dict()
+            payload["program"]["instructions"][0]["params"]["theta"] = -0.9
+            attached = local_statevector_execution(active)
+            assert attached is not None
+            if active is restored:
+                assert attached.cache.entry is None
+            for _ in range(2):
+                torch.testing.assert_close(
+                    fq.run(active).statevector(), reference, atol=0, rtol=0
+                )
+            assert attached.cache.entry is not None
+            assert attached.cache.entry.graph is not None
+
+
+def _constant_cuda_graph_plan(monkeypatch: pytest.MonkeyPatch) -> fq.ExecutionPlan:
+    _require_cuda()
+    monkeypatch.setenv("FQ_CUDA_STATEVECTOR_GRAPH", "1")
+    monkeypatch.setenv("FQ_TRITON_SINGLE_QUBIT_MATRIX", "1")
+    monkeypatch.setenv("FQ_TRITON_RY_RZ_PAIR", "0")
+    circuit = fq.Circuit(4, device="cuda", dtype=torch.complex64)
+    circuit.ry(0, 0.31).rz(0, 0.21).ry(2, -0.24).rz(2, 0.38)
+    circuit.cx(0, 1).cx(2, 3)
+    circuit.ry(0, -0.42).rz(0, 0.18).ry(2, 0.37).rz(2, -0.29)
+    return fq.plan(circuit, options=fq.ExecutionOptions(mode="statevector"))
+
+
+def test_cuda_graph_pageable_copy_reuses_eager_preparation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    plan = _constant_cuda_graph_plan(monkeypatch)
+    execute = local_statevector._execute_statevector_program
+    attempts = 0
+
+    def pageable_once(workspace, steps, state, bindings, *, owns_input=False):
+        nonlocal attempts
+        if torch.cuda.is_current_stream_capturing():
+            attempts += 1
+            if attempts == 1:
+                state.zero_()
+                torch.tensor((1,), dtype=torch.int64, device=state.device)
+        return execute(workspace, steps, state, bindings, owns_input=owns_input)
+
+    monkeypatch.setattr(
+        local_statevector, "_execute_statevector_program", pageable_once
+    )
+    attached = local_statevector_execution(plan)
+    assert attached is not None
+    with torch.inference_mode():
+        reference = fq.run(plan).statevector()
+        assert attempts == 0
+        assert attached.cache.entry is not None
+        warmed_program = next(iter(attached.cache.entry.programs.values()))
+        for _ in range(3):
+            torch.testing.assert_close(
+                fq.run(plan).statevector(), reference, atol=0, rtol=0
+            )
+        assert attempts == 1
+        assert attached.cache.entry is not None
+        assert attached.cache.entry.graph_capture_failed
+        assert next(iter(attached.cache.entry.programs.values())) is warmed_program
+
+        stream = torch.cuda.Stream()
+        stream.wait_stream(torch.cuda.current_stream())
+        with torch.cuda.stream(stream):
+            fq.run(plan)
+            torch.testing.assert_close(
+                fq.run(plan).statevector(), reference, atol=0, rtol=0
+            )
+        assert attempts == 2
+        assert attached.cache.entry is not None
+        assert attached.cache.entry.graph is not None
+
+
+@pytest.mark.parametrize("cleanup_fails", (False, True))
+def test_cuda_graph_propagates_original_unrecoverable_error(
+    monkeypatch: pytest.MonkeyPatch, cleanup_fails: bool
+) -> None:
+    plan = _constant_cuda_graph_plan(monkeypatch)
+    execute = local_statevector._execute_statevector_program
+    failure = RuntimeError(
+        local_statevector._CUDA_GRAPH_PAGEABLE_COPY
+        if cleanup_fails
+        else "unexpected CUDA execution error"
+    )
+    cleanup_error = RuntimeError("graph finalization failed")
+    eager_calls = 0
+
+    def fail_capture(workspace, steps, state, bindings, *, owns_input=False):
+        nonlocal eager_calls
+        if torch.cuda.is_current_stream_capturing():
+            state.zero_()
+            raise failure
+        eager_calls += 1
+        return execute(workspace, steps, state, bindings, owns_input=owns_input)
+
+    monkeypatch.setattr(local_statevector, "_execute_statevector_program", fail_capture)
+    if cleanup_fails:
+        original_graph = torch.cuda.graph
+
+        @contextmanager
+        def fail_on_exit(*args, **kwargs):
+            with original_graph(*args, **kwargs):
+                yield
+            raise cleanup_error
+
+        monkeypatch.setattr(torch.cuda, "graph", fail_on_exit)
+
+    with torch.inference_mode():
+        caller = torch.cuda.current_stream()
+        fq.run(plan)
+        with pytest.raises(ExecutionError) as caught:
+            fq.run(plan)
+        assert caught.value.__cause__ is failure
+        assert failure.__cause__ is (cleanup_error if cleanup_fails else None)
+        assert torch.cuda.current_stream() == caller
+        assert eager_calls == 1
+
+
+def test_cuda_graph_eviction_keeps_results_across_streams(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    plan = _constant_cuda_graph_plan(monkeypatch)
+    attached = local_statevector_execution(plan)
+    assert attached is not None
+    streams = [torch.cuda.Stream(), torch.cuda.Stream()]
+    retained = []
+    retired = []
+    with torch.inference_mode():
+        for index in range(6):
+            with torch.cuda.stream(streams[index % 2]):
+                retained.append(fq.run(plan).statevector())
+                assert attached.cache.entry is not None
+                assert attached.cache.entry.graph is None
+                if retired:
+                    assert retired[-1]() is None
+                retained.append(fq.run(plan).statevector())
+                assert attached.cache.entry is not None
+                assert attached.cache.entry.graph is not None
+                retired.append(ref(attached.cache.entry.graph))
+                retained.append(fq.run(plan).statevector())
+
+        del plan, attached
+        assert all(graph() is None for graph in retired)
+        torch.cuda.synchronize()
+        assert len({state.data_ptr() for state in retained}) == len(retained)
+        for state in retained[1:]:
+            torch.testing.assert_close(state, retained[0], atol=0, rtol=0)
+        retained[0].fill_(3)
+        for state in retained[2:]:
+            torch.testing.assert_close(state, retained[1], atol=0, rtol=0)

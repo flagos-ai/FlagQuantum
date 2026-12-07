@@ -42,6 +42,7 @@ NOISE_EXTENSION_KIND = "noise_model"
 NOISE_EXTENSION_VERSION = "1.0"
 _COMPILER_PIPELINE = "flagquantum.compiler.stable.v1"
 _FINGERPRINT_NAMES = ("program", "options", "environment", "compiler")
+_IMMUTABLE_GATE_PARAMETERS = (int, float, complex, bool, str, type(None))
 _DECISION_FIELDS = {
     "mode",
     "backend",
@@ -360,6 +361,33 @@ def _remember_local_statevector(
 ) -> None:
     from ..simulation.statevector._plan_cache import _StatevectorPlanCache
 
+    decision = payload["decision"]
+    owned_program = None
+    if (
+        str(decision["device"]).partition(":")[0] == "cuda"
+        and decision["precision"] == "complex64"
+        and decision["batch_size"] == 1
+        and not payload["extensions"]
+        and all(
+            instruction.matrix is None
+            and not instruction.metadata
+            and all(
+                type(name) is str and type(value) in _IMMUTABLE_GATE_PARAMETERS
+                for name, value in instruction.params.items()
+            )
+            for instruction in program.instructions
+        )
+    ):
+        # Instruction construction copies the parameter mapping. Keep this
+        # copy private so Circuit and LayerPlan edits cannot change a capture.
+        owned_program = replace(
+            program,
+            instructions=tuple(
+                replace(instruction) for instruction in program.instructions
+            ),
+        )
+        program = owned_program
+
     # Keep live layer tensors for autograd and the sealed readout instructions
     # for result normalization. This attachment is outside the public schema.
     object.__setattr__(
@@ -372,7 +400,7 @@ def _remember_local_statevector(
             {key: value for key, value in payload.items() if key != "program"},
             requests,
             program,
-            _StatevectorPlanCache(),
+            _StatevectorPlanCache(owned_program=owned_program),
         ),
     )
 
