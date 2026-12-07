@@ -9,6 +9,8 @@ from typing import Any, TypeAlias
 
 import torch
 
+from .catalog import KernelImplementation
+
 _COMPILED_PAIR_CACHE: dict[tuple[Any, ...], Callable[..., torch.Tensor]] = {}
 _COMPILE_FAILURES: set[tuple[Any, ...]] = set()
 _FUSED_LAYOUT_BMM_SHAPES = frozenset({(16, 64, 1024, 64)})
@@ -324,6 +326,7 @@ def _fused_layout_bmm(
     left: torch.Tensor,
     right: torch.Tensor,
     layout: _CanonicalBMMLayout,
+    implementation: KernelImplementation,
 ) -> torch.Tensor:
     from flagquantum.simulation.kernels.complex_bmm import (
         _apply_cataloged_layout_complex_bmm,
@@ -339,7 +342,12 @@ def _fused_layout_bmm(
     ) = layout
     try:
         result = _apply_cataloged_layout_complex_bmm(
-            left, right, left_permutation, right_permutation, shapes
+            left,
+            right,
+            left_permutation,
+            right_permutation,
+            shapes,
+            implementation=implementation,
         )
     except ValueError as error:
         if "supports at most 8 axes per group" not in str(error):
@@ -439,7 +447,7 @@ def complex_einsum_pair(
     if not (left.is_complex() and right.is_complex()):
         return torch.einsum(equation, left, right)
     if not left.is_cuda:
-        # Native CPU complex einsum is faster than four real contractions.
+        # The fused layout rollout was measured on CUDA.
         return _pair_contraction(equation, left, right)
     if left.is_conj() or right.is_conj():
         # Preserve lazy conjugation for reverse-mode capacity: resolving a
@@ -447,17 +455,18 @@ def complex_einsum_pair(
         # contraction output is allocated.
         return _pair_contraction(equation, left, right)
     if left.dtype != torch.complex64 or right.dtype != torch.complex64:
-        # The layout BMM kernel is fused only for complex64. Its generic
-        # complex128 fallback reshapes permuted high-rank operands and may
-        # materialize multi-GiB contiguous copies. Native einsum avoids that
-        # hidden workspace and is the production high-precision path.
+        # The high-precision eager path avoids full-size layout copies.
         return _pair_contraction(equation, left, right)
     if not _layout_bmm_signature_supported(equation, left, right):
         return _pair_contraction(equation, left, right)
     layout = _canonical_bmm_layout(equation, left, right)
     if layout is not None:
         if _layout_bmm_dispatch_supported(equation, left, right, layout):
-            return _fused_layout_bmm(left, right, layout)
+            from .complex_bmm import _layout_complex_bmm_implementation
+
+            implementation = _layout_complex_bmm_implementation(left, right)
+            if implementation is not None:
+                return _fused_layout_bmm(left, right, layout, implementation)
         return _pair_contraction(equation, left, right)
     if not compile_cuda:
         # Callers can suppress shape-specialized torch.compile kernels without
