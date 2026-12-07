@@ -1,18 +1,20 @@
 from contextlib import contextmanager
 from weakref import ref
 
-import pytest
-import torch
-
-import flagquantum as fq
-import flagquantum.simulation.statevector.batching as statevector_batching
 import flagquantum.simulation.statevector.cx_sequence_dispatch as cx_sequence_dispatch
-import flagquantum.simulation.statevector.local as local_statevector
 import flagquantum.simulation.statevector.ry_rz_dispatch as ry_rz_dispatch
 import flagquantum.simulation.statevector.single_qubit_matrix_dispatch as single_qubit_matrix_dispatch
 import flagquantum.simulation.statevector.two_qubit_matrix_dispatch as two_qubit_matrix_dispatch
+import pytest
+import torch
 from flagquantum.errors import ExecutionError
+
+import flagquantum as fq
+import flagquantum.simulation.statevector.batching as statevector_batching
+import flagquantum.simulation.statevector.local as local_statevector
+from flagquantum.compute.local.pytorch import _CUDA_GRAPH_PAGEABLE_COPY
 from flagquantum.runtime.execution_plan_contract import local_statevector_execution
+from flagquantum.simulation.statevector import _local_plan as statevector_plan
 from flagquantum.simulation.statevector.operations import _apply_matrix
 
 pytestmark = [pytest.mark.gpu, pytest.mark.integration, pytest.mark.triton]
@@ -585,16 +587,14 @@ def test_cuda_graph_plan_reuses_capture_and_owns_results(
         reference = fq.run(fq.plan(circuit)).statevector()
 
     captures = []
-    capture = local_statevector._capture_statevector_graph
+    capture = statevector_plan._capture_statevector_graph
 
-    def counted_capture(workspace, steps):
-        prepared = capture(workspace, steps)
+    def counted_capture(workspace, steps, cuda):
+        prepared = capture(workspace, steps, cuda)
         captures.append(torch.cuda.current_stream().cuda_stream)
         return prepared
 
-    monkeypatch.setattr(
-        local_statevector, "_capture_statevector_graph", counted_capture
-    )
+    monkeypatch.setattr(statevector_plan, "_capture_statevector_graph", counted_capture)
     monkeypatch.setenv("FQ_CUDA_STATEVECTOR_GRAPH", "1")
     plan = fq.plan(circuit)
     with torch.inference_mode():
@@ -609,7 +609,7 @@ def test_cuda_graph_plan_reuses_capture_and_owns_results(
             def unexpected_key(*args, **kwargs):
                 pytest.fail("a sealed graph hit must avoid fingerprinting operands")
 
-            warm.setattr(local_statevector, "statevector_cache_key", unexpected_key)
+            warm.setattr(statevector_plan, "statevector_cache_key", unexpected_key)
             replay = fq.run(plan).statevector()
         assert len(captures) == 1
         torch.testing.assert_close(replay, reference, atol=0, rtol=0)
@@ -657,7 +657,7 @@ def test_cuda_graph_opt_in_preserves_trainable_plan(
         pytest.fail("a plan with a tensor parameter must use eager execution")
 
     monkeypatch.setattr(
-        local_statevector, "_capture_statevector_graph", unexpected_capture
+        statevector_plan, "_capture_statevector_graph", unexpected_capture
     )
     for _ in range(2):
         state = fq.run(plan).statevector()
@@ -776,7 +776,7 @@ def test_cuda_graph_propagates_original_unrecoverable_error(
     plan = _constant_cuda_graph_plan(monkeypatch)
     execute = local_statevector._execute_statevector_program
     failure = RuntimeError(
-        local_statevector._CUDA_GRAPH_PAGEABLE_COPY
+        _CUDA_GRAPH_PAGEABLE_COPY
         if cleanup_fails
         else "unexpected CUDA execution error"
     )

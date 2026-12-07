@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, cast
 
 import torch
-
-from flagquantum.core.ir.circuit import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import Instruction
 from flagquantum.simulation.statevector.dense_fusion_cpu import (
     _cpu_cx_rzz_swap_fusion_enabled,
 )
@@ -18,24 +17,19 @@ from flagquantum.simulation.statevector.diagonal_cpu import (
 from flagquantum.simulation.statevector.diagonal_matrix_dispatch import (
     _apply_diagonal_matrix,
 )
+
 from flagquantum.simulation.statevector.program import (
     _StatevectorCXSequenceRZZSwapStep,
     _StatevectorSwapSequenceStep,
 )
 
 from ...core.operators.schema import canonical_opcode
-from ...core.runtime_config import RuntimeConfig, get_runtime_config, runtime_config
+from ...core.runtime_config import RuntimeConfig, runtime_config
 from ..gate_matrix import gate_matrix as _gate_matrix
 from ..kernels.native_cpu.permutation import native_cpu_cx_rzz_swap_available
 from ..kernels.native_cpu.rotation import native_cpu_hadamard_controlled_phase_available
-from ._plan_cache import (
-    _CXSequenceMasks,
-    _StatevectorGraph,
-    _StatevectorPlanCache,
-    _StatevectorPreparation,
-    statevector_cache_context,
-    statevector_cache_key,
-)
+from ._local_plan import run_local_statevector
+from ._plan_cache import _CXSequenceMasks
 from .batching import (
     _cpu_statevector_batch_budget_for_program,
     _cpu_statevector_batch_chunk_size,
@@ -92,10 +86,8 @@ from .operations import (
     _cpu_single_wire_elementwise_enabled,
     _cx_sequence_permutation_index,
     _diagonal_region,
-    _environment_flag,
     _fused_constant_matrix,
     _fused_gate_matrix,
-    _has_constant_fused_operands,
     _StatevectorCrossWireDiagonalStep,
     _StatevectorCXSequenceStep,
     _StatevectorDenseRegion,
@@ -132,11 +124,6 @@ from .statistics import _StatevectorExecutionStatistics
 
 if TYPE_CHECKING:
     from ...circuit import Circuit
-
-_CUDA_GRAPH_PAGEABLE_COPY = (
-    "Cannot copy between CPU and CUDA tensors during CUDA graph capture "
-    "unless the CPU tensor is pinned."
-)
 
 
 @dataclass
@@ -1234,238 +1221,6 @@ def _execute_statevector(
                 ),
             )
             runtime["statevector_batch_assembly"] = assembly
-    return output
-
-
-def _statevector_graph_program(
-    workspace: _StatevectorWorkspace,
-) -> tuple[_StatevectorProgramStep, ...] | None:
-    if len(workspace._backend_programs) != 1:
-        return None
-    (steps,) = workspace._backend_programs.values()
-    device_name = str(torch.cuda.current_stream(workspace.device).device)
-    if steps and all(
-        (
-            isinstance(step, _StatevectorCXSequenceStep)
-            and (step.controls, step.targets, device_name)
-            in workspace._statevector_cx_masks
-        )
-        or (
-            isinstance(step, _StatevectorFusedGateStep)
-            and len(step.wires) == 1
-            and _has_constant_fused_operands(step)
-            and (id(step), device_name, workspace.dtype, workspace.bsz)
-            in workspace._statevector_fused_matrices
-        )
-        for step in steps
-    ):
-        return steps
-    return None
-
-
-def _capture_statevector_graph(
-    workspace: _StatevectorWorkspace,
-    steps: tuple[_StatevectorProgramStep, ...],
-) -> _StatevectorGraph | None:
-    """Capture the program, or return None after a verified recoverable refusal."""
-    # Keep capture-only allocations and scratch out of the eager workspace.
-    workspace = replace(
-        workspace,
-        _statevector_constant_parameters={},
-        _statevector_fused_matrices=workspace._statevector_fused_matrices.copy(),
-        _statevector_cx_masks=workspace._statevector_cx_masks.copy(),
-    )
-    with torch.cuda.device(workspace.device):
-        stream = torch.cuda.Stream(device=workspace.device)
-        stream.wait_stream(torch.cuda.current_stream(workspace.device))
-        # These inputs were allocated on the caller's stream. The graph reads
-        # them on its own stream even if a later call replaces the plan entry.
-        for matrix in workspace._statevector_fused_matrices.values():
-            matrix.record_stream(stream)
-        for masks in workspace._statevector_cx_masks.values():
-            for mask in masks:
-                mask.record_stream(stream)
-        graph = torch.cuda.CUDAGraph()
-        workspace._last_statevector_runtime = initial_runtime_metrics(
-            steps, enable_triton_loop=False
-        )
-        failure = None
-        output = None
-        # Some versions of torch.cuda.graph restore their stream only after
-        # capture_end succeeds. The outer stream guard restores it either way.
-        with (
-            runtime_config(workspace.runtime_config),
-            torch.cuda.stream(stream),
-        ):
-            try:
-                with torch.cuda.graph(
-                    graph, stream=stream, capture_error_mode="thread_local"
-                ):
-                    try:
-                        _, _, _, owns_input, initial = _statevector_batch_input(
-                            workspace
-                        )
-                        output = _execute_statevector_program(
-                            workspace, steps, initial, None, owns_input=owns_input
-                        )
-                    except RuntimeError as error:
-                        failure = error
-            except RuntimeError as cleanup_error:
-                if failure is not None:
-                    raise failure from cleanup_error
-                raise
-            if failure is not None:
-                # PyTorch rejects this transfer before calling into CUDA. A
-                # successful capture end and synchronization permit an eager retry.
-                if not str(failure).startswith(_CUDA_GRAPH_PAGEABLE_COPY):
-                    raise failure
-                try:
-                    still_capturing = torch.cuda.is_current_stream_capturing()
-                    if not still_capturing:
-                        stream.synchronize()
-                except RuntimeError as health_error:
-                    raise failure from health_error
-                if still_capturing:
-                    raise failure
-                # Release the partial graph and scratch held by the traceback.
-                failure.__traceback__ = None
-                return None
-    assert output is not None
-    return _StatevectorGraph(graph, stream, output)
-
-
-def run_local_statevector(
-    program: CircuitIR,
-    *,
-    batch_size: int,
-    device: torch.device,
-    dtype: torch.dtype,
-    initial_state: torch.Tensor | None = None,
-    cache: _StatevectorPlanCache | None = None,
-) -> torch.Tensor:
-    """Execute validated IR on one resolved device without Runtime policy."""
-
-    if not isinstance(program, CircuitIR):
-        raise TypeError("program must be a CircuitIR")
-    if batch_size < 1:
-        raise ValueError("batch_size must be positive")
-
-    if (
-        initial_state is None
-        and batch_size == 1
-        and device.type == "cpu"
-        and dtype == torch.complex128
-        and "construction_basis_workspace_prefix" in program.metadata
-    ):
-        from .basis_workspace import compact_workspace_state
-
-        compact = compact_workspace_state(program)
-        if compact is not None:
-            return compact
-
-    from ...circuit import _statevector_instructions
-
-    if (
-        cache is not None
-        and cache.owned_program is not None
-        and cache.owned_program is not program
-    ):
-        cache = None
-    context = (
-        statevector_cache_context(
-            device=device,
-            dtype=dtype,
-            batch_size=batch_size,
-            initial_state=initial_state,
-        )
-        if cache is not None
-        else None
-    )
-    prepared = cache.entry if cache is not None else None
-    if prepared is not None and prepared.key.context != context:
-        prepared = None
-    capturing = False
-    if context is not None and device.type == "cuda":
-        with torch.cuda.device(device):
-            capturing = torch.cuda.is_current_stream_capturing()
-    use_graph = (
-        prepared is not None
-        and not prepared.graph_capture_failed
-        and device.type == "cuda"
-        and dtype == torch.complex64
-        and batch_size == 1
-        and initial_state is None
-        and torch.is_inference_mode_enabled()
-        and _environment_flag("FQ_CUDA_STATEVECTOR_GRAPH", default=False)
-        and not torch.is_autocast_enabled("cuda")
-        and not _triton_ry_rz_pair_enabled((batch_size, 2**program.n_wires))
-        and _triton_single_qubit_matrix_enabled()
-        and not capturing
-    )
-    if (
-        use_graph
-        and cache is not None
-        and cache.owned_program is program
-        and prepared is not None
-        and prepared.graph is not None
-    ):
-        return prepared.graph.replay()
-
-    key = (
-        statevector_cache_key(program.instructions, context)
-        if context is not None
-        else None
-    )
-    if prepared is not None and prepared.key != key:
-        prepared = None
-        use_graph = False
-    if use_graph and prepared is not None and prepared.graph is not None:
-        return prepared.graph.replay()
-
-    workspace = _StatevectorWorkspace(
-        n_qubits=program.n_wires,
-        bsz=batch_size,
-        device=device,
-        dtype=dtype,
-        runtime_config=get_runtime_config().with_overrides(
-            complex_dtype=str(dtype).removeprefix("torch.")
-        ),
-        _inputs=initial_state,
-    )
-    instructions = _statevector_instructions(program.instructions)
-    if cache is None or key is None:
-        return _execute_statevector(workspace, instructions)
-
-    if prepared is not None:
-        workspace._backend_programs = prepared.programs.copy()
-        workspace._statevector_fused_matrices = prepared.constants.copy()
-        workspace._statevector_cx_masks = prepared.cx_masks.copy()
-    steps = _statevector_graph_program(workspace) if use_graph else None
-    capture_failed = prepared is not None and prepared.graph_capture_failed
-    graph = None
-    if steps is not None:
-        graph = _capture_statevector_graph(workspace, steps)
-        capture_failed = graph is None
-    output = (
-        _execute_statevector(workspace, instructions)
-        if graph is None
-        else graph.replay()
-    )
-    if capturing:
-        return output
-    # A run can use a product program and its dense alternative. Drop prior
-    # variants when execution policy changes instead of growing the cache.
-    if len(workspace._backend_programs) <= 2:
-        cache.entry = _StatevectorPreparation(
-            key,
-            workspace._backend_programs,
-            workspace._statevector_fused_matrices,
-            workspace._statevector_cx_masks,
-            graph=graph,
-            graph_capture_failed=capture_failed,
-        )
-    else:
-        cache.entry = None
     return output
 
 

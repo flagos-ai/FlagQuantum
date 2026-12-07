@@ -13,7 +13,6 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Protocol, TypedDict
 
 import torch
-
 from flagquantum.compiler.construction.circuit import (
     _embedded_input_state,
     bind_instructions,
@@ -76,10 +75,6 @@ def _statevector_instructions(
     """Check static instructions and materialize deferred gates."""
     from .compiler.lowering.deferred_operations import lower_deferred_operations
 
-    if any(map(is_classical_control_instruction, instructions)):
-        raise CapabilityError(
-            "dynamic circuits require fq.experimental.dynamic.run_dynamic(..., shots=...)"
-        )
     return lower_deferred_operations(instructions)
 
 
@@ -122,8 +117,7 @@ def _composition_source(other: Any) -> tuple[int, Any, tuple[Instruction, ...]]:
         # `CircuitIR.n_wires` is a frozen payload key, so it keeps its spelling.
         return other.n_wires, other.metadata.get("batch_size", 1), other.instructions
     raise TypeError(
-        "Circuit.compose accepts a Circuit or a CircuitIR, got "
-        f"{type(other).__name__}"
+        f"Circuit.compose accepts a Circuit or a CircuitIR, got {type(other).__name__}"
     )
 
 
@@ -907,6 +901,10 @@ class Circuit(_BuiltinGateMethods):
         return _initial_state(self)
 
     def _statevector_instructions(self) -> tuple[Instruction, ...]:
+        if any(map(is_classical_control_instruction, self._instructions)):
+            raise CapabilityError(
+                "dynamic circuits require fq.experimental.dynamic.run_dynamic(..., shots=...)"
+            )
         return _statevector_instructions(self._instructions)
 
     def state(self, *, refresh: bool = False) -> torch.Tensor:

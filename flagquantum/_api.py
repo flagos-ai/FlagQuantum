@@ -11,13 +11,12 @@ from typing import TYPE_CHECKING, Any, cast
 from torch import Tensor
 
 if TYPE_CHECKING:
-    from torch import Generator
-
     from flagquantum.core.ir.circuit import CircuitIR
     from flagquantum.core.measurement import OutputRequest
     from flagquantum.core.noise import NoiseModel
     from flagquantum.runtime.evolution import LindbladPlan
     from flagquantum.runtime.results import ExecutionResult
+    from torch import Generator
 
     from .circuit import Circuit
     from .core.ising import IsingBraidProgram
@@ -407,6 +406,8 @@ def run(
             else:
                 program_or_plan = terminal_measurement.unitary_ir
 
+    remote_program = cast("Circuit | CircuitIR | ExecutionPlan", program_or_plan)
+
     if target is not None and separator == ":" and provider_name.lower() == "jiuding":
         from flagquantum.compute.remote.compute.execution import execute_jiuding
 
@@ -447,7 +448,7 @@ def run(
             validate_azure_output,
         )
 
-        output = validate_azure_output(program_or_plan, outputs)
+        output = validate_azure_output(remote_program, outputs)
         source = import_module(".core.ir.circuit", __package__).ensure_circuit_ir(
             program_or_plan
         )
@@ -485,7 +486,7 @@ def run(
     )
     from flagquantum.compute.remote.qpu.quafu import _validate_quafu_shots
 
-    output = validate_quafu_output(program_or_plan, outputs)
+    output = validate_quafu_output(remote_program, outputs)
     _validate_quafu_shots(target, shots)
     if compiler is None:
         return execute_quafu(

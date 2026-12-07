@@ -9,7 +9,6 @@ from dataclasses import dataclass, fields, replace
 from typing import TYPE_CHECKING, Any
 
 import torch
-
 from flagquantum.core.ir.circuit import (
     IR_VERSION,
     CircuitIR,
@@ -359,12 +358,27 @@ def _remember_local_statevector(
     requests: tuple[MeasurementNode, ...],
     program: CircuitIR,
 ) -> None:
-    from ..simulation.statevector._plan_cache import _StatevectorPlanCache
+    from ..simulation.statevector._plan_cache import (
+        _StatevectorCudaRuntime,
+        _StatevectorPlanCache,
+    )
 
     decision = payload["decision"]
+    is_cuda = str(decision["device"]).partition(":")[0] == "cuda"
+    cuda = None
+    if is_cuda:
+        from ..compute.local.pytorch import (
+            capture_cuda_graph,
+            cuda_current_stream,
+            cuda_stream_is_capturing,
+        )
+
+        cuda = _StatevectorCudaRuntime(
+            cuda_current_stream, cuda_stream_is_capturing, capture_cuda_graph
+        )
     owned_program = None
     if (
-        str(decision["device"]).partition(":")[0] == "cuda"
+        is_cuda
         and decision["precision"] == "complex64"
         and decision["batch_size"] == 1
         and not payload["extensions"]
@@ -400,7 +414,7 @@ def _remember_local_statevector(
             {key: value for key, value in payload.items() if key != "program"},
             requests,
             program,
-            _StatevectorPlanCache(owned_program=owned_program),
+            _StatevectorPlanCache(owned_program=owned_program, cuda=cuda),
         ),
     )
 

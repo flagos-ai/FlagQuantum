@@ -4,10 +4,8 @@ from __future__ import annotations
 
 import os
 from collections.abc import Sequence
-from numbers import Number
 
 import torch
-
 from flagquantum.core.ir.circuit import Instruction
 from flagquantum.core.operators.schema import canonical_opcode
 
@@ -39,7 +37,10 @@ from .index_basis import (
     _zero_basis_local_indices,
 )
 from .matrix_autograd import apply_gate_matrix_bmm, apply_single_qubit_matrix
-from .program import _StatevectorControlledPhaseDecompositionStep
+from .program import (
+    _has_constant_fused_operands,
+    _StatevectorControlledPhaseDecompositionStep,
+)
 from .program import (
     _StatevectorCrossWireDiagonalStep as _StatevectorCrossWireDiagonalStep,
 )
@@ -1018,14 +1019,6 @@ def _gate_parameter_tensor(
         device=state.device,
         complex_dtype=state.dtype,
         direct_values=direct_values,
-    )
-
-
-def _has_constant_fused_operands(step: _StatevectorFusedGateStep) -> bool:
-    return all(
-        instruction.matrix is None
-        and all(isinstance(value, Number) for value in instruction.params.values())
-        for instruction in step.instructions
     )
 
 

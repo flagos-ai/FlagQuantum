@@ -7,7 +7,6 @@ from numbers import Number
 from typing import TYPE_CHECKING
 
 import torch
-
 from flagquantum.core.ir.circuit import Instruction
 
 from ..gate_matrix import _parameter_batch_window
@@ -16,11 +15,11 @@ from .operations import (
     _batched_rx_ry_rz_matrices,
     _environment_flag,
     _gate_parameter_tensor,
-    _has_constant_fused_operands,
     _triton_single_qubit_matrix_enabled,
 )
 from .program import (
     _direct_batch_assembly_beneficial,
+    _has_constant_fused_operands,
     _preallocated_batch_assembly_beneficial,
     _StatevectorControlledPhaseGraphStep,
     _StatevectorCrossWireDiagonalStep,
