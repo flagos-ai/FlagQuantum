@@ -89,19 +89,18 @@ clearer:
 
 Fork PRs use GitHub-hosted runners by default for the CPU jobs that have two
 runner routes. Administrators can opt an audited revision into the existing
-self-hosted CPU pools through the repository Actions variable
-`FQ_APPROVED_FORK_CPU_REVISIONS`.
+self-hosted CPU pools with a lightweight tag in the target repository. The
+fork job reads that Git ref with its read-only token.
 
 1. Review the PR source at its current head SHA, including workflow, build and
-   test entry points. Record one line in the repository variable for each
-   approved revision using `<PR number> <fork owner/repository> <full head SHA>`.
-2. Start or approve a new `pull_request` run for that revision. Keep the existing
-   GitHub approval for external contributors. The source preparation job logs
-   the selected route. Jobs originally restricted to GitHub-hosted runners
-   and the separate GPU workflow keep their existing routing.
-3. Remove the entry after validation. A new fork commit needs a new review and
-   a matching entry. The variable is sampled by the workflow and changing it
-   only takes effect on a subsequent run that recomputes the source outputs.
+   test entry points. In the target repository, create a lightweight tag
+   `ci-approved-fork/<PR number>/<fork owner>/<fork repository>/<full head SHA>`
+   pointing to that exact head commit.
+2. Start or approve a new `pull_request` run for that revision. The source
+   preparation job logs the selected route. Jobs assigned exclusively to
+   GitHub-hosted runners and the separate GPU workflow keep their usual routing.
+3. Delete the approval tag after validation. A new fork commit needs a new
+   review and a matching tag.
 
 All normal checks and the `CI complete` requirement still apply.
 
