@@ -13,7 +13,7 @@ from struct import Struct
 from typing import Protocol, cast
 
 from ...core._artifacts import ProgramArtifactV2
-from ...core.ir.circuit import CircuitIR, Instruction
+from ...core.ir.circuit import CircuitIR, Instruction, MeasurementNode
 from ...core.operators.schema import OPERATOR_SCHEMAS, get_operator_schema
 from ...core.target_capabilities import TargetCapabilitySnapshot
 from ..formats.openqasm import emit_openqasm
@@ -216,17 +216,31 @@ class _UpstreamSampleCompilation:
         return replay
 
 
-def _validate_upstream_sample_source(source: CircuitIR) -> None:
+def _validate_upstream_sample_source(source: CircuitIR) -> MeasurementNode:
     measurements = source.measurements
     if (
-        len(measurements) != 1
-        or measurements[0].kind != "samples"
-        or measurements[0].wires != tuple(range(source.n_wires))
-        or measurements[0].metadata
+        source.observables
+        or len(measurements) != 1
+        or measurements[0].kind not in {"sample", "samples", "counts"}
     ):
         raise ArtifactCompilationError(
-            "upstream sampling requires ordered full-register samples"
+            "upstream sampling requires one computational-basis measurement"
         )
+    measurement = measurements[0]
+    metadata = measurement.metadata
+    if metadata:
+        kind = "counts" if measurement.kind == "counts" else "samples"
+        name = metadata.get("name", metadata.get("fq_output_name"))
+        if (
+            set(metadata)
+            - {"name", "fq_output_name", "fq_output_kind", "fq_output_index"}
+            or metadata.get("fq_output_kind", kind) != kind
+            or metadata.get("fq_output_index", 0) != 0
+            or metadata.get("fq_output_name", name) != name
+            or (name is not None and (not isinstance(name, str) or not name.strip()))
+        ):
+            raise ArtifactCompilationError("unsupported upstream sampling metadata")
+    return measurement
 
 
 def _upstream_sample_program(
@@ -242,7 +256,11 @@ def _upstream_sample_program(
             source.shape if physical_width == source.n_wires else (2**physical_width,)
         ),
         instructions=instructions,
-        measurements=(replace(source.measurements[0], wires=final_layout),),
+        measurements=(
+            replace(
+                source.measurements[0], kind="samples", wires=final_layout, metadata={}
+            ),
+        ),
     )
 
 

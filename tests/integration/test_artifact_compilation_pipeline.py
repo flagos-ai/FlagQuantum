@@ -3135,3 +3135,101 @@ def test_serialized_static_route_replays_without_searching(
     wrong_target["topology"] = "0" * 64
     with pytest.raises(ArtifactCompilationError, match="artifact or target binding"):
         _verify_serialized_static_route(json.dumps(wrong_target), **received)
+
+
+@pytest.mark.parametrize("kind", ("sample", "counts", "samples"))
+def test_qualified_static_entry_preserves_terminal_measurement(kind: str) -> None:
+    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    from flagquantum.compiler.artifacts.projected_handoff import PROJECTED_TOPOLOGY
+    from flagquantum.compute.remote.validation import (
+        _prepare_attested_projected_deployment,
+    )
+    from flagquantum.runtime.projected_static_execution import (
+        _bind_qualified_projected_static_target,
+        _ProjectedStaticTarget,
+    )
+    from flagquantum.runtime.results import ExecutionResult
+
+    coupling = CouplingMap(3, ((0, 1), (1, 2)))
+    base = _snapshot(native_gates=(("rx", ("theta",)), ("rz", ("theta",)), ("cz", ())))
+    backend = "flagquantum.test:line"
+    snapshot = replace(
+        base,
+        snapshot_id="",
+        target_identity=replace(base.target_identity, target_id=backend),
+        extensions={PROJECTED_TOPOLOGY: coupling.topology_identity},
+    )
+    request_kind = "samples" if kind == "sample" else kind
+    request = MeasurementNode(
+        kind,
+        (2, 0),
+        shots=8,
+        metadata={
+            "name": "readback",
+            "fq_output_name": "readback",
+            "fq_output_kind": request_kind,
+            "fq_output_index": 0,
+        },
+    )
+    if kind == "samples":
+        request = MeasurementNode("samples", (0, 1, 2))
+    program = CircuitIR(
+        3, (Instruction("x", (0,)),), dtype="complex128", measurements=(request,)
+    )
+
+    class Adapter:
+        sent = 0
+
+        def run_admitted(
+            self, deployment, *, source, evidence, name, expected_producer_identity
+        ):
+            assert source.circuit_content_hash == program.content_hash
+            verified, replay = _prepare_attested_projected_deployment(
+                deployment.artifact,
+                snapshot=snapshot,
+                source=source,
+                compilation_evidence=evidence,
+                provider="flagquantum.test",
+                target_id=backend,
+                shots=deployment.shots,
+                expected_producer_identity=expected_producer_identity,
+                evaluated_at=_NOW,
+            )
+            assert verified.logical_result_width == 3
+            assert replay.final_layout == (1, 2, 0)
+            assert verified.shots == 8
+            self.sent += 1
+            circuit = replace(replay.legalization.program, measurements=())
+            local = fq.run(
+                circuit, outputs=fq.samples(replay.final_layout), shots=verified.shots
+            )
+            assert local.samples is not None
+            return ExecutionResult(samples=local.samples.reshape(verified.shots, 3))
+
+    adapter = Adapter()
+    target = _ProjectedStaticTarget(snapshot, coupling, adapter, _NOW)
+    with _bind_qualified_projected_static_target(target):
+        compiled = fq.compile(program, target=backend, target_qubits=(1, 2, 0))
+        if kind == "samples":
+            assert compiled.measurements == (replace(request, wires=(1, 2, 0)),)
+            result = fq.run(program, target=backend, target_qubits=(1, 2, 0), shots=8)
+            assert result.samples.tolist() == [[1, 0, 0]] * 8
+        else:
+            assert compiled.measurements == (replace(request, wires=(0, 1)),)
+            result = fq.run(program, target=backend, target_qubits=(1, 2, 0))
+            assert result.measurements[0].metadata["name"] == "readback"
+            assert result.measurements[0].qubits == (2, 0)
+            if kind == "sample":
+                assert result.samples.tolist() == [[0, 1]] * 8
+            else:
+                assert result.counts == [{"01": 8}]
+            with pytest.raises(fq.errors.ValidationError, match="shots conflict"):
+                fq.run(program, target=backend, shots=32)
+            with pytest.raises(fq.errors.ValidationError, match="already contains"):
+                fq.run(program, target=backend, outputs=fq.samples())
+        wrong_basis = replace(
+            program, measurements=(replace(request, kind="sample_ps"),)
+        )
+        with pytest.raises(ArtifactCompilationError, match="computational-basis"):
+            fq.run(wrong_basis, target=backend)
+    assert adapter.sent == 1

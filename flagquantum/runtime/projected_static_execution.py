@@ -18,10 +18,14 @@ from ..compiler.artifacts.projected_handoff import (
     _prepared_target,
     _projected_handoff_identity,
 )
+from ..compiler.artifacts.upstream_static_compilation import (
+    _validate_upstream_sample_source,
+)
 from ..compiler.registers.primitives.global_phase import scalar_phase_ir
 from ..core._artifacts import ProgramArtifactV2
 from ..core.ir import CircuitIR, MeasurementNode
-from ..errors import CapabilityError
+from ..core.measurement import OutputRequest
+from ..errors import CapabilityError, ValidationError
 from .projected_outputs import _project_execution_result, _projected_output
 
 if TYPE_CHECKING:
@@ -33,7 +37,6 @@ if TYPE_CHECKING:
     from ..compute.remote.validation import ArtifactDeploymentDryRun
     from ..core._artifacts import ProgramArtifactV3
     from ..core.artifacts.compilation._v5 import CompilationEvidenceBundleV5
-    from ..core.measurement import OutputRequest
     from ..core.target_capabilities import TargetCapabilitySnapshot
     from .results import ExecutionResult
 
@@ -100,14 +103,12 @@ def _resolve_qualified_projected_static_target(
 
 
 def _sampling_source(program: CircuitIR) -> CircuitIR:
-    expected = MeasurementNode("samples", tuple(range(program.n_wires)))
-    if program.observables or (
-        program.measurements and program.measurements != (expected,)
-    ):
-        raise CapabilityError(
-            "qualified static compilation requires full-register terminal sampling"
-        )
-    return replace(program, measurements=(expected,))
+    if program.measurements:
+        return program
+    return replace(
+        program,
+        measurements=(MeasurementNode("samples", tuple(range(program.n_wires))),),
+    )
 
 
 def _build_projected_static(
@@ -142,7 +143,14 @@ def _compile_projected_static(
     """Compile either terminal sampling or a unitary with restored wire order."""
     if program.measurements:
         _, compiled, _, _ = _build_projected_static(program, target, target_qubits)
-        return compiled.legalization.program
+        physical = compiled.legalization.program
+        measurement = program.measurements[0]
+        logical_readout = tuple(
+            compiled.final_layout[wire] for wire in measurement.wires
+        )
+        return replace(
+            physical, measurements=(replace(measurement, wires=logical_readout),)
+        )
     _check_freshness(target.snapshot, target.evaluated_at)
     _check_topology(target.snapshot, target.coupling)
     compiler = _prepared_target(target.snapshot, target.coupling, target.evaluated_at)
@@ -184,6 +192,32 @@ def _execute_projected_static(
 ) -> ExecutionResult:
     from ..compute.remote.validation import prepare_artifact_deployment
 
+    if program.measurements:
+        measurement = _validate_upstream_sample_source(program)
+        transport_placeholder = (
+            measurement.kind == "samples"
+            and measurement.shots is None
+            and not measurement.metadata
+            and measurement.wires == tuple(range(program.n_wires))
+        )
+        if outputs is not None and not transport_placeholder:
+            raise ValidationError(
+                "outputs cannot be supplied when the program already contains measurement requests"
+            )
+        if outputs is None:
+            metadata = measurement.metadata
+            outputs = OutputRequest(
+                "counts" if measurement.kind == "counts" else "samples",
+                measurement.wires,
+                name=metadata.get("name", metadata.get("fq_output_name")),
+            )
+        if measurement.shots is not None:
+            if shots is not None and shots != measurement.shots:
+                raise ValidationError(
+                    "shots conflict with the circuit measurement request"
+                )
+            if shots is None:
+                shots = measurement.shots
     if type(shots) is not int or shots <= 0:
         raise ValueError("remote execution shots must be a positive integer")
     if name is not None and (not isinstance(name, str) or not name.strip()):
