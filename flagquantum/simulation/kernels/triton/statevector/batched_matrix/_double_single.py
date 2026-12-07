@@ -40,7 +40,8 @@ def _add_product(
     residual = tl.fma(a_low, b_high, residual)
     residual = tl.fma(a_low, b_low, residual)
     total, correction = _two_sum(high, product)
-    return _two_sum(total, correction + (low + residual))
+    result_hi, result_lo = _two_sum(total, correction + (low + residual))
+    return result_hi, result_lo
 
 
 @jit

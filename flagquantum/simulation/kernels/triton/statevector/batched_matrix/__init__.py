@@ -44,12 +44,12 @@ def apply(
             or accumulation_dtype not in (None, torch.float32)
         ):
             raise ValueError("Double-Single words require FP32 arithmetic")
-        launcher = (
+        split_launcher = (
             _double_single.apply_double_single_split_2q
             if two_bits
             else _double_single.apply_double_single_split_1q
         )
-        return launcher(state, matrix, *bit_positions)
+        return split_launcher(state, matrix, *bit_positions)
     if not isinstance(state, torch.Tensor) or not isinstance(matrix, torch.Tensor):
         raise ValueError("state and matrix must use the same representation")
 
