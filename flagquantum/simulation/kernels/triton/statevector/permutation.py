@@ -91,7 +91,7 @@ def apply_cx_inplace(
         return state
     block = 256
     for component in components:
-        with torch.cuda.device(component.device):
+        with torch.get_device_module(component.device).device(component.device):
             _apply_packed_cx_inplace_kernel[(triton.cdiv(size // 4, block), batch)](
                 torch.view_as_real(component),
                 size=size,
@@ -171,7 +171,7 @@ def apply_swap_inplace(
         tile = 64 // component.element_size()
         external_bits = int((1 << low) >= tile) + int((1 << high) >= tile)
         grid = (triton.cdiv(size >> external_bits, block), batch)
-        with torch.cuda.device(component.device):
+        with torch.get_device_module(component.device).device(component.device):
             _apply_tiled_swap_inplace_kernel[grid](
                 torch.view_as_real(component),
                 size=size,

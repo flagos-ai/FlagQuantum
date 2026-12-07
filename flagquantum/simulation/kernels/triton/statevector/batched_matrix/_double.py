@@ -64,7 +64,7 @@ def _launch(
     out = torch.empty_like(state)
     if batch:
         width, block = 1 << len(bits), 128
-        with torch.cuda.device(state.device):
+        with torch.get_device_module(state.device).device(state.device):
             _apply[(triton.cdiv(size // width, block), batch)](
                 torch.view_as_real(state),
                 torch.view_as_real(matrix),

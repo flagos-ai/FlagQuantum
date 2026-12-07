@@ -113,7 +113,7 @@ def _launch(
     out_lo = torch.empty_like(state) if lower is not None else None
     if batch:
         width, block = 1 << len(bits), 128
-        with torch.cuda.device(state.device):
+        with torch.get_device_module(state.device).device(state.device):
             _apply[(triton.cdiv(size // width, block), batch)](
                 torch.view_as_real(state),
                 torch.view_as_real(state_lo),
