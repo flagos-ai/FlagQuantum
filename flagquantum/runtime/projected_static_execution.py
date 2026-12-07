@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
@@ -136,22 +136,105 @@ def _build_projected_static(
     return source, compiled, executable, evidence
 
 
+_STATIC_SAMPLE_VIEW = "org.flagquantum.target-sampling-compilation-v1"
+
+
+def _is_projected_sampling_view(program: object) -> bool:
+    return isinstance(program, CircuitIR) and _STATIC_SAMPLE_VIEW in program.metadata
+
+
+def _projected_sampling_source(
+    submitted: CircuitIR,
+    target: _ProjectedStaticTarget,
+    target_qubits: Sequence[int] | None,
+) -> tuple[CircuitIR, Sequence[int] | None]:
+    if not _is_projected_sampling_view(submitted):
+        return submitted, target_qubits
+    evidence = submitted.metadata[_STATIC_SAMPLE_VIEW]
+    if (
+        not isinstance(evidence, Mapping)
+        or evidence.get("snapshot_id") != target.snapshot.snapshot_id
+    ):
+        raise CapabilityError(
+            "compiled sampling circuit does not match the qualified target snapshot"
+        )
+    try:
+        source = CircuitIR.from_dict(evidence["source"])
+        stored = evidence["requested_layout"]
+        if stored is not None and not isinstance(stored, (tuple, list)):
+            raise ValueError("invalid requested physical layout")
+        layout = None if stored is None else tuple(stored)
+        if layout is not None and any(type(wire) is not int for wire in layout):
+            raise ValueError("invalid requested physical layout")
+    except (KeyError, TypeError, ValueError) as exc:
+        raise CapabilityError(
+            "compiled sampling circuit has invalid source evidence"
+        ) from exc
+    if not source.measurements or _is_projected_sampling_view(source):
+        raise CapabilityError("compiled sampling circuit has invalid source evidence")
+    if target_qubits is not None and tuple(target_qubits) != layout:
+        raise CapabilityError(
+            "target_qubits conflicts with the compiled sampling circuit"
+        )
+    return source, layout
+
+
+def _projected_sampling_view(
+    source: CircuitIR,
+    target: _ProjectedStaticTarget,
+    target_qubits: Sequence[int] | None,
+    compiled: _UpstreamSampleCompilation,
+    artifact: ProgramArtifactV3,
+) -> CircuitIR:
+    physical = compiled.legalization.program
+    measurement = source.measurements[0]
+    logical_readout = tuple(compiled.final_layout[wire] for wire in measurement.wires)
+    return replace(
+        physical,
+        measurements=(replace(measurement, wires=logical_readout),),
+        metadata={
+            **physical.metadata,
+            _STATIC_SAMPLE_VIEW: {
+                "snapshot_id": target.snapshot.snapshot_id,
+                "source": source.to_dict(),
+                "requested_layout": (
+                    None if target_qubits is None else tuple(target_qubits)
+                ),
+                "initial_layout": compiled.initial_layout,
+                "final_layout": compiled.final_layout,
+                "artifact_identity": artifact.artifact_identity,
+            },
+        },
+    )
+
+
+def _verify_projected_sampling_view(submitted: CircuitIR, verified: CircuitIR) -> None:
+    if submitted.content_hash != verified.content_hash:
+        raise CapabilityError(
+            "compiled sampling circuit does not match native source replay"
+        )
+
+
 def _compile_projected_static(
     program: CircuitIR,
     target: _ProjectedStaticTarget,
     target_qubits: Sequence[int] | None,
 ) -> CircuitIR:
     """Compile either terminal sampling or a unitary with restored wire order."""
+    submitted = program
+    program, target_qubits = _projected_sampling_source(
+        submitted, target, target_qubits
+    )
     if program.measurements:
-        _, compiled, _, _ = _build_projected_static(program, target, target_qubits)
-        physical = compiled.legalization.program
-        measurement = program.measurements[0]
-        logical_readout = tuple(
-            compiled.final_layout[wire] for wire in measurement.wires
+        _, compiled, artifact, _ = _build_projected_static(
+            program, target, target_qubits
         )
-        return replace(
-            physical, measurements=(replace(measurement, wires=logical_readout),)
+        view = _projected_sampling_view(
+            program, target, target_qubits, compiled, artifact
         )
+        if submitted is not program:
+            _verify_projected_sampling_view(submitted, view)
+        return view
     _check_freshness(target.snapshot, target.evaluated_at)
     _check_topology(target.snapshot, target.coupling)
     compiler = _prepared_target(target.snapshot, target.coupling, target.evaluated_at)
@@ -193,6 +276,10 @@ def _execute_projected_static(
 ) -> ExecutionResult:
     from ..compute.remote.validation import prepare_artifact_deployment
 
+    submitted = program
+    program, target_qubits = _projected_sampling_source(
+        submitted, target, target_qubits
+    )
     if program.measurements:
         measurement = _validate_upstream_sample_source(program)
         transport_placeholder = (
@@ -224,9 +311,14 @@ def _execute_projected_static(
     if name is not None and (not isinstance(name, str) or not name.strip()):
         raise ValueError("remote execution name must be a non-empty string")
     output, wires = _projected_output(outputs, program.n_wires)
-    source, _, artifact, evidence = _build_projected_static(
+    source, compiled, artifact, evidence = _build_projected_static(
         program, target, target_qubits
     )
+    if submitted is not program:
+        view = _projected_sampling_view(
+            program, target, target_qubits, compiled, artifact
+        )
+        _verify_projected_sampling_view(submitted, view)
     identity = target.snapshot.target_identity
     request = prepare_artifact_deployment(
         artifact,

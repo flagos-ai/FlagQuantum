@@ -215,6 +215,14 @@ physical probe and result rows, and writes a new snapshot. Use that file as
 `static_snapshot` or `dynamic_snapshot` according to the probe mode. The same
 mode, service instance, region and calibration metadata are checked on bind.
 
+A static circuit with a terminal sampling or counts request can be compiled
+separately and serialized using `CircuitIR.to_json()`. Pass the restored
+`CircuitIR` to `fq.run` under the matching qualified snapshot. FlagQuantum
+checks the physical result against the original source and selected layout
+before submitting, and returns the measurement in the requested logical order.
+For a circuit without a measurement request, `fq.compile` returns a unitary
+with restored wire order.
+
 A dynamic `CircuitIR` can also be passed to `fq.compile(circuit, target=target)`
 inside the context. The returned physical circuit includes the initial layout,
 logical readout order, branch traces and source under

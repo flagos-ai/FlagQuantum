@@ -725,6 +725,60 @@ def test_public_ibm_target_uses_existing_compile_and_run_without_sdk() -> None:
     assert transport.request["calibration_id"] == "cal-ibm"
 
 
+def test_public_ibm_static_sampling_compilation_can_round_trip() -> None:
+    import flagquantum as fq
+    from flagquantum.compute.remote import ibm_executor_target
+    from flagquantum.core.ir import MeasurementNode
+
+    source = CircuitIR(
+        2,
+        (Instruction("x", (1,)),),
+        dtype="complex128",
+        measurements=(MeasurementNode("samples", (1, 0), shots=256),),
+    )
+    direct = _ProbeBackend("static")
+    replay = _ProbeBackend("static")
+    snapshot = _public_ibm_snapshot(direct, datetime.now(timezone.utc))
+    layout = (1, 0)
+    for transport in (direct, replay):
+        with ibm_executor_target(
+            "ibm_fez",
+            token="fixture-token",
+            service_crn="fixture-crn",
+            static_snapshot=snapshot,
+            transport=transport,
+        ) as target:
+            if transport is direct:
+                expected = fq.run(source, target=target, target_qubits=layout)
+                continue
+            compiled = fq.compile(source, target=target, target_qubits=layout)
+            portable = CircuitIR.from_json(compiled.to_json())
+            assert portable.measurements[0].wires == (0, 1)
+            assert (
+                fq.compile(portable, target=target).content_hash
+                == portable.content_hash
+            )
+            with pytest.raises(CapabilityError, match="target_qubits conflicts"):
+                fq.run(portable, target=target, target_qubits=(0, 1))
+            edited = replace(portable, instructions=())
+            with pytest.raises(
+                CapabilityError, match="does not match native source replay"
+            ):
+                fq.run(edited, target=target)
+            assert replay.request is None
+            actual = fq.run(portable, target=target)
+            assert (
+                expected.samples.tolist() == actual.samples.tolist() == [[1, 0]] * 256
+            )
+
+    with pytest.raises(CapabilityError, match="requires its qualified target"):
+        fq.run(portable, target=target)
+    assert (
+        direct.request["params"]["quantum_program"]
+        == replay.request["params"]["quantum_program"]
+    )
+
+
 def test_public_ibm_target_restores_outer_modes_and_clears_unspecified_modes() -> None:
     from flagquantum.compute.remote.qpu import ibm_executor_target
     from flagquantum.runtime.dynamic.projected_execution import (
