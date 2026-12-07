@@ -46,6 +46,7 @@ from flagquantum.simulation.kernels.complex_bmm import (
     _layout_complex_bmm_implementation,
 )
 from flagquantum.simulation.kernels.real_imag import complex_einsum_pair
+from flagquantum.simulation.kernels.triton.numerics import LayoutBMMRankError
 
 pytestmark = pytest.mark.unit
 
@@ -213,6 +214,29 @@ def test_layout_bmm_executes_the_selected_catalog_record(monkeypatch) -> None:
 
     torch.testing.assert_close(output, torch.bmm(left, right))
     assert calls == [(permutation, permutation, shapes)]
+
+
+@pytest.mark.parametrize("error_type", [LayoutBMMRankError, ValueError])
+def test_layout_bmm_falls_back_only_for_an_explicit_rank_rejection(
+    monkeypatch, error_type
+) -> None:
+    left, right = _operands()
+    layout = kernels_runtime._canonical_bmm_layout(EQUATION, left, right)
+    assert layout is not None
+    implementation = _CPU_IMPLEMENTATIONS[0]
+    provider = ModuleType(implementation.module)
+
+    def reject_layout(*args):
+        raise error_type("supports at most 8 axes per group")
+
+    monkeypatch.setattr(provider, implementation.symbol, reject_layout, raising=False)
+    monkeypatch.setitem(sys.modules, provider.__name__, provider)
+    if error_type is ValueError:
+        with pytest.raises(ValueError, match="at most 8 axes"):
+            kernels_runtime._fused_layout_bmm(left, right, layout, implementation)
+    else:
+        output = kernels_runtime._fused_layout_bmm(left, right, layout, implementation)
+        torch.testing.assert_close(output, torch.einsum(EQUATION, left, right))
 
 
 def test_an_undeclared_device_can_never_reach_a_cataloged_implementation() -> None:

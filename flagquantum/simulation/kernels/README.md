@@ -909,6 +909,13 @@ Density matmul and layout BMM prefer their existing implementation IDs among
 compatible entries. The density matmul forward path also requires backward
 support when autograd tracks either operand.
 
+Runtime's statevector decisions keep the selected catalog record for local
+gates, transpose, transport, and adjoints. The record supplies the launcher
+and the identifier reported in execution evidence. Rank ownership, exchanges,
+and rollout policy stay in Runtime. A layout BMM implementation can raise
+`LayoutBMMRankError` when a valid layout exceeds its addressable rank;
+Simulation owns the reference contraction in that case.
+
 The MPS-001 two-site gate-contraction route is opt-in through
 `FQ_TRITON_MPS_TWO_SITE=1`. The single-pair path authorizes the exact catalog
 entry for contiguous CUDA `complex64` tensors outside reverse execution once

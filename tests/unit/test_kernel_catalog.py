@@ -153,6 +153,26 @@ def test_cataloged_simulation_launches_use_registered_entry_points() -> None:
     assert not offenders, offenders
 
 
+def test_runtime_loads_triton_launchers_from_catalog_records() -> None:
+    runtime = _REPOSITORY_ROOT / "flagquantum" / "runtime"
+    offenders = []
+    for source in runtime.rglob("*.py"):
+        tree = ast.parse(source.read_text(encoding="utf-8"), filename=str(source))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import) and any(
+                "kernels.triton" in alias.name for alias in node.names
+            ):
+                offenders.append(f"{source.relative_to(runtime)}:{node.lineno}")
+            if (
+                isinstance(node, ast.ImportFrom)
+                and "kernels.triton" in (node.module or "")
+                and {alias.name for alias in node.names}
+                != {"FLAT_LOCAL_MAX_AMPLITUDES"}
+            ):
+                offenders.append(f"{source.relative_to(runtime)}:{node.lineno}")
+    assert not offenders, offenders
+
+
 def test_evidence_references_existing_tests_and_artifacts() -> None:
     for record in EVIDENCE:
         references = (

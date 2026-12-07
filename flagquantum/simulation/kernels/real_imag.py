@@ -10,6 +10,7 @@ from typing import Any, TypeAlias
 import torch
 
 from .catalog import KernelImplementation
+from .triton.numerics import LayoutBMMRankError
 
 _COMPILED_PAIR_CACHE: dict[tuple[Any, ...], Callable[..., torch.Tensor]] = {}
 _COMPILE_FAILURES: set[tuple[Any, ...]] = set()
@@ -349,9 +350,7 @@ def _fused_layout_bmm(
             shapes,
             implementation=implementation,
         )
-    except ValueError as error:
-        if "supports at most 8 axes per group" not in str(error):
-            raise
+    except LayoutBMMRankError:
         return _canonical_layout_pair(left, right, layout)
     result = result.reshape(output_shape)
     if output_permutation != tuple(range(len(output_permutation))):
