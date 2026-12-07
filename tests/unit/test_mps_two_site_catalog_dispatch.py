@@ -134,20 +134,14 @@ def test_mps_summary_reports_two_site_opt_in(monkeypatch) -> None:
 def test_mps_state_single_and_bucket_paths_use_catalog(monkeypatch) -> None:
     monkeypatch.setenv("FQ_TRITON_MPS_TWO_SITE", "1")
     catalog_routes = []
-    require_cataloged_kernel = two_site_dispatch._require_mps_two_site_kernel
+    load_launcher = two_site_dispatch._load_cataloged_tensor_kernel
 
-    def capture_catalog_route(*, device_type, dtype):
-        implementation = require_cataloged_kernel(
-            device_type=device_type,
-            dtype=dtype,
-        )
+    def capture_catalog_route(implementation):
         catalog_routes.append(implementation.implementation_id)
-        return implementation
+        return load_launcher(implementation)
 
     monkeypatch.setattr(
-        two_site_dispatch,
-        "_require_mps_two_site_kernel",
-        capture_catalog_route,
+        two_site_dispatch, "_load_cataloged_tensor_kernel", capture_catalog_route
     )
     gate = torch.randn(4, 4, device="cuda", dtype=torch.complex64)
     single = _interior_bond_state(4, 64)

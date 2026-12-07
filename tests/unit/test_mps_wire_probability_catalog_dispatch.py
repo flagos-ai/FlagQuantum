@@ -140,20 +140,14 @@ def test_mps_wire_probability_route_enforces_evidenced_window(monkeypatch) -> No
 def test_mps_wire_probability_runtime_uses_catalog(monkeypatch) -> None:
     monkeypatch.delenv("FQ_TRITON_MPS_WIRE_PROBABILITIES", raising=False)
     catalog_routes: list[str] = []
-    require_cataloged_kernel = probability_dispatch._require_mps_wire_probability_kernel
+    load_launcher = probability_dispatch._load_cataloged_tensor_kernel
 
-    def capture_catalog_route(*, device_type: str, dtype: str):
-        implementation = require_cataloged_kernel(
-            device_type=device_type,
-            dtype=dtype,
-        )
+    def capture_catalog_route(implementation):
         catalog_routes.append(implementation.implementation_id)
-        return implementation
+        return load_launcher(implementation)
 
     monkeypatch.setattr(
-        probability_dispatch,
-        "_require_mps_wire_probability_kernel",
-        capture_catalog_route,
+        probability_dispatch, "_load_cataloged_tensor_kernel", capture_catalog_route
     )
     torch.manual_seed(109)
     tensor = torch.randn(8, 1, 2, 1, device="cuda", dtype=torch.complex64)

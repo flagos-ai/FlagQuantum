@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from functools import lru_cache
+from typing import cast
 
 import torch
 
@@ -13,7 +15,11 @@ from flagquantum.simulation.kernels.catalog import (
     KernelRequest,
     match_kernel_implementations,
 )
-from flagquantum.simulation.kernels.dispatch import _require_cataloged_kernel
+from flagquantum.simulation.kernels.dispatch import (
+    _find_cataloged_operand_kernel,
+    _load_cataloged_kernel,
+    _require_cataloged_kernel,
+)
 
 from .site_kernels import (
     _record_mps_sampling_collapse_fallback,
@@ -35,12 +41,12 @@ def _mps_sampling_collapse_dispatch_enabled() -> bool:
     }
 
 
-def _mps_sampling_collapse_kernel_enabled(
+def _mps_sampling_collapse_kernel_implementation(
     site: torch.Tensor,
     next_site: torch.Tensor,
     bits: torch.Tensor,
-) -> bool:
-    """Return whether MPS-008 supports this exact sampling step."""
+) -> KernelImplementation | None:
+    """Return the authorized launcher record for an eligible request."""
 
     if (
         not _mps_sampling_collapse_dispatch_enabled()
@@ -49,16 +55,12 @@ def _mps_sampling_collapse_kernel_enabled(
         or tuple(site.shape[1:3]) != (1, 2)
         or int(next_site.shape[2]) != 2
     ):
-        return False
+        return None
     batch = int(site.shape[0])
     right_dim = int(site.shape[-1])
     next_right_dim = int(next_site.shape[-1])
-    return bool(
-        site.is_cuda
-        and site.dtype == torch.complex64
-        and next_site.dtype == site.dtype
-        and bits.device == site.device
-        and next_site.device == site.device
+    if not (
+        bits.device == site.device
         and bits.dtype in (torch.int32, torch.int64)
         and bits.shape == (batch,)
         and not site.requires_grad
@@ -77,9 +79,25 @@ def _mps_sampling_collapse_kernel_enabled(
         and int(next_site.shape[1]) == right_dim
         and right_dim <= _MAX_BOND
         and next_right_dim <= _MAX_BOND
+    ):
+        return None
+    return _find_cataloged_operand_kernel(
+        (site, next_site), _mps_sampling_collapse_kernel_match, _IMPLEMENTATION_ID
     )
 
 
+def _mps_sampling_collapse_kernel_enabled(
+    site: torch.Tensor,
+    next_site: torch.Tensor,
+    bits: torch.Tensor,
+) -> bool:
+    """Report eligibility without importing a launcher."""
+    return (
+        _mps_sampling_collapse_kernel_implementation(site, next_site, bits) is not None
+    )
+
+
+@lru_cache(maxsize=32)
 def _mps_sampling_collapse_kernel_match(
     *, device_type: str, dtype: str
 ) -> KernelMatchResult:
@@ -118,15 +136,19 @@ def _apply_cataloged_mps_sampling_collapse(
     site: torch.Tensor,
     next_site: torch.Tensor,
     bits: torch.Tensor,
+    *,
+    implementation: KernelImplementation | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Execute MPS-008 after exact catalog authorization."""
 
-    _require_mps_sampling_collapse_kernel(
-        device_type=site.device.type,
-        dtype=str(site.dtype).removeprefix("torch."),
-    )
-    from flagquantum.simulation.kernels.triton.mps.sampling_collapse import (
-        fused_mps_sampling_collapse,
+    if implementation is None:
+        implementation = _require_mps_sampling_collapse_kernel(
+            device_type=site.device.type,
+            dtype=str(site.dtype).removeprefix("torch."),
+        )
+    fused_mps_sampling_collapse = cast(
+        Callable[..., tuple[torch.Tensor, torch.Tensor]],
+        _load_cataloged_kernel(implementation),
     )
 
     return fused_mps_sampling_collapse(site, next_site, bits)
@@ -139,10 +161,13 @@ def _try_apply_cataloged_mps_sampling_collapse(
 ) -> tuple[torch.Tensor, torch.Tensor] | None:
     """Route an evidenced sampling step or preserve the reference path."""
 
-    if not _mps_sampling_collapse_kernel_enabled(site, next_site, bits):
+    implementation = _mps_sampling_collapse_kernel_implementation(site, next_site, bits)
+    if implementation is None:
         _record_mps_sampling_collapse_fallback()
         return None
-    result = _apply_cataloged_mps_sampling_collapse(site, next_site, bits)
+    result = _apply_cataloged_mps_sampling_collapse(
+        site, next_site, bits, implementation=implementation
+    )
     _record_mps_sampling_collapse_route()
     return result
 

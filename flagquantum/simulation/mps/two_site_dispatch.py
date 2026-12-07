@@ -12,12 +12,17 @@ from flagquantum.simulation.kernels.catalog import (
     KernelRequest,
     match_kernel_implementations,
 )
-from flagquantum.simulation.kernels.dispatch import _require_cataloged_kernel
+from flagquantum.simulation.kernels.dispatch import (
+    _find_cataloged_operand_kernel,
+    _load_cataloged_tensor_kernel,
+    _require_cataloged_kernel,
+)
 
 _TWO_SITE_IMPLEMENTATION_ID = "FQKI-TRITON-MPS-001-A"
 _PROJECTED_IMPLEMENTATION_ID = "FQKI-TRITON-MPS-002-A"
 
 
+@lru_cache(maxsize=32)
 def _mps_two_site_kernel_match(*, device_type: str, dtype: str) -> KernelMatchResult:
     """Match the fused two-site contraction against its catalog contract."""
 
@@ -51,20 +56,29 @@ def _apply_cataloged_mps_two_site(
     left: torch.Tensor,
     gate: torch.Tensor,
     right: torch.Tensor,
+    *,
+    implementation: KernelImplementation | None = None,
 ) -> torch.Tensor:
     """Execute the fused contraction after exact catalog authorization."""
 
-    _require_mps_two_site_kernel(
-        device_type=left.device.type,
-        dtype=str(left.dtype).removeprefix("torch."),
-    )
-    from flagquantum.simulation.kernels.triton.mps.two_site import (
-        fused_mps_two_site,
-    )
+    if implementation is None:
+        implementation = _require_mps_two_site_kernel(
+            device_type=left.device.type, dtype=str(left.dtype).removeprefix("torch.")
+        )
+    fused_mps_two_site = _load_cataloged_tensor_kernel(implementation)
 
     return fused_mps_two_site(left, gate, right)
 
 
+def _mps_two_site_implementation(
+    left: torch.Tensor, gate: torch.Tensor, right: torch.Tensor
+) -> KernelImplementation | None:
+    return _find_cataloged_operand_kernel(
+        (left, gate, right), _mps_two_site_kernel_match, _TWO_SITE_IMPLEMENTATION_ID
+    )
+
+
+@lru_cache(maxsize=32)
 def _mps_projected_two_site_kernel_match(
     *, device_type: str, dtype: str
 ) -> KernelMatchResult:
@@ -104,18 +118,31 @@ def _apply_cataloged_mps_projected_two_site(
     gate: torch.Tensor,
     right: torch.Tensor,
     projection: torch.Tensor,
+    *,
+    implementation: KernelImplementation | None = None,
 ) -> torch.Tensor:
     """Execute the projected contraction after catalog authorization."""
 
-    _require_mps_projected_two_site_kernel(
-        device_type=left.device.type,
-        dtype=str(left.dtype).removeprefix("torch."),
-    )
-    from flagquantum.simulation.kernels.triton.mps.two_site import (
-        fused_mps_range_projection,
-    )
+    if implementation is None:
+        implementation = _require_mps_projected_two_site_kernel(
+            device_type=left.device.type, dtype=str(left.dtype).removeprefix("torch.")
+        )
+    fused_mps_range_projection = _load_cataloged_tensor_kernel(implementation)
 
     return fused_mps_range_projection(left, gate, right, projection)
+
+
+def _mps_projected_two_site_implementation(
+    left: torch.Tensor,
+    gate: torch.Tensor,
+    right: torch.Tensor,
+    projection: torch.Tensor,
+) -> KernelImplementation | None:
+    return _find_cataloged_operand_kernel(
+        (left, gate, right, projection),
+        _mps_projected_two_site_kernel_match,
+        _PROJECTED_IMPLEMENTATION_ID,
+    )
 
 
 __all__ = (
