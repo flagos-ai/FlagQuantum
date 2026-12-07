@@ -65,13 +65,54 @@ jobs:
       - name: Select the CPU runner route
         id: cpu-runner
         env:
-          FQ_APPROVED_FORK_CPU_REVISIONS: ${{ vars.FQ_APPROVED_FORK_CPU_REVISIONS }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           python3 - <<'PYTHON'
           import json
           import os
           import re
           from pathlib import Path
+          from urllib.error import HTTPError
+          from urllib.request import Request, urlopen
+
+          def approved_revision(number, repository, revision):
+              if (
+                  not isinstance(number, int)
+                  or number <= 0
+                  or not isinstance(repository, str)
+                  or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository)
+                  or not isinstance(revision, str)
+                  or not re.fullmatch(r"[0-9a-f]{40}", revision)
+              ):
+                  return False
+              tag = f"ci-approved-fork/{number}/{repository}/{revision}"
+              api = os.environ["GITHUB_API_URL"]
+              base = os.environ["GITHUB_REPOSITORY"]
+              request = Request(
+                  f"{api}/repos/{base}/git/ref/tags/{tag}",
+                  headers={
+                      "Accept": "application/vnd.github+json",
+                      "Authorization": f"Bearer {os.environ['GH_TOKEN']}",
+                  },
+              )
+              try:
+                  with urlopen(request, timeout=10) as response:
+                      ref = json.load(response)
+              except HTTPError as error:
+                  if error.code != 404:
+                      print(f"Could not read fork approval (HTTP {error.code})")
+                  return False
+              except (OSError, ValueError):
+                  print("Could not read fork approval")
+                  return False
+              if not isinstance(ref, dict) or ref.get("ref") != f"refs/tags/{tag}":
+                  return False
+              target = ref.get("object")
+              return (
+                  isinstance(target, dict)
+                  and target.get("type") == "commit"
+                  and target.get("sha") == revision
+              )
 
           use_self_hosted = os.environ["GITHUB_EVENT_NAME"] != "pull_request"
           if not use_self_hosted:
@@ -79,14 +120,8 @@ jobs:
               pull_request = event["pull_request"]
               head = pull_request["head"]
               repository = (head.get("repo") or {}).get("full_name")
-              revision = head.get("sha", "")
-              approved = {
-                  tuple(line.split())
-                  for line in os.environ["FQ_APPROVED_FORK_CPU_REVISIONS"].splitlines()
-              }
-              identity = (str(pull_request["number"]), repository, revision)
               use_self_hosted = repository == os.environ["GITHUB_REPOSITORY"] or (
-                  bool(re.fullmatch(r"[0-9a-f]{40}", revision)) and identity in approved
+                  approved_revision(pull_request["number"], repository, head.get("sha", ""))
               )
 
           route = "self-hosted" if use_self_hosted else "github-hosted"
