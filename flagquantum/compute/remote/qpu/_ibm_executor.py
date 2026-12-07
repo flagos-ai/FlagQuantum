@@ -590,11 +590,13 @@ class _IbmExecutorClient:
         handoff_identity: str,
         qpy_sha256: str,
         widths: Mapping[str, int],
+        expected_qpy: bytes | None = None,
     ) -> dict[str, tuple[tuple[int, ...], ...]]:
         if not isinstance(job_id, str) or _JOB_ID.fullmatch(job_id) is None:
             raise ValueError("invalid IBM Executor job identity")
         job_url = f"{_REGION_URLS[self.region]}/jobs/{job_id}"
         headers = self._headers()
+        exclude_params = "true" if expected_qpy is None else "false"
         deadline = monotonic() + self.result_timeout
         while True:
             remaining = deadline - monotonic()
@@ -603,7 +605,7 @@ class _IbmExecutorClient:
                     f"IBM Executor job {job_id} did not complete before timeout"
                 )
             job = self.transport.get_json(
-                f"{job_url}?exclude_params=true",
+                f"{job_url}?exclude_params={exclude_params}",
                 headers,
                 min(self.request_timeout, remaining),
             )
@@ -631,6 +633,8 @@ class _IbmExecutorClient:
             raise ExecutionError(
                 "IBM Executor job calibration does not match the selected device"
             )
+        if expected_qpy is not None:
+            _verify_probe_job_input(job.get("params"), expected_qpy, shots)
         remaining = deadline - monotonic()
         if remaining <= 0:
             raise ExecutionError(
@@ -644,6 +648,40 @@ class _IbmExecutorClient:
             "flagquantum_qpy_sha256": qpy_sha256,
         }
         return _result_registers(raw, passthrough, shots=shots, widths=widths)
+
+
+def _verify_probe_job_input(params: object, qpy: bytes, shots: int) -> None:
+    """Check the retained job input independently of its passthrough values."""
+    if not isinstance(params, Mapping):
+        raise ExecutionError("IBM probe job has no retained input")
+    program = params.get("quantum_program")
+    options = params.get("options")
+    if (
+        not isinstance(program, Mapping)
+        or not isinstance(options, Mapping)
+        or options.get("init_qubits") is not True
+        or program.get("shots") != shots
+    ):
+        raise ExecutionError(
+            "IBM probe job input has a different shot or initialization contract"
+        )
+    circuits = program.get("circuits")
+    if (
+        not isinstance(circuits, Mapping)
+        or circuits.get("qpy_version") != 17
+        or circuits.get("num_programs") != 1
+    ):
+        raise ExecutionError("IBM probe job has no single QPY v17 circuit")
+    payload = circuits.get("b64_data")
+    if not isinstance(payload, str) or len(payload) > 2 * len(qpy) + 128:
+        raise ExecutionError("IBM probe job input has invalid QPY data")
+    try:
+        stream = decompressobj()
+        actual = stream.decompress(b64decode(payload, validate=True), len(qpy) + 1)
+    except (ValueError, zlib_error) as error:
+        raise ExecutionError("IBM probe job input has invalid QPY data") from error
+    if actual != qpy or not stream.eof or stream.unused_data:
+        raise ExecutionError("IBM probe job input does not match the qualified QPY")
 
 
 def _physical_feedback_request(
@@ -834,6 +872,16 @@ class _IbmExecutorStaticAdapter:
         )
 
 
+def _probe_device_binding(device: _IbmDeviceBinding) -> dict[str, str]:
+    configuration, properties, _ = device.response_digests
+    return {
+        "backend_version": device.backend_version,
+        "calibrated_at": device.calibrated_at.isoformat(),
+        "configuration_sha256": configuration,
+        "properties_sha256": properties,
+    }
+
+
 @contextmanager
 def _bind_qualified_ibm_executor(
     client: _IbmExecutorClient,
@@ -873,7 +921,24 @@ def _bind_qualified_ibm_executor(
         raise CapabilityError(
             "IBM execution modes must bind the same device calibration"
         )
-    for snapshot in snapshots:
+    qualified_probes = []
+    for mode, snapshot in (("static", static_snapshot), ("dynamic", dynamic_snapshot)):
+        if snapshot is None:
+            continue
+        contract = snapshot.extensions[_TARGET_EXTENSION]
+        if isinstance(contract, Mapping) and "probe" in contract:
+            probe = contract["probe"]
+            if (
+                not isinstance(probe, Mapping)
+                or probe.get("mode") != mode
+                or probe.get("region") != client.region
+                or probe.get("instance_sha256")
+                != sha256(client.service_crn.encode()).hexdigest()
+            ):
+                raise CapabilityError(
+                    "IBM probe does not match the execution mode or service instance"
+                )
+            qualified_probes.append(probe)
         if not match_target_capabilities(
             RequirementSet(requirements=()),
             snapshot,
@@ -884,6 +949,15 @@ def _bind_qualified_ibm_executor(
             )
 
     device = client.discover(backend=backend, calibration_id=next(iter(calibrations)))
+    expected = _probe_device_binding(device)
+    if any(
+        probe.get(key) != value
+        for probe in qualified_probes
+        for key, value in expected.items()
+    ):
+        raise CapabilityError(
+            "IBM probe does not match the discovered calibration metadata"
+        )
     coupling = CouplingMap(device.qubit_count, sorted(device.cz_edges))
     for snapshot in snapshots:
         if snapshot.extensions.get(PROJECTED_TOPOLOGY) != coupling.topology_identity:

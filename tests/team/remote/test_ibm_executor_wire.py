@@ -385,6 +385,13 @@ class _QualifiedTransport(_ProbeBackend):
     def get_json(self, url, headers, timeout):
         if "/jobs/" in url:
             self.job_reads += 1
+        if url.endswith("exclude_params=false"):
+            details = super().get_json(
+                url.replace("exclude_params=false", "exclude_params=true"),
+                headers,
+                timeout,
+            )
+            return {**details, "params": self.request["params"]}
         return super().get_json(url, headers, timeout)
 
 
@@ -778,3 +785,124 @@ def test_public_ibm_target_rejects_stale_snapshot_without_network() -> None:
     ):
         pytest.fail("a stale snapshot must not bind")
     assert transport.requests == []
+
+
+@pytest.mark.parametrize("mode", ("static", "dynamic"))
+def test_ibm_probe_cli_exports_only_verified_snapshot(
+    probe_cli, tmp_path, capsys, mode
+):
+    from flagquantum.compute.remote.qpu import ibm_executor_target
+    from flagquantum.core.target_capabilities import TargetCapabilitySnapshot
+
+    transport = _QualifiedTransport("static" if mode == "static" else None)
+    environment = {
+        "IBM_QUANTUM_CRN": "fixture-instance",
+        "IBM_QUANTUM_API_KEY": "fixture-api-key",
+    }
+    journal = tmp_path / "probe.json"
+    capability_file = tmp_path / "capabilities.json"
+    exported = tmp_path / "qualified.json"
+    now = datetime.now(timezone.utc)
+    candidate = _public_ibm_snapshot(transport, now)
+    extensions = candidate.to_dict()["extensions"]
+    del extensions[_TARGET_EXTENSION]
+    candidate = replace(candidate, snapshot_id="", extensions=extensions)
+    capability_file.write_text(json.dumps(candidate.to_dict()))
+
+    def run(*args):
+        return probe_cli.main(list(args), environment=environment, transport=transport)
+
+    journal_args = ("--journal", str(journal))
+    export = (
+        "snapshot",
+        *journal_args,
+        "--capabilities",
+        str(capability_file),
+        "--output",
+        str(exported),
+    )
+    assert (
+        run(
+            "submit",
+            "--backend",
+            "ibm_fez",
+            "--calibration-id",
+            "cal-ibm",
+            "--mode",
+            mode,
+            *journal_args,
+        )
+        == 0
+    )
+    assert run(*export) == 1 and not exported.exists()
+    assert run("resume", *journal_args) == 0
+    accepted_record = json.loads(journal.read_text())
+    assert accepted_record["passed"] is True
+
+    # A result digest is locally reproducible and cannot by itself prove that
+    # the rows came from the job. The export rereads the provider result.
+    edited = json.loads(journal.read_text())
+    edited["classified_rows"]["out"][0][0] ^= 1
+    edited["result_sha256"] = probe_cli._result_digest(edited["classified_rows"])
+    journal.write_text(json.dumps(edited))
+    assert run(*export) == 1 and not exported.exists()
+    assert "job readback does not match" in capsys.readouterr().err
+    journal.write_text(json.dumps(accepted_record))
+
+    circuits = transport.request["params"]["quantum_program"]["circuits"]
+    original_qpy = circuits["b64_data"]
+    circuits["b64_data"] = _encoded(b"another payload")
+    assert run(*export) == 1 and not exported.exists()
+    assert "input does not match the qualified QPY" in capsys.readouterr().err
+    circuits["b64_data"] = original_qpy
+
+    # An expired capability declaration cannot be refreshed by an old journal.
+    expired = replace(
+        candidate,
+        snapshot_id="",
+        captured_at="2026-01-01T00:00:00+00:00",
+        valid_until="2026-01-01T01:00:00+00:00",
+    )
+    capability_file.write_text(json.dumps(expired.to_dict()))
+    assert run(*export) == 1 and not exported.exists()
+    assert "capability snapshot is not current" in capsys.readouterr().err
+    capability_file.write_text(json.dumps(candidate.to_dict()))
+    assert run(*export) == 0 and transport.submissions == 1
+
+    qualified = TargetCapabilitySnapshot.from_dict(json.loads(exported.read_text()))
+    assert qualified.facts == candidate.facts
+    assert qualified.valid_until == candidate.valid_until
+    proof = qualified.extensions[_TARGET_EXTENSION]["probe"]
+    assert proof["mode"] == mode and proof["job_id"] == "qualification-job"
+    assert proof["qpy_sha256"] == accepted_record["qpy_sha256"]
+    assert proof["result_sha256"] == accepted_record["result_sha256"]
+    assert "fixture-iam-token" not in exported.read_text()
+    assert "fixture-instance" not in exported.read_text()
+    args = {"backend": "ibm_fez", "token": "fixture-iam-token", "transport": transport}
+    qualified_mode = {f"{mode}_snapshot": qualified}
+    with ibm_executor_target(
+        **args, service_crn="fixture-instance", **qualified_mode
+    ) as target:
+        assert target == "ibm-quantum:ibm_fez"
+    with (
+        pytest.raises(CapabilityError, match="mode or service instance"),
+        ibm_executor_target(**args, service_crn="wrong-instance", **qualified_mode),
+    ):
+        pytest.fail("a proof for another instance must not bind")
+    other_mode = "dynamic" if mode == "static" else "static"
+    with (
+        pytest.raises(CapabilityError, match="mode or service instance"),
+        ibm_executor_target(
+            **args,
+            service_crn="fixture-instance",
+            **{f"{other_mode}_snapshot": qualified},
+        ),
+    ):
+        pytest.fail("a proof for the other mode must not bind")
+    transport.properties["last_update_date"] = "2026-12-08T01:10:00Z"
+    with (
+        pytest.raises(CapabilityError, match="discovered calibration metadata"),
+        ibm_executor_target(**args, service_crn="fixture-instance", **qualified_mode),
+    ):
+        pytest.fail("a proof for different calibration metadata must not bind")
+    assert transport.submissions == 1

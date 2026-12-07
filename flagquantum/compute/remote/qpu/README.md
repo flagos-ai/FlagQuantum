@@ -193,3 +193,24 @@ reads device configuration, calibration and status. A call to `fq.run` submits
 the physical program. The compiler, QPY writer and result reader use
 FlagQuantum and the standard-library transport. Qiskit and Cirq are optional
 comparison tools for this route.
+
+### Exporting an IBM capability snapshot
+
+The qualification tool can attach a passing probe to an operator-supplied
+capability snapshot. Supply the device version, calibration ID, topology and
+operation facts in that snapshot. The probe attests the observed transport and
+readback for its execution mode. The supplied capability facts and validity
+window remain in force.
+
+After the probe journal is complete, run:
+
+```bash
+python tools/validation/qualify_ibm_executor.py snapshot \
+  --journal device-probe.json --capabilities device-capabilities.json \
+  --output qualified-static-target.json
+```
+
+The command reads the calibration and the existing job again, verifies the
+physical probe and result rows, and writes a new snapshot. Use that file as
+`static_snapshot` or `dynamic_snapshot` according to the probe mode. The same
+mode, service instance, region and calibration metadata are checked on bind.

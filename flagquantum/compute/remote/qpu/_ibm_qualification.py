@@ -116,6 +116,7 @@ def _prepare_ibm_qualification_probe(
     device: _IbmDeviceBinding,
     *,
     mode: Literal["static", "dynamic"],
+    captured: datetime | None = None,
 ) -> _IbmPreparedProbe:
     if mode not in ("static", "dynamic"):
         raise ValueError("invalid IBM qualification probe")
@@ -128,7 +129,7 @@ def _prepare_ibm_qualification_probe(
             "IBM device does not advertise the qualification feedback operations"
         )
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(timezone.utc) if captured is None else captured
     snapshot = _compilation_snapshot(device, now)
     coupling = CouplingMap(device.qubit_count, sorted(device.cz_edges))
     compiler = _prepare_upstream_compiler(
