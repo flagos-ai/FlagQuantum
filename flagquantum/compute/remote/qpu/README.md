@@ -220,6 +220,10 @@ separately and serialized using `CircuitIR.to_json()`. Pass the restored
 `CircuitIR` to `fq.run` under the matching qualified snapshot. FlagQuantum
 checks the physical result against the original source and selected layout
 before submitting, and returns the measurement in the requested logical order.
+Within the same binding, the latest verified static result is reused if its
+contents still match. A different binding recompiles the original source.
+Every execution still checks the capability snapshot and verifies the device
+artifact and readout.
 For a circuit without a measurement request, `fq.compile` returns a unitary
 with restored wire order.
 

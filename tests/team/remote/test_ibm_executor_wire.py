@@ -18,6 +18,7 @@ from flagquantum.compiler.artifacts.upstream_feedback_artifact import (
 )
 from flagquantum.compiler.artifacts.upstream_static_compilation import (
     _prepare_upstream_compiler,
+    _PreparedUpstreamCompiler,
 )
 from flagquantum.compiler.construction.dynamic import (
     conditional_instruction,
@@ -725,10 +726,19 @@ def test_public_ibm_target_uses_existing_compile_and_run_without_sdk() -> None:
     assert transport.request["calibration_id"] == "cal-ibm"
 
 
-def test_public_ibm_static_sampling_compilation_can_round_trip() -> None:
+def test_public_ibm_static_sampling_compilation_can_round_trip(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     import flagquantum as fq
     from flagquantum.compute.remote import ibm_executor_target
     from flagquantum.core.ir import MeasurementNode
+    from flagquantum.runtime import projected_static_execution
+
+    def refuse_compilation(*args, **kwargs):
+        raise AssertionError("native compiler called")
+
+    def reject_stale_snapshot(*args, **kwargs):
+        raise ArtifactCompilationError("projected target snapshot is not current")
 
     source = CircuitIR(
         2,
@@ -766,7 +776,33 @@ def test_public_ibm_static_sampling_compilation_can_round_trip() -> None:
             ):
                 fq.run(edited, target=target)
             assert replay.request is None
-            actual = fq.run(portable, target=target)
+            with monkeypatch.context() as stage:
+                stage.setattr(
+                    _PreparedUpstreamCompiler, "_compile_word", refuse_compilation
+                )
+                with (
+                    ibm_executor_target(
+                        "ibm_fez",
+                        token="fixture-token",
+                        service_crn="fixture-crn",
+                        static_snapshot=snapshot,
+                        transport=_ProbeBackend("static"),
+                    ) as nested,
+                    pytest.raises(AssertionError, match="native compiler called"),
+                ):
+                    fq.run(portable, target=nested)
+                with monkeypatch.context() as stale:
+                    stale.setattr(
+                        projected_static_execution,
+                        "_check_freshness",
+                        reject_stale_snapshot,
+                    )
+                    with pytest.raises(
+                        ArtifactCompilationError, match="snapshot is not current"
+                    ):
+                        fq.run(portable, target=target)
+                assert replay.request is None
+                actual = fq.run(portable, target=target)
             assert (
                 expected.samples.tolist() == actual.samples.tolist() == [[1, 0]] * 256
             )

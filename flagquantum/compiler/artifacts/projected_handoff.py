@@ -111,6 +111,11 @@ def _projected_handoff_identity(
     )
 
 
+def _record_projected_handoff_proof(identity: str) -> None:
+    # Only a locally proven producer identity may bypass sender recompilation.
+    _handoff_state.proof = (getpid(), identity)
+
+
 class _ExecutableFields(TypedDict):
     producer: str
     profile: dict[str, str]
@@ -279,9 +284,8 @@ def _compile_projected_handoff(
     )
     # The native compiler just proved this source-to-output relation. Cache
     # only its exact identities, never a decision from the executable wire.
-    _handoff_state.proof = (
-        getpid(),
-        _projected_handoff_identity(source, snapshot, artifact, evidence),
+    _record_projected_handoff_proof(
+        _projected_handoff_identity(source, snapshot, artifact, evidence)
     )
     return compiled, artifact, evidence
 
@@ -359,5 +363,5 @@ def verify_projected_handoff(
         artifact, compiled, _digest(evidence.receipt), coupling, evidence.producer
     )
     if expected_producer_identity is None:
-        _handoff_state.proof = (getpid(), identity)
+        _record_projected_handoff_proof(identity)
     return compiled

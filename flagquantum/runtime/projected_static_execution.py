@@ -8,6 +8,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from datetime import datetime
 from math import remainder, tau
+from os import getpid
 from typing import TYPE_CHECKING, Protocol
 
 from ..compiler.artifacts.projected_handoff import (
@@ -17,6 +18,7 @@ from ..compiler.artifacts.projected_handoff import (
     _compile_projected_handoff,
     _prepared_target,
     _projected_handoff_identity,
+    _record_projected_handoff_proof,
 )
 from ..compiler.artifacts.upstream_static_compilation import (
     _validate_upstream_sample_source,
@@ -61,7 +63,23 @@ class _ProjectedStaticTarget:
     evaluated_at: datetime | None = None
 
 
-_bound_static_target: ContextVar[_ProjectedStaticTarget | None] = ContextVar(
+@dataclass(frozen=True)
+class _StaticSamplingProof:
+    view_hash: str
+    source: ProgramArtifactV2
+    artifact: ProgramArtifactV3
+    evidence: CompilationEvidenceBundleV5
+    producer_identity: str
+
+
+@dataclass
+class _StaticTargetBinding:
+    target: _ProjectedStaticTarget
+    pid: int | None
+    sampling_proof: _StaticSamplingProof | None = None
+
+
+_bound_static_target: ContextVar[_StaticTargetBinding | None] = ContextVar(
     "qualified_projected_static_target",
     default=None,
 )
@@ -79,27 +97,31 @@ def _bind_qualified_projected_static_target(
         raise CapabilityError(
             "projected static target topology does not match its snapshot"
         )
-    token = _bound_static_target.set(target)
+    binding = None if target is None else _StaticTargetBinding(target, getpid())
+    token = _bound_static_target.set(binding)
     try:
         yield
     finally:
+        if binding is not None:
+            binding.pid = None
+            binding.sampling_proof = None
         _bound_static_target.reset(token)
 
 
 def _resolve_qualified_projected_static_target(
     target: object,
 ) -> _ProjectedStaticTarget | None:
-    qualified = _bound_static_target.get()
-    if qualified is None or not isinstance(target, str):
+    binding = _bound_static_target.get()
+    if binding is None or not isinstance(target, str):
         return None
     provider, delimiter, device = target.partition(":")
-    identity = qualified.snapshot.target_identity
+    identity = binding.target.snapshot.target_identity
     if (
         delimiter
         and f"{provider.lower()}:{device}" == identity.target_id
         and provider.lower() == identity.provider
     ):
-        return qualified
+        return binding.target
     return None
 
 
@@ -215,6 +237,44 @@ def _verify_projected_sampling_view(submitted: CircuitIR, verified: CircuitIR) -
         )
 
 
+def _sampling_binding(target: _ProjectedStaticTarget) -> _StaticTargetBinding | None:
+    binding = _bound_static_target.get()
+    if binding is not None and binding.target is target and binding.pid == getpid():
+        return binding
+    return None
+
+
+def _reuse_projected_sampling_proof(
+    view: CircuitIR, target: _ProjectedStaticTarget
+) -> _StaticSamplingProof | None:
+    binding = _sampling_binding(target)
+    proof = None if binding is None else binding.sampling_proof
+    if proof is not None and view.content_hash == proof.view_hash:
+        _check_freshness(target.snapshot, target.evaluated_at)
+        _check_topology(target.snapshot, target.coupling)
+        return proof
+    return None
+
+
+def _remember_projected_sampling_proof(
+    view: CircuitIR,
+    target: _ProjectedStaticTarget,
+    source: ProgramArtifactV2,
+    artifact: ProgramArtifactV3,
+    evidence: CompilationEvidenceBundleV5,
+) -> None:
+    binding = _sampling_binding(target)
+    if binding is not None:
+        # Artifacts and the fingerprint are independent of the mutable CircuitIR view.
+        binding.sampling_proof = _StaticSamplingProof(
+            view.content_hash,
+            source,
+            artifact,
+            evidence,
+            _projected_handoff_identity(source, target.snapshot, artifact, evidence),
+        )
+
+
 def _compile_projected_static(
     program: CircuitIR,
     target: _ProjectedStaticTarget,
@@ -226,7 +286,11 @@ def _compile_projected_static(
         submitted, target, target_qubits
     )
     if program.measurements:
-        _, compiled, artifact, _ = _build_projected_static(
+        if submitted is not program and _reuse_projected_sampling_proof(
+            submitted, target
+        ):
+            return submitted
+        source, compiled, artifact, evidence = _build_projected_static(
             program, target, target_qubits
         )
         view = _projected_sampling_view(
@@ -234,6 +298,7 @@ def _compile_projected_static(
         )
         if submitted is not program:
             _verify_projected_sampling_view(submitted, view)
+        _remember_projected_sampling_proof(view, target, source, artifact, evidence)
         return view
     _check_freshness(target.snapshot, target.evaluated_at)
     _check_topology(target.snapshot, target.coupling)
@@ -311,14 +376,30 @@ def _execute_projected_static(
     if name is not None and (not isinstance(name, str) or not name.strip()):
         raise ValueError("remote execution name must be a non-empty string")
     output, wires = _projected_output(outputs, program.n_wires)
-    source, compiled, artifact, evidence = _build_projected_static(
-        program, target, target_qubits
+    proof = (
+        None
+        if submitted is program
+        else _reuse_projected_sampling_proof(submitted, target)
     )
-    if submitted is not program:
-        view = _projected_sampling_view(
-            program, target, target_qubits, compiled, artifact
+    if proof is None:
+        source, compiled, artifact, evidence = _build_projected_static(
+            program, target, target_qubits
         )
-        _verify_projected_sampling_view(submitted, view)
+        if submitted is not program:
+            view = _projected_sampling_view(
+                program, target, target_qubits, compiled, artifact
+            )
+            _verify_projected_sampling_view(submitted, view)
+            _remember_projected_sampling_proof(view, target, source, artifact, evidence)
+        expected_producer_identity = _projected_handoff_identity(
+            source, target.snapshot, artifact, evidence
+        )
+    else:
+        source, artifact, evidence = proof.source, proof.artifact, proof.evidence
+        expected_producer_identity = proof.producer_identity
+        # The cache is scoped to the target binding. Restore the sender's
+        # local proof even if an unrelated compilation replaced its thread slot.
+        _record_projected_handoff_proof(expected_producer_identity)
     identity = target.snapshot.target_identity
     request = prepare_artifact_deployment(
         artifact,
@@ -332,9 +413,6 @@ def _execute_projected_static(
     )
     # The adapter must transfer this expected identity independently of the
     # executable and its evidence if it wants to use the fast receiver path.
-    expected_producer_identity = _projected_handoff_identity(
-        source, target.snapshot, artifact, evidence
-    )
     result = target.adapter.run_admitted(
         request,
         source=source,
