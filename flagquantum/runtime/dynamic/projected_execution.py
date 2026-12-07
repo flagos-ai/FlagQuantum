@@ -11,6 +11,7 @@ from ...errors import CapabilityError
 from ..projected_outputs import _project_execution_result, _projected_output
 
 if TYPE_CHECKING:
+    from ...core.ir.circuit import CircuitIR
     from ...core.measurement import OutputRequest
     from ...dynamic import DynamicCircuit
     from ..results import ExecutionResult
@@ -55,7 +56,7 @@ def _resolve_qualified_projected_target(
 
 
 def _execute_projected_dynamic(
-    circuit: DynamicCircuit,
+    circuit: DynamicCircuit | CircuitIR,
     target: _ProjectedDynamicTarget,
     *,
     outputs: OutputRequest | Sequence[OutputRequest] | None,
@@ -68,7 +69,12 @@ def _execute_projected_dynamic(
         raise ValueError("remote execution shots must be a positive integer")
     if name is not None and (not isinstance(name, str) or not name.strip()):
         raise ValueError("remote execution name must be a non-empty string")
-    output, wires = _projected_output(outputs, circuit.n_qubits)
+    from ...core.ir.circuit import CircuitIR
+
+    logical_width = (
+        circuit.n_wires if isinstance(circuit, CircuitIR) else circuit.n_qubits
+    )
+    output, wires = _projected_output(outputs, logical_width)
     result = deploy_dynamic_circuit(
         circuit,
         target.adapter,
@@ -76,4 +82,4 @@ def _execute_projected_dynamic(
         name=name or "flagquantum_dynamic_job",
         shots=shots,
     )
-    return _project_execution_result(result, output, wires, shots, circuit.n_qubits)
+    return _project_execution_result(result, output, wires, shots, logical_width)

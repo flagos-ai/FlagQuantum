@@ -13,7 +13,9 @@ import flagquantum.errors as fqe
 from flagquantum.compute.remote.package import CloudBackendProfile
 from flagquantum.core.target_capabilities import TargetCapabilitySnapshot
 from flagquantum.dynamic import DynamicCircuit
+from flagquantum.runtime.dynamic import projected_execution
 from flagquantum.runtime.dynamic.conformance import DynamicFeatureSet
+from flagquantum.runtime.dynamic.projected_deployment import _ProjectedDynamicTarget
 from flagquantum.runtime.dynamic.remote_capabilities import dynamic_remote_snapshot
 from flagquantum.runtime.dynamic.remote_preflight import (
     evaluate_dynamic_remote_preflight,
@@ -181,6 +183,37 @@ def test_experimental_assessment_and_stable_refusal_share_one_matcher() -> None:
     with pytest.raises(fqe.CapabilityError) as raised:
         fq.run(circuit, target="quafu:Baihua", shots=8)
     assert str(raised.value).endswith(", ".join(report.blockers))
+
+
+def test_qualified_dynamic_execution_preserves_direct_circuit_ir(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    snapshot = _declared_snapshot()
+    profile = CloudBackendProfile(
+        provider=snapshot.target_identity.provider,
+        name="iqm-test-device",
+        n_qubits=8,
+    )
+    qualified = _ProjectedDynamicTarget(profile, snapshot, object(), _AT)
+    target = snapshot.target_identity.target_id
+    source = _feedback_program().to_ir()
+    marker = object()
+
+    def execute_dynamic(circuit, destination, **kwargs):
+        assert circuit is source
+        assert destination is qualified
+        assert kwargs["shots"] == 8
+        return marker
+
+    monkeypatch.setattr(
+        projected_execution, "_execute_projected_dynamic", execute_dynamic
+    )
+    with projected_execution._bind_qualified_projected_target(qualified):
+        assert fq.run(source, target=target, shots=8) is marker
+        with pytest.raises(TypeError, match="selects the native compiler"):
+            fq.run(source, compiler="qiskit", target=target, shots=8)
+    with pytest.raises(TypeError, match="requires both compiler and target"):
+        fq.run(source, target=target, shots=8)
 
 
 def test_local_dynamic_execution_and_static_remote_dispatch_are_not_reclassified(

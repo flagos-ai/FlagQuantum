@@ -380,13 +380,27 @@ def run(
     dynamic_circuit_type = import_module(
         ".runtime.dynamic.circuit", __package__
     ).DynamicCircuit
+    projected = sys.modules.get("flagquantum.runtime.dynamic.projected_execution")
+    qualified_target = (
+        None
+        if projected is None
+        else projected._resolve_qualified_projected_target(target)
+    )
+    dynamic_ir = None
     if isinstance(program_or_plan, dynamic_circuit_type):
         dynamic_ir = import_module(".core.ir.circuit", __package__).ensure_circuit_ir(
             program_or_plan
         )
+    elif qualified_target is not None:
+        from .core.ir.circuit import CircuitIR
+
+        if isinstance(program_or_plan, CircuitIR):
+            dynamic_ir = program_or_plan
+    if dynamic_ir is not None:
         classical_control = import_module(".core.classical.control", __package__)
         has_dynamic_semantics = any(
-            classical_control.is_classical_control_instruction(instruction)
+            instruction.metadata
+            and classical_control.is_classical_control_instruction(instruction)
             for instruction in dynamic_ir.instructions
         )
         if has_dynamic_semantics:
@@ -403,15 +417,6 @@ def run(
                     outputs=outputs,
                 )
             if terminal_measurement is None:
-                # A qualified adapter has already loaded and bound its route.
-                projected = sys.modules.get(
-                    "flagquantum.runtime.dynamic.projected_execution"
-                )
-                qualified_target = (
-                    None
-                    if projected is None
-                    else projected._resolve_qualified_projected_target(target)
-                )
                 if projected is not None and qualified_target is not None:
                     if (
                         compiler not in (None, "flagquantum")

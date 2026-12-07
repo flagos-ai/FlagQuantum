@@ -177,7 +177,7 @@ def _require_dynamic_compatibility(
 
 
 def create_dynamic_deployment_package(
-    circuit: DynamicCircuit,
+    circuit: DynamicCircuit | CircuitIR,
     *,
     backend: Any,
     name: str = "flagquantum_dynamic_job",
@@ -186,6 +186,7 @@ def create_dynamic_deployment_package(
 ) -> DeploymentPackage:
     """Build a deployable package for a dynamic circuit on a given backend.
 
+    A qualified projected target also accepts a canonical CircuitIR directly.
     A dynamic circuit carries control flow, so the backend has to support it:
     compatibility is assessed before and again after routing, because a
     coupling map that cannot host the circuit's conditionals would otherwise
@@ -203,6 +204,36 @@ def create_dynamic_deployment_package(
     """
     if int(shots) <= 0:
         raise ValueError("shots must be a positive integer")
+    from .projected_deployment import (
+        _create_projected_dynamic_deployment_package,
+        _ProjectedDynamicTarget,
+    )
+
+    if isinstance(circuit, CircuitIR):
+        if not isinstance(backend, _ProjectedDynamicTarget):
+            raise TypeError(
+                "CircuitIR deployment requires a qualified projected target"
+            )
+        from ...compiler.construction.circuit import instruction_parameter_names
+
+        if circuit.n_wires > backend.profile.n_qubits:
+            raise CapabilityError("projected_dynamic_target_incompatible")
+        state_dimension = 2**circuit.n_wires
+        if (
+            circuit.shape not in ((state_dimension,), (1, state_dimension))
+            or circuit.metadata.get("batch_size", 1) != 1
+        ):
+            raise ValueError("dynamic hardware deployment requires one circuit")
+        if circuit.observables or circuit.measurements:
+            raise CapabilityError(
+                "dynamic hardware output must be requested at execution"
+            )
+        if instruction_parameter_names(circuit.instructions):
+            raise ValueError("dynamic deployment requires all parameters to be bound")
+        return _create_projected_dynamic_deployment_package(
+            circuit.validate(), backend, name=name, shots=int(shots), metadata=metadata
+        )
+
     if circuit.bsz != 1 or circuit._inputs is not None:
         raise ValueError(
             "dynamic hardware deployment requires one circuit with the default "
@@ -210,11 +241,6 @@ def create_dynamic_deployment_package(
         )
     if circuit.parameter_names:
         raise ValueError("dynamic deployment requires all parameters to be bound")
-    from .projected_deployment import (
-        _create_projected_dynamic_deployment_package,
-        _ProjectedDynamicTarget,
-    )
-
     if isinstance(backend, _ProjectedDynamicTarget):
         return _create_projected_dynamic_deployment_package(
             circuit.to_ir(),
@@ -294,7 +320,7 @@ def create_dynamic_deployment_package(
 
 
 def deploy_dynamic_circuit(
-    circuit: DynamicCircuit,
+    circuit: DynamicCircuit | CircuitIR,
     provider: Any,
     *,
     backend: Any,
