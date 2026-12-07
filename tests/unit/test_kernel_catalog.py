@@ -13,6 +13,9 @@ from flagquantum.simulation.kernels.catalog import (
     IMPLEMENTATIONS,
     KERNEL_DEVICES,
     SEMANTICS,
+    KernelPrecision,
+    KernelRequest,
+    match_kernel_implementations,
     validate_catalog,
 )
 from tools.architecture.source_relocations import source_path
@@ -116,11 +119,59 @@ def test_catalog_covers_every_triton_wrapper() -> None:
             continue
         module_suffix = ".".join(relative.with_suffix("").parts)
         module = f"flagquantum.simulation.kernels.triton.{module_suffix}"
+        tree = _module_tree(module)
+        launchers = {symbol for path, symbol in cataloged if path == module}
+        facade_names = {
+            function.name
+            for function in tree.body
+            if isinstance(function, ast.FunctionDef)
+            and function.name not in launchers
+            and any(
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id in launchers
+                for node in ast.walk(function)
+            )
+        }
         exported.update(
-            (module, symbol) for symbol in _literal_all(_module_tree(module))
+            (module, symbol) for symbol in _literal_all(tree) - facade_names
         )
 
     assert cataloged == exported
+
+
+@pytest.mark.parametrize(
+    ("implementation_id", "direction", "matches"),
+    (
+        ("FQKI-TRITON-SV-010-A", "forward", True),
+        ("FQKI-TRITON-MPS-003-A", "forward", True),
+        ("FQKI-TRITON-MPS-003-A", "backward", False),
+        ("FQKI-TRITON-NUM-001-A", "backward", True),
+        ("FQKI-TRITON-NUM-002-A", "backward", True),
+    ),
+)
+def test_catalog_matches_only_the_verified_arithmetic(
+    implementation_id, direction, matches
+) -> None:
+    implementation = next(
+        item for item in IMPLEMENTATIONS if item.implementation_id == implementation_id
+    )
+    assert isinstance(implementation.precision, KernelPrecision)
+    request = KernelRequest(
+        semantic_id=implementation.semantic_id,
+        device="cuda",
+        dtype="complex64",
+        layout=implementation.layouts[0],
+        direction=direction,
+        precision=implementation.precision,
+    )
+    assert match_kernel_implementations(request).matched == matches
+    requested_fp64 = replace(implementation.precision, compute_dtype="float64")
+    result = match_kernel_implementations(replace(request, precision=requested_fp64))
+    assert not result.matched
+    (rejected,) = result.rejections
+    assert rejected.implementation == implementation
+    assert {reason.code for reason in rejected.mismatches} == {"precision"}
 
 
 def test_cataloged_simulation_launches_use_registered_entry_points() -> None:

@@ -14,6 +14,23 @@ source of truth for the standalone TritonQ repository. The
 [TritonQ synchronization plan](../../../docs/development/migration/tritonq-extraction-plan.md)
 defines the source layout and downstream sync from FlagQuantum to TritonQ.
 
+## Standalone operation entry points
+
+The mirrored numerical API exposes `statevector.diagonal.apply`,
+`mps.one_site.apply_gate`, `numerics.complex_bmm.matmul`, and
+`numerics.complex_bmm.matmul_layout`. The catalog keeps the existing exact
+launcher records. Precision-aware matching uses the operand and output types
+with compute and accumulator types for the requested direction. MPS declares
+FP32 forward arithmetic; its existing PyTorch backward has no fixed
+accumulator declaration.
+
+With a local TritonQ checkout, run
+`python tests/unit/tritonq_package_check.py /path/to/tritonq` to build a
+source distribution and install its wheel in isolation. Add `--cuda` in a
+PyTorch/Triton CUDA environment to validate the installed operations against
+PyTorch references. The check uses the downstream packaging metadata and does
+not modify either checkout.
+
 ## Catalog model
 
 The catalog has two layers:

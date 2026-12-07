@@ -6,6 +6,19 @@ from .schema import (
     KernelDirection,
     KernelImplementation,
     KernelMaturity,
+    KernelPrecision,
+)
+
+_COMPLEX64_FP32 = KernelPrecision(
+    operand_dtypes=("complex64", "complex64"),
+    output_dtype="complex64",
+    compute_dtype="float32",
+)
+_COMPLEX64_FP32_ACCUMULATION = KernelPrecision(
+    operand_dtypes=("complex64", "complex64"),
+    output_dtype="complex64",
+    compute_dtype="float32",
+    accumulator_dtype="float32",
 )
 
 
@@ -20,6 +33,8 @@ def _triton(
     addressing: tuple[str, ...] = ("local",),
     maturity: KernelMaturity = "experimental",
     internal_fallback: bool = False,
+    precision: KernelPrecision | None = None,
+    backward_precision: KernelPrecision | None = None,
 ) -> KernelImplementation:
     return KernelImplementation(
         implementation_id=implementation_id,
@@ -34,6 +49,8 @@ def _triton(
         addressing=addressing,
         maturity=maturity,
         internal_fallback=internal_fallback,
+        precision=precision,
+        backward_precision=backward_precision,
     )
 
 
@@ -166,6 +183,7 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
         "apply_complex64_local_diagonal",
         layouts=("flat_statevector", "diagonal_operator"),
         maturity="provisional",
+        precision=_COMPLEX64_FP32,
     ),
     _triton(
         "FQKI-TRITON-SV-011-A",
@@ -276,6 +294,7 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
         directions=("forward", "backward"),
         maturity="provisional",
         internal_fallback=True,
+        precision=_COMPLEX64_FP32_ACCUMULATION,
     ),
     _triton(
         "FQKI-TRITON-MPS-004-A",
@@ -361,6 +380,8 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
         layouts=("batched_matrix",),
         directions=("forward", "backward"),
         internal_fallback=True,
+        precision=_COMPLEX64_FP32_ACCUMULATION,
+        backward_precision=_COMPLEX64_FP32_ACCUMULATION,
     ),
     _triton(
         "FQKI-TRITON-NUM-002-A",
@@ -370,6 +391,8 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
         layouts=("explicit_strided_batch",),
         directions=("forward", "backward"),
         internal_fallback=True,
+        precision=_COMPLEX64_FP32_ACCUMULATION,
+        backward_precision=_COMPLEX64_FP32_ACCUMULATION,
     ),
     _flagtree(
         "FQKI-FLAGTREE-SV-001-A",
