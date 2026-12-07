@@ -5,6 +5,15 @@ prune examples
 prune .fq_jax_cache
 prune .pytest_cache
 include CITATION.cff
+include flagquantum/compiler/rust/Cargo.toml flagquantum/compiler/rust/Cargo.lock
+recursive-include flagquantum/compiler/rust/src *.rs
+prune flagquantum/compiler/rust/target
+include flagquantum/compiler/upstream_rust/Cargo.toml flagquantum/compiler/upstream_rust/Cargo.lock
+include flagquantum/compiler/upstream_rust/build.rs
+include flagquantum/compiler/upstream_rust/LICENSE flagquantum/compiler/upstream_rust/LICENSE-mimalloc.txt
+recursive-include flagquantum/compiler/upstream_rust/src *.rs
+graft flagquantum/compiler/upstream_rust/vendor/qiskit
+prune flagquantum/compiler/upstream_rust/target
 recursive-include flagquantum/simulation/kernels/native_cpu/csrc *.cpp *.h
 recursive-include flagquantum/simulation/stabilizer/csrc *.cc *.cpp *.h *.inl *.json *.md LICENSE
 recursive-include flagquantum/qec/decoders/csrc *.cc *.cpp *.h *.inl *.json LICENSE
@@ -16,3 +25,7 @@ global-exclude *.ckpt
 global-exclude *.safetensors
 global-exclude *.pt
 global-exclude *.pth
+
+include docs/development/PROJECTED_ARTIFACT_PLAIN_REPLAY_ADR.md
+
+include tools/validation/qualify_ibm_executor.py

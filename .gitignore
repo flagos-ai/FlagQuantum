@@ -88,3 +88,4 @@ artifacts/benchmarks/smoke/hardware-certification-*/
 # evidence, and none has ever been tracked. Leaving this unignored means a bare
 # `git add -A` sweeps ~140 of them into whichever commit is next.
 /.scratch/
+/flagquantum/compiler/rust/target/

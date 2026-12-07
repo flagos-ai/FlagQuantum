@@ -24,6 +24,41 @@ _SPARSE_BLOSSOM_NAME = "flagquantum.qec.decoders._sparse_blossom"
 _EMBEDDED_STIM_CSRCDIR = Path("flagquantum/simulation/stabilizer/csrc")
 _SPARSE_BLOSSOM_CSRCDIR = Path("flagquantum/qec/decoders/csrc")
 _BUILD_EMBEDDED_STIM = os.environ.get("FQ_BUILD_EMBEDDED_STIM") == "1"
+_BUILD_RUST_COMPILER = os.environ.get("FQ_BUILD_RUST_COMPILER") == "1"
+_BUILD_UPSTREAM_COMPILER = os.environ.get("FQ_BUILD_UPSTREAM_COMPILER") == "1"
+
+rust_compiler_options: dict[str, Any] = {}
+if _BUILD_RUST_COMPILER or _BUILD_UPSTREAM_COMPILER:
+    from setuptools_rust import RustExtension
+
+    rust_environment = None
+    if _BUILD_UPSTREAM_COMPILER:
+        rust_environment = os.environ.copy()
+        for target in ("aarch64-apple-darwin", "x86_64-apple-darwin"):
+            flags = f"CFLAGS_{target}"
+            # Use pthread keys so the allocator can coexist with Qiskit's copy.
+            rust_environment[flags] = f"{rust_environment.get(flags, '')} -DMI_HAS_TLS_SLOT=0".strip()
+    rust_extensions = []
+    if _BUILD_RUST_COMPILER:
+        rust_extensions.append(
+            RustExtension(
+                "flagquantum.compiler._rust",
+                path="flagquantum/compiler/rust/Cargo.toml",
+                cargo_manifest_args=["--locked"],
+                env=rust_environment,
+            )
+        )
+    if _BUILD_UPSTREAM_COMPILER:
+        rust_extensions.append(
+            RustExtension(
+                "flagquantum.compiler._upstream_compiler",
+                path="flagquantum/compiler/upstream_rust/Cargo.toml",
+                cargo_manifest_args=["--locked"],
+                features=["wheel-mimalloc"],
+                env=rust_environment,
+            )
+        )
+    rust_compiler_options["rust_extensions"] = rust_extensions
 
 
 class _BuildPython(build_py):
@@ -33,6 +68,16 @@ class _BuildPython(build_py):
         for generated in (Path(self.build_lib) / "flagquantum").rglob("*.py"):
             if generated.resolve() not in expected:
                 generated.unlink()
+        # The wheel staging directory can be reused after a mixed build.
+        compiler = Path(self.build_lib) / "flagquantum/compiler"
+        for enabled, name in (
+            (_BUILD_RUST_COMPILER, "_rust"),
+            (_BUILD_UPSTREAM_COMPILER, "_upstream_compiler"),
+        ):
+            if not enabled:
+                for extension in compiler.glob(f"{name}.*"):
+                    if extension.suffix in {".so", ".pyd"}:
+                        extension.unlink()
         if _BUILD_EMBEDDED_STIM:
             marker = (
                 Path(self.build_lib)
@@ -394,4 +439,5 @@ setup(
         "build_py": _BuildPython,
     },
     options={"bdist_wheel": {"py_limited_api": "cp310"}},
+    **rust_compiler_options,
 )

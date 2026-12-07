@@ -1,0 +1,30 @@
+[package]
+name = "flagquantum-upstream-compiler"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+name = "_upstream_compiler"
+crate-type = ["cdylib"]
+
+[features]
+wheel-mimalloc = ["dep:mimalloc"]
+
+[dependencies]
+anyhow = "1"
+hashbrown = "0.15.5"
+indexmap = "2"
+mimalloc = { version = "=0.1.52", features = ["local_dynamic_tls"], optional = true }
+ndarray = "0.17"
+num-complex = "0.4"
+pyo3 = { version = "0.29", features = ["abi3-py310", "extension-module", "num-complex"] }
+qiskit-circuit = { path = "vendor/qiskit/crates/circuit" }
+qiskit-transpiler = { path = "vendor/qiskit/crates/transpiler" }
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = "none"

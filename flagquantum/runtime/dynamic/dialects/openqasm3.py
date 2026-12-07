@@ -1,8 +1,11 @@
 """Standard OpenQASM 3 dynamic dialect implementation."""
 
+from collections.abc import Iterable, Iterator
+from itertools import groupby
 from typing import Any
 
 from flagquantum.core.classical.dataflow import parse_classical_xor
+from flagquantum.core.ir.circuit import Instruction
 from flagquantum.dynamic import DynamicCircuit
 
 from .._conditions import (
@@ -18,14 +21,40 @@ def export_dynamic_qasm3(circuit: DynamicCircuit) -> str:
 
     if not isinstance(circuit, DynamicCircuit):
         raise TypeError("dynamic QASM export requires DynamicCircuit")
-    classical_width = _classical_width(circuit)
+    lines = _dynamic_qasm3_lines(
+        circuit._instructions, n_qubits=circuit.n_qubits, classical_width=_classical_width(circuit),
+    )
+    return "\n".join(lines) + "\n"
+
+
+def _dynamic_qasm3_lines(
+    instructions: Iterable[Instruction], *, n_qubits: int, classical_width: int,
+) -> list[str]:
     lines = [
         "OPENQASM 3.0;",
         'include "stdgates.inc";',
-        f"qubit[{circuit.n_qubits}] q;",
+        f"qubit[{n_qubits}] q;",
         *([f"bit[{classical_width}] c;"] if classical_width else []),
     ]
-    for instruction in circuit._instructions:
+    for group, rows in groupby(_statements(instructions), key=lambda row: row[0]):
+        if group is None:
+            lines.extend(
+                statement if expression is None else f"if ({expression}) {{ {statement} }}"
+                for _, statement, expression in rows
+            )
+        else:
+            # A compiler-owned block contains gates that read the same predicate.
+            # No statement in this block can change it before the branch joins.
+            lines.append(f"if ({group[1]}) {{")
+            lines.extend(f"  {statement}" for _, statement, _ in rows)
+            lines.append("}")
+    return lines
+
+
+def _statements(
+    instructions: Iterable[Instruction],
+) -> Iterator[tuple[tuple[int, str] | None, str, str | None]]:
+    for instruction in instructions:
         wire_text = ", ".join(f"q[{wire}]" for wire in instruction.wires)
         if instruction.name == "classical_xor":
             operation = parse_classical_xor(instruction)
@@ -49,6 +78,7 @@ def export_dynamic_qasm3(circuit: DynamicCircuit) -> str:
                 )
             statement = f"{instruction.name}{params} {wire_text};"
         clauses = _instruction_condition_clauses(instruction)
+        expression = None
         if clauses:
             # Each clause is one conjunction and the program fires on any of them.
             # A single clause is written bare so that the one-conjunction export
@@ -65,9 +95,15 @@ def export_dynamic_qasm3(circuit: DynamicCircuit) -> str:
                 if len(texts) == 1
                 else " || ".join(f"({text})" for text in texts)
             )
-            statement = f"if ({expression}) {{ {statement} }}"
-        lines.append(statement)
-    return "\n".join(lines) + "\n"
+        anchor = instruction.metadata.get("routing_branch_anchor")
+        group = (
+            (anchor, expression)
+            if type(anchor) is int
+            and expression is not None
+            and instruction.name not in {"classical_xor", "measure", "reset"}
+            else None
+        )
+        yield group, statement, expression
 
 
 def export_dynamic_qasm3_for_backend(circuit: DynamicCircuit, backend: Any) -> str:

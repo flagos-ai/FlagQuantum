@@ -82,9 +82,10 @@ from __future__ import annotations
 
 import cmath
 import math
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
-from typing import Any
+from importlib import import_module
+from typing import Any, cast
 
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.operators.schema import canonical_opcode
@@ -104,6 +105,18 @@ from .one_qubit_synthesis import (
 
 #: A 2x2 matrix of Python complex numbers, rows first.
 Matrix = list[list[complex]]
+
+_FlatMatrix = tuple[complex, complex, complex, complex]
+_RustRunProduct = Callable[[list[_FlatMatrix]], _FlatMatrix]
+_rust_run_product: _RustRunProduct | None
+try:
+    _rust = import_module(".._rust", __package__)
+except ModuleNotFoundError as exc:
+    if exc.name != "flagquantum.compiler._rust":
+        raise
+    _rust_run_product = None
+else:
+    _rust_run_product = cast(_RustRunProduct, _rust.multiply_one_qubit_run)
 
 #: Every opcode `one_qubit_synthesis` tabulates a Euler triple for. This is the
 #: declared single-qubit unitary set, and it is the set that can join a fold.
@@ -481,17 +494,25 @@ def collapse_one_qubit_runs(ir: CircuitIR) -> CircuitIR:
     output: list[Instruction | None] = []
     # Only open runs retain a product. Completed runs are written back at their
     # original positions, so spectator qubits and entanglers keep their order.
-    open_runs: dict[int, tuple[list[int], Matrix | None]] = {}
+    open_runs: dict[int, tuple[list[int], list[Matrix]]] = {}
 
     def close(qubits: Iterable[int]) -> None:
         for touched in qubits:
             pending = open_runs.pop(touched, None)
             if pending is None:
                 continue
-            positions, product = pending
+            positions, matrices = pending
             if len(positions) < 2:
                 continue
-            assert product is not None
+            if _rust_run_product is None:
+                product = _IDENTITY
+                for matrix in matrices:
+                    product = _matmul(matrix, product)
+            else:
+                a, b, c, d = _rust_run_product(
+                    [(row0[0], row0[1], row1[0], row1[1]) for row0, row1 in matrices]
+                )
+                product = [[a, b], [c, d]]
             replacement = _fold_run(
                 [ir.instructions[position] for position in positions],
                 preserve_u3=preserve_u3,
@@ -519,7 +540,7 @@ def collapse_one_qubit_runs(ir: CircuitIR) -> CircuitIR:
         ):
             # A fixed singleton cannot shorten. Parameterized and supplied-matrix
             # inputs still take their existing numerical validation path.
-            open_runs[wire] = [len(output)], None
+            open_runs[wire] = [len(output)], []
             output.append(instruction)
             continue
         matrix = _instruction_matrix(instruction)
@@ -528,18 +549,15 @@ def collapse_one_qubit_runs(ir: CircuitIR) -> CircuitIR:
             output.append(instruction)
             continue
         if pending is None:
-            open_runs[wire] = [len(output)], matrix
+            open_runs[wire] = [len(output)], [matrix]
         else:
-            positions, product = pending
-            if product is None:
-                product = _instruction_matrix(ir.instructions[positions[0]])
-                assert product is not None
-            if len(positions) == 1:
-                # A singleton never needs a product. On its second member,
-                # recover _run_product's exact left-associated arithmetic.
-                product = _matmul(product, _IDENTITY)
+            positions, matrices = pending
+            if not matrices:
+                first = _instruction_matrix(ir.instructions[positions[0]])
+                assert first is not None
+                matrices.append(first)
             positions.append(len(output))
-            open_runs[wire] = positions, _matmul(matrix, product)
+            matrices.append(matrix)
         output.append(instruction)
     close(tuple(open_runs))
     return replace(

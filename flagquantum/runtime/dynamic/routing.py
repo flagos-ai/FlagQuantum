@@ -11,7 +11,7 @@ def route_dynamic_circuit(
     circuit: DynamicCircuit,
     coupling_map: CouplingMap,
 ) -> DynamicCircuit:
-    """Route each gate with restored layout across every dynamic boundary."""
+    """Route a dynamic program and retain its restored-layout evidence."""
 
     if not isinstance(circuit, DynamicCircuit):
         raise TypeError("dynamic routing requires DynamicCircuit")
@@ -29,8 +29,8 @@ def route_dynamic_circuit(
     routing = dict(metadata["routing"])
     routing["dynamic_boundary_count"] = len(boundaries)
     routing["dynamic_boundary_source_indices"] = boundaries
-    routing["dynamic_boundary_mapping_policy"] = "identity_restored_per_gate"
-    routing["conditional_routing_semantics"] = "unconditional_swap_sandwich"
+    routing.setdefault("dynamic_boundary_mapping_policy", "identity_restored_per_gate")
+    routing.setdefault("conditional_routing_semantics", "unconditional_swap_sandwich")
     metadata["routing"] = routing
     routed_ir = replace(routed_ir, metadata=metadata)
     routed = DynamicCircuit(

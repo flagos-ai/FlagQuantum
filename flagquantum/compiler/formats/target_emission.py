@@ -150,13 +150,14 @@ def _emission_identity(
     *,
     profile: TargetEmissionProfile,
     payload_sha256: str,
+    source_circuit_hash: str,
     result: TargetLegalizationResult,
 ) -> str:
     payload = {
         "profile": profile.name,
         "media_type": profile.media_type,
         "payload_sha256": payload_sha256,
-        "source_circuit_hash": result.program.content_hash,
+        "source_circuit_hash": source_circuit_hash,
         "target_snapshot_id": result.target_snapshot_id,
         "target_legalization_identity": result.legalization_identity,
         "schedule_identity": result.schedule.schedule_identity,
@@ -171,6 +172,15 @@ def emit_legalized_target(
     profile: str,
 ) -> TargetEmissionResult:
     """Emit a target-legalized static program and bind deterministic evidence."""
+    return _emit_target(result, profile=profile)
+
+
+def _emit_target(
+    result: TargetLegalizationResult,
+    *,
+    profile: str,
+    fresh_circuit_hash: str | None = None,
+) -> TargetEmissionResult:
 
     if not isinstance(result, TargetLegalizationResult):
         raise TypeError("target emission requires a TargetLegalizationResult")
@@ -196,19 +206,20 @@ def emit_legalized_target(
     if result.schedule.program is not result.program:
         raise TargetEmissionError("schedule is not bound to the legalized CircuitIR")
 
-    try:
-        current_schedule = schedule_circuit_dependencies(
-            result.program,
-            target_snapshot_id=result.target_snapshot_id,
-        )
-    except ScheduleLegalizationError as error:
-        raise TargetEmissionError(
-            f"legalized CircuitIR no longer satisfies scheduling: {error}"
-        ) from error
-    if current_schedule.schedule_identity != result.schedule.schedule_identity:
-        raise TargetEmissionError(
-            "legalized CircuitIR no longer matches its scheduling evidence"
-        )
+    if fresh_circuit_hash is None:
+        try:
+            current_schedule = schedule_circuit_dependencies(
+                result.program,
+                target_snapshot_id=result.target_snapshot_id,
+            )
+        except ScheduleLegalizationError as error:
+            raise TargetEmissionError(
+                f"legalized CircuitIR no longer satisfies scheduling: {error}"
+            ) from error
+        if current_schedule.schedule_identity != result.schedule.schedule_identity:
+            raise TargetEmissionError(
+                "legalized CircuitIR no longer matches its scheduling evidence"
+            )
     _validate_semantic_profile(result)
     try:
         text = selected.emitter(result.program)
@@ -219,19 +230,32 @@ def emit_legalized_target(
     if not isinstance(text, str) or not text:
         raise TargetEmissionError(f"{selected.name} emitter returned an empty payload")
 
+    return _bind_emission(
+        result, selected, text,
+        result.program.content_hash if fresh_circuit_hash is None else fresh_circuit_hash,
+    )
+
+
+def _bind_emission(
+    result: TargetLegalizationResult,
+    selected: TargetEmissionProfile,
+    text: str,
+    source_circuit_hash: str,
+) -> TargetEmissionResult:
     payload_sha256 = hashlib.sha256(text.encode("utf-8")).hexdigest()
     return TargetEmissionResult(
         profile=selected.name,
         media_type=selected.media_type,
         text=text,
         payload_sha256=payload_sha256,
-        source_circuit_hash=result.program.content_hash,
+        source_circuit_hash=source_circuit_hash,
         target_snapshot_id=result.target_snapshot_id,
         target_legalization_identity=result.legalization_identity,
         schedule_identity=result.schedule.schedule_identity,
         emission_identity=_emission_identity(
             profile=selected,
             payload_sha256=payload_sha256,
+            source_circuit_hash=source_circuit_hash,
             result=result,
         ),
     )

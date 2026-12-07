@@ -8,6 +8,7 @@ Existing routing imports remain available as direct aliases here.
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 from typing import Any
 
@@ -155,6 +156,16 @@ def route_to_topology(
     if topology.n_qubits < ir.n_wires:
         raise ValueError("Coupling map has fewer qubits than the circuit.")
     path_cache_before = topology.path_cache_info()
+    if (
+        strategy in {"restore_after_each_gate", "sabre"}
+        and isinstance(coupling_map, CouplingMap)
+        and os.environ.get("FQ_RUST_DYNAMIC_PIPELINE") == "sabre"
+    ):
+        from .dynamic_sabre import _try_route_dynamic_sabre
+
+        routed = _try_route_dynamic_sabre(ir, topology, path_cache_before=path_cache_before)
+        if routed is not None:
+            return routed
     if strategy == "persistent_layout":
         return _route_persistent_layout(
             ir,

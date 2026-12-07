@@ -6,13 +6,21 @@ import hashlib
 import json
 import math
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
 from flagquantum.core.ir.circuit import CircuitIR, Instruction, MeasurementNode
 
 from ...errors import CompilationError
 from ..formats.openqasm_gates import FIXED_GATES, PARAMETERIZED_GATES
-from ..formats.target_emission import TargetEmissionResult, emit_legalized_target
+from ..formats.target_emission import (
+    EMISSION_PROFILES,
+    TargetEmissionResult,
+    _bind_emission,
+    _emit_target,
+    _validate_semantic_profile,
+    emit_legalized_target,
+)
 from ..lowering.target_legalization import TargetLegalizationResult
 
 
@@ -51,8 +59,11 @@ _PARAMETERIZED_QASM_GATES = PARAMETERIZED_GATES
 def _reconstructed_program(
     template: CircuitIR,
     instructions: tuple[Instruction, ...],
+    *,
+    result_wires: tuple[int, ...] | None = None,
 ) -> CircuitIR:
-    result_wires = _allocated_result_wires(template)
+    if result_wires is None:
+        result_wires = _allocated_result_wires(template)
     if result_wires is None:
         measurement = MeasurementNode(
             "samples", tuple(range(template.n_wires)), shots=None
@@ -102,7 +113,9 @@ def _finite_numbers(text: str | None, *, owner: str) -> tuple[float, ...]:
     return values
 
 
-def _parse_qasm_instruction(line: str, *, n_wires: int, index: int) -> Instruction:
+def _parse_qasm_instruction(
+    line: str, *, n_wires: int, index: int, metadata: Mapping[str, object] | None = None,
+) -> Instruction:
     match = _QASM_GATE.fullmatch(line)
     if match is None:
         raise TargetConformanceError(f"OpenQASM body line {index} is not canonical")
@@ -113,13 +126,14 @@ def _parse_qasm_instruction(line: str, *, n_wires: int, index: int) -> Instructi
             f"OpenQASM body line {index} references an out-of-range wire"
         )
     values = _finite_numbers(parameter_text, owner=f"OpenQASM body line {index}")
+    gate_metadata = {} if metadata is None else metadata
 
     if inverse is not None:
         if raw_name != "sx" or values:
             raise TargetConformanceError(
                 f"OpenQASM body line {index} has an unsupported inverse modifier"
             )
-        return Instruction("sxdg", wires)
+        return Instruction("sxdg", wires, metadata=gate_metadata)
     parameter_names: tuple[str, ...]
     if raw_name == "U":
         opcode, parameter_names = "u3", ("theta", "phi", "lbd")
@@ -128,7 +142,7 @@ def _parse_qasm_instruction(line: str, *, n_wires: int, index: int) -> Instructi
             raise TargetConformanceError(
                 f"OpenQASM body line {index} gives parameters to a fixed gate"
             )
-        return Instruction(_FIXED_QASM_GATES[raw_name], wires)
+        return Instruction(_FIXED_QASM_GATES[raw_name], wires, metadata=gate_metadata)
     else:
         try:
             opcode, parameter_names = _PARAMETERIZED_QASM_GATES[raw_name]
@@ -141,7 +155,7 @@ def _parse_qasm_instruction(line: str, *, n_wires: int, index: int) -> Instructi
             f"OpenQASM body line {index} has the wrong parameter count"
         )
     return Instruction(
-        opcode, wires, params=dict(zip(parameter_names, values, strict=True))
+        opcode, wires, params=dict(zip(parameter_names, values, strict=True)), metadata=gate_metadata,
     )
 
 
@@ -150,6 +164,8 @@ def _parse_openqasm(
     *,
     profile: str,
     template: CircuitIR,
+    result_wires: tuple[int, ...] | None = None,
+    expected_native: tuple[Instruction, ...] | None = None,
 ) -> CircuitIR:
     lines = text.splitlines()
     if profile == "openqasm-2.0":
@@ -162,7 +178,8 @@ def _parse_openqasm(
         raise TargetConformanceError(f"{profile} header is not canonical")
     qreg = qreg_pattern.fullmatch(lines[2])
     creg = creg_pattern.fullmatch(lines[3])
-    result_wires = _allocated_result_wires(template)
+    if result_wires is None:
+        result_wires = _allocated_result_wires(template)
     expected_result_width = (
         template.n_wires if result_wires is None else len(result_wires)
     )
@@ -200,11 +217,22 @@ def _parse_openqasm(
                 "openqasm-3.0 projected terminal measurement is not canonical"
             )
         body = lines[4 : -len(terminal)]
-    instructions = tuple(
-        _parse_qasm_instruction(line, n_wires=n_wires, index=index)
-        for index, line in enumerate(body)
-    )
-    return _reconstructed_program(template, instructions)
+    if (
+        profile == "openqasm-3.0"
+        and expected_native is not None
+        and len(body) == len(expected_native)
+        and all(
+            _matches_native_openqasm3_gate_line(line, instruction, n_wires)
+            for line, instruction in zip(body, expected_native, strict=True)
+        )
+    ):
+        instructions = expected_native
+    else:
+        instructions = tuple(
+            _parse_qasm_instruction(line, n_wires=n_wires, index=index)
+            for index, line in enumerate(body)
+        )
+    return _reconstructed_program(template, instructions, result_wires=result_wires)
 
 
 def _qcis_wire(token: str, *, n_wires: int, index: int) -> int:
@@ -636,16 +664,19 @@ def _parse_qir(text: str, *, template: CircuitIR) -> CircuitIR:
 def _conformance_identity(
     emission: TargetEmissionResult,
     reconstructed: CircuitIR,
+    reconstructed_circuit_hash: str,
+    *,
+    projected_readout: bool = False,
 ) -> str:
     payload = {
         "emission_identity": emission.emission_identity,
         "profile": emission.profile,
         "parser": (
             "flagquantum.compiler.target_conformance.v2"
-            if _allocated_result_wires(reconstructed) is not None
+            if projected_readout or _allocated_result_wires(reconstructed) is not None
             else "flagquantum.compiler.target_conformance.v1"
         ),
-        "reconstructed_circuit_hash": reconstructed.content_hash,
+        "reconstructed_circuit_hash": reconstructed_circuit_hash,
     }
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
@@ -671,7 +702,142 @@ def verify_target_emission(
         raise TargetConformanceError(
             "target emission payload or identity evidence does not match legalization"
         )
+    return _parse_canonical_emission(expected, legalization)
 
+
+def _emit_and_verify_target(
+    legalization: TargetLegalizationResult, *, profile: str,
+    fresh_circuit_hash: str | None = None,
+) -> tuple[TargetEmissionResult, TargetConformanceResult]:
+    """Emit and parse in one call, with no externally supplied emission."""
+    emission = _emit_target(
+        legalization, profile=profile, fresh_circuit_hash=fresh_circuit_hash
+    )
+    return emission, _parse_canonical_emission(emission, legalization)
+
+
+def _native_openqasm3_gate_line(instruction: Instruction) -> str | None:
+    """Recognize the canonical spelling of a validated native gate."""
+    opcode = instruction.name
+    if opcode in {"cz", "cx"} and len(instruction.wires) == 2 and not instruction.params:
+        first, second = instruction.wires
+        return f"{opcode} q[{first}], q[{second}];"
+    if opcode in {"rx", "rz"} and len(instruction.wires) == 1 and len(instruction.params) == 1:
+        angle = instruction.params.get("theta")
+        if type(angle) is float and math.isfinite(angle):
+            (wire,) = instruction.wires
+            return f"{opcode}({angle!r}) q[{wire}];"
+    if opcode in {"sx", "x"} and len(instruction.wires) == 1 and not instruction.params:
+        (wire,) = instruction.wires
+        return f"{opcode} q[{wire}];"
+    return None
+
+
+def _matches_native_openqasm3_gate_line(
+    line: str, instruction: Instruction, n_wires: int,
+) -> bool:
+    """Recognize rows whose regular parse would recover the same native gate."""
+    return (
+        type(instruction) is Instruction
+        and instruction.matrix is None
+        and not instruction.metadata
+        and all(type(wire) is int and 0 <= wire < n_wires for wire in instruction.wires)
+        and _native_openqasm3_gate_line(instruction) == line
+    )
+
+
+def _check_native_openqasm3_word(
+    text: str,
+    program: CircuitIR,
+    *,
+    fresh_circuit_hash: str,
+) -> tuple[CircuitIR, str]:
+    """Check the full canonical text against an independently verified native word."""
+    width = program.n_wires
+    if _allocated_result_wires(program) is not None:
+        raise TargetConformanceError("native OpenQASM replay requires a restored layout")
+
+    lines = text.split("\n")
+    if (
+        width < 1
+        or len(lines) != len(program.instructions) + 5
+        or lines[:4] != [
+            "OPENQASM 3.0;", 'include "stdgates.inc";',
+            f"qubit[{width}] q;", f"bit[{width}] c;",
+        ]
+        or lines[-1] != "c = measure q;"
+    ):
+        raise TargetConformanceError("native OpenQASM registers or measurement do not replay")
+    for index, (line, instruction) in enumerate(
+        zip(lines[4:-1], program.instructions, strict=True)
+    ):
+        expected_line = _native_openqasm3_gate_line(instruction)
+        if expected_line is None:
+            raise TargetConformanceError(f"native OpenQASM gate {index} is not canonical")
+        if line != expected_line:
+            raise TargetConformanceError(f"native OpenQASM gate {index} does not replay")
+
+    canonical = _reconstructed_program(program, ())
+    if canonical.measurements == program.measurements and not program.observables:
+        return program, fresh_circuit_hash
+    canonical = replace(canonical, instructions=program.instructions)
+    return canonical, canonical.content_hash
+
+
+def _emit_and_verify_native_openqasm3(
+    legalization: TargetLegalizationResult,
+    *,
+    fresh_circuit_hash: str,
+) -> tuple[TargetEmissionResult, TargetConformanceResult]:
+    """Emit and verify the canonical device text of a compacted native word."""
+    emission = _emit_target(
+        legalization, profile="openqasm-3.0", fresh_circuit_hash=fresh_circuit_hash
+    )
+    canonical, canonical_hash = _check_native_openqasm3_word(
+        emission.text, legalization.program, fresh_circuit_hash=fresh_circuit_hash
+    )
+    return emission, TargetConformanceResult(
+        emission_identity=emission.emission_identity,
+        reconstructed_program=canonical,
+        reconstructed_circuit_hash=canonical_hash,
+        parsed_operation_count=len(canonical.instructions),
+        conformance_identity=_conformance_identity(emission, canonical, canonical_hash),
+    )
+
+
+def _verify_replayed_native_openqasm3(
+    emission: TargetEmissionResult,
+    conformance: TargetConformanceResult,
+    legalization: TargetLegalizationResult,
+    *,
+    fresh_circuit_hash: str,
+) -> None:
+    """Verify compacted native text and evidence against a replayed schedule."""
+    _validate_semantic_profile(legalization)
+    expected = _bind_emission(
+        legalization, EMISSION_PROFILES["openqasm-3.0"], emission.text,
+        fresh_circuit_hash,
+    )
+    if emission != expected:
+        raise TargetConformanceError("native OpenQASM emission binding does not replay")
+    canonical, canonical_hash = _check_native_openqasm3_word(
+        emission.text, legalization.program, fresh_circuit_hash=fresh_circuit_hash
+    )
+    if (
+        conformance.emission_identity != emission.emission_identity
+        or conformance.parsed_operation_count != len(canonical.instructions)
+        or conformance.reconstructed_circuit_hash != canonical_hash
+        or conformance.reconstructed_program.content_hash != canonical_hash
+        or conformance.conformance_identity
+        != _conformance_identity(emission, canonical, canonical_hash)
+    ):
+        raise TargetConformanceError("native OpenQASM conformance evidence does not replay")
+
+
+def _parse_canonical_emission(
+    emission: TargetEmissionResult,
+    legalization: TargetLegalizationResult,
+) -> TargetConformanceResult:
     if emission.profile in {"openqasm-2.0", "openqasm-3.0"}:
         reconstructed = _parse_openqasm(
             emission.text,
@@ -686,12 +852,23 @@ def verify_target_emission(
         raise TargetConformanceError(
             f"no conformance parser for profile {emission.profile!r}"
         )
+    return _record_target_conformance(emission, reconstructed)
+
+
+def _record_target_conformance(
+    emission: TargetEmissionResult, reconstructed: CircuitIR,
+    *,
+    projected_readout: bool = False,
+) -> TargetConformanceResult:
+    reconstructed_hash = reconstructed.content_hash
     return TargetConformanceResult(
         emission_identity=emission.emission_identity,
         reconstructed_program=reconstructed,
-        reconstructed_circuit_hash=reconstructed.content_hash,
+        reconstructed_circuit_hash=reconstructed_hash,
         parsed_operation_count=len(reconstructed.instructions),
-        conformance_identity=_conformance_identity(emission, reconstructed),
+        conformance_identity=_conformance_identity(
+            emission, reconstructed, reconstructed_hash, projected_readout=projected_readout,
+        ),
     )
 
 

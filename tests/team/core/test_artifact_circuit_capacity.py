@@ -216,9 +216,15 @@ def test_structured_depth_and_string_limits_remain_unchanged(version: str) -> No
         _executable(version, nested)
 
 
-def test_streamed_payload_encoding_matches_canonical_bytes() -> None:
-    value = {"non_ascii": "\u2603", "float": -0.0, "nested": [True, None, 1.25]}
+def test_bounded_payload_encoding_matches_canonical_bytes() -> None:
+    value = {
+        "non_ascii": "\u2603\U0001f680",
+        "controls": "\x00\n\"",
+        "float": -0.0,
+        "nested": [True, None, 1.25, -(10**80), {"é": [2.0]}],
+    }
     expected = artifacts._canonical_json_bytes(value)
+    assert artifacts._canonical_json_bytes(value, maximum_bytes=4096) == expected
     assert (
         artifacts._canonical_json_bytes(value, maximum_bytes=len(expected)) == expected
     )

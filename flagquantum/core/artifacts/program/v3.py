@@ -158,11 +158,18 @@ class ProgramArtifactV3:
         structured = {key: value for key, value in body.items() if key != "payload"}
         _strict_v2_value(structured, owner="v3 artifact", counter=[1])
         _reject_sensitive_v2(structured, owner="v3 artifact")
-        expected_identity = hashlib.sha256(_canonical_json_bytes(body)).hexdigest()
+        body_bytes = _canonical_json_bytes(body)
+        expected_identity = hashlib.sha256(body_bytes).hexdigest()
         if self.artifact_identity and self.artifact_identity != expected_identity:
             raise ValueError("artifact_identity does not match canonical envelope")
         object.__setattr__(self, "artifact_identity", expected_identity)
-        if len(_canonical_json_bytes(self.to_dict())) > _V2_MAX_ENVELOPE_BYTES:
+        # The canonical envelope adds one ASCII field to the encoded body.
+        envelope_bytes = (
+            len(body_bytes) + len(b',"artifact_identity":""') + len(expected_identity)
+            if type(self) is ProgramArtifactV3
+            else len(_canonical_json_bytes(self.to_dict()))
+        )
+        if envelope_bytes > _V2_MAX_ENVELOPE_BYTES:
             raise ValueError("artifact envelope exceeds maximum UTF-8 bytes")
 
     def _identity_payload(self) -> dict[str, Any]:

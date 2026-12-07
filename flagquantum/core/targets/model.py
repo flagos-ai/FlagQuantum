@@ -30,6 +30,7 @@ CAPABILITY_NAMES = frozenset(
         "qubits.physical_capacity",
         "gates.native",
         "measurements.results",
+        "dynamic.classical_assignments",
         "artifacts.profiles",
         "limits.maximum_shots",
         "limits.maximum_program_operations",
@@ -61,6 +62,7 @@ AUTHORITATIVE_STATIC_DECLARATION_ALLOWED = frozenset(
 
 OBSERVED_REQUIRED = frozenset(
     {
+        "dynamic.classical_assignments",
         "device.kind",
         "device.count",
         "memory.available_bytes",
@@ -317,13 +319,28 @@ def _validate_capability_value(
         "limits.maximum_program_operations",
         "ancillas.maximum_compiler",
     }
-    collection_names = {"gates.native", "measurements.results", "artifacts.profiles"}
+    collection_names = {
+        "gates.native",
+        "measurements.results",
+        "artifacts.profiles",
+        "dynamic.classical_assignments",
+    }
     if name in numeric_names and (
         not isinstance(value, int) or isinstance(value, bool) or value < 0
     ):
         raise CapabilityContractError(f"{name} must be a non-negative integer")
     if name in collection_names and not isinstance(value, tuple):
         raise CapabilityContractError(f"{name} must be a JSON array")
+    if name == "dynamic.classical_assignments" and (
+        any(
+            type(item) is not str or item not in {"xor", "guarded_xor", "assigned_readout"}
+            for item in value
+        )
+        or len(set(value)) != len(value)
+    ):
+        raise CapabilityContractError(
+            "dynamic.classical_assignments must contain distinct supported values"
+        )
     if name not in numeric_names | collection_names and not isinstance(value, str):
         raise CapabilityContractError(f"{name} must be a string")
     if name in _SCALAR_PRECISION_NAMES and value not in _SCALAR_PRECISION_DTYPES:

@@ -63,7 +63,20 @@ def preflight_executable_artifact(
     if not isinstance(requirements, RequirementSet):
         raise ExecutionError("executable artifact has no valid capability requirements")
 
-    profile = str(artifact.profile["name"])
+    return _preflight_target_text(
+        requirements, profile=str(artifact.profile["name"]), snapshot=snapshot,
+        shots=shots, evaluated_at=evaluated_at,
+    )
+
+
+def _preflight_target_text(
+    requirements: RequirementSet,
+    *,
+    profile: str,
+    snapshot: TargetCapabilitySnapshot,
+    shots: int,
+    evaluated_at: datetime | None,
+) -> CapabilityMatchResult:
     effective = RequirementSet(
         requirements=(
             *requirements.requirements,

@@ -14,7 +14,7 @@ authors = [
     {name = "FlagQuantum Team", email = "flagquantum@gmail.com"}
 ]
 license = "Apache-2.0 AND MIT AND LPPL-1.3c AND CDDL-1.0"
-license-files = ["LICENSE", "NOTICE", "flagquantum/drawer/tex/licenses/*.txt", "flagquantum/drawer/_assets/licenses/*.txt", "third_party/openfermion/LICENSE", "third_party/openfermion/NOTICE", "flagquantum/qec/decoders/csrc/vendor/pymatching-2.4.0/LICENSE"]
+license-files = ["LICENSE", "NOTICE", "flagquantum/drawer/tex/licenses/*.txt", "flagquantum/drawer/_assets/licenses/*.txt", "third_party/openfermion/LICENSE", "third_party/openfermion/NOTICE", "flagquantum/qec/decoders/csrc/vendor/pymatching-2.4.0/LICENSE", "flagquantum/compiler/upstream_rust/LICENSE-mimalloc.txt"]
 readme = "README.md"
 requires-python = ">=3.10,<3.13"
 dependencies = [

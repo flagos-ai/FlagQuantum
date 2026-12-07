@@ -1,0 +1,427 @@
+//! Typed in-process adapter to the Qiskit 2.6.2 Rust compiler stages.
+
+#[cfg(feature = "wheel-mimalloc")]
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
+mod control_flow;
+mod feedback;
+mod feedback_predicate;
+mod feedback_store;
+mod fixed_layout;
+mod matrix_input;
+mod pipeline;
+mod static_input;
+
+use anyhow::{Context, Result, bail};
+use indexmap::IndexMap;
+use pipeline::StageResources;
+use pyo3::exceptions::{PyRuntimeError, PyValueError};
+use pyo3::prelude::*;
+use pyo3::types::{PyBytes, PyDict};
+use qiskit_circuit::bit::ShareableQubit;
+use qiskit_circuit::circuit_data::CircuitData;
+use qiskit_circuit::instruction::Parameters;
+use qiskit_circuit::operations::{Operation, Param, StandardGate};
+use qiskit_circuit::parameter::parameter_expression::ParameterExpression;
+use qiskit_circuit::parameter::symbol_expr::Symbol;
+use qiskit_circuit::{PhysicalQubit, Qubit};
+use qiskit_transpiler::target::{Qargs, Target};
+use qiskit_transpiler::transpile_layout::TranspileLayout;
+use std::sync::Arc;
+
+type Gate = (String, Vec<u32>, Vec<f64>);
+type Program = (Vec<Gate>, Vec<usize>, Vec<usize>, f64);
+type PackedProgram<'py> = (Bound<'py, PyBytes>, Vec<usize>, Vec<usize>, f64);
+type FeedbackProgram = (
+    feedback::FeedbackWord,
+    Vec<usize>,
+    Vec<usize>,
+    Vec<control_flow::BranchRoutingTrace>,
+);
+
+fn standard_gate(opcode: &str) -> Result<StandardGate> {
+    use StandardGate as Gate;
+    match opcode {
+        "i" => Ok(Gate::I),
+        "y" => Ok(Gate::Y),
+        "z" => Ok(Gate::Z),
+        "s" => Ok(Gate::S),
+        "sdg" => Ok(Gate::Sdg),
+        "t" => Ok(Gate::T),
+        "tdg" => Ok(Gate::Tdg),
+        "u1" => Ok(Gate::U1),
+        "u2" => Ok(Gate::U2),
+        "u3" => Ok(Gate::U),
+        "h" => Ok(Gate::H),
+        "rx" => Ok(Gate::RX),
+        "ry" => Ok(Gate::RY),
+        "rz" => Ok(Gate::RZ),
+        "sx" => Ok(Gate::SX),
+        "sxdg" => Ok(Gate::SXdg),
+        "x" => Ok(Gate::X),
+        "phase" => Ok(Gate::Phase),
+        "cx" => Ok(Gate::CX),
+        "cy" => Ok(Gate::CY),
+        "cz" => Ok(Gate::CZ),
+        "swap" => Ok(Gate::Swap),
+        "iswap" => Ok(Gate::ISwap),
+        "ch" => Ok(Gate::CH),
+        "csx" => Ok(Gate::CSX),
+        "dcx" => Ok(Gate::DCX),
+        "ecr" => Ok(Gate::ECR),
+        "crx" => Ok(Gate::CRX),
+        "cry" => Ok(Gate::CRY),
+        "crz" => Ok(Gate::CRZ),
+        "cphase" => Ok(Gate::CPhase),
+        "rxx" => Ok(Gate::RXX),
+        "ryy" => Ok(Gate::RYY),
+        "rzz" => Ok(Gate::RZZ),
+        "ccx" => Ok(Gate::CCX),
+        "cswap" => Ok(Gate::CSwap),
+        _ => bail!("unsupported opcode for the upstream compiler: {opcode}"),
+    }
+}
+
+fn target_for(width: u32, edges: &[(u32, u32)], basis: &[String]) -> Result<Target> {
+    if width == 0
+        || edges
+            .iter()
+            .any(|&(a, b)| a == b || a >= width || b >= width)
+    {
+        bail!("invalid static target connectivity");
+    }
+    let mut target = Target::new(None, Some(width), None, None, None, None, None, None, None)?;
+    for opcode in basis {
+        let gate = standard_gate(opcode)?;
+        let properties = if gate.num_qubits() == 2 {
+            Some(IndexMap::from_iter(edges.iter().map(|&(a, b)| {
+                (
+                    Qargs::from([PhysicalQubit::new(a), PhysicalQubit::new(b)]),
+                    None,
+                )
+            })))
+        } else {
+            None
+        };
+        let params = (gate.num_params() != 0).then(|| {
+            Parameters::Params(
+                (0..gate.num_params())
+                    .map(|index| {
+                        Param::ParameterExpression(Arc::new(ParameterExpression::from_symbol(
+                            Symbol::standalone(format!("{opcode}_{index}"), None),
+                        )))
+                    })
+                    .collect(),
+            )
+        });
+        target.add_instruction(gate.into(), params, None, properties)?;
+    }
+    Ok(target)
+}
+
+fn empty_circuit(width: u32) -> Result<CircuitData> {
+    let bits = (0..width)
+        .map(|_| ShareableQubit::new_anonymous())
+        .collect();
+    Ok(CircuitData::new(Some(bits), None, Param::Float(0.0))?)
+}
+
+fn circuit_data(width: u32, operations: Vec<Gate>) -> Result<CircuitData> {
+    let mut circuit = empty_circuit(width)?;
+    for gate in operations {
+        push_gate(&mut circuit, gate)?;
+    }
+    Ok(circuit)
+}
+
+fn push_gate(circuit: &mut CircuitData, (opcode, wires, angles): Gate) -> Result<()> {
+    let qubits: Vec<_> = wires.into_iter().map(Qubit).collect();
+    let params: Vec<_> = angles.into_iter().map(Param::Float).collect();
+    push_bound_gate(circuit, &opcode, &qubits, &params)
+}
+
+fn push_bound_gate(
+    circuit: &mut CircuitData,
+    opcode: &str,
+    qubits: &[Qubit],
+    params: &[Param],
+) -> Result<()> {
+    let (gate, invert_definition) = match opcode {
+        "iswapdg" => (StandardGate::ISwap, true),
+        "csxdg" => (StandardGate::CSX, true),
+        _ => (standard_gate(opcode)?, false),
+    };
+    if qubits.len() != gate.num_qubits() as usize
+        || params.len() != gate.num_params() as usize
+        || qubits
+            .iter()
+            .any(|&wire| wire.index() >= circuit.num_qubits())
+        || qubits
+            .iter()
+            .enumerate()
+            .any(|(index, wire)| qubits[..index].contains(wire))
+        || params.iter().any(|param| number(param).is_err())
+    {
+        bail!("invalid operands for opcode {opcode}");
+    }
+    if invert_definition {
+        let definition = gate
+            .definition(params)
+            .context("missing upstream gate definition")?;
+        for instruction in definition.data().iter().rev() {
+            let inner = instruction
+                .op
+                .try_standard_gate()
+                .context("nonstandard upstream definition")?;
+            let (inverse, params) = inner
+                .inverse(instruction.params_view())
+                .context("unsupported inverse in upstream definition")?;
+            let mapped = definition
+                .get_qargs(instruction.qubits)
+                .iter()
+                .map(|qubit| qubits[qubit.index()])
+                .collect::<Vec<_>>();
+            circuit.push_standard_gate(inverse, &params, &mapped)?;
+        }
+        let phase = number(definition.global_phase())?;
+        circuit.add_global_phase(&Param::Float(-phase))?;
+    } else {
+        circuit.push_standard_gate(gate, params, qubits)?;
+    }
+    Ok(())
+}
+
+fn number(param: &Param) -> Result<f64> {
+    match param {
+        Param::Float(value) if value.is_finite() => Ok(*value),
+        _ => bail!("upstream compiler produced an unbound or nonfinite parameter"),
+    }
+}
+
+#[pyclass(module = "flagquantum.compiler._upstream_compiler", unsendable)]
+struct PreparedTarget {
+    target: Target,
+    resources: StageResources,
+    width: u32,
+    feedback: bool,
+}
+
+#[pymethods]
+impl PreparedTarget {
+    #[new]
+    #[pyo3(signature = (width, edges, basis, feedback=false))]
+    fn new(
+        width: u32,
+        edges: Vec<(u32, u32)>,
+        basis: Vec<String>,
+        feedback: bool,
+    ) -> PyResult<Self> {
+        let mut target = target_for(width, &edges, &basis)
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        if feedback {
+            target = feedback::enable_feedback(target)
+                .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        }
+        let resources = StageResources::new(&target)
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        Ok(Self {
+            target,
+            resources,
+            width,
+            feedback,
+        })
+    }
+
+    #[pyo3(signature = (operations, seed, logical_width=None, initial_layout=None))]
+    fn compile(
+        &mut self,
+        operations: Vec<Gate>,
+        seed: u64,
+        logical_width: Option<u32>,
+        initial_layout: Option<Vec<u32>>,
+    ) -> PyResult<Program> {
+        let (output, layout, logical_width) =
+            self.transpile_static(operations, seed, logical_width, initial_layout)?;
+        unpack_program(&output, &layout, logical_width)
+            .map_err(|error| PyRuntimeError::new_err(format!("{error:#}")))
+    }
+
+    #[pyo3(signature = (source, schemas, scalar_angle, seed, initial_layout, matrix_values=None))]
+    fn compile_device_circuit<'py>(
+        &mut self,
+        py: Python<'py>,
+        source: &Bound<'py, PyAny>,
+        schemas: &Bound<'py, PyDict>,
+        scalar_angle: &Bound<'py, PyAny>,
+        seed: u64,
+        initial_layout: Option<Vec<u32>>,
+        matrix_values: Option<&Bound<'py, PyAny>>,
+    ) -> PyResult<PackedProgram<'py>> {
+        let logical_width = source.getattr(pyo3::intern!(py, "n_wires"))?.extract()?;
+        self.validate_layout(logical_width, initial_layout.as_deref())?;
+        let input = static_input::pack(source, logical_width, schemas, scalar_angle, matrix_values)
+            .map_err(|error| PyValueError::new_err(format!("{error:#}")))?;
+        let (output, layout, logical_width) =
+            self.transpile_bound(&input, seed, initial_layout.as_deref())?;
+        let packed = pack_device_word(&output)
+            .map_err(|error| PyRuntimeError::new_err(format!("{error:#}")))?;
+        let (initial, final_layout) = logical_placements(&layout, logical_width);
+        let phase = number(output.global_phase())
+            .map_err(|error| PyRuntimeError::new_err(format!("{error:#}")))?;
+        Ok((PyBytes::new(py, &packed), initial, final_layout, phase))
+    }
+
+    fn compile_feedback(
+        &mut self,
+        word: feedback::FeedbackWord,
+        logical_width: u32,
+        classical_width: u32,
+        seed: u64,
+    ) -> PyResult<FeedbackProgram> {
+        if !self.feedback || logical_width == 0 || logical_width > self.width {
+            return Err(PyValueError::new_err(
+                "invalid feedback target or logical width",
+            ));
+        }
+        (|| -> Result<_> {
+            let input = feedback::pack(logical_width, classical_width, word)?;
+            let (output, layout, branches) =
+                self.resources.transpile(&input, &self.target, seed, None)?;
+            if output.num_qubits() != self.width as usize
+                || output.num_clbits() != classical_width as usize
+            {
+                bail!("upstream feedback changed device or classical width");
+            }
+            let (initial, final_layout) = logical_placements(&layout, input.num_qubits());
+            Ok((feedback::unpack(&output)?, initial, final_layout, branches))
+        })()
+        .map_err(|error| PyRuntimeError::new_err(format!("{error:#}")))
+    }
+}
+
+impl PreparedTarget {
+    fn transpile_static(
+        &mut self,
+        operations: Vec<Gate>,
+        seed: u64,
+        logical_width: Option<u32>,
+        initial_layout: Option<Vec<u32>>,
+    ) -> PyResult<(CircuitData, TranspileLayout, usize)> {
+        let logical_width = logical_width.unwrap_or(self.width);
+        self.validate_layout(logical_width, initial_layout.as_deref())?;
+        let input = circuit_data(logical_width, operations)
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        self.transpile_bound(&input, seed, initial_layout.as_deref())
+    }
+
+    fn validate_layout(&self, logical_width: u32, initial_layout: Option<&[u32]>) -> PyResult<()> {
+        if logical_width == 0 || logical_width > self.width {
+            return Err(PyValueError::new_err(
+                "logical width must be positive and fit the physical target",
+            ));
+        }
+        if let Some(initial) = initial_layout {
+            let mut used = vec![false; self.width as usize];
+            if initial.len() != logical_width as usize
+                || initial.iter().any(|&slot| {
+                    slot >= self.width || std::mem::replace(&mut used[slot as usize], true)
+                })
+            {
+                return Err(PyValueError::new_err(
+                    "initial layout must assign each logical qubit to a distinct physical slot",
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn transpile_bound(
+        &mut self,
+        input: &CircuitData,
+        seed: u64,
+        initial_layout: Option<&[u32]>,
+    ) -> PyResult<(CircuitData, TranspileLayout, usize)> {
+        let (output, layout, _) = self
+            .resources
+            .transpile(input, &self.target, seed, initial_layout)
+            .context("upstream static compilation failed")
+            .map_err(|error| PyRuntimeError::new_err(format!("{error:#}")))?;
+        if output.num_qubits() != self.width as usize {
+            return Err(PyRuntimeError::new_err(
+                "upstream output width does not match the physical target",
+            ));
+        }
+        Ok((output, layout, input.num_qubits()))
+    }
+}
+
+fn unpack_program(
+    output: &CircuitData,
+    layout: &TranspileLayout,
+    logical_width: usize,
+) -> Result<Program> {
+    let mut gates = Vec::with_capacity(output.len());
+    for instruction in output.iter() {
+        let opcode = instruction.op.name();
+        let wires = output
+            .get_qargs(instruction.qubits)
+            .iter()
+            .map(|wire| wire.0)
+            .collect();
+        let angles = instruction
+            .params_view()
+            .iter()
+            .map(number)
+            .collect::<Result<_>>()?;
+        gates.push((opcode.to_owned(), wires, angles));
+    }
+    let (initial, final_layout) = logical_placements(layout, logical_width);
+    Ok((gates, initial, final_layout, number(output.global_phase())?))
+}
+
+// The Python device adapter decodes a gate tag, two u32 wire slots and an f64
+// angle. Each multibyte field is little-endian and absent operands are zero.
+fn pack_device_word(output: &CircuitData) -> Result<Vec<u8>> {
+    let mut word = Vec::with_capacity(output.len() * 17);
+    for instruction in output.iter() {
+        let wires = output.get_qargs(instruction.qubits);
+        let (tag, left, right, angle) = match (
+            instruction.op.try_standard_gate(),
+            wires,
+            instruction.params_view(),
+        ) {
+            (Some(StandardGate::RX), [left], [angle]) => (b'R', left.0, 0, number(angle)?),
+            (Some(StandardGate::RZ), [left], [angle]) => (b'Z', left.0, 0, number(angle)?),
+            (Some(StandardGate::SX), [left], []) => (b'S', left.0, 0, 0.0),
+            (Some(StandardGate::X), [left], []) => (b'X', left.0, 0, 0.0),
+            (Some(StandardGate::CX), [left, right], []) => (b'C', left.0, right.0, 0.0),
+            (Some(StandardGate::CZ), [left, right], []) => (b'P', left.0, right.0, 0.0),
+            _ => bail!("upstream device word contains an unsupported instruction"),
+        };
+        word.push(tag);
+        word.extend_from_slice(&left.to_le_bytes());
+        word.extend_from_slice(&right.to_le_bytes());
+        word.extend_from_slice(&angle.to_le_bytes());
+    }
+    Ok(word)
+}
+
+fn logical_placements(layout: &TranspileLayout, logical_width: usize) -> (Vec<usize>, Vec<usize>) {
+    let initial = layout.initial_physical_layout(true).map_or_else(
+        || (0..logical_width).collect(),
+        |wires| wires.into_iter().map(|wire| wire.index()).collect(),
+    );
+    let final_layout = layout
+        .final_index_layout(true)
+        .into_iter()
+        .map(|wire| wire.index())
+        .collect();
+    (initial, final_layout)
+}
+
+#[pymodule]
+fn _upstream_compiler(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_class::<PreparedTarget>()?;
+    Ok(())
+}

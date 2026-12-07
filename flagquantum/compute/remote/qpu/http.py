@@ -63,6 +63,9 @@ class QuantumCloudTransport(Protocol):
 class UrllibTransport:
     """Standard-library JSON/form transport."""
 
+    def _open(self, req: request.Request, *, timeout: float):
+        return request.urlopen(req, timeout=timeout)
+
     def post_json(
         self,
         url: str,
@@ -77,7 +80,7 @@ class UrllibTransport:
             headers={"Content-Type": "application/json", **dict(headers)},
             method="POST",
         )
-        with request.urlopen(req, timeout=timeout) as response:
+        with self._open(req, timeout=timeout) as response:
             return cast(Mapping[str, Any], json.loads(response.read().decode("utf-8")))
 
     def get_json(
@@ -87,7 +90,7 @@ class UrllibTransport:
         timeout: float,
     ) -> Mapping[str, Any]:
         req = request.Request(url, headers=dict(headers), method="GET")
-        with request.urlopen(req, timeout=timeout) as response:
+        with self._open(req, timeout=timeout) as response:
             return cast(Mapping[str, Any], json.loads(response.read().decode("utf-8")))
 
     def post_form(
@@ -107,7 +110,7 @@ class UrllibTransport:
             },
             method="POST",
         )
-        with request.urlopen(req, timeout=timeout) as response:
+        with self._open(req, timeout=timeout) as response:
             return cast(Mapping[str, Any], json.loads(response.read().decode("utf-8")))
 
     def put_json(
@@ -124,7 +127,7 @@ class UrllibTransport:
             headers={"Content-Type": "application/json", **dict(headers)},
             method="PUT",
         )
-        with request.urlopen(req, timeout=timeout) as response:
+        with self._open(req, timeout=timeout) as response:
             return cast(Mapping[str, Any], json.loads(response.read().decode("utf-8")))
 
 

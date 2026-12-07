@@ -19,7 +19,7 @@ from ...core._artifacts import (
 )
 from ...core.target_capabilities import TargetCapabilitySnapshot
 from ...errors import CompilationError
-from ..formats.target_emission import TargetEmissionResult, emit_legalized_target
+from ..formats.target_emission import TargetEmissionResult
 from ..lowering.target_legalization import (
     TargetLegalizationResult,
     legalize_circuit_for_target,
@@ -27,8 +27,8 @@ from ..lowering.target_legalization import (
 from ..topology.coupling import CouplingMap
 from ..topology.directed_topology import DirectedCouplingMap
 from .physical_plan import PhysicalCircuitPlan, build_physical_circuit_plan
-from .target_artifact import build_target_artifact
-from .target_conformance import TargetConformanceResult, verify_target_emission
+from .target_artifact import _build_verified_target_artifact
+from .target_conformance import TargetConformanceResult, _emit_and_verify_target
 
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 
@@ -150,13 +150,13 @@ class ArtifactCompilationResult:
         target = self.executable_artifact.target
         if compilation is None or target is None:
             raise ValueError("executable artifact lacks compilation evidence")
+        program_hash = self.legalization.program.content_hash
         if (
-            self.emission.source_circuit_hash != self.legalization.program.content_hash
+            self.emission.source_circuit_hash != program_hash
             or self.emission.target_legalization_identity
             != self.legalization.legalization_identity
             or self.conformance.emission_identity != self.emission.emission_identity
-            or self.executable_artifact.circuit_content_hash
-            != self.legalization.program.content_hash
+            or self.executable_artifact.circuit_content_hash != program_hash
             or target["snapshot_id"] != self.legalization.target_snapshot_id
             or compilation["target_legalization_identity"]
             != self.legalization.legalization_identity
@@ -216,41 +216,8 @@ def compile_circuit_artifact_for_target(
 ) -> ArtifactCompilationResult:
     """Compile a fully bound circuit artifact through every verified stage."""
 
-    binding = artifact if isinstance(artifact, CircuitArtifactBindingResult) else None
-    if binding is not None:
-        circuit_artifact = binding.bound_artifact
-        source_identity = binding.source_artifact_identity
-        binding_identity = binding.binding_identity
-    elif isinstance(artifact, ProgramArtifactV2):
-        circuit_artifact = artifact
-        source_identity = artifact.artifact_identity
-        binding_identity = None
-    else:
-        raise TypeError(
-            "artifact must be a ProgramArtifactV2 or CircuitArtifactBindingResult"
-        )
-
-    if (
-        circuit_artifact.kind is not ArtifactKind.CIRCUIT
-        or circuit_artifact.profile["name"] != "circuit-ir-1.0"
-    ):
-        raise ArtifactCompilationError(
-            "artifact compilation requires a circuit-ir-1.0 circuit artifact"
-        )
-    if (
-        circuit_artifact.parameter_schema["binding"] != "fully_bound"
-        or circuit_artifact.parameter_schema["parameters"]
-    ):
-        raise ArtifactCompilationError(
-            "artifact compilation requires a fully bound circuit artifact"
-        )
-    if not isinstance(circuit_artifact.payload, Mapping):
-        raise ArtifactCompilationError("circuit artifact payload must be a mapping")
-    circuit = CircuitIR.from_dict(circuit_artifact.payload)
-    if circuit.content_hash != circuit_artifact.circuit_content_hash:
-        raise ArtifactCompilationError(
-            "circuit artifact content does not match circuit_content_hash"
-        )
+    circuit_artifact, source_identity, binding_identity = _resolve_circuit_artifact_lineage(artifact)
+    circuit = _read_bound_circuit_artifact(circuit_artifact)
 
     try:
         legalization = legalize_circuit_for_target(
@@ -266,21 +233,8 @@ def compile_circuit_artifact_for_target(
             max_direction_added_operations=max_direction_added_operations,
             max_schedule_depth=max_schedule_depth,
         )
-        physical_plan = build_physical_circuit_plan(
-            legalization,
-            coupling_map=coupling_map,
-        )
-        emission = emit_legalized_target(
-            physical_plan.legalization,
-            profile=profile,
-        )
-        conformance = verify_target_emission(emission, legalization)
-        executable = build_target_artifact(
-            legalization,
-            emission,
-            conformance,
-            producer=producer,
-            physical_plan=physical_plan,
+        physical_plan, emission, conformance, executable = _finish_target_artifact(
+            legalization, coupling_map=coupling_map, profile=profile, producer=producer
         )
     except CompilationError as error:
         raise ArtifactCompilationError(
@@ -297,6 +251,65 @@ def compile_circuit_artifact_for_target(
         conformance=conformance,
         executable_artifact=executable,
     )
+
+
+def _resolve_circuit_artifact_lineage(
+    artifact: ProgramArtifactV2 | CircuitArtifactBindingResult,
+) -> tuple[ProgramArtifactV2, str, str | None]:
+    if isinstance(artifact, CircuitArtifactBindingResult):
+        return artifact.bound_artifact, artifact.source_artifact_identity, artifact.binding_identity
+    if isinstance(artifact, ProgramArtifactV2):
+        return artifact, artifact.artifact_identity, None
+    raise TypeError("artifact must be a ProgramArtifactV2 or CircuitArtifactBindingResult")
+
+
+def _validate_bound_circuit_artifact(circuit_artifact: ProgramArtifactV2) -> Mapping[str, object]:
+    if (
+        circuit_artifact.kind is not ArtifactKind.CIRCUIT
+        or circuit_artifact.profile["name"] != "circuit-ir-1.0"
+    ):
+        raise ArtifactCompilationError(
+            "artifact compilation requires a circuit-ir-1.0 circuit artifact"
+        )
+    if (
+        circuit_artifact.parameter_schema["binding"] != "fully_bound"
+        or circuit_artifact.parameter_schema["parameters"]
+    ):
+        raise ArtifactCompilationError(
+            "artifact compilation requires a fully bound circuit artifact"
+        )
+    if not isinstance(circuit_artifact.payload, Mapping):
+        raise ArtifactCompilationError("circuit artifact payload must be a mapping")
+    return circuit_artifact.payload
+
+
+def _read_bound_circuit_artifact(circuit_artifact: ProgramArtifactV2) -> CircuitIR:
+    circuit = CircuitIR.from_dict(_validate_bound_circuit_artifact(circuit_artifact))
+    if circuit.content_hash != circuit_artifact.circuit_content_hash:
+        raise ArtifactCompilationError(
+            "circuit artifact content does not match circuit_content_hash"
+        )
+    return circuit
+
+
+def _finish_target_artifact(
+    legalization: TargetLegalizationResult,
+    *,
+    coupling_map: CouplingMap | DirectedCouplingMap | None,
+    profile: str,
+    producer: str,
+) -> tuple[
+    PhysicalCircuitPlan,
+    TargetEmissionResult,
+    TargetConformanceResult,
+    ProgramArtifactV2 | ProgramArtifactV3,
+]:
+    plan = build_physical_circuit_plan(legalization, coupling_map=coupling_map)
+    emission, conformance = _emit_and_verify_target(plan.legalization, profile=profile)
+    executable = _build_verified_target_artifact(
+        legalization, emission, conformance, producer=producer, physical_plan=plan
+    )
+    return plan, emission, conformance, executable
 
 
 __all__ = (

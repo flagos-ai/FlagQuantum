@@ -418,6 +418,38 @@ def test_routing_proof_is_required_again_during_rewrite_verification() -> None:
         )
 
 
+def test_verified_optimization_reuses_baseline_but_recomputes_block_operators(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, native, topology, coupling = _routed_stage(_source())
+    calls: list[str] = []
+    replay = blocks._verify_native_baseline
+    verify_operators = blocks._verify_rewrite_operators
+
+    def count_replay(*args, **kwargs):
+        calls.append("baseline")
+        return replay(*args, **kwargs)
+
+    def count_verification(*args, **kwargs):
+        calls.append("operator")
+        return verify_operators(*args, **kwargs)
+
+    monkeypatch.setattr(blocks, "_verify_native_baseline", count_replay)
+    monkeypatch.setattr(blocks, "_verify_rewrite_operators", count_verification)
+    options = dict(
+        snapshot=_snapshot(),
+        evaluated_at=_NOW,
+        topology=topology,
+        coupling_map=coupling,
+    )
+    result = blocks.optimize_verified_native_blocks(native, **options)
+    assert result is not None and result.rewrites
+    one_verification = ["baseline", *["operator"] * len(result.rewrites)]
+    assert calls == one_verification
+    blocks.verify_native_block_optimization(result, native, **options)
+    assert calls == one_verification * 2
+
+
 @pytest.mark.parametrize(
     "change",
     [

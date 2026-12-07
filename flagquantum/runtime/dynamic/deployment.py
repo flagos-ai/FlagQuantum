@@ -14,11 +14,9 @@ from flagquantum.compiler.artifacts.routing_evidence import (
 from flagquantum.compute.remote.package import DeploymentPackage
 from flagquantum.dynamic import DynamicCircuit
 
-from ...core.ir.levels import (
-    SUPPORTED_EXACT,
-    circuit_to_program,
-    program_to_circuit,
-)
+from ...core.ir.circuit import CircuitIR
+from ...core.ir.levels import SUPPORTED_EXACT
+from ...core.ir.program.lowering import _admits_straight_line_circuit, _roundtrip_circuit_program
 from ...errors import CapabilityError
 from ._conditions import classical_width, instruction_condition_clauses
 from .dialects.openqasm3 import export_dynamic_qasm3_for_backend
@@ -48,13 +46,20 @@ class DynamicBackendCompatibility:
 def _dynamic_program_ir_blockers(circuit: DynamicCircuit) -> tuple[str, ...]:
     """Return typed blockers unless the dynamic IR lowers and restores exactly."""
 
-    lowered = circuit_to_program(circuit.to_ir())
-    if lowered.state != SUPPORTED_EXACT or lowered.record is None:
+    return _circuit_program_ir_blockers(circuit.to_ir())
+
+
+def _circuit_program_ir_blockers(
+    program: CircuitIR, *, admit_straight_line: bool = False
+) -> tuple[str, ...]:
+    if admit_straight_line and _admits_straight_line_circuit(program):
+        return ()
+    lowered, restored = _roundtrip_circuit_program(program)
+    if restored is None:
         codes = tuple(diagnostic.code for diagnostic in lowered.diagnostics)
         return tuple(
             f"dynamic_program_ir_lowering_failed:{code}" for code in codes
         ) or ("dynamic_program_ir_lowering_failed:missing_record",)
-    restored = program_to_circuit(lowered.record)
     if restored.state != SUPPORTED_EXACT:
         codes = tuple(diagnostic.code for diagnostic in restored.diagnostics)
         return tuple(
@@ -202,6 +207,15 @@ def create_dynamic_deployment_package(
         )
     if circuit.parameter_names:
         raise ValueError("dynamic deployment requires all parameters to be bound")
+    from .projected_deployment import (
+        _ProjectedDynamicTarget,
+        _create_projected_dynamic_deployment_package,
+    )
+
+    if isinstance(backend, _ProjectedDynamicTarget):
+        return _create_projected_dynamic_deployment_package(
+            circuit.to_ir(), backend, name=name, shots=int(shots), metadata=metadata,
+        )
     compatibility = _require_dynamic_compatibility(
         circuit, backend, stage="before_routing"
     )
@@ -281,6 +295,10 @@ def deploy_dynamic_circuit(
     shots: int = 1024,
     metadata: Mapping[str, Any] | None = None,
 ) -> Any:
+    from .projected_deployment import _ProjectedDeploymentPackage, _ProjectedDynamicTarget
+
+    if isinstance(backend, _ProjectedDynamicTarget) and provider is not backend.adapter:
+        raise CapabilityError("projected_dynamic_deployment_adapter_mismatch")
     package = create_dynamic_deployment_package(
         circuit,
         backend=backend,
@@ -288,6 +306,8 @@ def deploy_dynamic_circuit(
         shots=shots,
         metadata=metadata,
     )
+    if isinstance(package, _ProjectedDeploymentPackage):
+        return backend.adapter.run_attested(package, expected_producer_identity=package._identity)
     return provider.run(package)
 
 

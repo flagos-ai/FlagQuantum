@@ -1,0 +1,328 @@
+// This code is derived from Qiskit 2.6.2 transpiler.rs.
+// (C) Copyright IBM 2025
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE.
+// Adapted to reuse compiler resources and follow the Python Level 2 preset.
+
+use crate::control_flow::{
+    BranchRoutingTrace, contract_idle_wires, mark_branch_swaps, verify_branch_joins,
+};
+use crate::fixed_layout::FixedRouter;
+use anyhow::Result;
+use qiskit_circuit::circuit_data::CircuitData;
+use qiskit_circuit::dag_circuit::DAGCircuit;
+use qiskit_circuit::{PhysicalQubit, Qubit, VirtualQubit};
+use qiskit_transpiler::commutation_checker::CommutationChecker;
+use qiskit_transpiler::equivalence::EquivalenceLibrary;
+use qiskit_transpiler::passes::sabre::heuristic::Heuristic;
+use qiskit_transpiler::passes::sabre::sabre_layout_and_routing;
+use qiskit_transpiler::passes::vf2::{
+    Vf2PassConfiguration, Vf2PassReturn, vf2_layout_pass_average,
+};
+use qiskit_transpiler::passes::{
+    Optimize1qGatesDecompositionState, UnitarySynthesisConfig, UnitarySynthesisState, apply_layout,
+    cancel_commutations, gates_missing_from_target, run_barrier_before_final_measurements,
+    run_basis_translator, run_check_map, run_consolidate_blocks, run_elide_permutations,
+    run_inverse_cancellation_standard_gates, run_optimize_1q_gates_decomposition,
+    run_remove_diagonal_before_measure, run_remove_identity_equiv, run_split_2q_unitaries,
+    run_unitary_synthesis, run_unroll_3q_or_more, two_qubit_unitary_peephole_optimize,
+    unitary_synthesis, update_layout,
+};
+use qiskit_transpiler::standard_equivalence_library::generate_standard_equivalence_library;
+use qiskit_transpiler::standard_gates_commutations::get_commutation_library;
+use qiskit_transpiler::target::Target;
+use qiskit_transpiler::transpile_layout::TranspileLayout;
+use qiskit_transpiler::transpiler::{get_sabre_heuristic, translation_stage};
+
+const ROUTING_BARRIER_LABEL: &str = "qiskit.transpiler.internal.routing.protection.barrier";
+
+pub struct StageResources {
+    checker: CommutationChecker,
+    init_checker: CommutationChecker,
+    library: EquivalenceLibrary,
+    heuristic: Heuristic,
+    one_qubit: Optimize1qGatesDecompositionState,
+    basis_names: Vec<String>,
+    fixed_router: Option<FixedRouter>,
+}
+
+fn transform_blocks(
+    dag: &mut DAGCircuit,
+    transform: &mut impl FnMut(&mut DAGCircuit) -> Result<()>,
+) -> Result<()> {
+    let blocks: Vec<_> = dag.blocks().items().map(|(block, _)| block).collect();
+    for block in blocks {
+        transform_blocks(dag.view_block_mut(block), transform)?;
+    }
+    transform(dag)
+}
+
+fn layout_level_two(
+    dag: &mut DAGCircuit,
+    target: &Target,
+    seed: u64,
+    heuristic: &Heuristic,
+    layout: &mut TranspileLayout,
+) -> Result<bool> {
+    let config = Vf2PassConfiguration {
+        call_limit: (Some(5_000_000), Some(10_000)),
+        time_limit: None,
+        max_trials: None,
+        shuffle_seed: None,
+        score_initial_layout: false,
+    };
+    if let Vf2PassReturn::Solution(placement) =
+        vf2_layout_pass_average(dag, target, &config, false, None)?
+    {
+        apply_layout(dag, layout, target.num_qubits.unwrap(), |qubit| {
+            placement[&qubit]
+        });
+        return Ok(false);
+    }
+
+    // The Python preset protects terminal measurements before running SABRE.
+    run_barrier_before_final_measurements(dag, Some(ROUTING_BARRIER_LABEL.into()))?;
+    let (routed, initial, final_layout) = sabre_layout_and_routing(
+        dag,
+        target,
+        heuristic,
+        2,
+        20,
+        20,
+        Some(seed),
+        Vec::new(),
+        false,
+    )?;
+    let mut routed_layout = TranspileLayout::from_layouts(
+        initial,
+        &final_layout,
+        routed.qubits().objects().clone(),
+        layout.num_input_qubits(),
+        routed.qregs().to_vec(),
+    );
+    if let Some(permutation) = layout.output_permutation() {
+        routed_layout.add_permutation_outside(|qubit| VirtualQubit(permutation[qubit.index()].0));
+    }
+    *dag = routed;
+    *layout = routed_layout;
+    Ok(true)
+}
+
+fn improve_routed_layout(
+    dag: &mut DAGCircuit,
+    target: &Target,
+    layout: &mut TranspileLayout,
+) -> Result<()> {
+    // Match the Level 2 preset's VF2PostLayout budgets and identity score.
+    let config = Vf2PassConfiguration {
+        call_limit: (Some(50_000), Some(50_000)),
+        time_limit: None,
+        max_trials: Some(2_500),
+        shuffle_seed: None,
+        score_initial_layout: true,
+    };
+    if let Vf2PassReturn::Solution(placement) =
+        vf2_layout_pass_average(dag, target, &config, false, None)?
+    {
+        update_layout(dag, layout, |qubit| {
+            placement[&VirtualQubit::new(qubit.0)].into()
+        });
+    }
+    Ok(())
+}
+
+impl StageResources {
+    pub fn new(target: &Target) -> Result<Self> {
+        let cancellation_checker = || {
+            let gates = [
+                "cx", "cy", "cz", "h", "y", "p", "z", "u1", "rz", "t", "s", "tdg", "sdg", "x",
+                "rx", "sx", "sxdg",
+            ]
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+            CommutationChecker::new(Some(get_commutation_library()), Some(gates))
+        };
+        let mut basis_names = target
+            .operation_names()
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        basis_names.sort_unstable();
+        Ok(Self {
+            checker: cancellation_checker(),
+            init_checker: cancellation_checker(),
+            library: generate_standard_equivalence_library(),
+            heuristic: get_sabre_heuristic(target)?,
+            one_qubit: Optimize1qGatesDecompositionState::new(
+                target.num_qubits.unwrap_or(0) as usize
+            ),
+            basis_names,
+            fixed_router: None,
+        })
+    }
+
+    fn optimize_level_two(
+        &mut self,
+        dag: &mut DAGCircuit,
+        target: &Target,
+        approximation: Option<f64>,
+        synthesis: &mut UnitarySynthesisState,
+    ) -> Result<()> {
+        transform_blocks(dag, &mut |block| {
+            if let Some(output) = two_qubit_unitary_peephole_optimize(block, target, approximation)?
+            {
+                *block = output;
+            }
+            Ok(())
+        })?;
+        let mut point = (dag.size(true)?, dag.depth(true)?);
+        loop {
+            run_remove_identity_equiv(dag, approximation, Some(target))?;
+            transform_blocks(dag, &mut |block| {
+                run_optimize_1q_gates_decomposition(
+                    block,
+                    &self.one_qubit,
+                    Some(target),
+                    None,
+                    None,
+                )?;
+                Ok(())
+            })?;
+            transform_blocks(dag, &mut |block| {
+                cancel_commutations(
+                    block,
+                    &mut self.checker,
+                    Some(self.basis_names.clone()),
+                    1.0,
+                )?;
+                Ok(())
+            })?;
+            contract_idle_wires(dag)?;
+            if gates_missing_from_target(dag, target)? {
+                translation_stage(dag, target, synthesis, &mut self.library)?;
+            }
+            let next = (dag.size(true)?, dag.depth(true)?);
+            if next == point {
+                return Ok(());
+            }
+            point = next;
+        }
+    }
+
+    pub fn transpile(
+        &mut self,
+        circuit: &CircuitData,
+        target: &Target,
+        seed: u64,
+        initial_layout: Option<&[u32]>,
+    ) -> Result<(CircuitData, TranspileLayout, Vec<BranchRoutingTrace>)> {
+        let approximation = Some(1.0);
+        let mut dag = DAGCircuit::from_circuit_data(circuit, false, None, None)?;
+        let mut synthesis = UnitarySynthesisState::new(UnitarySynthesisConfig {
+            approximation: unitary_synthesis::Approximation::from_py_approximation_degree(
+                approximation,
+            ),
+            run_python_decomposers: false,
+            ..Default::default()
+        });
+        let mut layout = TranspileLayout::new(
+            None,
+            None,
+            dag.qubits().objects().to_owned(),
+            dag.num_qubits() as u32,
+            dag.qregs().to_vec(),
+        );
+        let physical_qubits = (0..target.num_qubits.unwrap_or(0))
+            .map(PhysicalQubit::new)
+            .collect::<Vec<_>>();
+        if let Some(output) = run_unitary_synthesis(
+            &mut dag,
+            &["unitary", "swap"].map(String::from).into_iter().collect(),
+            3,
+            &physical_qubits,
+            &mut synthesis,
+            target.into(),
+            false,
+        )? {
+            dag = output;
+        }
+        // The Python preset keeps gates with standard equivalences opaque during
+        // HLS, then translates them into the chosen basis before layout.
+        if let Some(output) = run_basis_translator(&dag, &mut self.library, 3, Some(target), None)?
+        {
+            dag = output;
+        }
+        // Uncovered large definitions still need unrolling for SABRE.
+        transform_blocks(&mut dag, &mut |block| {
+            run_unroll_3q_or_more(block, Some(target))?;
+            Ok(())
+        })?;
+        if let Some((output, order)) = run_elide_permutations(&dag)? {
+            dag = output;
+            layout.add_permutation_inside(|q| Qubit::new(order[q.index()]));
+        }
+        transform_blocks(&mut dag, &mut |block| {
+            run_remove_diagonal_before_measure(block);
+            Ok(())
+        })?;
+        run_remove_identity_equiv(&mut dag, approximation, None)?;
+        transform_blocks(&mut dag, &mut |block| {
+            run_inverse_cancellation_standard_gates(block);
+            Ok(())
+        })?;
+        contract_idle_wires(&mut dag)?;
+        transform_blocks(&mut dag, &mut |block| {
+            cancel_commutations(block, &mut self.init_checker, None, 1.0)?;
+            Ok(())
+        })?;
+        transform_blocks(&mut dag, &mut |block| {
+            run_consolidate_blocks(block, false, approximation, None)?;
+            Ok(())
+        })?;
+        if let Some((output, order)) = run_split_2q_unitaries(&mut dag, 1.0 - f64::EPSILON, true)? {
+            dag = output;
+            layout.add_permutation_inside(|q| Qubit::new(order[q.index()]));
+        }
+        mark_branch_swaps(&mut dag, true)?;
+        let protected_measurements = if let Some(initial) = initial_layout {
+            apply_layout(&mut dag, &mut layout, physical_qubits.len() as u32, |q| {
+                PhysicalQubit::new(initial[q.index()])
+            });
+            if run_check_map(&dag, target).is_some() {
+                run_barrier_before_final_measurements(
+                    &mut dag,
+                    Some(ROUTING_BARRIER_LABEL.into()),
+                )?;
+                let router = match self.fixed_router {
+                    Some(ref router) => router,
+                    None => self
+                        .fixed_router
+                        .insert(FixedRouter::new(target, &self.heuristic)?),
+                };
+                let permutation = router.run(&mut dag, seed)?;
+                layout.add_permutation_inside(|q| permutation[q.index()]);
+                true
+            } else {
+                false
+            }
+        } else {
+            let used_sabre =
+                layout_level_two(&mut dag, target, seed, &self.heuristic, &mut layout)?;
+            if used_sabre {
+                improve_routed_layout(&mut dag, target, &mut layout)?;
+            }
+            used_sabre
+        };
+        if protected_measurements {
+            dag.filter_op_nodes(|op| {
+                op.label.as_deref().map(String::as_str) != Some(ROUTING_BARRIER_LABEL)
+            });
+        }
+        let branches = verify_branch_joins(&dag)?;
+        mark_branch_swaps(&mut dag, false)?;
+        translation_stage(&mut dag, target, &mut synthesis, &mut self.library)?;
+        self.optimize_level_two(&mut dag, target, approximation, &mut synthesis)?;
+        let circuit = CircuitData::from_dag_ref(&dag)?;
+        Ok((circuit, layout, branches))
+    }
+}
