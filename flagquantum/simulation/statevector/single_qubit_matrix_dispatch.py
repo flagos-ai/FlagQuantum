@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
+
 import torch
 
 from flagquantum.simulation.kernels.catalog import (
@@ -36,10 +38,11 @@ def _single_qubit_matrix_kernel_match(
     )
 
 
+@lru_cache(maxsize=8)
 def _require_single_qubit_matrix_kernel(
     *, device_type: str, dtype: str
 ) -> KernelImplementation:
-    """Return the differentiable implementation or fail closed on catalog drift."""
+    """Resolve a device and dtype against the immutable kernel catalog."""
 
     return _require_cataloged_kernel(
         _single_qubit_matrix_kernel_match(device_type=device_type, dtype=dtype),

@@ -26,6 +26,7 @@ from .options_resolver import circuit_execution_constraints, resolve_execution_o
 
 if TYPE_CHECKING:
     from .execution_plan import ExecutionPlan
+    from .execution_plan_contract import _LocalStatevectorExecution
 
 
 def parameter_names(program: CircuitIR) -> tuple[str, ...]:
@@ -154,10 +155,7 @@ def plan_runtime_inputs(
     from ..circuit import Circuit
     from .distributed.backend_policy import resolve_distributed_backend_policy
     from .execution_plan_contract import (
-        _compiler_identity,
-        _identity,
         attach_execution_contract,
-        canonical_json,
         runtime_inputs_extension,
     )
     from .planner import _validated_plan_program, plan_advanced
@@ -230,31 +228,37 @@ def plan_runtime_inputs(
     )
     if internal.analysis is None or internal.analysis.n_qubits != source.n_wires:
         raise CapabilityError("runtime input planning cannot introduce work qubits")
-    plan = attach_execution_contract(
+    return attach_execution_contract(
         internal,
         program=source,
         requested_options=options or ExecutionOptions(),
         resolved_options=resolved,
+        input_extension=runtime_inputs_extension(source),
     )
-    payload = plan.to_dict()
-    payload["extensions"] = [runtime_inputs_extension(source)]
-    payload["identity"] = _identity(payload, compiler=_compiler_identity())
-    return replace(plan, _contract_payload_json=canonical_json(payload))
 
 
-def bind_runtime_inputs(plan: ExecutionPlan, inputs: object) -> CircuitIR:
+def bind_runtime_inputs(
+    plan: ExecutionPlan,
+    inputs: object,
+    *,
+    prepared: _LocalStatevectorExecution | None = None,
+) -> CircuitIR:
     """Return one attempt's numerical IR, preserving tensors and the sealed plan."""
     from .execution_plan_contract import (
         ExecutionPlanContractError,
+        _require_mapping,
         has_runtime_inputs_extension,
         plan_execution_program,
     )
 
-    payload = plan.to_dict()
+    payload = prepared.payload if prepared is not None else plan.to_dict()
     if not has_runtime_inputs_extension(payload):
         raise CapabilityError("this plan does not accept runtime inputs")
-    program = plan_execution_program(plan)
-    if program.content_hash != plan.program_fingerprint:
+    program = prepared.program if prepared is not None else plan_execution_program(plan)
+    fingerprints = _require_mapping(
+        "ExecutionPlan.fingerprints", payload["fingerprints"]
+    )
+    if program.content_hash != fingerprints["program"]:
         raise ExecutionPlanContractError(
             "program_fingerprint_mismatch",
             "live layers differ from the sealed symbolic template",
@@ -269,7 +273,7 @@ def bind_runtime_inputs(plan: ExecutionPlan, inputs: object) -> CircuitIR:
     checked = _checked_inputs(
         program,
         inputs,
-        precision=plan.precision,
+        precision=str(decision["precision"]),
         gradients=bool(decision["require_gradients"]),
     )
     return _bind_program(program, checked)

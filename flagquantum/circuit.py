@@ -70,6 +70,19 @@ else:
     _BuiltinGateMethods = object
 
 
+def _statevector_instructions(
+    instructions: Sequence[Instruction],
+) -> tuple[Instruction, ...]:
+    """Check static instructions and materialize deferred gates."""
+    from .compiler.lowering.deferred_operations import lower_deferred_operations
+
+    if any(map(is_classical_control_instruction, instructions)):
+        raise CapabilityError(
+            "dynamic circuits require fq.experimental.dynamic.run_dynamic(..., shots=...)"
+        )
+    return lower_deferred_operations(instructions)
+
+
 class _CircuitOperation(Protocol):
     def append_to(self, circuit: Circuit, /) -> Circuit: ...
 
@@ -894,13 +907,7 @@ class Circuit(_BuiltinGateMethods):
         return _initial_state(self)
 
     def _statevector_instructions(self) -> tuple[Instruction, ...]:
-        from .compiler.lowering.deferred_operations import lower_deferred_operations
-
-        if any(map(is_classical_control_instruction, self._instructions)):
-            raise CapabilityError(
-                "dynamic circuits require fq.experimental.dynamic.run_dynamic(..., shots=...)"
-            )
-        return lower_deferred_operations(self._instructions)
+        return _statevector_instructions(self._instructions)
 
     def state(self, *, refresh: bool = False) -> torch.Tensor:
         from .simulation.statevector.local import state

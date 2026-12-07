@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, cast
 
 from flagquantum.core.ir.circuit import Instruction
 
 from ..core.contracts import RuntimePlanContract
 
 if TYPE_CHECKING:
+    from .execution_plan_contract import _LocalStatevectorExecution
     from .performance_calibration import CalibratedPlanCost
 
 StateRepresentation = Literal[
@@ -184,6 +185,7 @@ class ExecutionPlan:
     routing_plan: Mapping[str, Any] | None = None
     noisy_execution_plan: NoisyExecutionPlan | None = None
     _contract_payload_json: str | None = None
+    _local_statevector_execution: ClassVar[_LocalStatevectorExecution | None] = None
 
     @property
     def identity(self) -> str:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Sequence
+from numbers import Number
 
 import torch
 
@@ -1018,6 +1019,40 @@ def _gate_parameter_tensor(
         complex_dtype=state.dtype,
         direct_values=direct_values,
     )
+
+
+def _has_constant_fused_operands(step: _StatevectorFusedGateStep) -> bool:
+    return all(
+        instruction.matrix is None
+        and all(isinstance(value, Number) for value in instruction.params.values())
+        for instruction in step.instructions
+    )
+
+
+def _fused_constant_matrix(
+    step: _StatevectorFusedGateStep,
+    state: torch.Tensor,
+    parameter_bindings: tuple[torch.Tensor, ...] | None,
+    cache: dict[tuple[int, str, torch.dtype, int], torch.Tensor] | None,
+) -> torch.Tensor | None:
+    if (
+        cache is None
+        or parameter_bindings is not None
+        or not _has_constant_fused_operands(step)
+    ):
+        return None
+    key = (id(step), str(state.device), state.dtype, int(state.shape[0]))
+    cached = cache.get(key)
+    if cached is None:
+        cached = _fused_gate_matrix(
+            step,
+            bsz=state.shape[0],
+            device=state.device,
+            dtype=state.dtype,
+            parameter_bindings=None,
+        ).detach()
+        cache[key] = cached
+    return cached
 
 
 def _fused_gate_matrix(

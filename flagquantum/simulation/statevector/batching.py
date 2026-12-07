@@ -16,6 +16,8 @@ from .operations import (
     _batched_rx_ry_rz_matrices,
     _environment_flag,
     _gate_parameter_tensor,
+    _has_constant_fused_operands,
+    _triton_single_qubit_matrix_enabled,
 )
 from .program import (
     _direct_batch_assembly_beneficial,
@@ -31,6 +33,7 @@ from .program import (
 
 if TYPE_CHECKING:
     from ...circuit import Circuit
+    from .local import _StatevectorWorkspace
 
 
 # The Apple-arm64 18-qubit/batch-32 corpus measured this budget at 1.05x-1.27x
@@ -122,7 +125,7 @@ def _cpu_statevector_batch_budget_for_program(
 def _execute_statevector_batch_windows(
     output: torch.Tensor,
     *,
-    circuit: Circuit,
+    circuit: Circuit | _StatevectorWorkspace,
     program: Sequence[_StatevectorProgramStep],
     batch_size: int,
     chunk_size: int,
@@ -220,7 +223,9 @@ def _cpu_statevector_batch_chunk_size(state: torch.Tensor) -> int:
     )
 
 
-def _initial_state_batch_window(circuit: Circuit, batch_size: int) -> torch.Tensor:
+def _initial_state_batch_window(
+    circuit: Circuit | _StatevectorWorkspace, batch_size: int
+) -> torch.Tensor:
     """Return a cached zero-state window without materializing the full batch."""
 
     workspace = circuit._initial_state_batch_window_workspace
@@ -237,7 +242,7 @@ def _initial_state_batch_window(circuit: Circuit, batch_size: int) -> torch.Tens
 
 
 def _statevector_batch_input(
-    circuit: Circuit,
+    circuit: Circuit | _StatevectorWorkspace,
 ) -> tuple[int, int, bool, bool, torch.Tensor]:
     """Resolve logical batch size and the smallest safe execution input."""
 
@@ -284,7 +289,7 @@ def _statevector_batch_input(
 
 
 def _materialize_bounded_zero_state(
-    circuit: Circuit,
+    circuit: Circuit | _StatevectorWorkspace,
     *,
     batch_size: int,
     window_size: int,
@@ -301,7 +306,7 @@ def _materialize_bounded_zero_state(
     )
 
 
-def _initial_state(circuit: Circuit) -> torch.Tensor:
+def _initial_state(circuit: Circuit | _StatevectorWorkspace) -> torch.Tensor:
     """Resolve or create a Circuit's local statevector input."""
 
     if circuit._inputs is not None:
@@ -321,7 +326,7 @@ def _initial_state(circuit: Circuit) -> torch.Tensor:
 
 
 def _gate_parameters(
-    circuit: Circuit,
+    circuit: Circuit | _StatevectorWorkspace,
     instruction: Instruction,
     state: torch.Tensor,
     parameter_bindings: tuple[torch.Tensor, ...] | None,
@@ -345,7 +350,7 @@ def _gate_parameters(
 
 
 def _rotation_region_angles(
-    circuit: Circuit,
+    circuit: Circuit | _StatevectorWorkspace,
     steps: Sequence[_StatevectorFusedGateStep],
     state: torch.Tensor,
     parameter_bindings: tuple[torch.Tensor, ...] | None,
@@ -401,16 +406,30 @@ def _bound_scalar_rotation_angles(
 
 
 def _prepare_batched_rotation_matrices(
-    circuit: Circuit,
+    circuit: Circuit | _StatevectorWorkspace,
     program: Sequence[_StatevectorProgramStep],
     state: torch.Tensor,
     parameter_bindings: tuple[torch.Tensor, ...] | None,
 ) -> tuple[dict[int, torch.Tensor], dict[int, torch.Tensor]]:
     """Build the per-step rotation matrices the local program loop reuses."""
 
+    uses_triton_constant_matrices = (
+        parameter_bindings is None
+        and state.is_cuda
+        and state.dtype == torch.complex64
+        and _triton_single_qubit_matrix_enabled()
+    )
     matrix_steps = tuple(
         region
         for step in program
+        # Standalone Triton steps use their constant matrix before consulting
+        # the batched matrices. Nested dense regions have a different consumer.
+        if not (
+            uses_triton_constant_matrices
+            and isinstance(step, _StatevectorFusedGateStep)
+            and len(step.wires) == 1
+            and _has_constant_fused_operands(step)
+        )
         for region in (
             step.regions
             if isinstance(

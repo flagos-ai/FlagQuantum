@@ -2,6 +2,7 @@ import pytest
 import torch
 
 import flagquantum as fq
+import flagquantum.simulation.statevector.batching as statevector_batching
 import flagquantum.simulation.statevector.cx_sequence_dispatch as cx_sequence_dispatch
 import flagquantum.simulation.statevector.ry_rz_dispatch as ry_rz_dispatch
 import flagquantum.simulation.statevector.single_qubit_matrix_dispatch as single_qubit_matrix_dispatch
@@ -522,3 +523,41 @@ def test_interleaved_parameterized_regions_match_all_gradients(monkeypatch) -> N
     assert (
         cuda._last_statevector_runtime["dependency_reordered_single_qubit_regions"] == 2
     )
+
+
+@pytest.mark.parametrize("use_triton", [True, False])
+def test_static_plan_prepares_only_consumed_rotation_batches(
+    monkeypatch: pytest.MonkeyPatch, use_triton: bool
+) -> None:
+    _require_cuda()
+    monkeypatch.setenv("FQ_TRITON_SINGLE_QUBIT_MATRIX", str(int(use_triton)))
+    monkeypatch.setenv("FQ_TRITON_RY_RZ_PAIR", "0")
+    cpu_angle = torch.tensor(0.37, requires_grad=True)
+    cuda_angle = cpu_angle.detach().cuda().requires_grad_(True)
+
+    def make_plan(device: str, angle: torch.Tensor) -> fq.ExecutionPlan:
+        circuit = fq.Circuit(2, device=device, dtype=torch.complex64)
+        circuit.ry(0, 0.21).rz(0, 0.14).cx(0, 1)
+        circuit.ry(1, angle).rz(1, -0.28)
+        return fq.plan(circuit)
+
+    cpu_state = fq.run(make_plan("cpu", cpu_angle)).statevector()
+    (cpu_grad,) = torch.autograd.grad(cpu_state[0, 0].abs().square(), cpu_angle)
+
+    rotation_region_angles = statevector_batching._rotation_region_angles
+    prepared_wires: list[tuple[int, ...]] = []
+
+    def capture(workspace, steps, state, parameter_bindings):
+        prepared_wires.extend(step.wires for step in steps)
+        return rotation_region_angles(workspace, steps, state, parameter_bindings)
+
+    monkeypatch.setattr(statevector_batching, "_rotation_region_angles", capture)
+    plan = make_plan("cuda", cuda_angle)
+    for _ in range(2):
+        prepared_wires.clear()
+        state = fq.run(plan).statevector()
+        (gradient,) = torch.autograd.grad(state[0, 0].abs().square(), cuda_angle)
+        expected_wires = [(1,)] if use_triton else [(0,), (1,)]
+        assert sorted(prepared_wires) == expected_wires
+        torch.testing.assert_close(state.cpu(), cpu_state, atol=3e-6, rtol=3e-6)
+        torch.testing.assert_close(gradient.cpu(), cpu_grad, atol=3e-6, rtol=3e-6)
