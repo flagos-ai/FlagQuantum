@@ -2016,14 +2016,17 @@ def test_native_target_basis_is_selected_from_snapshot(
         ),
     ),
 )
+@pytest.mark.parametrize("initial_layout", (None, (0, 3, 2)))
 def test_upstream_feedback_synthesizes_a_conditional_matrix_on_native_target(
     basis: tuple[tuple[str, tuple[str, ...]], ...],
     coupling: CouplingMap | DirectedCouplingMap,
+    initial_layout: tuple[int, ...] | None,
 ) -> None:
     pytest.importorskip("flagquantum.compiler._upstream_compiler")
     from flagquantum.compiler.artifacts.upstream_feedback_artifact import (
         _compile_upstream_feedback_device,
         _replay_upstream_feedback_device,
+        _verify_upstream_feedback_recompilation,
     )
     from flagquantum.compiler.artifacts.upstream_static_compilation import (
         _prepare_upstream_compiler,
@@ -2052,12 +2055,18 @@ def test_upstream_feedback_synthesizes_a_conditional_matrix_on_native_target(
         ),
         dtype="complex128",
     )
-    artifact = _compile_upstream_feedback_device(source, compiler)
+    artifact = _compile_upstream_feedback_device(
+        source, compiler, initial_layout=initial_layout
+    )
+    _verify_upstream_feedback_recompilation(artifact, source, compiler)
     replay = _replay_upstream_feedback_device(
         artifact, source, snapshot, coupling, evaluated_at=_NOW
     )
     result = run_dynamic(DynamicCircuit.from_ir(replay.program), shots=32, seed=19)
     assert replay.branch_traces
+    assert replay.requested_initial_layout == initial_layout
+    if initial_layout is not None:
+        assert replay.initial_layout == initial_layout
     assert {tuple(row) for row in result.classical_bits.tolist()} == {(0, 0), (1, 1)}
     samples = result.samples[:, replay.final_layout]
     assert torch.equal(samples[:, 0], result.classical_bits[:, 0])

@@ -69,7 +69,9 @@ def _is_projected_feedback_view(circuit: object) -> bool:
 
 
 def _compile_projected_dynamic(
-    circuit: CircuitIR, target: _ProjectedDynamicTarget
+    circuit: CircuitIR,
+    target: _ProjectedDynamicTarget,
+    target_qubits: Sequence[int] | None = None,
 ) -> CircuitIR:
     from .projected_deployment import (
         _projected_feedback_view,
@@ -77,7 +79,9 @@ def _compile_projected_dynamic(
         _resolve_projected_feedback,
     )
 
-    source, conformance, source_proof = _resolve_projected_feedback(circuit, target)
+    source, conformance, source_proof = _resolve_projected_feedback(
+        circuit, target, target_qubits
+    )
     view = _projected_feedback_view(source, target, conformance)
     _remember_projected_feedback_view(view, target, conformance, source_proof)
     return view
@@ -90,6 +94,7 @@ def _execute_projected_dynamic(
     outputs: OutputRequest | Sequence[OutputRequest] | None,
     shots: int | None,
     name: str | None,
+    target_qubits: Sequence[int] | None = None,
 ) -> ExecutionResult:
     from .deployment import deploy_dynamic_circuit
     from .projected_deployment import _projected_feedback_source
@@ -106,6 +111,19 @@ def _execute_projected_dynamic(
         else circuit.n_qubits
     )
     output, wires = _projected_output(outputs, logical_width)
+    if target_qubits is not None:
+        if not isinstance(circuit, CircuitIR):
+            if circuit.bsz != 1 or circuit._inputs is not None:
+                raise ValueError(
+                    "dynamic hardware deployment requires one circuit with the default "
+                    "|0...0> initial state"
+                )
+            if circuit.parameter_names:
+                raise ValueError(
+                    "dynamic deployment requires all parameters to be bound"
+                )
+            circuit = circuit.to_ir()
+        circuit = _compile_projected_dynamic(circuit, target, target_qubits)
     result = deploy_dynamic_circuit(
         circuit,
         target.adapter,

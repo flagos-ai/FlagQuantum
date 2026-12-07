@@ -124,15 +124,29 @@ def _binding(
     }
 
 
+def _compile_feedback_for_device(
+    source: CircuitIR,
+    compiler: _PreparedUpstreamCompiler,
+    seed: int,
+    initial_layout: tuple[int, ...] | None,
+) -> _UpstreamFeedbackCompilation:
+    if initial_layout is None:
+        return _compile_upstream_feedback(source, compiler, seed=seed)
+    return _compile_upstream_feedback(
+        source, compiler, seed=seed, initial_layout=initial_layout
+    )
+
+
 def _compile_upstream_feedback_device(
     source: CircuitIR,
     compiler: _PreparedUpstreamCompiler,
     *,
     seed: int = 19,
+    initial_layout: tuple[int, ...] | None = None,
 ) -> _UpstreamFeedbackDeviceArtifact:
     return _seal_upstream_feedback_device(
         source,
-        _compile_upstream_feedback(source, compiler, seed=seed),
+        _compile_feedback_for_device(source, compiler, seed, initial_layout),
         compiler.snapshot,
         compiler.coupling,
         seed=seed,
@@ -145,8 +159,9 @@ def _compile_validated_upstream_feedback_device(
     compiler: _PreparedUpstreamCompiler,
     *,
     seed: int = 19,
+    initial_layout: tuple[int, ...] | None = None,
 ) -> _ValidatedUpstreamFeedbackDevice:
-    compiled = _compile_upstream_feedback(source, compiler, seed=seed)
+    compiled = _compile_feedback_for_device(source, compiler, seed, initial_layout)
     artifact, parsed, traces, source_hash, classical_width = (
         _encode_verified_feedback_device(
             source,
@@ -164,6 +179,7 @@ def _compile_validated_upstream_feedback_device(
         compiled.initial_layout,
         compiled.final_layout,
         traces,
+        compiled.requested_initial_layout,
     )
     return _ValidatedUpstreamFeedbackDevice(
         artifact,
@@ -184,7 +200,21 @@ def _verify_upstream_feedback_recompilation(
     seed: int = 19,
 ) -> None:
     """Reproduce the device text and branch evidence from a trusted source."""
-    if _compile_upstream_feedback_device(source, compiler, seed=seed) != artifact:
+    try:
+        receipt = json.loads(artifact.receipt)
+        if not isinstance(receipt, dict):
+            raise ValueError("invalid feedback receipt")
+        requested = _requested_feedback_layout(
+            receipt, source.n_wires, compiler.coupling.n_qubits
+        )
+    except (TypeError, ValueError) as error:
+        raise ArtifactCompilationError(f"invalid feedback receipt: {error}") from error
+    if (
+        _compile_upstream_feedback_device(
+            source, compiler, seed=seed, initial_layout=requested
+        )
+        != artifact
+    ):
         raise ArtifactCompilationError(
             "feedback receipt does not match native recompilation"
         )
@@ -234,6 +264,12 @@ def _encode_verified_feedback_device(
             raise ValueError("compiled feedback width disagrees with the target")
         initial = _layout(compiled.initial_layout, source.n_wires, physical_width)
         final = _layout(compiled.final_layout, source.n_wires, physical_width)
+        requested = compiled.requested_initial_layout
+        if (
+            requested is not None
+            and _layout(requested, source.n_wires, physical_width) != initial
+        ):
+            raise ValueError("feedback does not retain the requested initial layout")
         classical_width = validate_classical_control(
             source.instructions, n_qubits=source.n_wires
         )
@@ -284,6 +320,9 @@ def _encode_verified_feedback_device(
             "final_layout": final,
             "seed": seed,
             **({"branch_routing": traces} if traces is not None else {}),
+            **(
+                {"requested_initial_layout": requested} if requested is not None else {}
+            ),
         }
     )
     source_hash = binding["source_hash"]
@@ -367,6 +406,8 @@ def _validate_replayed_feedback_device(
             raise ValueError("unsupported feedback receipt schema")
         schema = receipt["schema"]
         trace_fields = {"branch_routing"} if schema == _ROUTED_SCHEMA else set()
+        if "requested_initial_layout" in receipt:
+            trace_fields.add("requested_initial_layout")
         classical_width = validate_classical_control(
             source.instructions, n_qubits=source.n_wires
         )
@@ -387,6 +428,11 @@ def _validate_replayed_feedback_device(
             raise ValueError("feedback receipt binding mismatch")
         _validate_seed(receipt["seed"])
         initial = _layout(receipt["initial_layout"], source.n_wires, coupling.n_qubits)
+        requested = _requested_feedback_layout(
+            receipt, source.n_wires, coupling.n_qubits
+        )
+        if requested is not None and requested != initial:
+            raise ValueError("feedback does not retain the requested initial layout")
         final = _layout(receipt["final_layout"], source.n_wires, coupling.n_qubits)
         traces = (
             _replay_branch_routing(receipt["branch_routing"], coupling)
@@ -410,7 +456,7 @@ def _validate_replayed_feedback_device(
     source_hash = expected["source_hash"]
     assert isinstance(source_hash, str)
     replay = _materialize_feedback_device(
-        source, coupling.n_qubits, instructions, initial, final, traces
+        source, coupling.n_qubits, instructions, initial, final, traces, requested
     )
     return _ValidatedUpstreamFeedbackDevice(
         artifact,
@@ -430,6 +476,7 @@ def _materialize_feedback_device(
     initial: tuple[int, ...],
     final: tuple[int, ...],
     traces: tuple[_BranchTrace, ...] | None,
+    requested: tuple[int, ...] | None = None,
 ) -> _UpstreamFeedbackCompilation:
     program = replace(
         source,
@@ -439,7 +486,7 @@ def _materialize_feedback_device(
         ),
         instructions=instructions,
     )
-    return _UpstreamFeedbackCompilation(program, initial, final, traces)
+    return _UpstreamFeedbackCompilation(program, initial, final, traces, requested)
 
 
 def _validate_seed(seed: object) -> None:
@@ -456,6 +503,14 @@ def _layout(slots: object, logical: int, physical: int) -> tuple[int, ...]:
     ):
         raise ValueError("invalid feedback layout")
     return tuple(slots)
+
+
+def _requested_feedback_layout(
+    receipt: dict[str, object], logical_width: int, physical_width: int
+) -> tuple[int, ...] | None:
+    if "requested_initial_layout" not in receipt:
+        return None
+    return _layout(receipt["requested_initial_layout"], logical_width, physical_width)
 
 
 def _verified_device_instructions(

@@ -34,6 +34,7 @@ class _UpstreamFeedbackCompilation:
     initial_layout: tuple[int, ...]
     final_layout: tuple[int, ...]
     branch_traces: tuple[_BranchTrace, ...] | None = None
+    requested_initial_layout: tuple[int, ...] | None = None
 
 
 def _encode_feedback(source: CircuitIR) -> _FeedbackInputWord:
@@ -183,6 +184,7 @@ def _compile_upstream_feedback(
     compiler: _PreparedUpstreamCompiler,
     *,
     seed: int = 19,
+    initial_layout: tuple[int, ...] | None = None,
 ) -> _UpstreamFeedbackCompilation:
     """Compile inline measurement, reset, Boolean predicates, and parity assignments."""
     width = compiler.coupling.n_qubits
@@ -196,12 +198,14 @@ def _compile_upstream_feedback(
     classical_width = validate_classical_control(
         source.instructions, n_qubits=source.n_wires
     )
+    native_layout = compiler._compact_initial_layout(source.n_wires, initial_layout)
     try:
         word, initial, final, branches = compiler.native.compile_feedback(
             _encode_feedback(source),
             source.n_wires,
             classical_width,
             seed,
+            native_layout,
         )
         if slots is not None:
             initial = [slots[wire] for wire in initial]
@@ -226,6 +230,10 @@ def _compile_upstream_feedback(
             raise ArtifactCompilationError(
                 "upstream feedback returned an invalid layout"
             )
+    if initial_layout is not None and tuple(initial) != initial_layout:
+        raise ArtifactCompilationError(
+            "upstream compiler changed the requested initial layout"
+        )
     if validate_classical_control(instructions, n_qubits=width) != classical_width:
         raise ArtifactCompilationError(
             "upstream feedback changed the classical register width"
@@ -239,4 +247,6 @@ def _compile_upstream_feedback(
     traces = tuple(
         (tuple(path), tuple(slots), tuple(swaps)) for path, slots, swaps in branches
     )
-    return _UpstreamFeedbackCompilation(program, tuple(initial), tuple(final), traces)
+    return _UpstreamFeedbackCompilation(
+        program, tuple(initial), tuple(final), traces, initial_layout
+    )

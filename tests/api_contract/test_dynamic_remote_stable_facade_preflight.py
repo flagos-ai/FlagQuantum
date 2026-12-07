@@ -291,9 +291,19 @@ def test_qualified_dynamic_compile_preserves_physical_readout_and_checks_replay(
         source.content_hash, RequirementSet(requirements=())
     )
 
-    def compile_feedback(circuit, destination):
+    def compile_feedback(circuit, destination, initial_layout):
         assert circuit.content_hash == source.content_hash and destination is qualified
         calls.append(circuit)
+        if initial_layout is not None:
+            return (
+                replace(
+                    checked,
+                    replay=replace(
+                        checked.replay, requested_initial_layout=initial_layout
+                    ),
+                ),
+                source_proof,
+            )
         return checked, source_proof
 
     def preflight(destination, proof):
@@ -331,8 +341,12 @@ def test_qualified_dynamic_compile_preserves_physical_readout_and_checks_replay(
         assert len(calls) == 2
         assert fq.compile(migrated, target=target).content_hash == authority
         assert len(calls) == 2 and len(checks) == 3
-        with pytest.raises(TypeError, match="selects the physical layout"):
-            fq.compile(source, target=target, target_qubits=(2, 5))
+        fixed = fq.compile(source, target=target, target_qubits=(5, 2))
+        assert fixed.metadata[projected_deployment._FEEDBACK_VIEW][
+            "requested_initial_layout"
+        ] == (5, 2)
+        with pytest.raises(fqe.CapabilityError, match="target_qubits conflicts"):
+            fq.compile(fixed, target=target, target_qubits=(2, 5))
         edited = replace(migrated, instructions=())
         with pytest.raises(fqe.CapabilityError, match="native source replay"):
             fq.compile(edited, target=target)

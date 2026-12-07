@@ -55,15 +55,13 @@ def compile(
                     and is_classical_control_instruction(instruction)
                     for instruction in ir.instructions
                 ):
-                    if target_qubits is not None:
-                        raise TypeError(
-                            "qualified dynamic compilation selects the physical layout"
-                        )
                     if getattr(program, "_inputs", None) is not None:
                         raise ValueError(
                             "dynamic hardware deployment requires the default |0...0> initial state"
                         )
-                    return dynamic._compile_projected_dynamic(ir, prepared)
+                    return dynamic._compile_projected_dynamic(
+                        ir, prepared, target_qubits
+                    )
         if dynamic is not None and dynamic._is_projected_feedback_view(ir):
             from .errors import CapabilityError
 
@@ -457,12 +455,9 @@ def run(
                 )
             if terminal_measurement is None:
                 if projected is not None and qualified_target is not None:
-                    if (
-                        compiler not in (None, "flagquantum")
-                        or target_qubits is not None
-                    ):
+                    if compiler not in (None, "flagquantum"):
                         raise TypeError(
-                            "qualified dynamic execution selects the native compiler and physical layout"
+                            "qualified dynamic execution selects the native compiler"
                         )
                     if options is not None or noise_model is not None:
                         raise TypeError(
@@ -476,6 +471,7 @@ def run(
                             outputs=outputs,
                             shots=shots,
                             name=name,
+                            target_qubits=target_qubits,
                         ),
                     )
                 preflight = import_module(

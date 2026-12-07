@@ -125,6 +125,7 @@ class _NativePreparedTarget(Protocol):
         logical_width: int,
         classical_width: int,
         seed: int,
+        initial_layout: tuple[int, ...] | None = None,
     ) -> tuple[_FeedbackWord, list[int], list[int], list[_NativeBranchTrace]]: ...
 
     def compile_device_circuit(
@@ -412,17 +413,12 @@ class _PreparedUpstreamCompiler:
             )
         return source
 
-    def _compile_word(
-        self,
-        source: CircuitIR,
-        seed: int,
-        initial_layout: tuple[int, ...] | None,
-    ) -> tuple[list[Instruction], tuple[int, ...], tuple[int, ...], float]:
-        if type(seed) is not int or not 0 <= seed < 2**64:
-            raise ValueError("compiler seed must be an unsigned 64-bit integer")
+    def _compact_initial_layout(
+        self, logical_width: int, initial_layout: tuple[int, ...] | None
+    ) -> tuple[int, ...] | None:
         if initial_layout is not None and (
             not isinstance(initial_layout, tuple)
-            or len(initial_layout) != source.n_wires
+            or len(initial_layout) != logical_width
             or any(type(slot) is not int for slot in initial_layout)
         ):
             raise ArtifactCompilationError(
@@ -431,7 +427,7 @@ class _PreparedUpstreamCompiler:
         slots = self.active_slots
         native_layout = initial_layout
         if slots is not None:
-            if source.n_wires > len(slots):
+            if logical_width > len(slots):
                 raise ArtifactCompilationError(
                     "logical width exceeds the active physical target"
                 )
@@ -443,6 +439,18 @@ class _PreparedUpstreamCompiler:
                     raise ArtifactCompilationError(
                         "initial layout selects an unavailable physical slot"
                     ) from error
+        return native_layout
+
+    def _compile_word(
+        self,
+        source: CircuitIR,
+        seed: int,
+        initial_layout: tuple[int, ...] | None,
+    ) -> tuple[list[Instruction], tuple[int, ...], tuple[int, ...], float]:
+        if type(seed) is not int or not 0 <= seed < 2**64:
+            raise ValueError("compiler seed must be an unsigned 64-bit integer")
+        slots = self.active_slots
+        native_layout = self._compact_initial_layout(source.n_wires, initial_layout)
         try:
             gates, initial_slots, final_slots, phase = (
                 self.native.compile_device_circuit(

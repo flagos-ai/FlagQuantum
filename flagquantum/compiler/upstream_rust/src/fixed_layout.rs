@@ -54,15 +54,28 @@ impl FixedRouter {
         })
     }
 
-    pub fn run(&self, dag: &mut DAGCircuit, seed: u64) -> Result<Vec<Qubit>> {
-        for (_, gate) in dag.two_qubit_ops() {
+    fn check_components(&self, dag: &DAGCircuit, parent: Option<&[Qubit]>) -> Result<()> {
+        let physical = |wire: Qubit| parent.map_or(wire, |parent| parent[wire.index()]);
+        for (_, gate) in dag.op_nodes(false) {
             let wires = dag.get_qargs(gate.qubits);
-            ensure!(
-                self.components[wires[0].index()] == self.components[wires[1].index()],
-                "fixed layout requires an interaction across disconnected target components",
-            );
+            if let Some(flow) = dag.try_view_control_flow(gate) {
+                let child_wires: Vec<_> = wires.iter().copied().map(physical).collect();
+                for block in flow.blocks() {
+                    self.check_components(block, Some(&child_wires))?;
+                }
+            } else if wires.len() == 2 {
+                ensure!(
+                    self.components[physical(wires[0]).index()]
+                        == self.components[physical(wires[1]).index()],
+                    "fixed layout requires an interaction across disconnected target components",
+                );
+            }
         }
+        Ok(())
+    }
 
+    pub fn run(&self, dag: &mut DAGCircuit, seed: u64) -> Result<Vec<Qubit>> {
+        self.check_components(dag, None)?;
         Python::attach(|py| -> PyResult<_> {
             let width = dag.num_qubits() as u32;
             let initial = NLayout::generate_trivial_layout(width);

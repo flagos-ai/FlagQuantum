@@ -272,22 +272,26 @@ impl PreparedTarget {
         Ok((PyBytes::new(py, &packed), initial, final_layout, phase))
     }
 
+    #[pyo3(signature = (word, logical_width, classical_width, seed, initial_layout=None))]
     fn compile_feedback(
         &mut self,
         word: feedback::FeedbackWord,
         logical_width: u32,
         classical_width: u32,
         seed: u64,
+        initial_layout: Option<Vec<u32>>,
     ) -> PyResult<FeedbackProgram> {
-        if !self.feedback || logical_width == 0 || logical_width > self.width {
+        if !self.feedback {
             return Err(PyValueError::new_err(
-                "invalid feedback target or logical width",
+                "target does not support feedback",
             ));
         }
+        self.validate_layout(logical_width, initial_layout.as_deref())?;
         (|| -> Result<_> {
             let input = feedback::pack(logical_width, classical_width, word)?;
             let (output, layout, branches) =
-                self.resources.transpile(&input, &self.target, seed, None)?;
+                self.resources
+                    .transpile(&input, &self.target, seed, initial_layout.as_deref())?;
             if output.num_qubits() != self.width as usize
                 || output.num_clbits() != classical_width as usize
             {

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
@@ -227,6 +227,11 @@ def _projected_feedback_view(
                 "initial_layout": replay.initial_layout,
                 "final_layout": replay.final_layout,
                 "branch_traces": replay.branch_traces,
+                **(
+                    {"requested_initial_layout": replay.requested_initial_layout}
+                    if replay.requested_initial_layout is not None
+                    else {}
+                ),
             },
         },
     )
@@ -235,6 +240,7 @@ def _projected_feedback_view(
 def _compile_projected_feedback(
     source: CircuitIR,
     target: _ProjectedDynamicTarget,
+    initial_layout: tuple[int, ...] | None,
 ) -> tuple[_ValidatedUpstreamFeedbackDevice, _ProjectedProgramRequirements]:
     profile, snapshot = target.profile, target.snapshot
     coupling = profile.coupling_map
@@ -281,7 +287,9 @@ def _compile_projected_feedback(
     _preflight_projected_feedback(target, source_proof)
 
     compiler = _prepare_projected_feedback(snapshot, coupling, target.evaluated_at)
-    conformance = _compile_validated_upstream_feedback_device(source, compiler)
+    conformance = _compile_validated_upstream_feedback_device(
+        source, compiler, initial_layout=initial_layout
+    )
     return conformance, source_proof
 
 
@@ -319,12 +327,32 @@ def _remember_projected_feedback_view(
 
 
 def _resolve_projected_feedback(
-    submitted: CircuitIR, target: _ProjectedDynamicTarget
+    submitted: CircuitIR,
+    target: _ProjectedDynamicTarget,
+    target_qubits: Sequence[int] | None = None,
 ) -> tuple[CircuitIR, _ValidatedUpstreamFeedbackDevice, _ProjectedProgramRequirements]:
     source = _projected_feedback_source(submitted, target)
+    requested = None if target_qubits is None else tuple(target_qubits)
+    if requested is not None and any(type(slot) is not int for slot in requested):
+        raise TypeError("target_qubits must contain integer physical slots")
     if source is submitted:
-        conformance, source_proof = _compile_projected_feedback(source, target)
+        conformance, source_proof = _compile_projected_feedback(
+            source, target, requested
+        )
         return source, conformance, source_proof
+
+    envelope = submitted.metadata[_FEEDBACK_VIEW]
+    stored = envelope.get("requested_initial_layout")
+    if stored is not None and (
+        not isinstance(stored, (tuple, list))
+        or any(type(slot) is not int for slot in stored)
+    ):
+        raise CapabilityError("compiled feedback circuit has invalid layout evidence")
+    layout = None if stored is None else tuple(stored)
+    if requested is not None and requested != layout:
+        raise CapabilityError(
+            "target_qubits conflicts with the compiled feedback circuit"
+        )
 
     scope = _active_feedback_view_scope(target)
     cached = None if scope is None else scope.entry
@@ -340,7 +368,7 @@ def _resolve_projected_feedback(
         )
         return source, replace(cached.conformance, replay=replay), cached.source_proof
 
-    conformance, source_proof = _compile_projected_feedback(source, target)
+    conformance, source_proof = _compile_projected_feedback(source, target, layout)
     verified = _projected_feedback_view(source, target, conformance)
     if verified.content_hash != view_hash:
         raise CapabilityError(

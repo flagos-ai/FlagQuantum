@@ -228,7 +228,9 @@ For a circuit without a measurement request, `fq.compile` returns a unitary
 with restored wire order.
 
 A dynamic `CircuitIR` can also be passed to `fq.compile(circuit, target=target)`
-inside the context. The returned physical circuit includes the initial layout,
+inside the context. Pass `target_qubits` to `fq.compile` or `fq.run` to set the
+initial physical placement in logical qubit order. The compiler records that
+placement in the receipt and routes branches back to their caller's layout. The returned physical circuit includes the initial layout,
 logical readout order, branch traces and source under
 `org.flagquantum.target-feedback-compilation-v1`. Compilation does not submit a
 job. Within the same binding, the compiler can reuse its last verified

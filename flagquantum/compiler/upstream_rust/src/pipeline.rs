@@ -288,7 +288,9 @@ impl StageResources {
             apply_layout(&mut dag, &mut layout, physical_qubits.len() as u32, |q| {
                 PhysicalQubit::new(initial[q.index()])
             });
-            if run_check_map(&dag, target).is_some() {
+            // The native map check visits top-level gates only. Fixed-placement
+            // feedback can require routing entirely inside a branch.
+            if dag.has_control_flow() || run_check_map(&dag, target).is_some() {
                 run_barrier_before_final_measurements(
                     &mut dag,
                     Some(ROUTING_BARRIER_LABEL.into()),
