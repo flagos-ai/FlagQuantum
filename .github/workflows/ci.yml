@@ -47,6 +47,7 @@ jobs:
   prepare-source:
     outputs:
       artifact-key: ${{ steps.pack-source.outputs.artifact-key }}
+      cpu-runner: ${{ steps.cpu-runner.outputs.route }}
     runs-on: ubuntu-latest
     # Source publication needs GitHub networking, not scientific CPU resources.
     timeout-minutes: 30
@@ -61,6 +62,38 @@ jobs:
       group: flagquantum-gh-5
       queue: max
     steps:
+      - name: Select the CPU runner route
+        id: cpu-runner
+        env:
+          FQ_APPROVED_FORK_CPU_REVISIONS: ${{ vars.FQ_APPROVED_FORK_CPU_REVISIONS }}
+        run: |
+          python3 - <<'PYTHON'
+          import json
+          import os
+          import re
+          from pathlib import Path
+
+          use_self_hosted = os.environ["GITHUB_EVENT_NAME"] != "pull_request"
+          if not use_self_hosted:
+              event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+              pull_request = event["pull_request"]
+              head = pull_request["head"]
+              repository = (head.get("repo") or {}).get("full_name")
+              revision = head.get("sha", "")
+              approved = {
+                  tuple(line.split())
+                  for line in os.environ["FQ_APPROVED_FORK_CPU_REVISIONS"].splitlines()
+              }
+              identity = (str(pull_request["number"]), repository, revision)
+              use_self_hosted = repository == os.environ["GITHUB_REPOSITORY"] or (
+                  bool(re.fullmatch(r"[0-9a-f]{40}", revision)) and identity in approved
+              )
+
+          route = "self-hosted" if use_self_hosted else "github-hosted"
+          print(f"CPU runner route: {route}")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print(f"route={route}", file=output)
+          PYTHON
       - name: Restore verified source through the GitHub API
         id: archive-source
         if: runner.environment == 'self-hosted'
@@ -828,7 +861,7 @@ jobs:
 
   cpu-core:
     needs: prepare-source
-    runs-on: ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-core-qualified"]' || '["ubuntu-latest"]') }}
+    runs-on: ${{ fromJSON((needs.prepare-source.outputs.cpu-runner == 'self-hosted') && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-core-qualified"]' || '["ubuntu-latest"]') }}
     permissions:
       actions: read
       contents: read
@@ -840,7 +873,7 @@ jobs:
       OPENBLAS_NUM_THREADS: "1"
       CUDA_VISIBLE_DEVICES: ""
     concurrency:
-      group: flagquantum-${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('self-hosted-{0}-cpu-core-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-4
+      group: flagquantum-${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && format('self-hosted-{0}-cpu-core-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-4
       queue: max
     strategy:
       fail-fast: false
@@ -974,7 +1007,7 @@ jobs:
 
   cpu-core-integration-tests:
     needs: prepare-source
-    runs-on: ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-core-qualified"]' || '["ubuntu-latest"]') }}
+    runs-on: ${{ fromJSON((needs.prepare-source.outputs.cpu-runner == 'self-hosted') && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-core-qualified"]' || '["ubuntu-latest"]') }}
     permissions:
       actions: read
       contents: read
@@ -986,7 +1019,7 @@ jobs:
       OPENBLAS_NUM_THREADS: "1"
       CUDA_VISIBLE_DEVICES: ""
     concurrency:
-      group: flagquantum-${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('self-hosted-{0}-cpu-core-integration-tests-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-4
+      group: flagquantum-${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && format('self-hosted-{0}-cpu-core-integration-tests-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-4
       queue: max
     strategy:
       fail-fast: false
@@ -1184,7 +1217,7 @@ jobs:
 
   cpu-core-3-12-tests:
     needs: prepare-source
-    runs-on: ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-core-qualified"]' || '["ubuntu-latest"]') }}
+    runs-on: ${{ fromJSON((needs.prepare-source.outputs.cpu-runner == 'self-hosted') && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-core-qualified"]' || '["ubuntu-latest"]') }}
     permissions:
       actions: read
       contents: read
@@ -1200,7 +1233,7 @@ jobs:
       OPENBLAS_NUM_THREADS: "1"
       CUDA_VISIBLE_DEVICES: ""
     concurrency:
-      group: flagquantum-${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('self-hosted-{0}-cpu-core-3-12-tests-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-4
+      group: flagquantum-${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && format('self-hosted-{0}-cpu-core-3-12-tests-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-4
       queue: max
     steps:
       - *source_job_stage
@@ -1302,7 +1335,7 @@ jobs:
 
   cpu-runtime:
     needs: prepare-source
-    runs-on: ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('["self-hosted","linux","x64","flagquantum-cpu","{0}"]', matrix.runner) || '["ubuntu-latest"]') }}
+    runs-on: ${{ fromJSON((needs.prepare-source.outputs.cpu-runner == 'self-hosted') && format('["self-hosted","linux","x64","flagquantum-cpu","{0}"]', matrix.runner) || '["ubuntu-latest"]') }}
     permissions:
       actions: read
       contents: read
@@ -1352,7 +1385,7 @@ jobs:
           - {shard: 35, hosted-bucket: 3, runner: fq-bw1100-2-cpu15-validation}
           - {shard: 36, hosted-bucket: 4, runner: fq-bw1100-15-cpu01-validation}
           - {shard: 37, hosted-bucket: 4, runner: fq-bw1100-16-cpu01-validation}
-          - {shard: 38, hosted-bucket: 6, runner: fq-bw1100-17-cpu01-validation}
+          - {shard: 38, hosted-bucket: 6, runner: flagquantum-a800-cpu}
           - {shard: 39, hosted-bucket: 7, runner: fq-bw1100-2-cpu01-validation}
           - {shard: 40, hosted-bucket: 0, runner: fq-bw1100-10-cpu02-validation}
           - {shard: 41, hosted-bucket: 1, runner: fq-bw1100-11-cpu13-validation}
@@ -1360,7 +1393,7 @@ jobs:
           - {shard: 43, hosted-bucket: 3, runner: fq-bw1100-14-cpu02-validation}
           - {shard: 44, hosted-bucket: 4, runner: fq-bw1100-15-cpu02-validation}
           - {shard: 45, hosted-bucket: 4, runner: fq-bw1100-16-cpu02-validation}
-          - {shard: 46, hosted-bucket: 6, runner: fq-bw1100-17-cpu02-validation}
+          - {shard: 46, hosted-bucket: 6, runner: flagquantum-a800-cpu}
           - {shard: 47, hosted-bucket: 7, runner: flagquantum-a800-cpu}
           - {shard: 48, hosted-bucket: 0, runner: fq-bw1100-10-cpu03-validation}
           - {shard: 49, hosted-bucket: 1, runner: fq-bw1100-11-cpu03-validation}
@@ -1368,7 +1401,7 @@ jobs:
           - {shard: 51, hosted-bucket: 3, runner: fq-bw1100-14-cpu03-validation}
           - {shard: 52, hosted-bucket: 4, runner: fq-bw1100-15-cpu03-validation}
           - {shard: 53, hosted-bucket: 4, runner: fq-bw1100-16-cpu03-validation}
-          - {shard: 54, hosted-bucket: 6, runner: fq-bw1100-17-cpu03-validation}
+          - {shard: 54, hosted-bucket: 6, runner: flagquantum-a800-cpu}
           - {shard: 55, hosted-bucket: 7, runner: fq-bw1100-2-cpu03-validation}
           - {shard: 56, hosted-bucket: 0, runner: fq-bw1100-10-cpu13-validation}
           - {shard: 57, hosted-bucket: 1, runner: fq-bw1100-11-cpu04-validation}
@@ -1376,7 +1409,7 @@ jobs:
           - {shard: 59, hosted-bucket: 3, runner: fq-bw1100-14-cpu04-validation}
           - {shard: 60, hosted-bucket: 4, runner: fq-bw1100-15-cpu04-validation}
           - {shard: 61, hosted-bucket: 4, runner: fq-bw1100-16-cpu04-validation}
-          - {shard: 62, hosted-bucket: 6, runner: fq-bw1100-17-cpu04-validation}
+          - {shard: 62, hosted-bucket: 6, runner: flagquantum-a800-cpu}
           - {shard: 63, hosted-bucket: 7, runner: fq-bw1100-2-cpu04-validation}
           - {shard: 64, hosted-bucket: 0, runner: fq-bw1100-10-cpu15-validation}
           - {shard: 65, hosted-bucket: 1, runner: fq-bw1100-11-cpu05-validation}
@@ -1384,7 +1417,7 @@ jobs:
           - {shard: 67, hosted-bucket: 3, runner: fq-bw1100-14-cpu05-validation}
           - {shard: 68, hosted-bucket: 4, runner: flagquantum-a800-cpu}
           - {shard: 69, hosted-bucket: 4, runner: flagquantum-a800-cpu}
-          - {shard: 70, hosted-bucket: 6, runner: fq-bw1100-17-cpu05-validation}
+          - {shard: 70, hosted-bucket: 6, runner: flagquantum-a800-cpu}
           - {shard: 71, hosted-bucket: 7, runner: fq-bw1100-2-cpu05-validation}
           - {shard: 72, hosted-bucket: 0, runner: fq-bw1100-10-cpu06-validation}
           - {shard: 73, hosted-bucket: 1, runner: fq-bw1100-11-cpu06-validation}
@@ -1392,7 +1425,7 @@ jobs:
           - {shard: 75, hosted-bucket: 3, runner: fq-bw1100-14-cpu06-validation}
           - {shard: 76, hosted-bucket: 4, runner: fq-bw1100-15-cpu06-validation}
           - {shard: 77, hosted-bucket: 4, runner: fq-bw1100-16-cpu06-validation}
-          - {shard: 78, hosted-bucket: 6, runner: fq-bw1100-17-cpu07-validation}
+          - {shard: 78, hosted-bucket: 6, runner: flagquantum-a800-cpu}
           - {shard: 79, hosted-bucket: 7, runner: fq-bw1100-2-cpu06-validation}
           - {shard: 80, hosted-bucket: 0, runner: fq-bw1100-10-cpu07-validation}
           - {shard: 81, hosted-bucket: 1, runner: fq-bw1100-11-cpu07-validation}
@@ -1400,7 +1433,7 @@ jobs:
           - {shard: 83, hosted-bucket: 3, runner: fq-bw1100-14-cpu07-validation}
           - {shard: 84, hosted-bucket: 4, runner: fq-bw1100-15-cpu07-validation}
           - {shard: 85, hosted-bucket: 4, runner: flagquantum-a800-cpu}
-          - {shard: 86, hosted-bucket: 6, runner: fq-bw1100-17-cpu08-validation}
+          - {shard: 86, hosted-bucket: 6, runner: flagquantum-a800-cpu}
           - {shard: 87, hosted-bucket: 7, runner: fq-bw1100-2-cpu07-validation}
           - {shard: 88, hosted-bucket: 0, runner: fq-bw1100-10-cpu08-validation}
           - {shard: 89, hosted-bucket: 1, runner: fq-bw1100-11-cpu08-validation}
@@ -1408,7 +1441,7 @@ jobs:
           - {shard: 91, hosted-bucket: 3, runner: fq-bw1100-14-cpu08-validation}
           - {shard: 92, hosted-bucket: 4, runner: fq-bw1100-15-cpu08-validation}
           - {shard: 93, hosted-bucket: 4, runner: fq-bw1100-16-cpu08-validation}
-          - {shard: 94, hosted-bucket: 6, runner: fq-bw1100-17-cpu09-validation}
+          - {shard: 94, hosted-bucket: 6, runner: flagquantum-a800-cpu}
           - {shard: 95, hosted-bucket: 7, runner: fq-bw1100-2-cpu08-validation}
           - {shard: 96, hosted-bucket: 0, runner: flagquantum-a800-cpu}
           - {shard: 97, hosted-bucket: 1, runner: fq-bw1100-11-cpu09-validation}
@@ -1416,7 +1449,7 @@ jobs:
           - {shard: 99, hosted-bucket: 3, runner: fq-bw1100-14-cpu09-validation}
           - {shard: 100, hosted-bucket: 4, runner: fq-bw1100-15-cpu09-validation}
           - {shard: 101, hosted-bucket: 4, runner: fq-bw1100-16-cpu09-validation}
-          - {shard: 102, hosted-bucket: 6, runner: fq-bw1100-17-cpu10-validation}
+          - {shard: 102, hosted-bucket: 6, runner: flagquantum-a800-cpu}
           - {shard: 103, hosted-bucket: 7, runner: fq-bw1100-2-cpu09-validation}
           - {shard: 104, hosted-bucket: 0, runner: fq-bw1100-10-cpu10-validation}
           - {shard: 105, hosted-bucket: 1, runner: fq-bw1100-11-cpu10-validation}
@@ -1424,7 +1457,7 @@ jobs:
           - {shard: 107, hosted-bucket: 3, runner: fq-bw1100-14-cpu10-validation}
           - {shard: 108, hosted-bucket: 4, runner: fq-bw1100-15-cpu10-validation}
           - {shard: 109, hosted-bucket: 4, runner: fq-bw1100-16-cpu10-validation}
-          - {shard: 110, hosted-bucket: 6, runner: fq-bw1100-17-cpu11-validation}
+          - {shard: 110, hosted-bucket: 6, runner: flagquantum-a800-cpu}
           - {shard: 111, hosted-bucket: 7, runner: fq-bw1100-2-cpu10-validation}
           - {shard: 112, hosted-bucket: 0, runner: fq-bw1100-10-cpu11-validation}
           - {shard: 113, hosted-bucket: 1, runner: fq-bw1100-11-cpu11-validation}
@@ -1432,7 +1465,7 @@ jobs:
           - {shard: 115, hosted-bucket: 3, runner: fq-bw1100-14-cpu11-validation}
           - {shard: 116, hosted-bucket: 4, runner: fq-bw1100-15-cpu12-validation}
           - {shard: 117, hosted-bucket: 4, runner: fq-bw1100-16-cpu11-validation}
-          - {shard: 118, hosted-bucket: 6, runner: fq-bw1100-17-cpu12-validation}
+          - {shard: 118, hosted-bucket: 6, runner: flagquantum-a800-cpu}
           - {shard: 119, hosted-bucket: 7, runner: fq-bw1100-2-cpu11-validation}
           - {shard: 120, hosted-bucket: 0, runner: fq-bw1100-10-cpu12-validation}
           - {shard: 121, hosted-bucket: 1, runner: fq-bw1100-11-cpu12-validation}
@@ -1440,7 +1473,7 @@ jobs:
           - {shard: 123, hosted-bucket: 3, runner: fq-bw1100-14-cpu12-validation}
           - {shard: 124, hosted-bucket: 4, runner: flagquantum-a800-cpu}
           - {shard: 125, hosted-bucket: 4, runner: fq-bw1100-16-cpu12-validation}
-          - {shard: 126, hosted-bucket: 6, runner: fq-bw1100-17-cpu13-validation}
+          - {shard: 126, hosted-bucket: 6, runner: flagquantum-a800-cpu}
           - {shard: 127, hosted-bucket: 7, runner: fq-bw1100-2-cpu12-validation}
     env:
       OMP_NUM_THREADS: "1"
@@ -1448,7 +1481,7 @@ jobs:
       OPENBLAS_NUM_THREADS: "1"
       CUDA_VISIBLE_DEVICES: ""
     concurrency:
-      group: flagquantum-${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('self-hosted-{0}-cpu-runtime-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-${{ matrix.hosted-bucket }}
+      group: flagquantum-${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && format('self-hosted-{0}-cpu-runtime-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-${{ matrix.hosted-bucket }}
       queue: max
     steps:
       - *source_job_stage
@@ -1549,11 +1582,11 @@ jobs:
           retention-days: 7
   cpu-core-3-12:
     name: cpu-core (3.12)
-    needs: [cpu-core-3-12-tests, cpu-runtime]
+    needs: [prepare-source, cpu-core-3-12-tests, cpu-runtime]
     if: ${{ !cancelled() }}
-    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'flagquantum-cpu-general' || 'ubuntu-latest' }}
+    runs-on: ${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && 'flagquantum-cpu-general' || 'ubuntu-latest' }}
     concurrency:
-      group: flagquantum-${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('a100-cpu-{0}-cpu-core-3-12-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-4
+      group: flagquantum-${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && format('a100-cpu-{0}-cpu-core-3-12-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-4
       queue: max
     steps:
       - name: Require Python 3.12 unit and runtime suites to pass
@@ -1781,10 +1814,10 @@ jobs:
       actions: read
     needs: prepare-source
     runs-on: >-
-      ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-mc550-cpu"]' || '["ubuntu-latest"]') }}
+      ${{ fromJSON((needs.prepare-source.outputs.cpu-runner == 'self-hosted') && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-mc550-cpu"]' || '["ubuntu-latest"]') }}
     timeout-minutes: 15
     concurrency:
-      group: flagquantum-${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('self-hosted-{0}-triton-optional-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-1
+      group: flagquantum-${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && format('self-hosted-{0}-triton-optional-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-1
       queue: max
     steps:
       - *source_job_stage
@@ -2482,7 +2515,7 @@ jobs:
       packages: read
       actions: read
     needs: prepare-source
-    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'flagquantum-bw1100-cpu' || 'ubuntu-latest' }}
+    runs-on: ${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && 'flagquantum-bw1100-cpu' || 'ubuntu-latest' }}
     timeout-minutes: 60
     env:
       OMP_NUM_THREADS: "1"
@@ -2491,7 +2524,7 @@ jobs:
       CUDA_VISIBLE_DEVICES: ""
       JAX_PLATFORMS: cpu
     concurrency:
-      group: flagquantum-${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('self-hosted-{0}-dependency-bounds-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-2
+      group: flagquantum-${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && format('self-hosted-{0}-dependency-bounds-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-2
       queue: max
     strategy:
       fail-fast: false
@@ -2845,7 +2878,7 @@ jobs:
   distributed-cpu-shard:
     needs: prepare-source
     runs-on: >-
-      ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]' || '["ubuntu-latest"]') }}
+      ${{ fromJSON((needs.prepare-source.outputs.cpu-runner == 'self-hosted') && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]' || '["ubuntu-latest"]') }}
     timeout-minutes: 60
     permissions:
       actions: read
@@ -2870,7 +2903,7 @@ jobs:
       CUDA_VISIBLE_DEVICES: ""
       JAX_PLATFORMS: cpu
     concurrency:
-      group: flagquantum-${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('self-hosted-{0}-distributed-cpu-shard-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-4
+      group: flagquantum-${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && format('self-hosted-{0}-distributed-cpu-shard-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-4
       queue: max
     steps:
       - *source_job_stage
@@ -2984,7 +3017,7 @@ jobs:
       count: ${{ steps.plan.outputs.count }}
     runs-on: >-
       ${{ fromJSON(
-        (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        (needs.prepare-source.outputs.cpu-runner == 'self-hosted')
         && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-bw1100-cpu"]' || '["ubuntu-latest"]'
       ) }}
     permissions:
@@ -3000,7 +3033,7 @@ jobs:
       JAX_PLATFORMS: cpu
       FQ_COVERAGE_SHARDS: "128"
     concurrency:
-      group: flagquantum-${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('self-hosted-{0}-coverage-plan-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-0
+      group: flagquantum-${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && format('self-hosted-{0}-coverage-plan-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-0
       queue: max
     steps:
       - *source_job_stage
@@ -3120,7 +3153,7 @@ jobs:
     needs: [prepare-source, coverage-plan]
     runs-on: >-
       ${{ fromJSON(
-        (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        (needs.prepare-source.outputs.cpu-runner == 'self-hosted')
         && (matrix.runner && format('["self-hosted","linux","x64","flagquantum-cpu","{0}"]', matrix.runner)
           || matrix.a800 && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]'
           || '["self-hosted","linux","x64","flagquantum-cpu"]') || '["ubuntu-latest"]'
@@ -3142,7 +3175,7 @@ jobs:
       CUDA_VISIBLE_DEVICES: ""
       JAX_PLATFORMS: cpu
     concurrency:
-      group: flagquantum-${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('self-hosted-{0}-coverage-shard-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-${{ matrix.hosted-bucket }}
+      group: flagquantum-${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && format('self-hosted-{0}-coverage-shard-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-${{ matrix.hosted-bucket }}
       queue: max
     strategy:
       fail-fast: false
@@ -3394,10 +3427,10 @@ jobs:
       FQ_COVERAGE_SHARDS: ${{ needs.coverage-plan.outputs.count }}
       FQ_REFERENCE_SHARDS: "39"
     if: ${{ !cancelled() }}
-    runs-on: ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]' || '["ubuntu-latest"]') }}
+    runs-on: ${{ fromJSON((needs.prepare-source.outputs.cpu-runner == 'self-hosted') && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]' || '["ubuntu-latest"]') }}
     timeout-minutes: 20
     concurrency:
-      group: flagquantum-${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('self-hosted-{0}-coverage-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-0
+      group: flagquantum-${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && format('self-hosted-{0}-coverage-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-0
       queue: max
     steps:
       - name: Require every coverage shard to pass
@@ -3753,7 +3786,7 @@ jobs:
   ftqc-reference:
     needs: [prepare-source, coverage-plan, ftqc-reference-plan]
     runs-on: >-
-      ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+      ${{ fromJSON((needs.prepare-source.outputs.cpu-runner == 'self-hosted')
       && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]' || '["ubuntu-latest"]') }}
     timeout-minutes: 90
     strategy:
@@ -3828,7 +3861,7 @@ jobs:
       actions: read
       contents: read
     concurrency:
-      group: flagquantum-${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('self-hosted-{0}-ftqc-reference-{1}', github.run_id, matrix.shard) || 'gh' }}-${{ matrix.hosted-bucket }}
+      group: flagquantum-${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && format('self-hosted-{0}-ftqc-reference-{1}', github.run_id, matrix.shard) || 'gh' }}-${{ matrix.hosted-bucket }}
       queue: max
     env:
       FQ_COVERAGE_SHARDS: ${{ needs.coverage-plan.outputs.count }}
@@ -3963,7 +3996,7 @@ jobs:
   graphviz-render:
     needs: [prepare-source, coverage-plan, ftqc-reference-plan]
     runs-on: >-
-      ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+      ${{ fromJSON((needs.prepare-source.outputs.cpu-runner == 'self-hosted')
       && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]'
       || '["ubuntu-latest"]') }}
     timeout-minutes: 30
@@ -3993,7 +4026,7 @@ jobs:
       actions: read
       contents: read
     concurrency:
-      group: flagquantum-${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('a100-cpu-{0}-graphviz-render-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-${{ matrix.hosted-bucket }}
+      group: flagquantum-${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && format('a100-cpu-{0}-graphviz-render-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-${{ matrix.hosted-bucket }}
       queue: max
     env:
       FQ_COVERAGE_SHARDS: ${{ needs.coverage-plan.outputs.count }}
