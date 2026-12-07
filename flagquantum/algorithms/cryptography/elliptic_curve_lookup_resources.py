@@ -12,9 +12,6 @@ from flagquantum.algorithms.cryptography.elliptic_curve_point import ECPoint
 from flagquantum.algorithms.cryptography.elliptic_curve_window_addition import (
     windowed_point_table,
 )
-from flagquantum.compiler._component_trace.resource_model import (
-    estimate_component_resources,
-)
 from flagquantum.compiler.registers.lookup.qroam_resource_model import (
     source_qroam_clean_cost,
     source_qroam_measurement_erase_cost,
@@ -25,6 +22,9 @@ from flagquantum.compiler.registers.lookup.symbolic_qroam_resource_model import 
 )
 from flagquantum.compiler.registers.resources.symbolic_resource_model import (
     SymbolicResourceFormula,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    estimate_component_resources,
 )
 from flagquantum.core.value_math import SymbolicInt
 from flagquantum.core.value_parameters import is_symbolic_value

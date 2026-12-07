@@ -226,11 +226,11 @@ def test_combined_word_controls_source_tensor_every_branch_inverse_and_models():
         z_child,
         z_phase,
     )
-    from flagquantum.compiler._component_trace.compound_control_resource import (
+    from flagquantum.compiler.resource_analysis.compound_control_resource import (
         compound_control_key,
     )
-    from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
-    from flagquantum.compiler._component_trace.resource_generalization import (
+    from flagquantum.compiler.resource_analysis.qec_gate_cost import query_qec_gate_cost
+    from flagquantum.compiler.resource_analysis.resource_generalization import (
         CliffordCall,
     )
     from flagquantum.dynamic import DynamicCircuit

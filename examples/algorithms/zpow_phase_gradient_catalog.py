@@ -7,14 +7,6 @@
 from dataclasses import dataclass
 
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.call_graph import (
-    SymbolicCallGraph,
-    symbolic_call_graph,
-)
-from flagquantum.compiler._component_trace.symbolic_math import (
-    SymbolicInt,
-    SymbolicReal,
-)
 from flagquantum.compiler.registers.phase.zpow_phase_gradient import (
     source_zpow_gradient_load_constant,
     source_zpow_gradient_resource_formula,
@@ -23,6 +15,14 @@ from flagquantum.compiler.registers.phase.zpow_phase_gradient import (
 )
 from flagquantum.compiler.registers.resources.symbolic_resource_model import (
     SymbolicResourceFormula,
+)
+from flagquantum.compiler.resource_analysis.call_graph import (
+    SymbolicCallGraph,
+    symbolic_call_graph,
+)
+from flagquantum.compiler.resource_analysis.symbolic_math import (
+    SymbolicInt,
+    SymbolicReal,
 )
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.types.fixed_point import fixed_point_register_type

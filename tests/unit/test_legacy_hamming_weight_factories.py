@@ -17,7 +17,7 @@ from typing import Any
 import pytest
 import sympy
 
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     resolve_component_program,
 )
 from flagquantum.compiler.registers.bits.hamming_weight import (
@@ -287,7 +287,7 @@ def test_double_inverse_and_compilation_scoped_unknown_context() -> None:
 def test_unknown_inverse_delegates_only_to_the_explicit_owner() -> None:
     from collections.abc import Mapping
 
-    from flagquantum.compiler.formats.legacy_component_resolution import (
+    from flagquantum.compiler.formats.component_library.resolution import (
         ResolvedArgument,
     )
 

@@ -37,7 +37,7 @@ from flagquantum.algorithms.primitives.alias_sampling import (
     alias_numerators,
     alias_sampling_table,
 )
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     estimate_component_resources,
 )
 from flagquantum.dynamic import DynamicCircuit

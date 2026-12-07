@@ -8,10 +8,10 @@
 from collections.abc import Callable
 from typing import Any, Protocol, TypeVar, cast
 
-from ...core.value_math import SymbolicInt
-from ...errors import SerializationError
-from ._legacy_protobuf import message_factory, parse_message
-from .legacy_arguments import (
+from ....core.value_math import SymbolicInt
+from ....errors import SerializationError
+from ._protobuf import message_factory, parse_message
+from .argument_codec import (
     _integer_message,
     _read_integer_argument,
     _write_integer_argument,

@@ -6,7 +6,7 @@
 
 from dataclasses import dataclass
 
-from ..._component_trace.symbolic_math import SymbolicInt
+from ...resource_analysis.symbolic_math import SymbolicInt
 
 
 @dataclass(frozen=True)

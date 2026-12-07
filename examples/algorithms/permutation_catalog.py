@@ -10,16 +10,16 @@ from collections.abc import Hashable
 
 from sympy import IndexedBase, Symbol
 
-from flagquantum.compiler._component_trace.call_graph import (
-    SymbolicCallGraph,
-    symbolic_call_graph,
-)
-from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
 from flagquantum.compiler.registers.sorting.permutation_declaration import (
     CycleShape,
     PermutationCycleDeclaration,
     PermutationDeclaration,
 )
+from flagquantum.compiler.resource_analysis.call_graph import (
+    SymbolicCallGraph,
+    symbolic_call_graph,
+)
+from flagquantum.compiler.resource_analysis.symbolic_math import SymbolicInt
 from flagquantum.core.types.signatures import Signature
 
 PermutationExample = tuple[str, Signature, Hashable, dict[Hashable, SymbolicInt]]

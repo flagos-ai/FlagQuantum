@@ -7,23 +7,23 @@ from pathlib import Path
 
 import pytest
 
-from flagquantum.compiler._component_trace.qec_gate_cost import (
+from flagquantum.compiler.registers.layout.int_vector import int_vector_cost_key
+from flagquantum.compiler.resource_analysis.qec_gate_cost import (
     QECGateCost,
     query_qec_gate_cost,
 )
-from flagquantum.compiler._component_trace.resource_decomposition import (
+from flagquantum.compiler.resource_analysis.resource_decomposition import (
     decomposed_resource_callees,
 )
-from flagquantum.compiler._component_trace.resource_generalization import (
+from flagquantum.compiler.resource_analysis.resource_generalization import (
     ControlledSwapCall,
     PhaseCall,
     arbitrary_clifford_cost_key,
     arbitrary_clifford_signature,
 )
-from flagquantum.compiler._component_trace.resource_width import (
+from flagquantum.compiler.resource_analysis.resource_width import (
     query_resource_logical_width,
 )
-from flagquantum.compiler.registers.layout.int_vector import int_vector_cost_key
 
 pytestmark = pytest.mark.unit
 
@@ -118,7 +118,7 @@ def test_arbitrary_clifford_resource_owner_imports_in_a_fresh_process() -> None:
         [
             sys.executable,
             "-c",
-            "from flagquantum.compiler._component_trace.resource_generalization "
+            "from flagquantum.compiler.resource_analysis.resource_generalization "
             "import arbitrary_clifford_cost_key",
         ],
         cwd=Path(__file__).resolve().parents[2],

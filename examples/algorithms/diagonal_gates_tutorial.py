@@ -5,13 +5,13 @@
 """Native bindings for the three original diagonal-gate examples."""
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
-from flagquantum.compiler._component_trace.resource_generalization import (
-    CliffordCall,
-    PhaseCall,
-)
 from flagquantum.compiler.registers.primitives.pauli_gate import (
     controlled_pauli_with_controls_ir,
     pauli_gate_ir,
+)
+from flagquantum.compiler.resource_analysis.resource_generalization import (
+    CliffordCall,
+    PhaseCall,
 )
 from flagquantum.core.ir import Instruction
 from flagquantum.core.types.signatures import Signature

@@ -42,11 +42,11 @@ def test_actual_x_basis_foreign_factories_and_native_consumers(
     from qualtran.bloqs.basic_gates import XGate, x_basis
     from qualtran.serialization.bloq import bloqs_from_proto, bloqs_to_proto
 
-    from flagquantum.compiler.formats.legacy_component_library import (
+    from flagquantum.compiler.formats.component_library.library import (
         deserialize_component_library,
         serialize_component_library,
     )
-    from flagquantum.compiler.formats.legacy_component_resolution import (
+    from flagquantum.compiler.formats.component_library.resolution import (
         ResolvedArgument,
         resolve_component_program,
     )

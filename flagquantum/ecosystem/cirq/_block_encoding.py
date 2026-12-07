@@ -5,7 +5,7 @@ from typing import Any, cast
 from flagquantum.core.ir.circuit import CircuitIR
 
 from ...algorithms.primitives.circuit_block_encoding import CircuitBlockEncoding
-from ...compiler._component_trace.resource_model import ComponentCost
+from ...compiler.resource_analysis.resource_model import ComponentCost
 from ._component_snapshot import _snapshot
 
 

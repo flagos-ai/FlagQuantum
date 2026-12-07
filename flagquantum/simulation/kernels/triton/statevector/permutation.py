@@ -48,7 +48,7 @@ def _apply_packed_cx_inplace_kernel(
     tl.store(packed + index1, value0, valid)
 
 
-def apply_packed_cx_inplace(
+def apply_cx_inplace(
     state: torch.Tensor, control_bit: int, target_bit: int
 ) -> torch.Tensor:
     """Apply CX to a contiguous complex64 accelerator state, returning ``state``.
@@ -123,7 +123,7 @@ def _apply_tiled_swap_inplace_kernel(
         tl.store(packed + batch + second, a, valid)
 
 
-def apply_tiled_swap_inplace(
+def apply_swap_inplace(
     state: torch.Tensor, first_bit: int, second_bit: int
 ) -> torch.Tensor:
     """Exchange two state-index bits in place, writing contiguous blocks."""
@@ -149,4 +149,4 @@ def apply_tiled_swap_inplace(
     return state
 
 
-__all__ = ("apply_packed_cx_inplace", "apply_tiled_swap_inplace")
+__all__ = ("apply_cx_inplace", "apply_swap_inplace")

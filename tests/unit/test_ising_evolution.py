@@ -12,7 +12,7 @@ from flagquantum.algorithms.many_body.ising.evolution import (
 )
 from flagquantum.algorithms.primitives.trotter_product import TrotterProduct
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.call_graph import modeled_call_graph
+from flagquantum.compiler.resource_analysis.call_graph import modeled_call_graph
 from flagquantum.core.ir import Instruction
 from flagquantum.qec.resources.estimation import estimate_ftqc_resources
 from flagquantum.simulation.unitary import get_unitary

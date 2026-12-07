@@ -14,12 +14,12 @@ from typing import Any
 
 import pytest
 
-from flagquantum.compiler._component_trace.width_schedule import (
+from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
+from flagquantum.compiler.registers.component_schedule import local_operation_order
+from flagquantum.compiler.resource_analysis.width_schedule import (
     WidthStep,
     schedule_width_steps,
 )
-from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
-from flagquantum.compiler.registers.component_schedule import local_operation_order
 from flagquantum.core.ir.program import FunctionRecord
 from flagquantum.core.types.fixed_point import fixed_point_register_type
 from flagquantum.core.types.registers import Register, RegisterSide, RegisterType

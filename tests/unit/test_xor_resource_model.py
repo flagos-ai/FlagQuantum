@@ -6,17 +6,17 @@ from itertools import product
 import pytest
 import sympy
 
-from flagquantum.compiler._component_trace.arithmetic_call import ArithmeticCall
-from flagquantum.compiler._component_trace.resource_generalization import (
-    CliffordCall,
-    FixedTCall,
-)
 from flagquantum.compiler.registers.arithmetic.arithmetic_declarations import (
     arithmetic_callees,
 )
 from flagquantum.compiler.registers.bits.xor_resource_model import (
     source_grouped_xor_resource_formula,
     source_xor_resource_formula,
+)
+from flagquantum.compiler.resource_analysis.arithmetic_call import ArithmeticCall
+from flagquantum.compiler.resource_analysis.resource_generalization import (
+    CliffordCall,
+    FixedTCall,
 )
 from tests.unit.test_grouped_controlled_constant_addition import EXTRA
 from tests.unit.test_register_control_predicate import CASES, control_fixture
@@ -173,10 +173,10 @@ def test_invalid_parameters_are_not_cast(kwargs):
 
 def test_concrete_consumer_queries_replaceable_native_declarations(monkeypatch):
     import flagquantum.compiler.registers.bits.controlled_register_xor as consumer
-    from flagquantum.compiler._component_trace.resource_model import (
+    from flagquantum.compiler.registers.control.control_predicate import ControlRegister
+    from flagquantum.compiler.resource_analysis.resource_model import (
         estimate_component_resources,
     )
-    from flagquantum.compiler.registers.control.control_predicate import ControlRegister
 
     seen = []
 

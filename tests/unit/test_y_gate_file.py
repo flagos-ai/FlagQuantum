@@ -8,10 +8,10 @@ import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum import Circuit
-from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
-from flagquantum.compiler._component_trace.resource_generalization import CliffordCall
 from flagquantum.compiler.registers.primitives.basis_state import basis_state_ir
 from flagquantum.compiler.registers.primitives.pauli_gate import pauli_gate_ir
+from flagquantum.compiler.resource_analysis.qec_gate_cost import query_qec_gate_cost
+from flagquantum.compiler.resource_analysis.resource_generalization import CliffordCall
 from flagquantum.ecosystem.cirq import to_cirq
 from flagquantum.ecosystem.pennylane import from_pennylane, to_pennylane
 from flagquantum.simulation.tensor_network.entrypoints import (

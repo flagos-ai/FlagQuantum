@@ -8,7 +8,7 @@ from collections.abc import Callable, Mapping
 from sys import modules
 from typing import cast
 
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     ComponentFactory,
     ResolvedArgument,
 )

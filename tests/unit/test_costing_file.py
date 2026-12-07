@@ -17,12 +17,12 @@ from pathlib import Path
 import pytest
 from sympy import Symbol
 
-from flagquantum.compiler._component_trace.cost_query import (
+from flagquantum.compiler.resource_analysis.cost_query import (
     CostMetric,
     query_component_cost,
     query_component_costs,
 )
-from flagquantum.compiler._component_trace.program_cost_query import query_program_cost
+from flagquantum.compiler.resource_analysis.program_cost_query import query_program_cost
 from flagquantum.core.value_math import SymbolicInt
 from tests.unit.test_component_expansion import _hierarchy
 

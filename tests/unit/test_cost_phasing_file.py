@@ -13,12 +13,12 @@ from typing import Any
 import pytest
 
 from examples.algorithms.square_cost_phasing_catalog import SquareCostPhasingExample
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.registers.arithmetic.integer_square import integer_square_ir
+from flagquantum.compiler.registers.phase.phase_gradient import phase_gradient_state_ir
+from flagquantum.compiler.resource_analysis.resource_model import (
     GateCost,
     estimate_component_resources,
 )
-from flagquantum.compiler.registers.arithmetic.integer_square import integer_square_ir
-from flagquantum.compiler.registers.phase.phase_gradient import phase_gradient_state_ir
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.dynamic import DynamicCircuit
 from tests.unit.measurement_checks import certified_and_channel_map

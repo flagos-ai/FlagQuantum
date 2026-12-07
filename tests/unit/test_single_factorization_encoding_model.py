@@ -20,7 +20,7 @@ from flagquantum.algorithms.chemistry.factorization.single_factorization_encodin
     source_single_factorization_one_body_cost,
     source_single_factorization_one_body_signature,
 )
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     estimate_component_resources,
 )
 from tests.unit.test_single_factorization_resource_model import assert_source_signature

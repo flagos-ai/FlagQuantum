@@ -17,7 +17,7 @@ from typing import Any, Literal
 
 import pytest
 
-from flagquantum.compiler._component_trace.resource_generalization import (
+from flagquantum.compiler.resource_analysis.resource_generalization import (
     ConjunctionCall,
     ControlledZPowerCall,
     FixedTCall,
@@ -27,13 +27,13 @@ from flagquantum.compiler._component_trace.resource_generalization import (
     ResourceCall,
     RotationCall,
 )
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     ComponentCost,
     CostCall,
     GateCost,
 )
-from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
-from flagquantum.compiler._component_trace.terminal_t_cost import query_terminal_t_cost
+from flagquantum.compiler.resource_analysis.symbolic_math import SymbolicInt
+from flagquantum.compiler.resource_analysis.terminal_t_cost import query_terminal_t_cost
 from flagquantum.drawer.resources.flame_graph import iter_resource_flame_graph_data
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

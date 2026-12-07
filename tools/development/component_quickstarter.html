@@ -139,8 +139,8 @@ Native templates use existing FlagQuantum register and component owners.
       const template = `from dataclasses import dataclass
 
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.call_graph import RawCallees, SymbolAllocator
-from flagquantum.compiler._component_trace.resource_generalization import ResourceCall
+from flagquantum.compiler.resource_analysis.call_graph import RawCallees, SymbolAllocator
+from flagquantum.compiler.resource_analysis.resource_generalization import ResourceCall
 from flagquantum.compiler.registers.component_builder import (
     BindingCollection,
     ComponentProgramBuilder,

@@ -15,14 +15,14 @@ from typing import Literal
 
 from flagquantum.core.ir.circuit import Instruction
 
-from ..._component_trace.qec_gate_cost import query_qec_gate_cost
-from ..._component_trace.resource_generalization import (
+from ...resource_analysis.qec_gate_cost import query_qec_gate_cost
+from ...resource_analysis.resource_generalization import (
     CliffordCall,
     ControlPattern,
     PredicateControlledCall,
 )
-from ..._component_trace.resource_model import ComponentCost, GateCost
-from ..._component_trace.symbolic_math import SymbolicInt, smax
+from ...resource_analysis.resource_model import ComponentCost, GateCost
+from ...resource_analysis.symbolic_math import SymbolicInt, smax
 from ..primitives.and_compute import and_compute_ir, and_uncompute_ir
 from ..resources.symbolic_resource_model import SymbolicResourceFormula
 

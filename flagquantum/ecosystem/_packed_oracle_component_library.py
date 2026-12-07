@@ -12,7 +12,7 @@ from flagquantum.ecosystem.legacy.hubbard_packed_context import (
 )
 from flagquantum.ecosystem.legacy.packed_oracle_factories import OracleContext
 
-from ..compiler.formats.legacy_component_resolution import ComponentFactory
+from ..compiler.formats.component_library.resolution import ComponentFactory
 from ..compiler.formats.symbolic_parameters import symbolic_parameter_value
 from ..core.parameters import Parameter, ParameterExpression
 from ..core.value_math import SymbolicReal

@@ -19,12 +19,15 @@ import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum import Circuit
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, GateCost
 from flagquantum.compiler.registers.control.indexed_component import (
     indexed_component_ir,
 )
 from flagquantum.compiler.registers.control.indexed_component_resource_model import (
     indexed_component_cost,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    GateCost,
 )
 from flagquantum.core.ir import CircuitIR, Instruction
 from tests.unit.measurement_checks import forced_branch

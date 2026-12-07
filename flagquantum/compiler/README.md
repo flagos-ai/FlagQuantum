@@ -15,14 +15,14 @@ share `CircuitIR` where their entry points require it.
 [`pipeline.py`](pipeline.py) exposes the native circuit entries and forwards
 orchestration to [lowering/pipeline.py](lowering/pipeline.py). `registers/`
 provides shared register decompositions. `frontends/torch/` owns the PyTorch frontend
-capture and training compilation. Python source capture, verification, analysis,
-semantics, scheduling and gate emission are organized under
+capture and training compilation. Source capture lives in [`frontends/`](frontends/README.md). Construction
+verification, analysis, semantics, scheduling, and gate emission live under
 [`construction/`](construction/PROFILE.md#responsibility-directories). Retired
 private imports and their authoritative replacements are listed in the
 [construction migration](construction/PROFILE.md#retired-private-imports).
 Documented compiler entry modules remain
 importable at their existing paths. Deployment packaging is owned by
-[`flagquantum.deployment`](../compute/remote/). Bounded Pauli products and
+[`flagquantum.compute.remote`](../compute/remote/). Bounded Pauli products and
 product-formula schedules are implemented in [`lowering/`](lowering/).
 
 `optimization/local_unitary_synthesis.py` composes existing Euler/KAK, exact
@@ -76,6 +76,11 @@ execution; Simulation supplies numerical kernels; Compute and Remote adapt
 resources. Compiler does not run the program.
 
 ## Root modules and implementation ownership
+
+[Operands](operands/README.md) owns shared physical value types and views.
+[Resource analysis](resource_analysis/README.md) owns component traces, logical
+costs, and reporting. [Component libraries](formats/component_library/README.md)
+owns the interchange codecs and resolution for serialized component libraries.
 
 Compiler owns the documented expert import paths in this table. Use the stage
 implementation for algorithm changes. The root `pipeline.py` keeps the `compile`
@@ -137,7 +142,7 @@ checked by `tests/team/compiler/test_implementation_import_boundaries.py`.
 
 Additional contributor workflows are documented in
 [formats/README.md](formats/README.md), [topology/README.md](topology/README.md),
-[registers/README.md](registers/README.md), and [_torch/README.md](frontends/torch/README.md).
+[registers/README.md](registers/README.md), and [frontends/torch/README.md](frontends/torch/README.md).
 
 The private hybrid stages also have explicit implementation owners.
 
@@ -1361,7 +1366,7 @@ classical Z/X identities and Boolean ket values with the same payload.
 KMB and register format validators consume those declarations.
 
 ```python
-from flagquantum.compiler.artifacts.operand_identity import OperandIdentity, OperandKind
+from flagquantum.compiler.operands.operand_identity import OperandIdentity, OperandKind
 
 bit = OperandIdentity(OperandKind.CLASSICAL, 17)
 xbit = bit.conjugated_by_h()
@@ -1385,10 +1390,10 @@ restrictions, default sentinels, raw casts and context-dependent diagnostics.
 admission before dispatching to the existing emitters and `circuit.append(op)`.
 
 ```python
-from flagquantum.compiler.artifacts._operand_views import (
+from flagquantum.compiler.operands._operand_views import (
     OperandDomain, admit_operand_identity, cast_operand_word,
 )
-from flagquantum.compiler.artifacts.operand_identity import OperandIdentity, OperandKind
+from flagquantum.compiler.operands.operand_identity import OperandIdentity, OperandKind
 
 qubit = OperandIdentity(OperandKind.QUANTUM, 17)
 assert admit_operand_identity(qubit, OperandDomain.Z_OPERAND) is qubit
@@ -1412,7 +1417,7 @@ hints, metadata recomputation, compact copying and checked family projections.
 The existing register binders consume these same values through normal append.
 
 ```python
-from flagquantum.compiler.artifacts.operand_array import OperandArray
+from flagquantum.compiler.operands.operand_array import OperandArray
 from flagquantum.compiler.registers.layout.operand_word import bind_operand_array
 
 word = bind_operand_array(range(5)).reversed().skip(1).keep(2)

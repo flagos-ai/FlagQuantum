@@ -11,15 +11,6 @@ from typing import cast
 from flagquantum.algorithms.primitives.fermionic_fourier import (
     source_two_bit_fermionic_fourier_cost,
 )
-from flagquantum.compiler._component_trace.resource_classification import (
-    classify_resource_gate,
-)
-from flagquantum.compiler._component_trace.resource_generalization import RotationCall
-from flagquantum.compiler._component_trace.resource_model import (
-    ComponentCost,
-    CostCall,
-    GateCost,
-)
 from flagquantum.compiler.registers.layout.fermionic_signatures import (
     four_mode_signature,
     spin_word_signature,
@@ -29,6 +20,15 @@ from flagquantum.compiler.registers.phase.hamming_weight_phasing import (
 )
 from flagquantum.compiler.registers.resources.symbolic_resource_model import (
     SymbolicResourceFormula,
+)
+from flagquantum.compiler.resource_analysis.resource_classification import (
+    classify_resource_gate,
+)
+from flagquantum.compiler.resource_analysis.resource_generalization import RotationCall
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    CostCall,
+    GateCost,
 )
 from flagquantum.core.types.signatures import Signature
 from flagquantum.core.value_math import SymbolicInt, SymbolicReal, smax

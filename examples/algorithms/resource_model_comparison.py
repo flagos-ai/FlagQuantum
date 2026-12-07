@@ -19,7 +19,7 @@ from flagquantum.compiler.registers.arithmetic.arithmetic_resource_model import 
 from flagquantum.compiler.registers.resources.symbolic_resource_model import (
     source_add_resource_formula,
 )
-from flagquantum.compiler.resource_reporting import resource_model_report
+from flagquantum.compiler.resource_analysis.reporting import resource_model_report
 from flagquantum.core.ir import CircuitIR
 from flagquantum.dynamic import DynamicCircuit
 

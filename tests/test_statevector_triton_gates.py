@@ -124,21 +124,15 @@ def test_public_local_2q_runtime_uses_catalog(monkeypatch) -> None:
     _require_cuda()
     monkeypatch.setenv("FQ_TRITON_TWO_QUBIT_MATRIX", "1")
     routes: list[str] = []
-    require_cataloged_kernel = (
-        two_qubit_matrix_dispatch._require_two_qubit_matrix_kernel
-    )
+    load_launcher = two_qubit_matrix_dispatch._load_cataloged_tensor_kernel
 
-    def capture_catalog_route(*, device_type: str, dtype: str):
-        implementation = require_cataloged_kernel(
-            device_type=device_type,
-            dtype=dtype,
-        )
+    def capture_catalog_route(implementation):
         routes.append(implementation.implementation_id)
-        return implementation
+        return load_launcher(implementation)
 
     monkeypatch.setattr(
         two_qubit_matrix_dispatch,
-        "_require_two_qubit_matrix_kernel",
+        "_load_cataloged_tensor_kernel",
         capture_catalog_route,
     )
     generator = torch.Generator(device="cuda").manual_seed(47)

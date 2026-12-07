@@ -13,11 +13,11 @@ except ModuleNotFoundError as _reference_import_error:
     unavailable_reference(_reference_import_error)
 import pytest
 
-from flagquantum.compiler._component_trace.qec_gate_cost import (
+from flagquantum.compiler.resource_analysis.qec_gate_cost import (
     QECGateCost,
     query_qec_gate_cost,
 )
-from flagquantum.compiler._component_trace.resource_generalization import (
+from flagquantum.compiler.resource_analysis.resource_generalization import (
     CliffordCall,
     ControlledZPowerCall,
     RotationCall,

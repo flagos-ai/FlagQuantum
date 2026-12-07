@@ -9,17 +9,17 @@ from dataclasses import fields
 
 from flagquantum.algorithms.many_body.hubbard.prepare import PrepareHubbard
 from flagquantum.algorithms.many_body.hubbard.select import SelectHubbard
-from flagquantum.compiler._component_trace.resource_model import (
-    ComponentCost,
-    CostCall,
-    GateCost,
-    estimate_component_resources,
-)
 from flagquantum.compiler.registers.preparation.prepare_reflection import (
     source_prepare_reflection_cost,
 )
 from flagquantum.compiler.registers.resources.symbolic_resource_model import (
     SymbolicResourceFormula,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    CostCall,
+    GateCost,
+    estimate_component_resources,
 )
 from flagquantum.core.value_math import SymbolicReal
 from flagquantum.simulation.numerics.jacobi_anger_degree import (

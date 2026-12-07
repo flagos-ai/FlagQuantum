@@ -19,7 +19,7 @@ from flagquantum.ecosystem.legacy.uniform_preparation_factories import (
 )
 from flagquantum.ecosystem.legacy.word_factories import _rename_program
 
-from ..compiler.formats.legacy_component_resolution import (
+from ..compiler.formats.component_library.resolution import (
     ComponentFactory,
     ResolvedArgument,
 )

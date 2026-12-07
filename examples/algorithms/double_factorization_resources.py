@@ -26,8 +26,8 @@ from flagquantum.algorithms.chemistry.factorization.double_factorization_prepare
     source_double_factorization_outer_prepare_cost,
     source_double_factorization_outer_prepare_signature,
 )
-from flagquantum.compiler._component_trace.call_graph import modeled_call_graph
-from flagquantum.compiler._component_trace.resource_model import ComponentCost
+from flagquantum.compiler.resource_analysis.call_graph import modeled_call_graph
+from flagquantum.compiler.resource_analysis.resource_model import ComponentCost
 from flagquantum.core.types.signatures import Signature
 from flagquantum.drawer.registers.register_score import (
     RegisterScore,

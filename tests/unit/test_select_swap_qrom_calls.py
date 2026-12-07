@@ -14,7 +14,6 @@ from typing import Any
 
 import pytest
 
-from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
 from flagquantum.compiler.registers.lookup.qrom_table import QromTable
 from flagquantum.compiler.registers.lookup.select_swap_qrom_calls import (
     SelectSwapCall,
@@ -22,6 +21,7 @@ from flagquantum.compiler.registers.lookup.select_swap_qrom_calls import (
     SelectSwapXorCall,
     select_swap_qrom_calls,
 )
+from flagquantum.compiler.resource_analysis.symbolic_math import SymbolicInt
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 

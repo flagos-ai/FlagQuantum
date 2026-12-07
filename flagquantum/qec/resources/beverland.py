@@ -13,8 +13,8 @@ from flagquantum.qec.resources.rotation_cost import (
     RotationCostModel,
 )
 
-from ...compiler._component_trace.gate_budget import beverland_gate_budget
-from ...compiler._component_trace.resource_model import GateCost, ModeledResources
+from ...compiler.resource_analysis.gate_budget import beverland_gate_budget
+from ...compiler.resource_analysis.resource_model import GateCost, ModeledResources
 from .data_block import fast_data_block_tiles
 from .error_model import SurfaceCodeScheme
 

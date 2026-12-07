@@ -16,7 +16,6 @@ from pathlib import Path
 
 import pytest
 
-from flagquantum.compiler.artifacts.operand_identity import OperandIdentity, OperandKind
 from flagquantum.compiler.artifacts.reaction_depth import reaction_depth_for_operations
 from flagquantum.compiler.artifacts.reversible_phase import (
     ReversiblePhaseOperation,
@@ -35,6 +34,7 @@ from flagquantum.compiler.formats.kmx.operation_statistics import (
 from flagquantum.compiler.lowering.reversible_phase_execution import (
     bind_reversible_phase_execution,
 )
+from flagquantum.compiler.operands.operand_identity import OperandIdentity, OperandKind
 from flagquantum.core.ir import Instruction
 from flagquantum.drawer.reversible_phase.text import render_circuit_text
 from flagquantum.ecosystem._physical_basis_session import PhysicalBasisSession

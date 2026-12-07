@@ -20,7 +20,7 @@ try:
 except ModuleNotFoundError as _reference_import_error:
     unavailable_reference(_reference_import_error)
 
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     ComponentFactory,
     resolve_component_program,
 )
@@ -164,18 +164,20 @@ def _assert_declared_model(source: Any, record: ProgramRecord, power: int) -> No
     from flagquantum.algorithms.primitives.generalized_qsp_model import (
         source_generalized_qsp_graph,
     )
-    from flagquantum.compiler._component_trace.compound_control_resource import (
+    from flagquantum.compiler.resource_analysis.compound_control_resource import (
         compound_control_key,
     )
-    from flagquantum.compiler._component_trace.program_logical_width import (
+    from flagquantum.compiler.resource_analysis.program_logical_width import (
         query_program_logical_width,
     )
-    from flagquantum.compiler._component_trace.qec_gate_cost import (
+    from flagquantum.compiler.resource_analysis.qec_gate_cost import (
         QECGateCost,
         query_qec_gate_cost,
     )
-    from flagquantum.compiler._component_trace.resource_generalization import FixedTCall
-    from flagquantum.compiler._component_trace.resource_model import (
+    from flagquantum.compiler.resource_analysis.resource_generalization import (
+        FixedTCall,
+    )
+    from flagquantum.compiler.resource_analysis.resource_model import (
         estimate_component_resources,
     )
 

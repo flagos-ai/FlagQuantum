@@ -11,7 +11,7 @@ from flagquantum.core.types.register_types import quantum_bit_type
 from flagquantum.core.types.registers import Register, RegisterType
 from flagquantum.core.types.signatures import Signature
 
-from ..._component_trace.symbolic_math import SymbolicInt
+from ...resource_analysis.symbolic_math import SymbolicInt
 from ..bits.bitwise import _validate_wires
 from ..comparison.half_ordering import half_compare_ir, half_compare_outputs
 from ..control.multi_control import multi_control_x_ir

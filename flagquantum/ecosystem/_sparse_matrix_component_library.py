@@ -11,7 +11,7 @@ from flagquantum.ecosystem.legacy.sparse_matrix_factories import (
 )
 
 from ..algorithms.primitives.sparse_matrix_oracles import ExplicitEntryOracle
-from ..compiler.formats.legacy_component_resolution import (
+from ..compiler.formats.component_library.resolution import (
     ComponentFactory,
     ResolvedArgument,
 )

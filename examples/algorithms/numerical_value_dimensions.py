@@ -13,7 +13,7 @@ from flagquantum.compiler.registers.control.control_predicate_resource_model imp
     control_predicate_resource_formula,
 )
 from flagquantum.compiler.registers.primitives.pauli_gate import pauli_gate_ir
-from flagquantum.compiler.resource_reporting import resource_model_report
+from flagquantum.compiler.resource_analysis.reporting import resource_model_report
 from flagquantum.core.ir import CircuitIR
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.experimental.dynamic import run_dynamic

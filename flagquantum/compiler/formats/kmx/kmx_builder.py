@@ -13,13 +13,6 @@ from math import inf
 from types import TracebackType
 from typing import BinaryIO, Literal
 
-from flagquantum.compiler.artifacts._operand_tags import MAX_NUM_QUBITS as _MAX_WIRES
-from flagquantum.compiler.artifacts._operand_tags import (
-    MAX_NUM_REGISTERS as _MAX_REGISTERS,
-)
-from flagquantum.compiler.artifacts._unsigned_size import unsigned_size
-from flagquantum.compiler.artifacts.operand_array import OperandArray
-from flagquantum.compiler.artifacts.operand_identity import OperandIdentity, OperandKind
 from flagquantum.compiler.formats.kmb import (
     _REGISTER_QUANTUM,
     KmxRegister,
@@ -31,6 +24,13 @@ from flagquantum.compiler.formats.kmb import (
 )
 from flagquantum.compiler.formats.kmb.operations import INFO_TAG, OPERATION_CODES
 from flagquantum.compiler.formats.kmx.kmx_circuit import KmxCircuit, _freeze_columns
+from flagquantum.compiler.operands._operand_tags import MAX_NUM_QUBITS as _MAX_WIRES
+from flagquantum.compiler.operands._operand_tags import (
+    MAX_NUM_REGISTERS as _MAX_REGISTERS,
+)
+from flagquantum.compiler.operands._unsigned_size import unsigned_size
+from flagquantum.compiler.operands.operand_array import OperandArray
+from flagquantum.compiler.operands.operand_identity import OperandIdentity, OperandKind
 from flagquantum.compiler.registers.layout.operand_word import bind_operand_word
 from flagquantum.compiler.registers.layout.wire_allocation import WireAllocation
 from flagquantum.compiler.registers.primitives.operand_binding import identify_operand

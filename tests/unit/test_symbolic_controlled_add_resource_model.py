@@ -8,8 +8,8 @@ from typing import Any
 
 import pytest
 
-from flagquantum.compiler._component_trace.arithmetic_call import ArithmeticCall
-from flagquantum.compiler._component_trace.resource_generalization import ResourceCall
+from flagquantum.compiler.resource_analysis.arithmetic_call import ArithmeticCall
+from flagquantum.compiler.resource_analysis.resource_generalization import ResourceCall
 from flagquantum.core.value_math import SymbolicInt
 from tests._reference_dependencies import unavailable_reference
 
@@ -18,17 +18,17 @@ try:
 except ModuleNotFoundError as error:
     unavailable_reference(error)
 
-from flagquantum.compiler._component_trace.resource_model import (
-    ComponentCost,
-    CostCall,
-    GateCost,
-)
 from flagquantum.compiler.registers.arithmetic.controlled_add_resource_model import (
     source_controlled_add_resource_formula,
 )
 from flagquantum.compiler.registers.resources.symbolic_resource_model import (
     SymbolicResourceFormula,
     source_add_resource_formula,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    CostCall,
+    GateCost,
 )
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
@@ -295,8 +295,10 @@ def test_symbolic_formula_consumes_replaceable_native_call_recipe(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import flagquantum.compiler.registers.arithmetic.controlled_add_resource_model as module
-    from flagquantum.compiler._component_trace.arithmetic_call import ArithmeticCall
-    from flagquantum.compiler._component_trace.resource_generalization import FixedTCall
+    from flagquantum.compiler.resource_analysis.arithmetic_call import ArithmeticCall
+    from flagquantum.compiler.resource_analysis.resource_generalization import (
+        FixedTCall,
+    )
 
     n = sympy.Symbol("n", integer=True, positive=True)
     seen = []

@@ -18,14 +18,14 @@ from flagquantum.algorithms.optimization.kxor.loading import (
     LoadUniqueScopeIndex,
     PRGAUniqueConstraintRHS,
 )
-from flagquantum.compiler._component_trace.call_graph import (
-    SymbolicCallGraph,
-    symbolic_call_graph,
-)
-from flagquantum.compiler._component_trace.qec_gate_cost import QECGateCost
 from flagquantum.compiler.registers.sorting.symmetric_difference_declaration import (
     source_symmetric_difference_resource_formula,
 )
+from flagquantum.compiler.resource_analysis.call_graph import (
+    SymbolicCallGraph,
+    symbolic_call_graph,
+)
+from flagquantum.compiler.resource_analysis.qec_gate_cost import QECGateCost
 from flagquantum.core.types.fixed_point import fixed_point_register_type
 from flagquantum.core.types.register_types import (
     opaque_register_type,

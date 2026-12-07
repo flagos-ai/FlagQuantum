@@ -9,6 +9,8 @@ from types import MappingProxyType
 from typing import Any
 from typing import get_type_hints as _class_type_hints
 
+from ._angles import _scale_angle as scale_angle
+
 #: Rule names ``OperatorSchema.adjoint`` may use, and what each one computes.
 #:
 #: ``self_inverse``         the opcode is its own inverse; parameters are unchanged.
@@ -687,20 +689,6 @@ def _shift_angle(value: Any, delta: float) -> Any:
     return value - delta
 
 
-def _scale_angle(value: Any, factor: int) -> Any:
-    """Multiply one angle by an integer, or every angle of a per-batch sequence.
-
-    A tensor, a float, and a symbolic ``Parameter`` all multiply on the right, so one
-    expression covers the three forms an angle is stored in. ``factor`` is multiplied
-    rather than added ``factor`` times, which is what keeps ``power(1)`` the identity
-    on the parameters and keeps a batched angle a single instruction.
-    """
-
-    if isinstance(value, (list, tuple)):
-        return type(value)(_scale_angle(item, factor) for item in value)
-    return value * factor
-
-
 def inverse_operator(
     schema: OperatorSchema, params: Mapping[str, Any]
 ) -> tuple[str, dict[str, Any]] | None:
@@ -807,7 +795,7 @@ def power_operator(
         return None
     return schema.opcode, {
         name: (
-            _scale_angle(params[name], exponent) if name in schema.parameters else value
+            scale_angle(params[name], exponent) if name in schema.parameters else value
         )
         for name, value in params.items()
     }

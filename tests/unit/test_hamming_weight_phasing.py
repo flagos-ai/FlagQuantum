@@ -9,12 +9,12 @@ from typing import Any
 import pytest
 import torch
 
-from flagquantum.compiler._component_trace.resource_model import (
-    estimate_component_resources,
-)
 from flagquantum.compiler.registers.phase.hamming_weight_phasing import (
     hamming_weight_phasing_ir,
     source_hamming_weight_phasing_cost,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    estimate_component_resources,
 )
 from flagquantum.core.ir import CircuitIR, Instruction
 from tests.unit.measurement_checks import certified_and_channel_map, forced_branch

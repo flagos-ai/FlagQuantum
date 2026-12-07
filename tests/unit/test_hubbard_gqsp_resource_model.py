@@ -19,8 +19,8 @@ from flagquantum.algorithms.many_body.hubbard.gqsp_resource_model import (
     source_hubbard_gqsp_formula,
 )
 from flagquantum.algorithms.many_body.hubbard.prepare import PrepareHubbard
-from flagquantum.compiler._component_trace.gate_budget import legacy_gate_budget
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.gate_budget import legacy_gate_budget
+from flagquantum.compiler.resource_analysis.resource_model import (
     estimate_component_resources,
 )
 

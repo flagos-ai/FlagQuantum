@@ -14,11 +14,6 @@ from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature
 
 from ...circuit import Circuit
-from ...compiler._component_trace.resource_model import (
-    ComponentCost,
-    CostCall,
-    GateCost,
-)
 from ...compiler.registers.bits.bitwise import _validate_wires
 from ...compiler.registers.control.control_predicate import (
     ControlRegister,
@@ -32,6 +27,11 @@ from ...compiler.registers.preparation.prepare_reflection import (
 )
 from ...compiler.registers.preparation.qubitization_walk_component import (
     qubitization_walk_signature,
+)
+from ...compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    CostCall,
+    GateCost,
 )
 from ...core.value_math import SymbolicReal
 from .black_box_prepare import BlackBoxPrepare

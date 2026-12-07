@@ -14,6 +14,23 @@ source of truth for the standalone TritonQ repository. The
 [TritonQ synchronization plan](../../../docs/development/migration/tritonq-extraction-plan.md)
 defines the source layout and downstream sync from FlagQuantum to TritonQ.
 
+## Standalone operation entry points
+
+The mirrored numerical API exposes `statevector.diagonal.apply`,
+`mps.one_site.apply_gate`, `numerics.complex_bmm.matmul`, and
+`numerics.complex_bmm.matmul_layout`. The catalog keeps the existing exact
+launcher records. Precision-aware matching uses the operand and output types
+with compute and accumulator types for the requested direction. MPS declares
+FP32 forward arithmetic; its existing PyTorch backward has no fixed
+accumulator declaration.
+
+With a local TritonQ checkout, run
+`python tests/unit/tritonq_package_check.py /path/to/tritonq` to build a
+source distribution and install its wheel in isolation. Add `--cuda` in a
+PyTorch/Triton CUDA environment to validate the installed operations against
+PyTorch references. The check uses the downstream packaging metadata and does
+not modify either checkout.
+
 ## Catalog model
 
 The catalog has two layers:
@@ -371,9 +388,10 @@ contiguous CUDA `complex64` statevectors, a constant 4-by-4 matrix, two
 distinct local bit positions, and an optional matching output buffer. Exact
 input/output aliasing is supported because each Triton program loads its
 complete disjoint four-amplitude group before storing any result. Public
-statevector dispatch is catalog-authorized before the Triton provider is
-imported. The default runtime window is a contiguous CUDA `complex64` state,
-a contiguous same-device constant 4-by-4 `complex64` matrix, batch size one or
+statevector dispatch matches the input device and dtype against the catalog
+and loads the selected implementation's registered launcher. Its default
+rollout admits a contiguous CUDA `complex64` state, a contiguous same-device
+constant 4-by-4 `complex64` matrix, batch size one or
 four, and `2**16` through `2**24` amplitudes per state. Requests with gradients,
 views, other dtypes, other batch sizes, or inputs outside that bounded window
 keep the general PyTorch layout/BMM path. Set
@@ -891,7 +909,7 @@ scalability claim. Reproduce or validate it with
 
 The density-matrix simulator's operator products are the same rank-three batched
 complex matrix multiplication as NUM-001, and it is the first wired consumer of
-that semantic. `flagquantum/simulation/density_matrix_dispatch.py` asks the route
+that semantic. `flagquantum/simulation/density_matrix/dispatch.py` asks the route
 question once, from the operands' own declared device and precision, and the
 simulator contracts through `torch.bmm` only where the catalog declares no
 implementation. No measured comparison against `torch.bmm` is claimed for the
@@ -900,15 +918,20 @@ both routes are counted and `density_matmul_route_stats()` reports how many
 products took each, which makes a change of route observable without a benchmark.
 The MPS canonical-transfer path above is unchanged and still uses `torch.bmm`.
 
-Route questions are asked through one shared helper.
-`flagquantum/simulation/kernel_dispatch.py` owns `_operand_kernel_axis`, which
-reduces an operand group to the single device and precision a catalog request
-needs, and `_catalog_declares_kernel`, which reports whether any evidence-backed
-implementation covers that request. The helper deliberately does not pin a
-provider: a record added for another provider changes the answer without editing
-a caller. Statevector, MPS, tensor-network, and density-matrix dispatch all reach
-the catalog through it, so an execution device is spelled once, in the request,
-and never as a device literal in a physics routine.
+The shared helpers in `flagquantum/simulation/kernels/dispatch.py` derive the
+device and dtype from the operands and return an evidenced catalog entry. The
+execution path carries that entry through to the loader, which reads its module
+and symbol. Each caller owns its rollout window, input layout, and fallback.
+Density matmul and layout BMM prefer their existing implementation IDs among
+compatible entries. The density matmul forward path also requires backward
+support when autograd tracks either operand.
+
+Runtime's statevector decisions keep the selected catalog record for local
+gates, transpose, transport, and adjoints. The record supplies the launcher
+and the identifier reported in execution evidence. Rank ownership, exchanges,
+and rollout policy stay in Runtime. A layout BMM implementation can raise
+`LayoutBMMRankError` when a valid layout exceeds its addressable rank;
+Simulation owns the reference contraction in that case.
 
 The MPS-001 two-site gate-contraction route is opt-in through
 `FQ_TRITON_MPS_TWO_SITE=1`. The single-pair path authorizes the exact catalog

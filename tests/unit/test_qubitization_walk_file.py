@@ -32,7 +32,7 @@ from flagquantum.algorithms.primitives.qubitization_walk import (
     source_walk_signature,
 )
 from flagquantum.algorithms.primitives.select_block_encoding import SelectBlockEncoding
-from flagquantum.compiler._component_trace.resource_model import ComponentCost
+from flagquantum.compiler.resource_analysis.resource_model import ComponentCost
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.types.register_types import (
     bounded_unsigned_register_type,

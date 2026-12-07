@@ -6,8 +6,8 @@
 
 from flagquantum.core.ir.circuit import Instruction
 
-from ..._component_trace.trace import ComponentCall
 from ...artifacts.reversible_phase import ReversiblePhaseProgram
+from ...resource_analysis.trace import ComponentCall
 from ..primitives.measurement import delete_zero_register_ir, reset_x_register_ir
 from ._physical_calls import append_field_call, lower_field_erasure_trace
 from .binary_linear_map import append_field_frobenius

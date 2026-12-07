@@ -9,11 +9,11 @@ from dataclasses import replace
 
 from flagquantum.core.types.finite_field import BinaryField
 
-from ..._component_trace.trace import ComponentCall
 from ...artifacts.reversible_phase import (
     ReversiblePhaseOperation,
     ReversiblePhaseProgram,
 )
+from ...resource_analysis.trace import ComponentCall
 from ..layout.operand_word import bind_quantum_word
 
 

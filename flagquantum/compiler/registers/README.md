@@ -28,7 +28,7 @@ User workflows continue through `circuit.append(op)`.
 
 - Core owns register types, ordered signatures, symbolic parameter semantics and IR.
 - Register components own decomposition, register bit order and workspace cleanup.
-- `_component_trace/` owns call attribution, resource traversal and query policy.
+- `resource_analysis/` owns call attribution, resource traversal and query policy.
 - `algorithms/` composes components into algorithm-level operations.
 - `lowering/`, `artifacts/` and `formats/` own target transformations and output.
 - Runtime organizes execution. Simulation supplies numerical kernels.
@@ -186,7 +186,7 @@ The physical entry below consumes these pool operations.
 `lower_register_program` remains the separate gate-only entry.
 
 For the physical scheduling prerequisite, the shared
-`_component_trace.width_schedule.schedule_width_steps` accepts
+`resource_analysis.width_schedule.schedule_width_steps` accepts
 `group_components=False`. It uses one global priority queue in source graph
 node insertion order. Existing peak estimates retain default weak-component
 grouping. The source graph adapter must supply actual graph insertion order,
@@ -352,7 +352,7 @@ complex spectator amplitudes and clean workspace restoration.
 from stored call-only bodies while preserving explicit specialized child mappings.
 Original child definitions remain available to forward callers. Generated names
 avoid all existing definitions. Primitive/mixed bodies need an explicit target.
-`_component_trace.program_call_graph.program_component_call_graph` counts actual
+`resource_analysis.program_call_graph.program_component_call_graph` counts actual
 stored calls with the existing resource graph, keep policy and depth semantics.
 Run `tests/unit/test_component_hierarchy_adjoint.py` and
 `tests/unit/test_program_component_call_graph.py` for hierarchical source graphs,

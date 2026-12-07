@@ -9,7 +9,7 @@ from flagquantum.algorithms.chemistry.grid.inverse_sqrt import (
     source_grid_inverse_sqrt_polynomial_cost,
     source_grid_inverse_sqrt_polynomial_signature,
 )
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     estimate_component_resources,
 )
 

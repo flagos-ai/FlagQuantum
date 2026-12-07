@@ -10,16 +10,16 @@ from dataclasses import dataclass
 from graphlib import TopologicalSorter
 from typing import Literal
 
-from flagquantum.compiler._component_trace.call_graph import SymbolicCallGraph
-from flagquantum.compiler._component_trace.qec_gate_cost import QECGateCost
-from flagquantum.compiler._component_trace.resource_generalization import (
+from flagquantum.compiler.resource_analysis.call_graph import SymbolicCallGraph
+from flagquantum.compiler.resource_analysis.qec_gate_cost import QECGateCost
+from flagquantum.compiler.resource_analysis.resource_generalization import (
     CliffordCall,
     FixedTCall,
     PhaseCall,
     ResourceCall,
 )
-from flagquantum.compiler._component_trace.resource_model import ComponentCost
-from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
+from flagquantum.compiler.resource_analysis.resource_model import ComponentCost
+from flagquantum.compiler.resource_analysis.symbolic_math import SymbolicInt
 from flagquantum.core.types.signatures import Signature
 
 StaticKey = Literal["qec", "width"]

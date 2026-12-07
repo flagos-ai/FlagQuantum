@@ -7,7 +7,7 @@
 
 from collections import Counter
 
-from ..._component_trace.symbolic_math import SymbolicInt
+from ...resource_analysis.symbolic_math import SymbolicInt
 from .qrom_declaration import QromDeclaration
 from .qrom_table import QromTable
 from .select_swap_callees import SelectSwapRouteCall as SelectSwapRouteCall

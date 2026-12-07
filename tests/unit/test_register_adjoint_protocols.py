@@ -202,7 +202,9 @@ def test_declared_symbolic_callees_use_shared_generalization(
     from qualtran.resource_counting import SympySymbolAllocator
     from sympy import Symbol
 
-    from flagquantum.compiler._component_trace.call_graph import component_callee_counts
+    from flagquantum.compiler.resource_analysis.call_graph import (
+        component_callee_counts,
+    )
 
     signature = SourceSignature.build(q=1)
     if merge:

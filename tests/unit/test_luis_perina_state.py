@@ -21,7 +21,7 @@ from flagquantum.algorithms.primitives.luis_perina_state import (
     LuisPerinaState,
 )
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.gate_budget import legacy_gate_budget
+from flagquantum.compiler.resource_analysis.gate_budget import legacy_gate_budget
 from flagquantum.core.ir import CircuitIR
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.ecosystem.cirq._register_emitter import import_register_emitter

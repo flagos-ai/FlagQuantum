@@ -17,7 +17,7 @@ from examples.algorithms.target_position_catalog import (
     apply_z_to_odd_call_graph,
     apply_z_to_odd_example,
 )
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     estimate_component_resources,
 )
 from flagquantum.dynamic import DynamicCircuit

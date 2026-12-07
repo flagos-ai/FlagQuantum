@@ -16,8 +16,8 @@ from flagquantum.core.types.register_types import opaque_register_type
 from flagquantum.core.types.registers import Register, RegisterSide
 from flagquantum.core.types.signatures import Signature
 
-from ..._component_trace.resource_model import ComponentCost, GateCost
-from ..._component_trace.symbolic_math import SymbolicInt
+from ...resource_analysis.resource_model import ComponentCost, GateCost
+from ...resource_analysis.symbolic_math import SymbolicInt
 from ..bits.bitwise import _validate_wires
 from ..control.control_predicate import ControlRegister
 from ..control.controlled_component import controlled_component_ir

@@ -17,7 +17,7 @@ from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature
 
 from ....core.value_parameters import is_symbolic_value
-from ..._component_trace.symbolic_math import SymbolicInt
+from ...resource_analysis.symbolic_math import SymbolicInt
 from ..bits.bitwise import _validate_wires
 from ..control.control_predicate import ControlRegister
 from ..control.controlled_component import controlled_component_ir

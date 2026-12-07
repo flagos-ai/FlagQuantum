@@ -17,16 +17,16 @@ import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum import Circuit
-from flagquantum.compiler._component_trace.program_cost_query import (
-    query_program_qec_gate_cost,
-)
-from flagquantum.compiler._component_trace.program_logical_width import (
-    query_program_logical_width,
-)
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.primitives.global_phase_component import (
     scalar_phase_program,
+)
+from flagquantum.compiler.resource_analysis.program_cost_query import (
+    query_program_qec_gate_cost,
+)
+from flagquantum.compiler.resource_analysis.program_logical_width import (
+    query_program_logical_width,
 )
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.ir.program import (

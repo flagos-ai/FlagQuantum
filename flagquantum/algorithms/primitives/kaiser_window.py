@@ -15,14 +15,14 @@ from numpy.typing import NDArray
 
 from flagquantum.simulation.numerics.value_dimensions import SymbolicSequenceLength
 
-from ...compiler._component_trace.call_graph import (
-    SymbolicCallGraph,
-    symbolic_call_graph,
-)
-from ...compiler._component_trace.resource_model import ComponentCost, CostCall
 from ...compiler.registers.resources.symbolic_resource_model import (
     SymbolicResourceFormula,
 )
+from ...compiler.resource_analysis.call_graph import (
+    SymbolicCallGraph,
+    symbolic_call_graph,
+)
+from ...compiler.resource_analysis.resource_model import ComponentCost, CostCall
 from ...core.value_math import SymbolicInt, SymbolicReal, ceil, ln, log2, pi, smax
 from ...core.value_parameters import is_symbolic_value
 from ...simulation.numerics.kaiser_window import kaiser_window_coefficients

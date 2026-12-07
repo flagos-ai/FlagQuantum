@@ -7,13 +7,16 @@ from itertools import product
 import pytest
 import torch
 
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, GateCost
 from flagquantum.compiler.registers.control.control_predicate import ControlRegister
 from flagquantum.compiler.registers.control.indexed_component_control import (
     specialized_indexed_component_ir,
 )
 from flagquantum.compiler.registers.control.indexed_component_control_resource_model import (
     specialized_indexed_component_cost,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    GateCost,
 )
 from flagquantum.core.ir import Instruction
 from flagquantum.qec.resources.estimation import estimate_ftqc_resources

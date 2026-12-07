@@ -232,20 +232,14 @@ def test_fused_layout_route_does_not_materialize_canonical_inputs(
     monkeypatch,
 ) -> None:
     catalog_routes = []
-    require_cataloged_kernel = complex_bmm_dispatch._require_layout_complex_bmm_kernel
+    load_launcher = complex_bmm_dispatch._load_cataloged_tensor_kernel
 
-    def capture_catalog_route(*, device_type, dtype):
-        implementation = require_cataloged_kernel(
-            device_type=device_type,
-            dtype=dtype,
-        )
+    def capture_catalog_route(implementation):
         catalog_routes.append(implementation.implementation_id)
-        return implementation
+        return load_launcher(implementation)
 
     monkeypatch.setattr(
-        complex_bmm_dispatch,
-        "_require_layout_complex_bmm_kernel",
-        capture_catalog_route,
+        complex_bmm_dispatch, "_load_cataloged_tensor_kernel", capture_catalog_route
     )
 
     def unexpected_materialization(*args, **kwargs):
@@ -270,7 +264,11 @@ def test_fused_layout_route_does_not_materialize_canonical_inputs(
 
     layout = _canonical_bmm_layout("abc,cbd->da", left, right)
     assert layout is not None
-    actual = _fused_layout_bmm(left, right, layout)
+    implementation = complex_bmm_dispatch._layout_complex_bmm_implementation(
+        left, right
+    )
+    assert implementation is not None
+    actual = _fused_layout_bmm(left, right, layout, implementation)
     reference = torch.einsum("abc,cbd->da", reference_left, reference_right)
     gradient = torch.randn_like(reference)
     actual_gradients = torch.autograd.grad(actual, (left, right), gradient)

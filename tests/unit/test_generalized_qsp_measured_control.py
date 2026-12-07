@@ -157,13 +157,13 @@ def test_full_gqsp_source_u_leaf_stream_all_histories_complex_amplitudes_and_wor
     from flagquantum.algorithms.primitives.generalized_qsp_model import (
         source_generalized_qsp_cost,
     )
-    from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
-    from flagquantum.compiler._component_trace.resource_generalization import (
+    from flagquantum.compiler.resource_analysis.qec_gate_cost import query_qec_gate_cost
+    from flagquantum.compiler.resource_analysis.resource_generalization import (
         ControlledZPowerCall,
         PredicateControlledCall,
         RotationCall,
     )
-    from flagquantum.compiler._component_trace.resource_model import (
+    from flagquantum.compiler.resource_analysis.resource_model import (
         ComponentCost,
         GateCost,
         estimate_component_resources,

@@ -400,7 +400,7 @@ def test_mixed_control_fallback_closes_graph_resources_and_all_branches() -> Non
     from qualtran.resource_counting._costing import get_cost_value
     from qualtran.resource_counting._qubit_counts import QubitCount
 
-    from flagquantum.compiler._component_trace.program_call_graph import (
+    from flagquantum.compiler.resource_analysis.program_call_graph import (
         program_component_call_graph,
     )
     from flagquantum.core.types.registers import RegisterType

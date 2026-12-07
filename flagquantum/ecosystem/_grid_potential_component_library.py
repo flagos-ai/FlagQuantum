@@ -9,7 +9,7 @@ from flagquantum.ecosystem.legacy.grid_potential_factories import (
     grid_potential_factories,
 )
 
-from ..compiler.formats.legacy_component_resolution import ComponentFactory
+from ..compiler.formats.component_library.resolution import ComponentFactory
 from .inverse_sqrt_coefficients import inverse_sqrt_coefficient_qrom_data
 
 

@@ -21,17 +21,17 @@ import pytest
 from flagquantum.algorithms.many_body.hubbard.prepare import PrepareHubbard
 from flagquantum.algorithms.many_body.hubbard.select import SelectHubbard
 from flagquantum.algorithms.many_body.hubbard.walk import HubbardWalk
-from flagquantum.compiler._component_trace.resource_comparison import (
-    count_emitted_instructions,
-)
-from flagquantum.compiler._component_trace.resource_model import (
-    estimate_component_resources,
-)
 from flagquantum.compiler.registers.control.multi_control import multi_control_z_ir
 from flagquantum.compiler.registers.layout.partition import partition_register
 from flagquantum.compiler.registers.preparation.prepare_reflection import (
     prepare_reflection_ir,
     prepare_reflection_requirements,
+)
+from flagquantum.compiler.resource_analysis.resource_comparison import (
+    count_emitted_instructions,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    estimate_component_resources,
 )
 from flagquantum.core.ir import Instruction
 from flagquantum.dynamic import DynamicCircuit

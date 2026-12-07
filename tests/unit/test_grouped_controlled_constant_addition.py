@@ -6,12 +6,12 @@ from itertools import product
 import pytest
 import torch
 
-from flagquantum.compiler._component_trace.resource_model import (
-    estimate_component_resources,
-)
 from flagquantum.compiler.registers.arithmetic.multi_controlled_constant_addition import (
     grouped_controlled_add_constant_ir,
     source_grouped_controlled_constant_add_cost,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    estimate_component_resources,
 )
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_multi_controlled_constant_addition import layout
@@ -147,10 +147,10 @@ def test_grouped_port_and_ownership_failures_do_not_silently_flatten_bad_inputs(
 def test_concrete_width_grouped_model_preserves_inner_symbolic_fallback_and_outer_lifetimes():
     import sympy
 
-    from flagquantum.compiler._component_trace.resource_model import (
+    from flagquantum.compiler.registers.control.control_predicate import ControlRegister
+    from flagquantum.compiler.resource_analysis.resource_model import (
         estimate_component_resources,
     )
-    from flagquantum.compiler.registers.control.control_predicate import ControlRegister
 
     model = source_grouped_controlled_constant_add_cost(
         3, sympy.Integer(5), (ControlRegister(2, (1,)),)

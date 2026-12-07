@@ -24,21 +24,6 @@ from flagquantum.algorithms.primitives._block_binding import (
     _BoundBlockOperation,
     _validate_block_work,
 )
-from flagquantum.compiler._component_trace.call_graph import (
-    SymbolicCallGraph,
-    symbolic_call_graph,
-)
-from flagquantum.compiler._component_trace.qec_gate_cost import (
-    QECGateCost,
-    query_qec_gate_cost,
-)
-from flagquantum.compiler._component_trace.resource_generalization import (
-    ControlledRotationCall,
-    PhaseCall,
-)
-from flagquantum.compiler._component_trace.resource_model import (
-    estimate_component_resources,
-)
 from flagquantum.compiler.registers.comparison.comparison_resource_model import (
     source_less_than_constant_qec_cost,
 )
@@ -48,6 +33,21 @@ from flagquantum.compiler.registers.comparison.equality import (
 from flagquantum.compiler.registers.lookup.qrom_table import QromTable
 from flagquantum.compiler.registers.resources.symbolic_resource_model import (
     source_controlled_add_or_subtract_resource_formula,
+)
+from flagquantum.compiler.resource_analysis.call_graph import (
+    SymbolicCallGraph,
+    symbolic_call_graph,
+)
+from flagquantum.compiler.resource_analysis.qec_gate_cost import (
+    QECGateCost,
+    query_qec_gate_cost,
+)
+from flagquantum.compiler.resource_analysis.resource_generalization import (
+    ControlledRotationCall,
+    PhaseCall,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    estimate_component_resources,
 )
 from flagquantum.core.types.fixed_point import fixed_point_register_type
 from flagquantum.core.types.register_types import (

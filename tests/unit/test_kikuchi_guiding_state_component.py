@@ -252,11 +252,11 @@ def test_original_uncompute_constructor_wire_roundtrip_and_sdk_free_resolution(
         ProbabilisticUncompute as SourceUncompute,
     )
 
-    from flagquantum.compiler.formats.legacy_component_library import (
+    from flagquantum.compiler.formats.component_library.library import (
         deserialize_component_library,
         serialize_component_library,
     )
-    from flagquantum.compiler.formats.legacy_component_resolution import (
+    from flagquantum.compiler.formats.component_library.resolution import (
         resolve_component_program,
     )
     from flagquantum.ecosystem._guiding_state_component_library import (
@@ -294,7 +294,7 @@ def test_source_zero_and_symbolic_constructor_declarations_do_not_invent_executi
         ProbabilisticUncompute as SourceUncompute,
     )
 
-    from flagquantum.compiler.formats.legacy_component_resolution import (
+    from flagquantum.compiler.formats.component_library.resolution import (
         resolve_component_program,
     )
     from flagquantum.ecosystem._guiding_state_component_library import (

@@ -19,16 +19,16 @@ from flagquantum.core.types.registers import Register, RegisterSide
 from flagquantum.core.types.signatures import Signature
 
 from ...circuit import Circuit
-from ...compiler._component_trace.call_graph import (
-    SymbolicCallGraph,
-    symbolic_call_graph,
-)
 from ...compiler.registers.layout.classical_storage import bind_classical_scratch
 from ...compiler.registers.modular.modular_exponentiation_component import (
     modular_exponentiation_program,
 )
 from ...compiler.registers.modular.modular_multiplication import (
     modular_multiplication_requirements,
+)
+from ...compiler.resource_analysis.call_graph import (
+    SymbolicCallGraph,
+    symbolic_call_graph,
 )
 from ...core.value_math import SymbolicInt
 from ...core.value_parameters import is_symbolic_value

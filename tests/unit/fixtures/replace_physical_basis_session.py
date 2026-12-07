@@ -10,8 +10,8 @@ from typing import Any
 import kickmix as km
 import pytest
 
-from flagquantum.compiler.artifacts.operand_identity import OperandIdentity, OperandKind
 from flagquantum.compiler.formats.kmx.kmx_circuit import read_kmx_circuit
+from flagquantum.compiler.operands.operand_identity import OperandIdentity, OperandKind
 from flagquantum.ecosystem._physical_basis_session import PhysicalBasisSession
 
 

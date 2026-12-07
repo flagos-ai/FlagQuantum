@@ -18,10 +18,13 @@ import pytest
 from flagquantum.algorithms.chemistry.first_quantization import (
     resource_model as resources,
 )
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, GateCost
 from flagquantum.compiler.registers.bits.signed_encoding import (
     ones_complement_to_twos_ir,
     signed_encoding_workspace_size,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    GateCost,
 )
 from flagquantum.ecosystem.cirq._register_emitter import import_register_emitter
 from tests.unit.test_first_quantization_resource_model import assert_source_model

@@ -16,8 +16,6 @@ from flagquantum.core.ir.circuit import Instruction
 from flagquantum.core.types.signatures import Signature
 
 from ...circuit import _CircuitOperation
-from ...compiler._component_trace.resource_model import ComponentCost, CostCall
-from ...compiler._component_trace.symbolic_math import SymbolicInt, SymbolicReal, smax
 from ...compiler.registers.bits.bitwise import _validate_wires
 from ...compiler.registers.layout.packed_block_component import (
     tensor_product_block_signature,
@@ -26,6 +24,8 @@ from ...compiler.registers.layout.partition import partition_register
 from ...compiler.registers.resources.symbolic_resource_model import (
     SymbolicResourceFormula,
 )
+from ...compiler.resource_analysis.resource_model import ComponentCost, CostCall
+from ...compiler.resource_analysis.symbolic_math import SymbolicInt, SymbolicReal, smax
 from ._block_binding import _BoundBlockOperation, _capture_block, _validate_block_work
 from ._block_metadata import _BlockMetadata
 from .black_box_prepare import BlackBoxPrepare, _identity_prepare

@@ -32,7 +32,7 @@ from examples.algorithms.quantum_walk_phase_estimation import (
     phase_estimation_model,
 )
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.resource_model import ComponentCost
+from flagquantum.compiler.resource_analysis.resource_model import ComponentCost
 from flagquantum.core.ir import Instruction
 from flagquantum.dynamic import DynamicCircuit
 from tests.unit.measurement_checks import forced_branch

@@ -21,7 +21,7 @@ import torch
 
 from flagquantum import Circuit
 from flagquantum.algorithms.primitives.phase_block_encoding import PhaseBlockEncoding
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     estimate_component_resources,
 )
 from flagquantum.core.ir import CircuitIR

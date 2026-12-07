@@ -1,5 +1,3 @@
-from types import SimpleNamespace
-
 import pytest
 import torch
 
@@ -32,10 +30,10 @@ def test_compiler_and_opt_in_are_required(monkeypatch, switch, provenance, enabl
 @pytest.mark.parametrize(
     ("operation", "wires", "symbol"),
     [
-        ("matrix", (1,), "apply_batched_matrix_1q"),
-        ("matrix", (2, 0), "apply_batched_matrix_2q"),
-        ("cx", (2, 0), "apply_packed_cx_inplace"),
-        ("swap", (0, 2), "apply_tiled_swap_inplace"),
+        ("matrix", (1,), "apply_1q"),
+        ("matrix", (2, 0), "apply_2q"),
+        ("cx", (2, 0), "apply_cx_inplace"),
+        ("swap", (0, 2), "apply_swap_inplace"),
     ],
 )
 def test_catalog_selects_replaceable_launcher(monkeypatch, operation, wires, symbol):
@@ -57,15 +55,16 @@ def test_catalog_selects_replaceable_launcher(monkeypatch, operation, wires, sym
         assert operand is not state
         return operand.fill_(1)
 
-    def load(module):
+    def load(implementation):
         expected_module = "batched_matrix" if operation == "matrix" else "permutation"
         assert (
-            module
+            implementation.module
             == f"flagquantum.simulation.kernels.triton.statevector.{expected_module}"
         )
-        return SimpleNamespace(**{symbol: launcher})
+        assert implementation.symbol == symbol
+        return launcher
 
-    monkeypatch.setattr(dispatch, "import_module", load)
+    monkeypatch.setattr(dispatch, "_load_cataloged_tensor_kernel", load)
     if operation == "matrix":
         result = dispatch._try_apply_batched_matrix(state, matrix, wires, 3)
     else:
@@ -77,7 +76,9 @@ def test_catalog_selects_replaceable_launcher(monkeypatch, operation, wires, sym
 def test_cpu_and_gradient_operands_do_not_load_accelerator(monkeypatch):
     monkeypatch.setattr(dispatch, "_variants_enabled", lambda: True)
     monkeypatch.setattr(
-        dispatch, "import_module", lambda _: pytest.fail("unexpected GPU import")
+        dispatch,
+        "_load_cataloged_tensor_kernel",
+        lambda _: pytest.fail("unexpected GPU import"),
     )
     state = torch.zeros(2, 8, dtype=torch.complex64, requires_grad=True)
     matrix = torch.ones(2, 2, 2, dtype=torch.complex64, requires_grad=True)

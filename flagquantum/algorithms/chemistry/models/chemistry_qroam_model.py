@@ -7,9 +7,12 @@
 
 from math import ceil, floor, log2
 
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, GateCost
 from flagquantum.compiler.registers.lookup.source_qroam_clean import (
     optimal_qroam_clean_log_block_size,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    GateCost,
 )
 from flagquantum.core.types.signatures import Signature
 

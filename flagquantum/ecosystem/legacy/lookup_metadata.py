@@ -9,7 +9,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from flagquantum.compiler.formats.legacy_component_resolution import ResolvedArgument
+from flagquantum.compiler.formats.component_library.resolution import ResolvedArgument
 from flagquantum.compiler.registers.lookup.qrom_table import QromTable
 from flagquantum.ecosystem.legacy.modular_addition_factories import _integer
 from flagquantum.ecosystem.legacy.qrom_factories import _dimensions

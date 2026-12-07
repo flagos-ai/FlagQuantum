@@ -153,7 +153,7 @@ REFERENCE_DOCTEST_MODULES = (
     "flagquantum.algorithms.optimization.kxor.instance",
     "flagquantum.algorithms.primitives.phase_estimation_window",
     "flagquantum.algorithms.primitives.prepared_state_reflection",
-    "flagquantum.compiler._component_trace.logical_width",
+    "flagquantum.compiler.resource_analysis.logical_width",
     "flagquantum.drawer.resources.call_graph",
     "flagquantum.drawer.resources.flame_graph",
     "flagquantum.drawer.registers.register_score_data",

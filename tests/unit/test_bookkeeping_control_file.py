@@ -17,9 +17,6 @@ from typing import Any
 import pytest
 import sympy
 
-from flagquantum.compiler._component_trace.program_call_graph import (
-    program_component_call_graph,
-)
 from flagquantum.compiler.registers.component_builder import (
     BindingCollection,
     ComponentProgramBuilder,
@@ -29,6 +26,9 @@ from flagquantum.compiler.registers.control.component_bookkeeping import (
     call_with_unchanged_controls,
 )
 from flagquantum.compiler.registers.layout.register_binding import bind_register_program
+from flagquantum.compiler.resource_analysis.program_call_graph import (
+    program_component_call_graph,
+)
 from flagquantum.core.ir.program import (
     FunctionRecord,
     ProgramRecord,

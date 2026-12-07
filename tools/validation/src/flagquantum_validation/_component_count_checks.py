@@ -7,7 +7,7 @@
 from collections.abc import Callable, Hashable, Mapping, Sequence
 from typing import TypeVar
 
-from flagquantum.compiler._component_trace.call_graph import (
+from flagquantum.compiler.resource_analysis.call_graph import (
     compose_cost_generalizer,
 )
 from flagquantum.core.value_math import SymbolicInt

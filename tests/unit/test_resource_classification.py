@@ -4,13 +4,13 @@ from math import pi
 
 import pytest
 
-from flagquantum.compiler._component_trace.call_graph import compose_cost_generalizer
-from flagquantum.compiler._component_trace.resource_classification import (
+from flagquantum.compiler.resource_analysis.call_graph import compose_cost_generalizer
+from flagquantum.compiler.resource_analysis.resource_classification import (
     attribute_t_cost,
     classify_resource_gate,
     ignore_known_cliffords,
 )
-from flagquantum.compiler._component_trace.resource_generalization import (
+from flagquantum.compiler.resource_analysis.resource_generalization import (
     BookkeepingCall,
     CliffordCall,
     ConjunctionCall,
@@ -22,12 +22,12 @@ from flagquantum.compiler._component_trace.resource_generalization import (
     RotationCall,
     generalize_rotation,
 )
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     ComponentCost,
     CostCall,
     GateCost,
 )
-from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
+from flagquantum.compiler.resource_analysis.symbolic_math import SymbolicInt
 
 pytestmark = pytest.mark.unit
 
@@ -177,7 +177,7 @@ def test_symbolic_t_attribution_filters_calls_before_cutoff() -> None:
     from qualtran.resource_counting.generalizers import generalize_cswap_approx
     from sympy import Symbol
 
-    from flagquantum.compiler._component_trace.resource_generalization import (
+    from flagquantum.compiler.resource_analysis.resource_generalization import (
         generalize_approximate_swap,
     )
 

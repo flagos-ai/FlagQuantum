@@ -16,16 +16,16 @@ import numpy as np
 import torch
 
 from examples.algorithms.controlled_via_and import ControlledHadamardExample
-from flagquantum.compiler._component_trace.resource_model import (
-    ComponentCost,
-    GateCost,
-    estimate_component_resources,
-)
 from flagquantum.compiler.registers.component_control import quantum_control_signature
 from flagquantum.compiler.registers.control.controlled_component_resource_model import (
     controlled_component_cost,
 )
 from flagquantum.compiler.registers.layout.register_binding import bind_register_program
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    GateCost,
+    estimate_component_resources,
+)
 from flagquantum.core.ir import Instruction
 from flagquantum.core.types.register_types import (
     classical_bit_type,

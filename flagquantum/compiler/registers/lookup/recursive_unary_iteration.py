@@ -6,11 +6,11 @@
 
 from collections.abc import Callable, Sequence
 
-from ..._component_trace.trace import ComponentCall
 from ...artifacts.reversible_phase import (
     ReversiblePhaseOperation,
     ReversiblePhaseProgram,
 )
+from ...resource_analysis.trace import ComponentCall
 from ..finite_field.polynomial import _validate_registers
 from ..layout.workspace import RegisterWorkspace
 

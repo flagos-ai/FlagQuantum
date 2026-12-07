@@ -30,7 +30,7 @@ from ..algorithms.primitives.prepared_state_reflection import (
     PreparedStateReflection,
     zero_state_reflection_program,
 )
-from ..compiler.formats.legacy_component_resolution import (
+from ..compiler.formats.component_library.resolution import (
     ComponentFactory,
     ResolvedArgument,
 )

@@ -13,12 +13,6 @@ from flagquantum.core.ir.circuit import Instruction
 from flagquantum.core.types.signatures import Signature
 
 from ...circuit import _CircuitOperation
-from ...compiler._component_trace.resource_model import (
-    ComponentCost,
-    CostCall,
-    GateCost,
-)
-from ...compiler._component_trace.symbolic_math import SymbolicInt, SymbolicReal, smax
 from ...compiler.registers.preparation.chebyshev_component import (
     chebyshev_call_sequence,
 )
@@ -31,6 +25,12 @@ from ...compiler.registers.preparation.prepare_reflection import (
 from ...compiler.registers.resources.symbolic_resource_model import (
     SymbolicResourceFormula,
 )
+from ...compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    CostCall,
+    GateCost,
+)
+from ...compiler.resource_analysis.symbolic_math import SymbolicInt, SymbolicReal, smax
 from ._block_binding import _BoundBlockOperation, _capture_block, _validate_block_work
 from ._block_metadata import _BlockMetadata, _packed_block_signature
 from .black_box_prepare import BlackBoxPrepare, _identity_prepare

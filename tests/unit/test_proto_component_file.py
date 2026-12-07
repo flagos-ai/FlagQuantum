@@ -23,10 +23,10 @@ except ModuleNotFoundError as _reference_import_error:
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum.circuit import Circuit
-from flagquantum.compiler.formats._legacy_component_schema import (
+from flagquantum.compiler.formats.component_library._schema import (
     _component_library_message,
 )
-from flagquantum.compiler.formats.legacy_component_arguments import (
+from flagquantum.compiler.formats.component_library.arguments import (
     ComponentArgument,
     ComponentReference,
     ControlSpecification,
@@ -34,24 +34,24 @@ from flagquantum.compiler.formats.legacy_component_arguments import (
     deserialize_component_argument,
     serialize_component_argument,
 )
-from flagquantum.compiler.formats.legacy_component_discovery import (
+from flagquantum.compiler.formats.component_library.control_specs import (
+    control_registers_from_spec,
+)
+from flagquantum.compiler.formats.component_library.discovery import (
     discover_component_library,
 )
-from flagquantum.compiler.formats.legacy_component_export import (
+from flagquantum.compiler.formats.component_library.export import (
     component_entry_from_program,
 )
-from flagquantum.compiler.formats.legacy_component_library import (
+from flagquantum.compiler.formats.component_library.library import (
     ComponentOccurrence,
     LibraryBoundary,
     deserialize_component_library,
     serialize_component_library,
 )
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     ResolvedArgument,
     resolve_component_program,
-)
-from flagquantum.compiler.formats.legacy_control_specs import (
-    control_registers_from_spec,
 )
 from flagquantum.compiler.registers.component_gate_function import bit_gate_function
 from flagquantum.compiler.registers.control.component_predicate import (

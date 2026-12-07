@@ -11,15 +11,15 @@ from collections.abc import Hashable
 
 from sympy import Symbol, symbols
 
-from flagquantum.compiler._component_trace.call_graph import (
-    SymbolicCallGraph,
-    symbolic_call_graph,
-)
-from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
 from flagquantum.compiler.registers.finite_field.addition_model import (
     field_add_constant_calls,
     field_addition_calls,
 )
+from flagquantum.compiler.resource_analysis.call_graph import (
+    SymbolicCallGraph,
+    symbolic_call_graph,
+)
+from flagquantum.compiler.resource_analysis.symbolic_math import SymbolicInt
 from flagquantum.core.types.registers import Register, RegisterSide
 from flagquantum.core.types.signatures import Signature
 from flagquantum.simulation.classical.finite_field.addition import binary_field_encoding

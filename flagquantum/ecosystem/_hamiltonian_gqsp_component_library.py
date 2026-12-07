@@ -10,7 +10,7 @@ from flagquantum.ecosystem.legacy.hamiltonian_gqsp_factories import (
 from flagquantum.ecosystem.legacy.unitary_block_factories import UnitaryPairOwner
 
 from ..algorithms.primitives.hamiltonian_gqsp import HamiltonianGQSP
-from ..compiler.formats.legacy_component_resolution import (
+from ..compiler.formats.component_library.resolution import (
     ComponentFactory,
     ResolvedArgument,
 )

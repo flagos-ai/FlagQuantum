@@ -24,7 +24,7 @@ from flagquantum.ecosystem.legacy.fixed_gate_factories import fixed_gate_factori
 from flagquantum.ecosystem.legacy.modular_addition_factories import _integer
 from flagquantum.ecosystem.legacy.word_factories import _rename_program
 
-from ..compiler.formats.legacy_component_resolution import (
+from ..compiler.formats.component_library.resolution import (
     ComponentFactory,
     ResolvedArgument,
 )

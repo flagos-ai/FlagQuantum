@@ -16,8 +16,8 @@ from qualtran.resource_counting import GateCounts
 from qualtran.surface_code import AlgorithmSummary
 from qualtran.surface_code import PhysicalCostModel as SourceModel
 
-from flagquantum.compiler._component_trace.gate_budget import GateCategories
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.gate_budget import GateCategories
+from flagquantum.compiler.resource_analysis.resource_model import (
     GateCost,
     ModeledResources,
 )

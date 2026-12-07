@@ -21,7 +21,7 @@ from flagquantum.algorithms.chemistry.factorization.thc_chemistry_data import (
     THCChemistryData,
     thc_chemistry_data,
 )
-from flagquantum.compiler.formats.legacy_component_resolution import ResolvedArgument
+from flagquantum.compiler.formats.component_library.resolution import ResolvedArgument
 from flagquantum.compiler.registers.layout.partition import partition_register
 from flagquantum.compiler.registers.lookup.qroam_bank_binding import bind_clean_banks
 from flagquantum.core.ir.program import ProgramRecord

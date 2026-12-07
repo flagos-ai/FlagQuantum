@@ -14,6 +14,7 @@ from .schema import (
     KernelEvidence,
     KernelImplementation,
     KernelMaturity,
+    KernelPrecision,
     KernelProvider,
     KernelSemantic,
 )
@@ -23,6 +24,7 @@ KernelMismatchCode = Literal[
     "provider",
     "device",
     "dtype",
+    "precision",
     "layout",
     "direction",
     "addressing",
@@ -56,6 +58,7 @@ class KernelRequest:
     addressing: tuple[str, ...] = ()
     providers: tuple[KernelProvider, ...] = ()
     minimum_maturity: KernelMaturity | None = None
+    precision: KernelPrecision | None = None
 
     def __post_init__(self) -> None:
         required = (self.semantic_id, self.device, self.dtype, self.layout)
@@ -145,6 +148,19 @@ def _capability_mismatches(
         mismatches.append(_mismatch("device", request.device, implementation.devices))
     if request.dtype not in implementation.dtypes:
         mismatches.append(_mismatch("dtype", request.dtype, implementation.dtypes))
+    precision = (
+        implementation.backward_precision
+        if request.direction in ("backward", "vjp")
+        else implementation.precision if request.direction == "forward" else None
+    )
+    if request.precision is not None and request.precision != precision:
+        mismatches.append(
+            _mismatch(
+                "precision",
+                str(request.precision),
+                () if precision is None else str(precision),
+            )
+        )
     if request.layout not in implementation.layouts:
         mismatches.append(_mismatch("layout", request.layout, implementation.layouts))
     if request.direction not in implementation.directions:

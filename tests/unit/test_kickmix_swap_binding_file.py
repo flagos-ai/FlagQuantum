@@ -6,7 +6,7 @@ import pytest
 import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
-from flagquantum.compiler.artifacts.operand_identity import OperandIdentity, OperandKind
+from flagquantum.compiler.operands.operand_identity import OperandIdentity, OperandKind
 from flagquantum.compiler.registers.finite_field.coefficients import (
     ClassicalFieldCoefficient as Bit,
 )

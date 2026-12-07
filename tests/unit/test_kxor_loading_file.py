@@ -33,11 +33,11 @@ from flagquantum.algorithms.optimization.kxor.loading import (
     symbolic_scope_loader,
 )
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.gate_budget import GateCategories
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.registers.lookup.qrom_table import QromTable
+from flagquantum.compiler.resource_analysis.gate_budget import GateCategories
+from flagquantum.compiler.resource_analysis.resource_model import (
     estimate_component_resources,
 )
-from flagquantum.compiler.registers.lookup.qrom_table import QromTable
 from flagquantum.core.ir import Instruction
 from flagquantum.simulation.numerics.value_dimensions import SymbolicSequenceLength
 from tests.unit.measurement_checks import certified_and_channel_map, forced_branch

@@ -16,11 +16,11 @@ from flagquantum.ecosystem.legacy.controlled_factories import (
 from flagquantum.ecosystem.legacy.majorana_factories import majorana_factories
 from flagquantum.ecosystem.legacy.word_factories import _rename_program
 
-from ...compiler.formats.legacy_component_arguments import (
+from ...compiler.formats.component_library.arguments import (
     ControlSpecification,
     ExternalGatePayload,
 )
-from ...compiler.formats.legacy_component_resolution import ComponentFactory
+from ...compiler.formats.component_library.resolution import ComponentFactory
 from ...compiler.registers.component_builder import (
     BindingCollection,
     ComponentProgramBuilder,

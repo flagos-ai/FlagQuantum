@@ -13,14 +13,14 @@ from flagquantum.core.ir.circuit import Instruction
 from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature
 
-from ..._component_trace.resource_decomposition import decomposed_resource_callees
-from ..._component_trace.resource_generalization import (
+from ...resource_analysis.resource_decomposition import decomposed_resource_callees
+from ...resource_analysis.resource_generalization import (
     CliffordCall,
     ControlledSwapCall,
     ControlPredicateCall,
     ResourceCall,
 )
-from ..._component_trace.symbolic_math import SymbolicInt
+from ...resource_analysis.symbolic_math import SymbolicInt
 from ..bits.bitwise import _validate_wires, fanout_ir
 from ..control.control_predicate import ControlRegister
 from ..control.controlled_component import controlled_component_ir

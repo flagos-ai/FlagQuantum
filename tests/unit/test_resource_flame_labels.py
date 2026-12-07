@@ -20,7 +20,7 @@ try:
 except ModuleNotFoundError as error:
     unavailable_reference(error)
 
-from flagquantum.compiler._component_trace.resource_generalization import (
+from flagquantum.compiler.resource_analysis.resource_generalization import (
     ArithmeticCall,
     BookkeepingCall,
     ConjunctionCall,
@@ -33,7 +33,7 @@ from flagquantum.compiler._component_trace.resource_generalization import (
     ResourceCall,
     RotationCall,
 )
-from flagquantum.compiler._component_trace.resource_model import ComponentCost
+from flagquantum.compiler.resource_analysis.resource_model import ComponentCost
 from flagquantum.drawer.resources.flame_graph import (
     _resource_arg,
     _resource_title,

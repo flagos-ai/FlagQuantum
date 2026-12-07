@@ -28,7 +28,7 @@ from flagquantum.algorithms.cryptography.elliptic_curve_point import ECPoint
 from flagquantum.algorithms.cryptography.elliptic_curve_window_addition import (
     EllipticCurveWindowAddition,
 )
-from flagquantum.compiler.formats.legacy_curve_points import (
+from flagquantum.compiler.formats.component_library.curve_points import (
     _curve_message,
     deserialize_curve_point,
     serialize_curve_point,

@@ -16,12 +16,6 @@ from flagquantum.algorithms.chemistry.models.chemistry_qroam_model import (
 from flagquantum.algorithms.primitives.alias_discretization import (
     reversible_sampling_rows,
 )
-from flagquantum.compiler._component_trace.resource_model import (
-    ComponentCost,
-    CostCall,
-    GateCost,
-    estimate_component_resources,
-)
 from flagquantum.compiler.registers.comparison.less_equal import (
     source_equal_width_less_equal_cost,
 )
@@ -34,6 +28,12 @@ from flagquantum.compiler.registers.lookup.source_qroam_clean import (
 )
 from flagquantum.compiler.registers.preparation.uniform_preparation import (
     source_uniform_preparation_cost,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    CostCall,
+    GateCost,
+    estimate_component_resources,
 )
 from flagquantum.core.types.register_types import (
     bounded_unsigned_register_type,

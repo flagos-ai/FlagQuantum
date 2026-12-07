@@ -17,13 +17,13 @@ from typing import Any
 import pytest
 import sympy
 
-from flagquantum.compiler.formats.legacy_component_arguments import (
+from flagquantum.compiler.formats.component_library.arguments import (
     ComponentArgument,
     ComponentReference,
     ControlSpecification,
     serialize_component_argument,
 )
-from flagquantum.compiler.formats.legacy_component_library import (
+from flagquantum.compiler.formats.component_library.library import (
     ComponentLibrary,
     ComponentOccurrence,
     LibraryBoundary,
@@ -215,7 +215,7 @@ def test_native_library_consumes_existing_physical_owners_without_sdk(
 ) -> None:
     import sys
 
-    from flagquantum.compiler.formats.legacy_component_resolution import (
+    from flagquantum.compiler.formats.component_library.resolution import (
         resolve_component_program,
     )
     from flagquantum.ecosystem.legacy.modular_addition_factories import (

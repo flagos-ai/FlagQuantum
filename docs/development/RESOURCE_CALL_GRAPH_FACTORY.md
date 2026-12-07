@@ -9,7 +9,7 @@ The typed entry handles symbolic multiplicities, automatic compound recipes and
 explicit declaration rows. It produces DOT for the existing bounded SVG renderer.
 
 ```python
-from flagquantum.compiler._component_trace.resource_generalization import ControlledSwapCall
+from flagquantum.compiler.resource_analysis.resource_generalization import ControlledSwapCall
 from flagquantum.drawer.resources.call_graph import export_resource_call_graph_dot
 
 root = ControlledSwapCall(3, approximate=True)

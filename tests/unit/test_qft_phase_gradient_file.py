@@ -11,8 +11,8 @@ from flagquantum.algorithms.primitives.qft_phase_gradient_resource_model import 
     source_phase_gradient_qft_formula,
     source_phase_gradient_qft_signature,
 )
-from flagquantum.compiler._component_trace.resource_generalization import CliffordCall
-from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
+from flagquantum.compiler.resource_analysis.resource_generalization import CliffordCall
+from flagquantum.compiler.resource_analysis.symbolic_math import SymbolicInt
 from flagquantum.core.types.registers import RegisterSide
 
 pytestmark = pytest.mark.unit

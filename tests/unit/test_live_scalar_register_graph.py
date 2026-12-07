@@ -21,10 +21,10 @@ except ModuleNotFoundError as error:
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum import Circuit
-from flagquantum.compiler.formats.legacy_component_library import (
+from flagquantum.compiler.formats.component_library.library import (
     deserialize_component_library,
 )
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     _resolve_component_program,
     resolve_component_program,
 )
@@ -229,7 +229,7 @@ def test_lossy_wire_still_refuses_order_inference_and_live_order_is_validated() 
     factories = {**rotation_factories(), **scalar_phase_factories()}
     with pytest.raises(SerializationError, match="zero-port execution child"):
         resolve_component_program(library, 0, factories)
-    from flagquantum.compiler.formats.legacy_component_discovery import (
+    from flagquantum.compiler.formats.component_library.discovery import (
         _ordered_occurrences,
     )
 

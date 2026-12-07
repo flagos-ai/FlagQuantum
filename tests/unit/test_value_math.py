@@ -12,7 +12,7 @@ import math
 import numpy as np
 import sympy
 
-from flagquantum.compiler._component_trace import symbolic_math as compiler_math
+from flagquantum.compiler.resource_analysis import symbolic_math as compiler_math
 from flagquantum.core import value_math
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

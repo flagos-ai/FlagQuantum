@@ -5,7 +5,7 @@
 
 """Logical costs for ordered equality-driven basis permutations."""
 
-from ..._component_trace.resource_model import ComponentCost, CostCall, GateCost
+from ...resource_analysis.resource_model import ComponentCost, CostCall, GateCost
 
 
 def source_permutation_cost(

@@ -17,15 +17,15 @@ except ModuleNotFoundError as error:
 import pytest
 import torch
 
-from flagquantum.compiler._component_trace.program_call_graph import (
-    program_component_call_graph,
-)
 from flagquantum.compiler.registers.component_expansion import expand_component_calls
 from flagquantum.compiler.registers.layout.auto_partition import AutoPartition
 from flagquantum.compiler.registers.layout.component_auto_partition import (
     auto_partition_component_program,
 )
 from flagquantum.compiler.registers.layout.register_binding import bind_register_program
+from flagquantum.compiler.resource_analysis.program_call_graph import (
+    program_component_call_graph,
+)
 from flagquantum.core.ir import Instruction
 from flagquantum.core.ir.program import verify_program_record
 from flagquantum.core.types.signatures import Signature
@@ -87,15 +87,15 @@ def test_original_swap_layouts_preserve_every_amplitude_and_resource(
 
     from examples.algorithms.binary_field_arithmetic import FieldOperation
     from flagquantum import Circuit
-    from flagquantum.compiler._component_trace.compound_control_resource import (
-        controlled_swap_cost_key,
-    )
-    from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
     from flagquantum.compiler.registers.control.control_predicate import ControlRegister
     from flagquantum.compiler.registers.primitives.controlled_swap import (
         controlled_swap_via_bit_predicates_ir,
         controlled_swap_with_predicate_ir,
     )
+    from flagquantum.compiler.resource_analysis.compound_control_resource import (
+        controlled_swap_cost_key,
+    )
+    from flagquantum.compiler.resource_analysis.qec_gate_cost import query_qec_gate_cost
     from flagquantum.dynamic import DynamicCircuit
     from tests.unit.test_register_constant_addition import reference_arithmetic_gates
     from tests.unit.test_register_subtraction import assert_source

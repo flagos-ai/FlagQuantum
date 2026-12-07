@@ -275,11 +275,11 @@ def test_raw_pruning_precedes_integer_loads_in_calls_channels_and_models(
 
     from examples.algorithms.binary_field_arithmetic import FieldOperation
     from flagquantum import Circuit
-    from flagquantum.compiler.formats.legacy_component_library import (
+    from flagquantum.compiler.formats.component_library.library import (
         deserialize_component_library,
         serialize_component_library,
     )
-    from flagquantum.compiler.formats.legacy_component_resolution import (
+    from flagquantum.compiler.formats.component_library.resolution import (
         resolve_component_program,
     )
     from flagquantum.compiler.registers.layout.register_binding import (
@@ -455,11 +455,11 @@ def test_failed_source_integer_load_keeps_its_logical_header(value: float) -> No
 
 
 def test_actual_wrong_suffix_library_roundtrip_and_physical_refusal() -> None:
-    from flagquantum.compiler.formats.legacy_component_library import (
+    from flagquantum.compiler.formats.component_library.library import (
         deserialize_component_library,
         serialize_component_library,
     )
-    from flagquantum.compiler.formats.legacy_component_resolution import (
+    from flagquantum.compiler.formats.component_library.resolution import (
         resolve_component_program,
     )
     from flagquantum.compiler.registers.layout.register_binding import (
@@ -534,7 +534,7 @@ def test_boolean_source_index_metadata_uses_the_existing_bit_storage(
 
 
 def test_original_flat_array_identity_collision_does_not_merge_native_headers() -> None:
-    from flagquantum.compiler.formats.legacy_component_resolution import (
+    from flagquantum.compiler.formats.component_library.resolution import (
         resolve_component_program,
     )
     from tests.unit.test_legacy_arithmetic_factories import _library

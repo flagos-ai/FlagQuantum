@@ -9,13 +9,13 @@ from collections.abc import Hashable
 from dataclasses import dataclass
 from typing import Literal, cast
 
-from ...compiler._component_trace.compound_control_resource import (
+from ...compiler.resource_analysis.compound_control_resource import (
     CONTROLLED_HADAMARD_COST,
     compound_control_key,
     global_phase_cost_key,
 )
-from ...compiler._component_trace.resource_classification import classify_resource_gate
-from ...compiler._component_trace.resource_generalization import (
+from ...compiler.resource_analysis.resource_classification import classify_resource_gate
+from ...compiler.resource_analysis.resource_generalization import (
     CliffordCall,
     ControlledRotationCall,
     ControlledSwapCall,
@@ -31,8 +31,8 @@ from ...compiler._component_trace.resource_generalization import (
     ZeroCostCall,
     identity_cost_key,
 )
-from ...compiler._component_trace.resource_model import ComponentCost, GateCost
-from ...compiler._component_trace.symbolic_math import SymbolicReal
+from ...compiler.resource_analysis.resource_model import ComponentCost, GateCost
+from ...compiler.resource_analysis.symbolic_math import SymbolicReal
 from ...core.value_math import SymbolicComplex, pi, sarg
 from ._decompose import decompose_cirq_once
 from .conversion import _cirq

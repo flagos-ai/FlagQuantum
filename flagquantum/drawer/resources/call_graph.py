@@ -17,35 +17,38 @@ from graphlib import TopologicalSorter
 from html import escape
 from typing import Literal, TypeVar
 
-from flagquantum.compiler._component_trace.call_graph import (
+from flagquantum.compiler.resource_analysis.call_graph import (
     Node,
     _build_call_graph,
     modeled_call_graph,
 )
-from flagquantum.compiler._component_trace.cost_query import (
+from flagquantum.compiler.resource_analysis.cost_query import (
     GATE_COST,
     PEAK_LOGICAL_QUBITS,
     query_component_costs,
 )
-from flagquantum.compiler._component_trace.gate_budget import (
+from flagquantum.compiler.resource_analysis.gate_budget import (
     beverland_gate_budget,
     legacy_gate_budget,
     t_and_ccz_budget,
 )
-from flagquantum.compiler._component_trace.qec_gate_cost import (
+from flagquantum.compiler.resource_analysis.qec_gate_cost import (
     QECGateCost,
     query_qec_gate_cost,
 )
-from flagquantum.compiler._component_trace.resource_generalization import (
+from flagquantum.compiler.resource_analysis.resource_generalization import (
     DeclaredResourceCalls,
     ResourceCall,
 )
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, GateCost
-from flagquantum.compiler._component_trace.resource_width import (
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    GateCost,
+)
+from flagquantum.compiler.resource_analysis.resource_width import (
     query_resource_logical_width,
 )
-from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
-from flagquantum.compiler._component_trace.terminal_t_cost import (
+from flagquantum.compiler.resource_analysis.symbolic_math import SymbolicInt
+from flagquantum.compiler.resource_analysis.terminal_t_cost import (
     _terminal_resource_callees,
 )
 
@@ -345,7 +348,7 @@ def export_resource_call_graph_dot(
     NotImplementedError. Input declarations and width tables remain caller-owned.
 
     Examples:
-        >>> from flagquantum.compiler._component_trace.resource_generalization import PhaseCall
+        >>> from flagquantum.compiler.resource_analysis.resource_generalization import PhaseCall
         >>> root = PhaseCall("t")
         >>> dot = export_resource_call_graph_dot(root, logical_width={root: 1}.__getitem__)
         >>> '<TD>Qubits</TD><TD>1</TD>' in dot and '<TD>Ts</TD><TD>1</TD>' in dot

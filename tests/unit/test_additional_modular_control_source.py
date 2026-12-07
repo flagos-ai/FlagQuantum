@@ -17,7 +17,7 @@ try:
 except ModuleNotFoundError as error:
     unavailable_reference(error)
 
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     resolve_component_program,
 )
 from flagquantum.compiler.registers.arithmetic.constant_addition_component import (
@@ -143,7 +143,7 @@ def test_source_constructor_roundtrip_and_sdk_free_resolution(
     import sys
     from unittest.mock import patch
 
-    from flagquantum.compiler.formats.legacy_component_library import (
+    from flagquantum.compiler.formats.component_library.library import (
         deserialize_component_library,
         serialize_component_library,
     )

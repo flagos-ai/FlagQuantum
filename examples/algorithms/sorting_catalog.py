@@ -8,11 +8,6 @@ from collections.abc import Hashable
 
 from sympy import Symbol
 
-from flagquantum.compiler._component_trace.call_graph import (
-    SymbolicCallGraph,
-    symbolic_call_graph,
-)
-from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
 from flagquantum.compiler.registers.comparison.ordering_declaration import (
     ComparatorDeclaration,
     ParallelComparatorsDeclaration,
@@ -21,6 +16,11 @@ from flagquantum.compiler.registers.sorting.bitonic_declaration import (
     BitonicMergeDeclaration,
     BitonicSortDeclaration,
 )
+from flagquantum.compiler.resource_analysis.call_graph import (
+    SymbolicCallGraph,
+    symbolic_call_graph,
+)
+from flagquantum.compiler.resource_analysis.symbolic_math import SymbolicInt
 from flagquantum.core.types.signatures import Signature
 
 SortingExample = tuple[str, Signature, dict[Hashable, SymbolicInt]]

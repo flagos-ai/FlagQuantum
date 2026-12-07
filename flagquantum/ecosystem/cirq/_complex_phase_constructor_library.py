@@ -17,8 +17,8 @@ from flagquantum.ecosystem.legacy.controlled_factories import (
 from flagquantum.ecosystem.legacy.unitary_block_factories import UnitaryPairOwner
 from flagquantum.ecosystem.legacy.word_factories import _rename_program
 
-from ...compiler.formats.legacy_component_arguments import ControlSpecification
-from ...compiler.formats.legacy_component_resolution import (
+from ...compiler.formats.component_library.arguments import ControlSpecification
+from ...compiler.formats.component_library.resolution import (
     ComponentFactory,
     ResolvedArgument,
 )

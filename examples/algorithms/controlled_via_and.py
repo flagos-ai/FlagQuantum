@@ -11,10 +11,6 @@ from functools import cached_property
 from typing import Literal
 
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.call_graph import (
-    SymbolicCallGraph,
-    symbolic_call_graph,
-)
 from flagquantum.compiler.registers.component_builder import (
     BindingCollection,
     ComponentProgramBuilder,
@@ -30,6 +26,10 @@ from flagquantum.compiler.registers.control.controlled_component import (
 )
 from flagquantum.compiler.registers.primitives.controlled_hadamard import (
     controlled_hadamard_ir,
+)
+from flagquantum.compiler.resource_analysis.call_graph import (
+    SymbolicCallGraph,
+    symbolic_call_graph,
 )
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.ir.program import ProgramRecord

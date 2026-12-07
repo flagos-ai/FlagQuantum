@@ -29,7 +29,7 @@ from flagquantum.algorithms.chemistry.models.chemistry_qroam_model import (
     source_chemistry_qroam_cost,
     source_chemistry_qroam_two_axis_cost,
 )
-from flagquantum.compiler.formats.legacy_component_library import (
+from flagquantum.compiler.formats.component_library.library import (
     deserialize_component_library,
     serialize_component_library,
 )

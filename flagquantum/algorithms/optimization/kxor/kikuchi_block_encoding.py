@@ -28,12 +28,12 @@ from flagquantum.algorithms.primitives.identity_prepare import IdentityPrepare
 from flagquantum.algorithms.primitives.sparse_matrix_block_encoding import (
     _source_sparse_diffusion_resource_formula,
 )
-from flagquantum.compiler._component_trace.call_graph import (
+from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
+from flagquantum.compiler.resource_analysis.call_graph import (
     SymbolicCallGraph,
     symbolic_call_graph,
 )
-from flagquantum.compiler._component_trace.qec_gate_cost import QECGateCost
-from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
+from flagquantum.compiler.resource_analysis.qec_gate_cost import QECGateCost
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
 from flagquantum.core.types.register_types import (
     bounded_unsigned_register_type,

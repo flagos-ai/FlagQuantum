@@ -10,12 +10,6 @@ from dataclasses import dataclass, field
 from struct import Struct, iter_unpack
 from typing import Literal
 
-from flagquantum.compiler.artifacts._operand_tags import MAX_NUM_QUBITS as _MAX_WIRES
-from flagquantum.compiler.artifacts._operand_tags import (
-    MAX_NUM_REGISTERS as _MAX_REGISTERS,
-)
-from flagquantum.compiler.artifacts._word_arena import WordArena
-from flagquantum.compiler.artifacts.phase_angle import PhaseAngle128
 from flagquantum.compiler.formats._shared.kmx_text import (
     QUOTED_UNIT,
     escape_kmx_text,
@@ -32,6 +26,12 @@ from flagquantum.compiler.formats.kmb.operations import (
     QUANTUM_COLUMNS,
     QUBIT_MASK,
 )
+from flagquantum.compiler.operands._operand_tags import MAX_NUM_QUBITS as _MAX_WIRES
+from flagquantum.compiler.operands._operand_tags import (
+    MAX_NUM_REGISTERS as _MAX_REGISTERS,
+)
+from flagquantum.compiler.operands._word_arena import WordArena
+from flagquantum.compiler.operands.phase_angle import PhaseAngle128
 
 _MAGIC = bytes.fromhex("d750c7d5c329d326e3cc9f6834f2b8bf")
 _HEADER = Struct("<4I9Q")

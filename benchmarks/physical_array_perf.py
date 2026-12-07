@@ -8,7 +8,7 @@
 from flagquantum_benchmarks._adaptive_timing import TimingSample
 from flagquantum_benchmarks._timing_suite import TimingSuite
 
-from flagquantum.compiler.artifacts.operand_identity import OperandIdentity, OperandKind
+from flagquantum.compiler.operands.operand_identity import OperandIdentity, OperandKind
 from flagquantum.compiler.registers.layout.operand_word import bind_operand_array
 
 benchmark = TimingSuite("OperandArray")

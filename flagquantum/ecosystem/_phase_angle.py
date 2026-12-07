@@ -7,7 +7,7 @@
 from fractions import Fraction
 from typing import Any
 
-from ..compiler.artifacts.phase_angle import PhaseAngle128
+from ..compiler.operands.phase_angle import PhaseAngle128
 
 
 def phase_angle_from_half_turns(value: Any) -> PhaseAngle128:

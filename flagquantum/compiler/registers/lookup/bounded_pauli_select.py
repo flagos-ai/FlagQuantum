@@ -7,7 +7,7 @@
 
 from flagquantum.core.ir.circuit import Instruction
 
-from ..._component_trace.resource_model import ComponentCost, GateCost
+from ...resource_analysis.resource_model import ComponentCost, GateCost
 from ..bits.bitwise import _validate_wires
 from .unary_iteration import append_bounded_unary_tree, unary_iteration_workspace
 

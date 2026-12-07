@@ -30,7 +30,6 @@ from examples.algorithms.field_polynomial_catalog import (
     polynomial_view_examples,
 )
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.resource_generalization import CliffordCall
 from flagquantum.compiler.registers.finite_field.field_polynomial_addition import (
     gf2_polynomial_add_constant_ir,
     gf2_polynomial_add_ir,
@@ -38,6 +37,7 @@ from flagquantum.compiler.registers.finite_field.field_polynomial_addition impor
 from flagquantum.compiler.registers.finite_field.field_polynomial_layout import (
     FieldPolynomialLayout,
 )
+from flagquantum.compiler.resource_analysis.resource_generalization import CliffordCall
 from flagquantum.simulation.classical.finite_field.addition import binary_field_encoding
 from flagquantum.simulation.encoding.finite_field_polynomial_encoding import (
     FiniteFieldPolynomialEncoding,

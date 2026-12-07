@@ -19,8 +19,7 @@ from flagquantum.compiler.formats.qref import (
 )
 from flagquantum.core.types.registers import Register, RegisterSide, RegisterType
 
-from ..compiler._component_trace.call_graph import SymbolicCallGraph
-from ..compiler.formats.legacy_component_library import (
+from ..compiler.formats.component_library.library import (
     ComponentConnection,
     ComponentDeclaration,
     ComponentLibrary,
@@ -29,6 +28,7 @@ from ..compiler.formats.legacy_component_library import (
     ComponentPort,
     LibraryBoundary,
 )
+from ..compiler.resource_analysis.call_graph import SymbolicCallGraph
 from ..core.value_math import SymbolicReal
 
 

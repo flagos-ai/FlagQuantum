@@ -8,11 +8,11 @@
 from collections.abc import Hashable
 from typing import TypeVar, cast
 
-from ...compiler._component_trace.call_graph import (
+from ...compiler.resource_analysis.call_graph import (
     SymbolicCallGraph,
     symbolic_call_graph,
 )
-from ...compiler._component_trace.resource_model import ComponentCost, CostCall
+from ...compiler.resource_analysis.resource_model import ComponentCost, CostCall
 from ...core.value_math import SymbolicInt, is_zero, smax, smin
 
 _Node = TypeVar("_Node", bound=Hashable)

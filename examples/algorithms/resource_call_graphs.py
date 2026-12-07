@@ -10,21 +10,21 @@ The atomic declaration costs 100T. The root costs 100*n + 600T. These are
 synthetic model counts, and this example emits no quantum circuit.
 """
 
-from flagquantum.compiler._component_trace.call_graph import (
+from flagquantum.compiler.resource_analysis.call_graph import (
     SymbolicCallGraph,
     symbolic_call_graph,
 )
-from flagquantum.compiler._component_trace.declared_fixture import (
+from flagquantum.compiler.resource_analysis.declared_fixture import (
     declared_example as declared_example,
 )
-from flagquantum.compiler._component_trace.qec_gate_cost import (
+from flagquantum.compiler.resource_analysis.qec_gate_cost import (
     QECGateCost,
     query_qec_gate_cost,
 )
-from flagquantum.compiler._component_trace.resource_generalization import (
+from flagquantum.compiler.resource_analysis.resource_generalization import (
     ResourceCall,
 )
-from flagquantum.compiler._component_trace.resource_model import ComponentCost
+from flagquantum.compiler.resource_analysis.resource_model import ComponentCost
 from flagquantum.drawer.resources.call_graph import (
     export_call_graph_dot,
     render_call_graph_svg,

@@ -12,10 +12,10 @@ from sympy import Expr
 from flagquantum.core.ir.circuit import Instruction
 
 from ....core.value_parameters import is_symbolic_value
-from ..._component_trace.resource_classification import classify_resource_gate
-from ..._component_trace.resource_generalization import RotationCall
-from ..._component_trace.resource_model import ComponentCost, CostCall, GateCost
-from ..._component_trace.symbolic_math import SymbolicReal, smax
+from ...resource_analysis.resource_classification import classify_resource_gate
+from ...resource_analysis.resource_generalization import RotationCall
+from ...resource_analysis.resource_model import ComponentCost, CostCall, GateCost
+from ...resource_analysis.symbolic_math import SymbolicReal, smax
 from ..bits.hamming_weight import hamming_weight_ir, hamming_weight_requirements
 from ..bits.hamming_weight_resource_model import source_hamming_weight_cost
 from ..resources.symbolic_resource_model import SymbolicResourceFormula

@@ -21,14 +21,14 @@ from flagquantum.algorithms.many_body.hubbard.prepare import PrepareHubbard
 from flagquantum.algorithms.many_body.hubbard.select import SelectHubbard
 from flagquantum.algorithms.many_body.hubbard.spin_up import HubbardSpinUpZ
 from flagquantum.algorithms.many_body.hubbard.walk import HubbardWalk
-from flagquantum.compiler._component_trace.resource_model import (
-    estimate_component_resources,
-)
-from flagquantum.compiler.formats.legacy_component_library import (
+from flagquantum.compiler.formats.component_library.library import (
     deserialize_component_library,
     serialize_component_library,
 )
 from flagquantum.compiler.registers.layout.partition import partition_register
+from flagquantum.compiler.resource_analysis.resource_model import (
+    estimate_component_resources,
+)
 from flagquantum.dynamic import DynamicCircuit
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

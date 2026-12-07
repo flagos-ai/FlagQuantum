@@ -10,14 +10,14 @@ from typing import cast
 
 from examples.algorithms.subtraction_catalog import symbolic_subtraction_steps
 from examples.algorithms.word_arithmetic_decomposition import word_program
-from flagquantum.compiler._component_trace.arithmetic_call import ArithmeticCall
-from flagquantum.compiler._component_trace.resource_generalization import OnEachCall
 from flagquantum.compiler.registers.arithmetic.subtraction_component import (
     subtract_from_program,
     subtraction_program,
 )
 from flagquantum.compiler.registers.component_builder import ComponentProgramBuilder
 from flagquantum.compiler.registers.layout.register_cast import cast_signature
+from flagquantum.compiler.resource_analysis.arithmetic_call import ArithmeticCall
+from flagquantum.compiler.resource_analysis.resource_generalization import OnEachCall
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord
 from flagquantum.core.types.register_types import (
     opaque_register_type,

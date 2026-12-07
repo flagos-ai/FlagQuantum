@@ -15,12 +15,12 @@ except ModuleNotFoundError as _reference_import_error:
 import pytest
 import sympy
 
+from flagquantum.compiler.formats.component_library.resolution import (
+    resolve_component_program,
+)
 from flagquantum.compiler.formats.inverse_modular_library import (
     InverseGraphKind,
     inverse_modular_component_library,
-)
-from flagquantum.compiler.formats.legacy_component_resolution import (
-    resolve_component_program,
 )
 from flagquantum.core.types.signatures import Signature
 from flagquantum.core.value_math import SymbolicInt

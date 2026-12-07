@@ -15,23 +15,26 @@ from qualtran import Bloq
 from qualtran.bloqs import basic_gates, mcmt, rotations
 from qualtran.surface_code import AlgorithmSummary
 
-from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
-from flagquantum.compiler._component_trace.resource_generalization import (
+from flagquantum.compiler.registers.control.multi_control import (
+    source_multi_control_x_cost,
+)
+from flagquantum.compiler.registers.phase.phase_gradient import (
+    source_phase_gradient_unitary_cost,
+)
+from flagquantum.compiler.resource_analysis.qec_gate_cost import query_qec_gate_cost
+from flagquantum.compiler.resource_analysis.resource_generalization import (
     ConjunctionCall,
     FixedTCall,
     PhaseCall,
     ResourceCall,
     RotationCall,
 )
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, GateCost
-from flagquantum.compiler._component_trace.resource_width import (
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    GateCost,
+)
+from flagquantum.compiler.resource_analysis.resource_width import (
     query_resource_logical_width,
-)
-from flagquantum.compiler.registers.control.multi_control import (
-    source_multi_control_x_cost,
-)
-from flagquantum.compiler.registers.phase.phase_gradient import (
-    source_phase_gradient_unitary_cost,
 )
 from flagquantum.qec.resources.beverland import estimate_beverland_resources
 from flagquantum.qec.resources.estimation import estimate_ftqc_resources

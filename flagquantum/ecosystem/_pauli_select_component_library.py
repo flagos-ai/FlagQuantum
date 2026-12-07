@@ -16,7 +16,7 @@ from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature
 from flagquantum.ecosystem.legacy.word_factories import _rename_program
 
-from ..compiler.formats.legacy_control_specs import (
+from ..compiler.formats.component_library.control_specs import (
     control_registers_from_spec,
     deserialize_control_spec,
 )

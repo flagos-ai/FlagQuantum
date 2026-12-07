@@ -5,14 +5,14 @@
 
 """Original fermionic Fourier calls and independent gate classification."""
 
-from ..._component_trace.resource_classification import classify_resource_gate
-from ..._component_trace.resource_generalization import (
+from ...resource_analysis.resource_classification import classify_resource_gate
+from ...resource_analysis.resource_generalization import (
     CliffordCall,
     PhaseCall,
     RotationCall,
 )
-from ..._component_trace.resource_model import ComponentCost, GateCost
-from ..._component_trace.symbolic_math import SymbolicReal
+from ...resource_analysis.resource_model import ComponentCost, GateCost
+from ...resource_analysis.symbolic_math import SymbolicReal
 from ..phase.fermionic_fourier import _fourier_angle
 
 

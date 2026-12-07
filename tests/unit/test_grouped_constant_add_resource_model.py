@@ -84,13 +84,13 @@ def test_all_shared_child_categories_and_symbolic_width_connections_remain_repla
     monkeypatch,
 ):
     import flagquantum.compiler.registers.arithmetic.grouped_constant_add_resource_model as module
-    from flagquantum.compiler._component_trace.resource_model import (
-        ComponentCost,
-        GateCost,
-    )
     from flagquantum.compiler.registers.control.control_predicate import ControlRegister
     from flagquantum.compiler.registers.resources.symbolic_resource_model import (
         SymbolicResourceFormula,
+    )
+    from flagquantum.compiler.resource_analysis.resource_model import (
+        ComponentCost,
+        GateCost,
     )
 
     addition = SymbolicResourceFormula(

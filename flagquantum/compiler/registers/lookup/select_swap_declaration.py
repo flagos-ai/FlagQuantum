@@ -19,9 +19,12 @@ from flagquantum.core.types.signatures import Signature
 
 from ....core.value_math import prod, ssum
 from ....core.value_parameters import is_symbolic_value
-from ..._component_trace.qec_gate_cost import QECGateCost, query_qec_gate_cost
-from ..._component_trace.resource_generalization import CliffordCall, ControlledSwapCall
-from ..._component_trace.symbolic_math import SymbolicInt, ceil
+from ...resource_analysis.qec_gate_cost import QECGateCost, query_qec_gate_cost
+from ...resource_analysis.resource_generalization import (
+    CliffordCall,
+    ControlledSwapCall,
+)
+from ...resource_analysis.symbolic_math import SymbolicInt, ceil
 from ..resources.symbolic_resource_model import source_qrom_resource_formula
 from .qrom_declaration import QromDeclaration, qrom_selection_registers
 from .qrom_declaration_resources import declaration_qrom_gate_cost

@@ -20,8 +20,10 @@ from flagquantum.ecosystem.legacy.controlled_factories import (
 )
 from flagquantum.ecosystem.legacy.word_factories import _rename_program
 
-from ...compiler.formats.legacy_component_arguments import ControlSpecification
-from ...compiler.formats.legacy_control_specs import control_registers_from_spec
+from ...compiler.formats.component_library.arguments import ControlSpecification
+from ...compiler.formats.component_library.control_specs import (
+    control_registers_from_spec,
+)
 from ...compiler.registers.component_adjoint import adjoint_component_calls
 from ...compiler.registers.component_builder import (
     BindingCollection,

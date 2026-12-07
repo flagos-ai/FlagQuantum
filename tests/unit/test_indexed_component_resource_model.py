@@ -18,18 +18,18 @@ from typing import Any
 
 import pytest
 
-from flagquantum.compiler._component_trace.gate_budget import t_and_ccz_budget
-from flagquantum.compiler._component_trace.resource_model import (
-    ComponentCost,
-    CostCall,
-    GateCost,
-    estimate_component_resources,
-)
 from flagquantum.compiler.registers.arithmetic.arithmetic_resource_model import (
     source_add_cost,
 )
 from flagquantum.compiler.registers.control.indexed_component_resource_model import (
     indexed_component_cost,
+)
+from flagquantum.compiler.resource_analysis.gate_budget import t_and_ccz_budget
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    CostCall,
+    GateCost,
+    estimate_component_resources,
 )
 from flagquantum.qec.resources.estimation import estimate_ftqc_resources
 from tests._reference_dependencies import unavailable_reference

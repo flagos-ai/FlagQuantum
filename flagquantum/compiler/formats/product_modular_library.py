@@ -23,8 +23,8 @@ from flagquantum.core.types.registers import Register, RegisterType
 
 from ...core.value_math import SymbolicInt
 from ._modular_library_builder import _ModularGraph
-from .legacy_component_arguments import ComponentArgument, ComponentArgumentValue
-from .legacy_component_library import ComponentDeclaration, ComponentLibrary
+from .component_library.arguments import ComponentArgument, ComponentArgumentValue
+from .component_library.library import ComponentDeclaration, ComponentLibrary
 
 _PREFIX = "qualtran.bloqs.mod_arithmetic.mod_multiplication."
 _BIT = quantum_bit_type()

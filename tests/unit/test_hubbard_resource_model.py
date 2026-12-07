@@ -20,7 +20,7 @@ from flagquantum.algorithms.many_body.hubbard.resource_model import (
     source_hubbard_interaction_cost,
     source_hubbard_interaction_signature,
 )
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     estimate_component_resources,
 )
 
@@ -250,7 +250,7 @@ def test_hubbard_trotter_notebook_immediate_models():
     )
     from qualtran.resource_counting.generalizers import ignore_split_join
 
-    from flagquantum.compiler._component_trace.call_graph import modeled_call_graph
+    from flagquantum.compiler.resource_analysis.call_graph import modeled_call_graph
 
     cases = (
         (_hopping_tile(), source_hubbard_hopping_tile_cost(8, 0.5)),

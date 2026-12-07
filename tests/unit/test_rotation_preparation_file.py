@@ -331,13 +331,13 @@ def test_rotation_and_prga_typed_direct_declarations(
     from flagquantum.algorithms.primitives.symbolic_rotation_resource_model import (
         source_rotation_preparation_calls,
     )
-    from flagquantum.compiler._component_trace.resource_generalization import (
-        CliffordCall,
-        RotationCall,
-    )
     from flagquantum.compiler.registers.lookup.qrom_table import QromTable
     from flagquantum.compiler.registers.phase.phase_gradient_lookup import (
         PhaseGradientLookupCall,
+    )
+    from flagquantum.compiler.resource_analysis.resource_generalization import (
+        CliffordCall,
+        RotationCall,
     )
     from flagquantum.core.types.signatures import Signature
 

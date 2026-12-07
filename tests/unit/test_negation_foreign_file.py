@@ -19,15 +19,17 @@ import pytest
 import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
-from flagquantum.compiler.formats.legacy_component_library import (
+from flagquantum.compiler.formats.component_library.library import (
     deserialize_component_library,
     serialize_component_library,
 )
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.registers import (
+    deserialize_register,
+)
+from flagquantum.compiler.formats.component_library.resolution import (
     ResolvedArgument,
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_registers import deserialize_register
 from flagquantum.compiler.registers.arithmetic.negation_component import (
     negation_program,
 )
@@ -188,7 +190,7 @@ def test_controlled_library_routes_to_existing_specialized_native_owner(
     from qualtran.bloqs.arithmetic.negate import Negate
     from qualtran.serialization.bloq import bloqs_to_proto
 
-    from flagquantum.compiler.formats.legacy_component_arguments import (
+    from flagquantum.compiler.formats.component_library.arguments import (
         ControlSpecification,
     )
 

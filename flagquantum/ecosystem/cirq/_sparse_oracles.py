@@ -11,7 +11,7 @@ from ...algorithms.primitives.circuit_sparse_oracles import (
     CircuitEntryOracle,
     CircuitSqrtEntryOracle,
 )
-from ...compiler._component_trace.resource_model import ComponentCost
+from ...compiler.resource_analysis.resource_model import ComponentCost
 from ._component_snapshot import _snapshot
 
 

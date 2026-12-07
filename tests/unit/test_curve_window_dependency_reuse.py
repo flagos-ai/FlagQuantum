@@ -14,7 +14,7 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from flagquantum.compiler.formats.legacy_component_arguments import AffinePointArgument
+from flagquantum.compiler.formats.component_library.arguments import AffinePointArgument
 from flagquantum.core.ir.program import ProgramRecord, verify_program_record
 from flagquantum.ecosystem import _elliptic_curve_window_library as windows
 from flagquantum.ecosystem._elliptic_curve_addition_library import (

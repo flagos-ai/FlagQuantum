@@ -18,9 +18,6 @@ import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum import Circuit
-from flagquantum.compiler._component_trace.program_call_graph import (
-    program_component_call_graph,
-)
 from flagquantum.compiler.registers.bits.hamming_weight import (
     hamming_weight_ir,
     hamming_weight_requirements,
@@ -30,6 +27,9 @@ from flagquantum.compiler.registers.bits.hamming_weight_component import (
 )
 from flagquantum.compiler.registers.component_expansion import expand_component_calls
 from flagquantum.compiler.registers.layout.register_binding import bind_register_program
+from flagquantum.compiler.resource_analysis.program_call_graph import (
+    program_component_call_graph,
+)
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.ir.program import verify_program_record
 from tests.unit.measurement_checks import forced_branch

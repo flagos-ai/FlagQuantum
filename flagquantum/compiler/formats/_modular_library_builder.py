@@ -22,14 +22,14 @@ from flagquantum.core.types.signatures import Signature
 from ...core.ir.program import FunctionRecord, ProgramRecord
 from ...core.value_math import SymbolicInt
 from ..registers.component_builder import BindingCollection, ComponentProgramBuilder
-from .legacy_component_arguments import (
+from .component_library.arguments import (
     ComponentArgument,
     ComponentArgumentValue,
     ComponentReference,
     ControlSpecification,
 )
-from .legacy_component_export import component_entry_from_program
-from .legacy_component_library import (
+from .component_library.export import component_entry_from_program
+from .component_library.library import (
     ComponentDeclaration,
     ComponentLibrary,
     ComponentLibraryEntry,

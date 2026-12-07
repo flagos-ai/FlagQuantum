@@ -19,12 +19,12 @@ import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum import Circuit
-from flagquantum.compiler._component_trace.call_graph import SymbolAllocator
-from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
 from flagquantum.compiler.registers.phase.su2_rotation import (
     su2_rotation_calls,
     su2_rotation_ir,
 )
+from flagquantum.compiler.resource_analysis.call_graph import SymbolAllocator
+from flagquantum.compiler.resource_analysis.qec_gate_cost import query_qec_gate_cost
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.value_math import SymbolicReal
 from flagquantum.ecosystem.cirq._register_emitter import import_register_emitter

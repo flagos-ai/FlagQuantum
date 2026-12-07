@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from dataclasses import replace
 from math import pi
 
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     ComponentFactory,
     ResolvedArgument,
 )

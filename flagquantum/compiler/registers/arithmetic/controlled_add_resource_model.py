@@ -8,11 +8,11 @@
 from dataclasses import fields
 from typing import cast
 
-from ..._component_trace.arithmetic_call import ArithmeticCall
-from ..._component_trace.qec_gate_cost import QECGateCost, query_qec_gate_cost
-from ..._component_trace.resource_generalization import ConjunctionCall
-from ..._component_trace.resource_model import estimate_component_resources
-from ..._component_trace.symbolic_math import SymbolicInt, smax
+from ...resource_analysis.arithmetic_call import ArithmeticCall
+from ...resource_analysis.qec_gate_cost import QECGateCost, query_qec_gate_cost
+from ...resource_analysis.resource_generalization import ConjunctionCall
+from ...resource_analysis.resource_model import estimate_component_resources
+from ...resource_analysis.symbolic_math import SymbolicInt, smax
 from ..control.control_predicate_resource_model import control_predicate_cost
 from ..resources.symbolic_resource_model import (
     SymbolicResourceFormula,

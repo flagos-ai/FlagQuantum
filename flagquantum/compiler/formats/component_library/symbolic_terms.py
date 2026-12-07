@@ -10,10 +10,10 @@ from __future__ import annotations
 from functools import cache
 from typing import TYPE_CHECKING, Any, cast
 
-from ...core.value_math import SymbolicReal
-from ...errors import SerializationError
-from ._legacy_expression import _check_integer_size, _check_power_budget
-from ._legacy_protobuf import _protobuf_runtime, parse_message
+from ....core.value_math import SymbolicReal
+from ....errors import SerializationError
+from ._expression import _check_integer_size, _check_power_budget
+from ._protobuf import _protobuf_runtime, parse_message
 
 if TYPE_CHECKING:
     from sympy import Expr

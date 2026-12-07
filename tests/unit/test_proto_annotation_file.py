@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from flagquantum.compiler._component_trace.gate_budget import legacy_gate_budget
-from flagquantum.compiler._component_trace.resource_model import GateCost
 from flagquantum.compiler.formats import resource_annotations
+from flagquantum.compiler.resource_analysis.gate_budget import legacy_gate_budget
+from flagquantum.compiler.resource_analysis.resource_model import GateCost
 from flagquantum.errors import SerializationError
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

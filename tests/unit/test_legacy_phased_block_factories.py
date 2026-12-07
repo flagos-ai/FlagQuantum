@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 import torch
 
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     resolve_component_program,
 )
 from flagquantum.ecosystem._default_linear_combination_oracles import _positive_pair

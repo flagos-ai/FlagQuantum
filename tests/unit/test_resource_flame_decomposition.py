@@ -14,9 +14,9 @@ from typing import Any
 
 from qualtran._infra.bloq import Bloq
 
-from flagquantum.compiler._component_trace.call_graph import _build_call_graph
-from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
-from flagquantum.compiler._component_trace.resource_generalization import (
+from flagquantum.compiler.resource_analysis.call_graph import _build_call_graph
+from flagquantum.compiler.resource_analysis.qec_gate_cost import query_qec_gate_cost
+from flagquantum.compiler.resource_analysis.resource_generalization import (
     ArithmeticCall,
     BookkeepingCall,
     CliffordCall,
@@ -34,11 +34,11 @@ from flagquantum.compiler._component_trace.resource_generalization import (
     ResourceCall,
     RotationCall,
 )
-from flagquantum.compiler._component_trace.resource_model import ComponentCost
-from flagquantum.compiler._component_trace.selected_call_count import (
+from flagquantum.compiler.resource_analysis.resource_model import ComponentCost
+from flagquantum.compiler.resource_analysis.selected_call_count import (
     count_selected_calls,
 )
-from flagquantum.compiler._component_trace.terminal_t_cost import (
+from flagquantum.compiler.resource_analysis.terminal_t_cost import (
     _terminal_resource_callees,
     query_terminal_t_cost,
 )
@@ -111,7 +111,9 @@ def source_call(call: ResourceCall) -> Any:
         source = CtrlSpecAnd(CtrlSpec(cvs=call.controls))
         return source.adjoint() if call.adjoint else source
     # FixedTCall is kept separate because the primitive Fredkin has its own name.
-    from flagquantum.compiler._component_trace.resource_generalization import FixedTCall
+    from flagquantum.compiler.resource_analysis.resource_generalization import (
+        FixedTCall,
+    )
 
     if isinstance(call, FixedTCall):
         return Toffoli() if call.opcode == "toffoli" else TwoBitCSwap()
@@ -196,7 +198,9 @@ def test_explicit_rows_and_empty_rows_replace_automatic_decompositions() -> None
 
 
 def test_partition_and_predicate_wrappers_reuse_decompositions() -> None:
-    from flagquantum.compiler._component_trace.resource_generalization import FixedTCall
+    from flagquantum.compiler.resource_analysis.resource_generalization import (
+        FixedTCall,
+    )
 
     root = ControlledZPowerCall(0.125, 1e-4)
     wrapper = PartitionedCall(root, (("q", 2),))
@@ -233,10 +237,12 @@ def test_unsupported_compounds_fail_before_display_cutoff() -> None:
 
 
 def test_existing_qec_consumer_uses_same_shared_recipe() -> None:
-    from flagquantum.compiler._component_trace.resource_decomposition import (
+    from flagquantum.compiler.resource_analysis.resource_decomposition import (
         decomposed_resource_callees,
     )
-    from flagquantum.compiler._component_trace.resource_generalization import FixedTCall
+    from flagquantum.compiler.resource_analysis.resource_generalization import (
+        FixedTCall,
+    )
 
     root: ResourceCall = ControlledSwapCall(3)
     assert dict(decomposed_resource_callees(root, None)) == {FixedTCall("fredkin"): 3}
@@ -269,10 +275,12 @@ def test_invalid_automatic_compound_parameters_are_rejected(call: ResourceCall) 
 def test_legacy_fanout_rejects_nonconcrete_width_while_terminal_cost_is_zero() -> None:
     from sympy import symbols
 
-    from flagquantum.compiler._component_trace.resource_decomposition import (
+    from flagquantum.compiler.resource_analysis.resource_decomposition import (
         decomposed_resource_callees,
     )
-    from flagquantum.compiler._component_trace.resource_generalization import FanoutCall
+    from flagquantum.compiler.resource_analysis.resource_generalization import (
+        FanoutCall,
+    )
 
     for width in (0, symbols("n", positive=True, integer=True)):
         call = FanoutCall(width)

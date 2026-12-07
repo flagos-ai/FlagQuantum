@@ -17,13 +17,13 @@ from flagquantum.core.types.registers import Register, RegisterSide
 from flagquantum.core.types.signatures import Signature
 
 from ....core.value_parameters import is_symbolic_value
-from ..._component_trace.resource_classification import classify_resource_gate
-from ..._component_trace.resource_generalization import (
+from ...resource_analysis.resource_classification import classify_resource_gate
+from ...resource_analysis.resource_generalization import (
     ControlledZPowerCall,
     RotationCall,
 )
-from ..._component_trace.resource_model import ComponentCost, CostCall, GateCost
-from ..._component_trace.symbolic_math import SymbolicInt, SymbolicReal, smax
+from ...resource_analysis.resource_model import ComponentCost, CostCall, GateCost
+from ...resource_analysis.symbolic_math import SymbolicInt, SymbolicReal, smax
 from ..bits.bitwise import _validate_wires
 from ..control.control_predicate_resource_model import control_predicate_cost
 from ..primitives.controlled_rotation import controlled_z_power_ir

@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from functools import lru_cache
-from importlib import import_module
-from typing import cast
 
 import torch
 
@@ -14,7 +12,11 @@ from ..kernels.catalog import (
     KernelRequest,
     match_kernel_implementations,
 )
-from ..kernels.dispatch import _opt_in_environment_flag, _require_cataloged_kernel
+from ..kernels.dispatch import (
+    _load_cataloged_tensor_kernel,
+    _opt_in_environment_flag,
+    _require_cataloged_kernel,
+)
 from ..kernels.provenance import triton_compiler_provenance
 from ..kernels.triton.statevector._forward_inputs import (
     is_supported_matrix,
@@ -23,8 +25,8 @@ from ..kernels.triton.statevector._forward_inputs import (
 
 _VARIANT_FLAG = "FQ_STATEVECTOR_FLAGTREE_VARIANTS"
 _MATRIX_IMPLEMENTATIONS = {
-    1: ("statevector.apply.matrix_1q.local", "FQKI-TRITON-SV-001-C"),
-    2: ("statevector.apply.matrix_2q.local", "FQKI-TRITON-SV-009-B"),
+    1: ("statevector.apply.batched_matrix_1q.local", "FQKI-TRITON-SV-022-A"),
+    2: ("statevector.apply.batched_matrix_2q.local", "FQKI-TRITON-SV-023-A"),
 }
 _PERMUTATION_IMPLEMENTATIONS = {
     "cx": ("statevector.apply.cnot.local", "FQKI-TRITON-SV-002-B"),
@@ -74,10 +76,7 @@ def _try_apply_batched_matrix(
     implementation = _require_forward_variant(
         *variant, "flat_statevector_batched_matrix"
     )
-    launcher = cast(
-        Callable[..., torch.Tensor],
-        getattr(import_module(implementation.module), implementation.symbol),
-    )
+    launcher = _load_cataloged_tensor_kernel(implementation)
     return launcher(state, matrix, *bits)
 
 
@@ -94,8 +93,5 @@ def _try_apply_packed_permutation(
     if not is_supported_state(state, bits) or state.shape[1] != 1 << n_wires:
         return None
     implementation = _require_forward_variant(*variant, "flat_statevector")
-    launcher = cast(
-        Callable[..., torch.Tensor],
-        getattr(import_module(implementation.module), implementation.symbol),
-    )
+    launcher = _load_cataloged_tensor_kernel(implementation)
     return launcher(state.clone(), *bits)

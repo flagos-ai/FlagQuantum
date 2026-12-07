@@ -10,7 +10,7 @@ from flagquantum.core.types.registers import Register
 from flagquantum.ecosystem.legacy.modular_addition_factories import _integer
 
 from ..algorithms.primitives.measure_qft import source_measure_qft_signature
-from ..compiler.formats.legacy_component_resolution import (
+from ..compiler.formats.component_library.resolution import (
     ComponentFactory,
     ResolvedArgument,
 )

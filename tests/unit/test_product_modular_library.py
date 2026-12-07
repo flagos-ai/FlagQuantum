@@ -100,7 +100,7 @@ def test_owned_libraries_use_existing_physical_registry_and_refuse_unbound_param
 ) -> None:
     import sys
 
-    from flagquantum.compiler.formats.legacy_component_resolution import (
+    from flagquantum.compiler.formats.component_library.resolution import (
         resolve_component_program,
     )
     from flagquantum.compiler.registers.modular.modular_doubling_component import (

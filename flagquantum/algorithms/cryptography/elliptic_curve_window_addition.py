@@ -16,10 +16,6 @@ from flagquantum.algorithms.cryptography.elliptic_curve_fixed_point import (
 )
 from flagquantum.algorithms.cryptography.elliptic_curve_point import ECPoint
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.call_graph import (
-    SymbolicCallGraph,
-    symbolic_call_graph,
-)
 from flagquantum.compiler.registers.lookup.qroam_clean_erasure import (
     qroam_clean_measurement_erase_ir,
 )
@@ -27,6 +23,10 @@ from flagquantum.compiler.registers.lookup.source_qroam_clean import (
     QroamCleanTable,
     optimal_qroam_clean_log_block_size,
     source_qroam_clean_ir,
+)
+from flagquantum.compiler.resource_analysis.call_graph import (
+    SymbolicCallGraph,
+    symbolic_call_graph,
 )
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.types.signatures import Signature

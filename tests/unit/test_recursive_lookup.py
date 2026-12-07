@@ -396,8 +396,8 @@ def test_invalid_table_value_and_coherent_control() -> None:
 def test_empty_table_matches_source_calls_and_every_complex_branch(
     n: int, controlled: bool, pauli: Literal["x", "z"]
 ) -> None:
-    from flagquantum.compiler._component_trace.trace import ComponentTrace
     from flagquantum.compiler.formats.kmx.kmx_block_marks import encode_kmx_block_marks
+    from flagquantum.compiler.resource_analysis.trace import ComponentTrace
 
     fixture = json.loads(
         (Path(__file__).parents[1] / "fixtures/kickmix_empty_lookup.json").read_text()

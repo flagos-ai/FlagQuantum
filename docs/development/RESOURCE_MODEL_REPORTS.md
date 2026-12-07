@@ -1,6 +1,6 @@
 # Logical resource model reports
 
-`flagquantum.compiler.resource_reporting.resource_model_report` reuses the
+`flagquantum.compiler.resource_analysis.reporting.resource_model_report` reuses the
 existing recursive component estimator, symbolic formulas and magic-state budget.
 It does not construct or execute a circuit. This reporting adapter is native
 FlagQuantum code; the underlying model modules retain their pinned upstream
@@ -8,7 +8,7 @@ copyright, provenance and known boundaries.
 
 ```python
 import json
-from flagquantum.compiler.resource_reporting import resource_model_report
+from flagquantum.compiler.resource_analysis.reporting import resource_model_report
 from flagquantum.compiler.registers.symbolic_resource_model import source_add_resource_formula
 
 report = resource_model_report(source_add_resource_formula(8, 8))

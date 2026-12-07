@@ -15,7 +15,7 @@ from qualtran.surface_code import AlgorithmSummary, QECScheme
 from qualtran.surface_code import beverland_et_al_model as source
 from qualtran.surface_code import rotation_cost_model as rotation_source
 
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     GateCost,
     ModeledResources,
 )

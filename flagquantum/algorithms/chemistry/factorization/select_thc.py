@@ -8,8 +8,8 @@ from dataclasses import dataclass
 from flagquantum.dynamic import DynamicCircuit
 
 from ....circuit import Circuit
-from ....compiler._component_trace.resource_model import ComponentCost
 from ....compiler.registers.phase.phase_gradient import phase_gradient_state_ir
+from ....compiler.resource_analysis.resource_model import ComponentCost
 from ....core.classical.control import validate_classical_control
 from ....errors import ValidationError
 from .thc_resource_model import select_thc_cost

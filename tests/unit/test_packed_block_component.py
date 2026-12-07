@@ -17,7 +17,7 @@ from typing import Any
 import pytest
 import torch
 
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     resolve_component_program,
 )
 from flagquantum.compiler.registers.layout.packed_block_component import (

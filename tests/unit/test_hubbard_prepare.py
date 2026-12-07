@@ -12,12 +12,6 @@ except ModuleNotFoundError as error:
 import pytest
 
 from flagquantum.algorithms.many_body.hubbard.prepare import PrepareHubbard
-from flagquantum.compiler._component_trace.resource_comparison import (
-    count_emitted_instructions,
-)
-from flagquantum.compiler._component_trace.resource_model import (
-    estimate_component_resources,
-)
 from flagquantum.compiler.registers.arithmetic.bounded_increment import (
     bounded_increment_ir,
     bounded_increment_requirements,
@@ -29,6 +23,12 @@ from flagquantum.compiler.registers.preparation.uniform_preparation import (
     uniform_preparation_requirements,
 )
 from flagquantum.compiler.registers.primitives.controlled_swap import controlled_swap_ir
+from flagquantum.compiler.resource_analysis.resource_comparison import (
+    count_emitted_instructions,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    estimate_component_resources,
+)
 from flagquantum.core.ir import Instruction
 from flagquantum.dynamic import DynamicCircuit
 from tests.unit.test_sparse_chemistry_prepare import _branch

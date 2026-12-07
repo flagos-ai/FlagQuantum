@@ -15,7 +15,7 @@ from flagquantum.core.types.fixed_point import fixed_point_register_type
 from flagquantum.core.types.register_types import opaque_register_type
 from flagquantum.core.types.signatures import Signature
 
-from ...compiler._component_trace.call_graph import (
+from ...compiler.resource_analysis.call_graph import (
     SymbolicCallGraph,
     symbolic_call_graph,
 )

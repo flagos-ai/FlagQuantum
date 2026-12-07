@@ -17,7 +17,7 @@ import torch
 from flagquantum.algorithms.primitives.approximate_qft import (
     approximate_qft_workspace_size,
 )
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     ResolvedArgument,
     resolve_component_program,
 )

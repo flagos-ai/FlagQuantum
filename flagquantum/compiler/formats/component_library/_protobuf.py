@@ -4,7 +4,7 @@ from functools import cache
 from importlib import import_module
 from typing import Any
 
-from ...errors import SerializationError
+from ....errors import SerializationError
 
 
 @cache

@@ -6,11 +6,6 @@
 
 """Logical models for rotation preparation without lowering a circuit."""
 
-from ...compiler._component_trace.resource_model import (
-    ComponentCost,
-    CostCall,
-    GateCost,
-)
 from ...compiler.registers.arithmetic.arithmetic_resource_model import (
     source_phase_add_cost,
 )
@@ -19,6 +14,11 @@ from ...compiler.registers.phase.phase_gradient_lookup import (
 )
 from ...compiler.registers.sorting.permutation_resource_model import (
     source_permutation_cost,
+)
+from ...compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    CostCall,
+    GateCost,
 )
 from .rotation_preparation import RotationPreparation
 from .rotation_tables import rotation_tables

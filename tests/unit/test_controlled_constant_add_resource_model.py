@@ -6,12 +6,12 @@ from itertools import product
 import pytest
 import sympy
 
-from flagquantum.compiler._component_trace.arithmetic_call import ArithmeticCall
-from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
-from flagquantum.compiler._component_trace.resource_generalization import CliffordCall
 from flagquantum.compiler.registers.arithmetic.arithmetic_declarations import (
     arithmetic_call_graph,
 )
+from flagquantum.compiler.resource_analysis.arithmetic_call import ArithmeticCall
+from flagquantum.compiler.resource_analysis.qec_gate_cost import query_qec_gate_cost
+from flagquantum.compiler.resource_analysis.resource_generalization import CliffordCall
 from tests.unit.test_constant_add_resource_model import CASES
 from tests.unit.test_constant_add_resource_model import source as plain_source
 
@@ -69,7 +69,9 @@ def test_original_controlled_wrapper_and_each_direct_callee_row(root):
 
 @pytest.mark.parametrize("cv", (0, 1))
 def test_existing_query_consumes_replacement_controlled_declarations(cv):
-    from flagquantum.compiler._component_trace.resource_generalization import FixedTCall
+    from flagquantum.compiler.resource_analysis.resource_generalization import (
+        FixedTCall,
+    )
 
     root = ArithmeticCall("controlled_constant_add", (3,), constant=5, control_value=cv)
     actual = query_qec_gate_cost(
@@ -114,12 +116,12 @@ def test_shared_controlled_formula_matches_all_original_fields_and_widths(root):
 def test_controlled_concrete_shape_component_keeps_original_fallback_with_symbolic_constants(
     root,
 ):
-    from flagquantum.compiler._component_trace.resource_model import (
-        estimate_component_resources,
-    )
     from flagquantum.compiler.registers.arithmetic.constant_add_resource_model import (
         source_controlled_constant_add_cost,
         source_controlled_constant_add_resource_formula,
+    )
+    from flagquantum.compiler.resource_analysis.resource_model import (
+        estimate_component_resources,
     )
 
     opts = dict(

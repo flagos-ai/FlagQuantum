@@ -2,14 +2,6 @@
 
 import pytest
 
-from flagquantum.compiler._component_trace.gate_budget import (
-    GateCategories,
-    beverland_gate_budget,
-    legacy_gate_budget,
-    t_and_ccz_budget,
-    toffoli_only_budget,
-)
-from flagquantum.compiler._component_trace.resource_model import GateCost
 from flagquantum.compiler.registers.arithmetic.arithmetic_resource_model import (
     source_add_cost,
 )
@@ -17,6 +9,14 @@ from flagquantum.compiler.registers.resources.symbolic_resource_model import (
     SymbolicResourceFormula,
     source_add_resource_formula,
 )
+from flagquantum.compiler.resource_analysis.gate_budget import (
+    GateCategories,
+    beverland_gate_budget,
+    legacy_gate_budget,
+    t_and_ccz_budget,
+    toffoli_only_budget,
+)
+from flagquantum.compiler.resource_analysis.resource_model import GateCost
 
 pytestmark = pytest.mark.unit
 

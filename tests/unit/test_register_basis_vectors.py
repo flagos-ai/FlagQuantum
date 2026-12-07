@@ -220,11 +220,11 @@ def test_tensor_vectors_consume_existing_append_and_separate_resource_model(
 
     import flagquantum as fq
     from examples.algorithms.binary_field_arithmetic import FieldOperation
-    from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
     from flagquantum.compiler.registers.layout.int_vector import (
         int_state_ir,
         int_vector_cost_key,
     )
+    from flagquantum.compiler.resource_analysis.qec_gate_cost import query_qec_gate_cost
 
     for value in range(1 << width):
         gates = int_state_ir(tuple(range(width)), value)

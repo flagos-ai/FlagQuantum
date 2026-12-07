@@ -1,11 +1,15 @@
 """CUDA numerical contracts for generic statevector Triton kernels."""
 
+from unittest.mock import patch
+
 import pytest
 import torch
 
 pytest.importorskip("triton")
 
+import flagquantum as fq
 from flagquantum.runtime.executors.statevector.layout import _local_bit_view
+from flagquantum.simulation.kernels.provenance import triton_compiler_provenance
 from flagquantum.simulation.kernels.triton.statevector.adjoint import (
     fused_complex64_local_1q_reversible_vjp,
     fused_complex64_local_1q_vjp_adjoint,
@@ -14,6 +18,11 @@ from flagquantum.simulation.kernels.triton.statevector.adjoint import (
 from flagquantum.simulation.kernels.triton.statevector.gates import (
     apply_complex64_local_1q,
     apply_complex64_transpose_1q_inplace,
+)
+from flagquantum.simulation.statevector.operations import (
+    _apply_fixed_permutation,
+    _apply_matrix,
+    _apply_matrix_layout,
 )
 
 pytestmark = [
@@ -241,3 +250,96 @@ def test_local_cx_reaches_the_flat_local_address_limit():
         apply_complex64_local_cx_inplace(
             oversized, control_bit_position=control_bit, target_bit_position=0
         )
+
+
+@pytest.fixture
+def flagtree_variants(monkeypatch):
+    if not torch.cuda.is_available() or triton_compiler_provenance()[2:] != (
+        "flagtree",
+        "resolved",
+    ):
+        pytest.skip("requires a CUDA-interface GPU and the FlagTree compiler")
+    monkeypatch.setenv("FQ_STATEVECTOR_FLAGTREE_VARIANTS", "1")
+
+
+@pytest.mark.parametrize("wires", [(0,), (8,), (1, 8), (8, 1)])
+def test_flagtree_variant_batched_matrix(flagtree_variants, wires):
+    from flagquantum.simulation.kernels.triton.statevector import batched_matrix
+
+    generator = torch.Generator().manual_seed(19)
+    state = torch.randn(3, 1024, dtype=torch.complex64, generator=generator).cuda()
+    width = 1 << len(wires)
+    matrix = torch.randn(3, width, width, dtype=torch.complex64, generator=generator)
+    matrix = matrix.cuda()
+    launcher = f"apply_{len(wires)}q"
+    before = state.clone()
+    expected = _apply_matrix_layout(state.cpu(), matrix.cpu(), wires, 10)
+    with patch.object(
+        batched_matrix, launcher, wraps=getattr(batched_matrix, launcher)
+    ) as call:
+        result = _apply_matrix(state, matrix, wires, 10)
+    call.assert_called_once()
+    torch.testing.assert_close(result.cpu(), expected)
+    bits = tuple(9 - wire for wire in wires)
+    standalone = batched_matrix.apply(
+        state, matrix, bit_positions=bits, compute_dtype=torch.float32
+    )
+    torch.testing.assert_close(standalone.cpu(), expected)
+    with pytest.raises(ValueError, match="limited to FP32"):
+        batched_matrix.apply(
+            state, matrix, bit_positions=bits, compute_dtype=torch.float64
+        )
+    torch.testing.assert_close(state, before, rtol=0, atol=0)
+
+
+@pytest.mark.parametrize(
+    ("gate", "wires"),
+    [
+        ("cx", (0, 8)),
+        ("cx", (8, 0)),
+        ("swap", (8, 9)),
+        ("swap", (0, 8)),
+        ("swap", (1, 5)),
+    ],
+)
+def test_flagtree_variant_fixed_permutation(
+    flagtree_variants, monkeypatch, gate, wires
+):
+    from flagquantum.simulation.kernels.triton.statevector import permutation
+
+    generator = torch.Generator().manual_seed(47)
+    state = torch.randn(2, 1024, dtype=torch.complex64, generator=generator).cuda()
+    before = state.clone()
+    expected = _apply_fixed_permutation(state.cpu(), gate, wires, 10)
+    launcher = {"cx": "apply_cx_inplace", "swap": "apply_swap_inplace"}[gate]
+    with patch.object(
+        permutation, launcher, wraps=getattr(permutation, launcher)
+    ) as call:
+        result = _apply_fixed_permutation(state, gate, wires, 10)
+        call.assert_called_once()
+        monkeypatch.delenv("FQ_STATEVECTOR_FLAGTREE_VARIANTS")
+        default = _apply_fixed_permutation(state, gate, wires, 10)
+        call.assert_called_once()
+    torch.testing.assert_close(result.cpu(), expected, rtol=0, atol=0)
+    torch.testing.assert_close(default.cpu(), expected, rtol=0, atol=0)
+    torch.testing.assert_close(state, before, rtol=0, atol=0)
+
+
+def test_flagtree_variant_public_batched_rotation(flagtree_variants):
+    from flagquantum.simulation.kernels.triton.statevector import batched_matrix
+
+    angles = torch.tensor([0.2, -0.7, 1.1])
+    circuit = fq.Circuit(3, bsz=3).rx(1, theta=angles)
+    expected = fq.run(
+        circuit, options=fq.ExecutionOptions(backend="pytorch", device="cpu")
+    ).state
+    with patch.object(
+        batched_matrix,
+        "apply_1q",
+        wraps=batched_matrix.apply_1q,
+    ) as call:
+        result = fq.run(
+            circuit, options=fq.ExecutionOptions(backend="pytorch", device="cuda")
+        ).state
+        call.assert_called_once()
+    torch.testing.assert_close(result.cpu(), expected)

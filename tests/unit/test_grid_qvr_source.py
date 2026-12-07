@@ -19,18 +19,18 @@ from typing import Any
 import pytest
 import sympy
 
-from flagquantum.compiler._component_trace.call_graph import SymbolAllocator
-from flagquantum.compiler.formats.legacy_component_library import (
+from flagquantum.compiler.formats.component_library.library import (
     deserialize_component_library,
     serialize_component_library,
 )
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     resolve_component_program,
 )
 from flagquantum.compiler.registers.layout.register_binding import bind_register_program
 from flagquantum.compiler.registers.phase.grid_qvr_declaration import (
     GridVariableRotationDeclaration,
 )
+from flagquantum.compiler.resource_analysis.call_graph import SymbolAllocator
 from flagquantum.core.ir.program import FunctionRecord, verify_program_record
 from flagquantum.core.types.register_types import unsigned_register_type
 from flagquantum.core.types.registers import Register

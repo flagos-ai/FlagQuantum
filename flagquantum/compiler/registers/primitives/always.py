@@ -12,7 +12,7 @@ from typing import Generic, ParamSpec, TypeVar
 from flagquantum.core.ir.circuit import Instruction
 from flagquantum.core.types.signatures import Signature
 
-from ..._component_trace.resource_model import ComponentCost
+from ...resource_analysis.resource_model import ComponentCost
 
 Parameters = ParamSpec("Parameters")
 Controls = TypeVar("Controls", bound=tuple[object, ...])

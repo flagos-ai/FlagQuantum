@@ -9,7 +9,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     ComponentFactory,
     ResolvedArgument,
 )

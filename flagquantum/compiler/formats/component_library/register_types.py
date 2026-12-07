@@ -13,10 +13,10 @@ from flagquantum.core.types import fixed_point
 from flagquantum.core.types import register_types as types
 from flagquantum.core.types.registers import RegisterType
 
-from ...core.value_math import SymbolicInt
-from ...errors import SerializationError
-from ._legacy_protobuf import message_factory, parse_message
-from .legacy_arguments import (
+from ....core.value_math import SymbolicInt
+from ....errors import SerializationError
+from ._protobuf import message_factory, parse_message
+from .argument_codec import (
     _integer_message,
     _read_integer_argument,
     _write_integer_argument,

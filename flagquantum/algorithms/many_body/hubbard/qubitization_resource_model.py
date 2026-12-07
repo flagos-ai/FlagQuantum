@@ -9,14 +9,14 @@ from __future__ import annotations
 
 from typing import cast
 
-from flagquantum.compiler._component_trace.symbolic_math import (
+from flagquantum.compiler.registers.resources.symbolic_resource_model import (
+    SymbolicResourceFormula,
+)
+from flagquantum.compiler.resource_analysis.symbolic_math import (
     SymbolicInt,
     ceil,
     log2,
     smax,
-)
-from flagquantum.compiler.registers.resources.symbolic_resource_model import (
-    SymbolicResourceFormula,
 )
 
 

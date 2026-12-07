@@ -12,7 +12,7 @@ from flagquantum.algorithms.chemistry.grid.potential_resource_model import (
     source_grid_potential_cost,
     source_grid_potential_signature,
 )
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     estimate_component_resources,
 )
 
@@ -212,7 +212,7 @@ def test_pair_potential_consumes_replaceable_shared_addition_models(
     monkeypatch, legacy
 ):
     import flagquantum.algorithms.chemistry.grid.potential_resource_model as module
-    from flagquantum.compiler._component_trace.resource_model import (
+    from flagquantum.compiler.resource_analysis.resource_model import (
         ComponentCost,
         GateCost,
     )

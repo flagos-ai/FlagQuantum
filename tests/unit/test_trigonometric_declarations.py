@@ -13,13 +13,13 @@ except ModuleNotFoundError as _dependency_error:
 import pytest
 import sympy
 
-from flagquantum.compiler._component_trace.call_graph import SymbolAllocator
 from flagquantum.compiler.registers.fixed_point.arcsine_declaration import (
     ArcsineDeclaration,
 )
 from flagquantum.compiler.registers.lookup.arctangent_declaration import (
     ArctangentDeclaration,
 )
+from flagquantum.compiler.resource_analysis.call_graph import SymbolAllocator
 from tests.unit.test_subtraction_foreign_file import native_signature
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

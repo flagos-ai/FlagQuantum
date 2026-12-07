@@ -21,7 +21,7 @@ from examples.algorithms.lth_component_catalog import (
     IndexedComponentExample,
     indexed_component_example_call_graph,
 )
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     estimate_component_resources,
 )
 from flagquantum.dynamic import DynamicCircuit

@@ -11,7 +11,6 @@ from xml.etree.ElementTree import Element, fromstring
 import pytest
 import torch
 
-from flagquantum.compiler._component_trace.trace import ComponentTrace
 from flagquantum.compiler.lowering.reversible_phase_execution import (
     bind_reversible_phase_execution,
 )
@@ -27,6 +26,7 @@ from flagquantum.compiler.registers.finite_field.coefficients import (
 from flagquantum.compiler.registers.modular.modular_doubling_dispatch import (
     modular_doubling_program,
 )
+from flagquantum.compiler.resource_analysis.trace import ComponentTrace
 from flagquantum.core.classical.dataflow import ClassicalXor
 from flagquantum.drawer.reversible_phase.generate_command import main
 from tests.unit.measurement_checks import expand_reset_branches, forced_branch

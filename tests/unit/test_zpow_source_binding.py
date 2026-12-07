@@ -25,7 +25,7 @@ from flagquantum import Circuit
 from flagquantum.algorithms.primitives.circuit_register_emitter import (
     CircuitRegisterEmitter,
 )
-from flagquantum.compiler._component_trace.resource_model import GateCost
+from flagquantum.compiler.resource_analysis.resource_model import GateCost
 from flagquantum.core.ir import CircuitIR
 from flagquantum.ecosystem.cirq._register_emitter import import_register_emitter
 from tests.unit.measurement_checks import forced_branch

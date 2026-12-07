@@ -8,15 +8,15 @@ from collections.abc import Hashable
 
 from sympy import Symbol
 
-from flagquantum.compiler._component_trace.arithmetic_call import (
+from flagquantum.compiler.resource_analysis.arithmetic_call import (
     ArithmeticCall,
     ArithmeticEncoding,
 )
-from flagquantum.compiler._component_trace.call_graph import (
+from flagquantum.compiler.resource_analysis.call_graph import (
     SymbolicCallGraph,
     symbolic_call_graph,
 )
-from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
+from flagquantum.compiler.resource_analysis.symbolic_math import SymbolicInt
 from flagquantum.core.types.register_types import signed_register_type
 from flagquantum.core.types.registers import Register
 from flagquantum.core.types.signatures import Signature

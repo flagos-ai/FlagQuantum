@@ -13,7 +13,7 @@ from flagquantum.algorithms.primitives.sparse_rotation_preparation import (
     SparseRotationPreparation,
 )
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.resource_model import ComponentCost
+from flagquantum.compiler.resource_analysis.resource_model import ComponentCost
 from flagquantum.core.ir import CircuitIR
 
 

@@ -19,7 +19,7 @@ from types import ModuleType
 
 import pytest
 
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     estimate_component_resources,
 )
 from tests.unit.test_addition_file_audit import execute

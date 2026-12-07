@@ -10,7 +10,10 @@ from flagquantum.simulation.kernels.catalog import (
     KernelRequest,
     match_kernel_implementations,
 )
-from flagquantum.simulation.kernels.dispatch import _require_cataloged_kernel
+from flagquantum.simulation.kernels.dispatch import (
+    _load_cataloged_kernel,
+    _require_cataloged_kernel,
+)
 
 _IMPLEMENTATION_ID = "FQKI-TRITON-SV-005-A"
 
@@ -57,11 +60,11 @@ def _apply_cataloged_rx_rz_sequence(
     degradation instead of a fail-closed refusal.
     """
 
-    _require_rx_rz_sequence_kernel(
+    implementation = _require_rx_rz_sequence_kernel(
         device_type=state.device.type,
         dtype=str(state.dtype).removeprefix("torch."),
     )
-    from flagquantum.simulation.kernels.triton import repeated_rx_rz
+    repeated_rx_rz = _load_cataloged_kernel(implementation)
 
     return repeated_rx_rz(state, rx_angles, rz_angles)
 

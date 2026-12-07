@@ -10,15 +10,15 @@ from dataclasses import replace
 
 from examples.algorithms.basic_gate_child_decomposition import child_decomposition
 from examples.algorithms.control_predicate_catalog import PredicateExample
-from flagquantum.compiler._component_trace.resource_generalization import (
-    ConjunctionCall,
-)
 from flagquantum.compiler.registers.component_definition_match import (
     matches_component_definition,
 )
 from flagquantum.compiler.registers.control.control_predicate import ControlRegister
 from flagquantum.compiler.registers.control.multi_control_component import (
     multi_control_x_program,
+)
+from flagquantum.compiler.resource_analysis.resource_generalization import (
+    ConjunctionCall,
 )
 from flagquantum.core.ir.program import ProgramRecord
 from flagquantum.core.types.registers import Register, RegisterSide

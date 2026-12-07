@@ -27,7 +27,7 @@ from flagquantum.algorithms.primitives.linear_combination_block_encoding import 
     LinearCombinationBlockEncoding,
 )
 from flagquantum.circuit import _CircuitOperation
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     ComponentCost,
     GateCost,
     estimate_component_resources,

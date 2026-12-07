@@ -10,16 +10,16 @@ from dataclasses import replace
 from flagquantum.algorithms.chemistry.models.chemistry_qroam_model import (
     source_chemistry_qroam_cost,
 )
-from flagquantum.compiler._component_trace.resource_model import (
-    ComponentCost,
-    CostCall,
-    GateCost,
-)
 from flagquantum.compiler.registers.arithmetic.arithmetic_resource_model import (
     source_add_cost,
 )
 from flagquantum.compiler.registers.preparation.uniform_preparation import (
     source_uniform_preparation_cost,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    CostCall,
+    GateCost,
 )
 from flagquantum.core.types.signatures import Signature
 from flagquantum.core.value_math import SymbolicInt

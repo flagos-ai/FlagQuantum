@@ -9,11 +9,6 @@ from flagquantum.algorithms.chemistry.models.chemistry_qroam_model import (
     source_chemistry_qroam_cost,
     source_chemistry_qroam_two_axis_cost,
 )
-from flagquantum.compiler._component_trace.resource_model import (
-    ComponentCost,
-    CostCall,
-    GateCost,
-)
 from flagquantum.compiler.registers.comparison.less_equal import (
     source_equal_width_less_equal_cost,
 )
@@ -22,6 +17,11 @@ from flagquantum.compiler.registers.preparation.uniform_preparation import (
 )
 from flagquantum.compiler.registers.sorting.contiguous_index import (
     source_contiguous_index_cost,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    CostCall,
+    GateCost,
 )
 from flagquantum.core.types.signatures import Signature
 

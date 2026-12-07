@@ -13,9 +13,9 @@ from flagquantum_validation._circuit_fuzzer import (
     OutputSample,
 )
 
-from flagquantum.compiler.artifacts.phase_angle import PhaseAngle128
 from flagquantum.compiler.formats.kmb import KmxRegister
 from flagquantum.compiler.formats.kmx.kmx_builder import KmxCircuitBuilder
+from flagquantum.compiler.operands.phase_angle import PhaseAngle128
 from flagquantum.core.types.integers import FixedWidthInteger
 from flagquantum.simulation._rng import _mt19937_64
 from flagquantum.simulation.basis import _basis_simulation as module

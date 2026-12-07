@@ -18,7 +18,7 @@ from flagquantum.core.types.registers import Register, RegisterSide, RegisterTyp
 from ...core.value_math import SymbolicInt
 from ..registers.component_builder import BindingCollection
 from ._modular_library_builder import _ModularGraph
-from .legacy_component_arguments import (
+from .component_library.arguments import (
     ComponentArgumentValue,
     ComponentReference,
     ControlSpecification,

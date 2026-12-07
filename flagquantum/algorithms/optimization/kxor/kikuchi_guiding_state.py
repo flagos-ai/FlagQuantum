@@ -28,14 +28,6 @@ from flagquantum.algorithms.primitives.sparse_rotation_preparation import (
 from flagquantum.algorithms.primitives.symbolic_rotation_resource_model import (
     source_sparse_rotation_preparation_resource_formula,
 )
-from flagquantum.compiler._component_trace.call_graph import (
-    SymbolicCallGraph,
-    symbolic_call_graph,
-)
-from flagquantum.compiler._component_trace.qec_gate_cost import QECGateCost
-from flagquantum.compiler._component_trace.resource_model import (
-    estimate_component_resources,
-)
 from flagquantum.compiler.registers.bits.on_each import on_each_word_program
 from flagquantum.compiler.registers.component_builder import (
     BindingCollection,
@@ -68,6 +60,14 @@ from flagquantum.compiler.registers.sorting.sorted_duplicates_component import (
 )
 from flagquantum.compiler.registers.sorting.sorted_duplicates_resource_model import (
     source_sorted_duplicates_gate_cost,
+)
+from flagquantum.compiler.resource_analysis.call_graph import (
+    SymbolicCallGraph,
+    symbolic_call_graph,
+)
+from flagquantum.compiler.resource_analysis.qec_gate_cost import QECGateCost
+from flagquantum.compiler.resource_analysis.resource_model import (
+    estimate_component_resources,
 )
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.ir.program import FunctionRecord, ProgramRecord

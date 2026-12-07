@@ -11,22 +11,22 @@ from typing import Any, get_args
 import pytest
 from sympy import Integer, Symbol
 
-from flagquantum.compiler._component_trace.arithmetic_call import ArithmeticCall
-from flagquantum.compiler._component_trace.resource_generalization import (
-    BookkeepingCall,
-    ConjunctionCall,
-    ResourceCall,
-)
-from flagquantum.compiler._component_trace.resource_width import (
-    query_resource_logical_width,
-)
-from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
 from flagquantum.compiler.registers.arithmetic.arithmetic_declarations import (
     arithmetic_call_graph,
 )
 from flagquantum.compiler.registers.arithmetic.out_of_place_addition_width import (
     out_of_place_addition_width,
 )
+from flagquantum.compiler.resource_analysis.arithmetic_call import ArithmeticCall
+from flagquantum.compiler.resource_analysis.resource_generalization import (
+    BookkeepingCall,
+    ConjunctionCall,
+    ResourceCall,
+)
+from flagquantum.compiler.resource_analysis.resource_width import (
+    query_resource_logical_width,
+)
+from flagquantum.compiler.resource_analysis.symbolic_math import SymbolicInt
 from flagquantum.drawer.resources.call_graph import (
     GateAggregation,
     export_resource_call_graph_dot,

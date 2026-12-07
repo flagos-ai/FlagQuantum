@@ -10,9 +10,6 @@ from dataclasses import dataclass
 import torch
 
 import flagquantum as fq
-from flagquantum.compiler._component_trace.resource_model import (
-    estimate_component_resources,
-)
 from flagquantum.compiler.registers.arithmetic.constant_add_resource_model import (
     source_constant_add_cost,
 )
@@ -23,6 +20,9 @@ from flagquantum.compiler.registers.arithmetic.negation_component import (
     negation_program,
 )
 from flagquantum.compiler.registers.layout.register_binding import bind_register_program
+from flagquantum.compiler.resource_analysis.resource_model import (
+    estimate_component_resources,
+)
 from flagquantum.core.types.registers import RegisterType
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.experimental.dynamic import run_dynamic

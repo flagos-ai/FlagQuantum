@@ -182,8 +182,10 @@ def test_symbolic_add_queries_replaceable_native_recipe(monkeypatch, mode, legac
     import sympy
 
     import flagquantum.compiler.registers.resources.symbolic_resource_model as module
-    from flagquantum.compiler._component_trace.arithmetic_call import ArithmeticCall
-    from flagquantum.compiler._component_trace.resource_generalization import FixedTCall
+    from flagquantum.compiler.resource_analysis.arithmetic_call import ArithmeticCall
+    from flagquantum.compiler.resource_analysis.resource_generalization import (
+        FixedTCall,
+    )
 
     n = sympy.Symbol("n", integer=True, positive=True)
     left, right = {
@@ -207,7 +209,7 @@ def test_symbolic_add_queries_replaceable_native_recipe(monkeypatch, mode, legac
 
 def test_concrete_add_formula_preserves_all_child_categories_and_lifetimes(monkeypatch):
     import flagquantum.compiler.registers.resources.symbolic_resource_model as module
-    from flagquantum.compiler._component_trace.resource_model import (
+    from flagquantum.compiler.resource_analysis.resource_model import (
         ComponentCost,
         CostCall,
         GateCost,

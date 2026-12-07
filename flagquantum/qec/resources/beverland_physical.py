@@ -5,7 +5,7 @@
 
 """Beverland physical architecture with noisy 15-to-1 distillation."""
 
-from ...compiler._component_trace.resource_model import ModeledResources
+from ...compiler.resource_analysis.resource_model import ModeledResources
 from .data_block import DataBlock, DataLayout
 from .error_model import SurfaceCodeScheme
 from .fifteen_to_one import FifteenToOneFactory

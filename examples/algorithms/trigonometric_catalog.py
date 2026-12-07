@@ -6,17 +6,17 @@
 
 from collections.abc import Hashable
 
-from flagquantum.compiler._component_trace.call_graph import (
-    SymbolicCallGraph,
-    symbolic_call_graph,
-)
-from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
 from flagquantum.compiler.registers.fixed_point.arcsine_declaration import (
     ArcsineDeclaration,
 )
 from flagquantum.compiler.registers.lookup.arctangent_declaration import (
     ArctangentDeclaration,
 )
+from flagquantum.compiler.resource_analysis.call_graph import (
+    SymbolicCallGraph,
+    symbolic_call_graph,
+)
+from flagquantum.compiler.resource_analysis.symbolic_math import SymbolicInt
 from flagquantum.core.types.signatures import Signature
 
 TrigExample = tuple[str, Signature, dict[Hashable, SymbolicInt]]

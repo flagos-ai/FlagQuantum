@@ -13,14 +13,6 @@ from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.types.signatures import Signature
 
 from ...circuit import Circuit, _CircuitOperation
-from ...compiler._component_trace.compound_control_resource import global_phase_cost_key
-from ...compiler._component_trace.resource_classification import classify_resource_gate
-from ...compiler._component_trace.resource_model import (
-    ComponentCost,
-    CostCall,
-    GateCost,
-)
-from ...compiler._component_trace.symbolic_math import SymbolicInt, SymbolicReal, smax
 from ...compiler.registers.control.control_predicate import (
     ControlRegister,
     bind_control_registers,
@@ -33,6 +25,16 @@ from ...compiler.registers.primitives.global_phase import global_phase_ir
 from ...compiler.registers.resources.symbolic_resource_model import (
     SymbolicResourceFormula,
 )
+from ...compiler.resource_analysis.compound_control_resource import (
+    global_phase_cost_key,
+)
+from ...compiler.resource_analysis.resource_classification import classify_resource_gate
+from ...compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    CostCall,
+    GateCost,
+)
+from ...compiler.resource_analysis.symbolic_math import SymbolicInt, SymbolicReal, smax
 from ._block_binding import _BoundBlockOperation, _capture_block, _validate_block_work
 from ._block_metadata import _BlockMetadata, _packed_block_signature
 from .black_box_prepare import BlackBoxPrepare

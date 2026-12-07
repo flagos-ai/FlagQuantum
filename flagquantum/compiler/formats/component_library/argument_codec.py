@@ -12,11 +12,11 @@ from typing import Any, cast
 import numpy as np
 from numpy.typing import NDArray
 
-from ...core.value_math import SymbolicInt
-from ...errors import SerializationError
-from ._legacy_expression import parse_legacy_expression
-from ._legacy_protobuf import message_factory, parse_message
-from .array_literals import freeze_array, thaw_array
+from ....core.value_math import SymbolicInt
+from ....errors import SerializationError
+from ..array_literals import freeze_array, thaw_array
+from ._expression import parse_legacy_expression
+from ._protobuf import message_factory, parse_message
 
 
 def _integer_message() -> Any:

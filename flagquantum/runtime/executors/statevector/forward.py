@@ -13,6 +13,10 @@ import torch
 import torch.distributed as dist
 
 from flagquantum.core.ir.circuit import CircuitIR
+from flagquantum.simulation.kernels.dispatch import (
+    _load_cataloged_kernel,
+    _load_cataloged_tensor_kernel,
+)
 from flagquantum.simulation.statevector.diagonal_matrix_dispatch import (
     _apply_diagonal_matrix,
 )
@@ -34,7 +38,7 @@ from ...distributed.identity import DistributedIdentity
 from .control_subspace_dispatch import _triton_control_subspace_tensor_decisions
 from .environment import mode
 from .errors import FullStateMaterializationError
-from .kernel_dispatch import KernelDispatchEvidence
+from .kernel_dispatch import KernelDecision, KernelDispatchEvidence
 from .local_gate_dispatch import (
     _flat_local_address_supported,
     _triton_local_1q_decision,
@@ -576,12 +580,12 @@ def _vectorized_local_gate(
             amplitudes.numel() * amplitudes.element_size(),
         )
     if triton_decision.accelerated:
-        from flagquantum.simulation.kernels.triton.statevector.gates import (
-            apply_complex64_local_1q,
+        apply_local_1q = _load_cataloged_tensor_kernel(
+            triton_decision.require_implementation()
         )
 
         bit_position = plan.n_qubits - qubits[0] - 1 - rank_bits
-        amplitudes = apply_complex64_local_1q(
+        amplitudes = apply_local_1q(
             shard_state.amplitudes,
             matrix,
             bit_position=bit_position,
@@ -623,20 +627,19 @@ def _vectorized_local_cx_gate(
     qubits: Sequence[int],
     *,
     plan: DistributedStatevectorPlan,
+    decision: KernelDecision,
     output: torch.Tensor | None = None,
 ) -> tuple[StatevectorShardState, int]:
     """Apply a fully local CNOT with no basis-index or matrix temporaries."""
 
-    from flagquantum.simulation.kernels.triton.statevector.gates import (
-        apply_complex64_local_cx_inplace,
-    )
+    apply_local_cx = _load_cataloged_tensor_kernel(decision.require_implementation())
 
     control, target = (int(qubit) for qubit in qubits)
     rank_bits = len(plan.sharded_qubits)
     result = torch.empty_like(shard_state.amplitudes) if output is None else output
     if result.data_ptr() != shard_state.amplitudes.data_ptr():
         result.copy_(shard_state.amplitudes)
-    apply_complex64_local_cx_inplace(
+    apply_local_cx(
         result,
         control_bit_position=plan.n_qubits - control - 1 - rank_bits,
         target_bit_position=plan.n_qubits - target - 1 - rank_bits,
@@ -896,15 +899,20 @@ def _vectorized_cross_shard_cx(
         shard_state.amplitudes,
         out,
     )
-    if pack_decision.accelerated or unpack_decision.accelerated:
-        from flagquantum.simulation.kernels.triton.statevector.gates import (
-            pack_complex64_control_one,
-            unpack_complex64_control_one,
-        )
+    pack_control_one = (
+        _load_cataloged_tensor_kernel(pack_decision.require_implementation())
+        if pack_decision.accelerated
+        else None
+    )
+    unpack_control_one = (
+        _load_cataloged_kernel(unpack_decision.require_implementation())
+        if unpack_decision.accelerated
+        else None
+    )
     for chunk_index, start in enumerate(range(0, active_count, active_chunk)):
         end = min(active_count, start + active_chunk)
-        if pack_decision.accelerated:
-            local = pack_complex64_control_one(
+        if pack_control_one is not None:
+            local = pack_control_one(
                 shard_state.amplitudes,
                 bit_position=control_position,
                 compressed_start=start,
@@ -939,8 +947,8 @@ def _vectorized_cross_shard_cx(
         )
         for request in requests:
             _wait_for_exchange(request, local.device)
-        if unpack_decision.accelerated:
-            unpack_complex64_control_one(
+        if unpack_control_one is not None:
+            unpack_control_one(
                 remote,
                 out,
                 bit_position=control_position,

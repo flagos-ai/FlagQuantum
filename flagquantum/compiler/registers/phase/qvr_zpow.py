@@ -10,13 +10,13 @@ from typing import cast
 
 from flagquantum.core.ir.circuit import Instruction
 
-from ..._component_trace.resource_classification import classify_resource_gate
-from ..._component_trace.resource_generalization import RotationCall
-from ..._component_trace.resource_model import ComponentCost, GateCost
-from ..._component_trace.symbolic_math import SymbolicInt, SymbolicReal, smin
-from ..._component_trace.symbolic_math import ceil as source_ceil
-from ..._component_trace.symbolic_math import log2 as source_log2
-from ..._component_trace.terminal_t_cost import rotation_t_cost
+from ...resource_analysis.resource_classification import classify_resource_gate
+from ...resource_analysis.resource_generalization import RotationCall
+from ...resource_analysis.resource_model import ComponentCost, GateCost
+from ...resource_analysis.symbolic_math import SymbolicInt, SymbolicReal, smin
+from ...resource_analysis.symbolic_math import ceil as source_ceil
+from ...resource_analysis.symbolic_math import log2 as source_log2
+from ...resource_analysis.terminal_t_cost import rotation_t_cost
 from ..bits.bitwise import _validate_wires
 
 

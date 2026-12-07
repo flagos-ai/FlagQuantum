@@ -10,7 +10,10 @@ from flagquantum.algorithms.chemistry.first_quantization.projectile_resource_mod
     ProjectilePrepareDeclaration,
     ProjectileSelectDeclaration,
 )
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, CostCall
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    CostCall,
+)
 from flagquantum.core.types.signatures import Signature
 
 

@@ -32,14 +32,14 @@ from flagquantum.algorithms.primitives.black_box_prepare import (
 from flagquantum.algorithms.primitives.prepare_oracle import (
     PrepareOracle as NativeOracle,
 )
-from flagquantum.compiler._component_trace.resource_comparison import (
+from flagquantum.compiler.registers.layout.partition import partition_register
+from flagquantum.compiler.resource_analysis.resource_comparison import (
     count_emitted_instructions,
 )
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     GateCost,
     estimate_component_resources,
 )
-from flagquantum.compiler.registers.layout.partition import partition_register
 from flagquantum.core.ir import Instruction
 from flagquantum.core.types.register_types import opaque_register_type
 from flagquantum.core.types.registers import Register as NativeRegister

@@ -18,13 +18,13 @@ from math import sqrt
 import pytest
 
 from flagquantum.algorithms.many_body.hubbard.select import SelectHubbard
-from flagquantum.compiler._component_trace.resource_comparison import (
+from flagquantum.compiler.registers.layout.partition import partition_register
+from flagquantum.compiler.resource_analysis.resource_comparison import (
     count_emitted_instructions,
 )
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     estimate_component_resources,
 )
-from flagquantum.compiler.registers.layout.partition import partition_register
 from flagquantum.core.ir import Instruction
 from flagquantum.dynamic import DynamicCircuit
 from tests._reference_dependencies import unavailable_reference

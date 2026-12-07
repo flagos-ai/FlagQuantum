@@ -13,7 +13,7 @@ from flagquantum.algorithms.primitives.measure_qft import (
 )
 from flagquantum.algorithms.primitives.qft import qft
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     estimate_component_resources,
 )
 from flagquantum.core.types.registers import RegisterSide

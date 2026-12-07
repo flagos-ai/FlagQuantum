@@ -14,10 +14,6 @@ from flagquantum.algorithms.chemistry.grid.inverse_sqrt import (
 )
 from flagquantum.algorithms.chemistry.grid.kinetic import source_grid_kinetic_signature
 from flagquantum.algorithms.chemistry.grid.qvr import source_grid_qvr_cost
-from flagquantum.compiler._component_trace.resource_model import (
-    ComponentCost,
-    CostCall,
-)
 from flagquantum.compiler.registers.arithmetic.arithmetic_resource_model import (
     source_sum_of_squares_cost,
 )
@@ -28,6 +24,10 @@ from flagquantum.compiler.registers.arithmetic.out_of_place_add_resource_model i
     source_out_of_place_add_cost,
 )
 from flagquantum.compiler.registers.lookup.qrom_resource_model import source_qrom_cost
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    CostCall,
+)
 from flagquantum.core.types.signatures import Signature
 
 

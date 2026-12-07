@@ -7,18 +7,18 @@ from pathlib import Path
 
 import pytest
 
-from flagquantum.compiler.artifacts._word_arena import WordArena
-from flagquantum.compiler.artifacts._word_storage import (
+from flagquantum.compiler.formats.kmx.kmx_builder import KmxCircuitBuilder
+from flagquantum.compiler.formats.kmx.kmx_circuit import (
+    read_kmb_circuit,
+    read_kmx_circuit,
+)
+from flagquantum.compiler.operands._word_arena import WordArena
+from flagquantum.compiler.operands._word_storage import (
     AlignedBytes,
     WordPointer,
     WordSpan,
     max_u32,
     memcpy_repeat,
-)
-from flagquantum.compiler.formats.kmx.kmx_builder import KmxCircuitBuilder
-from flagquantum.compiler.formats.kmx.kmx_circuit import (
-    read_kmb_circuit,
-    read_kmx_circuit,
 )
 from tests.unit.fixtures.generate_operand_arrays import ArrayConsumer
 from tests.unit.test_operand_array_views import (
@@ -335,7 +335,7 @@ def test_native_failure_and_lifetime_contracts(monkeypatch: pytest.MonkeyPatch) 
 
     with monkeypatch.context() as context:
         context.setattr(
-            "flagquantum.compiler.artifacts._word_arena.AlignedBytes", fail_allocation
+            "flagquantum.compiler.operands._word_arena.AlignedBytes", fail_allocation
         )
         with pytest.raises(MemoryError):
             arena.grab_writeable(10000)

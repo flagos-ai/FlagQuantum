@@ -21,15 +21,17 @@ import sympy
 import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
-from flagquantum.compiler.formats.legacy_component_library import (
+from flagquantum.compiler.formats.component_library.library import (
     deserialize_component_library,
     serialize_component_library,
 )
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.registers import (
+    deserialize_register,
+)
+from flagquantum.compiler.formats.component_library.resolution import (
     ResolvedArgument,
     resolve_component_program,
 )
-from flagquantum.compiler.formats.legacy_registers import deserialize_register
 from flagquantum.compiler.registers.arithmetic.subtraction_control import (
     controlled_subtraction_program,
 )
@@ -277,7 +279,7 @@ def test_controlled_foreign_library_resolves_to_specialized_native_chain(
     from qualtran.bloqs.arithmetic.subtraction import Subtract, SubtractFrom
     from qualtran.serialization.bloq import bloqs_to_proto
 
-    from flagquantum.compiler.formats.legacy_component_arguments import (
+    from flagquantum.compiler.formats.component_library.arguments import (
         ControlSpecification,
     )
 

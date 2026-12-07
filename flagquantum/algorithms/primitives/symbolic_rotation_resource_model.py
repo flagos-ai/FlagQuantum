@@ -13,11 +13,6 @@ from typing import cast
 
 from flagquantum.core.types.signatures import Signature
 
-from ...compiler._component_trace.resource_generalization import (
-    CliffordCall,
-    RotationCall,
-)
-from ...compiler._component_trace.symbolic_math import SymbolicInt, bit_length, smax
 from ...compiler.registers.lookup.qrom_table import QromTable
 from ...compiler.registers.phase.phase_gradient_lookup import (
     PhaseGradientLookupCall,
@@ -28,6 +23,11 @@ from ...compiler.registers.resources.symbolic_resource_model import (
     source_permutation_cycle_resource_formula,
     source_phase_gradient_lookup_resource_formula,
 )
+from ...compiler.resource_analysis.resource_generalization import (
+    CliffordCall,
+    RotationCall,
+)
+from ...compiler.resource_analysis.symbolic_math import SymbolicInt, bit_length, smax
 from ...core.value_parameters import is_symbolic_value
 from .rotation_tables import rotation_tables
 

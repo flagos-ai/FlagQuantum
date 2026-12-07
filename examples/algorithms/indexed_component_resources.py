@@ -6,12 +6,6 @@ Run python -m examples.algorithms.indexed_component_resources.
 import torch
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
-from flagquantum.compiler._component_trace.gate_budget import t_and_ccz_budget
-from flagquantum.compiler._component_trace.resource_model import (
-    ComponentCost,
-    CostCall,
-    GateCost,
-)
 from flagquantum.compiler.registers.arithmetic.arithmetic_resource_model import (
     source_add_cost,
 )
@@ -25,10 +19,16 @@ from flagquantum.compiler.registers.control.indexed_component import (
 from flagquantum.compiler.registers.control.indexed_component_resource_model import (
     indexed_component_cost,
 )
+from flagquantum.compiler.resource_analysis.gate_budget import t_and_ccz_budget
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    CostCall,
+    GateCost,
+)
 from flagquantum.core.ir import Instruction
 from flagquantum.dynamic import DynamicCircuit
-from flagquantum.qec.resources.estimation import estimate_ftqc_resources
 from flagquantum.experimental.dynamic import run_dynamic
+from flagquantum.qec.resources.estimation import estimate_ftqc_resources
 
 
 def make_model(heavy_index: int = 2) -> ComponentCost:

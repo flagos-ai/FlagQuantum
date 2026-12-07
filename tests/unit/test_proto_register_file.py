@@ -19,7 +19,7 @@ except ModuleNotFoundError as _reference_import_error:
     unavailable_reference(_reference_import_error)
 
 from examples.algorithms.control_predicate_catalog import PredicateExample
-from flagquantum.compiler.formats.legacy_registers import (
+from flagquantum.compiler.formats.component_library.registers import (
     _register_message,
     _registers_message,
     deserialize_register,

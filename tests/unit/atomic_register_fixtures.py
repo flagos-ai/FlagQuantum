@@ -10,7 +10,10 @@ from typing import Literal
 
 import torch
 
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, GateCost
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    GateCost,
+)
 from flagquantum.core.ir import Instruction
 from flagquantum.core.types.signatures import Signature
 from flagquantum.simulation.gate_matrix import gate_matrix

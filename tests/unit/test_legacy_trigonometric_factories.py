@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 import sympy
 
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     resolve_component_program,
 )
 from flagquantum.compiler.registers.fixed_point.arcsine_declaration import (

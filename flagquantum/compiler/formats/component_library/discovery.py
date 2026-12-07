@@ -8,9 +8,9 @@
 from collections.abc import Callable, Iterable
 from dataclasses import replace
 
-from ...errors import SerializationError
-from .legacy_component_arguments import ComponentReference
-from .legacy_component_library import (
+from ....errors import SerializationError
+from .arguments import ComponentReference
+from .library import (
     ComponentConnection,
     ComponentLibrary,
     ComponentLibraryEntry,

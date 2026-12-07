@@ -16,6 +16,7 @@ protected_paths = [
     # semantics, so it is governed with the other release-level package files.
     "flagquantum/py.typed",
     "flagquantum/core/_artifacts.py",
+    "flagquantum/core/artifacts/program/**",
     # FlagQuantum IR is the single source of truth. It was a flat module until
     # the Phase 4 activation split it into a package whose `__init__.py` is the
     # former module plus one deepened relative import. The glob below matches

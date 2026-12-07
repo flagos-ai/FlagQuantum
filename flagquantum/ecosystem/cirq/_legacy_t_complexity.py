@@ -10,11 +10,11 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from ...compiler._component_trace.gate_budget import legacy_gate_budget
-from ...compiler._component_trace.qec_gate_cost import QECGateCost, query_qec_gate_cost
-from ...compiler._component_trace.resource_generalization import ResourceCall
-from ...compiler._component_trace.symbolic_math import SymbolicInt, SymbolicReal, ceil
-from ...compiler._component_trace.terminal_t_cost import rotation_t_cost
+from ...compiler.resource_analysis.gate_budget import legacy_gate_budget
+from ...compiler.resource_analysis.qec_gate_cost import QECGateCost, query_qec_gate_cost
+from ...compiler.resource_analysis.resource_generalization import ResourceCall
+from ...compiler.resource_analysis.symbolic_math import SymbolicInt, SymbolicReal, ceil
+from ...compiler.resource_analysis.terminal_t_cost import rotation_t_cost
 from ._decompose import decompose_cirq_once
 from .conversion import _cirq
 

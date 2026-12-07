@@ -142,7 +142,7 @@ def test_accumulation_and_model_admission() -> None:
 
     from sympy import Symbol
 
-    from flagquantum.compiler._component_trace.resource_generalization import (
+    from flagquantum.compiler.resource_analysis.resource_generalization import (
         CliffordCall,
     )
 

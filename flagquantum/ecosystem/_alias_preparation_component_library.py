@@ -8,8 +8,8 @@ from flagquantum.ecosystem.legacy.alias_preparation_factories import (
     alias_preparation_factories,
 )
 
-from ..compiler.formats.legacy_component_library import deserialize_component_library
-from ..compiler.formats.legacy_component_resolution import resolve_component_program
+from ..compiler.formats.component_library.library import deserialize_component_library
+from ..compiler.formats.component_library.resolution import resolve_component_program
 from ..core.ir.program import ProgramRecord
 from ..errors import SerializationError
 

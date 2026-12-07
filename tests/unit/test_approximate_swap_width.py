@@ -12,8 +12,11 @@ from typing import Any, get_args
 import pytest
 from sympy import Integer, Symbol
 
-from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
-from flagquantum.compiler._component_trace.resource_generalization import (
+from flagquantum.compiler.registers.resources.through_call_width import (
+    through_call_width,
+)
+from flagquantum.compiler.resource_analysis.qec_gate_cost import query_qec_gate_cost
+from flagquantum.compiler.resource_analysis.resource_generalization import (
     BookkeepingCall,
     CliffordCall,
     ControlledSwapCall,
@@ -21,14 +24,11 @@ from flagquantum.compiler._component_trace.resource_generalization import (
     PhaseCall,
     ResourceCall,
 )
-from flagquantum.compiler._component_trace.resource_width import (
+from flagquantum.compiler.resource_analysis.resource_width import (
     query_resource_logical_width,
 )
-from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
-from flagquantum.compiler._component_trace.terminal_t_cost import query_terminal_t_cost
-from flagquantum.compiler.registers.resources.through_call_width import (
-    through_call_width,
-)
+from flagquantum.compiler.resource_analysis.symbolic_math import SymbolicInt
+from flagquantum.compiler.resource_analysis.terminal_t_cost import query_terminal_t_cost
 from flagquantum.drawer.resources.call_graph import (
     GateAggregation,
     export_resource_call_graph_dot,

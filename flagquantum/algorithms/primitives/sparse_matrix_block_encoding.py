@@ -13,17 +13,6 @@ from typing import cast
 from flagquantum.core.ir.circuit import Instruction
 from flagquantum.core.types.signatures import Signature
 
-from ...compiler._component_trace.resource_model import (
-    ComponentCost,
-    CostCall,
-    GateCost,
-)
-from ...compiler._component_trace.symbolic_math import (
-    SymbolicInt,
-    SymbolicReal,
-    bit_length,
-    smax,
-)
 from ...compiler.registers.layout.auto_partition import AutoPartition
 from ...compiler.registers.preparation.sparse_matrix_component import (
     sparse_matrix_signature,
@@ -42,6 +31,17 @@ from ...compiler.registers.primitives.swap import (
 )
 from ...compiler.registers.resources.symbolic_resource_model import (
     SymbolicResourceFormula,
+)
+from ...compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    CostCall,
+    GateCost,
+)
+from ...compiler.resource_analysis.symbolic_math import (
+    SymbolicInt,
+    SymbolicReal,
+    bit_length,
+    smax,
 )
 from ._block_binding import _BoundBlockOperation, _validate_block_work
 from .black_box_prepare import BlackBoxPrepare, _identity_prepare

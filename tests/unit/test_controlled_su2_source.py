@@ -25,7 +25,7 @@ except ModuleNotFoundError as _reference_import_error:
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum import Circuit
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     resolve_component_program,
 )
 from flagquantum.compiler.registers.layout.register_binding import bind_register_program
@@ -150,7 +150,7 @@ def test_symbolic_controlled_su2_keeps_owned_parameters_until_binding(
 
 
 def test_unknown_child_and_invalid_control_are_not_inferred_from_ports() -> None:
-    from flagquantum.compiler.formats.legacy_component_arguments import (
+    from flagquantum.compiler.formats.component_library.arguments import (
         ControlSpecification,
     )
     from flagquantum.core.ir.program import FunctionRecord
@@ -175,7 +175,7 @@ def test_generic_nonclifford_inventory_and_independent_source_model(
     from qualtran.bloqs.basic_gates.su2_rotation import SU2RotationGate
     from qualtran.resource_counting import QECGatesCost, QubitCount, get_cost_value
 
-    from flagquantum.compiler._component_trace.program_logical_width import (
+    from flagquantum.compiler.resource_analysis.program_logical_width import (
         query_program_logical_width,
     )
 

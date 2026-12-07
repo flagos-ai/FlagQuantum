@@ -1,6 +1,6 @@
 # Exact compiler phase angles
 
-`flagquantum.compiler.artifacts.phase_angle.PhaseAngle128` ports the value
+`flagquantum.compiler.operands.phase_angle.PhaseAngle128` ports the value
 semantics of Kickmix `FixedPrecisionAngle128` from commit
 `9a0c11a4ee7697c082fbf8f2e1e8bf4a71fcb453`. The original implementation blob is
 `492b3d63d9bc6678283c974c99cc3bcaf91d9d3c`.
@@ -66,7 +66,7 @@ imaginary amplitude down to `1e-53` absolute tolerance.
 
 ```python
 from fractions import Fraction
-from flagquantum.compiler.artifacts.phase_angle import PhaseAngle128
+from flagquantum.compiler.operands.phase_angle import PhaseAngle128
 
 angle = -PhaseAngle128(1, 0)
 assert angle.half_turns() == 2 - Fraction(1, 1 << 127)

@@ -15,9 +15,12 @@ from pathlib import Path
 
 import pytest
 
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, GateCost
 from flagquantum.compiler.registers.sorting.contiguous_index import (
     source_contiguous_index_cost,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    GateCost,
 )
 from flagquantum.drawer.registers.register_score import (
     RegisterStep,

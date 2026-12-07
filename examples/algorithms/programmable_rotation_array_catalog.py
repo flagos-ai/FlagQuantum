@@ -9,19 +9,6 @@ from math import pi
 from typing import cast
 
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.call_graph import (
-    SymbolicCallGraph,
-    symbolic_call_graph,
-)
-from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
-from flagquantum.compiler._component_trace.resource_generalization import (
-    ControlledZPowerCall,
-)
-from flagquantum.compiler._component_trace.resource_model import (
-    ComponentCost,
-    CostCall,
-    GateCost,
-)
 from flagquantum.compiler.registers.lookup.qrom_resource_model import source_qrom_cost
 from flagquantum.compiler.registers.lookup.source_qrom import source_qrom_workspace_size
 from flagquantum.compiler.registers.phase.programmable_rotation_array import (
@@ -30,6 +17,19 @@ from flagquantum.compiler.registers.phase.programmable_rotation_array import (
 )
 from flagquantum.compiler.registers.primitives.controlled_rotation import (
     controlled_z_power_ir,
+)
+from flagquantum.compiler.resource_analysis.call_graph import (
+    SymbolicCallGraph,
+    symbolic_call_graph,
+)
+from flagquantum.compiler.resource_analysis.qec_gate_cost import query_qec_gate_cost
+from flagquantum.compiler.resource_analysis.resource_generalization import (
+    ControlledZPowerCall,
+)
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    CostCall,
+    GateCost,
 )
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.types.register_types import (

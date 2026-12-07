@@ -9,7 +9,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from flagquantum.compiler._component_trace.trace import ComponentCall
 from flagquantum.compiler.artifacts.reversible_phase import ReversiblePhaseProgram
 from flagquantum.compiler.formats.kmx.kmx_registers import (
     KmxRegister,
@@ -18,6 +17,7 @@ from flagquantum.compiler.formats.kmx.kmx_registers import (
     decode_kmx_registers,
     encode_kmx_registers,
 )
+from flagquantum.compiler.resource_analysis.trace import ComponentCall
 
 _DEBUG = re.compile(r"DEBUG_PRINT(?:[ \t]+([qb])([0-9]+))?(?:[ \t]+if[ \t]+b([0-9]+))?")
 

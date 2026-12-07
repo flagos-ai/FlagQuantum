@@ -20,7 +20,7 @@ except ModuleNotFoundError as _reference_import_error:
 
 from examples.algorithms.binary_field_arithmetic import FieldOperation
 from flagquantum import Circuit
-from flagquantum.compiler.formats.legacy_component_resolution import (
+from flagquantum.compiler.formats.component_library.resolution import (
     ComponentFactory,
     ResolvedArgument,
     resolve_component_program,
@@ -166,7 +166,9 @@ def test_retained_hamiltonian_junk_is_owned_coherent_storage(
 
 
 def _capture(source: Any, name: str) -> ProgramRecord:
-    from flagquantum.compiler.formats.legacy_registers import deserialize_registers
+    from flagquantum.compiler.formats.component_library.registers import (
+        deserialize_registers,
+    )
 
     registers = deserialize_registers(
         import_module("qualtran.serialization.registers")

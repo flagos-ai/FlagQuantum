@@ -10,7 +10,7 @@ from flagquantum.ecosystem.legacy.block_encoding_factories import (
 )
 from flagquantum.ecosystem.legacy.packed_oracle_factories import OracleContext
 
-from ..compiler.formats.legacy_component_resolution import ComponentFactory
+from ..compiler.formats.component_library.resolution import ComponentFactory
 from ._packed_oracle_component_library import _packed_oracle_library_context
 
 

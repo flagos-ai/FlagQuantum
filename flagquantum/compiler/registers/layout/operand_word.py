@@ -8,7 +8,7 @@ from collections.abc import Iterable, Sized
 from itertools import islice
 from typing import cast
 
-from ...artifacts.operand_array import OperandArray
+from ...operands.operand_array import OperandArray
 from ..primitives._mixed_gates import _Control, _XBasisTarget
 from ..primitives.operand_binding import _Operand, bind_operand, identify_operand
 from .register_bits import split_integer

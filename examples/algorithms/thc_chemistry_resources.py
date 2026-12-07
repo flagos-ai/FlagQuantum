@@ -18,8 +18,8 @@ from flagquantum.algorithms.chemistry.factorization.thc_chemistry_prepare import
 from flagquantum.algorithms.chemistry.factorization.thc_uniform_preparation import (
     THCUniformPreparation,
 )
-from flagquantum.compiler._component_trace.call_graph import modeled_call_graph
-from flagquantum.compiler._component_trace.resource_generalization import (
+from flagquantum.compiler.resource_analysis.call_graph import modeled_call_graph
+from flagquantum.compiler.resource_analysis.resource_generalization import (
     CliffordCall,
     PhaseCall,
     ResourceCall,
@@ -29,7 +29,7 @@ from flagquantum.compiler._component_trace.resource_generalization import (
     ignore_allocation,
     ignore_register_partition,
 )
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     ComponentCost,
     CostCall,
     GateCost,

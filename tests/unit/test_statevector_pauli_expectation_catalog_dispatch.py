@@ -131,21 +131,14 @@ def test_statevector_pauli_expectation_public_path_uses_catalog(
 ) -> None:
     monkeypatch.setenv("FQ_TRITON_STATEVECTOR_PAULI_EXPECTATION", "1")
     routes: list[str] = []
-    require_cataloged_kernel = dispatch._require_statevector_pauli_expectation_kernel
+    load_launcher = dispatch._load_cataloged_tensor_kernel
 
-    def capture_catalog_route(*, device_type: str, dtype: str, direction: str):
-        implementation = require_cataloged_kernel(
-            device_type=device_type,
-            dtype=dtype,
-            direction=direction,
-        )
+    def capture_catalog_route(implementation):
         routes.append(implementation.implementation_id)
-        return implementation
+        return load_launcher(implementation)
 
     monkeypatch.setattr(
-        dispatch,
-        "_require_statevector_pauli_expectation_kernel",
-        capture_catalog_route,
+        dispatch, "_load_cataloged_tensor_kernel", capture_catalog_route
     )
     state = torch.randn(1, 1 << 24, device="cuda", dtype=torch.complex64)
     state = (

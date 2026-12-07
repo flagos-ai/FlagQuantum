@@ -20,7 +20,7 @@ from flagquantum_validation._component_connection_checks import (
     assert_connections_compatible,
 )
 
-from flagquantum.compiler.formats.legacy_component_library import (
+from flagquantum.compiler.formats.component_library.library import (
     ComponentConnection,
     ComponentDeclaration,
     ComponentOccurrence,

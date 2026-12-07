@@ -18,9 +18,11 @@ from flagquantum.runtime.executors.statevector.reverse_adjoint_kernels import (
     _apply_one_gate,
     _cpu_direct_adjoint_gate_enabled,
     _fused_sharded_1q_vjp_adjoint,
+    _load_adjoint_kernel,
     _MatrixJVP,
 )
 from flagquantum.simulation.gate_matrix import _tensor_product_matrices
+from flagquantum.simulation.kernels.dispatch import _load_cataloged_tensor_kernel
 from flagquantum.simulation.statevector.adjoint import (
     _fused_single_process_cpu_reversible_vjp,
 )
@@ -579,8 +581,8 @@ class _ReversibleAdjointSweep:
                 execution_instruction, accelerated_matrix
             )
             if derivative_matrix is not None:
-                from flagquantum.simulation.kernels.triton.statevector.adjoint import (
-                    fused_complex64_local_1q_reversible_vjp,
+                apply_reversible_vjp = _load_cataloged_tensor_kernel(
+                    reversible_vjp_decision.require_implementation()
                 )
 
                 bit_position = (
@@ -589,7 +591,7 @@ class _ReversibleAdjointSweep:
                     - 1
                     - len(self.plan.sharded_qubits)
                 )
-                gradient = fused_complex64_local_1q_reversible_vjp(
+                gradient = apply_reversible_vjp(
                     self.reversible_state.amplitudes,
                     self.adjoint,
                     accelerated_matrix,
@@ -698,15 +700,14 @@ class _ReversibleAdjointSweep:
                         segment_start=segment_start,
                         index=index,
                     )
-                from flagquantum.simulation.kernels.triton.statevector.gates import (
-                    apply_complex64_local_cx_segment,
-                )
-
                 if not any(
                     wire in self.plan.sharded_qubits
                     for wires in segment_wires
                     for wire in wires
                 ):
+                    apply_local_cx_segment = _load_cataloged_tensor_kernel(
+                        self.cx_segment_decision.require_implementation()
+                    )
                     rank_bits = len(self.plan.sharded_qubits)
                     controls = tuple(
                         self.plan.n_qubits - wires[0] - 1 - rank_bits
@@ -725,7 +726,7 @@ class _ReversibleAdjointSweep:
                         self.cx_segment_scratch
                     )
                     previous_ket = self.reversible_state.amplitudes
-                    apply_complex64_local_cx_segment(
+                    apply_local_cx_segment(
                         previous_ket,
                         control_bit_positions=controls,
                         target_bit_positions=targets,
@@ -735,7 +736,7 @@ class _ReversibleAdjointSweep:
                         self.reversible_state, amplitudes=cx_segment_ket_scratch
                     )
                     previous_adjoint = self.adjoint
-                    apply_complex64_local_cx_segment(
+                    apply_local_cx_segment(
                         previous_adjoint,
                         control_bit_positions=controls,
                         target_bit_positions=targets,
@@ -1004,10 +1005,6 @@ class _ReversibleAdjointSweep:
                     runtime_supported=len(active) == 1,
                 )
                 if vjp_decision.accelerated:
-                    from flagquantum.simulation.kernels.triton.statevector.adjoint import (
-                        fused_complex64_local_1q_vjp_adjoint,
-                    )
-
                     if wire in self.plan.sharded_qubits and self.plan.world_size > 1:
                         (
                             fused_adjoint,
@@ -1020,6 +1017,7 @@ class _ReversibleAdjointSweep:
                             self.adjoint,
                             original_matrix,
                             derivative_matrix,
+                            decision=vjp_decision,
                             wire=wire,
                             plan=self.plan,
                             process_group=self.process_group,
@@ -1038,19 +1036,18 @@ class _ReversibleAdjointSweep:
                     else:
                         rank_bit_count = len(self.plan.sharded_qubits)
                         bit_position = self.plan.n_qubits - wire - 1 - rank_bit_count
-                        fused_adjoint, local_derivative = (
-                            fused_complex64_local_1q_vjp_adjoint(
-                                before.amplitudes,
-                                self.adjoint,
-                                original_matrix,
-                                derivative_matrix,
-                                bit_position=bit_position,
-                                output=(
-                                    self.adjoint
-                                    if self.inplace_local
-                                    else self.adjoint_scratch
-                                ),
-                            )
+                        apply_local_adjoint = _load_adjoint_kernel(vjp_decision)
+                        fused_adjoint, local_derivative = apply_local_adjoint(
+                            before.amplitudes,
+                            self.adjoint,
+                            original_matrix,
+                            derivative_matrix,
+                            bit_position=bit_position,
+                            output=(
+                                self.adjoint
+                                if self.inplace_local
+                                else self.adjoint_scratch
+                            ),
                         )
                         self.evidence.peak_scratch_bytes = max(
                             self.evidence.peak_scratch_bytes,

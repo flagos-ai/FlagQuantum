@@ -9,7 +9,6 @@ from typing import Any
 
 import pytest
 
-from flagquantum.core import _compilation_evidence_v4 as v4
 from flagquantum.core._compilation_evidence import (
     CompilationEvidenceBundle,
     CouplingEvidence,
@@ -18,6 +17,7 @@ from flagquantum.core._compilation_evidence import (
     _coupling_identity,
     read_compilation_evidence_bundle_json,
 )
+from flagquantum.core.artifacts.compilation import _v4 as v4
 from flagquantum.experimental.artifacts import (
     dump_compilation_evidence,
     load_compilation_evidence,

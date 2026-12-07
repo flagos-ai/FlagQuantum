@@ -139,13 +139,13 @@ def test_original_signed_flag_retains_the_same_symbolic_declaration(mode, legacy
 
 def test_csub_consumes_shared_symbolic_add_and_existing_on_each_query(monkeypatch):
     import flagquantum.compiler.registers.modular.modular_declarations as module
-    from flagquantum.compiler._component_trace.qec_gate_cost import QECGateCost
-    from flagquantum.compiler._component_trace.resource_generalization import (
-        CliffordCall,
-        OnEachCall,
-    )
     from flagquantum.compiler.registers.resources.symbolic_resource_model import (
         SymbolicResourceFormula,
+    )
+    from flagquantum.compiler.resource_analysis.qec_gate_cost import QECGateCost
+    from flagquantum.compiler.resource_analysis.resource_generalization import (
+        CliffordCall,
+        OnEachCall,
     )
 
     n = sympy.Symbol("n", integer=True, positive=True)
@@ -224,8 +224,10 @@ def test_source_symbolic_peak_substitution_differs_from_concrete_reconstruction(
 def test_raw_callees_preserve_symbolic_dimensions_and_profile_independent_identity(
     kind, mode
 ):
-    from flagquantum.compiler._component_trace.arithmetic_call import ArithmeticCall
-    from flagquantum.compiler._component_trace.resource_generalization import FixedTCall
+    from flagquantum.compiler.resource_analysis.arithmetic_call import ArithmeticCall
+    from flagquantum.compiler.resource_analysis.resource_generalization import (
+        FixedTCall,
+    )
 
     width = dimension(mode)
     root = original(kind, width)
@@ -295,8 +297,10 @@ def test_all_modular_formula_consumers_use_replaceable_native_edges(
     monkeypatch, kind, width, legacy
 ):
     import flagquantum.compiler.registers.modular.modular_declarations as module
-    from flagquantum.compiler._component_trace.arithmetic_call import ArithmeticCall
-    from flagquantum.compiler._component_trace.resource_generalization import FixedTCall
+    from flagquantum.compiler.resource_analysis.arithmetic_call import ArithmeticCall
+    from flagquantum.compiler.resource_analysis.resource_generalization import (
+        FixedTCall,
+    )
 
     original = module.source_modular_arithmetic_resource_formula(
         kind, width, legacy_shims=legacy

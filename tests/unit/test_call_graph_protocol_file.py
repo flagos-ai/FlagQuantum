@@ -31,24 +31,24 @@ from examples.algorithms.call_graph_protocol_catalog import (
     swap_decomposition_program,
 )
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.call_graph import (
+from flagquantum.compiler.registers.layout.register_binding import bind_register_program
+from flagquantum.compiler.resource_analysis.call_graph import (
     RawCallees,
     SymbolAllocator,
     component_callee_counts,
     symbolic_call_graph,
 )
-from flagquantum.compiler._component_trace.program_call_graph import (
+from flagquantum.compiler.resource_analysis.program_call_graph import (
     program_component_call_graph,
 )
-from flagquantum.compiler._component_trace.resource_generalization import (
+from flagquantum.compiler.resource_analysis.resource_generalization import (
     CliffordCall,
     ConjunctionCall,
     PhaseCall,
     ResourceCall,
     generalize_rotation,
 )
-from flagquantum.compiler._component_trace.symbolic_math import asymptotic_order
-from flagquantum.compiler.registers.layout.register_binding import bind_register_program
+from flagquantum.compiler.resource_analysis.symbolic_math import asymptotic_order
 from flagquantum.core.value_math import SymbolicInt
 from flagquantum.drawer.resources.call_graph import format_call_graph_debug_text
 from flagquantum.errors import CapabilityError

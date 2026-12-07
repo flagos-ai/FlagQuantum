@@ -14,7 +14,7 @@ from flagquantum.algorithms.optimization.kxor.kikuchi_guiding_state import (
 from flagquantum.core.types.registers import Register
 from flagquantum.ecosystem.legacy.word_factories import _rename_program
 
-from ..compiler.formats.legacy_component_resolution import (
+from ..compiler.formats.component_library.resolution import (
     ComponentFactory,
     ResolvedArgument,
 )

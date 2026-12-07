@@ -11,7 +11,7 @@ from flagquantum.algorithms.estimation.mean_estimation_operator import (
 )
 from flagquantum.core.types.signatures import Signature
 
-from ...compiler.formats.legacy_component_arguments import ControlSpecification
+from ...compiler.formats.component_library.arguments import ControlSpecification
 from ...compiler.registers.component_control import ControlAdder
 from ...compiler.registers.preparation.prepared_reflection_component import (
     prepared_reflection_program,

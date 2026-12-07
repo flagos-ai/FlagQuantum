@@ -2,7 +2,7 @@
 
 from flagquantum.core.ir.circuit import Instruction
 
-from ..._component_trace.resource_model import ComponentCost, CostCall
+from ...resource_analysis.resource_model import ComponentCost, CostCall
 from ..bits.bitwise import _validate_wires, controlled_xor_constant_ir
 from ..comparison.less_than import less_than_constant_ir
 from ..control.multi_control import multi_and_ir, multi_control_x_ir

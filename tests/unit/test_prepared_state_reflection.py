@@ -24,10 +24,10 @@ from flagquantum.algorithms.primitives.black_box_prepare import BlackBoxPrepare
 from flagquantum.algorithms.primitives.prepared_state_reflection import (
     PreparedStateReflection,
 )
-from flagquantum.compiler._component_trace.resource_model import ComponentCost
 from flagquantum.compiler.registers.preparation.prepare_reflection import (
     prepare_reflection_requirements,
 )
+from flagquantum.compiler.resource_analysis.resource_model import ComponentCost
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.ecosystem.cirq._register_emitter import import_register_emitter

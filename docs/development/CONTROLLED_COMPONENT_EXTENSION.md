@@ -81,7 +81,7 @@ The --stacked example keeps its separate repeated-single-control root path.
 Use the existing report entry point without constructing or simulating a circuit:
 
 ```python
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, GateCost
+from flagquantum.compiler.resource_analysis.resource_model import ComponentCost, GateCost
 from flagquantum.compiler.registers.control_predicate import ControlRegister
 from flagquantum.compiler.registers.controlled_component_resource_model import controlled_component_cost
 from flagquantum.qec.resources.estimation import estimate_ftqc_resources

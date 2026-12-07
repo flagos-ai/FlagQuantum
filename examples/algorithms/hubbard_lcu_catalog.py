@@ -18,11 +18,14 @@ from flagquantum.algorithms.primitives.select_block_encoding import (
     SelectBlockEncoding,
     source_select_block_signature,
 )
-from flagquantum.compiler._component_trace.resource_comparison import (
+from flagquantum.compiler.registers.layout.partition import partition_register
+from flagquantum.compiler.resource_analysis.resource_comparison import (
     count_emitted_instructions,
 )
-from flagquantum.compiler._component_trace.resource_model import ComponentCost, CostCall
-from flagquantum.compiler.registers.layout.partition import partition_register
+from flagquantum.compiler.resource_analysis.resource_model import (
+    ComponentCost,
+    CostCall,
+)
 from flagquantum.core.ir import Instruction
 from flagquantum.core.types.register_types import opaque_register_type
 from flagquantum.core.types.registers import Register

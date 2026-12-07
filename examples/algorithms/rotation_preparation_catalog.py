@@ -22,15 +22,15 @@ from flagquantum.algorithms.primitives.symbolic_rotation_resource_model import (
     source_rotation_preparation_signature as rotation_signature,
 )
 from flagquantum.circuit import Circuit
-from flagquantum.compiler._component_trace.call_graph import (
-    SymbolicCallGraph,
-    symbolic_call_graph,
-)
-from flagquantum.compiler._component_trace.resource_generalization import RotationCall
-from flagquantum.compiler._component_trace.resource_model import ComponentCost
 from flagquantum.compiler.registers.phase.phase_gradient_lookup import (
     PhaseGradientLookupCall,
 )
+from flagquantum.compiler.resource_analysis.call_graph import (
+    SymbolicCallGraph,
+    symbolic_call_graph,
+)
+from flagquantum.compiler.resource_analysis.resource_generalization import RotationCall
+from flagquantum.compiler.resource_analysis.resource_model import ComponentCost
 from flagquantum.core.ir import CircuitIR
 from flagquantum.core.types.signatures import Signature
 

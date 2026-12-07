@@ -4,7 +4,7 @@ from dataclasses import asdict
 
 import pytest
 
-from flagquantum.compiler._component_trace.resource_model import GateCost
+from flagquantum.compiler.resource_analysis.resource_model import GateCost
 from flagquantum.qec.resources.data_block import DataBlock, DataLayout
 
 pytestmark = pytest.mark.unit

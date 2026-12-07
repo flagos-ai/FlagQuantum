@@ -8,14 +8,14 @@ from math import pi, sqrt
 import pytest
 import torch
 
-from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
-from flagquantum.compiler._component_trace.resource_generalization import (
-    ControlledZPowerCall,
-    ControlledZRotationCall,
-)
 from flagquantum.compiler.registers.primitives.controlled_rotation import (
     controlled_rz_ir,
     controlled_z_power_ir,
+)
+from flagquantum.compiler.resource_analysis.qec_gate_cost import query_qec_gate_cost
+from flagquantum.compiler.resource_analysis.resource_generalization import (
+    ControlledZPowerCall,
+    ControlledZRotationCall,
 )
 from tests.unit.measurement_checks import forced_branch
 from tests.unit.test_register_phase_gradient import source_gradient_gates

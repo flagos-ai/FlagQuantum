@@ -43,8 +43,8 @@ Reversed operand widths also fail at native admission.
 ## Executable example
 
 ```python
-from flagquantum.compiler._component_trace.arithmetic_call import ArithmeticCall
-from flagquantum.compiler._component_trace.resource_width import (
+from flagquantum.compiler.resource_analysis.arithmetic_call import ArithmeticCall
+from flagquantum.compiler.resource_analysis.resource_width import (
     query_resource_logical_width,
 )
 from flagquantum.compiler.registers.arithmetic.arithmetic_declarations import (

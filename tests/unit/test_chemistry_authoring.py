@@ -20,7 +20,7 @@ from flagquantum.algorithms.chemistry.sparse.data import (
 from flagquantum.algorithms.chemistry.sparse.prepare import (
     PrepareSparseChemistry,
 )
-from flagquantum.compiler._component_trace.resource_model import (
+from flagquantum.compiler.resource_analysis.resource_model import (
     estimate_component_resources,
 )
 

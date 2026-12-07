@@ -1,7 +1,7 @@
 # Recursive logical width queries
 
 Compiler owns `query_logical_width` in
-`flagquantum/compiler/_component_trace/logical_width.py`. It reuses the existing
+`flagquantum/compiler/resource_analysis/logical_width.py`. It reuses the existing
 cost-query cache, generalizer and cycle detection. A decomposition owner computes
 its connected peak using the recursive child query and the existing
 `estimate_connection_width` or register-program estimator. Drawer consumes the
@@ -10,10 +10,10 @@ resulting sparse cache through its existing width-provider callback.
 ## Example
 
 ```python
-from flagquantum.compiler._component_trace.logical_width import query_logical_width
-from flagquantum.compiler._component_trace.resource_model import ComponentCost
-from flagquantum.compiler._component_trace.resource_generalization import ResourceCall
-from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
+from flagquantum.compiler.resource_analysis.logical_width import query_logical_width
+from flagquantum.compiler.resource_analysis.resource_model import ComponentCost
+from flagquantum.compiler.resource_analysis.resource_generalization import ResourceCall
+from flagquantum.compiler.resource_analysis.symbolic_math import SymbolicInt
 from flagquantum.drawer.resources.call_graph import export_resource_call_graph_dot
 
 root = ComponentCost("entry", 3)

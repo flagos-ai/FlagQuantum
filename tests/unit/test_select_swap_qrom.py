@@ -19,9 +19,6 @@ from typing import Any
 import pytest
 import torch
 
-from flagquantum.compiler._component_trace.resource_model import (
-    estimate_component_resources,
-)
 from flagquantum.compiler.registers.control.control_predicate import ControlRegister
 from flagquantum.compiler.registers.layout.workspace import RegisterWorkspace
 from flagquantum.compiler.registers.lookup.qroam_resource_model import (
@@ -33,6 +30,9 @@ from flagquantum.compiler.registers.lookup.select_swap_qrom import (
     select_swap_qrom_ir,
 )
 from flagquantum.compiler.registers.lookup.source_qroam_clean import QroamCleanTable
+from flagquantum.compiler.resource_analysis.resource_model import (
+    estimate_component_resources,
+)
 from flagquantum.core.ir import CircuitIR, Instruction
 from tests.unit.measurement_checks import certified_and_channel_map, forced_branch
 from tests.unit.register_source_graph import (

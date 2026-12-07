@@ -21,10 +21,10 @@ from examples.algorithms.and_notebook import (
     and_source_graph,
     projected_conjunction,
 )
-from flagquantum.compiler._component_trace.gate_budget import legacy_gate_budget
 from flagquantum.compiler.registers.control.control_predicate_resource_model import (
     control_predicate_resource_formula,
 )
+from flagquantum.compiler.resource_analysis.gate_budget import legacy_gate_budget
 from flagquantum.drawer.registers.register_score import multi_and_register_score
 from flagquantum.drawer.registers.register_score_data import register_score_data
 from flagquantum.dynamic import DynamicCircuit

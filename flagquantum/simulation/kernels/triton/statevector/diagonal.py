@@ -8,6 +8,8 @@ import torch
 import triton
 import triton.language as tl
 
+from .._precision import require_complex_operands, require_fp32_kernel
+
 if TYPE_CHECKING:
     from .._jit import jit
 else:
@@ -150,4 +152,32 @@ def apply_complex64_local_diagonal(
     return output
 
 
-__all__ = ["apply_complex64_local_diagonal"]
+def apply(
+    state: torch.Tensor,
+    diagonal: torch.Tensor,
+    *,
+    qubits: tuple[int, ...],
+    out: torch.Tensor | None = None,
+    compute_dtype: torch.dtype | None = None,
+) -> torch.Tensor:
+    """Apply a one- or two-qubit diagonal to a contiguous CUDA complex64 state.
+
+    The inputs must share a dtype and device. The launcher computes with FP32
+    components, returns complex64, and supports forward execution. If supplied,
+    `out` must match the state and use storage distinct from both inputs.
+    """
+    require_complex_operands(state, diagonal)
+    require_fp32_kernel(state, compute_dtype=compute_dtype)
+    if out is not None and out.layout != torch.strided:
+        raise ValueError("diagonal output must be strided")
+    if out is not None and out.device == state.device:
+        output_storage = out.untyped_storage().data_ptr()
+        if any(
+            output_storage == operand.untyped_storage().data_ptr()
+            for operand in (state, diagonal)
+        ):
+            raise ValueError("diagonal output must not share storage with its inputs")
+    return apply_complex64_local_diagonal(state, diagonal, qubits=qubits, output=out)
+
+
+__all__ = ["apply", "apply_complex64_local_diagonal"]

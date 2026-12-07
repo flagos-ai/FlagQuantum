@@ -8,12 +8,12 @@
 from collections.abc import Sequence
 from typing import SupportsInt, cast
 
-from ..._component_trace.trace import ComponentCall, ComponentTrace
-from ...artifacts._unsigned_size import unsigned_size
 from ...artifacts.reversible_phase import (
     ReversiblePhaseOperation,
     ReversiblePhaseProgram,
 )
+from ...operands._unsigned_size import unsigned_size
+from ...resource_analysis.trace import ComponentCall, ComponentTrace
 from ..finite_field.polynomial import _validate_registers
 from ..layout.operand_word import bind_quantum_word
 from ..layout.register_bits import split_integer

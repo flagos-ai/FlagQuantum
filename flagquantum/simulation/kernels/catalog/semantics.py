@@ -146,6 +146,22 @@ SEMANTICS: tuple[KernelSemantic, ...] = (
         "circuit_routing",
     ),
     _semantic(
+        "FQK-SV-022",
+        "statevector.apply.batched_matrix_1q.local",
+        "statevector",
+        "Apply one local dense one-qubit matrix per state row.",
+        "variational_algorithms",
+        "quantum_machine_learning",
+    ),
+    _semantic(
+        "FQK-SV-023",
+        "statevector.apply.batched_matrix_2q.local",
+        "statevector",
+        "Apply one local dense two-qubit matrix per state row.",
+        "variational_algorithms",
+        "quantum_machine_learning",
+    ),
+    _semantic(
         "FQK-GR-001",
         "gradient.vjp.adjoint_1q.local",
         "gradient",

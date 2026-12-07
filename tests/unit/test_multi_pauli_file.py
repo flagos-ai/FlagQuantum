@@ -24,10 +24,10 @@ from examples.algorithms.multi_pauli_catalog import (
     FanoutCNOTExample,
     Pauli,
 )
-from flagquantum.compiler._component_trace.gate_budget import legacy_gate_budget
-from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
-from flagquantum.compiler._component_trace.resource_generalization import FanoutCall
-from flagquantum.compiler._component_trace.resource_width import (
+from flagquantum.compiler.resource_analysis.gate_budget import legacy_gate_budget
+from flagquantum.compiler.resource_analysis.qec_gate_cost import query_qec_gate_cost
+from flagquantum.compiler.resource_analysis.resource_generalization import FanoutCall
+from flagquantum.compiler.resource_analysis.resource_width import (
     query_resource_logical_width,
 )
 from flagquantum.core.ir import Instruction

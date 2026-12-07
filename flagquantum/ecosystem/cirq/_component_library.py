@@ -16,15 +16,17 @@ from flagquantum.ecosystem.legacy.controlled_factories import (
 )
 from flagquantum.ecosystem.legacy.word_factories import _rename_program
 
-from ...compiler.formats.legacy_component_arguments import (
+from ...compiler.formats.component_library.arguments import (
     ControlSpecification,
     ExternalGatePayload,
 )
-from ...compiler.formats.legacy_component_resolution import (
+from ...compiler.formats.component_library.control_specs import (
+    control_registers_from_spec,
+)
+from ...compiler.formats.component_library.resolution import (
     ComponentFactory,
     ResolvedArgument,
 )
-from ...compiler.formats.legacy_control_specs import control_registers_from_spec
 from ...compiler.registers.component_control import (
     ControlAdder,
     _stored_control_adder,

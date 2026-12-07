@@ -4,8 +4,8 @@
 
 """Price signed phase calls through the shared exact source classifications."""
 
-from ..._component_trace.qec_gate_cost import QECGateCost, query_qec_gate_cost
-from ..._component_trace.resource_generalization import (
+from ...resource_analysis.qec_gate_cost import QECGateCost, query_qec_gate_cost
+from ...resource_analysis.resource_generalization import (
     ControlledRotationCall,
     ControlledZPowerCall,
     PhaseCall,

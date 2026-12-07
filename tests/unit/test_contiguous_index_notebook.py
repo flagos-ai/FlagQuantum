@@ -19,7 +19,7 @@ from types import ModuleType
 
 import pytest
 
-from flagquantum.compiler._component_trace.resource_generalization import FixedTCall
+from flagquantum.compiler.resource_analysis.resource_generalization import FixedTCall
 from tests.unit.test_addition_file_audit import execute
 
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]

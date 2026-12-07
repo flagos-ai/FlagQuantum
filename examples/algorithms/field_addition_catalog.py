@@ -10,12 +10,12 @@ from collections.abc import Sequence
 
 from sympy import Symbol, symbols
 
-from flagquantum.compiler._component_trace.resource_generalization import CliffordCall
-from flagquantum.compiler._component_trace.symbolic_math import SymbolicInt
 from flagquantum.compiler.registers.finite_field.addition_model import (
     field_add_constant_calls,
     field_addition_calls,
 )
+from flagquantum.compiler.resource_analysis.resource_generalization import CliffordCall
+from flagquantum.compiler.resource_analysis.symbolic_math import SymbolicInt
 from flagquantum.core.types.registers import Register, RegisterSide
 from flagquantum.core.types.signatures import Signature
 from flagquantum.drawer.registers.register_graph_table import signature_instance_table

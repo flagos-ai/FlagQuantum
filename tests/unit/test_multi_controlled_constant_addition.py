@@ -128,11 +128,11 @@ def test_original_resource_categories_and_peak(m, n, values, adjoint, legacy):
     from qualtran.bloqs.arithmetic.addition import AddK
     from qualtran.resource_counting import QECGatesCost, QubitCount, get_cost_value
 
-    from flagquantum.compiler._component_trace.resource_model import (
-        estimate_component_resources,
-    )
     from flagquantum.compiler.registers.arithmetic.multi_controlled_constant_addition import (
         source_multi_controlled_constant_add_cost,
+    )
+    from flagquantum.compiler.resource_analysis.resource_model import (
+        estimate_component_resources,
     )
 
     source = AddK(QUInt(n), -1).controlled(ctrl_spec=CtrlSpec(cvs=np.array(values)))
@@ -176,7 +176,7 @@ def test_shared_component_implementations_can_be_replaced_without_consumer_chang
     monkeypatch,
 ):
     import flagquantum.compiler.registers.arithmetic.multi_controlled_constant_addition as module
-    from flagquantum.compiler._component_trace.resource_model import (
+    from flagquantum.compiler.resource_analysis.resource_model import (
         ComponentCost,
         GateCost,
         estimate_component_resources,

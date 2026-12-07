@@ -184,11 +184,11 @@ def test_power_original_stream_tensor_all_measured_histories_work_and_models(cou
         PoweredWordPaulis,
         evaluate_powered_word,
     )
-    from flagquantum.compiler._component_trace.compound_control_resource import (
+    from flagquantum.compiler.resource_analysis.compound_control_resource import (
         compound_control_key,
     )
-    from flagquantum.compiler._component_trace.qec_gate_cost import query_qec_gate_cost
-    from flagquantum.compiler._component_trace.resource_generalization import (
+    from flagquantum.compiler.resource_analysis.qec_gate_cost import query_qec_gate_cost
+    from flagquantum.compiler.resource_analysis.resource_generalization import (
         CliffordCall,
         PowerCall,
     )
