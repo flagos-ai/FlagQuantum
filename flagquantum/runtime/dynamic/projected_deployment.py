@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from os import getpid
@@ -93,6 +95,50 @@ class _ProjectedDynamicTarget:
 
 
 @dataclass(frozen=True)
+class _CachedFeedbackView:
+    view_hash: str
+    conformance: _ValidatedUpstreamFeedbackDevice
+    program_json: str
+    source_proof: _ProjectedProgramRequirements
+
+
+@dataclass
+class _FeedbackViewScope:
+    target: _ProjectedDynamicTarget
+    pid: int | None
+    entry: _CachedFeedbackView | None = None
+
+
+_feedback_view_scope: ContextVar[_FeedbackViewScope | None] = ContextVar(
+    "qualified_feedback_view_scope", default=None
+)
+
+
+@contextmanager
+def _bind_feedback_view_scope(target: _ProjectedDynamicTarget | None) -> Iterator[None]:
+    scope = None if target is None else _FeedbackViewScope(target, getpid())
+    token = _feedback_view_scope.set(scope)
+    try:
+        yield
+    finally:
+        if scope is not None:
+            scope.pid = None
+            scope.entry = None
+        _feedback_view_scope.reset(token)
+
+
+def _active_feedback_view_scope(
+    target: _ProjectedDynamicTarget,
+) -> _FeedbackViewScope | None:
+    scope = _feedback_view_scope.get()
+    return (
+        scope
+        if scope is not None and scope.target is target and scope.pid == getpid()
+        else None
+    )
+
+
+@dataclass(frozen=True)
 class _ProjectedDeploymentPackage(DeploymentPackage):
     """The projected ABI uses its own sealed wire and trusted readback context."""
 
@@ -167,10 +213,9 @@ def _projected_feedback_view(
     source: CircuitIR,
     target: _ProjectedDynamicTarget,
     conformance: _ValidatedUpstreamFeedbackDevice,
-    submitted: CircuitIR,
 ) -> CircuitIR:
     replay = conformance.replay
-    result = replace(
+    return replace(
         replay.program,
         metadata={
             **replay.program.metadata,
@@ -185,14 +230,6 @@ def _projected_feedback_view(
             },
         },
     )
-    if (
-        _FEEDBACK_VIEW in submitted.metadata
-        and submitted.content_hash != result.content_hash
-    ):
-        raise CapabilityError(
-            "compiled feedback circuit does not match native source replay"
-        )
-    return result
 
 
 def _compile_projected_feedback(
@@ -241,9 +278,19 @@ def _compile_projected_feedback(
             admit_straight_line=True,
         ),
     )
+    _preflight_projected_feedback(target, source_proof)
+
+    compiler = _prepare_projected_feedback(snapshot, coupling, target.evaluated_at)
+    conformance = _compile_validated_upstream_feedback_device(source, compiler)
+    return conformance, source_proof
+
+
+def _preflight_projected_feedback(
+    target: _ProjectedDynamicTarget, source_proof: _ProjectedProgramRequirements
+) -> None:
     preflight = _evaluate_dynamic_remote_preflight(
-        target=target_id,
-        snapshot=snapshot,
+        target=target.snapshot.target_identity.target_id,
+        snapshot=target.snapshot,
         evaluated_at=target.evaluated_at,
         derive_requirements=lambda: source_proof.requirements,
     )
@@ -252,9 +299,55 @@ def _compile_projected_feedback(
             "projected_dynamic_source_preflight: " + ", ".join(preflight.blocker_codes)
         )
 
-    compiler = _prepare_projected_feedback(snapshot, coupling, target.evaluated_at)
-    conformance = _compile_validated_upstream_feedback_device(source, compiler)
-    return conformance, source_proof
+
+def _remember_projected_feedback_view(
+    view: CircuitIR,
+    target: _ProjectedDynamicTarget,
+    conformance: _ValidatedUpstreamFeedbackDevice,
+    source_proof: _ProjectedProgramRequirements,
+) -> None:
+    scope = _active_feedback_view_scope(target)
+    if scope is not None:
+        view_hash = view.content_hash
+        if scope.entry is None or scope.entry.view_hash != view_hash:
+            scope.entry = _CachedFeedbackView(
+                view_hash,
+                conformance,
+                conformance.replay.program.to_json(),
+                source_proof,
+            )
+
+
+def _resolve_projected_feedback(
+    submitted: CircuitIR, target: _ProjectedDynamicTarget
+) -> tuple[CircuitIR, _ValidatedUpstreamFeedbackDevice, _ProjectedProgramRequirements]:
+    source = _projected_feedback_source(submitted, target)
+    if source is submitted:
+        conformance, source_proof = _compile_projected_feedback(source, target)
+        return source, conformance, source_proof
+
+    scope = _active_feedback_view_scope(target)
+    cached = None if scope is None else scope.entry
+    view_hash = submitted.content_hash
+    if cached is not None and cached.view_hash == view_hash:
+        _preflight_projected_feedback(target, cached.source_proof)
+        # CircuitIR exposes mutable instruction metadata. A caller can hold
+        # the returned view or a package from a previous run, so reconstruct
+        # the validated program from a private immutable copy of its bytes.
+        replay = replace(
+            cached.conformance.replay,
+            program=CircuitIR.from_json(cached.program_json),
+        )
+        return source, replace(cached.conformance, replay=replay), cached.source_proof
+
+    conformance, source_proof = _compile_projected_feedback(source, target)
+    verified = _projected_feedback_view(source, target, conformance)
+    if verified.content_hash != view_hash:
+        raise CapabilityError(
+            "compiled feedback circuit does not match native source replay"
+        )
+    _remember_projected_feedback_view(verified, target, conformance, source_proof)
+    return source, conformance, source_proof
 
 
 def _create_projected_dynamic_deployment_package(
@@ -267,11 +360,7 @@ def _create_projected_dynamic_deployment_package(
 ) -> _ProjectedDeploymentPackage:
     if not isinstance(name, str) or not name.strip():
         raise ValueError("projected dynamic package requires a name")
-    submitted = source
-    source = _projected_feedback_source(submitted, target)
-    conformance, source_proof = _compile_projected_feedback(source, target)
-    if _FEEDBACK_VIEW in submitted.metadata:
-        _projected_feedback_view(source, target, conformance, submitted)
+    source, conformance, source_proof = _resolve_projected_feedback(source, target)
     profile, snapshot = target.profile, target.snapshot
     artifact = conformance.artifact
     legality = dict(

@@ -35,9 +35,12 @@ def _bind_qualified_projected_target(
             != f"{profile.provider.lower()}:{profile.name}"
         ):
             raise CapabilityError("projected_dynamic_target_incompatible")
+    from .projected_deployment import _bind_feedback_view_scope
+
     token = _qualified_target.set(target)
     try:
-        yield
+        with _bind_feedback_view_scope(target):
+            yield
     finally:
         _qualified_target.reset(token)
 
@@ -69,14 +72,15 @@ def _compile_projected_dynamic(
     circuit: CircuitIR, target: _ProjectedDynamicTarget
 ) -> CircuitIR:
     from .projected_deployment import (
-        _compile_projected_feedback,
-        _projected_feedback_source,
         _projected_feedback_view,
+        _remember_projected_feedback_view,
+        _resolve_projected_feedback,
     )
 
-    source = _projected_feedback_source(circuit, target)
-    conformance, _ = _compile_projected_feedback(source, target)
-    return _projected_feedback_view(source, target, conformance, circuit)
+    source, conformance, source_proof = _resolve_projected_feedback(circuit, target)
+    view = _projected_feedback_view(source, target, conformance)
+    _remember_projected_feedback_view(view, target, conformance, source_proof)
+    return view
 
 
 def _execute_projected_dynamic(

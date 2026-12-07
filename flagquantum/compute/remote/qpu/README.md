@@ -219,5 +219,7 @@ A dynamic `CircuitIR` can also be passed to `fq.compile(circuit, target=target)`
 inside the context. The returned physical circuit includes the initial layout,
 logical readout order, branch traces and source under
 `org.flagquantum.target-feedback-compilation-v1`. Compilation does not submit a
-job. Running the returned circuit against the same qualified snapshot verifies
-it by replaying the native compilation and returns results in logical order.
+job. Within the same binding, the compiler can reuse its last verified
+dynamic result when the circuit contents still match. A different binding
+replays native compilation before it can reuse the result. Provider
+validation and result decoding still run on every execution.

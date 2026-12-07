@@ -240,9 +240,16 @@ def test_qualified_dynamic_compile_preserves_physical_readout_and_checks_replay(
     monkeypatch,
 ):
     from dataclasses import replace
-    from types import SimpleNamespace
 
+    from flagquantum.compiler.artifacts.upstream_feedback_artifact import (
+        _UpstreamFeedbackDeviceArtifact,
+        _ValidatedUpstreamFeedbackDevice,
+    )
+    from flagquantum.compiler.artifacts.upstream_feedback_compilation import (
+        _UpstreamFeedbackCompilation,
+    )
     from flagquantum.core.ir import CircuitIR
+    from flagquantum.core.target_capabilities import RequirementSet
     from flagquantum.runtime.dynamic import projected_deployment
 
     snapshot = _declared_snapshot()
@@ -263,23 +270,43 @@ def test_qualified_dynamic_compile_preserves_physical_readout_and_checks_replay(
             for gate in source.instructions
         ),
     )
-    checked = SimpleNamespace(
-        artifact=SimpleNamespace(identity="verified-receipt"),
+    checked = _ValidatedUpstreamFeedbackDevice(
+        artifact=_UpstreamFeedbackDeviceArtifact("wire", "receipt", "verified-receipt"),
         source_hash=source.content_hash,
-        replay=SimpleNamespace(
+        replay=_UpstreamFeedbackCompilation(
             program=physical,
             initial_layout=(5, 2),
             final_layout=(2, 5),
             branch_traces=((((0, 0),), (5, 2), ((5, 2),)),),
         ),
+        snapshot_id=snapshot.snapshot_id,
+        topology_identity="fixture-topology",
+        classical_width=1,
+        evaluated_at=_AT,
+    )
+    calls = []
+    checks = []
+    deny = False
+    source_proof = projected_deployment._ProjectedProgramRequirements(
+        source.content_hash, RequirementSet(requirements=())
     )
 
     def compile_feedback(circuit, destination):
         assert circuit.content_hash == source.content_hash and destination is qualified
-        return checked, None
+        calls.append(circuit)
+        return checked, source_proof
+
+    def preflight(destination, proof):
+        assert destination is qualified and proof == source_proof
+        checks.append(proof)
+        if deny:
+            raise fqe.CapabilityError("snapshot_stale")
 
     monkeypatch.setattr(
         projected_deployment, "_compile_projected_feedback", compile_feedback
+    )
+    monkeypatch.setattr(
+        projected_deployment, "_preflight_projected_feedback", preflight
     )
     with projected_execution._bind_qualified_projected_target(qualified):
         result = fq.compile(source, target=target)
@@ -288,7 +315,22 @@ def test_qualified_dynamic_compile_preserves_physical_readout_and_checks_replay(
         envelope = migrated.metadata[projected_deployment._FEEDBACK_VIEW]
         assert tuple(envelope["final_layout"]) == (2, 5)
         assert envelope["source_content_hash"] == source.content_hash
-        assert fq.compile(migrated, target=target).content_hash == result.content_hash
+        authority = migrated.content_hash
+        result.instructions[0].metadata["user_annotation"] = True
+        assert fq.compile(migrated, target=target).content_hash == authority
+        result.instructions[0].metadata.pop("user_annotation")
+        assert len(calls) == 1 and len(checks) == 1
+
+        deny = True
+        with pytest.raises(fqe.CapabilityError, match="snapshot_stale"):
+            fq.compile(migrated, target=target)
+        deny = False
+        assert len(calls) == 1 and len(checks) == 2
+        with projected_execution._bind_qualified_projected_target(qualified):
+            assert fq.compile(migrated, target=target).content_hash == authority
+        assert len(calls) == 2
+        assert fq.compile(migrated, target=target).content_hash == authority
+        assert len(calls) == 2 and len(checks) == 3
         with pytest.raises(TypeError, match="selects the physical layout"):
             fq.compile(source, target=target, target_qubits=(2, 5))
         edited = replace(migrated, instructions=())
