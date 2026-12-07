@@ -112,6 +112,31 @@ def _compilation_snapshot(
     return device.compile_snapshot(snapshot)
 
 
+def _ibm_probe_source(mode: Literal["static", "dynamic"]) -> CircuitIR:
+    if mode == "static":
+        return CircuitIR(
+            2,
+            (Instruction("x", (0,)), Instruction("cx", (0, 1)), Instruction("x", (0,))),
+            measurements=(MeasurementNode("samples", (0, 1)),),
+        )
+    if mode == "dynamic":
+        toggle = ClassicalXor((2,), 2, True).instruction()
+        return CircuitIR(
+            2,
+            (
+                Instruction("h", (0,)),
+                Instruction("cx", (0, 1)),
+                measurement_instruction(0, classical_bit=0),
+                reset_instruction(1),
+                measurement_instruction(1, classical_bit=1),
+                ClassicalXor((1,), 2, False).instruction(),
+                replace(toggle, metadata={**toggle.metadata, "conditions": ((0, 0),)}),
+                conditional_instruction("x", 1, classical_bit=2),
+            ),
+        )
+    raise ValueError("invalid IBM qualification probe")
+
+
 def _prepare_ibm_qualification_probe(
     device: _IbmDeviceBinding,
     *,
@@ -135,14 +160,10 @@ def _prepare_ibm_qualification_probe(
     compiler = _prepare_upstream_compiler(
         snapshot, coupling, evaluated_at=now, feedback=mode == "dynamic"
     )
+    source = _ibm_probe_source(mode)
     archive = None
     if mode == "static":
         # Asymmetric result on a reversed physical edge exercises logical bit order.
-        source = CircuitIR(
-            2,
-            (Instruction("x", (0,)), Instruction("cx", (0, 1)), Instruction("x", (0,))),
-            measurements=(MeasurementNode("samples", (0, 1)),),
-        )
         left, right = min(device.cz_edges)
         layout = (right, left)
         word, initial, readout, _ = compiler._compile_word(source, _SEED, layout)
@@ -171,20 +192,6 @@ def _prepare_ibm_qualification_probe(
         )
         widths = {"out": 2}
     else:
-        toggle = ClassicalXor((2,), 2, True).instruction()
-        source = CircuitIR(
-            2,
-            (
-                Instruction("h", (0,)),
-                Instruction("cx", (0, 1)),
-                measurement_instruction(0, classical_bit=0),
-                reset_instruction(1),
-                measurement_instruction(1, classical_bit=1),
-                ClassicalXor((1,), 2, False).instruction(),
-                replace(toggle, metadata={**toggle.metadata, "conditions": ((0, 0),)}),
-                conditional_instruction("x", 1, classical_bit=2),
-            ),
-        )
         validated = _compile_validated_upstream_feedback_device(
             source, compiler, seed=_SEED
         )

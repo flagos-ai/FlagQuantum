@@ -890,6 +890,7 @@ def _bind_qualified_ibm_executor(
     static_snapshot: TargetCapabilitySnapshot | None = None,
     dynamic_snapshot: TargetCapabilitySnapshot | None = None,
     evaluated_at: datetime | None = None,
+    discovered_device: _IbmDeviceBinding | None = None,
 ) -> Iterator[_IbmDeviceBinding]:
     """Bind the current calibration's physical topology to the stable execution facade."""
     from flagquantum.compiler.artifacts.projected_handoff import PROJECTED_TOPOLOGY
@@ -948,7 +949,14 @@ def _bind_qualified_ibm_executor(
                 "IBM Executor qualified target evidence is not current"
             )
 
-    device = client.discover(backend=backend, calibration_id=next(iter(calibrations)))
+    calibration = next(iter(calibrations))
+    device = (
+        client.discover(backend=backend, calibration_id=calibration)
+        if discovered_device is None
+        else discovered_device
+    )
+    if (device.backend, device.calibration_id) != (backend, calibration):
+        raise CapabilityError("IBM discovery does not match the qualified target")
     expected = _probe_device_binding(device)
     if any(
         probe.get(key) != value

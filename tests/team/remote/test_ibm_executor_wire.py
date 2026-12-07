@@ -892,11 +892,66 @@ def test_ibm_probe_cli_exports_only_verified_snapshot(
     journal = tmp_path / "probe.json"
     capability_file = tmp_path / "capabilities.json"
     exported = tmp_path / "qualified.json"
+
+    def dynamic_features(candidate, extensions):
+        from datetime import timedelta
+
+        from flagquantum.compute.remote.package import CloudBackendProfile
+        from flagquantum.core.target_capabilities import FactExposure
+        from flagquantum.runtime.dynamic.conformance import DynamicFeatureSet
+        from flagquantum.runtime.dynamic.remote_capabilities import (
+            dynamic_remote_snapshot,
+        )
+
+        identity = candidate.target_identity
+        profile = CloudBackendProfile(
+            provider=identity.provider,
+            name="ibm_fez",
+            n_qubits=transport.configuration["n_qubits"],
+            supports_dynamic_circuits=True,
+            dynamic_dialect="openqasm3",
+        )
+        declaration = dynamic_remote_snapshot(
+            profile,
+            features=DynamicFeatureSet(
+                "fixture", supported_conditional_gates=("x", "sx", "rz", "cz")
+            ),
+            captured_at=now,
+            ttl=timedelta(minutes=5),
+            provider_version=identity.provider_version,
+            target_revision=identity.target_revision,
+            environment_id=identity.environment_id,
+            evidence_id="fixture-dynamic-results",
+            evidence_sha256="1" * 64,
+            evidence_state="verified",
+        )
+        target_fact = next(
+            fact for fact in declaration.facts if fact.name == "target.class"
+        )
+        return replace(
+            candidate,
+            snapshot_id="",
+            facts=(
+                *candidate.facts,
+                target_fact,
+                replace(
+                    target_fact,
+                    name="dynamic.classical_assignments",
+                    value=("xor", "guarded_xor", "assigned_readout"),
+                    fact_exposure=FactExposure.OBSERVED,
+                ),
+            ),
+            evidence_refs=(*candidate.evidence_refs, declaration.evidence_refs[0]),
+            extensions={**extensions, **declaration.to_dict()["extensions"]},
+        )
+
     now = datetime.now(timezone.utc)
     candidate = _public_ibm_snapshot(transport, now)
     extensions = candidate.to_dict()["extensions"]
     del extensions[_TARGET_EXTENSION]
     candidate = replace(candidate, snapshot_id="", extensions=extensions)
+    if mode == "dynamic":
+        candidate = dynamic_features(candidate, extensions)
     capability_file.write_text(json.dumps(candidate.to_dict()))
 
     def run(*args):
@@ -911,19 +966,36 @@ def test_ibm_probe_cli_exports_only_verified_snapshot(
         "--output",
         str(exported),
     )
-    assert (
-        run(
-            "submit",
-            "--backend",
-            "ibm_fez",
-            "--calibration-id",
-            "cal-ibm",
-            "--mode",
-            mode,
-            *journal_args,
-        )
-        == 0
+    probe_options = (
+        "--backend",
+        "ibm_fez",
+        "--calibration-id",
+        "cal-ibm",
+        "--mode",
+        mode,
+        "--capabilities",
+        str(capability_file),
     )
+    missing_fact = (
+        "dynamic.classical_assignments" if mode == "dynamic" else "limits.maximum_shots"
+    )
+    incomplete = replace(
+        candidate,
+        snapshot_id="",
+        facts=tuple(fact for fact in candidate.facts if fact.name != missing_fact),
+    )
+    capability_file.write_text(json.dumps(incomplete.to_dict()))
+    assert run("check", *probe_options) == 1
+    assert missing_fact in capsys.readouterr().err
+    assert run("submit", *probe_options, *journal_args) == 1
+    assert transport.submissions == 0 and not journal.exists()
+
+    capability_file.write_text(json.dumps(candidate.to_dict()))
+    assert run("check", *probe_options) == 0
+    preview = json.loads(capsys.readouterr().out)
+    assert preview["public_request_checked"] is True
+    assert transport.submissions == 0 and not journal.exists()
+    assert run("submit", *probe_options, *journal_args) == 0
     assert run(*export) == 1 and not exported.exists()
     assert run("resume", *journal_args) == 0
     accepted_record = json.loads(journal.read_text())

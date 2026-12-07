@@ -12,6 +12,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.error import HTTPError
 
+import flagquantum as fq
 from flagquantum.compiler.artifacts.projected_handoff import PROJECTED_TOPOLOGY
 from flagquantum.compiler.artifacts.upstream_static_compilation import (
     _upstream_target_basis,
@@ -25,12 +26,15 @@ from flagquantum.compute.remote.qpu._ibm_executor import (
     _HERON_BASIS,
     _PROVIDER,
     _TARGET_EXTENSION,
+    _bind_qualified_ibm_executor,
     _IbmExecutorClient,
     _probe_device_binding,
+    _verify_probe_job_input,
 )
 from flagquantum.compute.remote.qpu._ibm_qualification import (
     _SHOTS,
     _assess_ibm_probe_rows,
+    _ibm_probe_source,
     _prepare_ibm_qualification_probe,
 )
 from flagquantum.compute.remote.qpu.ibm import _IbmTransport
@@ -183,16 +187,14 @@ def _check_completed_probe(record):
         raise ValueError("The recorded classified rows do not match their digest")
 
 
-def _export_snapshot(client, record, candidate, now):
-    if record["instance_sha256"] != sha256(client.service_crn.encode()).hexdigest():
-        raise ValueError("The probe journal belongs to another IBM instance")
+def _check_snapshot_device(candidate, device, now):
     identity = candidate.target_identity
-    backend, calibration = record["backend"], record["calibration_id"]
+    backend, calibration = device.backend, device.calibration_id
     if (
         identity.provider != _PROVIDER
         or identity.target_id != f"{_PROVIDER}:{backend}"
         or identity.target_revision != calibration
-        or identity.provider_version != record["backend_version"]
+        or identity.provider_version != device.backend_version
     ):
         raise CapabilityError(
             "The capability snapshot identifies a different IBM device or calibration"
@@ -202,6 +204,91 @@ def _export_snapshot(client, record, candidate, now):
     ).executable:
         raise CapabilityError("IBM capability snapshot is not current")
 
+    coupling = CouplingMap(device.qubit_count, sorted(device.cz_edges))
+    if candidate.extensions.get(PROJECTED_TOPOLOGY) != coupling.topology_identity:
+        raise CapabilityError(
+            "IBM device topology differs from the capability snapshot"
+        )
+    if _upstream_target_basis(candidate, coupling, now) != _HERON_BASIS:
+        raise CapabilityError("IBM device basis differs from the capability snapshot")
+
+
+class _CapturedRequestError(Exception):
+    def __init__(self, payload):
+        self.payload = payload
+
+
+class _ReadOnlyPreview:
+    def get_json(self, url, headers, timeout):
+        raise ExecutionError("IBM request preview attempted a provider read")
+
+    def post_form(self, url, payload, headers, timeout):
+        raise ExecutionError("IBM request preview attempted a credential exchange")
+
+    def post_json(self, url, payload, headers, timeout):
+        if not url.endswith("/jobs"):
+            raise ExecutionError("IBM preview attempted an unexpected request")
+        raise _CapturedRequestError(payload)
+
+
+def _check_public_request(client, candidate, device, plan, mode, now):
+    # The SDK-free adapter runs normally, but no execution request can leave
+    # this transport. The optional check can use unqualified capability facts.
+    readonly = replace(client, transport=_ReadOnlyPreview())
+    snapshots = {f"{mode}_snapshot": candidate}
+    try:
+        with _bind_qualified_ibm_executor(
+            readonly,
+            backend=device.backend,
+            evaluated_at=now,
+            discovered_device=device,
+            **snapshots,
+        ):
+            source = _ibm_probe_source(mode)
+            if mode == "static":
+                precision = next(
+                    (
+                        fact.value
+                        for fact in candidate.facts
+                        if fact.name == "precision.effective_dtype"
+                    ),
+                    None,
+                )
+                if precision in ("complex64", "complex128"):
+                    source = replace(source, dtype=precision)
+            fq.run(
+                source,
+                target=candidate.target_identity.target_id,
+                target_qubits=plan.initial_layout if mode == "static" else None,
+                shots=_SHOTS,
+            )
+    except _CapturedRequestError as request:
+        payload = request.payload
+    else:
+        raise ExecutionError(
+            "IBM device request preview did not reach the submission boundary"
+        )
+    if (payload.get("backend"), payload.get("calibration_id")) != (
+        device.backend,
+        device.calibration_id,
+    ):
+        raise ExecutionError("IBM public request does not bind to the calibrated probe")
+    _verify_probe_job_input(payload.get("params"), plan.qpy, _SHOTS)
+
+
+def _executor_contract(calibration):
+    return {
+        "version": _EXECUTOR_VERSION,
+        "physical_isa": True,
+        "ordered_classified_registers": True,
+        "calibration_id": calibration,
+    }
+
+
+def _export_snapshot(client, record, candidate, now):
+    if record["instance_sha256"] != sha256(client.service_crn.encode()).hexdigest():
+        raise ValueError("The probe journal belongs to another IBM instance")
+    backend, calibration = record["backend"], record["calibration_id"]
     device = client.discover(backend=backend, calibration_id=calibration)
     binding = _probe_device_binding(device)
     if (
@@ -212,13 +299,7 @@ def _export_snapshot(client, record, candidate, now):
         raise CapabilityError(
             "Current IBM calibration metadata does not match the probe journal"
         )
-    coupling = CouplingMap(device.qubit_count, sorted(device.cz_edges))
-    if candidate.extensions.get(PROJECTED_TOPOLOGY) != coupling.topology_identity:
-        raise CapabilityError(
-            "IBM device topology differs from the capability snapshot"
-        )
-    if _upstream_target_basis(candidate, coupling, now) != _HERON_BASIS:
-        raise CapabilityError("IBM device basis differs from the capability snapshot")
+    _check_snapshot_device(candidate, device, now)
 
     compiled_at = record.get("probe_compiled_at")
     captured = datetime.fromisoformat(compiled_at) if compiled_at is not None else None
@@ -267,15 +348,14 @@ def _export_snapshot(client, record, candidate, now):
     }
     extensions = candidate.to_dict()["extensions"]
     extensions[_TARGET_EXTENSION] = {
-        "version": _EXECUTOR_VERSION,
-        "physical_isa": True,
-        "ordered_classified_registers": True,
-        "calibration_id": calibration,
+        **_executor_contract(calibration),
         "probe": evidence,
     }
-    return device.compile_snapshot(
+    qualified = device.compile_snapshot(
         replace(candidate, snapshot_id="", extensions=extensions)
     )
+    _check_public_request(client, qualified, device, plan, record["mode"], now)
+    return qualified
 
 
 def _parser():
@@ -287,6 +367,7 @@ def _parser():
         action.add_argument("--calibration-id", required=True)
         action.add_argument("--mode", required=True, choices=("static", "dynamic"))
         action.add_argument("--region", default="us-east", choices=("us-east", "eu-de"))
+        action.add_argument("--capabilities", type=Path)
         if command == "submit":
             action.add_argument("--journal", type=Path, required=True)
     resume = commands.add_parser("resume")
@@ -347,6 +428,20 @@ def main(argv=None, *, environment=None, transport=None):
             client, plan, record = _prepare(
                 client, args.backend, args.calibration_id, args.mode
             )
+            if args.capabilities is not None:
+                candidate = TargetCapabilitySnapshot.from_dict(
+                    json.loads(args.capabilities.read_text(encoding="utf-8"))
+                )
+                now = datetime.now(timezone.utc)
+                device = client.device
+                _check_snapshot_device(candidate, device, now)
+                extensions = candidate.to_dict()["extensions"]
+                extensions[_TARGET_EXTENSION] = _executor_contract(args.calibration_id)
+                preview = device.compile_snapshot(
+                    replace(candidate, snapshot_id="", extensions=extensions)
+                )
+                _check_public_request(client, preview, device, plan, args.mode, now)
+                record["public_request_checked"] = True
             if args.command == "submit":
                 record["instance_sha256"] = sha256(
                     client.service_crn.encode()

@@ -168,6 +168,8 @@ import json
 import os
 from pathlib import Path
 
+import torch
+
 import flagquantum as fq
 from flagquantum.compute.remote.qpu import ibm_executor_target
 from flagquantum.core.target_capabilities import TargetCapabilitySnapshot
@@ -181,11 +183,12 @@ with ibm_executor_target(
     service_crn=os.environ["IBM_QUANTUM_CRN"],
     static_snapshot=static_snapshot,
 ) as target:
-    circuit = fq.Circuit(2).h(0).cx(0, 1)
+    circuit = fq.Circuit(2, dtype=torch.complex128).h(0).cx(0, 1)
     compiled = fq.compile(circuit, target=target)
     result = fq.run(circuit, target=target, outputs=fq.counts(), shots=256)
 ```
 
+Match the circuit dtype to `precision.effective_dtype` in the static snapshot.
 Set `dynamic_snapshot` for mid-circuit measurement and feed-forward. If both
 snapshots are supplied, they must refer to the same calibration. Select
 `region="eu-de"` for a service instance in that region. Entering the context
@@ -202,6 +205,21 @@ operation facts in that snapshot. The probe attests the observed transport and
 readback for its execution mode. The supplied capability facts and validity
 window remain in force.
 
+Before queuing the probe, run a read-only check against the capability file:
+
+```bash
+python tools/validation/qualify_ibm_executor.py check \
+  --backend ibm_fez --calibration-id "$IBM_CALIBRATION_ID" --mode static \
+  --capabilities device-capabilities.json
+```
+
+With `--capabilities`, both `check` and `submit` exercise the public
+`fq.run` compiler, artifact verification, and Executor request encoding before
+the probe is submitted. The preview uses the observed calibration and compares
+the encoded QPY with the probe. It does not send an execution request. Use
+`--mode dynamic` with a snapshot declaring the required feed-forward and
+classical readback capabilities.
+
 After the probe journal is complete, run:
 
 ```bash
@@ -211,9 +229,10 @@ python tools/validation/qualify_ibm_executor.py snapshot \
 ```
 
 The command reads the calibration and the existing job again, verifies the
-physical probe and result rows, and writes a new snapshot. Use that file as
-`static_snapshot` or `dynamic_snapshot` according to the probe mode. The same
-mode, service instance, region and calibration metadata are checked on bind.
+physical probe and result rows, checks the public execution request, and
+writes a new snapshot. Use that file as `static_snapshot` or `dynamic_snapshot`
+according to the probe mode. Binding checks the mode, service instance, region
+and calibration metadata again.
 
 A static circuit with a terminal sampling or counts request can be compiled
 separately and serialized using `CircuitIR.to_json()`. Pass the restored
