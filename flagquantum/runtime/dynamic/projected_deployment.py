@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from os import getpid
 from threading import local
@@ -11,11 +11,13 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from ...compiler.artifacts.upstream_feedback_artifact import (
     _compile_validated_upstream_feedback_device,
+    _ValidatedUpstreamFeedbackDevice,
 )
 from ...compiler.artifacts.upstream_static_compilation import (
     _prepare_upstream_compiler,
     _PreparedUpstreamCompiler,
 )
+from ...compiler.construction.circuit import instruction_parameter_names
 from ...compiler.topology.coupling import CouplingMap
 from ...compiler.topology.directed_topology import DirectedCouplingMap
 from ...compute.remote.package import CloudBackendProfile, DeploymentPackage
@@ -36,6 +38,7 @@ if TYPE_CHECKING:
     from ..results import ExecutionResult
 
 _prepared_feedback_state = local()
+_FEEDBACK_VIEW = "org.flagquantum.target-feedback-compilation-v1"
 
 
 def _prepare_projected_feedback(
@@ -136,19 +139,69 @@ class _ProjectedDeploymentPackage(DeploymentPackage):
         return verified
 
 
-def _create_projected_dynamic_deployment_package(
+def _projected_feedback_source(
+    circuit: CircuitIR, target: _ProjectedDynamicTarget
+) -> CircuitIR:
+    if _FEEDBACK_VIEW not in circuit.metadata:
+        return circuit
+    envelope = circuit.metadata[_FEEDBACK_VIEW]
+    if (
+        not isinstance(envelope, Mapping)
+        or envelope.get("snapshot_id") != target.snapshot.snapshot_id
+    ):
+        raise CapabilityError(
+            "compiled feedback circuit does not match the qualified target snapshot"
+        )
+    try:
+        source = CircuitIR.from_dict(envelope["source"])
+    except (KeyError, ValueError, TypeError) as exc:
+        raise CapabilityError(
+            "compiled feedback circuit has invalid source evidence"
+        ) from exc
+    if _FEEDBACK_VIEW in source.metadata:
+        raise CapabilityError("compiled feedback circuit has nested source evidence")
+    return source
+
+
+def _projected_feedback_view(
     source: CircuitIR,
     target: _ProjectedDynamicTarget,
-    *,
-    name: str,
-    shots: int,
-    metadata: Mapping[str, Any] | None,
-) -> _ProjectedDeploymentPackage:
+    conformance: _ValidatedUpstreamFeedbackDevice,
+    submitted: CircuitIR,
+) -> CircuitIR:
+    replay = conformance.replay
+    result = replace(
+        replay.program,
+        metadata={
+            **replay.program.metadata,
+            _FEEDBACK_VIEW: {
+                "snapshot_id": target.snapshot.snapshot_id,
+                "source": source.to_dict(),
+                "source_content_hash": conformance.source_hash,
+                "device_receipt_identity": conformance.artifact.identity,
+                "initial_layout": replay.initial_layout,
+                "final_layout": replay.final_layout,
+                "branch_traces": replay.branch_traces,
+            },
+        },
+    )
+    if (
+        _FEEDBACK_VIEW in submitted.metadata
+        and submitted.content_hash != result.content_hash
+    ):
+        raise CapabilityError(
+            "compiled feedback circuit does not match native source replay"
+        )
+    return result
+
+
+def _compile_projected_feedback(
+    source: CircuitIR,
+    target: _ProjectedDynamicTarget,
+) -> tuple[_ValidatedUpstreamFeedbackDevice, _ProjectedProgramRequirements]:
     profile, snapshot = target.profile, target.snapshot
     coupling = profile.coupling_map
     target_id = f"{profile.provider.lower()}:{profile.name}"
-    if not isinstance(name, str) or not name.strip():
-        raise ValueError("projected dynamic package requires a name")
     if (
         not isinstance(coupling, (CouplingMap, DirectedCouplingMap))
         or not profile.supports_openqasm
@@ -159,6 +212,17 @@ def _create_projected_dynamic_deployment_package(
         or source.n_wires > profile.n_qubits
     ):
         raise CapabilityError("projected_dynamic_target_incompatible")
+
+    state_dimension = 2**source.n_wires
+    if (
+        source.shape not in ((state_dimension,), (1, state_dimension))
+        or source.metadata.get("batch_size", 1) != 1
+    ):
+        raise ValueError("dynamic hardware deployment requires one circuit")
+    if source.observables or source.measurements:
+        raise CapabilityError("dynamic hardware output must be requested at execution")
+    if instruction_parameter_names(source.instructions):
+        raise ValueError("dynamic deployment requires all parameters to be bound")
 
     classical_width = validate_classical_control(
         source.instructions, n_qubits=source.n_wires
@@ -190,6 +254,25 @@ def _create_projected_dynamic_deployment_package(
 
     compiler = _prepare_projected_feedback(snapshot, coupling, target.evaluated_at)
     conformance = _compile_validated_upstream_feedback_device(source, compiler)
+    return conformance, source_proof
+
+
+def _create_projected_dynamic_deployment_package(
+    source: CircuitIR,
+    target: _ProjectedDynamicTarget,
+    *,
+    name: str,
+    shots: int,
+    metadata: Mapping[str, Any] | None,
+) -> _ProjectedDeploymentPackage:
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("projected dynamic package requires a name")
+    submitted = source
+    source = _projected_feedback_source(submitted, target)
+    conformance, source_proof = _compile_projected_feedback(source, target)
+    if _FEEDBACK_VIEW in submitted.metadata:
+        _projected_feedback_view(source, target, conformance, submitted)
+    profile, snapshot = target.profile, target.snapshot
     artifact = conformance.artifact
     legality = dict(
         target.adapter.preview(

@@ -214,3 +214,10 @@ The command reads the calibration and the existing job again, verifies the
 physical probe and result rows, and writes a new snapshot. Use that file as
 `static_snapshot` or `dynamic_snapshot` according to the probe mode. The same
 mode, service instance, region and calibration metadata are checked on bind.
+
+A dynamic `CircuitIR` can also be passed to `fq.compile(circuit, target=target)`
+inside the context. The returned physical circuit includes the initial layout,
+logical readout order, branch traces and source under
+`org.flagquantum.target-feedback-compilation-v1`. Compilation does not submit a
+job. Running the returned circuit against the same qualified snapshot verifies
+it by replaying the native compilation and returns results in logical order.

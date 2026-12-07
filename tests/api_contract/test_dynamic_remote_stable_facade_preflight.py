@@ -234,3 +234,65 @@ def test_local_dynamic_execution_and_static_remote_dispatch_are_not_reclassified
     result = fq.run(fq.Circuit(1).x(0), target="quafu:Baihua", shots=1024)
 
     assert result is marker
+
+
+def test_qualified_dynamic_compile_preserves_physical_readout_and_checks_replay(
+    monkeypatch,
+):
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    from flagquantum.core.ir import CircuitIR
+    from flagquantum.runtime.dynamic import projected_deployment
+
+    snapshot = _declared_snapshot()
+    profile = CloudBackendProfile(
+        provider=snapshot.target_identity.provider,
+        name="iqm-test-device",
+        n_qubits=8,
+    )
+    qualified = _ProjectedDynamicTarget(profile, snapshot, object(), _AT)
+    target = snapshot.target_identity.target_id
+    source = _feedback_program().to_ir()
+    physical = replace(
+        source,
+        n_wires=8,
+        shape=(256,),
+        instructions=tuple(
+            replace(gate, wires=tuple((5, 2)[wire] for wire in gate.wires))
+            for gate in source.instructions
+        ),
+    )
+    checked = SimpleNamespace(
+        artifact=SimpleNamespace(identity="verified-receipt"),
+        source_hash=source.content_hash,
+        replay=SimpleNamespace(
+            program=physical,
+            initial_layout=(5, 2),
+            final_layout=(2, 5),
+            branch_traces=((((0, 0),), (5, 2), ((5, 2),)),),
+        ),
+    )
+
+    def compile_feedback(circuit, destination):
+        assert circuit.content_hash == source.content_hash and destination is qualified
+        return checked, None
+
+    monkeypatch.setattr(
+        projected_deployment, "_compile_projected_feedback", compile_feedback
+    )
+    with projected_execution._bind_qualified_projected_target(qualified):
+        result = fq.compile(source, target=target)
+        assert result.instructions == physical.instructions
+        migrated = CircuitIR.from_json(result.to_json())
+        envelope = migrated.metadata[projected_deployment._FEEDBACK_VIEW]
+        assert tuple(envelope["final_layout"]) == (2, 5)
+        assert envelope["source_content_hash"] == source.content_hash
+        assert fq.compile(migrated, target=target).content_hash == result.content_hash
+        with pytest.raises(TypeError, match="selects the physical layout"):
+            fq.compile(source, target=target, target_qubits=(2, 5))
+        edited = replace(migrated, instructions=())
+        with pytest.raises(fqe.CapabilityError, match="native source replay"):
+            fq.compile(edited, target=target)
+    with pytest.raises(fqe.CapabilityError, match="requires its qualified target"):
+        fq.run(migrated, target=target, shots=8)

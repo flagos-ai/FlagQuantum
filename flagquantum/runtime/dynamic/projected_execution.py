@@ -58,6 +58,27 @@ def _resolve_qualified_projected_target(
     return None
 
 
+def _is_projected_feedback_view(circuit: object) -> bool:
+    from ...core.ir.circuit import CircuitIR
+    from .projected_deployment import _FEEDBACK_VIEW
+
+    return isinstance(circuit, CircuitIR) and _FEEDBACK_VIEW in circuit.metadata
+
+
+def _compile_projected_dynamic(
+    circuit: CircuitIR, target: _ProjectedDynamicTarget
+) -> CircuitIR:
+    from .projected_deployment import (
+        _compile_projected_feedback,
+        _projected_feedback_source,
+        _projected_feedback_view,
+    )
+
+    source = _projected_feedback_source(circuit, target)
+    conformance, _ = _compile_projected_feedback(source, target)
+    return _projected_feedback_view(source, target, conformance, circuit)
+
+
 def _execute_projected_dynamic(
     circuit: DynamicCircuit | CircuitIR,
     target: _ProjectedDynamicTarget,
@@ -67,6 +88,7 @@ def _execute_projected_dynamic(
     name: str | None,
 ) -> ExecutionResult:
     from .deployment import deploy_dynamic_circuit
+    from .projected_deployment import _projected_feedback_source
 
     if type(shots) is not int or shots <= 0:
         raise ValueError("remote execution shots must be a positive integer")
@@ -75,7 +97,9 @@ def _execute_projected_dynamic(
     from ...core.ir.circuit import CircuitIR
 
     logical_width = (
-        circuit.n_wires if isinstance(circuit, CircuitIR) else circuit.n_qubits
+        _projected_feedback_source(circuit, target).n_wires
+        if isinstance(circuit, CircuitIR)
+        else circuit.n_qubits
     )
     output, wires = _projected_output(outputs, logical_width)
     result = deploy_dynamic_circuit(

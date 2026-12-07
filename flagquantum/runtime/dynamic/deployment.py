@@ -214,22 +214,6 @@ def create_dynamic_deployment_package(
             raise TypeError(
                 "CircuitIR deployment requires a qualified projected target"
             )
-        from ...compiler.construction.circuit import instruction_parameter_names
-
-        if circuit.n_wires > backend.profile.n_qubits:
-            raise CapabilityError("projected_dynamic_target_incompatible")
-        state_dimension = 2**circuit.n_wires
-        if (
-            circuit.shape not in ((state_dimension,), (1, state_dimension))
-            or circuit.metadata.get("batch_size", 1) != 1
-        ):
-            raise ValueError("dynamic hardware deployment requires one circuit")
-        if circuit.observables or circuit.measurements:
-            raise CapabilityError(
-                "dynamic hardware output must be requested at execution"
-            )
-        if instruction_parameter_names(circuit.instructions):
-            raise ValueError("dynamic deployment requires all parameters to be bound")
         return _create_projected_dynamic_deployment_package(
             circuit.validate(), backend, name=name, shots=int(shots), metadata=metadata
         )

@@ -44,6 +44,32 @@ def compile(
 
     ir = import_module(".core.ir.circuit", __package__).ensure_circuit_ir(program)
     if compiler is None or compiler == "flagquantum":
+        dynamic = sys.modules.get("flagquantum.runtime.dynamic.projected_execution")
+        if dynamic is not None and isinstance(target, str):
+            prepared = dynamic._resolve_qualified_projected_target(target)
+            if prepared is not None:
+                from .core.classical.control import is_classical_control_instruction
+
+                if dynamic._is_projected_feedback_view(ir) or any(
+                    instruction.metadata
+                    and is_classical_control_instruction(instruction)
+                    for instruction in ir.instructions
+                ):
+                    if target_qubits is not None:
+                        raise TypeError(
+                            "qualified dynamic compilation selects the physical layout"
+                        )
+                    if getattr(program, "_inputs", None) is not None:
+                        raise ValueError(
+                            "dynamic hardware deployment requires the default |0...0> initial state"
+                        )
+                    return dynamic._compile_projected_dynamic(ir, prepared)
+        if dynamic is not None and dynamic._is_projected_feedback_view(ir):
+            from .errors import CapabilityError
+
+            raise CapabilityError(
+                "compiled feedback circuit requires its qualified target"
+            )
         projected = sys.modules.get("flagquantum.runtime.projected_static_execution")
         qualified = (
             None
@@ -386,6 +412,13 @@ def run(
         if projected is None
         else projected._resolve_qualified_projected_target(target)
     )
+    feedback_view = projected is not None and projected._is_projected_feedback_view(
+        program_or_plan
+    )
+    if feedback_view and qualified_target is None:
+        from .errors import CapabilityError
+
+        raise CapabilityError("compiled feedback circuit requires its qualified target")
     dynamic_ir = None
     if isinstance(program_or_plan, dynamic_circuit_type):
         dynamic_ir = import_module(".core.ir.circuit", __package__).ensure_circuit_ir(
@@ -398,7 +431,7 @@ def run(
             dynamic_ir = program_or_plan
     if dynamic_ir is not None:
         classical_control = import_module(".core.classical.control", __package__)
-        has_dynamic_semantics = any(
+        has_dynamic_semantics = feedback_view or any(
             instruction.metadata
             and classical_control.is_classical_control_instruction(instruction)
             for instruction in dynamic_ir.instructions
