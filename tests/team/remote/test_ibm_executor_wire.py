@@ -815,6 +815,58 @@ def test_public_ibm_static_sampling_compilation_can_round_trip(
     )
 
 
+def test_public_ibm_unitary_compilation_preserves_source_width_on_execution() -> None:
+    import flagquantum as fq
+    from flagquantum.compute.remote import ibm_executor_target
+
+    source = CircuitIR(2, (Instruction("x", (1,)),), dtype="complex128")
+    direct = _ProbeBackend("static")
+    same_binding = _ProbeBackend("static")
+    new_binding = _ProbeBackend("static")
+    snapshot = _public_ibm_snapshot(direct, datetime.now(timezone.utc))
+    credentials = {"token": "fixture-token", "service_crn": "fixture-crn"}
+    layout = (1, 0)
+    with ibm_executor_target(
+        "ibm_fez", **credentials, static_snapshot=snapshot, transport=direct
+    ) as target:
+        expected = fq.run(
+            source, target=target, shots=256, outputs=fq.samples(), target_qubits=layout
+        )
+    with ibm_executor_target(
+        "ibm_fez", **credentials, static_snapshot=snapshot, transport=same_binding
+    ) as target:
+        compiled = fq.compile(source, target=target, target_qubits=layout)
+        assert compiled.n_wires == 3
+        portable = CircuitIR.from_json(compiled.to_json())
+        assert fq.compile(portable, target=target).content_hash == portable.content_hash
+        with pytest.raises(CapabilityError, match="target_qubits conflicts"):
+            fq.run(portable, target=target, shots=256, target_qubits=(0, 1))
+        actual = fq.run(portable, target=target, shots=256, outputs=fq.samples())
+    with ibm_executor_target(
+        "ibm_fez", **credentials, static_snapshot=snapshot, transport=new_binding
+    ) as target:
+        edited = replace(portable, instructions=())
+        with pytest.raises(
+            CapabilityError, match="does not match native source replay"
+        ):
+            fq.run(edited, target=target, shots=256)
+        assert new_binding.request is None
+        replayed = fq.run(portable, target=target, shots=256, outputs=fq.samples())
+    with pytest.raises(CapabilityError, match="requires its qualified target"):
+        fq.run(portable, target=target, shots=256)
+    assert (
+        expected.samples.tolist()
+        == actual.samples.tolist()
+        == replayed.samples.tolist()
+    )
+    assert expected.samples.tolist() == [[0, 1]] * 256
+    assert (
+        direct.request["params"]["quantum_program"]
+        == (same_binding.request["params"]["quantum_program"])
+        == new_binding.request["params"]["quantum_program"]
+    )
+
+
 def test_public_ibm_target_restores_outer_modes_and_clears_unspecified_modes() -> None:
     from flagquantum.compute.remote.qpu import ibm_executor_target
     from flagquantum.runtime.dynamic.projected_execution import (

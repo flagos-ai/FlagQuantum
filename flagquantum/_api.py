@@ -82,6 +82,16 @@ def compile(
             raise CapabilityError(
                 "compiled sampling circuit requires its qualified target"
             )
+        if (
+            target is not None
+            and projected is not None
+            and projected._is_projected_unitary_view(ir)
+        ):
+            from .errors import CapabilityError
+
+            raise CapabilityError(
+                "compiled unitary circuit requires its qualified target"
+            )
         if target is not None or target_qubits is not None:
             raise ValueError(
                 "fq.compile target selection requires a named external compiler; "
@@ -525,6 +535,12 @@ def run(
         from .errors import CapabilityError
 
         raise CapabilityError("compiled sampling circuit requires its qualified target")
+    if static_projected is not None and static_projected._is_projected_unitary_view(
+        program_or_plan
+    ):
+        from .errors import CapabilityError
+
+        raise CapabilityError("compiled unitary circuit requires its qualified target")
 
     if target is not None and separator == ":" and provider_name.lower() == "jiuding":
         from flagquantum.compute.remote.compute.execution import execute_jiuding

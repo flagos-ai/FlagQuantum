@@ -77,6 +77,7 @@ class _StaticTargetBinding:
     target: _ProjectedStaticTarget
     pid: int | None
     sampling_proof: _StaticSamplingProof | None = None
+    unitary_view_hash: str | None = None
 
 
 _bound_static_target: ContextVar[_StaticTargetBinding | None] = ContextVar(
@@ -105,6 +106,7 @@ def _bind_qualified_projected_static_target(
         if binding is not None:
             binding.pid = None
             binding.sampling_proof = None
+            binding.unitary_view_hash = None
         _bound_static_target.reset(token)
 
 
@@ -159,26 +161,38 @@ def _build_projected_static(
 
 
 _STATIC_SAMPLE_VIEW = "org.flagquantum.target-sampling-compilation-v1"
+_STATIC_UNITARY_VIEW = "org.flagquantum.target-unitary-compilation-v1"
 
 
 def _is_projected_sampling_view(program: object) -> bool:
     return isinstance(program, CircuitIR) and _STATIC_SAMPLE_VIEW in program.metadata
 
 
-def _projected_sampling_source(
+def _is_projected_unitary_view(program: object) -> bool:
+    return isinstance(program, CircuitIR) and _STATIC_UNITARY_VIEW in program.metadata
+
+
+def _projected_static_source(
     submitted: CircuitIR,
     target: _ProjectedStaticTarget,
     target_qubits: Sequence[int] | None,
 ) -> tuple[CircuitIR, Sequence[int] | None]:
-    if not _is_projected_sampling_view(submitted):
+    sampling = _is_projected_sampling_view(submitted)
+    unitary = _is_projected_unitary_view(submitted)
+    if not sampling and not unitary:
         return submitted, target_qubits
-    evidence = submitted.metadata[_STATIC_SAMPLE_VIEW]
+    if sampling and unitary:
+        raise CapabilityError("compiled static circuit has conflicting source evidence")
+    view = "sampling" if sampling else "unitary"
+    evidence = submitted.metadata[
+        _STATIC_SAMPLE_VIEW if sampling else _STATIC_UNITARY_VIEW
+    ]
     if (
         not isinstance(evidence, Mapping)
         or evidence.get("snapshot_id") != target.snapshot.snapshot_id
     ):
         raise CapabilityError(
-            "compiled sampling circuit does not match the qualified target snapshot"
+            f"compiled {view} circuit does not match the qualified target snapshot"
         )
     try:
         source = CircuitIR.from_dict(evidence["source"])
@@ -190,13 +204,17 @@ def _projected_sampling_source(
             raise ValueError("invalid requested physical layout")
     except (KeyError, TypeError, ValueError) as exc:
         raise CapabilityError(
-            "compiled sampling circuit has invalid source evidence"
+            f"compiled {view} circuit has invalid source evidence"
         ) from exc
-    if not source.measurements or _is_projected_sampling_view(source):
-        raise CapabilityError("compiled sampling circuit has invalid source evidence")
+    if (
+        bool(source.measurements) != sampling
+        or _is_projected_sampling_view(source)
+        or _is_projected_unitary_view(source)
+    ):
+        raise CapabilityError(f"compiled {view} circuit has invalid source evidence")
     if target_qubits is not None and tuple(target_qubits) != layout:
         raise CapabilityError(
-            "target_qubits conflicts with the compiled sampling circuit"
+            f"target_qubits conflicts with the compiled {view} circuit"
         )
     return source, layout
 
@@ -237,7 +255,7 @@ def _verify_projected_sampling_view(submitted: CircuitIR, verified: CircuitIR) -
         )
 
 
-def _sampling_binding(target: _ProjectedStaticTarget) -> _StaticTargetBinding | None:
+def _static_binding(target: _ProjectedStaticTarget) -> _StaticTargetBinding | None:
     binding = _bound_static_target.get()
     if binding is not None and binding.target is target and binding.pid == getpid():
         return binding
@@ -247,7 +265,7 @@ def _sampling_binding(target: _ProjectedStaticTarget) -> _StaticTargetBinding | 
 def _reuse_projected_sampling_proof(
     view: CircuitIR, target: _ProjectedStaticTarget
 ) -> _StaticSamplingProof | None:
-    binding = _sampling_binding(target)
+    binding = _static_binding(target)
     proof = None if binding is None else binding.sampling_proof
     if proof is not None and view.content_hash == proof.view_hash:
         _check_freshness(target.snapshot, target.evaluated_at)
@@ -263,7 +281,7 @@ def _remember_projected_sampling_proof(
     artifact: ProgramArtifactV3,
     evidence: CompilationEvidenceBundleV5,
 ) -> None:
-    binding = _sampling_binding(target)
+    binding = _static_binding(target)
     if binding is not None:
         # Artifacts and the fingerprint are independent of the mutable CircuitIR view.
         binding.sampling_proof = _StaticSamplingProof(
@@ -282,9 +300,7 @@ def _compile_projected_static(
 ) -> CircuitIR:
     """Compile either terminal sampling or a unitary with restored wire order."""
     submitted = program
-    program, target_qubits = _projected_sampling_source(
-        submitted, target, target_qubits
-    )
+    program, target_qubits = _projected_static_source(submitted, target, target_qubits)
     if program.measurements:
         if submitted is not program and _reuse_projected_sampling_proof(
             submitted, target
@@ -300,13 +316,47 @@ def _compile_projected_static(
             _verify_projected_sampling_view(submitted, view)
         _remember_projected_sampling_proof(view, target, source, artifact, evidence)
         return view
+    return _verified_projected_unitary(submitted, program, target, target_qubits)
+
+
+def _verified_projected_unitary(
+    submitted: CircuitIR,
+    program: CircuitIR,
+    target: _ProjectedStaticTarget,
+    target_qubits: Sequence[int] | None,
+) -> CircuitIR:
     _check_freshness(target.snapshot, target.evaluated_at)
     _check_topology(target.snapshot, target.coupling)
+    binding = _static_binding(target)
+    submitted_hash = None if submitted is program else submitted.content_hash
+    if (
+        submitted_hash is not None
+        and binding is not None
+        and submitted_hash == binding.unitary_view_hash
+    ):
+        return submitted
+    view = _projected_unitary_view(program, target, target_qubits)
+    view_hash = view.content_hash
+    if submitted_hash is not None and submitted_hash != view_hash:
+        raise CapabilityError(
+            "compiled unitary circuit does not match native source replay"
+        )
+    if binding is not None:
+        binding.unitary_view_hash = view_hash
+    return view
+
+
+def _projected_unitary_view(
+    program: CircuitIR,
+    target: _ProjectedStaticTarget,
+    target_qubits: Sequence[int] | None,
+) -> CircuitIR:
     compiler = _prepared_target(target.snapshot, target.coupling, target.evaluated_at)
+    layout = None if target_qubits is None else tuple(target_qubits)
     legalized, initial, final, phase, restore_phase = (
         compiler._compile_restored_unitary(
             replace(program, observables=()),
-            initial_layout=None if target_qubits is None else tuple(target_qubits),
+            initial_layout=layout,
         )
     )
     physical = legalized.program
@@ -318,6 +368,11 @@ def _compile_projected_static(
         observables=program.observables,
         metadata={
             **physical.metadata,
+            _STATIC_UNITARY_VIEW: {
+                "snapshot_id": target.snapshot.snapshot_id,
+                "source": program.to_dict(),
+                "requested_layout": layout,
+            },
             "target_unitary_compilation": {
                 "logical_qubits": tuple(range(program.n_wires)),
                 "workspace_qubits": tuple(range(program.n_wires, width)),
@@ -342,9 +397,10 @@ def _execute_projected_static(
     from ..compute.remote.validation import prepare_artifact_deployment
 
     submitted = program
-    program, target_qubits = _projected_sampling_source(
-        submitted, target, target_qubits
-    )
+    program, target_qubits = _projected_static_source(submitted, target, target_qubits)
+    sampling_view = submitted is not program and bool(program.measurements)
+    if submitted is not program and not sampling_view:
+        _verified_projected_unitary(submitted, program, target, target_qubits)
     if program.measurements:
         measurement = _validate_upstream_sample_source(program)
         transport_placeholder = (
@@ -377,15 +433,13 @@ def _execute_projected_static(
         raise ValueError("remote execution name must be a non-empty string")
     output, wires = _projected_output(outputs, program.n_wires)
     proof = (
-        None
-        if submitted is program
-        else _reuse_projected_sampling_proof(submitted, target)
+        _reuse_projected_sampling_proof(submitted, target) if sampling_view else None
     )
     if proof is None:
         source, compiled, artifact, evidence = _build_projected_static(
             program, target, target_qubits
         )
-        if submitted is not program:
+        if sampling_view:
             view = _projected_sampling_view(
                 program, target, target_qubits, compiled, artifact
             )
