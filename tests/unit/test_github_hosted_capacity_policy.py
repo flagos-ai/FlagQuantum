@@ -22,9 +22,9 @@ WORKFLOWS = ROOT / ".github" / "workflows"
 
 CEILING = 8
 BUCKETS = frozenset(f"flagquantum-gh-{slot}" for slot in range(CEILING))
-TRUSTED_CPU_ROUTE = "${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'flagquantum-cpu-general' || 'ubuntu-latest' }}"
-BW_CPU_ROUTE = "${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'flagquantum-bw1100-cpu' || 'ubuntu-latest' }}"
-A800_CPU_ROUTE = '${{ fromJSON((github.event_name != \'pull_request\' || github.event.pull_request.head.repo.full_name == github.repository) && \'["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]\' || \'["ubuntu-latest"]\') }}'
+TRUSTED_CPU_ROUTE = "${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && 'flagquantum-cpu-general' || 'ubuntu-latest' }}"
+BW_CPU_ROUTE = "${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && 'flagquantum-bw1100-cpu' || 'ubuntu-latest' }}"
+A800_CPU_ROUTE = '${{ fromJSON((needs.prepare-source.outputs.cpu-runner == \'self-hosted\') && \'["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]\' || \'["ubuntu-latest"]\') }}'
 BOUNDED_PYTEST_ADDOPTS = "-n 16 --dist=worksteal --durations=50"
 
 _MATRIX_REFERENCE = re.compile(r"\$\{\{\s*matrix\.([A-Za-z0-9_-]+)\s*\}\}")
@@ -64,8 +64,9 @@ def _groups(job: dict[str, object]) -> set[str]:
     # Evaluate the hosted fallback of both trusted-pool selectors. Their CPU
     # arms have independent groups and do not consume hosted capacity.
     group = re.sub(
-        r"\$\{\{ \(github\.event_name (?:!= 'pull_request' \|\||== 'pull_request' &&) "
-        r"github\.event\.pull_request\.head\.repo\.full_name == github\.repository\) "
+        r"\$\{\{ \((?:github\.event_name (?:!= 'pull_request' \|\||== 'pull_request' &&) "
+        r"github\.event\.pull_request\.head\.repo\.full_name == github\.repository"
+        r"|needs\.prepare-source\.outputs\.cpu-runner == 'self-hosted')\) "
         r"&& format\('(?:a100-cpu|self-hosted)-\{0\}-[a-z0-9-]+-\{1\}', "
         r"github\.run_id, (?:strategy\.job-index \|\| 0|matrix\.shard)\) \|\| 'gh' \}\}",
         "gh",
@@ -282,7 +283,7 @@ def test_migrated_cpu_jobs_keep_frameworks_and_processes_isolated(job: str) -> N
         )
     if job == "coverage-shard":
         assert " ".join(definition["runs-on"].split()) == (
-            '${{ fromJSON( (github.event_name != \'pull_request\' || github.event.pull_request.head.repo.full_name == github.repository) && (matrix.runner && format(\'["self-hosted","linux","x64","flagquantum-cpu","{0}"]\', matrix.runner) || matrix.a800 && \'["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]\' || \'["self-hosted","linux","x64","flagquantum-cpu"]\') || \'["ubuntu-latest"]\' ) }}'
+            '${{ fromJSON( (needs.prepare-source.outputs.cpu-runner == \'self-hosted\') && (matrix.runner && format(\'["self-hosted","linux","x64","flagquantum-cpu","{0}"]\', matrix.runner) || matrix.a800 && \'["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]\' || \'["self-hosted","linux","x64","flagquantum-cpu"]\') || \'["ubuntu-latest"]\' ) }}'
         )
         assert any(
             step.get("uses") == "./.github/actions/offline-cpu"
@@ -535,7 +536,11 @@ def test_python_312_required_check_aggregates_parallel_suites() -> None:
     final = jobs["cpu-core-3-12"]
     assert isinstance(final, dict)
     assert final.get("name") == "cpu-core (3.12)"
-    assert set(final.get("needs", ())) == {"cpu-core-3-12-tests", "cpu-runtime"}
+    assert set(final.get("needs", ())) == {
+        "prepare-source",
+        "cpu-core-3-12-tests",
+        "cpu-runtime",
+    }
     command = "\n".join(
         str(step.get("run", "")) for step in _steps("ci.yml", "cpu-core-3-12")
     )

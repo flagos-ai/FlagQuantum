@@ -221,7 +221,20 @@ def _is_self_hosted(job: dict[str, object]) -> bool:
     )
 
 
-def _allows_untrusted_code(job: dict[str, object], reaching: frozenset[str]) -> bool:
+_ORIGINAL_CPU_GUARD = "github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository"
+_APPROVED_CPU_GUARD = "needs.prepare-source.outputs.cpu-runner == 'self-hosted'"
+
+
+def _approved_cpu_route(route: str) -> str:
+    return route.replace(_ORIGINAL_CPU_GUARD, _APPROVED_CPU_GUARD)
+
+
+def _allows_untrusted_code(
+    job: dict[str, object],
+    reaching: frozenset[str],
+    *,
+    allow_approved_cpu: bool = False,
+) -> bool:
     if not _is_self_hosted(job):
         return False
     if (
@@ -230,12 +243,25 @@ def _allows_untrusted_code(job: dict[str, object], reaching: frozenset[str]) -> 
         and job.get("if") == PREWARM_CPU_GUARD
     ):
         return False
+    route = job.get("runs-on")
+    needs = job.get("needs")
+    if (
+        allow_approved_cpu
+        and isinstance(route, str)
+        and (
+            needs == "prepare-source"
+            or isinstance(needs, list)
+            and "prepare-source" in needs
+        )
+    ):
+        route = route.replace(_APPROVED_CPU_GUARD, _ORIGINAL_CPU_GUARD)
     return not (
         reaching == frozenset({"pull_request"})
-        and job.get("runs-on")
+        and route
         in (
             TRUSTED_CPU_ROUTE,
             ENTRY_CPU_ROUTE,
+            TRUSTED_CPU_ROUTE.replace("flagquantum-a100-cpu", "flagquantum-bw1100-cpu"),
             PORTABLE_CPU_ROUTE,
             A800_CPU_ROUTE,
             PREINSTALLED_A800_CPU_ROUTE,
@@ -405,7 +431,9 @@ def test_pull_requests_only_reach_provisioned_or_guarded_jobs() -> None:
     for name, (path, reaching) in sorted(_untrusted_workflow_jobs().items()):
         for job, definition in _jobs(path).items():
             if _is_self_hosted(definition):
-                if not _allows_untrusted_code(definition, reaching):
+                if not _allows_untrusted_code(
+                    definition, reaching, allow_approved_cpu=name == "ci.yml"
+                ):
                     continue
                 if name == "local-gpu.yml" and job in manual_pool_inputs:
                     pool_input = manual_pool_inputs[job]
@@ -498,31 +526,26 @@ def test_cpu_route_rejects_missing_guards_and_other_untrusted_events(
         )
 
 
-def test_dedicated_cpu_lanes_keep_fork_code_on_hosted_runners() -> None:
+def test_dedicated_cpu_lanes_require_the_approved_source_route() -> None:
     jobs = _jobs(WORKFLOWS / "ci.yml")
-    planning = jobs["coverage-plan"]
-    assert planning["runs-on"] == PROVISIONED_BW1100_CPU_ROUTE
-    assert not _allows_untrusted_code(planning, frozenset({"pull_request"}))
-    for name in ("cpu-core", "cpu-core-3-12-tests", "cpu-runtime"):
-        assert jobs[name]["runs-on"] == (
-            QUALIFIED_RUNTIME_CPU_ROUTE
-            if name == "cpu-runtime"
-            else (
-                QUALIFIED_CORE_CPU_ROUTE
-                if name == "cpu-core"
-                else QUALIFIED_CORE_312_CPU_ROUTE
-            )
+    routes = {
+        "coverage-plan": PROVISIONED_BW1100_CPU_ROUTE,
+        "cpu-core": QUALIFIED_CORE_CPU_ROUTE,
+        "cpu-core-3-12-tests": QUALIFIED_CORE_312_CPU_ROUTE,
+        "cpu-runtime": QUALIFIED_RUNTIME_CPU_ROUTE,
+        "coverage-shard": HEAVY_COVERAGE_CPU_ROUTE,
+        "triton-optional": MC550_CPU_ROUTE,
+    }
+    reaching = frozenset({"pull_request"})
+    for name, route in routes.items():
+        job = jobs[name]
+        assert job["runs-on"] == _approved_cpu_route(route)
+        assert _is_self_hosted(job)
+        assert not _allows_untrusted_code(job, reaching, allow_approved_cpu=True)
+        assert _allows_untrusted_code(job, reaching)
+        assert _allows_untrusted_code(
+            {**job, "needs": []}, reaching, allow_approved_cpu=True
         )
-        assert _is_self_hosted(jobs[name])
-        assert not _allows_untrusted_code(jobs[name], frozenset({"pull_request"}))
-    coverage = jobs["coverage-shard"]
-    assert coverage["runs-on"] == HEAVY_COVERAGE_CPU_ROUTE
-    assert _is_self_hosted(coverage)
-    assert not _allows_untrusted_code(coverage, frozenset({"pull_request"}))
-    triton = jobs["triton-optional"]
-    assert triton["runs-on"] == MC550_CPU_ROUTE
-    assert _is_self_hosted(triton)
-    assert not _allows_untrusted_code(triton, frozenset({"pull_request"}))
 
 
 def test_cpu_image_qualification_rejects_forks_and_unprovisioned_hardware() -> None:
