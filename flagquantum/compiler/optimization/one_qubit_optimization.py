@@ -87,8 +87,9 @@ from dataclasses import replace
 from importlib import import_module
 from typing import Any, cast
 
-from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.operators.schema import canonical_opcode
+
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 
 from ..synthesis.rotations._static_angle import static_real_angle
 from .one_qubit_synthesis import (

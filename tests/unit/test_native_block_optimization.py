@@ -11,19 +11,9 @@ from operator import setitem
 
 import pytest
 import torch
-
-from flagquantum.compiler.lowering import native_block_optimization as blocks
-from flagquantum.compiler.lowering.native_gate_legalization import (
-    NativeGateLegalizationError,
-    NativeGateLegalizationResult,
-    legalize_native_gates,
-)
-from flagquantum.compiler.optimization import _cz_blocks
 from flagquantum.compiler.optimization.two_qubit_synthesis import synthesize_two_qubit
 from flagquantum.compiler.routing import CouplingMap
-from flagquantum.compiler.topology import topology_legalization as routing
 from flagquantum.core._compilation_evidence_v4 import BlockRewriteEvidence
-from flagquantum.core.ir import CircuitIR, Instruction, MeasurementNode, ObservableNode
 from flagquantum.core.parameters import Parameter
 from flagquantum.core.target_capabilities import (
     CapabilityFact,
@@ -37,6 +27,16 @@ from flagquantum.core.target_capabilities import (
     TargetIdentity,
 )
 from flagquantum.simulation.gate_matrix import gate_matrix
+
+from flagquantum.compiler.lowering import native_block_optimization as blocks
+from flagquantum.compiler.lowering.native_gate_legalization import (
+    NativeGateLegalizationError,
+    NativeGateLegalizationResult,
+    legalize_native_gates,
+)
+from flagquantum.compiler.optimization import _cz_blocks
+from flagquantum.compiler.topology import topology_legalization as routing
+from flagquantum.core.ir import CircuitIR, Instruction, MeasurementNode, ObservableNode
 
 pytestmark = pytest.mark.unit
 _NOW = datetime(2026, 11, 19, tzinfo=timezone.utc)

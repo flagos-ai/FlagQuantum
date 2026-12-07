@@ -124,9 +124,12 @@ def evaluate_dynamic_remote_preflight(
     if not isinstance(circuit, DynamicCircuit):
         raise TypeError("circuit must be a DynamicCircuit")
     return _evaluate_dynamic_remote_preflight(
-        target=target, snapshot=snapshot, evaluated_at=evaluated_at,
+        target=target,
+        snapshot=snapshot,
+        evaluated_at=evaluated_at,
         derive_requirements=lambda: dynamic_remote_requirements(
-            circuit, require_mid_circuit_measurements=require_mid_circuit_measurements,
+            circuit,
+            require_mid_circuit_measurements=require_mid_circuit_measurements,
         ),
     )
 

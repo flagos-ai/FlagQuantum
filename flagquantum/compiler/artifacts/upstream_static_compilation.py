@@ -17,14 +17,21 @@ from ...core.ir.circuit import CircuitIR, Instruction
 from ...core.operators.schema import OPERATOR_SCHEMAS, get_operator_schema
 from ...core.target_capabilities import TargetCapabilitySnapshot
 from ..formats.openqasm import emit_openqasm
-from ..formats.target_emission import EMISSION_PROFILES, TargetEmissionResult, _bind_emission
+from ..formats.target_emission import (
+    EMISSION_PROFILES,
+    TargetEmissionResult,
+    _bind_emission,
+)
 from ..lowering.native_gate_legalization import (
     _native_descriptors,
     _supports_opcode,
     legalize_native_gates,
 )
 from ..lowering.operator_lowering import DEFAULT_LOWERING_REGISTRY
-from ..lowering.target_legalization import TargetLegalizationResult, _finalize_target_legalization
+from ..lowering.target_legalization import (
+    TargetLegalizationResult,
+    _finalize_target_legalization,
+)
 from ..optimization.one_qubit_optimization import _scalar_angle
 from ..topology.coupling import CouplingMap
 from ..topology.directed_topology import DirectedCouplingMap
@@ -46,7 +53,9 @@ _UNAVAILABLE_WIRES = "org.flagquantum.projected-unavailable-wires-v1"
 _DEVICE_GATE = Struct("<BIId")
 _DEVICE_OPCODE = dict(zip(b"RZSXCP", ("rx", "rz", "sx", "x", "cx", "cz"), strict=True))
 _UNITARY_PARAMETER_NAMES = {
-    opcode: schema.parameters for opcode, schema in OPERATOR_SCHEMAS.items() if schema.unitary
+    opcode: schema.parameters
+    for opcode, schema in OPERATOR_SCHEMAS.items()
+    if schema.unitary
 }
 
 _FeedbackGate = tuple[tuple[str, tuple[int, ...], tuple[float, ...]], int | None]
@@ -56,7 +65,9 @@ _FeedbackPredicate = tuple[tuple[tuple[int, bool], ...], ...]
 _FeedbackWord = list[tuple[_FeedbackPredicate | None, list[_FeedbackOperation]]]
 _MatrixValues = list[list[complex]]
 _FeedbackInputOperation = _FeedbackOperation | tuple[tuple[int, ...], _MatrixValues]
-_FeedbackInputWord = list[tuple[_FeedbackPredicate | None, list[_FeedbackInputOperation]]]
+_FeedbackInputWord = list[
+    tuple[_FeedbackPredicate | None, list[_FeedbackInputOperation]]
+]
 _NativeBranchTrace = tuple[list[tuple[int, int]], list[int], list[tuple[int, int]]]
 
 
@@ -64,11 +75,14 @@ def _upstream_matrix_values(instruction: Instruction) -> _MatrixValues:
     import torch
 
     if instruction.params or not 1 <= len(instruction.wires) <= 2:
-        raise ValueError("upstream unitary requires one or two operands and no parameters")
+        raise ValueError(
+            "upstream unitary requires one or two operands and no parameters"
+        )
     dimension = 2 ** len(instruction.wires)
     try:
         tensor = torch.as_tensor(
-            getattr(instruction.matrix, "tensor", instruction.matrix), dtype=torch.complex128,
+            getattr(instruction.matrix, "tensor", instruction.matrix),
+            dtype=torch.complex128,
         )
     except (TypeError, ValueError, RuntimeError) as error:
         raise ValueError("invalid upstream unitary matrix") from error
@@ -82,26 +96,39 @@ def _upstream_gate_operands(
     instruction: Instruction,
 ) -> tuple[str, tuple[int, ...], tuple[float, ...]]:
     """Encode a bound unitary after its caller validates contextual metadata."""
-    schema = OPERATOR_SCHEMAS.get(instruction.name) or get_operator_schema(instruction.name)
+    schema = OPERATOR_SCHEMAS.get(instruction.name) or get_operator_schema(
+        instruction.name
+    )
     if schema is None or not schema.unitary or instruction.matrix is not None:
-        raise ArtifactCompilationError(f"unsupported upstream source instruction: {instruction.name}")
-    if len(instruction.wires) != schema.arity or len(instruction.params) != len(schema.parameters):
-        raise ArtifactCompilationError(f"invalid operands for upstream instruction: {instruction.name}")
+        raise ArtifactCompilationError(
+            f"unsupported upstream source instruction: {instruction.name}"
+        )
+    if len(instruction.wires) != schema.arity or len(instruction.params) != len(
+        schema.parameters
+    ):
+        raise ArtifactCompilationError(
+            f"invalid operands for upstream instruction: {instruction.name}"
+        )
     angles = []
     for name in schema.parameters:
         value = instruction.params.get(name)
         angle = value if type(value) is float else _scalar_angle(value)
         if angle is None or not isfinite(angle):
-            raise ArtifactCompilationError("upstream compilation requires finite bound angles")
+            raise ArtifactCompilationError(
+                "upstream compilation requires finite bound angles"
+            )
         angles.append(angle)
     return schema.opcode, instruction.wires, tuple(angles)
 
 
 class _NativePreparedTarget(Protocol):
     def compile_feedback(
-        self, word: _FeedbackInputWord, logical_width: int, classical_width: int, seed: int,
-    ) -> tuple[_FeedbackWord, list[int], list[int], list[_NativeBranchTrace]]:
-        ...
+        self,
+        word: _FeedbackInputWord,
+        logical_width: int,
+        classical_width: int,
+        seed: int,
+    ) -> tuple[_FeedbackWord, list[int], list[int], list[_NativeBranchTrace]]: ...
 
     def compile_device_circuit(
         self,
@@ -111,8 +138,7 @@ class _NativePreparedTarget(Protocol):
         seed: int,
         initial_layout: tuple[int, ...] | None,
         matrix_values: Callable[[Instruction], _MatrixValues],
-    ) -> tuple[bytes, list[int], list[int], float]:
-        ...
+    ) -> tuple[bytes, list[int], list[int], float]: ...
 
 
 @dataclass(frozen=True)
@@ -150,16 +176,23 @@ class _UpstreamSampleCompilation:
     @cached_property
     def device_evidence(self) -> tuple[TargetEmissionResult, TargetConformanceResult]:
         """Bind the ordinary emission records to the verified projected payload."""
-        return self._evidence_from_replay(self.verify(self.openqasm, use_native_word=True))
+        return self._evidence_from_replay(
+            self.verify(self.openqasm, use_native_word=True)
+        )
 
     def _evidence_from_replay(
-        self, replay: CircuitIR,
+        self,
+        replay: CircuitIR,
     ) -> tuple[TargetEmissionResult, TargetConformanceResult]:
         emission = _bind_emission(
-            self.legalization, EMISSION_PROFILES["openqasm-3.0"], self.openqasm,
+            self.legalization,
+            EMISSION_PROFILES["openqasm-3.0"],
+            self.openqasm,
             self.legalization.native_gate_legalization.source_content_hash,
         )
-        return emission, _record_target_conformance(emission, replay, projected_readout=True)
+        return emission, _record_target_conformance(
+            emission, replay, projected_readout=True
+        )
 
     def verify(self, text: str, *, use_native_word: bool = False) -> CircuitIR:
         physical = self.legalization.program
@@ -168,9 +201,14 @@ class _UpstreamSampleCompilation:
             or physical.measurements[0].kind != "samples"
             or physical.measurements[0].wires != self.final_layout
         ):
-            raise ArtifactCompilationError("projected readout does not match the legalized program")
+            raise ArtifactCompilationError(
+                "projected readout does not match the legalized program"
+            )
         replay = _parse_openqasm(
-            text, profile="openqasm-3.0", template=physical, result_wires=self.final_layout,
+            text,
+            profile="openqasm-3.0",
+            template=physical,
+            result_wires=self.final_layout,
             expected_native=physical.instructions if use_native_word else None,
         )
         if replay.instructions != physical.instructions:
@@ -186,7 +224,9 @@ def _validate_upstream_sample_source(source: CircuitIR) -> None:
         or measurements[0].wires != tuple(range(source.n_wires))
         or measurements[0].metadata
     ):
-        raise ArtifactCompilationError("upstream sampling requires ordered full-register samples")
+        raise ArtifactCompilationError(
+            "upstream sampling requires ordered full-register samples"
+        )
 
 
 def _upstream_sample_program(
@@ -198,7 +238,9 @@ def _upstream_sample_program(
     return replace(
         source,
         n_wires=physical_width,
-        shape=source.shape if physical_width == source.n_wires else (2**physical_width,),
+        shape=(
+            source.shape if physical_width == source.n_wires else (2**physical_width,)
+        ),
         instructions=instructions,
         measurements=(replace(source.measurements[0], wires=final_layout),),
     )
@@ -226,22 +268,44 @@ class _PreparedUpstreamCompiler:
     ) -> _UpstreamStaticCompilation:
         source = self._source_circuit(source)
         if source.n_wires != self.coupling.n_qubits:
-            raise ArtifactCompilationError("restored upstream compilation requires equal widths")
+            raise ArtifactCompilationError(
+                "restored upstream compilation requires equal widths"
+            )
         source_hash = source.content_hash
-        legalization, initial, final, phase, restoration_phase = self._compile_restored_unitary(
-            source, seed=seed, initial_layout=initial_layout,
+        legalization, initial, final, phase, restoration_phase = (
+            self._compile_restored_unitary(
+                source,
+                seed=seed,
+                initial_layout=initial_layout,
+            )
         )
         emission, conformance = _emit_and_verify_native_openqasm3(
             legalization,
             fresh_circuit_hash=legalization.native_gate_legalization.source_content_hash,
         )
         executable = _build_verified_target_artifact(
-            legalization, emission, conformance, producer=producer, physical_plan=None,
+            legalization,
+            emission,
+            conformance,
+            producer=producer,
+            physical_plan=None,
         )
-        if not isinstance(executable, ProgramArtifactV2) or source.content_hash != source_hash:
-            raise ArtifactCompilationError("upstream compilation source or output changed")
+        if (
+            not isinstance(executable, ProgramArtifactV2)
+            or source.content_hash != source_hash
+        ):
+            raise ArtifactCompilationError(
+                "upstream compilation source or output changed"
+            )
         return _UpstreamStaticCompilation(
-            source_hash, initial, final, phase, legalization, emission, conformance, executable,
+            source_hash,
+            initial,
+            final,
+            phase,
+            legalization,
+            emission,
+            conformance,
+            executable,
             restoration_global_phase=restoration_phase,
         )
 
@@ -251,26 +315,42 @@ class _PreparedUpstreamCompiler:
         *,
         seed: int = 19,
         initial_layout: tuple[int, ...] | None = None,
-    ) -> tuple[TargetLegalizationResult, tuple[int, ...], tuple[int, ...], float, float]:
+    ) -> tuple[
+        TargetLegalizationResult, tuple[int, ...], tuple[int, ...], float, float
+    ]:
         """Return a native unitary word on canonical logical slots and its scalar phase."""
         source = self._source_circuit(source)
-        if self.active_slots is not None and not set(range(source.n_wires)).issubset(self.active_slots):
-            raise ArtifactCompilationError("a canonical unitary slot is unavailable on the physical target")
+        if self.active_slots is not None and not set(range(source.n_wires)).issubset(
+            self.active_slots
+        ):
+            raise ArtifactCompilationError(
+                "a canonical unitary slot is unavailable on the physical target"
+            )
         word, initial, final, phase = self._compile_word(source, seed, initial_layout)
         try:
             entry_layout = _complete_restorable_layout(initial, self.weak_coupling)
             exit_layout = _complete_restorable_layout(final, self.weak_coupling)
-            entry_swaps = tuple(reversed(restore_swaps(entry_layout, self.weak_coupling)))
+            entry_swaps = tuple(
+                reversed(restore_swaps(entry_layout, self.weak_coupling))
+            )
             exit_swaps = restore_swaps(exit_layout, self.weak_coupling)
         except ValueError as error:
             raise ArtifactCompilationError(str(error)) from error
-        instructions, entry_phase = _restore_word_with_phase(self.coupling, self.basis, entry_swaps)
-        exit_word, exit_phase = _restore_word_with_phase(self.coupling, self.basis, exit_swaps)
+        instructions, entry_phase = _restore_word_with_phase(
+            self.coupling, self.basis, entry_swaps
+        )
+        exit_word, exit_phase = _restore_word_with_phase(
+            self.coupling, self.basis, exit_swaps
+        )
         instructions.extend(word)
         instructions.extend(exit_word)
         width = self.coupling.n_qubits
-        shape = source.shape if width == source.n_wires else (*source.shape[:-1], 2**width)
-        physical = replace(source, n_wires=width, shape=shape, instructions=tuple(instructions))
+        shape = (
+            source.shape if width == source.n_wires else (*source.shape[:-1], 2**width)
+        )
+        physical = replace(
+            source, n_wires=width, shape=shape, instructions=tuple(instructions)
+        )
         return self._legalize(physical), initial, final, phase, entry_phase + exit_phase
 
     def compile_samples(
@@ -284,13 +364,20 @@ class _PreparedUpstreamCompiler:
         source = self._source_circuit(source)
         _validate_upstream_sample_source(source)
         source_hash = source.content_hash
-        instructions, initial, final, phase = self._compile_word(source, seed, initial_layout)
+        instructions, initial, final, phase = self._compile_word(
+            source, seed, initial_layout
+        )
         physical = _upstream_sample_program(
-            source, self.coupling.n_qubits, final, tuple(instructions),
+            source,
+            self.coupling.n_qubits,
+            final,
+            tuple(instructions),
         )
         legalization = self._legalize(physical)
         text = emit_openqasm(physical, version=3.0, result_qubits=final)
-        result = _UpstreamSampleCompilation(source_hash, initial, final, phase, legalization, text)
+        result = _UpstreamSampleCompilation(
+            source_hash, initial, final, phase, legalization, text
+        )
         # The device record and the sample receipt share the same strict parse.
         _ = result.device_evidence
         if source.content_hash != source_hash:
@@ -301,13 +388,20 @@ class _PreparedUpstreamCompiler:
         if isinstance(source, ProgramArtifactV2):
             source = _read_bound_circuit_artifact(source)
         if not isinstance(source, CircuitIR):
-            raise TypeError("upstream compilation requires a circuit or a circuit artifact")
+            raise TypeError(
+                "upstream compilation requires a circuit or a circuit artifact"
+            )
         if source.n_wires > self.coupling.n_qubits:
-            raise ArtifactCompilationError("logical width exceeds the upstream physical target")
+            raise ArtifactCompilationError(
+                "logical width exceeds the upstream physical target"
+            )
         return source
 
     def _compile_word(
-        self, source: CircuitIR, seed: int, initial_layout: tuple[int, ...] | None,
+        self,
+        source: CircuitIR,
+        seed: int,
+        initial_layout: tuple[int, ...] | None,
     ) -> tuple[list[Instruction], tuple[int, ...], tuple[int, ...], float]:
         if type(seed) is not int or not 0 <= seed < 2**64:
             raise ValueError("compiler seed must be an unsigned 64-bit integer")
@@ -323,51 +417,83 @@ class _PreparedUpstreamCompiler:
         native_layout = initial_layout
         if slots is not None:
             if source.n_wires > len(slots):
-                raise ArtifactCompilationError("logical width exceeds the active physical target")
+                raise ArtifactCompilationError(
+                    "logical width exceeds the active physical target"
+                )
             if initial_layout is not None:
                 indices = {physical: compact for compact, physical in enumerate(slots)}
                 try:
                     native_layout = tuple(indices[wire] for wire in initial_layout)
                 except KeyError as error:
-                    raise ArtifactCompilationError("initial layout selects an unavailable physical slot") from error
+                    raise ArtifactCompilationError(
+                        "initial layout selects an unavailable physical slot"
+                    ) from error
         try:
-            gates, initial_slots, final_slots, phase = self.native.compile_device_circuit(
-                source, _UNITARY_PARAMETER_NAMES, _scalar_angle, seed, native_layout,
-                _upstream_matrix_values,
+            gates, initial_slots, final_slots, phase = (
+                self.native.compile_device_circuit(
+                    source,
+                    _UNITARY_PARAMETER_NAMES,
+                    _scalar_angle,
+                    seed,
+                    native_layout,
+                    _upstream_matrix_values,
+                )
             )
-            initial = tuple(initial_slots) if slots is None else tuple(slots[index] for index in initial_slots)
-            final = tuple(final_slots) if slots is None else tuple(slots[index] for index in final_slots)
+            initial = (
+                tuple(initial_slots)
+                if slots is None
+                else tuple(slots[index] for index in initial_slots)
+            )
+            final = (
+                tuple(final_slots)
+                if slots is None
+                else tuple(slots[index] for index in final_slots)
+            )
             if any(
                 len(layout) != source.n_wires
                 or len(set(layout)) != len(layout)
                 or any(not 0 <= slot < self.coupling.n_qubits for slot in layout)
                 for layout in (initial, final)
             ):
-                raise ValueError("upstream compiler returned an invalid logical-to-physical layout")
+                raise ValueError(
+                    "upstream compiler returned an invalid logical-to-physical layout"
+                )
             if initial_layout is not None and initial != initial_layout:
-                raise ValueError("upstream compiler changed the requested initial layout")
+                raise ValueError(
+                    "upstream compiler changed the requested initial layout"
+                )
         except (IndexError, OverflowError, RuntimeError, ValueError) as error:
             raise ArtifactCompilationError(str(error)) from error
         if not isfinite(phase):
-            raise ArtifactCompilationError("upstream compilation returned a nonfinite phase")
+            raise ArtifactCompilationError(
+                "upstream compilation returned a nonfinite phase"
+            )
 
         instructions = []
         if len(gates) % _DEVICE_GATE.size:
-            raise ArtifactCompilationError("upstream compiler emitted an incomplete gate")
+            raise ArtifactCompilationError(
+                "upstream compiler emitted an incomplete gate"
+            )
         for tag, left, right, angle in _DEVICE_GATE.iter_unpack(gates):
             opcode = _DEVICE_OPCODE.get(tag)
             if opcode is None or opcode not in self.basis:
-                raise ArtifactCompilationError("upstream compiler emitted an unsupported gate")
+                raise ArtifactCompilationError(
+                    "upstream compiler emitted an unsupported gate"
+                )
             if slots is not None:
                 left = slots[left]
             if opcode in ("cx", "cz"):
                 if slots is not None:
                     right = slots[right]
                 if not self.coupling.has_edge(left, right):
-                    raise ArtifactCompilationError("upstream compiler emitted an unsupported edge")
+                    raise ArtifactCompilationError(
+                        "upstream compiler emitted an unsupported edge"
+                    )
                 instructions.append(Instruction(opcode, (left, right)))
             elif opcode in ("rx", "rz"):
-                instructions.append(Instruction(opcode, (left,), params={"theta": angle}))
+                instructions.append(
+                    Instruction(opcode, (left,), params={"theta": angle})
+                )
             else:
                 instructions.append(Instruction(opcode, (left,)))
         return instructions, initial, final, phase
@@ -385,10 +511,15 @@ def _legalize_upstream_output(
     if native.program is not output:
         raise ArtifactCompilationError("upstream output is outside the target gate set")
     return _finalize_target_legalization(
-        output, backend="qasm", snapshot=snapshot,
-        registry=DEFAULT_LOWERING_REGISTRY, evaluated_at=evaluated_at,
-        max_schedule_depth=None, topology_legalization=None,
-        native_gate_legalization=native, fresh_circuit_hash=native.source_content_hash,
+        output,
+        backend="qasm",
+        snapshot=snapshot,
+        registry=DEFAULT_LOWERING_REGISTRY,
+        evaluated_at=evaluated_at,
+        max_schedule_depth=None,
+        topology_legalization=None,
+        native_gate_legalization=native,
+        fresh_circuit_hash=native.source_content_hash,
     )
 
 
@@ -400,7 +531,9 @@ def _restore_word(
     return _restore_word_with_phase(coupling, basis, swaps)[0]
 
 
-def _complete_restorable_layout(layout: tuple[int, ...], coupling: CouplingMap) -> tuple[int, ...]:
+def _complete_restorable_layout(
+    layout: tuple[int, ...], coupling: CouplingMap
+) -> tuple[int, ...]:
     """Pair unused workspace slots in the same connected component."""
     width = coupling.n_qubits
     if len(layout) == width:
@@ -424,7 +557,9 @@ def _complete_restorable_layout(layout: tuple[int, ...], coupling: CouplingMap) 
     for slot in range(width):
         if slot not in placed:
             spare[components[slot]].append(slot)
-    return layout + tuple(spare[components[wire]].popleft() for wire in range(len(layout), width))
+    return layout + tuple(
+        spare[components[wire]].popleft() for wire in range(len(layout), width)
+    )
 
 
 def _restore_word_with_phase(
@@ -449,10 +584,11 @@ def _restore_word_with_phase(
                 instructions.append(Instruction("cx", (control, target)))
             else:
                 if not coupling.has_edge(target, control):
-                    raise ArtifactCompilationError("restore SWAP has no physical CX edge")
-                hadamards = (
-                    _native_hadamard(control, pulse=True)
-                    + _native_hadamard(target, pulse=True)
+                    raise ArtifactCompilationError(
+                        "restore SWAP has no physical CX edge"
+                    )
+                hadamards = _native_hadamard(control, pulse=True) + _native_hadamard(
+                    target, pulse=True
                 )
                 instructions.extend(hadamards)
                 instructions.append(Instruction("cx", (target, control)))
@@ -464,8 +600,14 @@ def _restore_word_with_phase(
 
 def _native_hadamard(wire: int, *, pulse: bool) -> list[Instruction]:
     half_turn = {"theta": pi / 2}
-    middle = Instruction("sx", (wire,)) if pulse else Instruction("rx", (wire,), half_turn)
-    return [Instruction("rz", (wire,), half_turn), middle, Instruction("rz", (wire,), half_turn)]
+    middle = (
+        Instruction("sx", (wire,)) if pulse else Instruction("rx", (wire,), half_turn)
+    )
+    return [
+        Instruction("rz", (wire,), half_turn),
+        middle,
+        Instruction("rz", (wire,), half_turn),
+    ]
 
 
 def _upstream_target_basis(
@@ -476,8 +618,13 @@ def _upstream_target_basis(
     if not isinstance(coupling, (CouplingMap, DirectedCouplingMap)):
         raise TypeError("upstream compilation requires a coupling map")
     descriptors = _native_descriptors(snapshot, evaluated_at=evaluated_at)
-    bases = (_DIRECTED_PULSE,) if isinstance(coupling, DirectedCouplingMap) else (
-        _ROTATIONAL, _SYMMETRIC_PULSE,
+    bases = (
+        (_DIRECTED_PULSE,)
+        if isinstance(coupling, DirectedCouplingMap)
+        else (
+            _ROTATIONAL,
+            _SYMMETRIC_PULSE,
+        )
     )
     for basis in bases:
         if descriptors.keys() == frozenset(basis) and all(
@@ -500,17 +647,30 @@ def _prepare_upstream_compiler(
     unavailable = snapshot.extensions.get(_UNAVAILABLE_WIRES, ())
     if (
         not isinstance(unavailable, tuple)
-        or any(type(wire) is not int or not 0 <= wire < coupling.n_qubits for wire in unavailable)
+        or any(
+            type(wire) is not int or not 0 <= wire < coupling.n_qubits
+            for wire in unavailable
+        )
         or tuple(sorted(set(unavailable))) != unavailable
     ):
-        raise ArtifactCompilationError("invalid unavailable physical slots in target snapshot")
+        raise ArtifactCompilationError(
+            "invalid unavailable physical slots in target snapshot"
+        )
     try:
         extension = import_module("flagquantum.compiler._upstream_compiler")
     except ImportError as error:
-        raise ArtifactCompilationError("the upstream compiler extension is unavailable") from error
+        raise ArtifactCompilationError(
+            "the upstream compiler extension is unavailable"
+        ) from error
     weak = CouplingMap(coupling.n_qubits, coupling.edges) if directed else coupling
-    edges = coupling.edges if directed else tuple(
-        direction for left, right in coupling.edges for direction in ((left, right), (right, left))
+    edges = (
+        coupling.edges
+        if directed
+        else tuple(
+            direction
+            for left, right in coupling.edges
+            for direction in ((left, right), (right, left))
+        )
     )
     slots = None
     width = coupling.n_qubits
@@ -519,8 +679,12 @@ def _prepare_upstream_compiler(
         slots = tuple(wire for wire in range(width) if wire not in disabled)
         indices = {physical: compact for compact, physical in enumerate(slots)}
         if not slots or any(not disabled.isdisjoint(edge) for edge in edges):
-            raise ArtifactCompilationError("target topology disagrees with the unavailable physical slots")
+            raise ArtifactCompilationError(
+                "target topology disagrees with the unavailable physical slots"
+            )
         edges = tuple((indices[left], indices[right]) for left, right in edges)
         width = len(slots)
     native = extension.PreparedTarget(width, edges, basis, feedback)
-    return _PreparedUpstreamCompiler(snapshot, coupling, weak, basis, evaluated_at, native, slots)
+    return _PreparedUpstreamCompiler(
+        snapshot, coupling, weak, basis, evaluated_at, native, slots
+    )

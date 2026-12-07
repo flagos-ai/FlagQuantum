@@ -9,41 +9,65 @@ from os import getpid
 from threading import local
 from typing import TypedDict
 
-from ...core._artifacts import ArtifactKind, CircuitArtifactBindingResult, ProgramArtifactV2, ProgramArtifactV3
+from ...core._artifacts import (
+    ArtifactKind,
+    CircuitArtifactBindingResult,
+    ProgramArtifactV2,
+    ProgramArtifactV3,
+)
 from ...core.artifacts.compilation._shared import CouplingEvidence
 from ...core.artifacts.compilation._v2 import DirectedCouplingEvidence
 from ...core.artifacts.compilation._v5 import CompilationEvidenceBundleV5
 from ...core.artifacts.program._shared import PROGRAM_ARTIFACT_V3_VERSION
 from ...core.ir.circuit import CircuitIR
-from ...core.target_capabilities import RequirementSet, TargetCapabilitySnapshot, match_target_capabilities
+from ...core.target_capabilities import (
+    RequirementSet,
+    TargetCapabilitySnapshot,
+    match_target_capabilities,
+)
 from ..topology.coupling import CouplingMap
 from ..topology.directed_topology import DirectedCouplingMap
 from .artifact_compilation import (
-    ArtifactCompilationError, _read_bound_circuit_artifact, _resolve_circuit_artifact_lineage,
+    ArtifactCompilationError,
+    _read_bound_circuit_artifact,
+    _resolve_circuit_artifact_lineage,
     _validate_bound_circuit_artifact,
 )
 from .routing_evidence import stable_payload_sha256
 from .upstream_sample_artifact import (
-    _EVIDENCE_SCHEMA, _UpstreamSampleDeviceArtifact,
-    _digest, _replay_upstream_sample_device, _seal_upstream_sample_device,
+    _EVIDENCE_SCHEMA,
+    _digest,
+    _replay_upstream_sample_device,
+    _seal_upstream_sample_device,
+    _UpstreamSampleDeviceArtifact,
     _verify_upstream_sample_recompilation,
 )
 from .upstream_static_compilation import (
-    _PreparedUpstreamCompiler, _UpstreamSampleCompilation, _prepare_upstream_compiler,
+    _prepare_upstream_compiler,
+    _PreparedUpstreamCompiler,
+    _UpstreamSampleCompilation,
 )
 
 PROJECTED_TOPOLOGY = "org.flagquantum.projected-topology-v1"
 _handoff_state = local()
 
 
-def _check_topology(snapshot: TargetCapabilitySnapshot, coupling: CouplingMap | DirectedCouplingMap) -> None:
+def _check_topology(
+    snapshot: TargetCapabilitySnapshot, coupling: CouplingMap | DirectedCouplingMap
+) -> None:
     if snapshot.extensions.get(PROJECTED_TOPOLOGY) != coupling.topology_identity:
-        raise ArtifactCompilationError("projected topology does not match the trusted target snapshot")
+        raise ArtifactCompilationError(
+            "projected topology does not match the trusted target snapshot"
+        )
 
 
-def _check_freshness(snapshot: TargetCapabilitySnapshot, evaluated_at: datetime | None) -> None:
+def _check_freshness(
+    snapshot: TargetCapabilitySnapshot, evaluated_at: datetime | None
+) -> None:
     if not match_target_capabilities(
-        RequirementSet(requirements=()), snapshot, evaluated_at=evaluated_at,
+        RequirementSet(requirements=()),
+        snapshot,
+        evaluated_at=evaluated_at,
     ).executable:
         raise ArtifactCompilationError("projected target snapshot is not current")
 
@@ -57,7 +81,9 @@ def _prepared_target(
     key = (getpid(), snapshot.snapshot_id, coupling.topology_identity)
     prepared = getattr(_handoff_state, "prepared", None)
     if prepared is None or prepared[0] != key:
-        compiler = _prepare_upstream_compiler(snapshot, coupling, evaluated_at=evaluated_at)
+        compiler = _prepare_upstream_compiler(
+            snapshot, coupling, evaluated_at=evaluated_at
+        )
         _handoff_state.prepared = key, compiler
         return compiler
     return replace(prepared[1], evaluated_at=evaluated_at)
@@ -70,15 +96,17 @@ def _projected_handoff_identity(
     evidence: CompilationEvidenceBundleV5,
 ) -> str:
     bound, source_id, binding_id = _resolve_circuit_artifact_lineage(source)
-    return stable_payload_sha256({
-        "schema": "flagquantum.projected_static_handoff.v1",
-        "target": snapshot.snapshot_id,
-        "source": source_id,
-        "bound_source": bound.artifact_identity,
-        "binding": binding_id,
-        "executable": artifact.artifact_identity,
-        "evidence": evidence.bundle_identity,
-    })
+    return stable_payload_sha256(
+        {
+            "schema": "flagquantum.projected_static_handoff.v1",
+            "target": snapshot.snapshot_id,
+            "source": source_id,
+            "bound_source": bound.artifact_identity,
+            "binding": binding_id,
+            "executable": artifact.artifact_identity,
+            "evidence": evidence.bundle_identity,
+        }
+    )
 
 
 class _ExecutableFields(TypedDict):
@@ -94,29 +122,41 @@ class _ExecutableFields(TypedDict):
 
 
 def _executable_fields(
-    compiled: _UpstreamSampleCompilation, receipt_identity: str, coupling: CouplingMap | DirectedCouplingMap,
+    compiled: _UpstreamSampleCompilation,
+    receipt_identity: str,
+    coupling: CouplingMap | DirectedCouplingMap,
     producer: str,
 ) -> _ExecutableFields:
     legalization = compiled.legalization
     emission, conformance = compiled.device_evidence
     slots = compiled.final_layout
-    allocation = stable_payload_sha256({
-        "schema": "flagquantum.projected_allocation",
-        "topology": coupling.topology_identity,
-        "width": legalization.program.n_wires,
-        "initial": compiled.initial_layout,
-        "final": slots,
-    })
-    plan = stable_payload_sha256({
-        "schema": "flagquantum.projected_source_plan",
-        "allocation": allocation,
-        "receipt": receipt_identity,
-    })
+    allocation = stable_payload_sha256(
+        {
+            "schema": "flagquantum.projected_allocation",
+            "topology": coupling.topology_identity,
+            "width": legalization.program.n_wires,
+            "initial": compiled.initial_layout,
+            "final": slots,
+        }
+    )
+    plan = stable_payload_sha256(
+        {
+            "schema": "flagquantum.projected_source_plan",
+            "allocation": allocation,
+            "receipt": receipt_identity,
+        }
+    )
     return _ExecutableFields(
         producer=producer,
-        profile={"name": emission.profile, "media_type": emission.media_type, "encoding": "utf-8"},
-        payload=emission.text, circuit_content_hash=emission.source_circuit_hash,
-        requirements=legalization.requirements, target={"snapshot_id": legalization.target_snapshot_id},
+        profile={
+            "name": emission.profile,
+            "media_type": emission.media_type,
+            "encoding": "utf-8",
+        },
+        payload=emission.text,
+        circuit_content_hash=emission.source_circuit_hash,
+        requirements=legalization.requirements,
+        target={"snapshot_id": legalization.target_snapshot_id},
         compilation={
             "target_legalization_identity": legalization.legalization_identity,
             "physical_plan_identity": plan,
@@ -127,15 +167,19 @@ def _executable_fields(
         },
         parameter_schema={"binding": "fully_bound", "parameters": []},
         result_schema={
-            "kind": "samples", "logical_wires": list(range(len(slots))),
-            "physical_result_slots": list(slots), "ordering": "logical_wire_order",
+            "kind": "samples",
+            "logical_wires": list(range(len(slots))),
+            "physical_result_slots": list(slots),
+            "ordering": "logical_wire_order",
             "shots_source": "execution_request",
         },
     )
 
 
 def _executable(
-    compiled: _UpstreamSampleCompilation, receipt_identity: str, coupling: CouplingMap | DirectedCouplingMap,
+    compiled: _UpstreamSampleCompilation,
+    receipt_identity: str,
+    coupling: CouplingMap | DirectedCouplingMap,
     producer: str,
 ) -> ProgramArtifactV3:
     return ProgramArtifactV3(
@@ -145,8 +189,11 @@ def _executable(
 
 
 def _verify_executable(
-    artifact: ProgramArtifactV3, compiled: _UpstreamSampleCompilation, receipt_identity: str,
-    coupling: CouplingMap | DirectedCouplingMap, producer: str,
+    artifact: ProgramArtifactV3,
+    compiled: _UpstreamSampleCompilation,
+    receipt_identity: str,
+    coupling: CouplingMap | DirectedCouplingMap,
+    producer: str,
 ) -> None:
     if type(artifact) is ProgramArtifactV3:
         fields = _executable_fields(compiled, receipt_identity, coupling, producer)
@@ -159,7 +206,10 @@ def _verify_executable(
             "requirements": fields["requirements"].to_dict(),
         }
         content = artifact._identity_payload()
-        if content == expected and stable_payload_sha256(expected) == artifact.artifact_identity:
+        if (
+            content == expected
+            and stable_payload_sha256(expected) == artifact.artifact_identity
+        ):
             return
     elif artifact == _executable(compiled, receipt_identity, coupling, producer):
         return
@@ -177,8 +227,12 @@ def compile_projected_handoff(
 ) -> tuple[ProgramArtifactV3, CompilationEvidenceBundleV5]:
     """Produce a V3 executable and independently verifiable source evidence."""
     _, artifact, evidence = _compile_projected_handoff(
-        source, snapshot, coupling, producer=producer,
-        evaluated_at=evaluated_at, initial_layout=initial_layout,
+        source,
+        snapshot,
+        coupling,
+        producer=producer,
+        evaluated_at=evaluated_at,
+        initial_layout=initial_layout,
     )
     return artifact, evidence
 
@@ -206,7 +260,11 @@ def _compile_projected_handoff(
         program = local_program
     compiled = compiler.compile_samples(program, seed=19, initial_layout=initial_layout)
     device = _seal_upstream_sample_device(
-        source, compiled, coupling, seed=19, initial_layout=initial_layout,
+        source,
+        compiled,
+        coupling,
+        seed=19,
+        initial_layout=initial_layout,
     )
     artifact = _executable(compiled, device.identity, coupling, producer)
     topology = (
@@ -214,10 +272,15 @@ def _compile_projected_handoff(
         if isinstance(coupling, DirectedCouplingMap)
         else CouplingEvidence(coupling.n_qubits, coupling.edges)
     )
-    evidence = CompilationEvidenceBundleV5(producer, topology, device.receipt, artifact.artifact_identity)
+    evidence = CompilationEvidenceBundleV5(
+        producer, topology, device.receipt, artifact.artifact_identity
+    )
     # The native compiler just proved this source-to-output relation. Cache
     # only its exact identities, never a decision from the executable wire.
-    _handoff_state.proof = (getpid(), _projected_handoff_identity(source, snapshot, artifact, evidence))
+    _handoff_state.proof = (
+        getpid(),
+        _projected_handoff_identity(source, snapshot, artifact, evidence),
+    )
     return compiled, artifact, evidence
 
 
@@ -241,7 +304,9 @@ def verify_projected_handoff(
     identity = _projected_handoff_identity(source, snapshot, artifact, evidence)
     if expected_producer_identity is not None:
         if identity != expected_producer_identity:
-            raise ArtifactCompilationError("projected handoff producer identity mismatch")
+            raise ArtifactCompilationError(
+                "projected handoff producer identity mismatch"
+            )
     elif getattr(_handoff_state, "proof", None) == (getpid(), identity):
         return None
     topology = evidence.coupling
@@ -254,13 +319,16 @@ def verify_projected_handoff(
     try:
         fields = json.loads(evidence.receipt)
         if fields["schema"] != _EVIDENCE_SCHEMA:
-            raise ValueError("projected source evidence requires emission and conformance")
+            raise ValueError(
+                "projected source evidence requires emission and conformance"
+            )
         seed = fields["seed"]
         placement = fields["requested_initial_layout"]
         if type(seed) is not int or not 0 <= seed < 2**64:
             raise ValueError("invalid source replay seed")
         if placement is not None and (
-            not isinstance(placement, list) or any(type(wire) is not int for wire in placement)
+            not isinstance(placement, list)
+            or any(type(wire) is not int for wire in placement)
         ):
             raise ValueError("invalid requested source placement")
         initial = None if placement is None else tuple(placement)
@@ -270,14 +338,24 @@ def verify_projected_handoff(
     if expected_producer_identity is None:
         compiler = _prepared_target(snapshot, coupling, evaluated_at)
         compiled = _verify_upstream_sample_recompilation(
-            device, source, compiler, seed=seed, initial_layout=initial,
+            device,
+            source,
+            compiler,
+            seed=seed,
+            initial_layout=initial,
         )
     else:
         compiled = _replay_upstream_sample_device(
-            device, source, snapshot, coupling,
-            expected_identity=device.identity, evaluated_at=evaluated_at,
+            device,
+            source,
+            snapshot,
+            coupling,
+            expected_identity=device.identity,
+            evaluated_at=evaluated_at,
         )
-    _verify_executable(artifact, compiled, _digest(evidence.receipt), coupling, evidence.producer)
+    _verify_executable(
+        artifact, compiled, _digest(evidence.receipt), coupling, evidence.producer
+    )
     if expected_producer_identity is None:
         _handoff_state.proof = (getpid(), identity)
     return compiled

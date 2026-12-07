@@ -3,17 +3,16 @@
 from __future__ import annotations
 
 import argparse
-from importlib.util import module_from_spec, spec_from_file_location
 import os
-from pathlib import Path
 import random
 import shlex
 import shutil
 import subprocess
 import sys
+from importlib.util import module_from_spec, spec_from_file_location
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-
 
 CRATE = Path(__file__).resolve().parents[1]
 CHECKOUT = CRATE.parents[2]
@@ -47,10 +46,14 @@ def _train(binary: Path) -> None:
                     angles = tuple(rng.uniform(-3, 3) for _ in range(3))
                     gates.extend((("u3", (left,), angles), ("cx", (left, right), ())))
                 source = SimpleNamespace(
-                    n_wires=width, observables=(),
+                    n_wires=width,
+                    observables=(),
                     instructions=tuple(
                         SimpleNamespace(
-                            name=opcode, wires=wires, matrix=None, metadata={},
+                            name=opcode,
+                            wires=wires,
+                            matrix=None,
+                            metadata={},
                             params=dict(zip(schemas[opcode], angles, strict=True)),
                         )
                         for opcode, wires, angles in gates
@@ -59,11 +62,16 @@ def _train(binary: Path) -> None:
                 prepared = native.PreparedTarget(width, coupling, basis)
                 prepared.compile_device_circuit(source, schemas, float, seed, None)
                 feedback = native.PreparedTarget(width, coupling, basis, True)
-                feedback.compile_feedback([
-                    (None, [(("h", [0], []), None), (("measure", [0], []), 0)]),
-                    ((((0, True),),), [(("cx", [0, width - 1], []), None)]),
-                    (None, [(gate, None) for gate in gates]),
-                ], width, 1, seed)
+                feedback.compile_feedback(
+                    [
+                        (None, [(("h", [0], []), None), (("measure", [0], []), 0)]),
+                        ((((0, True),),), [(("cx", [0, width - 1], []), None)]),
+                        (None, [(gate, None) for gate in gates]),
+                    ],
+                    width,
+                    1,
+                    seed,
+                )
 
 
 def _cargo_environment() -> tuple[dict[str, str], list[str]]:
@@ -115,21 +123,38 @@ def _build_wheel(output: Path, profdata: Path, scratch: Path | None) -> None:
         print("Building the instrumented Rust compiler", flush=True)
         subprocess.run(
             [
-                "cargo", "rustc", "--lib", "--release", "--locked",
-                "--features", "wheel-mimalloc", "--manifest-path",
-                str(CRATE / "Cargo.toml"), *link_flags,
+                "cargo",
+                "rustc",
+                "--lib",
+                "--release",
+                "--locked",
+                "--features",
+                "wheel-mimalloc",
+                "--manifest-path",
+                str(CRATE / "Cargo.toml"),
+                *link_flags,
             ],
-            env=environment, cwd=CHECKOUT, check=True, timeout=1200,
+            env=environment,
+            cwd=CHECKOUT,
+            check=True,
+            timeout=1200,
         )
-        binary = work / ("_upstream_compiler.pyd" if sys.platform == "win32"
-                         else "_upstream_compiler.abi3.so")
+        binary = work / (
+            "_upstream_compiler.pyd"
+            if sys.platform == "win32"
+            else "_upstream_compiler.abi3.so"
+        )
         shutil.copy2(cargo_target / "release" / library, binary)
         print("Training on deterministic static and feedback circuits", flush=True)
         subprocess.run(
             [sys.executable, "-I", __file__, "--train", str(binary)],
-            env={**environment, "LLVM_PROFILE_FILE": str(profiles / "%m-%p.profraw"),
-                 "RAYON_NUM_THREADS": "1"},
-            check=True, timeout=120,
+            env={
+                **environment,
+                "LLVM_PROFILE_FILE": str(profiles / "%m-%p.profraw"),
+                "RAYON_NUM_THREADS": "1",
+            },
+            check=True,
+            timeout=120,
         )
         raw = sorted(profiles.glob("*.profraw"))
         if not raw:
@@ -137,7 +162,8 @@ def _build_wheel(output: Path, profdata: Path, scratch: Path | None) -> None:
         merged = work / "compiler.profdata"
         subprocess.run(
             [str(profdata), "merge", "-o", str(merged), *map(str, raw)],
-            check=True, timeout=60,
+            check=True,
+            timeout=60,
         )
 
         # Generation and use have distinct Cargo fingerprints. Release the
@@ -150,10 +176,20 @@ def _build_wheel(output: Path, profdata: Path, scratch: Path | None) -> None:
         print("Building the profiled mixed wheel", flush=True)
         subprocess.run(
             [
-                "uv", "build", "--wheel", "--no-build-isolation",
-                "--python", sys.executable, "--out-dir", str(output), str(CHECKOUT),
+                "uv",
+                "build",
+                "--wheel",
+                "--no-build-isolation",
+                "--python",
+                sys.executable,
+                "--out-dir",
+                str(output),
+                str(CHECKOUT),
             ],
-            env=environment, cwd=CHECKOUT, check=True, timeout=1200,
+            env=environment,
+            cwd=CHECKOUT,
+            check=True,
+            timeout=1200,
         )
 
 

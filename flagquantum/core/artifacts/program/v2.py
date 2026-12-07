@@ -46,8 +46,12 @@ class ProgramArtifactV2:
     version: str = PROGRAM_ARTIFACT_V2_VERSION
 
     def __post_init__(self) -> None:
-        from flagquantum.core.ir.circuit import CircuitIR, _canonical_plain_sampling_payload
         from flagquantum.core.target_capabilities import RequirementSet
+
+        from flagquantum.core.ir.circuit import (
+            CircuitIR,
+            _canonical_plain_sampling_payload,
+        )
 
         if self.version != PROGRAM_ARTIFACT_V2_VERSION:
             raise ValueError(f"unsupported artifact envelope version {self.version!r}")
@@ -85,7 +89,9 @@ class ProgramArtifactV2:
             if not _canonical_plain_sampling_payload(circuit_values):
                 circuit = CircuitIR.from_dict(circuit_values)
                 if circuit.to_dict() != circuit_values:
-                    raise ValueError("circuit-ir-1.0 payload is not canonical CircuitIR")
+                    raise ValueError(
+                        "circuit-ir-1.0 payload is not canonical CircuitIR"
+                    )
         else:
             if type(self.payload) is not str or not self.payload:
                 raise TypeError("executable artifact payload must be non-empty text")
@@ -231,7 +237,9 @@ class ProgramArtifactV2:
             raise ValueError("artifact envelope exceeds maximum UTF-8 bytes")
 
     def _identity_payload(
-        self, *, circuit_values: dict[str, Any] | None = None,
+        self,
+        *,
+        circuit_values: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         requirements = self.requirements
         return {
@@ -240,7 +248,9 @@ class ProgramArtifactV2:
             "kind": self.kind.value,
             "producer": self.producer,
             "profile": _thaw_v2(self.profile),
-            "payload": _thaw_v2(self.payload) if circuit_values is None else circuit_values,
+            "payload": (
+                _thaw_v2(self.payload) if circuit_values is None else circuit_values
+            ),
             "payload_sha256": self.payload_sha256,
             "circuit_content_hash": self.circuit_content_hash,
             "requirements": (None if requirements is None else requirements.to_dict()),

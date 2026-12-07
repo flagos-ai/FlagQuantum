@@ -231,8 +231,14 @@ def _emit_target(
         raise TargetEmissionError(f"{selected.name} emitter returned an empty payload")
 
     return _bind_emission(
-        result, selected, text,
-        result.program.content_hash if fresh_circuit_hash is None else fresh_circuit_hash,
+        result,
+        selected,
+        text,
+        (
+            result.program.content_hash
+            if fresh_circuit_hash is None
+            else fresh_circuit_hash
+        ),
     )
 
 

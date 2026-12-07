@@ -16,7 +16,10 @@ from flagquantum.dynamic import DynamicCircuit
 
 from ...core.ir.circuit import CircuitIR
 from ...core.ir.levels import SUPPORTED_EXACT
-from ...core.ir.program.lowering import _admits_straight_line_circuit, _roundtrip_circuit_program
+from ...core.ir.program.lowering import (
+    _admits_straight_line_circuit,
+    _roundtrip_circuit_program,
+)
 from ...errors import CapabilityError
 from ._conditions import classical_width, instruction_condition_clauses
 from .dialects.openqasm3 import export_dynamic_qasm3_for_backend
@@ -208,13 +211,17 @@ def create_dynamic_deployment_package(
     if circuit.parameter_names:
         raise ValueError("dynamic deployment requires all parameters to be bound")
     from .projected_deployment import (
-        _ProjectedDynamicTarget,
         _create_projected_dynamic_deployment_package,
+        _ProjectedDynamicTarget,
     )
 
     if isinstance(backend, _ProjectedDynamicTarget):
         return _create_projected_dynamic_deployment_package(
-            circuit.to_ir(), backend, name=name, shots=int(shots), metadata=metadata,
+            circuit.to_ir(),
+            backend,
+            name=name,
+            shots=int(shots),
+            metadata=metadata,
         )
     compatibility = _require_dynamic_compatibility(
         circuit, backend, stage="before_routing"
@@ -295,7 +302,10 @@ def deploy_dynamic_circuit(
     shots: int = 1024,
     metadata: Mapping[str, Any] | None = None,
 ) -> Any:
-    from .projected_deployment import _ProjectedDeploymentPackage, _ProjectedDynamicTarget
+    from .projected_deployment import (
+        _ProjectedDeploymentPackage,
+        _ProjectedDynamicTarget,
+    )
 
     if isinstance(backend, _ProjectedDynamicTarget) and provider is not backend.adapter:
         raise CapabilityError("projected_dynamic_deployment_adapter_mismatch")
@@ -307,7 +317,9 @@ def deploy_dynamic_circuit(
         metadata=metadata,
     )
     if isinstance(package, _ProjectedDeploymentPackage):
-        return backend.adapter.run_attested(package, expected_producer_identity=package._identity)
+        return backend.adapter.run_attested(
+            package, expected_producer_identity=package._identity
+        )
     return provider.run(package)
 
 

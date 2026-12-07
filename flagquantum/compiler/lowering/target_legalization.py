@@ -191,7 +191,9 @@ def _legalization_identity(
 ) -> str:
     payload = {
         "backend": backend,
-        "circuit_content_hash": ir.content_hash if fresh_circuit_hash is None else fresh_circuit_hash,
+        "circuit_content_hash": (
+            ir.content_hash if fresh_circuit_hash is None else fresh_circuit_hash
+        ),
         "requirement_set_id": requirements.requirement_set_id,
         "target_snapshot_id": snapshot.snapshot_id,
         "native_gate_legalization_identity": (
@@ -401,12 +403,16 @@ def _finalize_target_legalization(
             schedule = rust_schedule
         elif fresh_circuit_hash is not None:
             schedule = _schedule_fresh_static_program(
-                ir, target_snapshot_id=snapshot.snapshot_id,
-                max_depth=max_schedule_depth, fresh_circuit_hash=fresh_circuit_hash,
+                ir,
+                target_snapshot_id=snapshot.snapshot_id,
+                max_depth=max_schedule_depth,
+                fresh_circuit_hash=fresh_circuit_hash,
             )
         else:
             schedule = schedule_circuit_dependencies(
-                ir, target_snapshot_id=snapshot.snapshot_id, max_depth=max_schedule_depth,
+                ir,
+                target_snapshot_id=snapshot.snapshot_id,
+                max_depth=max_schedule_depth,
             )
     except ScheduleLegalizationError as error:
         raise TargetLegalizationError(str(error)) from error

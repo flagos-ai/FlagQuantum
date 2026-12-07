@@ -333,7 +333,8 @@ def _validate_capability_value(
         raise CapabilityContractError(f"{name} must be a JSON array")
     if name == "dynamic.classical_assignments" and (
         any(
-            type(item) is not str or item not in {"xor", "guarded_xor", "assigned_readout"}
+            type(item) is not str
+            or item not in {"xor", "guarded_xor", "assigned_readout"}
             for item in value
         )
         or len(set(value)) != len(value)

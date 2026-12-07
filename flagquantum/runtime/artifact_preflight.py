@@ -64,8 +64,11 @@ def preflight_executable_artifact(
         raise ExecutionError("executable artifact has no valid capability requirements")
 
     return _preflight_target_text(
-        requirements, profile=str(artifact.profile["name"]), snapshot=snapshot,
-        shots=shots, evaluated_at=evaluated_at,
+        requirements,
+        profile=str(artifact.profile["name"]),
+        snapshot=snapshot,
+        shots=shots,
+        evaluated_at=evaluated_at,
     )
 
 

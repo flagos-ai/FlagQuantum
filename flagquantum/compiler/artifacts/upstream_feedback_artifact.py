@@ -23,10 +23,13 @@ from .target_conformance import (
 )
 from .upstream_feedback_compilation import (
     _BranchTrace,
-    _UpstreamFeedbackCompilation,
     _compile_upstream_feedback,
+    _UpstreamFeedbackCompilation,
 )
-from .upstream_static_compilation import _PreparedUpstreamCompiler, _upstream_target_basis
+from .upstream_static_compilation import (
+    _PreparedUpstreamCompiler,
+    _upstream_target_basis,
+)
 
 _SCHEMA = "flagquantum.experimental.upstream_feedback_device.v1"
 _ROUTED_SCHEMA = "flagquantum.experimental.upstream_feedback_device.v2"
@@ -58,9 +61,13 @@ class _ValidatedUpstreamFeedbackDevice:
     evaluated_at: datetime | None
 
     def bind(
-        self, artifact: _UpstreamFeedbackDeviceArtifact, source: CircuitIR,
-        snapshot: TargetCapabilitySnapshot, coupling: CouplingMap | DirectedCouplingMap,
-        *, evaluated_at: datetime | None = None,
+        self,
+        artifact: _UpstreamFeedbackDeviceArtifact,
+        source: CircuitIR,
+        snapshot: TargetCapabilitySnapshot,
+        coupling: CouplingMap | DirectedCouplingMap,
+        *,
+        evaluated_at: datetime | None = None,
     ) -> None:
         if (
             self.artifact != artifact
@@ -68,7 +75,9 @@ class _ValidatedUpstreamFeedbackDevice:
             or self.snapshot_id != snapshot.snapshot_id
             or self.topology_identity != coupling.topology_identity
         ):
-            raise ArtifactCompilationError("local feedback conformance binding mismatch")
+            raise ArtifactCompilationError(
+                "local feedback conformance binding mismatch"
+            )
         if evaluated_at is None or evaluated_at != self.evaluated_at:
             _upstream_target_basis(snapshot, coupling, evaluated_at)
 
@@ -82,10 +91,13 @@ def _receipt_text(fields: dict[str, object]) -> str:
 
 
 def _written_slots(instructions: tuple[Instruction, ...]) -> list[int]:
-    return sorted({
-        op.metadata["classical_bit"] for op in instructions
-        if op.name in {"measure", "classical_xor"}
-    })
+    return sorted(
+        {
+            op.metadata["classical_bit"]
+            for op in instructions
+            if op.name in {"measure", "classical_xor"}
+        }
+    )
 
 
 def _binding(
@@ -113,29 +125,54 @@ def _binding(
 
 
 def _compile_upstream_feedback_device(
-    source: CircuitIR, compiler: _PreparedUpstreamCompiler, *, seed: int = 19,
+    source: CircuitIR,
+    compiler: _PreparedUpstreamCompiler,
+    *,
+    seed: int = 19,
 ) -> _UpstreamFeedbackDeviceArtifact:
     return _seal_upstream_feedback_device(
-        source, _compile_upstream_feedback(source, compiler, seed=seed),
-        compiler.snapshot, compiler.coupling, seed=seed, evaluated_at=compiler.evaluated_at,
+        source,
+        _compile_upstream_feedback(source, compiler, seed=seed),
+        compiler.snapshot,
+        compiler.coupling,
+        seed=seed,
+        evaluated_at=compiler.evaluated_at,
     )
 
 
 def _compile_validated_upstream_feedback_device(
-    source: CircuitIR, compiler: _PreparedUpstreamCompiler, *, seed: int = 19,
+    source: CircuitIR,
+    compiler: _PreparedUpstreamCompiler,
+    *,
+    seed: int = 19,
 ) -> _ValidatedUpstreamFeedbackDevice:
     compiled = _compile_upstream_feedback(source, compiler, seed=seed)
-    artifact, parsed, traces, source_hash, classical_width = _encode_verified_feedback_device(
-        source, compiled, compiler.snapshot, compiler.coupling, seed=seed,
-        evaluated_at=compiler.evaluated_at,
+    artifact, parsed, traces, source_hash, classical_width = (
+        _encode_verified_feedback_device(
+            source,
+            compiled,
+            compiler.snapshot,
+            compiler.coupling,
+            seed=seed,
+            evaluated_at=compiler.evaluated_at,
+        )
     )
     replay = _materialize_feedback_device(
-        source, compiler.coupling.n_qubits, parsed, compiled.initial_layout,
-        compiled.final_layout, traces,
+        source,
+        compiler.coupling.n_qubits,
+        parsed,
+        compiled.initial_layout,
+        compiled.final_layout,
+        traces,
     )
     return _ValidatedUpstreamFeedbackDevice(
-        artifact, replay, source_hash, compiler.snapshot.snapshot_id,
-        compiler.coupling.topology_identity, classical_width, compiler.evaluated_at,
+        artifact,
+        replay,
+        source_hash,
+        compiler.snapshot.snapshot_id,
+        compiler.coupling.topology_identity,
+        classical_width,
+        compiler.evaluated_at,
     )
 
 
@@ -148,7 +185,9 @@ def _verify_upstream_feedback_recompilation(
 ) -> None:
     """Reproduce the device text and branch evidence from a trusted source."""
     if _compile_upstream_feedback_device(source, compiler, seed=seed) != artifact:
-        raise ArtifactCompilationError("feedback receipt does not match native recompilation")
+        raise ArtifactCompilationError(
+            "feedback receipt does not match native recompilation"
+        )
 
 
 def _seal_upstream_feedback_device(
@@ -161,7 +200,12 @@ def _seal_upstream_feedback_device(
     evaluated_at: datetime | None = None,
 ) -> _UpstreamFeedbackDeviceArtifact:
     artifact, _, _, _, _ = _encode_verified_feedback_device(
-        source, compiled, snapshot, coupling, seed=seed, evaluated_at=evaluated_at,
+        source,
+        compiled,
+        snapshot,
+        coupling,
+        seed=seed,
+        evaluated_at=evaluated_at,
     )
     return artifact
 
@@ -175,8 +219,11 @@ def _encode_verified_feedback_device(
     seed: int,
     evaluated_at: datetime | None,
 ) -> tuple[
-    _UpstreamFeedbackDeviceArtifact, tuple[Instruction, ...], tuple[_BranchTrace, ...] | None,
-    str, int,
+    _UpstreamFeedbackDeviceArtifact,
+    tuple[Instruction, ...],
+    tuple[_BranchTrace, ...] | None,
+    str,
+    int,
 ]:
     from ...runtime.dynamic.dialects.openqasm3 import _dynamic_qasm3_lines
 
@@ -187,48 +234,72 @@ def _encode_verified_feedback_device(
             raise ValueError("compiled feedback width disagrees with the target")
         initial = _layout(compiled.initial_layout, source.n_wires, physical_width)
         final = _layout(compiled.final_layout, source.n_wires, physical_width)
-        classical_width = validate_classical_control(source.instructions, n_qubits=source.n_wires)
+        classical_width = validate_classical_control(
+            source.instructions, n_qubits=source.n_wires
+        )
         lines = _dynamic_qasm3_lines(
-            compiled.program.instructions, n_qubits=physical_width, classical_width=classical_width,
+            compiled.program.instructions,
+            n_qubits=physical_width,
+            classical_width=classical_width,
         )
         lines.insert(4 if classical_width else 3, f"bit[{source.n_wires}] out;")
-        lines.extend(f"out[{index}] = measure q[{wire}];" for index, wire in enumerate(final))
+        lines.extend(
+            f"out[{index}] = measure q[{wire}];" for index, wire in enumerate(final)
+        )
         openqasm = "\n".join(lines) + "\n"
         parsed = _verified_device_instructions(
-            openqasm, snapshot, coupling, classical_width, final, evaluated_at,
+            openqasm,
+            snapshot,
+            coupling,
+            classical_width,
+            final,
+            evaluated_at,
             expected=compiled.program.instructions,
         )
         if not _instructions_match(parsed, compiled.program.instructions):
             raise ValueError("feedback device text changed the compiled instructions")
         traces = (
             _replay_branch_routing(compiled.branch_traces, coupling)
-            if compiled.branch_traces is not None else None
+            if compiled.branch_traces is not None
+            else None
         )
         binding = _binding(
-            source, snapshot, coupling, classical_width=classical_width, openqasm=openqasm,
+            source,
+            snapshot,
+            coupling,
+            classical_width=classical_width,
+            openqasm=openqasm,
             schema=_SCHEMA if traces is None else _ROUTED_SCHEMA,
         )
         if _written_slots(parsed) != binding["classical_written_slots"]:
             raise ValueError("feedback device changed the defined classical slots")
     except (TypeError, ValueError, OverflowError, TargetConformanceError) as error:
-        raise ArtifactCompilationError(f"invalid feedback device artifact: {error}") from error
-    receipt = _receipt_text({
-        **binding,
-        "initial_layout": initial,
-        "final_layout": final,
-        "seed": seed,
-        **({"branch_routing": traces} if traces is not None else {}),
-    })
+        raise ArtifactCompilationError(
+            f"invalid feedback device artifact: {error}"
+        ) from error
+    receipt = _receipt_text(
+        {
+            **binding,
+            "initial_layout": initial,
+            "final_layout": final,
+            "seed": seed,
+            **({"branch_routing": traces} if traces is not None else {}),
+        }
+    )
     source_hash = binding["source_hash"]
     assert isinstance(source_hash, str)
     return (
         _UpstreamFeedbackDeviceArtifact(openqasm, receipt, _digest(receipt)),
-        parsed, traces, source_hash, classical_width,
+        parsed,
+        traces,
+        source_hash,
+        classical_width,
     )
 
 
 def _instructions_match(
-    parsed: tuple[Instruction, ...], compiled: tuple[Instruction, ...],
+    parsed: tuple[Instruction, ...],
+    compiled: tuple[Instruction, ...],
 ) -> bool:
     # Anchors name implementation-specific nodes. Retain the grouping using the
     # index of the first instruction in each physical branch.
@@ -241,10 +312,14 @@ def _instructions_match(
             if actual != expected:
                 return False
         elif (
-            actual.name != expected.name or actual.wires != expected.wires
-            or actual.params != expected.params or actual.matrix is not expected.matrix
-            or actual.metadata != {
-                **expected.metadata, "routing_branch_anchor": anchors.setdefault(anchor, index),
+            actual.name != expected.name
+            or actual.wires != expected.wires
+            or actual.params != expected.params
+            or actual.matrix is not expected.matrix
+            or actual.metadata
+            != {
+                **expected.metadata,
+                "routing_branch_anchor": anchors.setdefault(anchor, index),
             }
         ):
             return False
@@ -260,7 +335,11 @@ def _replay_upstream_feedback_device(
     evaluated_at: datetime | None = None,
 ) -> _UpstreamFeedbackCompilation:
     return _validate_replayed_feedback_device(
-        artifact, source, snapshot, coupling, evaluated_at=evaluated_at,
+        artifact,
+        source,
+        snapshot,
+        coupling,
+        evaluated_at=evaluated_at,
     ).replay
 
 
@@ -281,17 +360,27 @@ def _validate_replayed_feedback_device(
         raise ArtifactCompilationError("feedback receipt identity mismatch")
     try:
         receipt = json.loads(artifact.receipt)
-        if not isinstance(receipt, dict) or receipt.get("schema") not in (_SCHEMA, _ROUTED_SCHEMA):
+        if not isinstance(receipt, dict) or receipt.get("schema") not in (
+            _SCHEMA,
+            _ROUTED_SCHEMA,
+        ):
             raise ValueError("unsupported feedback receipt schema")
         schema = receipt["schema"]
         trace_fields = {"branch_routing"} if schema == _ROUTED_SCHEMA else set()
-        classical_width = validate_classical_control(source.instructions, n_qubits=source.n_wires)
+        classical_width = validate_classical_control(
+            source.instructions, n_qubits=source.n_wires
+        )
         expected = _binding(
-            source, snapshot, coupling, classical_width=classical_width, openqasm=artifact.openqasm,
+            source,
+            snapshot,
+            coupling,
+            classical_width=classical_width,
+            openqasm=artifact.openqasm,
             schema=schema,
         )
         if (
-            set(receipt) != {*expected, *trace_fields, "initial_layout", "final_layout", "seed"}
+            set(receipt)
+            != {*expected, *trace_fields, "initial_layout", "final_layout", "seed"}
             or _receipt_text(receipt) != artifact.receipt
             or any(receipt[key] != value for key, value in expected.items())
         ):
@@ -301,21 +390,36 @@ def _validate_replayed_feedback_device(
         final = _layout(receipt["final_layout"], source.n_wires, coupling.n_qubits)
         traces = (
             _replay_branch_routing(receipt["branch_routing"], coupling)
-            if schema == _ROUTED_SCHEMA else None
+            if schema == _ROUTED_SCHEMA
+            else None
         )
         instructions = _verified_device_instructions(
-            artifact.openqasm, snapshot, coupling, classical_width, final, evaluated_at,
+            artifact.openqasm,
+            snapshot,
+            coupling,
+            classical_width,
+            final,
+            evaluated_at,
         )
         if _written_slots(instructions) != expected["classical_written_slots"]:
             raise ValueError("feedback device changed the defined classical slots")
     except (TypeError, ValueError, OverflowError, TargetConformanceError) as error:
-        raise ArtifactCompilationError(f"invalid feedback device artifact: {error}") from error
+        raise ArtifactCompilationError(
+            f"invalid feedback device artifact: {error}"
+        ) from error
     source_hash = expected["source_hash"]
     assert isinstance(source_hash, str)
-    replay = _materialize_feedback_device(source, coupling.n_qubits, instructions, initial, final, traces)
+    replay = _materialize_feedback_device(
+        source, coupling.n_qubits, instructions, initial, final, traces
+    )
     return _ValidatedUpstreamFeedbackDevice(
-        artifact, replay, source_hash, snapshot.snapshot_id,
-        coupling.topology_identity, classical_width, evaluated_at,
+        artifact,
+        replay,
+        source_hash,
+        snapshot.snapshot_id,
+        coupling.topology_identity,
+        classical_width,
+        evaluated_at,
     )
 
 
@@ -328,8 +432,11 @@ def _materialize_feedback_device(
     traces: tuple[_BranchTrace, ...] | None,
 ) -> _UpstreamFeedbackCompilation:
     program = replace(
-        source, n_wires=physical_width,
-        shape=source.shape if source.n_wires == physical_width else (2**physical_width,),
+        source,
+        n_wires=physical_width,
+        shape=(
+            source.shape if source.n_wires == physical_width else (2**physical_width,)
+        ),
         instructions=instructions,
     )
     return _UpstreamFeedbackCompilation(program, initial, final, traces)
@@ -342,7 +449,8 @@ def _validate_seed(seed: object) -> None:
 
 def _layout(slots: object, logical: int, physical: int) -> tuple[int, ...]:
     if (
-        not isinstance(slots, (list, tuple)) or len(slots) != logical
+        not isinstance(slots, (list, tuple))
+        or len(slots) != logical
         or any(type(slot) is not int or not 0 <= slot < physical for slot in slots)
         or len(set(slots)) != logical
     ):
@@ -351,17 +459,24 @@ def _layout(slots: object, logical: int, physical: int) -> tuple[int, ...]:
 
 
 def _verified_device_instructions(
-    text: str, snapshot: TargetCapabilitySnapshot, coupling: CouplingMap | DirectedCouplingMap,
-    classical_width: int, final: tuple[int, ...], evaluated_at: datetime | None,
+    text: str,
+    snapshot: TargetCapabilitySnapshot,
+    coupling: CouplingMap | DirectedCouplingMap,
+    classical_width: int,
+    final: tuple[int, ...],
+    evaluated_at: datetime | None,
     *,
     expected: tuple[Instruction, ...] = (),
 ) -> tuple[Instruction, ...]:
     basis = _upstream_target_basis(snapshot, coupling, evaluated_at)
-    return _parse_device_text(text, coupling, frozenset(basis), classical_width, final, expected)
+    return _parse_device_text(
+        text, coupling, frozenset(basis), classical_width, final, expected
+    )
 
 
 def _replay_branch_routing(
-    records: object, coupling: CouplingMap | DirectedCouplingMap,
+    records: object,
+    coupling: CouplingMap | DirectedCouplingMap,
 ) -> tuple[_BranchTrace, ...]:
     if not isinstance(records, (list, tuple)):
         raise ValueError("invalid feedback branch routing records")
@@ -374,9 +489,14 @@ def _replay_branch_routing(
         raw_path, raw_slots, raw_swaps = record
         path, swaps = _integer_pairs(raw_path), _integer_pairs(raw_swaps)
         if (
-            not path or path in verified or (len(path) > 1 and path[:-1] not in verified)
+            not path
+            or path in verified
+            or (len(path) > 1 and path[:-1] not in verified)
             or not isinstance(raw_slots, (list, tuple))
-            or any(type(slot) is not int or not 0 <= slot < coupling.n_qubits for slot in raw_slots)
+            or any(
+                type(slot) is not int or not 0 <= slot < coupling.n_qubits
+                for slot in raw_slots
+            )
             or len(set(raw_slots)) != len(raw_slots)
         ):
             raise ValueError("invalid feedback branch layout or path")
@@ -387,11 +507,16 @@ def _replay_branch_routing(
             permutation = {slot: slot for slot in slots}
             for left, right in swaps:
                 if (
-                    left == right or left not in permutation or right not in permutation
+                    left == right
+                    or left not in permutation
+                    or right not in permutation
                     or ((left, right) not in edges and (right, left) not in edges)
                 ):
                     raise ValueError("invalid feedback branch routing SWAP")
-                permutation[left], permutation[right] = permutation[right], permutation[left]
+                permutation[left], permutation[right] = (
+                    permutation[right],
+                    permutation[left],
+                )
             if any(slot != origin for slot, origin in permutation.items()):
                 raise ValueError("feedback branch does not restore its caller's layout")
         verified[path] = slots
@@ -401,7 +526,8 @@ def _replay_branch_routing(
 
 def _integer_pairs(value: object) -> tuple[tuple[int, int], ...]:
     if not isinstance(value, (list, tuple)) or any(
-        not isinstance(pair, (list, tuple)) or len(pair) != 2
+        not isinstance(pair, (list, tuple))
+        or len(pair) != 2
         or any(type(item) is not int or item < 0 for item in pair)
         for pair in value
     ):
@@ -410,34 +536,46 @@ def _integer_pairs(value: object) -> tuple[tuple[int, int], ...]:
 
 
 def _parse_device_text(
-    text: str, coupling: CouplingMap | DirectedCouplingMap,
-    basis: frozenset[str], classical_width: int, final_layout: tuple[int, ...],
+    text: str,
+    coupling: CouplingMap | DirectedCouplingMap,
+    basis: frozenset[str],
+    classical_width: int,
+    final_layout: tuple[int, ...],
     expected: tuple[Instruction, ...] = (),
 ) -> tuple[Instruction, ...]:
     lines = text.splitlines()
     header = [
-        "OPENQASM 3.0;", 'include "stdgates.inc";', f"qubit[{coupling.n_qubits}] q;",
+        "OPENQASM 3.0;",
+        'include "stdgates.inc";',
+        f"qubit[{coupling.n_qubits}] q;",
         *([f"bit[{classical_width}] c;"] if classical_width else []),
         f"bit[{len(final_layout)}] out;",
     ]
     terminal = [
         f"out[{index}] = measure q[{wire}];" for index, wire in enumerate(final_layout)
     ]
-    if len(lines) < len(header) + len(terminal) or lines[:len(header)] != header:
+    if len(lines) < len(header) + len(terminal) or lines[: len(header)] != header:
         raise ValueError("invalid feedback device register declarations")
-    if lines[-len(terminal):] != terminal:
-        raise ValueError("feedback terminal measurements do not match the logical layout")
+    if lines[-len(terminal) :] != terminal:
+        raise ValueError(
+            "feedback terminal measurements do not match the logical layout"
+        )
     instructions: list[Instruction] = []
     guard: dict[str, object] | None = None
     anchor = 0
-    for line in lines[len(header):-len(terminal)]:
+    for line in lines[len(header) : -len(terminal)]:
         if guard is not None:
             if line == "}" and len(instructions) > anchor:
                 guard = None
             elif line.startswith("  "):
-                instructions.append(_parse_qasm_instruction(
-                    line[2:], n_wires=coupling.n_qubits, index=len(instructions), metadata=guard,
-                ))
+                instructions.append(
+                    _parse_qasm_instruction(
+                        line[2:],
+                        n_wires=coupling.n_qubits,
+                        index=len(instructions),
+                        metadata=guard,
+                    )
+                )
             else:
                 raise ValueError("invalid feedback branch body")
         elif match := _BRANCH.fullmatch(line):
@@ -469,11 +607,18 @@ def _parse_device_text(
         if op.name in {"measure", "reset", "classical_xor"}:
             continue
         arity = 2 if op.name in {"cx", "cz"} else 1
-        if op.name not in basis or len(op.wires) != arity or (
-            arity == 2 and op.wires not in edges
+        if (
+            op.name not in basis
+            or len(op.wires) != arity
+            or (arity == 2 and op.wires not in edges)
         ):
-            raise ValueError("feedback device gate is outside the target basis or coupling")
-    if validate_classical_control(instructions, n_qubits=coupling.n_qubits) != classical_width:
+            raise ValueError(
+                "feedback device gate is outside the target basis or coupling"
+            )
+    if (
+        validate_classical_control(instructions, n_qubits=coupling.n_qubits)
+        != classical_width
+    ):
         raise ValueError("feedback device changed classical width")
     return tuple(instructions)
 
@@ -493,7 +638,11 @@ def _parse_condition(expression: str) -> dict[str, object]:
                 raise ValueError("invalid feedback predicate")
             clause.append((int(match[1]), int(match[2] == "true")))
         clauses.append(tuple(clause))
-    return {"conditions": clauses[0]} if len(clauses) == 1 else {"condition_clauses": tuple(clauses)}
+    return (
+        {"conditions": clauses[0]}
+        if len(clauses) == 1
+        else {"condition_clauses": tuple(clauses)}
+    )
 
 
 def _parse_statement(line: str, width: int, index: int) -> Instruction:

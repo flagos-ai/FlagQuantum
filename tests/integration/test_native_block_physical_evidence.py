@@ -8,13 +8,6 @@ from unittest.mock import patch
 
 import pytest
 import torch
-
-from flagquantum import Circuit
-from flagquantum.compiler.artifacts.artifact_compilation import (
-    ArtifactCompilationError,
-    ArtifactCompilationResult,
-    compile_circuit_artifact_for_target,
-)
 from flagquantum.compiler.artifacts.compilation_evidence import (
     build_compilation_evidence_bundle,
     verify_compilation_evidence_bundle,
@@ -22,17 +15,12 @@ from flagquantum.compiler.artifacts.compilation_evidence import (
 from flagquantum.compiler.artifacts.physical_plan import (
     PhysicalPlanError,
 )
-from flagquantum.compiler.lowering.target_legalization import (
-    legalize_circuit_for_target,
-)
 from flagquantum.compiler.routing import CouplingMap
-from flagquantum.compute.remote.validation import prepare_artifact_deployment
 from flagquantum.core._artifacts import ProgramArtifactV2
 from flagquantum.core._compilation_evidence import read_compilation_evidence_bundle_json
 from flagquantum.core._compilation_evidence_v4 import (
     CompilationEvidenceBundleV4,
 )
-from flagquantum.core.ir import CircuitIR, Instruction, MeasurementNode
 from flagquantum.core.parameters import Parameter
 from flagquantum.core.target_capabilities import (
     CapabilityFact,
@@ -51,6 +39,18 @@ from flagquantum.runtime.compilation_evidence import (
     verify_compilation_evidence_handoff,
 )
 from flagquantum.simulation.gate_matrix import gate_matrix
+
+from flagquantum import Circuit
+from flagquantum.compiler.artifacts.artifact_compilation import (
+    ArtifactCompilationError,
+    ArtifactCompilationResult,
+    compile_circuit_artifact_for_target,
+)
+from flagquantum.compiler.lowering.target_legalization import (
+    legalize_circuit_for_target,
+)
+from flagquantum.compute.remote.validation import prepare_artifact_deployment
+from flagquantum.core.ir import CircuitIR, Instruction, MeasurementNode
 
 pytestmark = pytest.mark.integration
 _NOW = datetime(2026, 11, 19, tzinfo=timezone.utc)

@@ -2,10 +2,17 @@
 
 from dataclasses import dataclass, replace
 
-from ...core.classical.control import instruction_condition_clauses, validate_classical_control
+from ...core.classical.control import (
+    instruction_condition_clauses,
+    validate_classical_control,
+)
 from ...core.classical.dataflow import ClassicalXor, parse_classical_xor
 from ...core.ir.circuit import CircuitIR, Instruction
-from ..construction.dynamic import conditional_instruction, measurement_instruction, reset_instruction
+from ..construction.dynamic import (
+    conditional_instruction,
+    measurement_instruction,
+    reset_instruction,
+)
 from .artifact_compilation import ArtifactCompilationError
 from .upstream_static_compilation import (
     _FeedbackInputOperation,
@@ -16,7 +23,9 @@ from .upstream_static_compilation import (
     _upstream_matrix_values,
 )
 
-_BranchTrace = tuple[tuple[tuple[int, int], ...], tuple[int, ...], tuple[tuple[int, int], ...]]
+_BranchTrace = tuple[
+    tuple[tuple[int, int], ...], tuple[int, ...], tuple[tuple[int, int], ...]
+]
 
 
 @dataclass(frozen=True)
@@ -29,36 +38,56 @@ class _UpstreamFeedbackCompilation:
 
 def _encode_feedback(source: CircuitIR) -> _FeedbackInputWord:
     if source.measurements or source.observables:
-        raise ArtifactCompilationError("feedback compilation requires inline measurements")
+        raise ArtifactCompilationError(
+            "feedback compilation requires inline measurements"
+        )
     word: _FeedbackInputWord = []
     previous_gate = False
     for instruction in source:
         clauses = instruction_condition_clauses(instruction)
-        guard = tuple(
-            tuple((bit, bool(value)) for bit, value in clause) for clause in clauses
-        ) or None
+        guard = (
+            tuple(
+                tuple((bit, bool(value)) for bit, value in clause) for clause in clauses
+            )
+            or None
+        )
         if instruction.name == "classical_xor":
             assignment = parse_classical_xor(instruction)
             # A write can change the predicate for the very next instruction.
-            word.append((guard, [(assignment.sources, assignment.target, assignment.constant)]))
+            word.append(
+                (guard, [(assignment.sources, assignment.target, assignment.constant)])
+            )
             previous_gate = False
             continue
         if instruction.name in {"measure", "reset"}:
-            allowed = {"is_dynamic", "classical_bit"} if instruction.name == "measure" else {
-                "is_dynamic"
-            }
+            allowed = (
+                {"is_dynamic", "classical_bit"}
+                if instruction.name == "measure"
+                else {"is_dynamic"}
+            )
             if (
                 set(instruction.metadata) - allowed
                 or instruction.params
                 or instruction.matrix is not None
             ):
-                raise ArtifactCompilationError("unsupported metadata on measurement or reset")
+                raise ArtifactCompilationError(
+                    "unsupported metadata on measurement or reset"
+                )
             bit = instruction.metadata.get("classical_bit")
-            operation: _FeedbackInputOperation = ((instruction.name, instruction.wires, ()), bit)
+            operation: _FeedbackInputOperation = (
+                (instruction.name, instruction.wires, ()),
+                bit,
+            )
             guard = None
         else:
-            if instruction.metadata.keys() - {"is_dynamic", "conditions", "condition_clauses"}:
-                raise ArtifactCompilationError("unsupported instruction metadata in feedback circuit")
+            if instruction.metadata.keys() - {
+                "is_dynamic",
+                "conditions",
+                "condition_clauses",
+            }:
+                raise ArtifactCompilationError(
+                    "unsupported instruction metadata in feedback circuit"
+                )
             if instruction.matrix is not None:
                 operation = (instruction.wires, _upstream_matrix_values(instruction))
             else:
@@ -72,30 +101,49 @@ def _encode_feedback(source: CircuitIR) -> _FeedbackInputWord:
 
 
 def _decode_feedback(
-    word: _FeedbackWord, compiler: _PreparedUpstreamCompiler,
-    *, active_slots: tuple[int, ...] | None = None,
+    word: _FeedbackWord,
+    compiler: _PreparedUpstreamCompiler,
+    *,
+    active_slots: tuple[int, ...] | None = None,
 ) -> tuple[Instruction, ...]:
     instructions = []
     for anchor, (guard, operations) in enumerate(word):
-        predicate = tuple({bit: int(value) for bit, value in clause} for clause in guard or ())
+        predicate = tuple(
+            {bit: int(value) for bit, value in clause} for clause in guard or ()
+        )
         for operation in operations:
             if len(operation) == 3:
                 sources, target, constant = operation
-                instruction = ClassicalXor(tuple(sources), target, constant).instruction()
+                instruction = ClassicalXor(
+                    tuple(sources), target, constant
+                ).instruction()
                 if guard is not None:
                     if len(operations) != 1 or len(predicate) != 1:
-                        raise ArtifactCompilationError("unsupported compiled guarded assignment")
-                    instruction = replace(instruction, metadata={
-                        **instruction.metadata, "conditions": tuple(sorted(predicate[0].items())),
-                    })
+                        raise ArtifactCompilationError(
+                            "unsupported compiled guarded assignment"
+                        )
+                    instruction = replace(
+                        instruction,
+                        metadata={
+                            **instruction.metadata,
+                            "conditions": tuple(sorted(predicate[0].items())),
+                        },
+                    )
                 instructions.append(instruction)
                 continue
             (opcode, wires, angles), bit = operation
             if active_slots is not None:
                 wires = tuple(active_slots[wire] for wire in wires)
-            if opcode == "measure" and guard is None and bit is not None and len(wires) == 1:
+            if (
+                opcode == "measure"
+                and guard is None
+                and bit is not None
+                and len(wires) == 1
+            ):
                 instruction = measurement_instruction(wires[0], classical_bit=bit)
-            elif opcode == "reset" and guard is None and bit is None and len(wires) == 1:
+            elif (
+                opcode == "reset" and guard is None and bit is None and len(wires) == 1
+            ):
                 instruction = reset_instruction(wires[0])
             else:
                 if (
@@ -105,57 +153,88 @@ def _decode_feedback(
                     or len(wires) != (2 if opcode in {"cx", "cz"} else 1)
                     or (len(wires) == 2 and not compiler.coupling.has_edge(*wires))
                 ):
-                    raise ArtifactCompilationError("upstream feedback emitted an illegal device gate")
+                    raise ArtifactCompilationError(
+                        "upstream feedback emitted an illegal device gate"
+                    )
                 params = {"theta": angles[0]} if angles else {}
                 if guard is None:
                     instruction = Instruction(opcode, tuple(wires), params=params)
                 else:
                     instruction = conditional_instruction(
-                        opcode, tuple(wires), params=params,
+                        opcode,
+                        tuple(wires),
+                        params=params,
                         conditions=predicate[0] if len(predicate) == 1 else None,
                         any_of=predicate if len(predicate) > 1 else None,
                     )
                     instruction = replace(
-                        instruction, metadata=instruction.metadata | {"routing_branch_anchor": anchor},
+                        instruction,
+                        metadata=instruction.metadata
+                        | {"routing_branch_anchor": anchor},
                     )
             instructions.append(instruction)
     return tuple(instructions)
 
 
 def _compile_upstream_feedback(
-    source: CircuitIR, compiler: _PreparedUpstreamCompiler, *, seed: int = 19,
+    source: CircuitIR,
+    compiler: _PreparedUpstreamCompiler,
+    *,
+    seed: int = 19,
 ) -> _UpstreamFeedbackCompilation:
     """Compile inline measurement, reset, Boolean predicates, and parity assignments."""
     width = compiler.coupling.n_qubits
     slots = compiler.active_slots
     if source.n_wires > (width if slots is None else len(slots)):
-        raise ArtifactCompilationError("logical feedback width exceeds the available physical target")
+        raise ArtifactCompilationError(
+            "logical feedback width exceeds the available physical target"
+        )
     if type(seed) is not int or not 0 <= seed < 2**64:
         raise ValueError("compiler seed must be an unsigned 64-bit integer")
-    classical_width = validate_classical_control(source.instructions, n_qubits=source.n_wires)
+    classical_width = validate_classical_control(
+        source.instructions, n_qubits=source.n_wires
+    )
     try:
         word, initial, final, branches = compiler.native.compile_feedback(
-            _encode_feedback(source), source.n_wires, classical_width, seed,
+            _encode_feedback(source),
+            source.n_wires,
+            classical_width,
+            seed,
         )
         if slots is not None:
             initial = [slots[wire] for wire in initial]
             final = [slots[wire] for wire in final]
-            branches = [(path, [slots[wire] for wire in wires], [(slots[a], slots[b]) for a, b in swaps])
-                        for path, wires, swaps in branches]
+            branches = [
+                (
+                    path,
+                    [slots[wire] for wire in wires],
+                    [(slots[a], slots[b]) for a, b in swaps],
+                )
+                for path, wires, swaps in branches
+            ]
         instructions = _decode_feedback(word, compiler, active_slots=slots)
     except (IndexError, ValueError, RuntimeError, OverflowError) as error:
         raise ArtifactCompilationError(str(error)) from error
     for placement in (initial, final):
-        if len(set(placement)) != source.n_wires or len(placement) != source.n_wires or any(
-            not 0 <= slot < width for slot in placement
+        if (
+            len(set(placement)) != source.n_wires
+            or len(placement) != source.n_wires
+            or any(not 0 <= slot < width for slot in placement)
         ):
-            raise ArtifactCompilationError("upstream feedback returned an invalid layout")
+            raise ArtifactCompilationError(
+                "upstream feedback returned an invalid layout"
+            )
     if validate_classical_control(instructions, n_qubits=width) != classical_width:
-        raise ArtifactCompilationError("upstream feedback changed the classical register width")
+        raise ArtifactCompilationError(
+            "upstream feedback changed the classical register width"
+        )
     program = replace(
-        source, n_wires=width,
+        source,
+        n_wires=width,
         shape=source.shape if width == source.n_wires else (2**width,),
         instructions=instructions,
     )
-    traces = tuple((tuple(path), tuple(slots), tuple(swaps)) for path, slots, swaps in branches)
+    traces = tuple(
+        (tuple(path), tuple(slots), tuple(swaps)) for path, slots, swaps in branches
+    )
     return _UpstreamFeedbackCompilation(program, tuple(initial), tuple(final), traces)

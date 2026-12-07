@@ -9,8 +9,13 @@ from os import getpid
 from threading import local
 from typing import TYPE_CHECKING, Any, Protocol
 
-from ...compiler.artifacts.upstream_feedback_artifact import _compile_validated_upstream_feedback_device
-from ...compiler.artifacts.upstream_static_compilation import _PreparedUpstreamCompiler, _prepare_upstream_compiler
+from ...compiler.artifacts.upstream_feedback_artifact import (
+    _compile_validated_upstream_feedback_device,
+)
+from ...compiler.artifacts.upstream_static_compilation import (
+    _prepare_upstream_compiler,
+    _PreparedUpstreamCompiler,
+)
 from ...compiler.topology.coupling import CouplingMap
 from ...compiler.topology.directed_topology import DirectedCouplingMap
 from ...compute.remote.package import CloudBackendProfile, DeploymentPackage
@@ -19,9 +24,9 @@ from ...core.ir.circuit import CircuitIR
 from ...core.target_capabilities import TargetCapabilitySnapshot
 from ...errors import CapabilityError
 from .projected_remote import (
+    _projected_requirements,
     _ProjectedDynamicPackage,
     _ProjectedProgramRequirements,
-    _projected_requirements,
     _read_projected_dynamic_package,
     _seal_projected_dynamic_package,
 )
@@ -34,7 +39,8 @@ _prepared_feedback_state = local()
 
 
 def _prepare_projected_feedback(
-    snapshot: TargetCapabilitySnapshot, coupling: CouplingMap | DirectedCouplingMap,
+    snapshot: TargetCapabilitySnapshot,
+    coupling: CouplingMap | DirectedCouplingMap,
     evaluated_at: datetime | None,
 ) -> _PreparedUpstreamCompiler:
     # Compilation resources are mutable and confined to the calling thread.
@@ -42,7 +48,9 @@ def _prepare_projected_feedback(
     previous = getattr(_prepared_feedback_state, "compiler", None)
     if previous is not None and previous[0] == key:
         return previous[1]
-    compiler = _prepare_upstream_compiler(snapshot, coupling, evaluated_at=evaluated_at, feedback=True)
+    compiler = _prepare_upstream_compiler(
+        snapshot, coupling, evaluated_at=evaluated_at, feedback=True
+    )
     _prepared_feedback_state.compiler = key, compiler
     return compiler
 
@@ -62,7 +70,10 @@ class _ProjectedDynamicAdapter(Protocol):
         ...
 
     def run_attested(
-        self, package: _ProjectedDeploymentPackage, *, expected_producer_identity: str,
+        self,
+        package: _ProjectedDeploymentPackage,
+        *,
+        expected_producer_identity: str,
     ) -> ExecutionResult: ...
 
 
@@ -87,15 +98,26 @@ class _ProjectedDeploymentPackage(DeploymentPackage):
     _provider_legality: Mapping[str, object] = field(repr=False, kw_only=True)
 
     def _read_for_adapter(
-        self, adapter: _ProjectedDynamicAdapter, *, expected_producer_identity: str | None = None,
+        self,
+        adapter: _ProjectedDynamicAdapter,
+        *,
+        expected_producer_identity: str | None = None,
     ) -> _ProjectedDynamicPackage:
         if adapter is not self._target.adapter:
             raise CapabilityError("projected_dynamic_deployment_adapter_mismatch")
         # The ordinary artifact view is not an authority on who issued its hash.
-        expected_identity = self._identity if expected_producer_identity is None else expected_producer_identity
+        expected_identity = (
+            self._identity
+            if expected_producer_identity is None
+            else expected_producer_identity
+        )
         verified = _read_projected_dynamic_package(
-            self._encoded, expected_identity, self._source, self._target.profile,
-            self._target.snapshot, provider_legality=self._provider_legality,
+            self._encoded,
+            expected_identity,
+            self._source,
+            self._target.profile,
+            self._target.snapshot,
+            provider_legality=self._provider_legality,
             evaluated_at=self._target.evaluated_at,
             trust_producer_requirement_proof=expected_producer_identity is not None,
         )
@@ -127,7 +149,8 @@ def _create_projected_dynamic_deployment_package(
         raise ValueError("projected dynamic package requires a name")
     if (
         not isinstance(coupling, (CouplingMap, DirectedCouplingMap))
-        or not profile.supports_openqasm or not profile.supports_dynamic_circuits
+        or not profile.supports_openqasm
+        or not profile.supports_dynamic_circuits
         or (profile.dynamic_dialect or "openqasm3") != "openqasm3"
         or coupling.n_qubits != profile.n_qubits
         or snapshot.target_identity.target_id != target_id
@@ -135,38 +158,67 @@ def _create_projected_dynamic_deployment_package(
     ):
         raise CapabilityError("projected_dynamic_target_incompatible")
 
-    classical_width = validate_classical_control(source.instructions, n_qubits=source.n_wires)
-    if profile.max_classical_bits is not None and classical_width + source.n_wires > profile.max_classical_bits:
+    classical_width = validate_classical_control(
+        source.instructions, n_qubits=source.n_wires
+    )
+    if (
+        profile.max_classical_bits is not None
+        and classical_width + source.n_wires > profile.max_classical_bits
+    ):
         raise CapabilityError("projected_dynamic_classical_capacity_exceeded")
     source_proof = _ProjectedProgramRequirements(
         source.content_hash,
         _projected_requirements(
-            source, role="source", requires_classical_readout=classical_width > 0,
+            source,
+            role="source",
+            requires_classical_readout=classical_width > 0,
             admit_straight_line=True,
         ),
     )
     preflight = _evaluate_dynamic_remote_preflight(
-        target=target_id, snapshot=snapshot, evaluated_at=target.evaluated_at,
+        target=target_id,
+        snapshot=snapshot,
+        evaluated_at=target.evaluated_at,
         derive_requirements=lambda: source_proof.requirements,
     )
     if not preflight.compatible:
-        raise CapabilityError("projected_dynamic_source_preflight: " + ", ".join(preflight.blocker_codes))
+        raise CapabilityError(
+            "projected_dynamic_source_preflight: " + ", ".join(preflight.blocker_codes)
+        )
 
     compiler = _prepare_projected_feedback(snapshot, coupling, target.evaluated_at)
     conformance = _compile_validated_upstream_feedback_device(source, compiler)
     artifact = conformance.artifact
-    legality = dict(target.adapter.preview(
-        artifact.openqasm, profile=profile, snapshot=snapshot, receipt_identity=artifact.identity,
-        logical_width=source.n_wires, shots=shots,
-    ))
+    legality = dict(
+        target.adapter.preview(
+            artifact.openqasm,
+            profile=profile,
+            snapshot=snapshot,
+            receipt_identity=artifact.identity,
+            logical_width=source.n_wires,
+            shots=shots,
+        )
+    )
     sealed = _seal_projected_dynamic_package(
-        artifact, source, profile, snapshot, name=name, shots=shots, provider_legality=legality,
-        evaluated_at=target.evaluated_at, attest_requirements=True,
-        local_conformance=conformance, local_source_requirements=source_proof,
+        artifact,
+        source,
+        profile,
+        snapshot,
+        name=name,
+        shots=shots,
+        provider_legality=legality,
+        evaluated_at=target.evaluated_at,
+        attest_requirements=True,
+        local_conformance=conformance,
+        local_source_requirements=source_proof,
     )
     return _ProjectedDeploymentPackage(
-        name=sealed.name, ir=sealed.admission.program, qasm=sealed.artifact.openqasm,
-        shots=sealed.shots, qasm_version=3.0, backend=profile,
+        name=sealed.name,
+        ir=sealed.admission.program,
+        qasm=sealed.artifact.openqasm,
+        shots=sealed.shots,
+        qasm_version=3.0,
+        backend=profile,
         metadata={
             **dict(metadata or {}),
             "source": "flagquantum",
@@ -179,6 +231,9 @@ def _create_projected_dynamic_deployment_package(
             "target_backend": profile.name,
             "deployment_package_schema": sealed.schema,
         },
-        _encoded=sealed.to_json(), _identity=sealed.identity, _source=source, _target=target,
+        _encoded=sealed.to_json(),
+        _identity=sealed.identity,
+        _source=source,
+        _target=target,
         _provider_legality=legality,
     )

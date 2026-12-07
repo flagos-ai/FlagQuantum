@@ -22,10 +22,19 @@ from flagquantum.core.parameters import Parameter, ParameterExpression
 from flagquantum.errors import SerializationError, ValidationError
 
 IR_VERSION = "1.0"
-_CIRCUIT_IR_PAYLOAD_FIELDS = frozenset({
-    "kind", "version", "n_wires", "dtype", "shape",
-    "instructions", "observables", "measurements", "metadata",
-})
+_CIRCUIT_IR_PAYLOAD_FIELDS = frozenset(
+    {
+        "kind",
+        "version",
+        "n_wires",
+        "dtype",
+        "shape",
+        "instructions",
+        "observables",
+        "measurements",
+        "metadata",
+    }
+)
 
 
 class IRValidationError(ValidationError):
@@ -759,7 +768,8 @@ def _has_plain_literal_encoding(value: object) -> bool:
     if type(value) is dict:
         # A reserved object key can make the decoder interpret a value as a tag.
         return all(
-            type(key) is str and not key.startswith("$")
+            type(key) is str
+            and not key.startswith("$")
             and _has_plain_literal_encoding(item)
             for key, item in value.items()
         )
@@ -786,11 +796,17 @@ def _has_plain_instruction_encoding(instruction: Instruction) -> bool:
     if name == "classical_xor":
         # The classical-control validator also checks the constructor's XOR contract.
         return not instruction.wires
-    if not instruction.wires or name in {"selected_majorana_fermion", "select_pauli_lcu"}:
+    if not instruction.wires or name in {
+        "selected_majorana_fermion",
+        "select_pauli_lcu",
+    }:
         return False
     schema = OPCODE_SCHEMAS.get(name)
     if schema is None:
-        return name in {"measure", "reset"} and instruction.metadata.get("is_dynamic") is True
+        return (
+            name in {"measure", "reset"}
+            and instruction.metadata.get("is_dynamic") is True
+        )
     if len(instruction.wires) != schema.arity:
         return False
     for parameter in schema.parameters:
@@ -809,17 +825,26 @@ def _has_plain_circuit_encoding(program: CircuitIR) -> bool:
     """Recognize the plain circuit codec subset before validating its data flow."""
     return (
         type(program) is CircuitIR
-        and type(program.version) is str and program.version == IR_VERSION
-        and type(program.dtype) is str and program.dtype in _IR_DTYPES
-        and type(program.n_wires) is int and program.n_wires > 0
-        and type(program.shape) is tuple and bool(program.shape)
+        and type(program.version) is str
+        and program.version == IR_VERSION
+        and type(program.dtype) is str
+        and program.dtype in _IR_DTYPES
+        and type(program.n_wires) is int
+        and program.n_wires > 0
+        and type(program.shape) is tuple
+        and bool(program.shape)
         and all(type(size) is int and size > 0 for size in program.shape)
         and type(program.instructions) is tuple
-        and type(program.observables) is tuple and not program.observables
-        and type(program.measurements) is tuple and not program.measurements
+        and type(program.observables) is tuple
+        and not program.observables
+        and type(program.measurements) is tuple
+        and not program.measurements
         and type(program.metadata) is dict
         and _has_plain_literal_encoding(program.metadata)
-        and all(_has_plain_instruction_encoding(instruction) for instruction in program.instructions)
+        and all(
+            _has_plain_instruction_encoding(instruction)
+            for instruction in program.instructions
+        )
     )
 
 
@@ -838,26 +863,39 @@ def _untagged_wire_metadata(value: object) -> bool:
         return all(_untagged_wire_metadata(item) for item in value)
     if type(value) is dict:
         return all(
-            type(key) is str and not key.startswith("$") and _untagged_wire_metadata(item)
+            type(key) is str
+            and not key.startswith("$")
+            and _untagged_wire_metadata(item)
             for key, item in value.items()
         )
     return _has_plain_literal_encoding(value) and type(value) is not tuple
 
 
 def _canonical_plain_gate_payload(row: object, width: int) -> bool:
-    if type(row) is not dict or row.keys() != {"opcode", "wires", "params", "matrix", "metadata"}:
+    if type(row) is not dict or row.keys() != {
+        "opcode",
+        "wires",
+        "params",
+        "matrix",
+        "metadata",
+    }:
         return False
     name, wires, params = row["opcode"], row["wires"], row["params"]
     if (
-        type(name) is not str or name in {"selected_majorana_fermion", "select_pauli_lcu"}
-        or type(wires) is not list or not wires
-        or row["matrix"] is not None or row["metadata"] != {}
+        type(name) is not str
+        or name in {"selected_majorana_fermion", "select_pauli_lcu"}
+        or type(wires) is not list
+        or not wires
+        or row["matrix"] is not None
+        or row["metadata"] != {}
         or type(params) is not dict
     ):
         return False
     schema = OPCODE_SCHEMAS.get(name)
     if (
-        schema is None or not schema.unitary or len(wires) != schema.arity
+        schema is None
+        or not schema.unitary
+        or len(wires) != schema.arity
         or any(type(wire) is not int or not 0 <= wire < width for wire in wires)
         or len(set(wires)) != len(wires)
         or len(params) != len(schema.parameters)
@@ -882,23 +920,36 @@ def _canonical_plain_sampling_payload(payload: dict[str, Any]) -> bool:
     width, shape = payload["n_wires"], payload["shape"]
     instructions, measurements = payload["instructions"], payload["measurements"]
     if (
-        payload["kind"] != "flagquantum.circuit_ir" or payload["version"] != IR_VERSION
-        or payload["dtype"] not in _IR_DTYPES or type(width) is not int or width < 1
-        or type(shape) is not list or not shape
+        payload["kind"] != "flagquantum.circuit_ir"
+        or payload["version"] != IR_VERSION
+        or payload["dtype"] not in _IR_DTYPES
+        or type(width) is not int
+        or width < 1
+        or type(shape) is not list
+        or not shape
         or any(type(size) is not int or size < 1 for size in shape)
-        or payload["observables"] != [] or type(measurements) is not list
-        or type(instructions) is not list or type(payload["metadata"]) is not dict
+        or payload["observables"] != []
+        or type(measurements) is not list
+        or type(instructions) is not list
+        or type(payload["metadata"]) is not dict
         or not _untagged_wire_metadata(payload["metadata"])
     ):
         return False
     if measurements:
         row = measurements[0]
         if (
-            len(measurements) != 1 or type(row) is not dict
+            len(measurements) != 1
+            or type(row) is not dict
             or row.keys() != {"kind", "wires", "shots", "metadata"}
-            or row["kind"] != "samples" or row["shots"] is not None or row["metadata"] != {}
-            or type(row["wires"]) is not list or len(row["wires"]) != width
-            or any(type(wire) is not int or wire != index for index, wire in enumerate(row["wires"]))
+            or row["kind"] != "samples"
+            or row["shots"] is not None
+            or row["metadata"] != {}
+            or type(row["wires"]) is not list
+            or len(row["wires"]) != width
+            or any(
+                type(wire) is not int or wire != index
+                for index, wire in enumerate(row["wires"])
+            )
         ):
             return False
     return all(_canonical_plain_gate_payload(row, width) for row in instructions)
@@ -975,11 +1026,12 @@ def from_engine_qir(n_qubits: int, qir: Sequence[Mapping[str, Any]]) -> CircuitI
 
 def _reject_native_circuit_input(program: Any) -> None:
     """Keep native-program refusal in Core for circuit workflow consumers."""
-    from flagquantum.core.ir.program.model import ProgramRecord
     from flagquantum.core.ir.program.physical import IsingContext, is_physical_record
     from flagquantum.core.ising import IsingBraidProgram
     from flagquantum.core.rydberg import RydbergProgram
     from flagquantum.errors import CapabilityError
+
+    from flagquantum.core.ir.program.model import ProgramRecord
 
     if isinstance(program, IsingBraidProgram) or (
         isinstance(program, ProgramRecord)

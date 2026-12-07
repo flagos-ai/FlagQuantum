@@ -3,9 +3,9 @@
 from dataclasses import replace
 
 import pytest
+from flagquantum.dynamic import DynamicCircuit
 
 from flagquantum.core.ir import CircuitIR, Instruction
-from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic import deployment
 
 
@@ -37,7 +37,9 @@ def test_local_feedback_admission_uses_classical_definition_order(
         pytest.fail("locally proved admission materialized a Program IR graph")
 
     monkeypatch.setattr(deployment, "_roundtrip_circuit_program", materializing_graph)
-    assert deployment._circuit_program_ir_blockers(source, admit_straight_line=True) == ()
+    assert (
+        deployment._circuit_program_ir_blockers(source, admit_straight_line=True) == ()
+    )
 
 
 def test_canonical_local_feedback_does_not_serialize_the_circuit(
@@ -49,10 +51,14 @@ def test_canonical_local_feedback_does_not_serialize_the_circuit(
         pytest.fail("canonical feedback serialized a circuit just to prove admission")
 
     monkeypatch.setattr(CircuitIR, "to_dict", serializing_circuit)
-    assert deployment._circuit_program_ir_blockers(source, admit_straight_line=True) == ()
+    assert (
+        deployment._circuit_program_ir_blockers(source, admit_straight_line=True) == ()
+    )
 
 
-@pytest.mark.parametrize("invalid", ("undefined_bit", "duplicate_wire", "noncanonical_payload"))
+@pytest.mark.parametrize(
+    "invalid", ("undefined_bit", "duplicate_wire", "noncanonical_payload")
+)
 def test_local_feedback_admission_preserves_fallback_blockers(invalid: str) -> None:
     source = _feedback()
     if invalid == "undefined_bit":
@@ -66,17 +72,24 @@ def test_local_feedback_admission_preserves_fallback_blockers(invalid: str) -> N
         source = replace(source, metadata={"$complex": (1, 2)})
     ordinary = deployment._circuit_program_ir_blockers(source)
     assert ordinary
-    assert deployment._circuit_program_ir_blockers(source, admit_straight_line=True) == ordinary
+    assert (
+        deployment._circuit_program_ir_blockers(source, admit_straight_line=True)
+        == ordinary
+    )
 
 
 @pytest.mark.parametrize("extra", ([1, 2], {"$complex": (1, 2)}))
 def test_instruction_literal_normalization_uses_existing_roundtrip(
-    extra: object, monkeypatch: pytest.MonkeyPatch,
+    extra: object,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     source = _feedback()
     instruction = source.instructions[0]
     params = dict(instruction.params, extra=extra)
-    source = replace(source, instructions=(replace(instruction, params=params), *source.instructions[1:]))
+    source = replace(
+        source,
+        instructions=(replace(instruction, params=params), *source.instructions[1:]),
+    )
     previous = deployment._circuit_program_ir_blockers(source)
     ordinary = CircuitIR.to_dict
     serialized = []
@@ -86,5 +99,8 @@ def test_instruction_literal_normalization_uses_existing_roundtrip(
         return ordinary(program)
 
     monkeypatch.setattr(CircuitIR, "to_dict", serialize)
-    assert deployment._circuit_program_ir_blockers(source, admit_straight_line=True) == previous
+    assert (
+        deployment._circuit_program_ir_blockers(source, admit_straight_line=True)
+        == previous
+    )
     assert serialized

@@ -60,35 +60,13 @@ from typing import Any
 from typing import get_type_hints as _class_type_hints
 
 import torch
-
 from flagquantum.compiler.artifacts.physical_plan import build_physical_circuit_plan
-from flagquantum.compiler.artifacts.target_conformance import verify_target_emission
-from flagquantum.compiler.artifacts.upstream_sample_artifact import (
-    _UpstreamSampleDeviceArtifact,
-    _replay_upstream_sample_device,
-)
-from flagquantum.compiler.formats.target_emission import (
-    EMISSION_PROFILES,
-    TargetEmissionProfile,
-    emit_legalized_target,
-)
-from flagquantum.compiler.lowering.native_gate_legalization import (
-    GateDecompositionRecord,
-)
-from flagquantum.compiler.lowering.target_legalization import (
-    legalize_circuit_for_target,
-)
-from flagquantum.compiler.optimization.routed_rotation_runs import (
-    compact_routed_target_for_simulation,
-)
 from flagquantum.compiler.topology.directed_topology import DirectedCouplingMap
-from flagquantum.compiler.topology.routing import CouplingMap
 from flagquantum.compute.local.cpu_target_capabilities import (
     probe_local_cpu_target_capabilities,
 )
 from flagquantum.compute.remote.package import CloudBackendProfile
 from flagquantum.core._artifacts import CircuitArtifactBindingResult, ProgramArtifactV2
-from flagquantum.core.ir.circuit import CircuitIR, MeasurementNode, ensure_circuit_ir
 from flagquantum.core.measurement import lower_outputs, samples
 from flagquantum.core.noise import NoiseModel
 from flagquantum.core.noise_profile import DeviceNoiseProfile
@@ -104,11 +82,33 @@ from flagquantum.core.target_capabilities import (
     TargetIdentity,
 )
 from flagquantum.errors import ExecutionError
-from flagquantum.runtime.artifact_preflight import _preflight_target_text
 from flagquantum.runtime.execution import run as run_program
 from flagquantum.runtime.execution_plan import ExecutionPlan
 from flagquantum.runtime.options import ExecutionOptions
 from flagquantum.runtime.results import MeasurementResult
+
+from flagquantum.compiler.artifacts.target_conformance import verify_target_emission
+from flagquantum.compiler.artifacts.upstream_sample_artifact import (
+    _replay_upstream_sample_device,
+    _UpstreamSampleDeviceArtifact,
+)
+from flagquantum.compiler.formats.target_emission import (
+    EMISSION_PROFILES,
+    TargetEmissionProfile,
+    emit_legalized_target,
+)
+from flagquantum.compiler.lowering.native_gate_legalization import (
+    GateDecompositionRecord,
+)
+from flagquantum.compiler.lowering.target_legalization import (
+    legalize_circuit_for_target,
+)
+from flagquantum.compiler.optimization.routed_rotation_runs import (
+    compact_routed_target_for_simulation,
+)
+from flagquantum.compiler.topology.routing import CouplingMap
+from flagquantum.core.ir.circuit import CircuitIR, MeasurementNode, ensure_circuit_ir
+from flagquantum.runtime.artifact_preflight import _preflight_target_text
 
 LOCAL_TARGET_EMULATION_SCHEMA = "flagquantum.local_target_emulation.v1"
 EMULATED_TARGET_ADAPTER_VERSION = "1.0"
@@ -642,20 +642,35 @@ def _emulate_upstream_sample_device(
     if type(shots) is not int or shots <= 0:
         raise ValueError("shots must be a positive integer")
     replay = _replay_upstream_sample_device(
-        artifact, source, snapshot, coupling, expected_identity=expected_identity,
+        artifact,
+        source,
+        snapshot,
+        coupling,
+        expected_identity=expected_identity,
         evaluated_at=evaluated_at,
     )
     _preflight_target_text(
-        replay.legalization.requirements, profile="openqasm-3.0", snapshot=snapshot,
-        shots=shots, evaluated_at=evaluated_at,
+        replay.legalization.requirements,
+        profile="openqasm-3.0",
+        snapshot=snapshot,
+        shots=shots,
+        evaluated_at=evaluated_at,
     )
     program = replay.legalization.program
     [measurement] = program.measurements
     if measurement.shots is not None:
-        raise TargetEmulationError("upstream sample artifact shots belong to the execution request")
-    [request] = lower_outputs(
-        samples(replay.final_layout), n_qubits=program.n_wires, shots=shots, seed=seed,
-    ) or ()
+        raise TargetEmulationError(
+            "upstream sample artifact shots belong to the execution request"
+        )
+    [request] = (
+        lower_outputs(
+            samples(replay.final_layout),
+            n_qubits=program.n_wires,
+            shots=shots,
+            seed=seed,
+        )
+        or ()
+    )
     result = replace(
         request,
         metadata={

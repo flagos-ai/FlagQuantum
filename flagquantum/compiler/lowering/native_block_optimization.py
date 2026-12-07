@@ -14,8 +14,9 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from types import MappingProxyType
 
-from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.operators.schema import get_operator_schema
+
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 
 from ...core._compilation_evidence_v4 import BlockRewriteEvidence
 from ...core.ir.program import MEASURE_OPCODE, RESET_OPCODE
@@ -313,7 +314,9 @@ def _verify_projected_baseline(
             "retained Rust projection failed replay"
         ) from error
     if replay is None:
-        raise NativeBlockOptimizationError("retained Rust projection could not be replayed")
+        raise NativeBlockOptimizationError(
+            "retained Rust projection could not be replayed"
+        )
     replay_topology, replay_native, _ = replay
     if (
         topology.program.content_hash != replay_topology.program.content_hash

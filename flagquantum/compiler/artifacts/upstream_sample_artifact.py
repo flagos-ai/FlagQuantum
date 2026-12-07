@@ -24,11 +24,11 @@ from .artifact_compilation import (
 )
 from .target_conformance import TargetConformanceResult, _parse_openqasm
 from .upstream_static_compilation import (
-    _PreparedUpstreamCompiler,
-    _UpstreamSampleCompilation,
     _legalize_upstream_output,
+    _PreparedUpstreamCompiler,
     _upstream_sample_program,
     _upstream_target_basis,
+    _UpstreamSampleCompilation,
     _validate_upstream_sample_source,
 )
 
@@ -53,8 +53,11 @@ def _digest(text: str) -> str:
 
 def _layout(slots: object, logical_width: int, physical_width: int) -> tuple[int, ...]:
     if (
-        not isinstance(slots, list) or len(slots) != logical_width
-        or any(type(slot) is not int or not 0 <= slot < physical_width for slot in slots)
+        not isinstance(slots, list)
+        or len(slots) != logical_width
+        or any(
+            type(slot) is not int or not 0 <= slot < physical_width for slot in slots
+        )
         or len(set(slots)) != logical_width
     ):
         raise ValueError("invalid sample placement")
@@ -88,7 +91,9 @@ def _encode_sample_receipt(
     legal = compiled.legalization
     physical_hash = legal.program.content_hash
     payload_hash = _digest(compiled.openqasm)
-    circuit_artifact, source_identity, binding_identity = _resolve_circuit_artifact_lineage(source)
+    circuit_artifact, source_identity, binding_identity = (
+        _resolve_circuit_artifact_lineage(source)
+    )
     binding_fields = {}
     if binding_identity is not None:
         binding_fields = {
@@ -108,34 +113,41 @@ def _encode_sample_receipt(
             or emission.schedule_identity != legal.schedule.schedule_identity
             or conformance.emission_identity != emission.emission_identity
         ):
-            raise ArtifactCompilationError("upstream sample emission chain does not match legalization")
+            raise ArtifactCompilationError(
+                "upstream sample emission chain does not match legalization"
+            )
         evidence_fields = {
             "emission": emission.emission_identity,
             "conformance": conformance.conformance_identity,
             "reconstructed_circuit": conformance.reconstructed_circuit_hash,
         }
-    return json.dumps({
-        "schema": schema,
-        "preset": "qiskit-2.6.2-level-2",
-        "source_artifact": source_identity,
-        **binding_fields,
-        "source_circuit": compiled.source_content_hash,
-        "target": legal.target_snapshot_id,
-        "topology": coupling.topology_identity,
-        "initial_state": "zero",
-        "seed": seed,
-        "requested_initial_layout": requested_initial_layout,
-        "initial_layout": compiled.initial_layout,
-        "final_layout": compiled.final_layout,
-        "logical_width": len(compiled.initial_layout),
-        "physical_width": legal.program.n_wires,
-        "phase": compiled.upstream_global_phase,
-        "physical_program": physical_hash,
-        "legalization": legal.legalization_identity,
-        "schedule": legal.schedule.schedule_identity,
-        "openqasm_sha256": payload_hash,
-        **evidence_fields,
-    }, allow_nan=False, separators=(",", ":"), sort_keys=True)
+    return json.dumps(
+        {
+            "schema": schema,
+            "preset": "qiskit-2.6.2-level-2",
+            "source_artifact": source_identity,
+            **binding_fields,
+            "source_circuit": compiled.source_content_hash,
+            "target": legal.target_snapshot_id,
+            "topology": coupling.topology_identity,
+            "initial_state": "zero",
+            "seed": seed,
+            "requested_initial_layout": requested_initial_layout,
+            "initial_layout": compiled.initial_layout,
+            "final_layout": compiled.final_layout,
+            "logical_width": len(compiled.initial_layout),
+            "physical_width": legal.program.n_wires,
+            "phase": compiled.upstream_global_phase,
+            "physical_program": physical_hash,
+            "legalization": legal.legalization_identity,
+            "schedule": legal.schedule.schedule_identity,
+            "openqasm_sha256": payload_hash,
+            **evidence_fields,
+        },
+        allow_nan=False,
+        separators=(",", ":"),
+        sort_keys=True,
+    )
 
 
 def _compile_upstream_sample_device(
@@ -148,9 +160,15 @@ def _compile_upstream_sample_device(
     """Compile a bound source artifact and seal the device word and result order."""
     circuit_artifact, _, _ = _resolve_circuit_artifact_lineage(source)
     program = _read_bound_circuit_artifact(circuit_artifact)
-    compiled = compiler.compile_samples(program, seed=seed, initial_layout=initial_layout)
+    compiled = compiler.compile_samples(
+        program, seed=seed, initial_layout=initial_layout
+    )
     return _seal_upstream_sample_device(
-        source, compiled, compiler.coupling, seed=seed, initial_layout=initial_layout,
+        source,
+        compiled,
+        compiler.coupling,
+        seed=seed,
+        initial_layout=initial_layout,
     )
 
 
@@ -164,9 +182,16 @@ def _seal_upstream_sample_device(
 ) -> _UpstreamSampleDeviceArtifact:
     circuit_artifact, _, _ = _resolve_circuit_artifact_lineage(source)
     if circuit_artifact.circuit_content_hash != compiled.source_content_hash:
-        raise ArtifactCompilationError("upstream sample compilation source does not match artifact")
+        raise ArtifactCompilationError(
+            "upstream sample compilation source does not match artifact"
+        )
     receipt = _encode_sample_receipt(
-        source, compiled, coupling, seed, initial_layout, evidence=compiled.device_evidence,
+        source,
+        compiled,
+        coupling,
+        seed,
+        initial_layout,
+        evidence=compiled.device_evidence,
     )
     return _UpstreamSampleDeviceArtifact(compiled.openqasm, receipt)
 
@@ -182,18 +207,32 @@ def _verify_upstream_sample_recompilation(
     """Verify a receipt by rerunning the pinned native preset on trusted inputs."""
     circuit_artifact, _, _ = _resolve_circuit_artifact_lineage(source)
     program = _read_bound_circuit_artifact(circuit_artifact)
-    compiled = compiler.compile_samples(program, seed=seed, initial_layout=initial_layout)
+    compiled = compiler.compile_samples(
+        program, seed=seed, initial_layout=initial_layout
+    )
     if artifact.openqasm == compiled.openqasm and (
-        artifact.receipt == _encode_sample_receipt(
-            source, compiled, compiler.coupling, seed, initial_layout,
+        artifact.receipt
+        == _encode_sample_receipt(
+            source,
+            compiled,
+            compiler.coupling,
+            seed,
+            initial_layout,
             evidence=compiled.device_evidence,
         )
-        or artifact.receipt == _encode_sample_receipt(
-            source, compiled, compiler.coupling, seed, initial_layout,
+        or artifact.receipt
+        == _encode_sample_receipt(
+            source,
+            compiled,
+            compiler.coupling,
+            seed,
+            initial_layout,
         )
     ):
         return compiled
-    raise ArtifactCompilationError("upstream sample receipt does not match native recompilation")
+    raise ArtifactCompilationError(
+        "upstream sample receipt does not match native recompilation"
+    )
 
 
 def _replay_upstream_sample_device(
@@ -215,10 +254,14 @@ def _replay_upstream_sample_device(
     try:
         fields = json.loads(artifact.receipt)
         if not isinstance(fields, dict) or fields.get("schema") not in (
-            _SCHEMA, _BOUND_SCHEMA, _EVIDENCE_SCHEMA,
+            _SCHEMA,
+            _BOUND_SCHEMA,
+            _EVIDENCE_SCHEMA,
         ):
             raise ValueError("unsupported upstream sample receipt")
-        circuit_artifact, source_identity, binding_identity = _resolve_circuit_artifact_lineage(source)
+        circuit_artifact, source_identity, binding_identity = (
+            _resolve_circuit_artifact_lineage(source)
+        )
         if (
             fields.get("source_artifact") != source_identity
             or fields.get("binding_identity") != binding_identity
@@ -244,12 +287,19 @@ def _replay_upstream_sample_device(
         initial = _layout(fields["initial_layout"], logical.n_wires, width)
         final = _layout(fields["final_layout"], logical.n_wires, width)
         raw_requested = fields["requested_initial_layout"]
-        requested = None if raw_requested is None else _layout(raw_requested, logical.n_wires, width)
+        requested = (
+            None
+            if raw_requested is None
+            else _layout(raw_requested, logical.n_wires, width)
+        )
         if requested is not None and requested != initial:
             raise ValueError("upstream sample did not retain the requested layout")
         template = _upstream_sample_program(logical, width, final, ())
         parsed = _parse_openqasm(
-            artifact.openqasm, profile="openqasm-3.0", template=template, result_wires=final,
+            artifact.openqasm,
+            profile="openqasm-3.0",
+            template=template,
+            result_wires=final,
         )
         if any(
             op.name not in basis
@@ -261,13 +311,25 @@ def _replay_upstream_sample_device(
         physical = replace(template, instructions=parsed.instructions)
         legalization = _legalize_upstream_output(physical, snapshot, evaluated_at)
         compiled = _UpstreamSampleCompilation(
-            source_hash, initial, final, phase, legalization, artifact.openqasm,
+            source_hash,
+            initial,
+            final,
+            phase,
+            legalization,
+            artifact.openqasm,
         )
         evidence = (
-            compiled._evidence_from_replay(parsed) if fields["schema"] == _EVIDENCE_SCHEMA else None
+            compiled._evidence_from_replay(parsed)
+            if fields["schema"] == _EVIDENCE_SCHEMA
+            else None
         )
         if artifact.receipt != _encode_sample_receipt(
-            source, compiled, coupling, seed, requested, evidence=evidence,
+            source,
+            compiled,
+            coupling,
+            seed,
+            requested,
+            evidence=evidence,
         ):
             raise ValueError("upstream sample receipt binding mismatch")
         if evidence is not None:
@@ -275,5 +337,7 @@ def _replay_upstream_sample_device(
             # conformance records as the lazily evaluated property.
             object.__setattr__(compiled, "device_evidence", evidence)
     except (CompilationError, KeyError, TypeError, ValueError, OverflowError) as error:
-        raise ArtifactCompilationError(f"invalid upstream sample artifact: {error}") from error
+        raise ArtifactCompilationError(
+            f"invalid upstream sample artifact: {error}"
+        ) from error
     return compiled

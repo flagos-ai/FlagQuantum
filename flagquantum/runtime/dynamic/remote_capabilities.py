@@ -153,7 +153,8 @@ def dynamic_remote_requirements(
     if type(require_mid_circuit_measurements) is not bool:
         raise TypeError("require_mid_circuit_measurements must be a boolean")
     return _dynamic_remote_requirements_from_ir(
-        circuit.to_ir(), require_mid_circuit_measurements=require_mid_circuit_measurements,
+        circuit.to_ir(),
+        require_mid_circuit_measurements=require_mid_circuit_measurements,
     )
 
 
@@ -163,7 +164,9 @@ def _dynamic_remote_requirements_from_ir(
     require_mid_circuit_measurements: bool,
     admit_straight_line: bool = False,
 ) -> RequirementSet:
-    ir_blockers = _circuit_program_ir_blockers(circuit, admit_straight_line=admit_straight_line)
+    ir_blockers = _circuit_program_ir_blockers(
+        circuit, admit_straight_line=admit_straight_line
+    )
     if ir_blockers:
         raise ValueError(
             "dynamic remote requirements require an exact Program IR round trip: "
@@ -174,7 +177,8 @@ def _dynamic_remote_requirements_from_ir(
         require_mid_circuit_measurements=require_mid_circuit_measurements,
     )
     assignments = tuple(
-        instruction for instruction in circuit.instructions
+        instruction
+        for instruction in circuit.instructions
         if instruction.name == "classical_xor"
     )
     classical_requirements: tuple[CapabilityRequirement, ...] = ()

@@ -151,15 +151,25 @@ def _schedule_fresh_static_program(
     for index, instruction in enumerate(program.instructions):
         if instruction.metadata or instruction.name == "measure":
             return schedule_circuit_dependencies(
-                program, target_snapshot_id=target_snapshot_id, max_depth=max_depth,
+                program,
+                target_snapshot_id=target_snapshot_id,
+                max_depth=max_depth,
             )
-        predecessors = tuple(sorted({
-            predecessor
-            for wire in instruction.wires
-            if (predecessor := last_by_wire.get(wire)) is not None
-        }))
+        predecessors = tuple(
+            sorted(
+                {
+                    predecessor
+                    for wire in instruction.wires
+                    if (predecessor := last_by_wire.get(wire)) is not None
+                }
+            )
+        )
         layer = 1 + max((records[parent].layer for parent in predecessors), default=-1)
-        records.append(ScheduledInstruction(index, layer, predecessors, ("wire",) if predecessors else ()))
+        records.append(
+            ScheduledInstruction(
+                index, layer, predecessors, ("wire",) if predecessors else ()
+            )
+        )
         if layer == len(layers):
             layers.append([])
         layers[layer].append(index)
@@ -167,13 +177,21 @@ def _schedule_fresh_static_program(
             last_by_wire[wire] = index
     depth = len(layers)
     if max_depth is not None and depth > max_depth:
-        raise ScheduleLegalizationError(f"logical schedule depth {depth} exceeds maximum {max_depth}")
+        raise ScheduleLegalizationError(
+            f"logical schedule depth {depth} exceeds maximum {max_depth}"
+        )
     # Every wire's last use is a predecessor, so sharing a wire forces different layers.
     return CircuitSchedule(
-        program=program, target_snapshot_id=target_snapshot_id,
-        layers=tuple(map(tuple, layers)), instructions=tuple(records), depth=depth,
-        maximum_parallel_width=max(map(len, layers), default=0), dynamic_dependency_count=0,
-        schedule_identity=_schedule_identity(fresh_circuit_hash, target_snapshot_id, records),
+        program=program,
+        target_snapshot_id=target_snapshot_id,
+        layers=tuple(map(tuple, layers)),
+        instructions=tuple(records),
+        depth=depth,
+        maximum_parallel_width=max(map(len, layers), default=0),
+        dynamic_dependency_count=0,
+        schedule_identity=_schedule_identity(
+            fresh_circuit_hash, target_snapshot_id, records
+        ),
     )
 
 
@@ -296,7 +314,9 @@ def schedule_circuit_dependencies(
         depth=depth,
         maximum_parallel_width=max((len(layer) for layer in layers), default=0),
         dynamic_dependency_count=dynamic_dependency_count,
-        schedule_identity=_schedule_identity(ir.content_hash, snapshot_id, immutable_records),
+        schedule_identity=_schedule_identity(
+            ir.content_hash, snapshot_id, immutable_records
+        ),
     )
 
 

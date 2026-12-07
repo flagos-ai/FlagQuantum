@@ -315,7 +315,11 @@ def _verify_conditions(
     clauses = operation.condition_clauses
     if not clauses:
         if operation.opcode == "bool_select":
-            return [_diagnostic("program.condition_target", "bool_select requires a condition")]
+            return [
+                _diagnostic(
+                    "program.condition_target", "bool_select requires a condition"
+                )
+            ]
         return []
     diagnostics: list[LevelDiagnostic] = []
     if operation.opcode in {

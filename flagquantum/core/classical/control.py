@@ -5,8 +5,9 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from flagquantum.core.classical.dataflow import parse_classical_xor
-from flagquantum.core.ir.circuit import Instruction
 from flagquantum.errors import ValidationError
+
+from flagquantum.core.ir.circuit import Instruction
 
 CLASSICAL_CONTROL_KEYS: tuple[str, ...] = (
     "is_dynamic",

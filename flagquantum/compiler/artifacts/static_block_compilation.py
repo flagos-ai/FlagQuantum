@@ -74,15 +74,28 @@ class _DirectRoutingReceipt:
             )
         records, pre_restore, layers = json.loads(self.encoded)
         topology, native, schedule = _adapt_result(
-            self.grouped, self.snapshot, self.topology, records, tuple(pre_restore),
-            layers, self.native_opcodes, self.native_budget, None,
-            compact_lineage=True, project_source_blocks=False,
+            self.grouped,
+            self.snapshot,
+            self.topology,
+            records,
+            tuple(pre_restore),
+            layers,
+            self.native_opcodes,
+            self.native_budget,
+            None,
+            compact_lineage=True,
+            project_source_blocks=False,
         )
         legalized = _finalize_target_legalization(
-            native.program, backend="qasm", snapshot=self.snapshot,
-            registry=DEFAULT_LOWERING_REGISTRY, evaluated_at=self.evaluated_at,
-            max_schedule_depth=None, topology_legalization=topology,
-            native_gate_legalization=native, rust_schedule=schedule,
+            native.program,
+            backend="qasm",
+            snapshot=self.snapshot,
+            registry=DEFAULT_LOWERING_REGISTRY,
+            evaluated_at=self.evaluated_at,
+            max_schedule_depth=None,
+            topology_legalization=topology,
+            native_gate_legalization=native,
+            rust_schedule=schedule,
         )
         return build_physical_circuit_plan(legalized, coupling_map=self.topology)
 
@@ -114,9 +127,13 @@ class _StaticBlockCompilation:
         return self.output_legalization.program
 
 
-def _operands(source: CircuitIR) -> list[tuple[str, tuple[int, ...], tuple[float, ...]]]:
+def _operands(
+    source: CircuitIR,
+) -> list[tuple[str, tuple[int, ...], tuple[float, ...]]]:
     if source.observables:
-        raise ArtifactCompilationError("static blocks require a circuit without observables")
+        raise ArtifactCompilationError(
+            "static blocks require a circuit without observables"
+        )
     operands = []
     for instruction in source:
         parameters = _PARAMETERS.get(instruction.name)
@@ -129,7 +146,9 @@ def _operands(source: CircuitIR) -> list[tuple[str, tuple[int, ...], tuple[float
             value = instruction.params.get(name)
             angle = value if type(value) is float else _scalar_angle(value)
             if angle is None or not isfinite(angle):
-                raise ArtifactCompilationError("static blocks require finite bound angles")
+                raise ArtifactCompilationError(
+                    "static blocks require finite bound angles"
+                )
             angles.append(angle)
         operands.append((instruction.name, instruction.wires, tuple(angles)))
     return operands
@@ -151,7 +170,8 @@ def _identity(
         ),
         "members": members,
         "routed_plan": (
-            routing.identity if isinstance(routing, _DirectRoutingReceipt)
+            routing.identity
+            if isinstance(routing, _DirectRoutingReceipt)
             else routing.plan_identity
         ),
         "output_legalization": output_legalization.legalization_identity,
@@ -185,24 +205,37 @@ def _compile_static_block_artifact(
         source_hash = source.content_hash
         source_artifact = None
     else:
-        raise TypeError("static block compilation requires a CircuitIR or circuit artifact")
+        raise TypeError(
+            "static block compilation requires a CircuitIR or circuit artifact"
+        )
     rust = import_module("flagquantum.compiler._rust")
     operands = _operands(source)
     if compact_physical:
         return _compile_compact_source(
-            source, source_hash, source_artifact, operands,
-            snapshot=snapshot, coupling_map=coupling_map, producer=producer,
-            evaluated_at=evaluated_at, native_budget=max_native_added_operations,
-            routing_budget=max_routing_added_operations, compare=selective_source_blocks,
+            source,
+            source_hash,
+            source_artifact,
+            operands,
+            snapshot=snapshot,
+            coupling_map=coupling_map,
+            producer=producer,
+            evaluated_at=evaluated_at,
+            native_budget=max_native_added_operations,
+            routing_budget=max_routing_added_operations,
+            compare=selective_source_blocks,
         )
     if isinstance(coupling_map, DirectedCouplingMap):
-        raise ArtifactCompilationError("directed source blocks require physical compaction")
+        raise ArtifactCompilationError(
+            "directed source blocks require physical compaction"
+        )
     blocks, untouched, _, _ = rust.collect_static_two_qubit_blocks(
         source.n_wires, operands, entangling_profit=selective_source_blocks
     )
     pieces = [(index, source.instructions[index], (index,)) for index in untouched]
     for left, right, positions, matrix in blocks:
-        anchor = next(index for index in positions if len(source.instructions[index].wires) == 2)
+        anchor = next(
+            index for index in positions if len(source.instructions[index].wires) == 2
+        )
         local = Instruction("unitary", (left, right), matrix=tuple(map(tuple, matrix)))
         pieces.append((anchor, local, tuple(positions)))
     pieces.sort(key=lambda item: item[0])
@@ -223,7 +256,9 @@ def _compile_static_block_artifact(
             project_source_blocks=False,
         )
         if compiled is None:
-            raise ArtifactCompilationError("target does not admit static source-block compilation")
+            raise ArtifactCompilationError(
+                "target does not admit static source-block compilation"
+            )
         topology, native, schedule = compiled
         legalization = _finalize_target_legalization(
             native.program,
@@ -241,9 +276,13 @@ def _compile_static_block_artifact(
             final, coupling_map=coupling_map, profile="openqasm-3.0", producer=producer
         )
     except CompilationError as error:
-        raise ArtifactCompilationError(f"static block target compilation failed: {error}") from error
+        raise ArtifactCompilationError(
+            f"static block target compilation failed: {error}"
+        ) from error
     if not isinstance(executable, ProgramArtifactV2):
-        raise ArtifactCompilationError("static source blocks require a same-width output artifact")
+        raise ArtifactCompilationError(
+            "static source blocks require a same-width output artifact"
+        )
     if source.content_hash != source_hash:
         raise ArtifactCompilationError("static block source changed during compilation")
     return _StaticBlockCompilation(
@@ -258,7 +297,12 @@ def _compile_static_block_artifact(
         executable_artifact=executable,
         compact_physical=compact_physical,
         identity=_identity(
-            source_hash, source_artifact, members, plan, final, executable,
+            source_hash,
+            source_artifact,
+            members,
+            plan,
+            final,
+            executable,
             compact_physical,
         ),
     )
@@ -281,20 +325,30 @@ def _compile_compact_source(
     if not isinstance(coupling_map, (CouplingMap, DirectedCouplingMap)) or (
         coupling_map.n_qubits != source.n_wires
     ):
-        raise ArtifactCompilationError("static source blocks require a same-width coupling map")
+        raise ArtifactCompilationError(
+            "static source blocks require a same-width coupling map"
+        )
     if (
-        type(native_budget) is not int or native_budget < 0
-        or type(routing_budget) is not int or routing_budget < 0
+        type(native_budget) is not int
+        or native_budget < 0
+        or type(routing_budget) is not int
+        or routing_budget < 0
     ):
         raise ValueError("static block operation budgets must be non-negative integers")
     directed = isinstance(coupling_map, DirectedCouplingMap)
     native_opcodes = _compact_native_opcodes(snapshot, evaluated_at, coupling_map)
     if native_opcodes is None:
-        raise ArtifactCompilationError("target does not admit static source-block compilation")
+        raise ArtifactCompilationError(
+            "target does not admit static source-block compilation"
+        )
     rust = import_module("flagquantum.compiler._rust")
     try:
         groups, routed, gates, schedule = rust.compile_static_candidates(
-            source.n_wires, coupling_map.edges, operands, routing_budget, native_budget,
+            source.n_wires,
+            coupling_map.edges,
+            operands,
+            routing_budget,
+            native_budget,
             compare_selective=compare,
         )
         if directed:
@@ -302,14 +356,20 @@ def _compile_compact_source(
                 source.n_wires, coupling_map.edges, gates
             )
             if len(gates) - len(operands) > native_budget:
-                raise ValueError("directed CX pulse lowering exceeds max_added_operations")
+                raise ValueError(
+                    "directed CX pulse lowering exceeds max_added_operations"
+                )
     except ValueError as error:
         raise ArtifactCompilationError(str(error)) from error
     grouped = replace(
         source,
         instructions=tuple(
-            source.instructions[indices[0]] if matrix is None else Instruction(
-                "unitary", tuple(wires), matrix=tuple(map(tuple, matrix))
+            (
+                source.instructions[indices[0]]
+                if matrix is None
+                else Instruction(
+                    "unitary", tuple(wires), matrix=tuple(map(tuple, matrix))
+                )
             )
             for wires, indices, matrix in groups
         ),
@@ -319,22 +379,38 @@ def _compile_compact_source(
     swaps = sum(phase != 0 for _, phase, _, _ in records)
     routing = _static_routing_metadata(grouped, coupling_map, tuple(pre_restore), swaps)
     output = _program_from_native_gates(
-        replace(grouped, metadata=dict(grouped.metadata) | {"routing": routing}), gates,
+        replace(grouped, metadata=dict(grouped.metadata) | {"routing": routing}),
+        gates,
     )
-    final = _finalize_compacted_word(output, snapshot, coupling_map, evaluated_at, schedule)
+    final = _finalize_compacted_word(
+        output, snapshot, coupling_map, evaluated_at, schedule
+    )
     fresh_hash = final.native_gate_legalization.source_content_hash
     emission, conformance = _emit_and_verify_native_openqasm3(
-        final, fresh_circuit_hash=fresh_hash,
+        final,
+        fresh_circuit_hash=fresh_hash,
     )
     executable = _build_verified_target_artifact(
         final, emission, conformance, producer=producer, physical_plan=None
     )
-    if not isinstance(executable, ProgramArtifactV2) or source.content_hash != source_hash:
-        raise ArtifactCompilationError("static block source or output changed during compilation")
+    if (
+        not isinstance(executable, ProgramArtifactV2)
+        or source.content_hash != source_hash
+    ):
+        raise ArtifactCompilationError(
+            "static block source or output changed during compilation"
+        )
     encoded = _encode_routing(routed)
     receipt = _DirectRoutingReceipt(
-        grouped, coupling_map, snapshot, evaluated_at, native_opcodes, native_budget,
-        routing_budget, encoded, hashlib.sha256(encoded).hexdigest(),
+        grouped,
+        coupling_map,
+        snapshot,
+        evaluated_at,
+        native_opcodes,
+        native_budget,
+        routing_budget,
+        encoded,
+        hashlib.sha256(encoded).hexdigest(),
     )
     return _StaticBlockCompilation(
         source=source,
@@ -347,7 +423,9 @@ def _compile_compact_source(
         conformance=conformance,
         executable_artifact=executable,
         compact_physical=True,
-        identity=_identity(source_hash, source_artifact, members, receipt, final, executable, True),
+        identity=_identity(
+            source_hash, source_artifact, members, receipt, final, executable, True
+        ),
     )
 
 
@@ -410,7 +488,9 @@ def _verify_replayed_native_word(
             or instruction.matrix is not None
             or instruction.metadata
         ):
-            raise ArtifactCompilationError("physical rotation compaction does not replay")
+            raise ArtifactCompilationError(
+                "physical rotation compaction does not replay"
+            )
         if code not in (0, 1):
             matches = not instruction.params
         else:
@@ -423,7 +503,9 @@ def _verify_replayed_native_word(
                 and (value != 0.0 or copysign(1.0, value) == copysign(1.0, angle))
             )
         if not matches:
-            raise ArtifactCompilationError("physical rotation compaction does not replay")
+            raise ArtifactCompilationError(
+                "physical rotation compaction does not replay"
+            )
 
 
 def _finalize_compacted_word(
@@ -434,11 +516,19 @@ def _finalize_compacted_word(
     layers: list[tuple[int, list[int]]],
 ) -> TargetLegalizationResult:
     entangler = "cx" if isinstance(coupling_map, DirectedCouplingMap) else "cz"
-    if any(op.name == entangler and not coupling_map.has_edge(*op.wires) for op in current):
-        raise ArtifactCompilationError("physical rotation compaction violated connectivity")
-    native = legalize_native_gates(current, snapshot=snapshot, evaluated_at=evaluated_at)
+    if any(
+        op.name == entangler and not coupling_map.has_edge(*op.wires) for op in current
+    ):
+        raise ArtifactCompilationError(
+            "physical rotation compaction violated connectivity"
+        )
+    native = legalize_native_gates(
+        current, snapshot=snapshot, evaluated_at=evaluated_at
+    )
     if native.program is not current:
-        raise ArtifactCompilationError("physical rotation compaction must retain the target basis")
+        raise ArtifactCompilationError(
+            "physical rotation compaction must retain the target basis"
+        )
     program_hash = native.source_content_hash
     return _finalize_target_legalization(
         current,
@@ -449,7 +539,9 @@ def _finalize_compacted_word(
         max_schedule_depth=None,
         topology_legalization=None,
         native_gate_legalization=native,
-        rust_schedule=_adapt_schedule(current, program_hash, snapshot.snapshot_id, layers, None),
+        rust_schedule=_adapt_schedule(
+            current, program_hash, snapshot.snapshot_id, layers, None
+        ),
         fresh_circuit_hash=program_hash,
     )
 
@@ -465,21 +557,34 @@ def _verified_source_witnesses(
     # Rust checks the instruction membership below. Compare the rest of the
     # canonical source separately to avoid serializing its full word again.
     if len(grouped.instructions) != len(members) or (
-        replace(grouped, instructions=()).to_json() != replace(source, instructions=()).to_json()
+        replace(grouped, instructions=()).to_json()
+        != replace(source, instructions=()).to_json()
     ):
         raise ArtifactCompilationError("static block source binding does not match")
     witnesses = []
     for instruction, indices in zip(grouped, members, strict=True):
         if instruction.matrix is None:
             if len(indices) != 1 or not 0 <= indices[0] < len(source.instructions):
-                raise ArtifactCompilationError("static block singleton has invalid ancestry")
+                raise ArtifactCompilationError(
+                    "static block singleton has invalid ancestry"
+                )
             if instruction != source.instructions[indices[0]]:
-                raise ArtifactCompilationError("static block singleton changed its source")
+                raise ArtifactCompilationError(
+                    "static block singleton changed its source"
+                )
             matrix = None
         else:
-            if instruction.name != "unitary" or instruction.params or instruction.metadata:
-                raise ArtifactCompilationError("static block unitary has invalid semantics")
-            matrix = _as_complex_matrix(instruction.matrix, 4, what="static source block")
+            if (
+                instruction.name != "unitary"
+                or instruction.params
+                or instruction.metadata
+            ):
+                raise ArtifactCompilationError(
+                    "static block unitary has invalid semantics"
+                )
+            matrix = _as_complex_matrix(
+                instruction.matrix, 4, what="static source block"
+            )
         witnesses.append((instruction.wires, indices, matrix))
     rust = import_module("flagquantum.compiler._rust")
     operands = _operands(source)
@@ -502,7 +607,9 @@ def _replay_compact_source(
 ) -> TargetLegalizationResult:
     grouped = routing.grouped
     if hashlib.sha256(routing.encoded).hexdigest() != routing.identity:
-        raise ArtifactCompilationError("static block routing receipt hash does not match")
+        raise ArtifactCompilationError(
+            "static block routing receipt hash does not match"
+        )
     operands, witnesses = _verified_source_witnesses(source, grouped, members)
     rust = import_module("flagquantum.compiler._rust")
     if (
@@ -513,7 +620,10 @@ def _replay_compact_source(
     try:
         records, pre_restore, layers = json.loads(routing.encoded)
         routed = (
-            [(index, phase, wires, list(map(tuple, word))) for index, phase, wires, word in records],
+            [
+                (index, phase, wires, list(map(tuple, word)))
+                for index, phase, wires, word in records
+            ],
             pre_restore,
             list(map(tuple, layers)),
         )
@@ -522,12 +632,18 @@ def _replay_compact_source(
             for wires, indices, matrix in witnesses
         ]
         unitaries = [
-            (index, matrix) for index, (_, _, matrix) in enumerate(witnesses)
+            (index, matrix)
+            for index, (_, _, matrix) in enumerate(witnesses)
             if matrix is not None
         ]
         replay_gates, replay_schedule = rust.replay_static_route(
-            source.n_wires, coupling_map.edges, instructions, unitaries, routed,
-            routing.routing_budget, routing.native_budget,
+            source.n_wires,
+            coupling_map.edges,
+            instructions,
+            unitaries,
+            routed,
+            routing.routing_budget,
+            routing.native_budget,
             routing.compaction_revision,
         )
         if isinstance(coupling_map, DirectedCouplingMap):
@@ -535,15 +651,23 @@ def _replay_compact_source(
                 source.n_wires, coupling_map.edges, replay_gates
             )
             if len(replay_gates) - len(operands) > routing.native_budget:
-                raise ValueError("directed CX pulse lowering exceeds max_added_operations")
+                raise ValueError(
+                    "directed CX pulse lowering exceeds max_added_operations"
+                )
     except (TypeError, ValueError, OverflowError) as error:
-        raise ArtifactCompilationError("static block lowering evidence does not replay") from error
+        raise ArtifactCompilationError(
+            "static block lowering evidence does not replay"
+        ) from error
     metadata = _static_routing_metadata(
-        grouped, coupling_map, tuple(pre_restore),
+        grouped,
+        coupling_map,
+        tuple(pre_restore),
         sum(phase != 0 for _, phase, _, _ in records),
     )
     template = replace(
-        grouped, instructions=(), metadata=dict(grouped.metadata) | {"routing": metadata},
+        grouped,
+        instructions=(),
+        metadata=dict(grouped.metadata) | {"routing": metadata},
     )
     if retained_program is None:
         replay_program = _program_from_native_gates(template, replay_gates)
@@ -567,23 +691,35 @@ def _verify_static_block_compilation(
     source_hash = source.content_hash
     if source_hash != result.source_content_hash or (
         result.source_artifact is not None
-        and _read_bound_circuit_artifact(result.source_artifact).content_hash != source_hash
+        and _read_bound_circuit_artifact(result.source_artifact).content_hash
+        != source_hash
     ):
         raise ArtifactCompilationError("static block source hash does not match")
     routing = result.routing
     if isinstance(routing, _DirectRoutingReceipt):
         if not result.compact_physical:
-            raise ArtifactCompilationError("physical rotation compaction does not replay")
+            raise ArtifactCompilationError(
+                "physical rotation compaction does not replay"
+            )
         final = _replay_compact_source(
-            source, result.members, routing, snapshot, coupling_map, evaluated_at,
+            source,
+            result.members,
+            routing,
+            snapshot,
+            coupling_map,
+            evaluated_at,
             retained_program=result.output_legalization.program,
         )
     else:
         if isinstance(coupling_map, DirectedCouplingMap):
-            raise ArtifactCompilationError("directed source blocks require physical compaction")
+            raise ArtifactCompilationError(
+                "directed source blocks require physical compaction"
+            )
         topology = routing.legalization.topology_legalization
         if topology is None:
-            raise ArtifactCompilationError("static block result lacks topology evidence")
+            raise ArtifactCompilationError(
+                "static block result lacks topology evidence"
+            )
         grouped = topology.source_program
         if (
             grouped.content_hash != topology.source_content_hash
@@ -593,36 +729,58 @@ def _verify_static_block_compilation(
 
         _verified_source_witnesses(source, grouped, result.members)
         final = _replay_materialized_routing(
-            routing.legalization, grouped, topology.inserted_swap_count,
-            snapshot, coupling_map, evaluated_at,
+            routing.legalization,
+            grouped,
+            topology.inserted_swap_count,
+            snapshot,
+            coupling_map,
+            evaluated_at,
         )
     direct = isinstance(routing, _DirectRoutingReceipt)
     fresh_hash = (
-        final.native_gate_legalization.source_content_hash if direct else final.program.content_hash
+        final.native_gate_legalization.source_content_hash
+        if direct
+        else final.program.content_hash
     )
     if (
         final.legalization_identity != result.output_legalization.legalization_identity
-        or (not direct and fresh_hash != result.output_legalization.program.content_hash)
+        or (
+            not direct and fresh_hash != result.output_legalization.program.content_hash
+        )
     ):
         raise ArtifactCompilationError("physical rotation compaction does not replay")
     if direct:
         _verify_replayed_native_openqasm3(
-            result.emission, result.conformance, final, fresh_circuit_hash=fresh_hash,
+            result.emission,
+            result.conformance,
+            final,
+            fresh_circuit_hash=fresh_hash,
         )
         verified = _build_verified_target_artifact(
-            final, result.emission, result.conformance,
-            producer=result.executable_artifact.producer, physical_plan=None,
+            final,
+            result.emission,
+            result.conformance,
+            producer=result.executable_artifact.producer,
+            physical_plan=None,
         )
     else:
         verified = build_target_artifact(
-            final, result.emission, result.conformance,
-            producer=result.executable_artifact.producer, physical_plan=routing,
+            final,
+            result.emission,
+            result.conformance,
+            producer=result.executable_artifact.producer,
+            physical_plan=routing,
         )
     if (
         verified != result.executable_artifact
         or _identity(
-            source_hash, result.source_artifact, result.members, result.routing,
-            final, verified, result.compact_physical,
+            source_hash,
+            result.source_artifact,
+            result.members,
+            result.routing,
+            final,
+            verified,
+            result.compact_physical,
         )
         != result.identity
     ):

@@ -32,6 +32,7 @@ from math import isfinite
 from typing import Any
 
 from flagquantum.core.classical.dataflow import parse_classical_xor
+
 from flagquantum.core.ir.circuit import (
     CircuitIR,
     Instruction,
@@ -282,10 +283,14 @@ def _lower_instructions(
             condition = _lower_conditions(instruction, classical_values)
             if condition:
                 result = builder.define("bool")
-                operations.append(Operation(
-                    "bool_select", operands=(value, classical_values[operation.target]),
-                    results=(result,), condition_clauses=condition,
-                ))
+                operations.append(
+                    Operation(
+                        "bool_select",
+                        operands=(value, classical_values[operation.target]),
+                        results=(result,),
+                        condition_clauses=condition,
+                    )
+                )
                 value = result
             classical_values[operation.target] = value
             continue
@@ -366,7 +371,9 @@ def circuit_to_program(program: Any) -> LevelConversion:
     return _lower_classified_circuit(program, classify_public_circuit(program))
 
 
-def _lower_classified_circuit(program: Any, classification: LevelConversion) -> LevelConversion:
+def _lower_classified_circuit(
+    program: Any, classification: LevelConversion
+) -> LevelConversion:
     if classification.state != SUPPORTED_EXACT:
         return LevelConversion(
             state=classification.state,
@@ -409,9 +416,11 @@ def _same_literal(left: object, right: object) -> bool:
         )
     if type(left) is tuple and type(right) is tuple:
         return len(left) == len(right) and all(
-            _same_literal(a, b) for a, b in zip(left, right)
+            _same_literal(a, b) for a, b in zip(left, right, strict=True)
         )
-    return (left is None or kind is str or kind is bool or kind is int or kind is float) and left == right
+    return (
+        left is None or kind is str or kind is bool or kind is int or kind is float
+    ) and left == right
 
 
 def _same_lowering_input(source: CircuitIR, restored: CircuitIR) -> bool:
@@ -429,7 +438,7 @@ def _same_lowering_input(source: CircuitIR, restored: CircuitIR) -> bool:
         and right.matrix is None
         and _same_literal(left.params, right.params)
         and _same_literal(left.metadata, right.metadata)
-        for left, right in zip(source.instructions, restored.instructions)
+        for left, right in zip(source.instructions, restored.instructions, strict=True)
     )
 
 
@@ -441,7 +450,13 @@ def _restore_exact_lowering_input(
         return None
     try:
         restored = CircuitIR.from_dict(payload)
-    except (IRValidationError, IRSerializationError, AttributeError, KeyError, TypeError):
+    except (
+        IRValidationError,
+        IRSerializationError,
+        AttributeError,
+        KeyError,
+        TypeError,
+    ):
         return None
     if _same_lowering_input(program, restored) and restored.to_dict() == payload:
         return restored
@@ -462,7 +477,9 @@ def _admits_straight_line_circuit(program: CircuitIR) -> bool:
             return False
         restored = program
     else:
-        restored = _restore_exact_lowering_input(program, classify_public_circuit(program))
+        restored = _restore_exact_lowering_input(
+            program, classify_public_circuit(program)
+        )
         if restored is None:
             return False
     signatures: dict[str, OpcodeSignature | None] = {}
@@ -514,11 +531,15 @@ def _roundtrip_circuit_program(
         diagnostics = verify_program_record(lowered.record)
         if diagnostics:
             restored_result = LevelConversion(
-                state=INVALID_INPUT, level=LEVEL_PROGRAM, diagnostics=diagnostics,
+                state=INVALID_INPUT,
+                level=LEVEL_PROGRAM,
+                diagnostics=diagnostics,
             )
         else:
             restored_result = LevelConversion(
-                state=SUPPORTED_EXACT, level=PUBLIC_LEVEL, canonical_payload=payload,
+                state=SUPPORTED_EXACT,
+                level=PUBLIC_LEVEL,
+                canonical_payload=payload,
             )
         return lowered, restored_result
 

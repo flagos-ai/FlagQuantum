@@ -5,8 +5,9 @@ from itertools import groupby
 from typing import Any
 
 from flagquantum.core.classical.dataflow import parse_classical_xor
-from flagquantum.core.ir.circuit import Instruction
 from flagquantum.dynamic import DynamicCircuit
+
+from flagquantum.core.ir.circuit import Instruction
 
 from .._conditions import (
     classical_width as _classical_width,
@@ -22,13 +23,18 @@ def export_dynamic_qasm3(circuit: DynamicCircuit) -> str:
     if not isinstance(circuit, DynamicCircuit):
         raise TypeError("dynamic QASM export requires DynamicCircuit")
     lines = _dynamic_qasm3_lines(
-        circuit._instructions, n_qubits=circuit.n_qubits, classical_width=_classical_width(circuit),
+        circuit._instructions,
+        n_qubits=circuit.n_qubits,
+        classical_width=_classical_width(circuit),
     )
     return "\n".join(lines) + "\n"
 
 
 def _dynamic_qasm3_lines(
-    instructions: Iterable[Instruction], *, n_qubits: int, classical_width: int,
+    instructions: Iterable[Instruction],
+    *,
+    n_qubits: int,
+    classical_width: int,
 ) -> list[str]:
     lines = [
         "OPENQASM 3.0;",
@@ -39,7 +45,11 @@ def _dynamic_qasm3_lines(
     for group, rows in groupby(_statements(instructions), key=lambda row: row[0]):
         if group is None:
             lines.extend(
-                statement if expression is None else f"if ({expression}) {{ {statement} }}"
+                (
+                    statement
+                    if expression is None
+                    else f"if ({expression}) {{ {statement} }}"
+                )
                 for _, statement, expression in rows
             )
         else:

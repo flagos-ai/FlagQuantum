@@ -6,17 +6,17 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-
-import flagquantum as fq
-from flagquantum.core import _artifacts as artifacts
 from flagquantum.core._artifacts import (
     ArtifactKind,
     ProgramArtifactV2,
     ProgramArtifactV3,
     read_program_artifact_json,
 )
-from flagquantum.core.ir import CircuitIR
 from flagquantum.core.target_capabilities import RequirementSet
+
+import flagquantum as fq
+from flagquantum.core import _artifacts as artifacts
+from flagquantum.core.ir import CircuitIR
 
 pytestmark = pytest.mark.unit
 
@@ -219,7 +219,7 @@ def test_structured_depth_and_string_limits_remain_unchanged(version: str) -> No
 def test_bounded_payload_encoding_matches_canonical_bytes() -> None:
     value = {
         "non_ascii": "\u2603\U0001f680",
-        "controls": "\x00\n\"",
+        "controls": '\x00\n"',
         "float": -0.0,
         "nested": [True, None, 1.25, -(10**80), {"é": [2.0]}],
     }

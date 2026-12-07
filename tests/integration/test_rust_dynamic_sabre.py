@@ -2,14 +2,14 @@
 
 import pytest
 import torch
-
-from flagquantum.compiler import CouplingMap, route_to_topology
 from flagquantum.compute.remote.package import (
     CloudBackendProfile,
     validate_deployment_package,
 )
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.experimental.dynamic import run_dynamic
+
+from flagquantum.compiler import CouplingMap, route_to_topology
 from flagquantum.runtime.dynamic.deployment import create_dynamic_deployment_package
 from flagquantum.runtime.dynamic.dialects.openqasm3 import export_dynamic_qasm3
 from flagquantum.runtime.dynamic.routing import route_dynamic_circuit
@@ -42,10 +42,13 @@ def test_dynamic_sabre_keeps_both_branch_layouts_and_classical_destinations(
     assert routing["final_logical_to_physical"] == tuple(range(5))
     assert routing["conditional_routing_semantics"] == "guarded_swap_sandwich"
     branch_swaps = [
-        op for op in ir.instructions
+        op
+        for op in ir.instructions
         if op.metadata.get("routing_phase") in {"branch_forward", "branch_restore"}
     ]
-    assert branch_swaps and all(op.metadata["conditions"] == ((3, 1),) for op in branch_swaps)
+    assert branch_swaps and all(
+        op.metadata["conditions"] == ((3, 1),) for op in branch_swaps
+    )
     assert all(
         coupling.has_edge(*op.wires) for op in ir.instructions if len(op.wires) == 2
     )
@@ -61,9 +64,14 @@ def test_dynamic_sabre_keeps_both_branch_layouts_and_classical_destinations(
     assert "if (c[3] == false) { x" in qasm
     assert all(f"c[{bit}] = measure" in qasm for bit in range(4))
     backend = CloudBackendProfile(
-        provider="test", name="dynamic-qpu", n_qubits=5, supports_openqasm=True,
-        supports_dynamic_circuits=True, coupling_map=coupling,
-        basis_gates=("h", "x", "cx", "swap"), max_classical_bits=4,
+        provider="test",
+        name="dynamic-qpu",
+        n_qubits=5,
+        supports_openqasm=True,
+        supports_dynamic_circuits=True,
+        coupling_map=coupling,
+        basis_gates=("h", "x", "cx", "swap"),
+        max_classical_bits=4,
     )
     package = create_dynamic_deployment_package(routed, backend=backend, shots=64)
     assert validate_deployment_package(package) is package
@@ -89,7 +97,8 @@ def test_dynamic_sabre_preserves_readers_across_a_classical_write(
     assert result.samples.tolist() == [[1, 0, 1, 1, 1]] * 4
     assert result.classical_bits[:, 2].tolist() == [0] * 4
     placed = [
-        op.metadata["source_instruction_index"] for op in routed.to_ir().instructions
+        op.metadata["source_instruction_index"]
+        for op in routed.to_ir().instructions
         if "layout_mapped" in op.metadata
     ]
     assert placed.index(1) < min(placed.index(2), placed.index(3))
@@ -109,7 +118,9 @@ def test_dynamic_sabre_moves_both_operands_and_restores_their_roles(
     routed = route_dynamic_circuit(source, CouplingMap.line(6))
     program = routed.to_ir()
     forward = tuple(
-        op.wires for op in program if op.metadata.get("routing_phase") == "branch_forward"
+        op.wires
+        for op in program
+        if op.metadata.get("routing_phase") == "branch_forward"
     )
     assert len(forward) == 4
     assert set(forward[0]).isdisjoint(forward[1])
@@ -143,12 +154,14 @@ def test_dynamic_sabre_routes_multiple_guarded_gates_in_one_branch(
     program = routed.to_ir()
     assert legacy.metadata["routing"]["inserted_swap_count"] == 16
     assert program.metadata["routing"]["inserted_swap_count"] == 8
-    guarded = tuple(op for op in program if op.metadata.get("routing_branch_anchor") == 3)
+    guarded = tuple(
+        op for op in program if op.metadata.get("routing_branch_anchor") == 3
+    )
     assert len(guarded) == 11
     assert all(op.metadata["conditions"] == ((3, 1),) for op in guarded)
-    assert [op.metadata["source_instruction_index"] for op in guarded if op.name != "swap"] == [
-        3, 4, 5
-    ]
+    assert [
+        op.metadata["source_instruction_index"] for op in guarded if op.name != "swap"
+    ] == [3, 4, 5]
     expected = run_dynamic(source, shots=64, seed=19)
     actual = run_dynamic(routed, shots=64, seed=19)
     assert set(actual.classical_bits[:, 0].tolist()) == {0, 1}
@@ -156,9 +169,14 @@ def test_dynamic_sabre_routes_multiple_guarded_gates_in_one_branch(
     assert torch.equal(expected.classical_bits, actual.classical_bits)
 
     backend = CloudBackendProfile(
-        provider="test", name="dynamic-qpu", n_qubits=6, supports_openqasm=True,
-        supports_dynamic_circuits=True, coupling_map=coupling,
-        basis_gates=("h", "x", "cx", "swap"), max_classical_bits=4,
+        provider="test",
+        name="dynamic-qpu",
+        n_qubits=6,
+        supports_openqasm=True,
+        supports_dynamic_circuits=True,
+        coupling_map=coupling,
+        basis_gates=("h", "x", "cx", "swap"),
+        max_classical_bits=4,
     )
     package = create_dynamic_deployment_package(routed, backend=backend, shots=64)
     assert validate_deployment_package(package) is package

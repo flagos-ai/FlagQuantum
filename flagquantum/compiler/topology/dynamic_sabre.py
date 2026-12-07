@@ -11,7 +11,7 @@ from flagquantum.core.classical.control import (
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 
 from ..optimization.ordering_barrier import is_ordering_barrier
-from .routing_cost import _TopologyCostModel, _source_routing_counts
+from .routing_cost import _source_routing_counts, _TopologyCostModel
 from .routing_emission import _remap_instruction, _routing_metadata, _swap_instruction
 from .sabre import _classical_accesses, _planning_coupling
 
@@ -32,12 +32,18 @@ def _guarded_branch_word(
         source = instructions[index]
         if phase == 0:
             emitted = _remap_instruction(
-                source, tuple(physical), strategy="sabre", source_instruction_index=index
+                source,
+                tuple(physical),
+                strategy="sabre",
+                source_instruction_index=index,
             )
         else:
             left, right = physical
             emitted = _swap_instruction(
-                left, right, source, strategy="sabre",
+                left,
+                right,
+                source,
+                strategy="sabre",
                 phase="branch_forward" if phase == 1 else "branch_restore",
                 source_instruction_index=index,
             )
@@ -130,7 +136,10 @@ def _try_route_dynamic_sabre(
         else:
             routed.append(
                 _remap_instruction(
-                    source, tuple(event_wires), strategy=strategy, source_instruction_index=index
+                    source,
+                    tuple(event_wires),
+                    strategy=strategy,
+                    source_instruction_index=index,
                 )
             )
 
@@ -165,7 +174,9 @@ def _try_route_dynamic_sabre(
         path_cache_after=topology.path_cache_info(),
     )
     boundaries = tuple(
-        index for index, op in enumerate(ir.instructions) if op.metadata.get("is_dynamic")
+        index
+        for index, op in enumerate(ir.instructions)
+        if op.metadata.get("is_dynamic")
     )
     routing.update(
         dynamic_boundary_count=len(boundaries),
@@ -174,5 +185,7 @@ def _try_route_dynamic_sabre(
         conditional_routing_semantics="guarded_swap_sandwich",
     )
     return replace(
-        ir, instructions=tuple(routed), metadata=dict(ir.metadata) | {"routing": routing}
+        ir,
+        instructions=tuple(routed),
+        metadata=dict(ir.metadata) | {"routing": routing},
     )

@@ -6,12 +6,15 @@ from dataclasses import replace
 from typing import Any
 
 import pytest
-
-from flagquantum.compiler.artifacts.upstream_sample_artifact import ArtifactCompilationError, _sample_replay_source
 from flagquantum.core._artifacts import ProgramArtifactV2
+from flagquantum.core.parameters import Parameter
+
+from flagquantum.compiler.artifacts.upstream_sample_artifact import (
+    ArtifactCompilationError,
+    _sample_replay_source,
+)
 from flagquantum.core.ir import CircuitIR, Instruction, MeasurementNode
 from flagquantum.core.ir import circuit as codec
-from flagquantum.core.parameters import Parameter
 
 
 def _source() -> CircuitIR:
@@ -24,13 +27,17 @@ def _source() -> CircuitIR:
     )
 
 
-def test_plain_sampling_artifact_matches_full_codec(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_plain_sampling_artifact_matches_full_codec(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     source = _source()
     candidate = ProgramArtifactV2.from_circuit_ir(source, producer="codec-proof")
     header, digest = _sample_replay_source(candidate)
     assert header == replace(source, instructions=())
     assert digest == source.content_hash
-    monkeypatch.setattr(codec, "_canonical_plain_sampling_payload", lambda payload: False)
+    monkeypatch.setattr(
+        codec, "_canonical_plain_sampling_payload", lambda payload: False
+    )
     full = ProgramArtifactV2.from_circuit_ir(source, producer="codec-proof")
     assert candidate.to_json() == full.to_json()
 
@@ -56,16 +63,29 @@ def test_plain_sampling_rejects_forged_wire_digest_and_uses_symbolic_fallback() 
     artifact = ProgramArtifactV2.from_circuit_ir(source, producer="codec-proof")
     body = artifact.to_dict()
     body["payload"]["instructions"][1]["opcode"] = "cnot"
-    digest = hashlib.sha256(json.dumps(
-        body["payload"], ensure_ascii=True, sort_keys=True, separators=(",", ":"),
-    ).encode()).hexdigest()
-    body.update(payload_sha256=digest, circuit_content_hash=digest, artifact_identity="")
+    digest = hashlib.sha256(
+        json.dumps(
+            body["payload"],
+            ensure_ascii=True,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode()
+    ).hexdigest()
+    body.update(
+        payload_sha256=digest, circuit_content_hash=digest, artifact_identity=""
+    )
     with pytest.raises(ValueError, match="not canonical CircuitIR"):
         ProgramArtifactV2.from_dict(body)
     object.__setattr__(artifact, "circuit_content_hash", "0" * 64)
     with pytest.raises(ArtifactCompilationError, match="content does not match"):
         _sample_replay_source(artifact)
 
-    symbolic = replace(source, instructions=(Instruction("ry", (0,), {"theta": Parameter("t")}),))
-    bound_schema = ProgramArtifactV2.from_circuit_ir(symbolic, producer="codec-proof").parameter_schema
-    assert bound_schema["binding"] == "symbolic" and bound_schema["parameters"] == ("t",)
+    symbolic = replace(
+        source, instructions=(Instruction("ry", (0,), {"theta": Parameter("t")}),)
+    )
+    bound_schema = ProgramArtifactV2.from_circuit_ir(
+        symbolic, producer="codec-proof"
+    ).parameter_schema
+    assert bound_schema["binding"] == "symbolic" and bound_schema["parameters"] == (
+        "t",
+    )

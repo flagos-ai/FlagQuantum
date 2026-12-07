@@ -216,7 +216,9 @@ def compile_circuit_artifact_for_target(
 ) -> ArtifactCompilationResult:
     """Compile a fully bound circuit artifact through every verified stage."""
 
-    circuit_artifact, source_identity, binding_identity = _resolve_circuit_artifact_lineage(artifact)
+    circuit_artifact, source_identity, binding_identity = (
+        _resolve_circuit_artifact_lineage(artifact)
+    )
     circuit = _read_bound_circuit_artifact(circuit_artifact)
 
     try:
@@ -257,13 +259,21 @@ def _resolve_circuit_artifact_lineage(
     artifact: ProgramArtifactV2 | CircuitArtifactBindingResult,
 ) -> tuple[ProgramArtifactV2, str, str | None]:
     if isinstance(artifact, CircuitArtifactBindingResult):
-        return artifact.bound_artifact, artifact.source_artifact_identity, artifact.binding_identity
+        return (
+            artifact.bound_artifact,
+            artifact.source_artifact_identity,
+            artifact.binding_identity,
+        )
     if isinstance(artifact, ProgramArtifactV2):
         return artifact, artifact.artifact_identity, None
-    raise TypeError("artifact must be a ProgramArtifactV2 or CircuitArtifactBindingResult")
+    raise TypeError(
+        "artifact must be a ProgramArtifactV2 or CircuitArtifactBindingResult"
+    )
 
 
-def _validate_bound_circuit_artifact(circuit_artifact: ProgramArtifactV2) -> Mapping[str, object]:
+def _validate_bound_circuit_artifact(
+    circuit_artifact: ProgramArtifactV2,
+) -> Mapping[str, object]:
     if (
         circuit_artifact.kind is not ArtifactKind.CIRCUIT
         or circuit_artifact.profile["name"] != "circuit-ir-1.0"

@@ -163,7 +163,9 @@ def route_to_topology(
     ):
         from .dynamic_sabre import _try_route_dynamic_sabre
 
-        routed = _try_route_dynamic_sabre(ir, topology, path_cache_before=path_cache_before)
+        routed = _try_route_dynamic_sabre(
+            ir, topology, path_cache_before=path_cache_before
+        )
         if routed is not None:
             return routed
     if strategy == "persistent_layout":

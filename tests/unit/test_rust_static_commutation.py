@@ -39,12 +39,12 @@ def test_reversed_cz_operands_cancel_only_across_commuting_gates() -> None:
     rust = pytest.importorskip("flagquantum.compiler._rust")
     forward = ("cz", [0, 1], [])
     reverse = ("cz", [1, 0], [])
-    assert rust.cancel_static_commutations(2, [forward, ("rz", [1], [0.4]), reverse]) == [
-        None, 0.4, None
-    ]
-    assert rust.cancel_static_commutations(2, [forward, ("rx", [1], [0.4]), reverse]) == [
-        0.0, 0.4, 0.0
-    ]
+    assert rust.cancel_static_commutations(
+        2, [forward, ("rz", [1], [0.4]), reverse]
+    ) == [None, 0.4, None]
+    assert rust.cancel_static_commutations(
+        2, [forward, ("rx", [1], [0.4]), reverse]
+    ) == [0.0, 0.4, 0.0]
 
 
 def test_physical_rotation_rounds_keep_absolute_full_turns() -> None:
@@ -66,9 +66,7 @@ def test_physical_rotation_rounds_keep_absolute_full_turns() -> None:
 
 def test_physical_roundoff_removal_uses_a_word_wide_budget() -> None:
     rust = pytest.importorskip("flagquantum.compiler._rust")
-    word = [(1, wire, wire, 8e-14) for wire in range(20)] + [
-        (1, 20, 20, 2 * math.pi)
-    ]
+    word = [(1, wire, wire, 8e-14) for wire in range(20)] + [(1, 20, 20, 2 * math.pi)]
     assert rust.compact_physical_rotations(21, word) == word
     compacted = rust.compact_physical_rotations(21, word, True)
     assert 0 < len(word) - len(compacted) < 20

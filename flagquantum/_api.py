@@ -11,13 +11,13 @@ from typing import TYPE_CHECKING, Any, cast
 from torch import Tensor
 
 if TYPE_CHECKING:
-    from torch import Generator
-
-    from flagquantum.core.ir.circuit import CircuitIR
     from flagquantum.core.measurement import OutputRequest
     from flagquantum.core.noise import NoiseModel
     from flagquantum.runtime.evolution import LindbladPlan
     from flagquantum.runtime.results import ExecutionResult
+    from torch import Generator
+
+    from flagquantum.core.ir.circuit import CircuitIR
 
     from .circuit import Circuit
     from .core.ising import IsingBraidProgram
@@ -45,7 +45,11 @@ def compile(
     ir = import_module(".core.ir.circuit", __package__).ensure_circuit_ir(program)
     if compiler is None or compiler == "flagquantum":
         projected = sys.modules.get("flagquantum.runtime.projected_static_execution")
-        qualified = None if projected is None else projected._resolve_qualified_projected_static_target(target)
+        qualified = (
+            None
+            if projected is None
+            else projected._resolve_qualified_projected_static_target(target)
+        )
         if qualified is not None:
             return projected._compile_projected_static(ir, qualified, target_qubits)
         if target is not None or target_qubits is not None:
@@ -400,17 +404,32 @@ def run(
                 )
             if terminal_measurement is None:
                 # A qualified adapter has already loaded and bound its route.
-                projected = sys.modules.get("flagquantum.runtime.dynamic.projected_execution")
-                qualified_target = None if projected is None else projected._resolve_qualified_projected_target(target)
+                projected = sys.modules.get(
+                    "flagquantum.runtime.dynamic.projected_execution"
+                )
+                qualified_target = (
+                    None
+                    if projected is None
+                    else projected._resolve_qualified_projected_target(target)
+                )
                 if qualified_target is not None:
-                    if compiler not in (None, "flagquantum") or target_qubits is not None:
+                    if (
+                        compiler not in (None, "flagquantum")
+                        or target_qubits is not None
+                    ):
                         raise TypeError(
                             "qualified dynamic execution selects the native compiler and physical layout"
                         )
                     if options is not None or noise_model is not None:
-                        raise TypeError("options and noise_model are local execution inputs")
+                        raise TypeError(
+                            "options and noise_model are local execution inputs"
+                        )
                     return projected._execute_projected_dynamic(
-                        program_or_plan, qualified_target, outputs=outputs, shots=shots, name=name,
+                        program_or_plan,
+                        qualified_target,
+                        outputs=outputs,
+                        shots=shots,
+                        name=name,
                     )
                 preflight = import_module(
                     ".runtime.dynamic.remote_preflight", __package__
@@ -429,16 +448,29 @@ def run(
     remote_program = cast("Circuit | CircuitIR | ExecutionPlan", program_or_plan)
 
     static_projected = sys.modules.get("flagquantum.runtime.projected_static_execution")
-    if static_projected is not None and terminal_measurement is None and compiler in (None, "flagquantum"):
+    if (
+        static_projected is not None
+        and terminal_measurement is None
+        and compiler in (None, "flagquantum")
+    ):
         qualified = static_projected._resolve_qualified_projected_static_target(target)
         if qualified is not None:
             if options is not None or noise_model is not None:
                 raise TypeError("options and noise_model are local execution inputs")
             if isinstance(remote_program, ExecutionPlan):
-                raise TypeError("qualified static execution requires an uncompiled circuit")
-            source = import_module(".core.ir.circuit", __package__).ensure_circuit_ir(remote_program)
+                raise TypeError(
+                    "qualified static execution requires an uncompiled circuit"
+                )
+            source = import_module(".core.ir.circuit", __package__).ensure_circuit_ir(
+                remote_program
+            )
             return static_projected._execute_projected_static(
-                source, qualified, outputs=outputs, shots=shots, name=name, target_qubits=target_qubits,
+                source,
+                qualified,
+                outputs=outputs,
+                shots=shots,
+                name=name,
+                target_qubits=target_qubits,
             )
 
     if target is not None and separator == ":" and provider_name.lower() == "jiuding":

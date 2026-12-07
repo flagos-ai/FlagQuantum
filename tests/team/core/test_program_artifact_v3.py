@@ -3,7 +3,6 @@ from __future__ import annotations
 from dataclasses import replace
 
 import pytest
-
 from flagquantum.core._artifacts import (
     ArtifactKind,
     ProgramArtifactV3,
@@ -67,7 +66,9 @@ def test_v3_allocated_executable_is_canonical_immutable_and_dispatches() -> None
     assert read_program_artifact_json(artifact.to_json()) == artifact
 
 
-def test_v3_envelope_length_includes_escaped_identity_payload(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_v3_envelope_length_includes_escaped_identity_payload(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from flagquantum.core.artifacts.program import v3
 
     artifact = _artifact(producer="caf\u00e9")

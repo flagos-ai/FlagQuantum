@@ -34,8 +34,9 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any
 
-from flagquantum.core.ir.circuit import CircuitIR, Instruction, ensure_circuit_ir
 from flagquantum.core.operators.schema import canonical_opcode, get_operator_schema
+
+from flagquantum.core.ir.circuit import CircuitIR, Instruction, ensure_circuit_ir
 
 from ...core.target_capabilities import (
     CapabilityRequirement,

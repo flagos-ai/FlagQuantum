@@ -7,11 +7,25 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from ._shared import (
-    _MAX_BUNDLE_BYTES, _SCHEMA, CouplingEvidence, _bounded_string, _canonical_bytes, _closed, _sha256,
+    _MAX_BUNDLE_BYTES,
+    _SCHEMA,
+    CouplingEvidence,
+    _bounded_string,
+    _canonical_bytes,
+    _closed,
+    _sha256,
 )
 from ._v2 import DirectedCouplingEvidence
 
-_FIELDS = {"schema", "version", "producer", "coupling", "receipt", "executable", "bundle_identity"}
+_FIELDS = {
+    "schema",
+    "version",
+    "producer",
+    "coupling",
+    "receipt",
+    "executable",
+    "bundle_identity",
+}
 
 
 @dataclass(frozen=True)
@@ -32,7 +46,9 @@ class CompilationEvidenceBundleV5:
         if type(self.receipt) is not str or not self.receipt:
             raise ValueError("projected evidence requires a receipt")
         _sha256(self.executable, "projected executable")
-        identity = hashlib.sha256(_canonical_bytes(self._identity_payload())).hexdigest()
+        identity = hashlib.sha256(
+            _canonical_bytes(self._identity_payload())
+        ).hexdigest()
         if self.bundle_identity and self.bundle_identity != identity:
             raise ValueError("bundle_identity does not match projected evidence")
         object.__setattr__(self, "bundle_identity", identity)
@@ -41,8 +57,11 @@ class CompilationEvidenceBundleV5:
 
     def _identity_payload(self) -> dict[str, object]:
         return {
-            "schema": _SCHEMA, "version": self.version, "producer": self.producer,
-            "coupling": self.coupling.to_dict(), "receipt": self.receipt,
+            "schema": _SCHEMA,
+            "version": self.version,
+            "producer": self.producer,
+            "coupling": self.coupling.to_dict(),
+            "receipt": self.receipt,
             "executable": self.executable,
         }
 

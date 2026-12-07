@@ -48,10 +48,30 @@ def test_sabre_preserves_qiskit_lookahead_frontier_across_trials() -> None:
     # Ordered interaction DAG and trial prefixes captured from Qiskit 2.6.2
     # SabreSwap with the decay heuristic and seed 19.
     wires = [
-        [0, 1], [2, 3], [1, 2], [4, 5], [3, 4], [2, 3],
-        [6, 7], [0, 7], [0, 1], [1, 2], [5, 6], [4, 5],
-        [3, 4], [2, 3], [6, 7], [0, 7], [0, 1], [1, 2],
-        [5, 6], [4, 5], [3, 4], [6, 7], [0, 7], [5, 6],
+        [0, 1],
+        [2, 3],
+        [1, 2],
+        [4, 5],
+        [3, 4],
+        [2, 3],
+        [6, 7],
+        [0, 7],
+        [0, 1],
+        [1, 2],
+        [5, 6],
+        [4, 5],
+        [3, 4],
+        [2, 3],
+        [6, 7],
+        [0, 7],
+        [0, 1],
+        [1, 2],
+        [5, 6],
+        [4, 5],
+        [3, 4],
+        [6, 7],
+        [0, 7],
+        [5, 6],
     ]
     for trials, expected_swaps in ((1, 28), (2, 23), (6, 22), (16, 19), (20, 19)):
         events, layout = rust.route_static_sabre(neighbors, wires, 19, trials)

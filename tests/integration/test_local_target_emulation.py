@@ -18,14 +18,9 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-
-import flagquantum as fq
-from flagquantum.compiler import CouplingMap
-from flagquantum.compiler.lowering.target_legalization import TargetLegalizationResult
 from flagquantum.compiler.topology.directed_topology import DirectedCouplingMap
 from flagquantum.compute.remote.emulation import emulate
 from flagquantum.compute.remote.package import CloudBackendProfile
-from flagquantum.core.ir import CircuitIR
 from flagquantum.core.measurement import counts, lower_outputs
 from flagquantum.core.noise import NoiseModel
 from flagquantum.core.noise_profile import (
@@ -39,6 +34,11 @@ from flagquantum.core.operators.channels import (
     two_qubit_depolarizing_channel,
 )
 from flagquantum.errors import ExecutionError
+
+import flagquantum as fq
+from flagquantum.compiler import CouplingMap
+from flagquantum.compiler.lowering.target_legalization import TargetLegalizationResult
+from flagquantum.core.ir import CircuitIR
 from flagquantum.runtime import target_emulation
 
 pytestmark = pytest.mark.integration

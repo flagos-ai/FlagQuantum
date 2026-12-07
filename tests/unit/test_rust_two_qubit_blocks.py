@@ -68,7 +68,9 @@ def test_selective_blocks_keep_two_qubit_singletons_in_original_order() -> None:
     assert [(left, right, members) for left, right, members, _ in selected] == [
         (0, 2, [3, 4])
     ]
-    witnesses = [(wires, [index], None) for index, (_, wires, _) in enumerate(operations[:3])]
+    witnesses = [
+        (wires, [index], None) for index, (_, wires, _) in enumerate(operations[:3])
+    ]
     left, right, members, matrix = selected[0]
     witnesses.append(([left, right], members, matrix))
     rust.verify_static_two_qubit_blocks(3, operations, witnesses)

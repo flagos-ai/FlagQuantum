@@ -8,7 +8,8 @@ from contextvars import ContextVar
 from typing import TYPE_CHECKING
 
 from ...errors import CapabilityError
-from ..projected_outputs import _projected_output, _project_execution_result
+from ..projected_outputs import _project_execution_result, _projected_output
+
 if TYPE_CHECKING:
     from ...core.measurement import OutputRequest
     from ...dynamic import DynamicCircuit
@@ -16,7 +17,8 @@ if TYPE_CHECKING:
     from .projected_deployment import _ProjectedDynamicTarget
 
 _qualified_target: ContextVar[_ProjectedDynamicTarget | None] = ContextVar(
-    "qualified_projected_dynamic_target", default=None,
+    "qualified_projected_dynamic_target",
+    default=None,
 )
 
 
@@ -24,7 +26,10 @@ _qualified_target: ContextVar[_ProjectedDynamicTarget | None] = ContextVar(
 def _bind_qualified_projected_target(target: _ProjectedDynamicTarget) -> Iterator[None]:
     """Bind one provider-owned target for the current execution context."""
     profile = target.profile
-    if target.snapshot.target_identity.target_id != f"{profile.provider.lower()}:{profile.name}":
+    if (
+        target.snapshot.target_identity.target_id
+        != f"{profile.provider.lower()}:{profile.name}"
+    ):
         raise CapabilityError("projected_dynamic_target_incompatible")
     token = _qualified_target.set(target)
     try:
@@ -33,12 +38,18 @@ def _bind_qualified_projected_target(target: _ProjectedDynamicTarget) -> Iterato
         _qualified_target.reset(token)
 
 
-def _resolve_qualified_projected_target(target: str | None) -> _ProjectedDynamicTarget | None:
+def _resolve_qualified_projected_target(
+    target: str | None,
+) -> _ProjectedDynamicTarget | None:
     qualified = _qualified_target.get()
     if qualified is None or target is None:
         return None
     provider, separator, device = target.partition(":")
-    if separator and f"{provider.lower()}:{device}" == qualified.snapshot.target_identity.target_id:
+    if (
+        separator
+        and f"{provider.lower()}:{device}"
+        == qualified.snapshot.target_identity.target_id
+    ):
         return qualified
     return None
 
@@ -59,6 +70,10 @@ def _execute_projected_dynamic(
         raise ValueError("remote execution name must be a non-empty string")
     output, wires = _projected_output(outputs, circuit.n_qubits)
     result = deploy_dynamic_circuit(
-        circuit, target.adapter, backend=target, name=name or "flagquantum_dynamic_job", shots=shots,
+        circuit,
+        target.adapter,
+        backend=target,
+        name=name or "flagquantum_dynamic_job",
+        shots=shots,
     )
     return _project_execution_result(result, output, wires, shots, circuit.n_qubits)

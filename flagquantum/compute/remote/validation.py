@@ -16,21 +16,27 @@ from flagquantum.core._compilation_evidence import CompilationEvidenceBundle
 from flagquantum.core._compilation_evidence_v2 import CompilationEvidenceBundleV2
 from flagquantum.core._compilation_evidence_v3 import CompilationEvidenceBundleV3
 from flagquantum.core._compilation_evidence_v4 import CompilationEvidenceBundleV4
-from flagquantum.core.artifacts.compilation._v5 import CompilationEvidenceBundleV5
 from flagquantum.core.target_capabilities import (
     CapabilityMatchResult,
     TargetCapabilitySnapshot,
 )
 from flagquantum.errors import ExecutionError
-from flagquantum.runtime.artifact_preflight import preflight_executable_artifact
 from flagquantum.runtime.compilation_evidence import verify_compilation_evidence_handoff
 
+from flagquantum.core.artifacts.compilation._v5 import CompilationEvidenceBundleV5
+from flagquantum.runtime.artifact_preflight import preflight_executable_artifact
+
 if TYPE_CHECKING:
-    from flagquantum.compiler.artifacts.upstream_static_compilation import _UpstreamSampleCompilation
+    from flagquantum.compiler.artifacts.upstream_static_compilation import (
+        _UpstreamSampleCompilation,
+    )
 
 _DeploymentEvidence = (
-    CompilationEvidenceBundle | CompilationEvidenceBundleV2 | CompilationEvidenceBundleV3
-    | CompilationEvidenceBundleV4 | CompilationEvidenceBundleV5
+    CompilationEvidenceBundle
+    | CompilationEvidenceBundleV2
+    | CompilationEvidenceBundleV3
+    | CompilationEvidenceBundleV4
+    | CompilationEvidenceBundleV5
 )
 
 
@@ -129,8 +135,14 @@ def prepare_artifact_deployment(
 ) -> ArtifactDeploymentDryRun:
     """Build a side-effect-free handoff after target and capability checks."""
     request, _ = _prepare_artifact_deployment(
-        artifact, snapshot=snapshot, source=source, compilation_evidence=compilation_evidence,
-        provider=provider, target_id=target_id, shots=shots, evaluated_at=evaluated_at,
+        artifact,
+        snapshot=snapshot,
+        source=source,
+        compilation_evidence=compilation_evidence,
+        provider=provider,
+        target_id=target_id,
+        shots=shots,
+        evaluated_at=evaluated_at,
         expected_producer_identity=None,
     )
     return request
@@ -151,11 +163,20 @@ def _prepare_attested_projected_deployment(
     """Receive a compilation identity authenticated independently of the artifact."""
     if not isinstance(compilation_evidence, CompilationEvidenceBundleV5):
         raise TypeError("attested projected deployment requires version 5 evidence")
-    if not isinstance(expected_producer_identity, str) or not expected_producer_identity:
+    if (
+        not isinstance(expected_producer_identity, str)
+        or not expected_producer_identity
+    ):
         raise ValueError("attested projected deployment requires a producer identity")
     request, replay = _prepare_artifact_deployment(
-        artifact, snapshot=snapshot, source=source, compilation_evidence=compilation_evidence,
-        provider=provider, target_id=target_id, shots=shots, evaluated_at=evaluated_at,
+        artifact,
+        snapshot=snapshot,
+        source=source,
+        compilation_evidence=compilation_evidence,
+        provider=provider,
+        target_id=target_id,
+        shots=shots,
+        evaluated_at=evaluated_at,
         expected_producer_identity=expected_producer_identity,
     )
     assert replay is not None
@@ -207,18 +228,29 @@ def _prepare_artifact_deployment(
         )
     replay = None
     if isinstance(compilation_evidence, CompilationEvidenceBundleV5):
-        from flagquantum.compiler.artifacts.projected_handoff import verify_projected_handoff
         from flagquantum.errors import CompilationError
 
+        from flagquantum.compiler.artifacts.projected_handoff import (
+            verify_projected_handoff,
+        )
+
         if not isinstance(artifact, ProgramArtifactV3) or source is None:
-            raise ExecutionError("projected evidence requires a V3 executable and its source")
+            raise ExecutionError(
+                "projected evidence requires a V3 executable and its source"
+            )
         try:
             replay = verify_projected_handoff(
-                compilation_evidence, source, artifact, snapshot=snapshot, evaluated_at=evaluated_at,
+                compilation_evidence,
+                source,
+                artifact,
+                snapshot=snapshot,
+                evaluated_at=evaluated_at,
                 expected_producer_identity=expected_producer_identity,
             )
         except CompilationError as exc:
-            raise ExecutionError(f"projected deployment evidence failed: {exc}") from exc
+            raise ExecutionError(
+                f"projected deployment evidence failed: {exc}"
+            ) from exc
     elif compilation_evidence is not None:
         assert source is not None
         verify_compilation_evidence_handoff(

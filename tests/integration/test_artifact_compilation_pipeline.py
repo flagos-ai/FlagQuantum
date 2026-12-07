@@ -13,27 +13,14 @@ from pathlib import Path
 
 import pytest
 import torch
-
-import flagquantum as fq
 from examples.synthesis.synthesis_offline_deployment import bell
-from flagquantum.compiler.artifacts.artifact_compilation import (
-    ArtifactCompilationError,
-    ArtifactCompilationResult,
-    compile_circuit_artifact_for_target,
-)
 from flagquantum.compiler.artifacts.compilation_evidence import (
     CompilationEvidenceError,
     build_compilation_evidence_bundle,
     verify_compilation_evidence_bundle,
 )
-from flagquantum.compiler.artifacts.target_artifact import build_target_artifact
-from flagquantum.compiler.lowering.native_block_optimization import (
-    NativeBlockOptimizationError,
-    verify_native_block_optimization,
-)
 from flagquantum.compiler.routing import CouplingMap
 from flagquantum.compiler.topology.directed_topology import DirectedCouplingMap
-from flagquantum.compute.remote.validation import prepare_artifact_deployment
 from flagquantum.core._artifacts import (
     ArtifactKind,
     ProgramArtifactV2,
@@ -44,7 +31,6 @@ from flagquantum.core._compilation_evidence import (
     read_compilation_evidence_bundle_json,
 )
 from flagquantum.core._compilation_evidence_v2 import CompilationEvidenceBundleV2
-from flagquantum.core.ir import CircuitIR, Instruction, MeasurementNode
 from flagquantum.core.parameters import Parameter
 from flagquantum.core.target_capabilities import (
     CapabilityFact,
@@ -58,11 +44,25 @@ from flagquantum.core.target_capabilities import (
     TargetIdentity,
 )
 from flagquantum.errors import ExecutionError
-from flagquantum.runtime.artifact_preflight import preflight_executable_artifact
 from flagquantum.runtime.compilation_evidence import (
     verify_compilation_evidence_handoff,
 )
 from flagquantum.synth import CX, H, Output, QBit, allocate, qfunc, synthesize
+
+import flagquantum as fq
+from flagquantum.compiler.artifacts.artifact_compilation import (
+    ArtifactCompilationError,
+    ArtifactCompilationResult,
+    compile_circuit_artifact_for_target,
+)
+from flagquantum.compiler.artifacts.target_artifact import build_target_artifact
+from flagquantum.compiler.lowering.native_block_optimization import (
+    NativeBlockOptimizationError,
+    verify_native_block_optimization,
+)
+from flagquantum.compute.remote.validation import prepare_artifact_deployment
+from flagquantum.core.ir import CircuitIR, Instruction, MeasurementNode
+from flagquantum.runtime.artifact_preflight import preflight_executable_artifact
 
 pytestmark = pytest.mark.integration
 
@@ -679,8 +679,12 @@ def test_rust_sabre_compiles_frozen_complex_unitary_artifact(
     assert topology.source_content_hash == source.circuit_content_hash
     assert sum(item.name == "cz" for item in result.legalization.program) == 7
     assert all(not item.metadata for item in result.legalization.program)
-    assert {item.source_instruction_index for item in result.physical_plan.instructions} == {0}
-    assert {item.logical_qubits for item in result.physical_plan.instructions} == {(2, 0)}
+    assert {
+        item.source_instruction_index for item in result.physical_plan.instructions
+    } == {0}
+    assert {item.logical_qubits for item in result.physical_plan.instructions} == {
+        (2, 0)
+    }
     assert [item.phase for item in result.physical_plan.mapping_transitions] == [
         "forward",
         "final_restore",
@@ -708,7 +712,9 @@ def test_rust_sabre_routes_source_blocks_with_original_indices(
     )
     source = ProgramArtifactV2.from_circuit_ir(circuit, producer="block-source")
     coupling = CouplingMap(3, ((0, 1), (1, 2)))
-    snapshot = _snapshot(native_gates=(("rx", ("theta",)), ("rz", ("theta",)), ("cz", ())))
+    snapshot = _snapshot(
+        native_gates=(("rx", ("theta",)), ("rz", ("theta",)), ("cz", ()))
+    )
     result = compile_circuit_artifact_for_target(
         source,
         backend="qasm",
@@ -724,7 +730,9 @@ def test_rust_sabre_routes_source_blocks_with_original_indices(
     assert result.physical_plan.source_circuit_hash == source.circuit_content_hash
     assert topology.final_logical_to_physical == (0, 1, 2)
     mapped = [op for op in topology.program if "routing_phase" not in op.metadata]
-    assert sorted(op.metadata["source_instruction_index"] for op in mapped) == list(range(5))
+    assert sorted(op.metadata["source_instruction_index"] for op in mapped) == list(
+        range(5)
+    )
     for wire in range(circuit.n_wires):
         source_order = [i for i, op in enumerate(circuit) if wire in op.wires]
         projected_order = [
@@ -746,7 +754,9 @@ def test_rust_sabre_routes_source_blocks_with_original_indices(
     verify_compilation_evidence_bundle(decoded, result, snapshot=snapshot)
     stage = result.legalization.native_block_optimization
     assert stage is not None
-    with pytest.raises(NativeBlockOptimizationError, match="Rust projection failed replay"):
+    with pytest.raises(
+        NativeBlockOptimizationError, match="Rust projection failed replay"
+    ):
         verify_native_block_optimization(
             stage,
             result.legalization.native_gate_legalization,
@@ -801,7 +811,9 @@ def test_direct_static_blocks_bind_raw_input_and_replay_whole_block(
     _verify_static_block_compilation(
         built, coupling_map=coupling, snapshot=snapshot, evaluated_at=_NOW
     )
-    with pytest.raises(ArtifactCompilationError, match="source evidence does not replay"):
+    with pytest.raises(
+        ArtifactCompilationError, match="source evidence does not replay"
+    ):
         _verify_static_block_compilation(
             replace(built, members=((0, 2, 1, 3),)),
             coupling_map=coupling,
@@ -815,16 +827,21 @@ def test_direct_static_physical_compaction_replays_before_emission(
 ) -> None:
     rust = pytest.importorskip("flagquantum.compiler._rust")
     from flagquantum.compiler.artifacts.static_block_compilation import (
-        _DirectRoutingReceipt,
         _compile_static_block_artifact,
+        _DirectRoutingReceipt,
         _verify_static_block_compilation,
     )
     from flagquantum.compiler.artifacts.target_conformance import (
         TargetConformanceError,
         verify_target_emission,
     )
-    from flagquantum.compiler.formats.target_emission import EMISSION_PROFILES, _bind_emission
-    from flagquantum.compiler.lowering.schedule_legalization import schedule_circuit_dependencies
+    from flagquantum.compiler.formats.target_emission import (
+        EMISSION_PROFILES,
+        _bind_emission,
+    )
+    from flagquantum.compiler.lowering.schedule_legalization import (
+        schedule_circuit_dependencies,
+    )
 
     circuit = CircuitIR(
         2,
@@ -853,7 +870,10 @@ def test_direct_static_physical_compaction_replays_before_emission(
     assert len(built.physical_plan.program.instructions) == 3
     assert len(built.program.instructions) == 2
     assert built.executable_artifact.circuit_content_hash == built.program.content_hash
-    assert verify_target_emission(built.emission, built.output_legalization) == built.conformance
+    assert (
+        verify_target_emission(built.emission, built.output_legalization)
+        == built.conformance
+    )
     assert built.output_legalization.schedule == schedule_circuit_dependencies(
         built.program, target_snapshot_id=snapshot.snapshot_id
     )
@@ -868,20 +888,28 @@ def test_direct_static_physical_compaction_replays_before_emission(
     first, *remaining = built.program.instructions
     for altered_output in (
         replace(
-            built.program, instructions=(replace(first, params={"theta": 0.25}), *remaining)
+            built.program,
+            instructions=(replace(first, params={"theta": 0.25}), *remaining),
         ),
         replace(
-            built.program, instructions=(replace(first, metadata={"extra": True}), *remaining)
+            built.program,
+            instructions=(replace(first, metadata={"extra": True}), *remaining),
         ),
         replace(built.program, measurements=(MeasurementNode("samples", (1, 0)),)),
     ):
-        with pytest.raises(ArtifactCompilationError, match="rotation compaction does not replay"):
+        with pytest.raises(
+            ArtifactCompilationError, match="rotation compaction does not replay"
+        ):
             _verify_static_block_compilation(
                 replace(
                     built,
-                    output_legalization=replace(built.output_legalization, program=altered_output),
+                    output_legalization=replace(
+                        built.output_legalization, program=altered_output
+                    ),
                 ),
-                coupling_map=coupling, snapshot=snapshot, evaluated_at=_NOW,
+                coupling_map=coupling,
+                snapshot=snapshot,
+                evaluated_at=_NOW,
             )
     for damaged_text in (
         built.emission.text.replace("rz(0.4)", "rz(0.5)"),
@@ -898,31 +926,41 @@ def test_direct_static_physical_compaction_replays_before_emission(
         with pytest.raises(TargetConformanceError, match="gate .* does not replay"):
             _verify_static_block_compilation(
                 replace(built, emission=forged_emission),
-                coupling_map=coupling, snapshot=snapshot, evaluated_at=_NOW,
+                coupling_map=coupling,
+                snapshot=snapshot,
+                evaluated_at=_NOW,
             )
     assert isinstance(built.routing, _DirectRoutingReceipt)
     altered_grouped = replace(built.routing.grouped, metadata={"modified": True})
     with pytest.raises(ArtifactCompilationError, match="source binding does not match"):
         _verify_static_block_compilation(
             replace(built, routing=replace(built.routing, grouped=altered_grouped)),
-            coupling_map=coupling, snapshot=snapshot, evaluated_at=_NOW,
+            coupling_map=coupling,
+            snapshot=snapshot,
+            evaluated_at=_NOW,
         )
     records, pre_restore, layers = json.loads(built.routing.encoded)
     records[0][3][0][3] += 0.25
     forged = json.dumps((records, pre_restore, layers), separators=(",", ":")).encode()
-    with pytest.raises(ArtifactCompilationError, match="lowering evidence does not replay"):
+    with pytest.raises(
+        ArtifactCompilationError, match="lowering evidence does not replay"
+    ):
         _verify_static_block_compilation(
             replace(
                 built,
                 routing=replace(
-                    built.routing, encoded=forged, identity=hashlib.sha256(forged).hexdigest()
+                    built.routing,
+                    encoded=forged,
+                    identity=hashlib.sha256(forged).hexdigest(),
                 ),
             ),
             coupling_map=coupling,
             snapshot=snapshot,
             evaluated_at=_NOW,
         )
-    with pytest.raises(ArtifactCompilationError, match="rotation compaction does not replay"):
+    with pytest.raises(
+        ArtifactCompilationError, match="rotation compaction does not replay"
+    ):
         _verify_static_block_compilation(
             replace(built, compact_physical=False),
             coupling_map=coupling,
@@ -935,6 +973,8 @@ def test_direct_static_pulses_preserve_order_on_asymmetric_cx_links(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     rust = pytest.importorskip("flagquantum.compiler._rust")
+    from flagquantum.simulation.statevector.local import run_local_statevector
+
     from flagquantum.compiler.artifacts.static_block_compilation import (
         _compile_static_block_artifact,
         _verify_static_block_compilation,
@@ -947,8 +987,10 @@ def test_direct_static_pulses_preserve_order_on_asymmetric_cx_links(
         TargetConformanceError,
         verify_target_emission,
     )
-    from flagquantum.compiler.formats.target_emission import EMISSION_PROFILES, _bind_emission
-    from flagquantum.simulation.statevector.local import run_local_statevector
+    from flagquantum.compiler.formats.target_emission import (
+        EMISSION_PROFILES,
+        _bind_emission,
+    )
 
     source = CircuitIR(
         3,
@@ -968,8 +1010,12 @@ def test_direct_static_pulses_preserve_order_on_asymmetric_cx_links(
     coupling = DirectedCouplingMap(3, ((1, 0), (1, 2)))
     source_artifact = ProgramArtifactV2.from_circuit_ir(source, producer="pulse-source")
     built = _compile_static_block_artifact(
-        source_artifact, snapshot=snapshot, coupling_map=coupling, producer="pulse-target",
-        evaluated_at=_NOW, compact_physical=True,
+        source_artifact,
+        snapshot=snapshot,
+        coupling_map=coupling,
+        producer="pulse-target",
+        evaluated_at=_NOW,
+        compact_physical=True,
     )
     assert built.program.metadata["routing"]["mapping_restored"]
     assert built.program.metadata["routing"]["direction_semantics"] == "directed_cx"
@@ -979,24 +1025,37 @@ def test_direct_static_pulses_preserve_order_on_asymmetric_cx_links(
         and (op.name != "cx" or coupling.has_edge(*op.wires))
         for op in built.program.instructions
     )
-    assert verify_target_emission(built.emission, built.output_legalization) == built.conformance
-    assert read_program_artifact_json(built.executable_artifact.to_json()) == built.executable_artifact
+    assert (
+        verify_target_emission(built.emission, built.output_legalization)
+        == built.conformance
+    )
+    assert (
+        read_program_artifact_json(built.executable_artifact.to_json())
+        == built.executable_artifact
+    )
 
     def full_operator(program: CircuitIR) -> torch.Tensor:
         states = []
         for basis in range(8):
-            inputs = tuple(Instruction("x", (wire,)) for wire in range(3)
-                           if basis & (1 << (2 - wire)))
+            inputs = tuple(
+                Instruction("x", (wire,))
+                for wire in range(3)
+                if basis & (1 << (2 - wire))
+            )
             state = run_local_statevector(
                 replace(program, instructions=inputs + program.instructions),
-                batch_size=1, device=torch.device("cpu"), dtype=torch.complex128,
+                batch_size=1,
+                device=torch.device("cpu"),
+                dtype=torch.complex128,
             )
             states.append(state.reshape(-1))
         return torch.stack(states)
 
     expected, actual = full_operator(source), full_operator(built.program)
     phase = torch.vdot(expected.flatten(), actual.flatten())
-    torch.testing.assert_close(actual * (phase.conj() / phase.abs()), expected, atol=1e-12, rtol=0)
+    torch.testing.assert_close(
+        actual * (phase.conj() / phase.abs()), expected, atol=1e-12, rtol=0
+    )
 
     def reject_search(*args, **kwargs):
         pytest.fail("directed pulse verification must replay the selected route")
@@ -1023,31 +1082,42 @@ def test_direct_static_pulses_preserve_order_on_asymmetric_cx_links(
     )
     assert altered_text != built.emission.text
     altered_emission = _bind_emission(
-        built.output_legalization, EMISSION_PROFILES["openqasm-3.0"],
-        altered_text, built.program.content_hash,
+        built.output_legalization,
+        EMISSION_PROFILES["openqasm-3.0"],
+        altered_text,
+        built.program.content_hash,
     )
     with pytest.raises(TargetConformanceError, match="gate .* does not replay"):
         _verify_static_block_compilation(
-            replace(built, emission=altered_emission), coupling_map=coupling,
-            snapshot=snapshot, evaluated_at=_NOW,
+            replace(built, emission=altered_emission),
+            coupling_map=coupling,
+            snapshot=snapshot,
+            evaluated_at=_NOW,
         )
     altered = json.loads(serialized)
     altered["final_schedule"] = "0" * 64
-    with pytest.raises(ArtifactCompilationError, match="executable binding does not replay"):
+    with pytest.raises(
+        ArtifactCompilationError, match="executable binding does not replay"
+    ):
         replay_receipt(json.dumps(altered))
     with pytest.raises(ArtifactCompilationError, match="routing target does not match"):
         _verify_static_block_compilation(
-            built, coupling_map=DirectedCouplingMap(3, ((0, 1), (2, 1))),
-            snapshot=snapshot, evaluated_at=_NOW,
+            built,
+            coupling_map=DirectedCouplingMap(3, ((0, 1), (2, 1))),
+            snapshot=snapshot,
+            evaluated_at=_NOW,
         )
 
 
 @pytest.mark.parametrize("directed", [False, True])
 @pytest.mark.parametrize("initial_layout", [None, (2, 1, 0)])
 def test_upstream_rust_compiler_restores_both_placements(
-    directed: bool, initial_layout: tuple[int, ...] | None,
+    directed: bool,
+    initial_layout: tuple[int, ...] | None,
 ) -> None:
     pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    from flagquantum.simulation.statevector.local import run_local_statevector
+
     from flagquantum.compiler.artifacts.target_conformance import (
         TargetConformanceError,
         verify_target_emission,
@@ -1055,7 +1125,6 @@ def test_upstream_rust_compiler_restores_both_placements(
     from flagquantum.compiler.artifacts.upstream_static_compilation import (
         _prepare_upstream_compiler,
     )
-    from flagquantum.simulation.statevector.local import run_local_statevector
 
     if directed:
         coupling = DirectedCouplingMap(3, ((1, 0), (1, 2)))
@@ -1079,16 +1148,26 @@ def test_upstream_rust_compiler_restores_both_placements(
     artifact = ProgramArtifactV2.from_circuit_ir(source, producer="upstream-test")
     prepared = _prepare_upstream_compiler(snapshot, coupling, evaluated_at=_NOW)
     compiled = prepared.compile(
-        artifact, producer="upstream-test", initial_layout=initial_layout,
+        artifact,
+        producer="upstream-test",
+        initial_layout=initial_layout,
     )
     assert compiled.source_content_hash == source.content_hash
     assert compiled.initial_layout != (0, 1, 2) or compiled.final_layout != (0, 1, 2)
     if initial_layout is not None:
         assert compiled.initial_layout == initial_layout
-    assert prepared.compile(
-        source, producer="upstream-test", initial_layout=initial_layout,
-    ).executable_artifact == compiled.executable_artifact
-    assert verify_target_emission(compiled.emission, compiled.legalization) == compiled.conformance
+    assert (
+        prepared.compile(
+            source,
+            producer="upstream-test",
+            initial_layout=initial_layout,
+        ).executable_artifact
+        == compiled.executable_artifact
+    )
+    assert (
+        verify_target_emission(compiled.emission, compiled.legalization)
+        == compiled.conformance
+    )
     assert read_program_artifact_json(compiled.executable_artifact.to_json()) == (
         compiled.executable_artifact
     )
@@ -1111,7 +1190,9 @@ def test_upstream_rust_compiler_restores_both_placements(
             )
             state = run_local_statevector(
                 replace(program, instructions=inputs + program.instructions),
-                batch_size=1, device=torch.device("cpu"), dtype=torch.complex128,
+                batch_size=1,
+                device=torch.device("cpu"),
+                dtype=torch.complex128,
             )
             states.append(state.reshape(2, 2, 2).permute(final).reshape(-1))
         return torch.stack(states)
@@ -1119,7 +1200,10 @@ def test_upstream_rust_compiler_restores_both_placements(
     expected, actual = full_operator(source), full_operator(compiled.program)
     phase = compiled.global_phase
     torch.testing.assert_close(
-        actual * complex(math.cos(phase), math.sin(phase)), expected, atol=1e-12, rtol=0,
+        actual * complex(math.cos(phase), math.sin(phase)),
+        expected,
+        atol=1e-12,
+        rtol=0,
     )
     sampled = prepared.compile_samples(artifact, initial_layout=initial_layout)
     replay = sampled.verify(sampled.openqasm)
@@ -1131,7 +1215,10 @@ def test_upstream_rust_compiler_restores_both_placements(
     projected = full_operator(replay, sampled.initial_layout, sampled.final_layout)
     phase = torch.vdot(expected.flatten(), projected.flatten())
     torch.testing.assert_close(
-        projected * (phase.conj() / phase.abs()), expected, atol=1e-12, rtol=0,
+        projected * (phase.conj() / phase.abs()),
+        expected,
+        atol=1e-12,
+        rtol=0,
     )
     lines = sampled.openqasm.splitlines()
     lines[-1] = f"c[2] = measure q[{sampled.final_layout[0]}];"
@@ -1143,13 +1230,16 @@ def test_upstream_rust_compiler_restores_both_placements(
 @pytest.mark.parametrize("directed", [False, True])
 @pytest.mark.parametrize("initial_layout", [None, (3, 0, 4)])
 def test_upstream_sample_layout_on_wider_device(
-    requires_routing: bool, directed: bool, initial_layout: tuple[int, ...] | None,
+    requires_routing: bool,
+    directed: bool,
+    initial_layout: tuple[int, ...] | None,
 ) -> None:
     pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    from flagquantum.simulation.statevector.local import run_local_statevector
+
     from flagquantum.compiler.artifacts.upstream_static_compilation import (
         _prepare_upstream_compiler,
     )
-    from flagquantum.simulation.statevector.local import run_local_statevector
 
     width = 5
     if directed:
@@ -1173,7 +1263,9 @@ def test_upstream_sample_layout_on_wider_device(
         measurements=(MeasurementNode("samples", (0, 1, 2)),),
     )
     compiler = _prepare_upstream_compiler(
-        _snapshot(width=width, native_gates=basis), coupling, evaluated_at=_NOW,
+        _snapshot(width=width, native_gates=basis),
+        coupling,
+        evaluated_at=_NOW,
     )
     with pytest.raises(ArtifactCompilationError, match="requires equal widths"):
         compiler.compile(source, producer="upstream-test")
@@ -1188,7 +1280,9 @@ def test_upstream_sample_layout_on_wider_device(
     if requires_routing:
         assert sum(len(op.wires) == 2 for op in device) > 3
 
-    def simulate(program: CircuitIR, basis_index: int, placement: tuple[int, ...]) -> torch.Tensor:
+    def simulate(
+        program: CircuitIR, basis_index: int, placement: tuple[int, ...]
+    ) -> torch.Tensor:
         inputs = tuple(
             Instruction("x", (physical,))
             for logical, physical in enumerate(placement)
@@ -1196,7 +1290,9 @@ def test_upstream_sample_layout_on_wider_device(
         )
         return run_local_statevector(
             replace(program, instructions=inputs + program.instructions),
-            batch_size=1, device=torch.device("cpu"), dtype=torch.complex128,
+            batch_size=1,
+            device=torch.device("cpu"),
+            dtype=torch.complex128,
         )
 
     workspace = tuple(slot for slot in range(width) if slot not in result.final_layout)
@@ -1208,21 +1304,27 @@ def test_upstream_sample_layout_on_wider_device(
         state = simulate(device, index, result.initial_layout)
         actual = state.reshape((2,) * width).permute(output_order).reshape(8, 4)
         torch.testing.assert_close(
-            actual * complex(math.cos(phase), math.sin(phase)), expected, atol=1e-12, rtol=0,
+            actual * complex(math.cos(phase), math.sin(phase)),
+            expected,
+            atol=1e-12,
+            rtol=0,
         )
 
 
 def test_upstream_sample_receipt_replays_wider_projected_readout() -> None:
     pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    from flagquantum.compiler.formats.openqasm import emit_openqasm
+    from flagquantum.simulation.statevector.local import run_local_statevector
+
     from flagquantum.compiler.artifacts.upstream_sample_artifact import (
         _compile_upstream_sample_device,
         _replay_upstream_sample_device,
         _seal_upstream_sample_device,
         _verify_upstream_sample_recompilation,
     )
-    from flagquantum.compiler.artifacts.upstream_static_compilation import _prepare_upstream_compiler
-    from flagquantum.compiler.formats.openqasm import emit_openqasm
-    from flagquantum.simulation.statevector.local import run_local_statevector
+    from flagquantum.compiler.artifacts.upstream_static_compilation import (
+        _prepare_upstream_compiler,
+    )
 
     coupling = DirectedCouplingMap(5, ((0, 1), (2, 1), (2, 3), (4, 3)))
     basis = (("rz", ("theta",)), ("sx", ()), ("x", ()), ("cx", ()))
@@ -1230,13 +1332,26 @@ def test_upstream_sample_receipt_replays_wider_projected_readout() -> None:
     prepared = _prepare_upstream_compiler(snapshot, coupling, evaluated_at=_NOW)
     logical = CircuitIR(
         3,
-        (Instruction("h", (2,)), Instruction("cx", (2, 0)), Instruction("ry", (1,), {"theta": 0.7})),
-        measurements=(MeasurementNode("samples", (0, 1, 2)),), dtype="complex128",
+        (
+            Instruction("h", (2,)),
+            Instruction("cx", (2, 0)),
+            Instruction("ry", (1,), {"theta": 0.7}),
+        ),
+        measurements=(MeasurementNode("samples", (0, 1, 2)),),
+        dtype="complex128",
     )
-    source = ProgramArtifactV2.from_circuit_ir(logical, producer="projected-sampling-test")
-    artifact = _compile_upstream_sample_device(source, prepared, initial_layout=(4, 0, 2))
-    replay = partial(_replay_upstream_sample_device, snapshot=snapshot, coupling=coupling,
-                     evaluated_at=_NOW)
+    source = ProgramArtifactV2.from_circuit_ir(
+        logical, producer="projected-sampling-test"
+    )
+    artifact = _compile_upstream_sample_device(
+        source, prepared, initial_layout=(4, 0, 2)
+    )
+    replay = partial(
+        _replay_upstream_sample_device,
+        snapshot=snapshot,
+        coupling=coupling,
+        evaluated_at=_NOW,
+    )
     compiled = replay(artifact, source, expected_identity=artifact.identity)
     physical = compiled.legalization.program
     assert compiled.initial_layout == (4, 0, 2)
@@ -1247,57 +1362,110 @@ def test_upstream_sample_receipt_replays_wider_projected_readout() -> None:
     assert evidence["emission"] == emission.emission_identity
     assert evidence["conformance"] == conformance.conformance_identity
     assert evidence["reconstructed_circuit"] == conformance.reconstructed_circuit_hash
-    assert emission.target_legalization_identity == compiled.legalization.legalization_identity
-    assert emission.schedule_identity == compiled.legalization.schedule.schedule_identity
-    assert conformance.reconstructed_program.measurements[0].wires == compiled.final_layout
+    assert (
+        emission.target_legalization_identity
+        == compiled.legalization.legalization_identity
+    )
+    assert (
+        emission.schedule_identity == compiled.legalization.schedule.schedule_identity
+    )
+    assert (
+        conformance.reconstructed_program.measurements[0].wires == compiled.final_layout
+    )
 
     for field in ("emission", "conformance", "reconstructed_circuit"):
-        forged = replace(artifact, receipt=json.dumps(
-            {**evidence, field: "0" * 64}, separators=(",", ":"), sort_keys=True,
-        ))
+        forged = replace(
+            artifact,
+            receipt=json.dumps(
+                {**evidence, field: "0" * 64},
+                separators=(",", ":"),
+                sort_keys=True,
+            ),
+        )
         with pytest.raises(ArtifactCompilationError, match="receipt binding mismatch"):
             replay(forged, source, expected_identity=forged.identity)
 
-    legacy = {key: value for key, value in evidence.items()
-              if key not in {"emission", "conformance", "reconstructed_circuit"}}
+    legacy = {
+        key: value
+        for key, value in evidence.items()
+        if key not in {"emission", "conformance", "reconstructed_circuit"}
+    }
     legacy["schema"] = "flagquantum.experimental.upstream_sample_device.v1"
-    legacy_artifact = replace(artifact, receipt=json.dumps(
-        legacy, separators=(",", ":"), sort_keys=True,
-    ))
-    assert replay(legacy_artifact, source, expected_identity=legacy_artifact.identity) == compiled
+    legacy_artifact = replace(
+        artifact,
+        receipt=json.dumps(
+            legacy,
+            separators=(",", ":"),
+            sort_keys=True,
+        ),
+    )
+    assert (
+        replay(legacy_artifact, source, expected_identity=legacy_artifact.identity)
+        == compiled
+    )
     for accepted in (artifact, legacy_artifact):
-        assert _verify_upstream_sample_recompilation(
-            accepted, source, prepared, initial_layout=(4, 0, 2),
-        ) == compiled
+        assert (
+            _verify_upstream_sample_recompilation(
+                accepted,
+                source,
+                prepared,
+                initial_layout=(4, 0, 2),
+            )
+            == compiled
+        )
 
     rewritten = replace(
-        physical, instructions=(Instruction("x", (4,)), *physical.instructions),
+        physical,
+        instructions=(Instruction("x", (4,)), *physical.instructions),
     )
     forged = _seal_upstream_sample_device(
         source,
         replace(
-            compiled, legalization=prepared._legalize(rewritten),
-            openqasm=emit_openqasm(rewritten, version=3.0, result_qubits=compiled.final_layout),
+            compiled,
+            legalization=prepared._legalize(rewritten),
+            openqasm=emit_openqasm(
+                rewritten, version=3.0, result_qubits=compiled.final_layout
+            ),
         ),
-        coupling, seed=19, initial_layout=(4, 0, 2),
+        coupling,
+        seed=19,
+        initial_layout=(4, 0, 2),
     )
-    assert replay(forged, source, expected_identity=forged.identity).legalization.program == rewritten
-    with pytest.raises(ArtifactCompilationError, match="does not match native recompilation"):
+    assert (
+        replay(forged, source, expected_identity=forged.identity).legalization.program
+        == rewritten
+    )
+    with pytest.raises(
+        ArtifactCompilationError, match="does not match native recompilation"
+    ):
         _verify_upstream_sample_recompilation(
-            forged, source, prepared, initial_layout=(4, 0, 2),
+            forged,
+            source,
+            prepared,
+            initial_layout=(4, 0, 2),
         )
 
     def state(program: CircuitIR) -> torch.Tensor:
         return run_local_statevector(
-            program, batch_size=1, device=torch.device("cpu"), dtype=torch.complex128,
+            program,
+            batch_size=1,
+            device=torch.device("cpu"),
+            dtype=torch.complex128,
         )
 
     unused = tuple(slot for slot in range(5) if slot not in compiled.final_layout)
-    actual = state(physical).reshape((2,) * 5).permute(*compiled.final_layout, *unused).reshape(8, 4)
+    actual = (
+        state(physical)
+        .reshape((2,) * 5)
+        .permute(*compiled.final_layout, *unused)
+        .reshape(8, 4)
+    )
     phase = compiled.upstream_global_phase
     torch.testing.assert_close(
-        actual[:, 0] * complex(math.cos(phase), math.sin(phase)), state(logical).reshape(8),
-        atol=1e-12, rtol=0,
+        actual[:, 0] * complex(math.cos(phase), math.sin(phase)),
+        state(logical).reshape(8),
+        atol=1e-12,
+        rtol=0,
     )
     assert torch.max(torch.abs(actual[:, 1:])) < 1e-12
 
@@ -1333,14 +1501,23 @@ result = _replay_upstream_sample_device(
 )
 print(result.legalization.schedule.schedule_identity)
 """
-    packet = json.dumps({
-        "openqasm": artifact.openqasm, "receipt": artifact.receipt, "source": source.to_json(),
-        "snapshot": snapshot.to_dict(), "width": coupling.n_qubits, "edges": coupling.edges,
-        "evaluated_at": _NOW.isoformat(),
-    })
+    packet = json.dumps(
+        {
+            "openqasm": artifact.openqasm,
+            "receipt": artifact.receipt,
+            "source": source.to_json(),
+            "snapshot": snapshot.to_dict(),
+            "width": coupling.n_qubits,
+            "edges": coupling.edges,
+            "evaluated_at": _NOW.isoformat(),
+        }
+    )
     completed = subprocess.run(
         [sys.executable, "-I", "-c", script, json.dumps(sys.path), artifact.identity],
-        input=packet, capture_output=True, text=True, timeout=45,
+        input=packet,
+        capture_output=True,
+        text=True,
+        timeout=45,
     )
     assert completed.returncode == 0, completed.stderr
     assert completed.stdout.strip() == compiled.legalization.schedule.schedule_identity
@@ -1356,7 +1533,9 @@ print(result.legalization.schedule.schedule_identity)
     wrong_readout = replace(artifact, receipt=json.dumps(fields))
     with pytest.raises(ArtifactCompilationError, match="receipt identity mismatch"):
         replay(wrong_readout, source, expected_identity=artifact.identity)
-    with pytest.raises(ArtifactCompilationError, match="projected terminal measurement"):
+    with pytest.raises(
+        ArtifactCompilationError, match="projected terminal measurement"
+    ):
         replay(wrong_readout, source, expected_identity=wrong_readout.identity)
     lines = artifact.openqasm.splitlines()
     lines.insert(4, "cx q[0], q[4];")
@@ -1364,13 +1543,22 @@ print(result.legalization.schedule.schedule_identity)
     fields = json.loads(artifact.receipt)
     fields["openqasm_sha256"] = hashlib.sha256(illegal_text.encode()).hexdigest()
     illegal_gate = replace(artifact, openqasm=illegal_text, receipt=json.dumps(fields))
-    with pytest.raises(ArtifactCompilationError, match="violates target topology or basis"):
+    with pytest.raises(
+        ArtifactCompilationError, match="violates target topology or basis"
+    ):
         replay(illegal_gate, source, expected_identity=illegal_gate.identity)
 
 
 @pytest.mark.parametrize("physical_width", [3, 5])
-def test_upstream_sample_execution_retains_binding_and_logical_order(physical_width: int) -> None:
+def test_upstream_sample_execution_retains_binding_and_logical_order(
+    physical_width: int,
+) -> None:
     pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    from flagquantum.core._artifacts import ArtifactKind, ProgramArtifactV3
+    from flagquantum.runtime.compilation_evidence import (
+        validate_executable_result_samples,
+    )
+
     from flagquantum.compiler.artifacts.target_conformance import (
         TargetConformanceError,
         verify_target_emission,
@@ -1379,13 +1567,14 @@ def test_upstream_sample_execution_retains_binding_and_logical_order(physical_wi
         _compile_upstream_sample_device,
         _replay_upstream_sample_device,
     )
-    from flagquantum.compiler.artifacts.upstream_static_compilation import _prepare_upstream_compiler
-    from flagquantum.core._artifacts import ArtifactKind, ProgramArtifactV3
-    from flagquantum.runtime.compilation_evidence import validate_executable_result_samples
+    from flagquantum.compiler.artifacts.upstream_static_compilation import (
+        _prepare_upstream_compiler,
+    )
     from flagquantum.runtime.target_emulation import _emulate_upstream_sample_device
 
     coupling = DirectedCouplingMap(
-        physical_width, ((physical_width - 1, 0), *((q, q + 1) for q in range(physical_width - 2))),
+        physical_width,
+        ((physical_width - 1, 0), *((q, q + 1) for q in range(physical_width - 2))),
     )
     basis = (("rz", ("theta",)), ("sx", ()), ("x", ()), ("cx", ()))
     snapshot = _snapshot(width=physical_width, native_gates=basis)
@@ -1393,14 +1582,22 @@ def test_upstream_sample_execution_retains_binding_and_logical_order(physical_wi
     symbolic = ProgramArtifactV2.from_circuit_ir(
         CircuitIR(
             3,
-            (Instruction("rx", (0,), {"theta": Parameter("theta")}), Instruction("cx", (0, 1))),
-            dtype="complex128", measurements=(MeasurementNode("samples", (0, 1, 2)),),
+            (
+                Instruction("rx", (0,), {"theta": Parameter("theta")}),
+                Instruction("cx", (0, 1)),
+            ),
+            dtype="complex128",
+            measurements=(MeasurementNode("samples", (0, 1, 2)),),
         ),
         producer="upstream-symbolic-test",
     )
-    binding = bind_circuit_artifact(symbolic, {"theta": math.pi}, producer="upstream-binding-test")
+    binding = bind_circuit_artifact(
+        symbolic, {"theta": math.pi}, producer="upstream-binding-test"
+    )
     initial = (physical_width - 1, 0, 1)
-    artifact = _compile_upstream_sample_device(binding, prepared, initial_layout=initial)
+    artifact = _compile_upstream_sample_device(
+        binding, prepared, initial_layout=initial
+    )
     receipt = json.loads(artifact.receipt)
     assert receipt["source_artifact"] == symbolic.artifact_identity
     assert receipt["circuit_artifact"] == binding.bound_artifact.artifact_identity
@@ -1408,7 +1605,11 @@ def test_upstream_sample_execution_retains_binding_and_logical_order(physical_wi
     assert tuple(receipt["final_layout"]) == initial
 
     compiled = _replay_upstream_sample_device(
-        artifact, binding, snapshot, coupling, expected_identity=artifact.identity,
+        artifact,
+        binding,
+        snapshot,
+        coupling,
+        expected_identity=artifact.identity,
         evaluated_at=_NOW,
     )
     emission, conformance = compiled.device_evidence
@@ -1417,7 +1618,11 @@ def test_upstream_sample_execution_retains_binding_and_logical_order(physical_wi
     envelope = ProgramArtifactV3(
         kind=ArtifactKind.EXECUTABLE,
         producer="upstream-projection-codec-test",
-        profile={"name": emission.profile, "media_type": emission.media_type, "encoding": "utf-8"},
+        profile={
+            "name": emission.profile,
+            "media_type": emission.media_type,
+            "encoding": "utf-8",
+        },
         payload=emission.text,
         circuit_content_hash=emission.source_circuit_hash,
         requirements=compiled.legalization.requirements,
@@ -1452,37 +1657,71 @@ def test_upstream_sample_execution_retains_binding_and_logical_order(physical_wi
         validate_executable_result_samples(loaded, torch.zeros((1, 4)))
 
     run = partial(
-        _emulate_upstream_sample_device, artifact, snapshot=snapshot, coupling=coupling,
-        expected_identity=artifact.identity, evaluated_at=_NOW, seed=19,
+        _emulate_upstream_sample_device,
+        artifact,
+        snapshot=snapshot,
+        coupling=coupling,
+        expected_identity=artifact.identity,
+        evaluated_at=_NOW,
+        seed=19,
     )
     result = run(binding, shots=7)
     assert result.counts == {"110": 7}
     assert result.shots == 7
-    legacy = {key: value for key, value in receipt.items()
-              if key not in {"emission", "conformance", "reconstructed_circuit"}}
+    legacy = {
+        key: value
+        for key, value in receipt.items()
+        if key not in {"emission", "conformance", "reconstructed_circuit"}
+    }
     legacy["schema"] = "flagquantum.experimental.upstream_sample_device.v2"
-    legacy_artifact = replace(artifact, receipt=json.dumps(
-        legacy, separators=(",", ":"), sort_keys=True,
-    ))
-    assert _emulate_upstream_sample_device(
-        legacy_artifact, binding, snapshot, coupling, expected_identity=legacy_artifact.identity,
-        shots=7, seed=19, evaluated_at=_NOW,
-    ).counts == result.counts
+    legacy_artifact = replace(
+        artifact,
+        receipt=json.dumps(
+            legacy,
+            separators=(",", ":"),
+            sort_keys=True,
+        ),
+    )
+    assert (
+        _emulate_upstream_sample_device(
+            legacy_artifact,
+            binding,
+            snapshot,
+            coupling,
+            expected_identity=legacy_artifact.identity,
+            shots=7,
+            seed=19,
+            evaluated_at=_NOW,
+        ).counts
+        == result.counts
+    )
     with pytest.raises(ExecutionError, match="limits.maximum_shots"):
         run(binding, shots=4097)
     with pytest.raises(ArtifactCompilationError, match="receipt binding mismatch"):
         run(binding.bound_artifact, shots=7)
-    other_binding = bind_circuit_artifact(symbolic, {"theta": 0.0}, producer="upstream-binding-test")
+    other_binding = bind_circuit_artifact(
+        symbolic, {"theta": 0.0}, producer="upstream-binding-test"
+    )
     with pytest.raises(ArtifactCompilationError, match="receipt binding mismatch"):
         run(other_binding, shots=7)
 
     stochastic = bind_circuit_artifact(
-        symbolic, {"theta": math.pi / 2}, producer="upstream-binding-test",
+        symbolic,
+        {"theta": math.pi / 2},
+        producer="upstream-binding-test",
     )
-    stochastic_artifact = _compile_upstream_sample_device(stochastic, prepared, initial_layout=initial)
+    stochastic_artifact = _compile_upstream_sample_device(
+        stochastic, prepared, initial_layout=initial
+    )
     sample = partial(
-        _emulate_upstream_sample_device, stochastic_artifact, stochastic, snapshot, coupling,
-        expected_identity=stochastic_artifact.identity, evaluated_at=_NOW, shots=128,
+        _emulate_upstream_sample_device,
+        stochastic_artifact,
+        stochastic,
+        snapshot,
+        coupling,
+        expected_identity=stochastic_artifact.identity,
+        evaluated_at=_NOW,
+        shots=128,
     )
     seeded = sample(seed=19)
     assert set(seeded.counts) == {"000", "110"}
@@ -1490,11 +1729,16 @@ def test_upstream_sample_execution_retains_binding_and_logical_order(physical_wi
 
 
 @pytest.mark.parametrize("target_basis", ["rotational_cz", "pulse_cz", "directed_cx"])
-def test_upstream_standard_unitary_registry_preserves_full_operators(target_basis: str) -> None:
+def test_upstream_standard_unitary_registry_preserves_full_operators(
+    target_basis: str,
+) -> None:
     pytest.importorskip("flagquantum.compiler._upstream_compiler")
-    from flagquantum.compiler.artifacts.upstream_static_compilation import _prepare_upstream_compiler
     from flagquantum.core.operators.schema import OPERATOR_SCHEMAS
     from flagquantum.simulation.statevector.local import run_local_statevector
+
+    from flagquantum.compiler.artifacts.upstream_static_compilation import (
+        _prepare_upstream_compiler,
+    )
 
     if target_basis == "directed_cx":
         coupling = DirectedCouplingMap(4, ((1, 0), (1, 2), (3, 2)))
@@ -1506,10 +1750,14 @@ def test_upstream_standard_unitary_registry_preserves_full_operators(target_basi
         coupling = CouplingMap.line(4)
         basis = (("rx", ("theta",)), ("rz", ("theta",)), ("cz", ()))
     compiler = _prepare_upstream_compiler(
-        _snapshot(width=4, native_gates=basis), coupling, evaluated_at=_NOW,
+        _snapshot(width=4, native_gates=basis),
+        coupling,
+        evaluated_at=_NOW,
     )
 
-    def state(program: CircuitIR, basis_index: int, placement: tuple[int, ...]) -> torch.Tensor:
+    def state(
+        program: CircuitIR, basis_index: int, placement: tuple[int, ...]
+    ) -> torch.Tensor:
         inputs = tuple(
             Instruction("x", (wire,))
             for logical, wire in enumerate(placement)
@@ -1517,7 +1765,9 @@ def test_upstream_standard_unitary_registry_preserves_full_operators(target_basi
         )
         return run_local_statevector(
             replace(program, instructions=inputs + program.instructions),
-            batch_size=1, device=torch.device("cpu"), dtype=torch.complex128,
+            batch_size=1,
+            device=torch.device("cpu"),
+            dtype=torch.complex128,
         )
 
     angles = {"theta": 0.37, "phi": -0.21, "lbd": 0.58}
@@ -1526,54 +1776,83 @@ def test_upstream_standard_unitary_registry_preserves_full_operators(target_basi
             continue
         source = CircuitIR(
             3,
-            (Instruction(
-                schema.opcode, (2, 0, 1)[:schema.arity],
-                {name: angles[name] for name in schema.parameters},
-            ),),
-            dtype="complex128", measurements=(MeasurementNode("samples", (0, 1, 2)),),
+            (
+                Instruction(
+                    schema.opcode,
+                    (2, 0, 1)[: schema.arity],
+                    {name: angles[name] for name in schema.parameters},
+                ),
+            ),
+            dtype="complex128",
+            measurements=(MeasurementNode("samples", (0, 1, 2)),),
         )
         result = compiler.compile_samples(source)
         device = result.verify(result.openqasm)
         idle = next(slot for slot in range(4) if slot not in result.final_layout)
-        phase = complex(math.cos(result.upstream_global_phase), math.sin(result.upstream_global_phase))
+        phase = complex(
+            math.cos(result.upstream_global_phase),
+            math.sin(result.upstream_global_phase),
+        )
         for index in range(8):
             expected = torch.zeros((8, 2), dtype=torch.complex128)
             expected[:, 0] = state(source, index, (0, 1, 2)).reshape(-1)
             actual = state(device, index, result.initial_layout)
-            actual = actual.reshape(2, 2, 2, 2).permute(*result.final_layout, idle).reshape(8, 2)
+            actual = (
+                actual.reshape(2, 2, 2, 2)
+                .permute(*result.final_layout, idle)
+                .reshape(8, 2)
+            )
             torch.testing.assert_close(
-                phase * actual, expected, atol=1e-12, rtol=0,
-                msg=lambda error: f"{schema.opcode}, input {index}: {error}",
+                phase * actual,
+                expected,
+                atol=1e-12,
+                rtol=0,
+                msg=lambda error, opcode=schema.opcode, index=index: f"{opcode}, input {index}: {error}",
             )
 
 
 def test_symmetric_pulse_restores_layout_with_absolute_phase() -> None:
-    from flagquantum.compiler.artifacts.upstream_static_compilation import _restore_word_with_phase
+    from flagquantum.compiler.artifacts.upstream_static_compilation import (
+        _restore_word_with_phase,
+    )
 
     instructions, phase = _restore_word_with_phase(
-        CouplingMap.line(2), ("rz", "sx", "x", "cz"), ((0, 1),),
+        CouplingMap.line(2),
+        ("rz", "sx", "x", "cz"),
+        ((0, 1),),
     )
     assert sum(op.name == "cz" for op in instructions) == 3
     assert all(op.name in {"rz", "sx", "cz"} for op in instructions)
     states = torch.eye(4, dtype=torch.complex128)
     program = CircuitIR(2, tuple(instructions), dtype="complex128")
-    actual = torch.stack([
-        fq.run(fq.Circuit.from_ir(program), initial_state=state).statevector().reshape(-1)
-        for state in states
-    ])
+    actual = torch.stack(
+        [
+            fq.run(fq.Circuit.from_ir(program), initial_state=state)
+            .statevector()
+            .reshape(-1)
+            for state in states
+        ]
+    )
     correction = complex(math.cos(phase), math.sin(phase))
-    torch.testing.assert_close(correction * actual, states[[0, 2, 1, 3]], atol=1e-12, rtol=0)
+    torch.testing.assert_close(
+        correction * actual, states[[0, 2, 1, 3]], atol=1e-12, rtol=0
+    )
 
 
 @pytest.mark.parametrize("directed", [False, True])
-def test_upstream_custom_unitaries_preserve_operand_order_and_phase(directed: bool) -> None:
+def test_upstream_custom_unitaries_preserve_operand_order_and_phase(
+    directed: bool,
+) -> None:
     pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    from flagquantum.simulation.statevector.local import run_local_statevector
+
     from flagquantum.compiler.artifacts.upstream_sample_artifact import (
         _compile_upstream_sample_device,
         _verify_upstream_sample_recompilation,
     )
-    from flagquantum.compiler.artifacts.upstream_static_compilation import _prepare_upstream_compiler
-    from flagquantum.simulation.statevector.local import run_local_statevector
+    from flagquantum.compiler.artifacts.upstream_static_compilation import (
+        _prepare_upstream_compiler,
+    )
 
     if directed:
         coupling = DirectedCouplingMap(4, ((0, 1), (2, 1), (2, 3)))
@@ -1584,32 +1863,59 @@ def test_upstream_custom_unitaries_preserve_operand_order_and_phase(directed: bo
     snapshot = _snapshot(width=4, native_gates=basis)
     compiler = _prepare_upstream_compiler(snapshot, coupling, evaluated_at=_NOW)
     generator = torch.Generator().manual_seed(19)
-    one = torch.linalg.qr(torch.randn((2, 2), generator=generator, dtype=torch.complex128)).Q
-    two = torch.linalg.qr(torch.randn((4, 4), generator=generator, dtype=torch.complex128)).Q
+    one = torch.linalg.qr(
+        torch.randn((2, 2), generator=generator, dtype=torch.complex128)
+    ).Q
+    two = torch.linalg.qr(
+        torch.randn((4, 4), generator=generator, dtype=torch.complex128)
+    ).Q
     source = CircuitIR(
         3,
-        (Instruction("local_matrix", (0,), matrix=one), Instruction("pair_matrix", (2, 0), matrix=two)),
+        (
+            Instruction("local_matrix", (0,), matrix=one),
+            Instruction("pair_matrix", (2, 0), matrix=two),
+        ),
         dtype="complex128",
         measurements=(MeasurementNode("samples", (0, 1, 2)),),
     )
     bound = ProgramArtifactV2.from_circuit_ir(source, producer="matrix-synthesis-test")
     initial = (3, 0, 2)
     artifact = _compile_upstream_sample_device(bound, compiler, initial_layout=initial)
-    verified = _verify_upstream_sample_recompilation(artifact, bound, compiler, initial_layout=initial)
+    verified = _verify_upstream_sample_recompilation(
+        artifact, bound, compiler, initial_layout=initial
+    )
     device = verified.verify(artifact.openqasm)
     assert verified.initial_layout == initial
-    sequences = replace(source, instructions=tuple(
-        replace(instruction, matrix=instruction.matrix.tolist()) for instruction in source.instructions
-    ))
-    assert compiler.compile_samples(sequences, initial_layout=initial).openqasm == artifact.openqasm
+    sequences = replace(
+        source,
+        instructions=tuple(
+            replace(instruction, matrix=instruction.matrix.tolist())
+            for instruction in source.instructions
+        ),
+    )
+    assert (
+        compiler.compile_samples(sequences, initial_layout=initial).openqasm
+        == artifact.openqasm
+    )
     idle = next(wire for wire in range(4) if wire not in verified.final_layout)
-    phase = complex(math.cos(verified.upstream_global_phase), math.sin(verified.upstream_global_phase))
+    phase = complex(
+        math.cos(verified.upstream_global_phase),
+        math.sin(verified.upstream_global_phase),
+    )
 
-    def state(program: CircuitIR, index: int, placement: tuple[int, ...]) -> torch.Tensor:
-        inputs = tuple(Instruction("x", (wire,)) for bit, wire in enumerate(placement) if index & (4 >> bit))
+    def state(
+        program: CircuitIR, index: int, placement: tuple[int, ...]
+    ) -> torch.Tensor:
+        inputs = tuple(
+            Instruction("x", (wire,))
+            for bit, wire in enumerate(placement)
+            if index & (4 >> bit)
+        )
         return run_local_statevector(
             replace(program, instructions=inputs + program.instructions),
-            batch_size=1, device=torch.device("cpu"), dtype=torch.complex128,
+            batch_size=1,
+            device=torch.device("cpu"),
+            dtype=torch.complex128,
         )
 
     for index in range(8):
@@ -1619,37 +1925,55 @@ def test_upstream_custom_unitaries_preserve_operand_order_and_phase(directed: bo
         actual = actual.permute(*verified.final_layout, idle).reshape(8, 2)
         torch.testing.assert_close(phase * actual, expected, atol=1e-10, rtol=0)
 
-    invalid = replace(source, instructions=(Instruction("bad_matrix", (0,), matrix=2 * one),))
+    invalid = replace(
+        source, instructions=(Instruction("bad_matrix", (0,), matrix=2 * one),)
+    )
     with pytest.raises(ArtifactCompilationError, match="must satisfy"):
         compiler.compile_samples(invalid)
 
 
-def test_upstream_feedback_synthesizes_a_conditional_matrix_on_directed_device() -> None:
+def test_upstream_feedback_synthesizes_a_conditional_matrix_on_directed_device() -> (
+    None
+):
     pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    from flagquantum.compiler.construction.dynamic import (
+        conditional_instruction,
+        measurement_instruction,
+    )
+    from flagquantum.dynamic import DynamicCircuit
+    from flagquantum.experimental.dynamic import run_dynamic
+
     from flagquantum.compiler.artifacts.upstream_feedback_artifact import (
         _compile_upstream_feedback_device,
         _replay_upstream_feedback_device,
     )
-    from flagquantum.compiler.artifacts.upstream_static_compilation import _prepare_upstream_compiler
-    from flagquantum.compiler.construction.dynamic import conditional_instruction, measurement_instruction
-    from flagquantum.dynamic import DynamicCircuit
-    from flagquantum.experimental.dynamic import run_dynamic
+    from flagquantum.compiler.artifacts.upstream_static_compilation import (
+        _prepare_upstream_compiler,
+    )
 
     coupling = DirectedCouplingMap(4, ((0, 1), (2, 1), (2, 3)))
     basis = (("rz", ("theta",)), ("sx", ()), ("x", ()), ("cx", ()))
     snapshot = _snapshot(width=4, native_gates=basis)
-    compiler = _prepare_upstream_compiler(snapshot, coupling, evaluated_at=_NOW, feedback=True)
+    compiler = _prepare_upstream_compiler(
+        snapshot, coupling, evaluated_at=_NOW, feedback=True
+    )
     control = conditional_instruction("cx", (2, 0), classical_bit=0)
     matrix = torch.eye(4, dtype=torch.complex128)[[0, 1, 3, 2]]
-    source = CircuitIR(3, (
-        Instruction("x", (2,)),
-        Instruction("h", (1,)),
-        measurement_instruction(1, classical_bit=0),
-        replace(control, name="conditional_matrix", matrix=matrix),
-        measurement_instruction(0, classical_bit=1),
-    ), dtype="complex128")
+    source = CircuitIR(
+        3,
+        (
+            Instruction("x", (2,)),
+            Instruction("h", (1,)),
+            measurement_instruction(1, classical_bit=0),
+            replace(control, name="conditional_matrix", matrix=matrix),
+            measurement_instruction(0, classical_bit=1),
+        ),
+        dtype="complex128",
+    )
     artifact = _compile_upstream_feedback_device(source, compiler)
-    replay = _replay_upstream_feedback_device(artifact, source, snapshot, coupling, evaluated_at=_NOW)
+    replay = _replay_upstream_feedback_device(
+        artifact, source, snapshot, coupling, evaluated_at=_NOW
+    )
     result = run_dynamic(DynamicCircuit.from_ir(replay.program), shots=32, seed=19)
     assert replay.branch_traces
     assert {tuple(row) for row in result.classical_bits.tolist()} == {(0, 0), (1, 1)}
@@ -1661,34 +1985,53 @@ def test_upstream_feedback_synthesizes_a_conditional_matrix_on_directed_device()
 
 def test_upstream_static_input_preserves_bound_scalar_rules() -> None:
     pytest.importorskip("flagquantum.compiler._upstream_compiler")
-    from flagquantum.compiler.artifacts.upstream_static_compilation import _prepare_upstream_compiler
+    from flagquantum.compiler.artifacts.upstream_static_compilation import (
+        _prepare_upstream_compiler,
+    )
 
     basis = (("rx", ("theta",)), ("rz", ("theta",)), ("cz", ()))
     compiler = _prepare_upstream_compiler(
-        _snapshot(width=2, native_gates=basis), CouplingMap.line(2), evaluated_at=_NOW,
+        _snapshot(width=2, native_gates=basis),
+        CouplingMap.line(2),
+        evaluated_at=_NOW,
     )
     expected = CircuitIR(2, (Instruction("rx", (1,), {"theta": 0.375}),))
-    tensor = replace(expected, instructions=(Instruction("rx", (1,), {"theta": torch.tensor(0.375)}),))
-    assert compiler._compile_word(tensor, 19, None) == compiler._compile_word(expected, 19, None)
+    tensor = replace(
+        expected,
+        instructions=(Instruction("rx", (1,), {"theta": torch.tensor(0.375)}),),
+    )
+    assert compiler._compile_word(tensor, 19, None) == compiler._compile_word(
+        expected, 19, None
+    )
 
     for value in (torch.tensor([0.375]), torch.tensor(0.375, requires_grad=True)):
-        unsupported = replace(expected, instructions=(Instruction("rx", (1,), {"theta": value}),))
+        unsupported = replace(
+            expected, instructions=(Instruction("rx", (1,), {"theta": value}),)
+        )
         with pytest.raises(ArtifactCompilationError, match="finite bound angles"):
             compiler._compile_word(unsupported, 19, None)
 
 
 def test_projected_executable_verification_uses_the_exact_expected_digest() -> None:
     pytest.importorskip("flagquantum.compiler._upstream_compiler")
-    from flagquantum.compiler.artifacts.projected_handoff import _executable, _verify_executable
-    from flagquantum.compiler.artifacts.upstream_static_compilation import _prepare_upstream_compiler
+    from flagquantum.compiler.artifacts.projected_handoff import (
+        _executable,
+        _verify_executable,
+    )
+    from flagquantum.compiler.artifacts.upstream_static_compilation import (
+        _prepare_upstream_compiler,
+    )
 
     coupling = CouplingMap.line(2)
     basis = (("rx", ("theta",)), ("rz", ("theta",)), ("cz", ()))
     compiler = _prepare_upstream_compiler(
-        _snapshot(width=2, native_gates=basis), coupling, evaluated_at=_NOW,
+        _snapshot(width=2, native_gates=basis),
+        coupling,
+        evaluated_at=_NOW,
     )
     program = CircuitIR(
-        2, (Instruction("rx", (0,), {"theta": 0.5}),),
+        2,
+        (Instruction("rx", (0,), {"theta": 0.5}),),
         dtype="complex128",
         measurements=(MeasurementNode("samples", (0, 1)),),
     )
@@ -1698,17 +2041,25 @@ def test_projected_executable_verification_uses_the_exact_expected_digest() -> N
     _verify_executable(executable, compiled, receipt_identity, coupling, "codec-proof")
     alternate = replace(
         executable,
-        result_schema={**executable.to_dict()["result_schema"], "logical_wires": [0.0, 1.0]},
+        result_schema={
+            **executable.to_dict()["result_schema"],
+            "logical_wires": [0.0, 1.0],
+        },
         artifact_identity="",
     )
     assert alternate.artifact_identity != executable.artifact_identity
     with pytest.raises(ArtifactCompilationError, match="artifact differs"):
-        _verify_executable(alternate, compiled, receipt_identity, coupling, "codec-proof")
+        _verify_executable(
+            alternate, compiled, receipt_identity, coupling, "codec-proof"
+        )
 
 
 @pytest.mark.parametrize("qiskit_first", [False, True])
 def test_upstream_compiler_coexists_with_qiskit(qiskit_first: bool) -> None:
-    if find_spec("flagquantum.compiler._upstream_compiler") is None or find_spec("qiskit") is None:
+    if (
+        find_spec("flagquantum.compiler._upstream_compiler") is None
+        or find_spec("qiskit") is None
+    ):
         pytest.skip("requires the upstream compiler extension and optional Qiskit")
     script = """
 import json
@@ -1738,9 +2089,19 @@ for _ in range(4):
     assert preset.run(circuit).count_ops()["cz"] == 1
 """
     completed = subprocess.run(
-        [sys.executable, "-I", "-X", "faulthandler", "-c", script,
-         json.dumps(sys.path), str(qiskit_first)],
-        capture_output=True, text=True, timeout=45,
+        [
+            sys.executable,
+            "-I",
+            "-X",
+            "faulthandler",
+            "-c",
+            script,
+            json.dumps(sys.path),
+            str(qiskit_first),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=45,
     )
     assert completed.returncode == 0, completed.stderr
 
@@ -1748,15 +2109,23 @@ for _ in range(4):
 @pytest.mark.parametrize("opcode", ["ccx", "cswap"])
 def test_upstream_feedback_unrolls_conditional_three_qubit_gate(opcode: str) -> None:
     pytest.importorskip("flagquantum.compiler._upstream_compiler")
-    from flagquantum.compiler.artifacts.upstream_feedback_compilation import _compile_upstream_feedback
-    from flagquantum.compiler.artifacts.upstream_static_compilation import _prepare_upstream_compiler
     from flagquantum.dynamic import DynamicCircuit
     from flagquantum.experimental.dynamic import run_dynamic
+
+    from flagquantum.compiler.artifacts.upstream_feedback_compilation import (
+        _compile_upstream_feedback,
+    )
+    from flagquantum.compiler.artifacts.upstream_static_compilation import (
+        _prepare_upstream_compiler,
+    )
 
     coupling = CouplingMap.line(4)
     basis = (("rx", ("theta",)), ("rz", ("theta",)), ("cz", ()))
     compiler = _prepare_upstream_compiler(
-        _snapshot(width=4, native_gates=basis), coupling, evaluated_at=_NOW, feedback=True,
+        _snapshot(width=4, native_gates=basis),
+        coupling,
+        evaluated_at=_NOW,
+        feedback=True,
     )
     source = DynamicCircuit(4, dtype=torch.complex128)
     source.x(0)
@@ -1803,22 +2172,25 @@ def test_upstream_fixed_layout_rejects_invalid_physical_assignments() -> None:
 @pytest.mark.parametrize("directed", [False, True])
 @pytest.mark.parametrize("physical_width", [5, 7])
 def test_upstream_rust_feedback_preserves_measurements_and_samples(
-    directed: bool, physical_width: int,
+    directed: bool,
+    physical_width: int,
 ) -> None:
     pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    from flagquantum.dynamic import DynamicCircuit
+    from flagquantum.experimental.dynamic import run_dynamic
+
     from flagquantum.compiler.artifacts.upstream_feedback_compilation import (
         _compile_upstream_feedback,
     )
     from flagquantum.compiler.artifacts.upstream_static_compilation import (
         _prepare_upstream_compiler,
     )
-    from flagquantum.dynamic import DynamicCircuit
-    from flagquantum.experimental.dynamic import run_dynamic
     from flagquantum.runtime.dynamic.dialects.openqasm3 import export_dynamic_qasm3
 
     if directed:
-        edges = tuple((q + 1, q) if q % 2 == 0 else (q, q + 1)
-                      for q in range(physical_width - 1))
+        edges = tuple(
+            (q + 1, q) if q % 2 == 0 else (q, q + 1) for q in range(physical_width - 1)
+        )
         coupling = DirectedCouplingMap(physical_width, edges)
         basis = (("rz", ("theta",)), ("sx", ()), ("x", ()), ("cx", ()))
     else:
@@ -1835,7 +2207,9 @@ def test_upstream_rust_feedback_preserves_measurements_and_samples(
     source.measure(0, classical_bit=0)
     compiler = _prepare_upstream_compiler(
         _snapshot(width=physical_width, native_gates=basis),
-        coupling, evaluated_at=_NOW, feedback=True,
+        coupling,
+        evaluated_at=_NOW,
+        feedback=True,
     )
     compiled = _compile_upstream_feedback(source.to_ir(), compiler)
     routed = DynamicCircuit.from_ir(compiled.program)
@@ -1859,14 +2233,15 @@ def test_upstream_feedback_multiple_bits_and_measurement_overwrite(
     values: tuple[int, int],
 ) -> None:
     pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    from flagquantum.dynamic import DynamicCircuit
+    from flagquantum.experimental.dynamic import run_dynamic
+
     from flagquantum.compiler.artifacts.upstream_feedback_compilation import (
         _compile_upstream_feedback,
     )
     from flagquantum.compiler.artifacts.upstream_static_compilation import (
         _prepare_upstream_compiler,
     )
-    from flagquantum.dynamic import DynamicCircuit
-    from flagquantum.experimental.dynamic import run_dynamic
     from flagquantum.runtime.dynamic.dialects.openqasm3 import export_dynamic_qasm3
 
     source = DynamicCircuit(5, dtype=torch.complex128)
@@ -1889,7 +2264,10 @@ def test_upstream_feedback_multiple_bits_and_measurement_overwrite(
     coupling = DirectedCouplingMap(7, ((1, 0), (1, 2), (3, 2), (3, 4), (5, 4), (5, 6)))
     basis = (("rz", ("theta",)), ("sx", ()), ("x", ()), ("cx", ()))
     compiler = _prepare_upstream_compiler(
-        _snapshot(width=7, native_gates=basis), coupling, evaluated_at=_NOW, feedback=True,
+        _snapshot(width=7, native_gates=basis),
+        coupling,
+        evaluated_at=_NOW,
+        feedback=True,
     )
     compiled = _compile_upstream_feedback(source.to_ir(), compiler)
     device = DynamicCircuit.from_ir(compiled.program)
@@ -1897,7 +2275,14 @@ def test_upstream_feedback_multiple_bits_and_measurement_overwrite(
     actual = run_dynamic(device, shots=8, seed=19)
     left, right = values
     assert actual.classical_bits[0].tolist() == [
-        left | right, left & (1 - right), 0, -1, left | (1 - right), 0, -1, right,
+        left | right,
+        left & (1 - right),
+        0,
+        -1,
+        left | (1 - right),
+        0,
+        -1,
+        right,
     ]
     assert torch.equal(actual.classical_bits, expected.classical_bits)
     assert torch.equal(actual.samples[:, compiled.final_layout], expected.samples)
@@ -1913,12 +2298,6 @@ def test_upstream_feedback_classical_assignments_use_old_values(
     values: tuple[int, int],
 ) -> None:
     pytest.importorskip("flagquantum.compiler._upstream_compiler")
-    from flagquantum.compiler.artifacts.upstream_feedback_compilation import (
-        _compile_upstream_feedback,
-    )
-    from flagquantum.compiler.artifacts.upstream_static_compilation import (
-        _prepare_upstream_compiler,
-    )
     from flagquantum.compiler.construction.dynamic import (
         conditional_instruction,
         measurement_instruction,
@@ -1926,18 +2305,31 @@ def test_upstream_feedback_classical_assignments_use_old_values(
     from flagquantum.core.classical.dataflow import ClassicalXor
     from flagquantum.dynamic import DynamicCircuit
     from flagquantum.experimental.dynamic import run_dynamic
+
+    from flagquantum.compiler.artifacts.upstream_feedback_compilation import (
+        _compile_upstream_feedback,
+    )
+    from flagquantum.compiler.artifacts.upstream_static_compilation import (
+        _prepare_upstream_compiler,
+    )
     from flagquantum.runtime.dynamic.dialects.openqasm3 import export_dynamic_qasm3
 
     def guard(assignment: ClassicalXor, bit: int) -> Instruction:
         instruction = assignment.instruction()
-        return replace(instruction, metadata=instruction.metadata | {"conditions": ((bit, 1),)})
+        return replace(
+            instruction, metadata=instruction.metadata | {"conditions": ((bit, 1),)}
+        )
 
     left, right = values
-    initial_gates = tuple(Instruction("x", (wire,)) for wire, value
-                          in ((1, left), (2, right), (4, 1)) if value)
+    initial_gates = tuple(
+        Instruction("x", (wire,))
+        for wire, value in ((1, left), (2, right), (4, 1))
+        if value
+    )
     source = CircuitIR(
         5,
-        initial_gates + (
+        initial_gates
+        + (
             measurement_instruction(1, classical_bit=1),
             measurement_instruction(2, classical_bit=4),
             ClassicalXor((), 2, True).instruction(),
@@ -1953,7 +2345,10 @@ def test_upstream_feedback_classical_assignments_use_old_values(
     coupling = DirectedCouplingMap(7, ((1, 0), (1, 2), (3, 2), (3, 4), (5, 4), (5, 6)))
     basis = (("rz", ("theta",)), ("sx", ()), ("x", ()), ("cx", ()))
     compiler = _prepare_upstream_compiler(
-        _snapshot(width=7, native_gates=basis), coupling, evaluated_at=_NOW, feedback=True,
+        _snapshot(width=7, native_gates=basis),
+        coupling,
+        evaluated_at=_NOW,
+        feedback=True,
     )
     compiled = _compile_upstream_feedback(source, compiler)
     device = DynamicCircuit.from_ir(compiled.program)
@@ -1970,21 +2365,25 @@ def test_upstream_feedback_classical_assignments_use_old_values(
 
 def test_upstream_feedback_drops_idle_quantum_operands_after_cancellation() -> None:
     pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    from flagquantum.compiler.construction.dynamic import (
+        conditional_instruction,
+        measurement_instruction,
+    )
+
     from flagquantum.compiler.artifacts.upstream_feedback_compilation import (
         _compile_upstream_feedback,
     )
     from flagquantum.compiler.artifacts.upstream_static_compilation import (
         _prepare_upstream_compiler,
     )
-    from flagquantum.compiler.construction.dynamic import (
-        conditional_instruction,
-        measurement_instruction,
-    )
 
     coupling = DirectedCouplingMap(5, ((1, 0), (1, 2), (3, 2), (3, 4)))
     basis = (("rz", ("theta",)), ("sx", ()), ("x", ()), ("cx", ()))
     compiler = _prepare_upstream_compiler(
-        _snapshot(width=5, native_gates=basis), coupling, evaluated_at=_NOW, feedback=True,
+        _snapshot(width=5, native_gates=basis),
+        coupling,
+        evaluated_at=_NOW,
+        feedback=True,
     )
     before = (Instruction("h", (0,)), measurement_instruction(0, classical_bit=3))
     branch = (
@@ -1994,16 +2393,22 @@ def test_upstream_feedback_drops_idle_quantum_operands_after_cancellation() -> N
     after = (Instruction("h", (1,)), measurement_instruction(1, classical_bit=1))
     source = CircuitIR(
         5,
-        before + (conditional_instruction("x", 1, classical_bit=3),) * 2 + branch + after,
+        before
+        + (conditional_instruction("x", 1, classical_bit=3),) * 2
+        + branch
+        + after,
         dtype="complex128",
     )
     reduced = replace(source, instructions=before + branch + after)
     assert _compile_upstream_feedback(source, compiler) == _compile_upstream_feedback(
-        reduced, compiler,
+        reduced,
+        compiler,
     )
 
 
-def test_upstream_feedback_preserves_branch_operand_order_for_directed_synthesis() -> None:
+def test_upstream_feedback_preserves_branch_operand_order_for_directed_synthesis() -> (
+    None
+):
     native = pytest.importorskip("flagquantum.compiler._upstream_compiler")
     compiler = native.PreparedTarget(2, [(0, 1)], ("rz", "sx", "x", "cx"), True)
     condition = [[(0, True)]]
@@ -2019,10 +2424,14 @@ def test_upstream_feedback_preserves_branch_operand_order_for_directed_synthesis
         ),
     ]
 
-    compiled, initial_layout, final_layout, _ = compiler.compile_feedback(word, 2, 1, 19)
+    compiled, initial_layout, final_layout, _ = compiler.compile_feedback(
+        word, 2, 1, 19
+    )
 
     assert initial_layout == final_layout == [1, 0]
-    [(guard, branch)] = [(predicate, ops) for predicate, ops in compiled if predicate is not None]
+    [(guard, branch)] = [
+        (predicate, ops) for predicate, ops in compiled if predicate is not None
+    ]
     assert guard == condition
     assert branch == [
         (("cx", [0, 1], []), None),
@@ -2035,17 +2444,25 @@ def test_upstream_feedback_keeps_algorithmic_swaps_inside_routed_branches(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     pytest.importorskip("flagquantum.compiler._upstream_compiler")
-    from flagquantum.compiler.artifacts import upstream_feedback_artifact as device
-    from flagquantum.compiler.artifacts.upstream_feedback_compilation import _compile_upstream_feedback
-    from flagquantum.compiler.artifacts.upstream_static_compilation import _prepare_upstream_compiler
     from flagquantum.dynamic import DynamicCircuit
     from flagquantum.experimental.dynamic import run_dynamic
+
+    from flagquantum.compiler.artifacts import upstream_feedback_artifact as device
+    from flagquantum.compiler.artifacts.upstream_feedback_compilation import (
+        _compile_upstream_feedback,
+    )
+    from flagquantum.compiler.artifacts.upstream_static_compilation import (
+        _prepare_upstream_compiler,
+    )
 
     coupling = CouplingMap.line(5)
     basis = (("rx", ("theta",)), ("rz", ("theta",)), ("cz", ()))
     snapshot = _snapshot(width=5, native_gates=basis)
     compiler = _prepare_upstream_compiler(
-        snapshot, coupling, evaluated_at=_NOW, feedback=True,
+        snapshot,
+        coupling,
+        evaluated_at=_NOW,
+        feedback=True,
     )
     source = DynamicCircuit(5, dtype=torch.complex128)
     source.x(4)
@@ -2065,62 +2482,111 @@ def test_upstream_feedback_keeps_algorithmic_swaps_inside_routed_branches(
     assert torch.equal(expected.samples, actual.samples[:, result.final_layout])
 
     artifact = device._seal_upstream_feedback_device(
-        source.to_ir(), result, snapshot, coupling, seed=19, evaluated_at=_NOW,
+        source.to_ir(),
+        result,
+        snapshot,
+        coupling,
+        seed=19,
+        evaluated_at=_NOW,
     )
     replay = device._replay_upstream_feedback_device(
-        artifact, source.to_ir(), snapshot, coupling, evaluated_at=_NOW,
+        artifact,
+        source.to_ir(),
+        snapshot,
+        coupling,
+        evaluated_at=_NOW,
     )
     assert replay.branch_traces == result.branch_traces
     device._verify_upstream_feedback_recompilation(artifact, source.to_ir(), compiler)
     altered_program = replace(
         result.program,
-        instructions=(Instruction("rx", (4,), {"theta": 0.125}), *result.program.instructions),
+        instructions=(
+            Instruction("rx", (4,), {"theta": 0.125}),
+            *result.program.instructions,
+        ),
     )
     altered_artifact = device._seal_upstream_feedback_device(
-        source.to_ir(), replace(result, program=altered_program), snapshot, coupling,
-        seed=19, evaluated_at=_NOW,
+        source.to_ir(),
+        replace(result, program=altered_program),
+        snapshot,
+        coupling,
+        seed=19,
+        evaluated_at=_NOW,
     )
-    assert device._replay_upstream_feedback_device(
-        altered_artifact, source.to_ir(), snapshot, coupling, evaluated_at=_NOW,
-    ).program.instructions[0] == altered_program.instructions[0]
-    with pytest.raises(ArtifactCompilationError, match="does not match native recompilation"):
-        device._verify_upstream_feedback_recompilation(altered_artifact, source.to_ir(), compiler)
+    assert (
+        device._replay_upstream_feedback_device(
+            altered_artifact,
+            source.to_ir(),
+            snapshot,
+            coupling,
+            evaluated_at=_NOW,
+        ).program.instructions[0]
+        == altered_program.instructions[0]
+    )
+    with pytest.raises(
+        ArtifactCompilationError, match="does not match native recompilation"
+    ):
+        device._verify_upstream_feedback_recompilation(
+            altered_artifact, source.to_ir(), compiler
+        )
     from flagquantum.runtime.dynamic.dialects import openqasm3
 
     render = openqasm3._dynamic_qasm3_lines
 
     def wrong_angle(*args: object, **kwargs: object) -> list[str]:
         lines = render(*args, **kwargs)
-        index = next(index for index, line in enumerate(lines) if line.startswith("rx("))
+        index = next(
+            index for index, line in enumerate(lines) if line.startswith("rx(")
+        )
         _, suffix = lines[index].split(")", 1)
         lines[index] = "rx(0.125)" + suffix
         return lines
 
     with monkeypatch.context() as patch:
         patch.setattr(openqasm3, "_dynamic_qasm3_lines", wrong_angle)
-        with pytest.raises(ArtifactCompilationError, match="changed the compiled instructions"):
+        with pytest.raises(
+            ArtifactCompilationError, match="changed the compiled instructions"
+        ):
             device._seal_upstream_feedback_device(
-                source.to_ir(), result, snapshot, coupling, seed=19, evaluated_at=_NOW,
+                source.to_ir(),
+                result,
+                snapshot,
+                coupling,
+                seed=19,
+                evaluated_at=_NOW,
             )
     fields = json.loads(artifact.receipt)
     assert fields["schema"] == "flagquantum.experimental.upstream_feedback_device.v2"
-    branch_index = next(index for index, record in enumerate(fields["branch_routing"]) if record[2])
+    branch_index = next(
+        index for index, record in enumerate(fields["branch_routing"]) if record[2]
+    )
     assert result.branch_traces is not None
     tampered_traces = list(result.branch_traces)
     path, slots, swaps = tampered_traces[branch_index]
     tampered_traces[branch_index] = (path, slots, swaps[:-1])
     with pytest.raises(ArtifactCompilationError, match="restore its caller"):
         device._seal_upstream_feedback_device(
-            source.to_ir(), replace(result, branch_traces=tuple(tampered_traces)),
-            snapshot, coupling, seed=19, evaluated_at=_NOW,
+            source.to_ir(),
+            replace(result, branch_traces=tuple(tampered_traces)),
+            snapshot,
+            coupling,
+            seed=19,
+            evaluated_at=_NOW,
         )
     routed_branch = fields["branch_routing"][branch_index]
     routed_branch[2].pop()
     receipt = json.dumps(fields, allow_nan=False, separators=(",", ":"), sort_keys=True)
     with pytest.raises(ArtifactCompilationError, match="restore its caller"):
         device._replay_upstream_feedback_device(
-            replace(artifact, receipt=receipt, identity=hashlib.sha256(receipt.encode()).hexdigest()),
-            source.to_ir(), snapshot, coupling, evaluated_at=_NOW,
+            replace(
+                artifact,
+                receipt=receipt,
+                identity=hashlib.sha256(receipt.encode()).hexdigest(),
+            ),
+            source.to_ir(),
+            snapshot,
+            coupling,
+            evaluated_at=_NOW,
         )
 
 
@@ -2147,9 +2613,14 @@ def test_feedback_local_gate_reuse_agrees_with_independent_parse(
         pytest.fail("the locally constructed canonical gate was parsed again")
 
     monkeypatch.setattr(device, "_parse_statement", unexpected_parse)
-    assert device._parse_device_text(text, coupling, basis, 0, (0, 1), expected=known) == independent
+    assert (
+        device._parse_device_text(text, coupling, basis, 0, (0, 1), expected=known)
+        == independent
+    )
     with pytest.raises(ValueError, match="outside the target basis"):
-        device._parse_device_text(text, coupling, frozenset(), 0, (0, 1), expected=known)
+        device._parse_device_text(
+            text, coupling, frozenset(), 0, (0, 1), expected=known
+        )
 
 
 def test_projected_sampling_local_gate_reuse_checks_output_order(
@@ -2165,20 +2636,33 @@ def test_projected_sampling_local_gate_reuse_checks_output_order(
         "c[0] = measure q[1];\nc[1] = measure q[0];\n"
     )
     independent = device._parse_openqasm(
-        text, profile="openqasm-3.0", template=template, result_wires=(1, 0),
+        text,
+        profile="openqasm-3.0",
+        template=template,
+        result_wires=(1, 0),
     )
 
     def unexpected_parse(*args: object, **kwargs: object) -> None:
         pytest.fail("the locally constructed canonical word was parsed again")
 
     monkeypatch.setattr(device, "_parse_qasm_instruction", unexpected_parse)
-    assert device._parse_openqasm(
-        text, profile="openqasm-3.0", template=template, result_wires=(1, 0), expected_native=gates,
-    ) == independent
+    assert (
+        device._parse_openqasm(
+            text,
+            profile="openqasm-3.0",
+            template=template,
+            result_wires=(1, 0),
+            expected_native=gates,
+        )
+        == independent
+    )
     with pytest.raises(device.TargetConformanceError, match="terminal measurement"):
         device._parse_openqasm(
             text.replace("c[0] = measure q[1];", "c[0] = measure q[0];"),
-            profile="openqasm-3.0", template=template, result_wires=(1, 0), expected_native=gates,
+            profile="openqasm-3.0",
+            template=template,
+            result_wires=(1, 0),
+            expected_native=gates,
         )
 
 
@@ -2186,11 +2670,6 @@ def test_upstream_feedback_device_replays_layout_and_classical_writes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     pytest.importorskip("flagquantum.compiler._upstream_compiler")
-    from flagquantum.compiler.artifacts import upstream_feedback_artifact as device
-    from flagquantum.compiler.artifacts.upstream_feedback_compilation import _compile_upstream_feedback
-    from flagquantum.compiler.artifacts.upstream_static_compilation import (
-        _prepare_upstream_compiler,
-    )
     from flagquantum.compiler.construction.dynamic import (
         conditional_instruction,
         measurement_instruction,
@@ -2199,10 +2678,20 @@ def test_upstream_feedback_device_replays_layout_and_classical_writes(
     from flagquantum.dynamic import DynamicCircuit
     from flagquantum.experimental.dynamic import run_dynamic
 
+    from flagquantum.compiler.artifacts import upstream_feedback_artifact as device
+    from flagquantum.compiler.artifacts.upstream_feedback_compilation import (
+        _compile_upstream_feedback,
+    )
+    from flagquantum.compiler.artifacts.upstream_static_compilation import (
+        _prepare_upstream_compiler,
+    )
+
     coupling = DirectedCouplingMap(7, ((1, 0), (1, 2), (3, 2), (3, 4), (5, 4), (5, 6)))
     basis = (("rz", ("theta",)), ("sx", ()), ("x", ()), ("cx", ()))
     snapshot = _snapshot(width=7, native_gates=basis)
-    compiler = _prepare_upstream_compiler(snapshot, coupling, evaluated_at=_NOW, feedback=True)
+    compiler = _prepare_upstream_compiler(
+        snapshot, coupling, evaluated_at=_NOW, feedback=True
+    )
     source = CircuitIR(
         5,
         (
@@ -2211,10 +2700,16 @@ def test_upstream_feedback_device_replays_layout_and_classical_writes(
             measurement_instruction(1, classical_bit=1),
             ClassicalXor((1, 4), 2).instruction(),
             conditional_instruction("cx", (4, 0), any_of=({2: 1}, {4: 0})),
-            conditional_instruction("rz", 0, any_of=({2: 1}, {4: 0}), params={"theta": 0.25}),
+            conditional_instruction(
+                "rz", 0, any_of=({2: 1}, {4: 0}), params={"theta": 0.25}
+            ),
             replace(
                 ClassicalXor((2,), 2, True).instruction(),
-                metadata={"is_dynamic": True, "classical_bit": 2, "conditions": ((2, 1),)},
+                metadata={
+                    "is_dynamic": True,
+                    "classical_bit": 2,
+                    "conditions": ((2, 1),),
+                },
             ),
             measurement_instruction(0, classical_bit=0),
         ),
@@ -2230,16 +2725,29 @@ def test_upstream_feedback_device_replays_layout_and_classical_writes(
         pytest.fail("device sealing or replay invoked the compiler")
 
     monkeypatch.setattr(device, "_compile_upstream_feedback", unexpected_compile)
-    assert device._seal_upstream_feedback_device(
-        source, compiled, snapshot, coupling, seed=19, evaluated_at=_NOW,
-    ) == artifact
+    assert (
+        device._seal_upstream_feedback_device(
+            source,
+            compiled,
+            snapshot,
+            coupling,
+            seed=19,
+            evaluated_at=_NOW,
+        )
+        == artifact
+    )
     replay = device._replay_upstream_feedback_device(
-        artifact, source, snapshot, coupling, evaluated_at=_NOW,
+        artifact,
+        source,
+        snapshot,
+        coupling,
+        evaluated_at=_NOW,
     )
     assert replay.program.n_wires == 7
     assert replay.final_layout != tuple(range(5))
     assert artifact.openqasm.splitlines()[-5:] == [
-        f"out[{index}] = measure q[{wire}];" for index, wire in enumerate(replay.final_layout)
+        f"out[{index}] = measure q[{wire}];"
+        for index, wire in enumerate(replay.final_layout)
     ]
     expected = run_dynamic(DynamicCircuit.from_ir(source), shots=8, seed=19)
     actual = run_dynamic(DynamicCircuit.from_ir(replay.program), shots=8, seed=19)
@@ -2250,38 +2758,59 @@ def test_upstream_feedback_device_replays_layout_and_classical_writes(
     different_source = replace(source, instructions=source.instructions[1:])
     with pytest.raises(ArtifactCompilationError, match="binding mismatch"):
         device._replay_upstream_feedback_device(
-            artifact, different_source, snapshot, coupling, evaluated_at=_NOW,
+            artifact,
+            different_source,
+            snapshot,
+            coupling,
+            evaluated_at=_NOW,
         )
     wrong_wire = replace(
-        artifact, openqasm=artifact.openqasm.replace("out[0]", "out[1]"),
+        artifact,
+        openqasm=artifact.openqasm.replace("out[0]", "out[1]"),
     )
     with pytest.raises(ArtifactCompilationError, match="binding mismatch"):
         device._replay_upstream_feedback_device(
-            wrong_wire, source, snapshot, coupling, evaluated_at=_NOW,
+            wrong_wire,
+            source,
+            snapshot,
+            coupling,
+            evaluated_at=_NOW,
         )
     fields = json.loads(artifact.receipt)
     fields["openqasm_sha256"] = hashlib.sha256(wrong_wire.openqasm.encode()).hexdigest()
     receipt = json.dumps(fields, allow_nan=False, separators=(",", ":"), sort_keys=True)
     with pytest.raises(ArtifactCompilationError, match="terminal measurements"):
         device._replay_upstream_feedback_device(
-            replace(wrong_wire, receipt=receipt, identity=hashlib.sha256(receipt.encode()).hexdigest()),
-            source, snapshot, coupling, evaluated_at=_NOW,
+            replace(
+                wrong_wire,
+                receipt=receipt,
+                identity=hashlib.sha256(receipt.encode()).hexdigest(),
+            ),
+            source,
+            snapshot,
+            coupling,
+            evaluated_at=_NOW,
         )
 
 
-def test_projected_dynamic_admission_rematches_compiled_branch_and_readout(tmp_path: Path) -> None:
+def test_projected_dynamic_admission_rematches_compiled_branch_and_readout(
+    tmp_path: Path,
+) -> None:
     pytest.importorskip("flagquantum.compiler._upstream_compiler")
-    from flagquantum.compiler.artifacts.upstream_feedback_artifact import (
-        _compile_upstream_feedback_device,
-        _replay_upstream_feedback_device,
-    )
-    from flagquantum.compiler.artifacts.upstream_static_compilation import _prepare_upstream_compiler
     from flagquantum.compute.remote.package import CloudBackendProfile
     from flagquantum.core.classical.dataflow import ClassicalXor
     from flagquantum.dynamic import DynamicCircuit
     from flagquantum.errors import CapabilityError
     from flagquantum.experimental.dynamic import run_dynamic
     from flagquantum.runtime.dynamic.conformance import DynamicFeatureSet
+
+    from flagquantum.compiler.artifacts.upstream_feedback_artifact import (
+        _compile_upstream_feedback_device,
+        _replay_upstream_feedback_device,
+    )
+    from flagquantum.compiler.artifacts.upstream_static_compilation import (
+        _prepare_upstream_compiler,
+    )
     from flagquantum.runtime.dynamic.projected_remote import (
         _admit_projected_dynamic_device,
         _read_projected_dynamic_package,
@@ -2292,8 +2821,13 @@ def test_projected_dynamic_admission_rematches_compiled_branch_and_readout(tmp_p
     coupling = CouplingMap.line(7)
     basis = (("rx", ("theta",)), ("rz", ("theta",)), ("cz", ()))
     backend = CloudBackendProfile(
-        "test-provider", "wide-device", 7, coupling_map=coupling, basis_gates=("rx", "rz", "cz"),
-        supports_dynamic_circuits=True, max_classical_bits=8,
+        "test-provider",
+        "wide-device",
+        7,
+        coupling_map=coupling,
+        basis_gates=("rx", "rz", "cz"),
+        supports_dynamic_circuits=True,
+        max_classical_bits=8,
     )
     source = DynamicCircuit(5, dtype=torch.complex128)
     source.h(4)
@@ -2304,67 +2838,124 @@ def test_projected_dynamic_admission_rematches_compiled_branch_and_readout(tmp_p
 
     def prepare(supported: tuple[str, ...]):
         remote = dynamic_remote_snapshot(
-            backend, features=DynamicFeatureSet("test-dynamic", supported_conditional_gates=supported),
-            captured_at=_NOW, ttl=timedelta(hours=1), provider_version="test", target_revision="1",
-            environment_id="test", evidence_id="test-evidence", evidence_sha256="a" * 64,
+            backend,
+            features=DynamicFeatureSet(
+                "test-dynamic", supported_conditional_gates=supported
+            ),
+            captured_at=_NOW,
+            ttl=timedelta(hours=1),
+            provider_version="test",
+            target_revision="1",
+            environment_id="test",
+            evidence_id="test-evidence",
+            evidence_sha256="a" * 64,
         )
-        native = next(fact for fact in _snapshot(native_gates=basis).facts if fact.name == "gates.native")
+        native = next(
+            fact
+            for fact in _snapshot(native_gates=basis).facts
+            if fact.name == "gates.native"
+        )
         snapshot = replace(
-            remote, facts=(*remote.facts, replace(native, source=remote.facts[0].source)),
+            remote,
+            facts=(*remote.facts, replace(native, source=remote.facts[0].source)),
             snapshot_id="",
         )
-        compiler = _prepare_upstream_compiler(snapshot, coupling, evaluated_at=_NOW, feedback=True)
+        compiler = _prepare_upstream_compiler(
+            snapshot, coupling, evaluated_at=_NOW, feedback=True
+        )
         artifact = _compile_upstream_feedback_device(program, compiler)
         legality = {
-            "target": snapshot.target_identity.target_id, "snapshot_id": snapshot.snapshot_id,
-            "receipt_identity": artifact.identity, "provider_legality": "accepted", "blockers": (),
-            "program_sha256": hashlib.sha256(artifact.openqasm.encode()).hexdigest(), "shots": 8,
+            "target": snapshot.target_identity.target_id,
+            "snapshot_id": snapshot.snapshot_id,
+            "receipt_identity": artifact.identity,
+            "provider_legality": "accepted",
+            "blockers": (),
+            "program_sha256": hashlib.sha256(artifact.openqasm.encode()).hexdigest(),
+            "shots": 8,
             "physical_mapping_binding": "provider_precompiled_program",
-            "result_layout": {"bit_order": "ascending_register_index", "out_width": 5, "c_width": 3},
+            "result_layout": {
+                "bit_order": "ascending_register_index",
+                "out_width": 5,
+                "c_width": 3,
+            },
         }
         return snapshot, artifact, legality
 
     snapshot, artifact, legality = prepare(("cx", "cz", "rx", "rz"))
     admission = _admit_projected_dynamic_device(
-        artifact, program, backend, snapshot, provider_legality=legality, shots=8, evaluated_at=_NOW,
+        artifact,
+        program,
+        backend,
+        snapshot,
+        provider_legality=legality,
+        shots=8,
+        evaluated_at=_NOW,
     )
     assert admission.program.n_wires == 7
     assert admission.decode_row("10000", "011") == ((1, 0, 0, 0, 0), (-1, -1, 1))
     replay = _replay_upstream_feedback_device(
-        artifact, program, snapshot, coupling, evaluated_at=_NOW,
+        artifact,
+        program,
+        snapshot,
+        coupling,
+        evaluated_at=_NOW,
     )
     actual = run_dynamic(DynamicCircuit.from_ir(admission.program), shots=1, seed=19)
-    provider_out = "".join(str(bit) for bit in actual.samples[0, replay.final_layout].tolist())
+    provider_out = "".join(
+        str(bit) for bit in actual.samples[0, replay.final_layout].tolist()
+    )
     provider_c = "".join(str(max(0, bit)) for bit in actual.classical_bits[0].tolist())
     expected_row = (
-        tuple(actual.samples[0, replay.final_layout].tolist()), tuple(actual.classical_bits[0].tolist()),
+        tuple(actual.samples[0, replay.final_layout].tolist()),
+        tuple(actual.classical_bits[0].tolist()),
     )
     assert admission.decode_row(provider_out, provider_c) == expected_row
     package = _seal_projected_dynamic_package(
-        artifact, program, backend, snapshot, name="wide-feedback",
-        provider_legality=legality, shots=8, evaluated_at=_NOW,
+        artifact,
+        program,
+        backend,
+        snapshot,
+        name="wide-feedback",
+        provider_legality=legality,
+        shots=8,
+        evaluated_at=_NOW,
     )
     packaged = tmp_path / "feedback-package.json"
     packaged.write_text(package.to_json(), encoding="utf-8")
     loaded = _read_projected_dynamic_package(
-        packaged.read_text(encoding="utf-8"), package.identity, program, backend, snapshot,
-        provider_legality=legality, evaluated_at=_NOW,
+        packaged.read_text(encoding="utf-8"),
+        package.identity,
+        program,
+        backend,
+        snapshot,
+        provider_legality=legality,
+        evaluated_at=_NOW,
     )
     assert loaded == package
     assert loaded.decode_row(package.identity, provider_out, provider_c) == expected_row
     with pytest.raises(ValueError, match="different package"):
         loaded.decode_row("other-job", provider_out, "001")
-    physical = run_dynamic(DynamicCircuit.from_ir(loaded.admission.program), shots=8, seed=19)
+    physical = run_dynamic(
+        DynamicCircuit.from_ir(loaded.admission.program), shots=8, seed=19
+    )
     projected = physical.samples[:, replay.final_layout]
     rows = [
-        {"out": "".join(map(str, sample)), "c": "".join(str(max(0, bit)) for bit in classical)}
+        {
+            "out": "".join(map(str, sample)),
+            "c": "".join(str(max(0, bit)) for bit in classical),
+        }
         for sample, classical in zip(
-            physical.samples[:, replay.final_layout].tolist(), physical.classical_bits.tolist(),
+            physical.samples[:, replay.final_layout].tolist(),
+            physical.classical_bits.tolist(),
             strict=True,
         )
     ]
     assert len({row["out"] for row in rows}) == 2
-    batch = {"package_identity": package.identity, "job_id": "fixture-job", "rows": rows}
+    batch = {
+        "package_identity": package.identity,
+        "job_id": "fixture-job",
+        "rows": rows,
+    }
     decoded = loaded.decode_result(batch, expected_job_id="fixture-job")
     assert torch.equal(decoded.samples, projected)
     assert torch.equal(decoded.measurements[1].value, physical.classical_bits)
@@ -2374,69 +2965,122 @@ def test_projected_dynamic_admission_rematches_compiled_branch_and_readout(tmp_p
     with pytest.raises(ValueError, match="different submission"):
         loaded.decode_result(batch, expected_job_id="other-job")
     with pytest.raises(ValueError, match="different submission"):
-        loaded.decode_result({**batch, "package_identity": "wrong"}, expected_job_id="fixture-job")
+        loaded.decode_result(
+            {**batch, "package_identity": "wrong"}, expected_job_id="fixture-job"
+        )
     with pytest.raises(ValueError, match="shot count"):
-        loaded.decode_result({**batch, "rows": rows[:-1]}, expected_job_id="fixture-job")
+        loaded.decode_result(
+            {**batch, "rows": rows[:-1]}, expected_job_id="fixture-job"
+        )
     with pytest.raises(ValueError, match="paired shot rows"):
-        loaded.decode_result({**batch, "rows": {"10000": 8}}, expected_job_id="fixture-job")
+        loaded.decode_result(
+            {**batch, "rows": {"10000": 8}}, expected_job_id="fixture-job"
+        )
     altered = loaded.to_json().replace(loaded.admission.identity, "0" * 64)
     with pytest.raises(ValueError, match="package identity mismatch"):
         _read_projected_dynamic_package(
-            altered, package.identity, program, backend, snapshot,
-            provider_legality=legality, evaluated_at=_NOW,
+            altered,
+            package.identity,
+            program,
+            backend,
+            snapshot,
+            provider_legality=legality,
+            evaluated_at=_NOW,
         )
     with pytest.raises(ValueError, match="package admission mismatch"):
         _read_projected_dynamic_package(
-            altered, hashlib.sha256(altered.encode()).hexdigest(), program, backend, snapshot,
-            provider_legality=legality, evaluated_at=_NOW,
+            altered,
+            hashlib.sha256(altered.encode()).hexdigest(),
+            program,
+            backend,
+            snapshot,
+            provider_legality=legality,
+            evaluated_at=_NOW,
         )
     with pytest.raises(ValueError, match="invalid projected dynamic result"):
         admission.decode_row("100010", "101")
 
     with pytest.raises(CapabilityError, match="result_layout_unqualified"):
         _admit_projected_dynamic_device(
-            artifact, program, backend, snapshot,
-            provider_legality={**legality, "result_layout": None}, shots=8, evaluated_at=_NOW,
+            artifact,
+            program,
+            backend,
+            snapshot,
+            provider_legality={**legality, "result_layout": None},
+            shots=8,
+            evaluated_at=_NOW,
         )
     with pytest.raises(CapabilityError, match="classical_capacity_exceeded"):
         _admit_projected_dynamic_device(
-            artifact, program, replace(backend, max_classical_bits=7), snapshot,
-            provider_legality=legality, shots=8, evaluated_at=_NOW,
+            artifact,
+            program,
+            replace(backend, max_classical_bits=7),
+            snapshot,
+            provider_legality=legality,
+            shots=8,
+            evaluated_at=_NOW,
         )
     with pytest.raises(CapabilityError, match="backend_basis_mismatch"):
         _admit_projected_dynamic_device(
-            artifact, program, replace(backend, basis_gates=("rx", "rz")), snapshot,
-            provider_legality=legality, shots=8, evaluated_at=_NOW,
+            artifact,
+            program,
+            replace(backend, basis_gates=("rx", "rz")),
+            snapshot,
+            provider_legality=legality,
+            shots=8,
+            evaluated_at=_NOW,
         )
     with_assignment = replace(
-        program, instructions=(*program.instructions, ClassicalXor((2,), 2, True).instruction()),
+        program,
+        instructions=(*program.instructions, ClassicalXor((2,), 2, True).instruction()),
     )
-    compiler = _prepare_upstream_compiler(snapshot, coupling, evaluated_at=_NOW, feedback=True)
+    compiler = _prepare_upstream_compiler(
+        snapshot, coupling, evaluated_at=_NOW, feedback=True
+    )
     assignment_artifact = _compile_upstream_feedback_device(with_assignment, compiler)
     with pytest.raises(CapabilityError, match="classical_assignments_unqualified"):
         _admit_projected_dynamic_device(
-            assignment_artifact, with_assignment, backend, snapshot,
+            assignment_artifact,
+            with_assignment,
+            backend,
+            snapshot,
             provider_legality={
-                **legality, "receipt_identity": assignment_artifact.identity,
-                "program_sha256": hashlib.sha256(assignment_artifact.openqasm.encode()).hexdigest(),
-            }, shots=8, evaluated_at=_NOW,
+                **legality,
+                "receipt_identity": assignment_artifact.identity,
+                "program_sha256": hashlib.sha256(
+                    assignment_artifact.openqasm.encode()
+                ).hexdigest(),
+            },
+            shots=8,
+            evaluated_at=_NOW,
         )
     fields = json.loads(artifact.receipt)
     fields["schema"] = "flagquantum.experimental.upstream_feedback_device.v1"
     del fields["branch_routing"]
     receipt = json.dumps(fields, allow_nan=False, separators=(",", ":"), sort_keys=True)
-    legacy = replace(artifact, receipt=receipt, identity=hashlib.sha256(receipt.encode()).hexdigest())
+    legacy = replace(
+        artifact, receipt=receipt, identity=hashlib.sha256(receipt.encode()).hexdigest()
+    )
     with pytest.raises(CapabilityError, match="branch_evidence_required"):
         _admit_projected_dynamic_device(
-            legacy, program, backend, snapshot,
+            legacy,
+            program,
+            backend,
+            snapshot,
             provider_legality={**legality, "receipt_identity": legacy.identity},
-            shots=8, evaluated_at=_NOW,
+            shots=8,
+            evaluated_at=_NOW,
         )
     restricted, artifact, legality = prepare(("cx",))
     with pytest.raises(CapabilityError, match="supported_conditional_gates"):
         _admit_projected_dynamic_device(
-            artifact, program, backend, restricted,
-            provider_legality=legality, shots=8, evaluated_at=_NOW,
+            artifact,
+            program,
+            backend,
+            restricted,
+            provider_legality=legality,
+            shots=8,
+            evaluated_at=_NOW,
         )
 
 
@@ -2468,13 +3112,19 @@ def test_serialized_static_route_replays_without_searching(
         native_gates=(("rx", ("theta",)), ("rz", ("theta",)), ("cz", ()))
     )
     compiled = _compile_static_block_artifact(
-        source, snapshot=snapshot, coupling_map=coupling, evaluated_at=_NOW,
-        producer="target", compact_physical=True,
+        source,
+        snapshot=snapshot,
+        coupling_map=coupling,
+        evaluated_at=_NOW,
+        producer="target",
+        compact_physical=True,
     )
     encoded = _serialize_static_route_receipt(compiled)
     received = {
         "source_artifact": read_program_artifact_json(source.to_json()),
-        "executable_artifact": read_program_artifact_json(compiled.executable_artifact.to_json()),
+        "executable_artifact": read_program_artifact_json(
+            compiled.executable_artifact.to_json()
+        ),
         "snapshot": snapshot,
         "coupling_map": coupling,
         "evaluated_at": _NOW,
@@ -2486,11 +3136,16 @@ def test_serialized_static_route_replays_without_searching(
     monkeypatch.setattr(rust, "compile_static_candidates", reject_search)
     replayed = _verify_serialized_static_route(encoded, **received)
     assert replayed.program.content_hash == compiled.program.content_hash
-    assert replayed.schedule.schedule_identity == compiled.output_legalization.schedule.schedule_identity
+    assert (
+        replayed.schedule.schedule_identity
+        == compiled.output_legalization.schedule.schedule_identity
+    )
 
     wrong_members = json.loads(encoded)
     wrong_members["members"][0] = [1, 0, 2]
-    with pytest.raises(ArtifactCompilationError, match="source evidence does not replay"):
+    with pytest.raises(
+        ArtifactCompilationError, match="source evidence does not replay"
+    ):
         _verify_serialized_static_route(json.dumps(wrong_members), **received)
     wrong_target = json.loads(encoded)
     wrong_target["topology"] = "0" * 64

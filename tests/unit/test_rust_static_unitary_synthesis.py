@@ -17,7 +17,9 @@ def _operator(word: list[tuple[int, int, int, float]], phase: float) -> np.ndarr
         if opcode == 2:
             gate = cz
         else:
-            local = np.cos(angle / 2) * identity - 1j * np.sin(angle / 2) * pauli[opcode]
+            local = (
+                np.cos(angle / 2) * identity - 1j * np.sin(angle / 2) * pauli[opcode]
+            )
             gate = np.kron(local, identity) if wire == 0 else np.kron(identity, local)
         result = gate @ result
     return result * np.exp(1j * phase)

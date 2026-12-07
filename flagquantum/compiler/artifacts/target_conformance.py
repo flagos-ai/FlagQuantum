@@ -114,7 +114,11 @@ def _finite_numbers(text: str | None, *, owner: str) -> tuple[float, ...]:
 
 
 def _parse_qasm_instruction(
-    line: str, *, n_wires: int, index: int, metadata: Mapping[str, object] | None = None,
+    line: str,
+    *,
+    n_wires: int,
+    index: int,
+    metadata: Mapping[str, object] | None = None,
 ) -> Instruction:
     match = _QASM_GATE.fullmatch(line)
     if match is None:
@@ -155,7 +159,10 @@ def _parse_qasm_instruction(
             f"OpenQASM body line {index} has the wrong parameter count"
         )
     return Instruction(
-        opcode, wires, params=dict(zip(parameter_names, values, strict=True)), metadata=gate_metadata,
+        opcode,
+        wires,
+        params=dict(zip(parameter_names, values, strict=True)),
+        metadata=gate_metadata,
     )
 
 
@@ -706,7 +713,9 @@ def verify_target_emission(
 
 
 def _emit_and_verify_target(
-    legalization: TargetLegalizationResult, *, profile: str,
+    legalization: TargetLegalizationResult,
+    *,
+    profile: str,
     fresh_circuit_hash: str | None = None,
 ) -> tuple[TargetEmissionResult, TargetConformanceResult]:
     """Emit and parse in one call, with no externally supplied emission."""
@@ -719,10 +728,18 @@ def _emit_and_verify_target(
 def _native_openqasm3_gate_line(instruction: Instruction) -> str | None:
     """Recognize the canonical spelling of a validated native gate."""
     opcode = instruction.name
-    if opcode in {"cz", "cx"} and len(instruction.wires) == 2 and not instruction.params:
+    if (
+        opcode in {"cz", "cx"}
+        and len(instruction.wires) == 2
+        and not instruction.params
+    ):
         first, second = instruction.wires
         return f"{opcode} q[{first}], q[{second}];"
-    if opcode in {"rx", "rz"} and len(instruction.wires) == 1 and len(instruction.params) == 1:
+    if (
+        opcode in {"rx", "rz"}
+        and len(instruction.wires) == 1
+        and len(instruction.params) == 1
+    ):
         angle = instruction.params.get("theta")
         if type(angle) is float and math.isfinite(angle):
             (wire,) = instruction.wires
@@ -734,7 +751,9 @@ def _native_openqasm3_gate_line(instruction: Instruction) -> str | None:
 
 
 def _matches_native_openqasm3_gate_line(
-    line: str, instruction: Instruction, n_wires: int,
+    line: str,
+    instruction: Instruction,
+    n_wires: int,
 ) -> bool:
     """Recognize rows whose regular parse would recover the same native gate."""
     return (
@@ -755,27 +774,38 @@ def _check_native_openqasm3_word(
     """Check the full canonical text against an independently verified native word."""
     width = program.n_wires
     if _allocated_result_wires(program) is not None:
-        raise TargetConformanceError("native OpenQASM replay requires a restored layout")
+        raise TargetConformanceError(
+            "native OpenQASM replay requires a restored layout"
+        )
 
     lines = text.split("\n")
     if (
         width < 1
         or len(lines) != len(program.instructions) + 5
-        or lines[:4] != [
-            "OPENQASM 3.0;", 'include "stdgates.inc";',
-            f"qubit[{width}] q;", f"bit[{width}] c;",
+        or lines[:4]
+        != [
+            "OPENQASM 3.0;",
+            'include "stdgates.inc";',
+            f"qubit[{width}] q;",
+            f"bit[{width}] c;",
         ]
         or lines[-1] != "c = measure q;"
     ):
-        raise TargetConformanceError("native OpenQASM registers or measurement do not replay")
+        raise TargetConformanceError(
+            "native OpenQASM registers or measurement do not replay"
+        )
     for index, (line, instruction) in enumerate(
         zip(lines[4:-1], program.instructions, strict=True)
     ):
         expected_line = _native_openqasm3_gate_line(instruction)
         if expected_line is None:
-            raise TargetConformanceError(f"native OpenQASM gate {index} is not canonical")
+            raise TargetConformanceError(
+                f"native OpenQASM gate {index} is not canonical"
+            )
         if line != expected_line:
-            raise TargetConformanceError(f"native OpenQASM gate {index} does not replay")
+            raise TargetConformanceError(
+                f"native OpenQASM gate {index} does not replay"
+            )
 
     canonical = _reconstructed_program(program, ())
     if canonical.measurements == program.measurements and not program.observables:
@@ -815,7 +845,9 @@ def _verify_replayed_native_openqasm3(
     """Verify compacted native text and evidence against a replayed schedule."""
     _validate_semantic_profile(legalization)
     expected = _bind_emission(
-        legalization, EMISSION_PROFILES["openqasm-3.0"], emission.text,
+        legalization,
+        EMISSION_PROFILES["openqasm-3.0"],
+        emission.text,
         fresh_circuit_hash,
     )
     if emission != expected:
@@ -831,7 +863,9 @@ def _verify_replayed_native_openqasm3(
         or conformance.conformance_identity
         != _conformance_identity(emission, canonical, canonical_hash)
     ):
-        raise TargetConformanceError("native OpenQASM conformance evidence does not replay")
+        raise TargetConformanceError(
+            "native OpenQASM conformance evidence does not replay"
+        )
 
 
 def _parse_canonical_emission(
@@ -856,7 +890,8 @@ def _parse_canonical_emission(
 
 
 def _record_target_conformance(
-    emission: TargetEmissionResult, reconstructed: CircuitIR,
+    emission: TargetEmissionResult,
+    reconstructed: CircuitIR,
     *,
     projected_readout: bool = False,
 ) -> TargetConformanceResult:
@@ -867,7 +902,10 @@ def _record_target_conformance(
         reconstructed_circuit_hash=reconstructed_hash,
         parsed_operation_count=len(reconstructed.instructions),
         conformance_identity=_conformance_identity(
-            emission, reconstructed, reconstructed_hash, projected_readout=projected_readout,
+            emission,
+            reconstructed,
+            reconstructed_hash,
+            projected_readout=projected_readout,
         ),
     )
 

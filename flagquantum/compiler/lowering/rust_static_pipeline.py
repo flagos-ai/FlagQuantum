@@ -188,7 +188,9 @@ def _static_routing_metadata(
         if model.is_ordered
         else model
     )
-    topology_count, routed_count, skipped = _source_routing_counts(source, planning_model)
+    topology_count, routed_count, skipped = _source_routing_counts(
+        source, planning_model
+    )
     cache = model.path_cache_info()
     return _routing_metadata(
         ir=source,
@@ -269,8 +271,10 @@ def _adapt_result(
             )
     identity = tuple(range(source.n_wires))
     routing = _static_routing_metadata(source, coupling, pre_restore, inserted_swaps)
-    if compact_lineage and project_source_blocks and all(
-        op.matrix is None for op in source.instructions
+    if (
+        compact_lineage
+        and project_source_blocks
+        and all(op.matrix is None for op in source.instructions)
     ):
         routing["static_block_projection"] = True
     routed = replace(
