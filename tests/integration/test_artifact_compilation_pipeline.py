@@ -3055,6 +3055,162 @@ def test_upstream_feedback_device_replays_layout_and_classical_writes(
         )
 
 
+def test_feedback_artifact_round_trip_to_dynamic_deployment() -> None:
+    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    from flagquantum.compiler.artifacts.projected_feedback_handoff import (
+        FeedbackCompilationArtifact,
+    )
+    from flagquantum.compiler.artifacts.projected_handoff import PROJECTED_TOPOLOGY
+    from flagquantum.compute.remote.package import CloudBackendProfile
+    from flagquantum.dynamic import DynamicCircuit
+    from flagquantum.experimental.dynamic import run_dynamic
+    from flagquantum.runtime.dynamic.conformance import DynamicFeatureSet
+    from flagquantum.runtime.dynamic.deployment import deploy_dynamic_circuit
+    from flagquantum.runtime.dynamic.projected_deployment import _ProjectedDynamicTarget
+    from flagquantum.runtime.dynamic.projected_execution import (
+        _bind_qualified_projected_target,
+    )
+    from flagquantum.runtime.dynamic.remote_capabilities import dynamic_remote_snapshot
+
+    coupling = CouplingMap.line(3)
+    profile = CloudBackendProfile(
+        "fixture-provider",
+        "feedback-device",
+        3,
+        coupling_map=coupling,
+        basis_gates=("rz", "rx", "cz", "x"),
+        supports_dynamic_circuits=True,
+        max_classical_bits=8,
+    )
+    remote = dynamic_remote_snapshot(
+        profile,
+        features=DynamicFeatureSet(
+            "feedback-artifact", supported_conditional_gates=("rz", "rx", "cz", "x")
+        ),
+        captured_at=_NOW,
+        ttl=timedelta(hours=1),
+        provider_version="1",
+        target_revision="1",
+        environment_id="fixture",
+        evidence_id="fixture-evidence",
+        evidence_sha256="a" * 64,
+    )
+    native = next(
+        fact
+        for fact in _snapshot(
+            native_gates=(
+                ("rz", ("theta",)),
+                ("rx", ("theta",)),
+                ("cz", ()),
+                ("x", ()),
+            )
+        ).facts
+        if fact.name == "gates.native"
+    )
+    snapshot = replace(
+        remote,
+        snapshot_id="",
+        facts=(*remote.facts, replace(native, source=remote.facts[0].source)),
+        extensions={
+            **remote.extensions,
+            PROJECTED_TOPOLOGY: coupling.topology_identity,
+        },
+    )
+    circuit = DynamicCircuit(2, dtype=torch.complex128)
+    circuit.x(1).measure(1, classical_bit=2)
+    circuit.conditional("x", 0, classical_bit=2)
+    circuit.reset(1)
+    source = ProgramArtifactV2.from_circuit_ir(
+        circuit.to_ir(), producer="feedback-test"
+    )
+    artifact = compile_circuit_artifact_for_target(
+        source,
+        backend="qasm",
+        profile="openqasm-3.0",
+        snapshot=snapshot,
+        producer="flagquantum.compiler",
+        evaluated_at=_NOW,
+        coupling_map=coupling,
+        initial_layout=(2, 0),
+        evidence_version="feedback-1.0",
+    )
+    portable = FeedbackCompilationArtifact.from_json(artifact.to_json())
+
+    class OfflineAdapter:
+        preview_calls = 0
+
+        def preview(
+            self, program, *, profile, snapshot, receipt_identity, logical_width, shots
+        ):
+            self.preview_calls += 1
+            return {
+                "target": snapshot.target_identity.target_id,
+                "snapshot_id": snapshot.snapshot_id,
+                "receipt_identity": receipt_identity,
+                "provider_legality": "accepted",
+                "blockers": [],
+                "program_sha256": hashlib.sha256(program.encode()).hexdigest(),
+                "shots": shots,
+                "physical_mapping_binding": "provider_precompiled_program",
+                "result_layout": {
+                    "bit_order": "ascending_register_index",
+                    "out_width": logical_width,
+                    "c_width": 3,
+                },
+            }
+
+        def run_attested(self, package, *, expected_producer_identity):
+            ready = package._read_for_adapter(
+                self, expected_producer_identity=expected_producer_identity
+            )
+            receipt = json.loads(ready.artifact.receipt)
+            assert receipt["initial_layout"] == [2, 0]
+            simulation = run_dynamic(
+                DynamicCircuit.from_ir(ready.admission.program),
+                shots=8,
+                seed=19,
+            )
+            rows = [
+                {
+                    "out": "".join(map(str, out)),
+                    "c": "".join(str(max(0, bit)) for bit in c),
+                }
+                for out, c in zip(
+                    simulation.samples[:, receipt["final_layout"]].tolist(),
+                    simulation.classical_bits.tolist(),
+                    strict=True,
+                )
+            ]
+            return ready.decode_result(
+                {"job_id": "offline", "package_identity": ready.identity, "rows": rows},
+                expected_job_id="offline",
+            )
+
+    adapter = OfflineAdapter()
+    target = _ProjectedDynamicTarget(profile, snapshot, adapter, _NOW)
+    forged = replace(
+        portable,
+        device=replace(portable.device, openqasm=portable.device.openqasm + "\n"),
+        artifact_identity="",
+    )
+    with pytest.raises(ArtifactCompilationError, match="failed native replay"):
+        deploy_dynamic_circuit(
+            source, adapter, backend=target, shots=8, compiled_artifact=forged
+        )
+    assert adapter.preview_calls == 0
+    with _bind_qualified_projected_target(target):
+        result = deploy_dynamic_circuit(
+            source,
+            None,
+            backend=snapshot.target_identity.target_id,
+            shots=8,
+            compiled_artifact=portable,
+        )
+    assert adapter.preview_calls == 1
+    assert result.samples.tolist() == [[1, 0]] * 8
+    assert result.measurements[1].value.tolist() == [[-1, -1, 1]] * 8
+
+
 def test_projected_dynamic_admission_rematches_compiled_branch_and_readout(
     tmp_path: Path,
 ) -> None:

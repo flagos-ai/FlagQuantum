@@ -76,17 +76,20 @@ def _prepared_target(
     snapshot: TargetCapabilitySnapshot,
     coupling: CouplingMap | DirectedCouplingMap,
     evaluated_at: datetime | None,
+    *,
+    feedback: bool = False,
 ) -> _PreparedUpstreamCompiler:
     # PreparedTarget owns mutable Rust resources and is confined to its thread.
+    slot = "prepared_feedback" if feedback else "prepared"
     key = (getpid(), snapshot.snapshot_id, coupling.topology_identity)
     prepared: tuple[tuple[int, str, str], _PreparedUpstreamCompiler] | None = getattr(
-        _handoff_state, "prepared", None
+        _handoff_state, slot, None
     )
     if prepared is None or prepared[0] != key:
         compiler = _prepare_upstream_compiler(
-            snapshot, coupling, evaluated_at=evaluated_at
+            snapshot, coupling, evaluated_at=evaluated_at, feedback=feedback
         )
-        _handoff_state.prepared = key, compiler
+        setattr(_handoff_state, slot, (key, compiler))
         return compiler
     return replace(prepared[1], evaluated_at=evaluated_at)
 

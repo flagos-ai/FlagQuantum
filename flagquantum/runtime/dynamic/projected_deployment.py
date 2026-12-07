@@ -11,6 +11,14 @@ from os import getpid
 from threading import local
 from typing import TYPE_CHECKING, Any, Protocol
 
+from ...compiler.artifacts.artifact_compilation import (
+    _read_bound_circuit_artifact,
+    _resolve_circuit_artifact_lineage,
+)
+from ...compiler.artifacts.projected_feedback_handoff import (
+    FeedbackCompilationArtifact,
+    verify_feedback_compilation_artifact,
+)
 from ...compiler.artifacts.upstream_feedback_artifact import (
     _compile_validated_upstream_feedback_device,
     _ValidatedUpstreamFeedbackDevice,
@@ -23,6 +31,7 @@ from ...compiler.construction.circuit import instruction_parameter_names
 from ...compiler.topology.coupling import CouplingMap
 from ...compiler.topology.directed_topology import DirectedCouplingMap
 from ...compute.remote.package import CloudBackendProfile, DeploymentPackage
+from ...core._artifacts import CircuitArtifactBindingResult, ProgramArtifactV2
 from ...core.classical.control import validate_classical_control
 from ...core.ir.circuit import CircuitIR
 from ...core.target_capabilities import TargetCapabilitySnapshot
@@ -238,11 +247,10 @@ def _projected_feedback_view(
     )
 
 
-def _compile_projected_feedback(
+def _validate_projected_feedback_source(
     source: CircuitIR,
     target: _ProjectedDynamicTarget,
-    initial_layout: tuple[int, ...] | None,
-) -> tuple[_ValidatedUpstreamFeedbackDevice, _ProjectedProgramRequirements]:
+) -> tuple[CouplingMap | DirectedCouplingMap, _ProjectedProgramRequirements]:
     profile, snapshot = target.profile, target.snapshot
     coupling = profile.coupling_map
     target_id = f"{profile.provider.lower()}:{profile.name}"
@@ -287,7 +295,18 @@ def _compile_projected_feedback(
     )
     _preflight_projected_feedback(target, source_proof)
 
-    compiler = _prepare_projected_feedback(snapshot, coupling, target.evaluated_at)
+    return coupling, source_proof
+
+
+def _compile_projected_feedback(
+    source: CircuitIR,
+    target: _ProjectedDynamicTarget,
+    initial_layout: tuple[int, ...] | None,
+) -> tuple[_ValidatedUpstreamFeedbackDevice, _ProjectedProgramRequirements]:
+    coupling, source_proof = _validate_projected_feedback_source(source, target)
+    compiler = _prepare_projected_feedback(
+        target.snapshot, coupling, target.evaluated_at
+    )
     conformance = _compile_validated_upstream_feedback_device(
         source, compiler, initial_layout=initial_layout
     )
@@ -380,26 +399,49 @@ def _resolve_projected_feedback(
 
 
 def _create_projected_dynamic_deployment_package(
-    circuit: DynamicCircuit | CircuitIR,
+    circuit: DynamicCircuit
+    | CircuitIR
+    | ProgramArtifactV2
+    | CircuitArtifactBindingResult,
     target: _ProjectedDynamicTarget,
     *,
     name: str,
     shots: int,
     metadata: Mapping[str, Any] | None,
     target_qubits: Sequence[int] | None = None,
+    compiled_artifact: FeedbackCompilationArtifact | None = None,
 ) -> _ProjectedDeploymentPackage:
-    if isinstance(circuit, CircuitIR):
-        ir = circuit.validate()
-    else:
-        from .deployment import _validate_deployment_builder
-
-        _validate_deployment_builder(circuit)
-        ir = circuit.to_ir()
     if not isinstance(name, str) or not name.strip():
         raise ValueError("projected dynamic package requires a name")
-    source, conformance, source_proof = _resolve_projected_feedback(
-        ir, target, target_qubits
-    )
+    if compiled_artifact is not None:
+        if not isinstance(circuit, (ProgramArtifactV2, CircuitArtifactBindingResult)):
+            raise TypeError("compiled feedback deployment requires its source artifact")
+        bound, _, _ = _resolve_circuit_artifact_lineage(circuit)
+        source = _read_bound_circuit_artifact(bound)
+        coupling, source_proof = _validate_projected_feedback_source(source, target)
+        conformance = verify_feedback_compilation_artifact(
+            compiled_artifact,
+            circuit,
+            target.snapshot,
+            coupling,
+            evaluated_at=target.evaluated_at,
+            expected_initial_layout=None
+            if target_qubits is None
+            else tuple(target_qubits),
+        )
+    else:
+        if isinstance(circuit, (ProgramArtifactV2, CircuitArtifactBindingResult)):
+            raise TypeError("feedback source artifact requires its compiled artifact")
+        if isinstance(circuit, CircuitIR):
+            ir = circuit.validate()
+        else:
+            from .deployment import _validate_deployment_builder
+
+            _validate_deployment_builder(circuit)
+            ir = circuit.to_ir()
+        source, conformance, source_proof = _resolve_projected_feedback(
+            ir, target, target_qubits
+        )
     profile, snapshot = target.profile, target.snapshot
     artifact = conformance.artifact
     legality = dict(
@@ -453,13 +495,17 @@ def _create_projected_dynamic_deployment_package(
 
 
 def _run_projected_dynamic_deployment(
-    circuit: DynamicCircuit | CircuitIR,
+    circuit: DynamicCircuit
+    | CircuitIR
+    | ProgramArtifactV2
+    | CircuitArtifactBindingResult,
     target: _ProjectedDynamicTarget,
     *,
     name: str,
     shots: int,
     metadata: Mapping[str, Any] | None = None,
     target_qubits: Sequence[int] | None = None,
+    compiled_artifact: FeedbackCompilationArtifact | None = None,
 ) -> ExecutionResult:
     if shots <= 0:
         raise ValueError("shots must be a positive integer")
@@ -470,6 +516,7 @@ def _run_projected_dynamic_deployment(
         shots=shots,
         metadata=metadata,
         target_qubits=target_qubits,
+        compiled_artifact=compiled_artifact,
     )
     return target.adapter.run_attested(
         package, expected_producer_identity=package._identity

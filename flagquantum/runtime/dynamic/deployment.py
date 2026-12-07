@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from flagquantum.compiler.artifacts.routing_evidence import (
     DEPLOYMENT_PACKAGE_SCHEMA,
@@ -14,6 +14,7 @@ from flagquantum.compiler.artifacts.routing_evidence import (
 from flagquantum.compute.remote.package import DeploymentPackage
 from flagquantum.dynamic import DynamicCircuit
 
+from ...core._artifacts import CircuitArtifactBindingResult, ProgramArtifactV2
 from ...core.ir.circuit import CircuitIR
 from ...core.ir.levels import SUPPORTED_EXACT
 from ...core.ir.program.lowering import (
@@ -24,6 +25,12 @@ from ...errors import CapabilityError
 from ._conditions import classical_width, instruction_condition_clauses
 from .dialects.openqasm3 import export_dynamic_qasm3_for_backend
 from .routing import route_dynamic_circuit
+
+if TYPE_CHECKING:
+    from ...compiler.artifacts.projected_feedback_handoff import (
+        FeedbackCompilationArtifact,
+    )
+    from .projected_deployment import _ProjectedDynamicTarget
 
 
 @dataclass(frozen=True)
@@ -187,16 +194,21 @@ def _validate_deployment_builder(circuit: DynamicCircuit) -> None:
 
 
 def create_dynamic_deployment_package(
-    circuit: DynamicCircuit | CircuitIR,
+    circuit: DynamicCircuit
+    | CircuitIR
+    | ProgramArtifactV2
+    | CircuitArtifactBindingResult,
     *,
     backend: Any,
     name: str = "flagquantum_dynamic_job",
     shots: int = 1024,
     metadata: Mapping[str, Any] | None = None,
+    compiled_artifact: "FeedbackCompilationArtifact | None" = None,
 ) -> DeploymentPackage:
     """Build a deployable package for a dynamic circuit on a given backend.
 
-    A qualified projected target also accepts a canonical CircuitIR directly.
+    A qualified projected target accepts a canonical CircuitIR directly,
+    or a trusted source artifact and its independently replayable compilation.
     A dynamic circuit carries control flow, so the backend has to support it:
     compatibility is assessed before and again after routing, because a
     coupling map that cannot host the circuit's conditionals would otherwise
@@ -219,9 +231,22 @@ def create_dynamic_deployment_package(
         _ProjectedDynamicTarget,
     )
 
+    if compiled_artifact is not None and isinstance(backend, str):
+        backend = _resolve_feedback_artifact_target(backend)
     if isinstance(backend, _ProjectedDynamicTarget):
         return _create_projected_dynamic_deployment_package(
-            circuit, backend, name=name, shots=int(shots), metadata=metadata
+            circuit,
+            backend,
+            name=name,
+            shots=int(shots),
+            metadata=metadata,
+            compiled_artifact=compiled_artifact,
+        )
+    if compiled_artifact is not None or isinstance(
+        circuit, (ProgramArtifactV2, CircuitArtifactBindingResult)
+    ):
+        raise TypeError(
+            "compiled feedback deployment requires a qualified projected target"
         )
     if isinstance(circuit, CircuitIR):
         raise TypeError("CircuitIR deployment requires a qualified projected target")
@@ -298,30 +323,62 @@ def create_dynamic_deployment_package(
 
 
 def deploy_dynamic_circuit(
-    circuit: DynamicCircuit | CircuitIR,
+    circuit: DynamicCircuit
+    | CircuitIR
+    | ProgramArtifactV2
+    | CircuitArtifactBindingResult,
     provider: Any,
     *,
     backend: Any,
     name: str = "flagquantum_dynamic_job",
     shots: int = 1024,
     metadata: Mapping[str, Any] | None = None,
+    compiled_artifact: "FeedbackCompilationArtifact | None" = None,
 ) -> Any:
+    """Submit through a provider or an active qualified feedback target.
+
+    A transported compilation may be submitted with provider=None and the
+    target name returned by a provider qualification context.
+    """
     from .projected_deployment import (
         _ProjectedDynamicTarget,
         _run_projected_dynamic_deployment,
     )
 
+    if compiled_artifact is not None and isinstance(backend, str):
+        backend = _resolve_feedback_artifact_target(backend)
+        if provider is None:
+            provider = backend.adapter
     if isinstance(backend, _ProjectedDynamicTarget):
         if provider is not backend.adapter:
             raise CapabilityError("projected_dynamic_deployment_adapter_mismatch")
         return _run_projected_dynamic_deployment(
-            circuit, backend, name=name, shots=int(shots), metadata=metadata
+            circuit,
+            backend,
+            name=name,
+            shots=int(shots),
+            metadata=metadata,
+            compiled_artifact=compiled_artifact,
         )
     return provider.run(
         create_dynamic_deployment_package(
-            circuit, backend=backend, name=name, shots=shots, metadata=metadata
+            circuit,
+            backend=backend,
+            name=name,
+            shots=shots,
+            metadata=metadata,
+            compiled_artifact=compiled_artifact,
         )
     )
+
+
+def _resolve_feedback_artifact_target(name: str) -> "_ProjectedDynamicTarget":
+    from .projected_execution import _resolve_qualified_projected_target
+
+    target = _resolve_qualified_projected_target(name)
+    if target is None:
+        raise CapabilityError("compiled feedback requires its qualified target context")
+    return target
 
 
 __all__ = (

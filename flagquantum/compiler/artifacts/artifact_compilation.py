@@ -8,7 +8,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Literal, overload
+from typing import TYPE_CHECKING, Literal, overload
 
 from flagquantum.core.ir.circuit import CircuitIR
 
@@ -31,6 +31,9 @@ from ..topology.directed_topology import DirectedCouplingMap
 from .physical_plan import PhysicalCircuitPlan, build_physical_circuit_plan
 from .target_artifact import _build_verified_target_artifact
 from .target_conformance import TargetConformanceResult, _emit_and_verify_target
+
+if TYPE_CHECKING:
+    from .projected_feedback_handoff import FeedbackCompilationArtifact
 
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 
@@ -240,6 +243,7 @@ def compile_circuit_artifact_for_target(
 ) -> tuple[ProgramArtifactV3, CompilationEvidenceBundleV5]: ...
 
 
+@overload
 def compile_circuit_artifact_for_target(
     artifact: ProgramArtifactV2 | CircuitArtifactBindingResult,
     *,
@@ -255,8 +259,31 @@ def compile_circuit_artifact_for_target(
     max_routing_added_operations: int = 256,
     max_direction_added_operations: int = 256,
     max_schedule_depth: int | None = None,
-    evidence_version: Literal["5.0"] | None = None,
-) -> ArtifactCompilationResult | tuple[ProgramArtifactV3, CompilationEvidenceBundleV5]:
+    evidence_version: Literal["feedback-1.0"],
+) -> FeedbackCompilationArtifact: ...
+
+
+def compile_circuit_artifact_for_target(
+    artifact: ProgramArtifactV2 | CircuitArtifactBindingResult,
+    *,
+    backend: str,
+    profile: str,
+    snapshot: TargetCapabilitySnapshot,
+    producer: str,
+    evaluated_at: datetime | None = None,
+    coupling_map: CouplingMap | DirectedCouplingMap | None = None,
+    routing_strategy: str = "auto",
+    initial_layout: tuple[int, ...] | None = None,
+    max_native_added_operations: int = 256,
+    max_routing_added_operations: int = 256,
+    max_direction_added_operations: int = 256,
+    max_schedule_depth: int | None = None,
+    evidence_version: Literal["5.0", "feedback-1.0"] | None = None,
+) -> (
+    ArtifactCompilationResult
+    | tuple[ProgramArtifactV3, CompilationEvidenceBundleV5]
+    | FeedbackCompilationArtifact
+):
     """Compile a fully bound circuit artifact through every verified stage.
 
     Request evidence version 5.0 for a native OpenQASM 3 sampler executable and
@@ -265,6 +292,8 @@ def compile_circuit_artifact_for_target(
     execution request supplies the shot count. Source placement and schedule
     depth constraints apply to the native output. The separate operation
     budgets belong to the default stage-by-stage compilation contract.
+    Request feedback-1.0 for a transferable native dynamic program. Its
+    provider qualification and shot binding take place at deployment.
     """
 
     circuit_artifact, source_identity, binding_identity = (
@@ -273,14 +302,14 @@ def compile_circuit_artifact_for_target(
     circuit = _read_bound_circuit_artifact(circuit_artifact)
 
     try:
-        if evidence_version == "5.0":
+        if evidence_version in {"5.0", "feedback-1.0"}:
             if (
                 str(backend).strip().lower() != "qasm"
                 or profile != "openqasm-3.0"
                 or not isinstance(coupling_map, (CouplingMap, DirectedCouplingMap))
             ):
                 raise ArtifactCompilationError(
-                    "evidence 5.0 requires a qualified OpenQASM 3 target and coupling map"
+                    "projected evidence requires a qualified OpenQASM 3 target and coupling map"
                 )
             if routing_strategy != "auto" or (
                 max_native_added_operations,
@@ -288,7 +317,20 @@ def compile_circuit_artifact_for_target(
                 max_direction_added_operations,
             ) != (256, 256, 256):
                 raise ArtifactCompilationError(
-                    "evidence 5.0 requires automatic routing and uses target operation limits"
+                    "projected evidence requires automatic routing and uses target operation limits"
+                )
+            if evidence_version == "feedback-1.0":
+                from .projected_feedback_handoff import _compile_feedback_artifact
+
+                return _compile_feedback_artifact(
+                    artifact,
+                    circuit,
+                    snapshot,
+                    coupling_map,
+                    producer=producer,
+                    evaluated_at=evaluated_at,
+                    initial_layout=initial_layout,
+                    max_schedule_depth=max_schedule_depth,
                 )
             return _compile_projected_artifact(
                 artifact,
