@@ -69,10 +69,11 @@ _bound_static_target: ContextVar[_ProjectedStaticTarget | None] = ContextVar(
 
 @contextmanager
 def _bind_qualified_projected_static_target(
-    target: _ProjectedStaticTarget,
+    target: _ProjectedStaticTarget | None,
 ) -> Iterator[None]:
     if (
-        target.snapshot.extensions.get(PROJECTED_TOPOLOGY)
+        target is not None
+        and target.snapshot.extensions.get(PROJECTED_TOPOLOGY)
         != target.coupling.topology_identity
     ):
         raise CapabilityError(

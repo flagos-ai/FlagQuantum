@@ -434,7 +434,9 @@ class _IbmExecutorClient:
         if self.region not in _REGION_URLS:
             raise ValueError("unsupported IBM Executor region")
         if (
-            not self.token
+            not isinstance(self.token, str)
+            or not isinstance(self.service_crn, str)
+            or not self.token
             or not self.service_crn
             or any(char in self.token + self.service_crn for char in "\r\n")
         ):
@@ -896,36 +898,29 @@ def _bind_qualified_ibm_executor(
         raise CapabilityError("IBM device does not advertise if_else")
 
     client = replace(client, device=device)
+    static_target = None
+    if static_snapshot is not None:
+        static_snapshot = device.compile_snapshot(static_snapshot)
+        adapter = _IbmExecutorStaticAdapter(client, static_snapshot, evaluated_at)
+        static_target = _ProjectedStaticTarget(
+            static_snapshot, coupling, adapter, evaluated_at
+        )
+    dynamic_target = None
+    if dynamic_snapshot is not None:
+        dynamic_snapshot = device.compile_snapshot(dynamic_snapshot)
+        profile = CloudBackendProfile(
+            provider=_PROVIDER,
+            name=backend,
+            n_qubits=device.qubit_count,
+            basis_gates=_HERON_BASIS,
+            coupling_map=coupling,
+            supports_dynamic_circuits=True,
+            dynamic_dialect="openqasm3",
+        )
+        dynamic_target = _ProjectedDynamicTarget(
+            profile, dynamic_snapshot, _IbmExecutorDynamicAdapter(client), evaluated_at
+        )
     with ExitStack() as stack:
-        if static_snapshot is not None:
-            static_snapshot = device.compile_snapshot(static_snapshot)
-            adapter = _IbmExecutorStaticAdapter(client, static_snapshot, evaluated_at)
-            stack.enter_context(
-                _bind_qualified_projected_static_target(
-                    _ProjectedStaticTarget(
-                        static_snapshot, coupling, adapter, evaluated_at
-                    ),
-                )
-            )
-        if dynamic_snapshot is not None:
-            dynamic_snapshot = device.compile_snapshot(dynamic_snapshot)
-            profile = CloudBackendProfile(
-                provider=_PROVIDER,
-                name=backend,
-                n_qubits=device.qubit_count,
-                basis_gates=_HERON_BASIS,
-                coupling_map=coupling,
-                supports_dynamic_circuits=True,
-                dynamic_dialect="openqasm3",
-            )
-            stack.enter_context(
-                _bind_qualified_projected_target(
-                    _ProjectedDynamicTarget(
-                        profile,
-                        dynamic_snapshot,
-                        _IbmExecutorDynamicAdapter(client),
-                        evaluated_at,
-                    ),
-                )
-            )
+        stack.enter_context(_bind_qualified_projected_static_target(static_target))
+        stack.enter_context(_bind_qualified_projected_target(dynamic_target))
         yield device

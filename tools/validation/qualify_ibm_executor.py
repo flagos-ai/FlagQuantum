@@ -11,7 +11,6 @@ from hashlib import sha256
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.error import HTTPError
-from urllib.request import HTTPRedirectHandler, build_opener
 
 from flagquantum.compiler.formats._measurement_readback import (
     _preserve_measurement_readback,
@@ -22,25 +21,12 @@ from flagquantum.compute.remote.qpu._ibm_qualification import (
     _assess_ibm_probe_rows,
     _prepare_ibm_qualification_probe,
 )
-from flagquantum.compute.remote.qpu.http import UrllibTransport
+from flagquantum.compute.remote.qpu.ibm import _IbmTransport
 from flagquantum.core.ir import CircuitIR
 from flagquantum.errors import CapabilityError, ExecutionError
 
 _IAM_URL = "https://iam.cloud.ibm.com/identity/token"
 _SCHEMA = "flagquantum.ibm_executor_qualification_probe.v1"
-
-
-class _RejectRedirect(HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
-
-
-class _QualificationTransport(UrllibTransport):
-    def __init__(self):
-        self._opener = build_opener(_RejectRedirect())
-
-    def _open(self, req, *, timeout):
-        return self._opener.open(req, timeout=timeout)
 
 
 def _client(environment, transport, region, wait):
@@ -182,7 +168,7 @@ def _parser():
 def main(argv=None, *, environment=None, transport=None):
     args = _parser().parse_args(argv)
     environment = os.environ if environment is None else environment
-    transport = _QualificationTransport() if transport is None else transport
+    transport = _IbmTransport() if transport is None else transport
     try:
         if args.command == "resume":
             record = json.loads(args.journal.read_text(encoding="utf-8"))

@@ -24,14 +24,17 @@ _qualified_target: ContextVar[_ProjectedDynamicTarget | None] = ContextVar(
 
 
 @contextmanager
-def _bind_qualified_projected_target(target: _ProjectedDynamicTarget) -> Iterator[None]:
+def _bind_qualified_projected_target(
+    target: _ProjectedDynamicTarget | None,
+) -> Iterator[None]:
     """Bind one provider-owned target for the current execution context."""
-    profile = target.profile
-    if (
-        target.snapshot.target_identity.target_id
-        != f"{profile.provider.lower()}:{profile.name}"
-    ):
-        raise CapabilityError("projected_dynamic_target_incompatible")
+    if target is not None:
+        profile = target.profile
+        if (
+            target.snapshot.target_identity.target_id
+            != f"{profile.provider.lower()}:{profile.name}"
+        ):
+            raise CapabilityError("projected_dynamic_target_incompatible")
     token = _qualified_target.set(target)
     try:
         yield

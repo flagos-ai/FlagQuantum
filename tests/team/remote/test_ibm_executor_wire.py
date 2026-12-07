@@ -625,3 +625,156 @@ def test_executor_decodes_physical_terminal_register_in_logical_order() -> None:
     assert job == "known_job"
     assert result == {"out": ((1, 0, 0), (0, 1, 0))}
     assert transport.posts == 1 and transport.gets == 2
+
+
+def _public_ibm_snapshot(transport, now):
+    from flagquantum.compiler.artifacts.projected_handoff import PROJECTED_TOPOLOGY
+    from flagquantum.compute.remote.qpu._ibm_executor import _IbmDeviceBinding
+    from flagquantum.core.target_capabilities import EvidenceLevel, FactExposure
+
+    device = _IbmDeviceBinding.from_responses(
+        "ibm_fez",
+        "cal-ibm",
+        configuration=transport.configuration,
+        properties=transport.properties,
+        status=transport.status,
+    )
+    snapshot = _compilation_snapshot(device, now)
+    fact = snapshot.facts[0]
+    facts = {
+        "qubits.logical_capacity": device.qubit_count,
+        "limits.maximum_program_operations": 1000,
+        "limits.maximum_shots": device.max_shots,
+        "artifacts.profiles": ("openqasm-3.0",),
+        "measurements.results": ("samples",),
+        "precision.effective_dtype": "complex128",
+    }
+    return replace(
+        snapshot,
+        snapshot_id="",
+        facts=(
+            *snapshot.facts,
+            *(
+                replace(
+                    fact,
+                    name=name,
+                    value=value,
+                    fact_exposure=(
+                        FactExposure.OBSERVED
+                        if name == "precision.effective_dtype"
+                        else FactExposure.DECLARED
+                    ),
+                )
+                for name, value in facts.items()
+            ),
+        ),
+        evidence_refs=tuple(
+            replace(ref, level=EvidenceLevel.OBSERVABLE)
+            for ref in snapshot.evidence_refs
+        ),
+        extensions={
+            **snapshot.to_dict()["extensions"],
+            PROJECTED_TOPOLOGY: CouplingMap(
+                device.qubit_count, device.cz_edges
+            ).topology_identity,
+            **_snapshot().extensions,
+        },
+    )
+
+
+def test_public_ibm_target_uses_existing_compile_and_run_without_sdk() -> None:
+    import flagquantum as fq
+    from flagquantum.compute.remote import ibm_executor_target
+    from flagquantum.compute.remote.qpu import ibm_executor_target as qpu_entry
+
+    assert ibm_executor_target is qpu_entry
+    transport = _ProbeBackend("static")
+    snapshot = _public_ibm_snapshot(transport, datetime.now(timezone.utc))
+    circuit = CircuitIR(2, (Instruction("x", (1,)),), dtype="complex128")
+    with ibm_executor_target(
+        "ibm_fez",
+        token="fixture-token",
+        service_crn="fixture-crn",
+        static_snapshot=snapshot,
+        transport=transport,
+    ) as target:
+        assert target == "ibm-quantum:ibm_fez"
+        compiled = fq.compile(circuit, target=target, target_qubits=(1, 0))
+        assert compiled.metadata["target_unitary_compilation"][
+            "routed_initial_layout"
+        ] == (1, 0)
+        assert len(transport.requests) == 3 and transport.request is None
+        result = fq.run(
+            circuit,
+            target=target,
+            shots=256,
+            outputs=fq.samples(),
+            target_qubits=(1, 0),
+        )
+        assert result.samples.tolist() == [[0, 1]] * 256
+        assert result.provenance["provider_job_id"] == "qualification-job"
+    with pytest.raises(ValueError, match="requires a named external compiler"):
+        fq.compile(circuit, target=target)
+    assert transport.request["calibration_id"] == "cal-ibm"
+
+
+def test_public_ibm_target_restores_outer_modes_and_clears_unspecified_modes() -> None:
+    from flagquantum.compute.remote.qpu import ibm_executor_target
+    from flagquantum.runtime.dynamic.projected_execution import (
+        _resolve_qualified_projected_target,
+    )
+    from flagquantum.runtime.projected_static_execution import (
+        _resolve_qualified_projected_static_target,
+    )
+
+    outer = _DeviceMetadata()
+    inner = _DeviceMetadata()
+    snapshot = _public_ibm_snapshot(outer, datetime.now(timezone.utc))
+    credentials = {"token": "fixture-token", "service_crn": "fixture-crn"}
+    with ibm_executor_target(
+        "ibm_fez",
+        **credentials,
+        static_snapshot=snapshot,
+        transport=outer,
+    ) as target:
+        static = _resolve_qualified_projected_static_target(target)
+        assert (
+            static is not None and _resolve_qualified_projected_target(target) is None
+        )
+        with ibm_executor_target(
+            "ibm_fez", **credentials, dynamic_snapshot=snapshot, transport=inner
+        ):
+            dynamic = _resolve_qualified_projected_target(target)
+            assert (
+                dynamic is not None
+                and _resolve_qualified_projected_static_target(target) is None
+            )
+            with ibm_executor_target(
+                "ibm_fez", **credentials, static_snapshot=snapshot, transport=outer
+            ):
+                assert _resolve_qualified_projected_static_target(target) is not None
+                assert _resolve_qualified_projected_target(target) is None
+            assert _resolve_qualified_projected_target(target) is dynamic
+        assert _resolve_qualified_projected_static_target(target) is static
+        assert _resolve_qualified_projected_target(target) is None
+    assert _resolve_qualified_projected_static_target(target) is None
+    assert _resolve_qualified_projected_target(target) is None
+
+
+def test_public_ibm_target_rejects_stale_snapshot_without_network() -> None:
+    from flagquantum.compute.remote.qpu import ibm_executor_target
+
+    transport = _DeviceMetadata()
+    stale = _public_ibm_snapshot(transport, datetime(2026, 1, 1, tzinfo=timezone.utc))
+    with (
+        pytest.raises(CapabilityError, match="evidence is not current"),
+        ibm_executor_target(
+            "ibm_fez",
+            token="fixture-token",
+            service_crn="fixture-crn",
+            static_snapshot=stale,
+            transport=transport,
+        ),
+    ):
+        pytest.fail("a stale snapshot must not bind")
+    assert transport.requests == []

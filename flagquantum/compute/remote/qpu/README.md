@@ -157,3 +157,39 @@ python -m pytest tests/test_amazon_braket_provider.py \
 Run [`examples/remote/provider_roster.py`](../../../../examples/remote/provider_roster.py)
 for the shortest end-to-end path through declaration reading and offline
 preflight. It contacts no provider and needs no credentials.
+
+## IBM Executor
+
+Bind an IBM target for `fq.compile` and `fq.run` using a current capability
+snapshot for the qualified device and calibration.
+
+```python
+import json
+import os
+from pathlib import Path
+
+import flagquantum as fq
+from flagquantum.compute.remote.qpu import ibm_executor_target
+from flagquantum.core.target_capabilities import TargetCapabilitySnapshot
+
+static_snapshot = TargetCapabilitySnapshot.from_dict(
+    json.loads(Path("qualified-static-target.json").read_text())
+)
+with ibm_executor_target(
+    "ibm_fez",
+    token=os.environ["IBM_QUANTUM_IAM_TOKEN"],
+    service_crn=os.environ["IBM_QUANTUM_CRN"],
+    static_snapshot=static_snapshot,
+) as target:
+    circuit = fq.Circuit(2).h(0).cx(0, 1)
+    compiled = fq.compile(circuit, target=target)
+    result = fq.run(circuit, target=target, outputs=fq.counts(), shots=256)
+```
+
+Set `dynamic_snapshot` for mid-circuit measurement and feed-forward. If both
+snapshots are supplied, they must refer to the same calibration. Select
+`region="eu-de"` for a service instance in that region. Entering the context
+reads device configuration, calibration and status. A call to `fq.run` submits
+the physical program. The compiler, QPY writer and result reader use
+FlagQuantum and the standard-library transport. Qiskit and Cirq are optional
+comparison tools for this route.
