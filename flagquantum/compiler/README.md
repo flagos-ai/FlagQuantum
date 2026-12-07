@@ -74,8 +74,10 @@ The target snapshot supplies the native gate descriptors. This path can emit
 `rx`, `rz`, `sx`, `x`, `cx`, and `cz`. It requires `rz`, either `rx`
 or `sx`, and a supported entangling gate. A directed coupling map describes
 directed CX links. An undirected map can be used with bidirectional CX or CZ.
-A target may declare additional operations without requiring this compiler to
-emit them.
+When several supported gate families are declared, the compiler prefers SX
+for single-qubit synthesis and CZ on undirected links. The selected basis is
+shared by compilation and independent replay. A target may declare additional
+operations without requiring this compiler to emit them.
 
 The upstream candidate accepts bound one- and two-qubit matrix operations in
 static inputs and feedback branches. It checks their shape, finite entries,

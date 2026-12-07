@@ -1937,7 +1937,7 @@ def test_upstream_custom_unitaries_preserve_operand_order_and_phase(
         (
             CouplingMap.line(3),
             ("cz", "x", "sx", "rz", "rx", "cx"),
-            ("rx", "rz", "sx", "x", "cx", "cz"),
+            ("rz", "sx", "x", "cz"),
         ),
     ),
 )

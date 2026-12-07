@@ -633,20 +633,19 @@ def _upstream_target_basis(
     if not isinstance(coupling, (CouplingMap, DirectedCouplingMap)):
         raise TypeError("upstream compilation requires a coupling map")
     descriptors = _native_descriptors(snapshot, evaluated_at=evaluated_at)
-    # The native word encoder defines the operations this path can read back.
-    # A directed map declares directed CX links and does not describe CZ support.
-    basis = tuple(
-        opcode
-        for opcode in _DEVICE_OPCODE.values()
-        if (opcode != "cz" or not isinstance(coupling, DirectedCouplingMap))
-        and _supports_opcode(descriptors, opcode)
+    # Select one rotation and one entangling family for deterministic replay.
+    # A directed map declares CX links and does not describe CZ support.
+    rotation = "sx" if _supports_opcode(descriptors, "sx") else "rx"
+    entangler = (
+        "cz"
+        if isinstance(coupling, CouplingMap) and _supports_opcode(descriptors, "cz")
+        else "cx"
     )
-    if (
-        "rz" in basis
-        and ("rx" in basis or "sx" in basis)
-        and ("cx" in basis or "cz" in basis)
-    ):
-        return basis
+    required = {"rz", rotation, entangler}
+    if all(_supports_opcode(descriptors, opcode) for opcode in required):
+        if _supports_opcode(descriptors, "x"):
+            required.add("x")
+        return tuple(opcode for opcode in _DEVICE_OPCODE.values() if opcode in required)
     raise ArtifactCompilationError("unsupported upstream compiler target basis")
 
 
