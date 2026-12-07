@@ -10,6 +10,8 @@ import torch
 import triton
 import triton.language as tl
 
+from . import LayoutBMMRankError
+
 if TYPE_CHECKING:
     from .._jit import jit
 else:
@@ -243,6 +245,10 @@ def _launch_layout(
     conjugate_left: bool = False,
     conjugate_right: bool = False,
 ) -> torch.Tensor:
+    if max(map(len, (batch_shape, left_shape, contracted_shape, right_shape))) > 8:
+        raise LayoutBMMRankError(
+            "layout-aware fused BMM supports at most 8 axes per group"
+        )
     batch_rank = len(batch_shape)
     left_rank = len(left_shape)
     contracted_rank = len(contracted_shape)
@@ -260,8 +266,6 @@ def _launch_layout(
     def packed_layout(
         shape: tuple[int, ...], strides: tuple[int, ...]
     ) -> tuple[int, ...]:
-        if len(shape) > 8:
-            raise ValueError("layout-aware fused BMM supports at most 8 axes per group")
         return tuple(
             (int(stride) << 32) | int(dimension)
             for dimension, stride in reversed(

@@ -18,9 +18,10 @@ from flagquantum.simulation.kernels.catalog import (
     match_kernel_implementations,
 )
 from flagquantum.simulation.kernels.dispatch import (
-    _catalog_declares_kernel,
+    _load_cataloged_tensor_kernel,
     _operand_kernel_axis,
     _require_cataloged_kernel,
+    _select_cataloged_kernel,
 )
 
 _IMPLEMENTATION_ID = "FQKI-TRITON-NUM-001-A"
@@ -75,39 +76,45 @@ def _require_density_matmul_kernel(
     )
 
 
-def _density_matmul_declared(left: torch.Tensor, right: torch.Tensor) -> bool:
-    """Return whether the catalog declares a batched complex matmul here.
-
-    The declared ``batched_matrix`` layout is a dense ``(batch, rows, columns)``
-    operand pair, so operands of another rank are not that layout and are not
-    declared here. The catalog, not a device literal, decides the rest.
-    """
+def _density_matmul_implementation(
+    left: torch.Tensor, right: torch.Tensor
+) -> KernelImplementation | None:
+    """Select the compatible entry for a pair of batched matrices."""
 
     if left.ndim != 3 or right.ndim != 3:
-        return False
+        return None
     axis = _operand_kernel_axis((left, right))
     if axis is None:
-        return False
+        return None
     device_type, dtype = axis
-    return _catalog_declares_kernel(
-        _SEMANTIC_ID, device_type=device_type, dtype=dtype, layout=_LAYOUT
+    needs_backward = torch.is_grad_enabled() and (
+        left.requires_grad or right.requires_grad
     )
+    return _select_cataloged_kernel(
+        KernelRequest(
+            semantic_id=_SEMANTIC_ID,
+            device=device_type,
+            dtype=dtype,
+            layout=_LAYOUT,
+            direction="forward",
+            addressing=("local",),
+        ),
+        preferred_id=_IMPLEMENTATION_ID,
+        requires_backward=needs_backward,
+    )
+
+
+def _density_matmul_declared(left: torch.Tensor, right: torch.Tensor) -> bool:
+    return _density_matmul_implementation(left, right) is not None
 
 
 def _apply_cataloged_density_matmul(
-    left: torch.Tensor, right: torch.Tensor
+    left: torch.Tensor,
+    right: torch.Tensor,
+    *,
+    implementation: KernelImplementation,
 ) -> torch.Tensor:
-    """Execute the batched complex matmul after exact catalog authorization."""
-
-    _require_density_matmul_kernel(
-        device_type=left.device.type,
-        dtype=str(left.dtype).removeprefix("torch."),
-    )
-    from flagquantum.simulation.kernels.triton.numerics.complex_bmm import (
-        fused_complex_bmm,
-    )
-
-    return fused_complex_bmm(left, right)
+    return _load_cataloged_tensor_kernel(implementation)(left, right)
 
 
 def _density_bmm(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
@@ -119,8 +126,11 @@ def _density_bmm(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
     installed. Every product is counted, so which route ran is observable.
     """
 
-    if _density_matmul_declared(left, right):
-        result = _apply_cataloged_density_matmul(left, right)
+    implementation = _density_matmul_implementation(left, right)
+    if implementation is not None:
+        result = _apply_cataloged_density_matmul(
+            left, right, implementation=implementation
+        )
         _STATS["cataloged_routes"] += 1
         return result
     _STATS["reference_routes"] += 1

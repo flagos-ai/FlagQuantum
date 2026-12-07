@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from functools import lru_cache
+from functools import lru_cache, partial
 
 import torch
 
@@ -14,7 +14,11 @@ from flagquantum.simulation.kernels.catalog import (
     match_kernel_implementations,
 )
 from flagquantum.simulation.kernels.catalog.schema import KernelDirection
-from flagquantum.simulation.kernels.dispatch import _require_cataloged_kernel
+from flagquantum.simulation.kernels.dispatch import (
+    _find_cataloged_operand_kernel,
+    _load_cataloged_tensor_kernel,
+    _require_cataloged_kernel,
+)
 
 _IMPLEMENTATION_ID = "FQKI-TRITON-MEAS-002-A"
 _DISPATCH_AMPLITUDES_PER_STATE = 1 << 24
@@ -31,11 +35,11 @@ def _statevector_pauli_expectation_dispatch_enabled() -> bool:
     ).strip().lower() not in {"0", "false", "off", "no"}
 
 
-def _statevector_pauli_expectation_kernel_enabled(
+def _statevector_pauli_expectation_kernel_implementation(
     state: torch.Tensor,
     operators: tuple[tuple[int, str], ...],
-) -> bool:
-    """Return whether MEAS-002 supports this exact evidenced request."""
+) -> KernelImplementation | None:
+    """Return the authorized launcher record for an eligible request."""
 
     if (
         tuple(state.shape)
@@ -46,16 +50,31 @@ def _statevector_pauli_expectation_kernel_enabled(
         or operators != _DISPATCH_OPERATORS
         or not _statevector_pauli_expectation_dispatch_enabled()
     ):
-        return False
-    return bool(
-        state.is_cuda
-        and state.dtype == torch.complex64
-        and state.is_contiguous()
-        and not state.is_conj()
-        and not state.is_neg()
+        return None
+    if not (state.is_contiguous() and not state.is_conj() and not state.is_neg()):
+        return None
+    return _find_cataloged_operand_kernel(
+        (state,),
+        partial(
+            _statevector_pauli_expectation_kernel_match,
+            direction="backward" if state.requires_grad else "forward",
+        ),
+        _IMPLEMENTATION_ID,
     )
 
 
+def _statevector_pauli_expectation_kernel_enabled(
+    state: torch.Tensor,
+    operators: tuple[tuple[int, str], ...],
+) -> bool:
+    """Report eligibility without importing a launcher."""
+    return (
+        _statevector_pauli_expectation_kernel_implementation(state, operators)
+        is not None
+    )
+
+
+@lru_cache(maxsize=32)
 def _statevector_pauli_expectation_kernel_match(
     *, device_type: str, dtype: str, direction: KernelDirection
 ) -> KernelMatchResult:
@@ -98,17 +117,18 @@ def _require_statevector_pauli_expectation_kernel(
 def _apply_cataloged_statevector_pauli_expectation(
     state: torch.Tensor,
     operators: tuple[tuple[int, str], ...],
+    *,
+    implementation: KernelImplementation | None = None,
 ) -> torch.Tensor:
     """Execute MEAS-002 after exact catalog authorization."""
 
-    _require_statevector_pauli_expectation_kernel(
-        device_type=state.device.type,
-        dtype=str(state.dtype).removeprefix("torch."),
-        direction="backward" if state.requires_grad else "forward",
-    )
-    from flagquantum.simulation.kernels.triton.statevector.measurement import (
-        statevector_pauli_expectation,
-    )
+    if implementation is None:
+        implementation = _require_statevector_pauli_expectation_kernel(
+            device_type=state.device.type,
+            dtype=str(state.dtype).removeprefix("torch."),
+            direction="backward" if state.requires_grad else "forward",
+        )
+    statevector_pauli_expectation = _load_cataloged_tensor_kernel(implementation)
 
     return statevector_pauli_expectation(state, operators)
 
@@ -119,9 +139,14 @@ def _try_apply_cataloged_statevector_pauli_expectation(
 ) -> torch.Tensor | None:
     """Route an evidenced Pauli request or preserve the reference path."""
 
-    if not _statevector_pauli_expectation_kernel_enabled(state, operators):
+    implementation = _statevector_pauli_expectation_kernel_implementation(
+        state, operators
+    )
+    if implementation is None:
         return None
-    return _apply_cataloged_statevector_pauli_expectation(state, operators)
+    return _apply_cataloged_statevector_pauli_expectation(
+        state, operators, implementation=implementation
+    )
 
 
 __all__ = (

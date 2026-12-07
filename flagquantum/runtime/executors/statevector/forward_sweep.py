@@ -31,6 +31,7 @@ from flagquantum.runtime.executors.statevector.forward import (
     communication_aware_qubit_layout,
 )
 from flagquantum.simulation.gate_matrix import _tensor_product_matrices
+from flagquantum.simulation.kernels.dispatch import _load_cataloged_tensor_kernel
 from flagquantum.simulation.statevector.adjoint import _is_diagonal_instruction
 
 from ....core.runtime_config import get_runtime_config, runtime_config
@@ -338,7 +339,11 @@ class _ShardedForwardSweep:
                 output=self.shard_state.amplitudes,
                 send_buffer=self.layout_send_buffer,
                 receive_buffer=self.layout_receive_buffer,
-                fused_matrix=self.matrices[index] if fused_swap_gate else None,
+                fused_gate=(
+                    (matrix, transpose_decision.require_implementation())
+                    if fused_swap_gate
+                    else None
+                ),
                 tag=index * max(1, self.plan.rank_address_bits) + swap_index,
             )
             self.shard_state = replace(self.shard_state, amplitudes=swapped)
@@ -488,8 +493,8 @@ class _ShardedForwardSweep:
                         gathered.numel() * gathered.element_size(),
                     )
                     return segment_cursor
-                from flagquantum.simulation.kernels.triton.statevector.gates import (
-                    apply_complex64_local_cx_segment,
+                apply_local_cx_segment = _load_cataloged_tensor_kernel(
+                    self.cx_segment_decision.require_implementation()
                 )
 
                 rank_bits = len(self.plan.sharded_qubits)
@@ -504,7 +509,7 @@ class _ShardedForwardSweep:
                 previous = self.shard_state.amplitudes
                 assert self.cx_segment_scratch is not None
                 cx_segment_scratch = self.cx_segment_scratch
-                apply_complex64_local_cx_segment(
+                apply_local_cx_segment(
                     previous,
                     control_bit_positions=controls,
                     target_bit_positions=targets,
@@ -831,6 +836,7 @@ class _ShardedForwardSweep:
                     self.shard_state,
                     instruction.wires,
                     plan=self.plan,
+                    decision=cx_decision,
                     output=local_output,
                 )
             else:

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from importlib import import_module
+from typing import cast
 
 import torch
 
@@ -29,6 +31,20 @@ def _opt_in_environment_flag(name: str, default: str = "0") -> bool:
     return os.getenv(name, default).strip().lower() not in _DISABLED_FLAG_VALUES
 
 
+def _find_cataloged_kernel(
+    match: KernelMatchResult, implementation_id: str
+) -> KernelImplementation | None:
+    """Find the evidenced implementation selected by caller policy."""
+    return next(
+        (
+            item.implementation
+            for item in match.candidates
+            if item.implementation.implementation_id == implementation_id
+        ),
+        None,
+    )
+
+
 def _require_cataloged_kernel(
     match: KernelMatchResult,
     *,
@@ -37,15 +53,7 @@ def _require_cataloged_kernel(
 ) -> KernelImplementation:
     """Return one exact implementation or report why it is unauthorized."""
 
-    candidate = next(
-        (
-            item.implementation
-            for item in match.candidates
-            if item.implementation.implementation_id == implementation_id
-        ),
-        None,
-    )
-    if candidate is not None:
+    if (candidate := _find_cataloged_kernel(match, implementation_id)) is not None:
         return candidate
 
     rejection = next(
@@ -65,6 +73,25 @@ def _require_cataloged_kernel(
         f"{description} is not authorized by the kernel catalog: "
         + ", ".join(mismatch_codes)
     )
+
+
+def _load_cataloged_kernel(
+    implementation: KernelImplementation,
+) -> Callable[..., object]:
+    """Load the registered launcher after catalog authorization."""
+    launcher: object = getattr(
+        import_module(implementation.module), implementation.symbol
+    )
+    if not callable(launcher):
+        raise TypeError(f"kernel {implementation.implementation_id} is not callable")
+    return launcher
+
+
+def _load_cataloged_tensor_kernel(
+    implementation: KernelImplementation,
+) -> Callable[..., torch.Tensor]:
+    """Load a launcher with the tensor-returning contract of its caller."""
+    return cast(Callable[..., torch.Tensor], _load_cataloged_kernel(implementation))
 
 
 def _operand_kernel_axis(operands: Sequence[torch.Tensor]) -> tuple[str, str] | None:
@@ -87,6 +114,38 @@ def _operand_kernel_axis(operands: Sequence[torch.Tensor]) -> tuple[str, str] | 
     if len(dtypes) != 1:
         return None
     return device_type, dtypes.pop()
+
+
+def _find_cataloged_operand_kernel(
+    operands: Sequence[torch.Tensor],
+    match: Callable[..., KernelMatchResult],
+    implementation_id: str,
+) -> KernelImplementation | None:
+    """Match homogeneous operands against one route's catalog entry."""
+    axis = _operand_kernel_axis(operands)
+    if axis is None:
+        return None
+    device_type, dtype = axis
+    return _find_cataloged_kernel(
+        match(device_type=device_type, dtype=dtype), implementation_id
+    )
+
+
+def _select_cataloged_kernel(
+    request: KernelRequest, *, preferred_id: str, requires_backward: bool = False
+) -> KernelImplementation | None:
+    """Prefer the current implementation among compatible catalog entries."""
+    candidates = tuple(
+        item.implementation
+        for item in match_kernel_implementations(request).candidates
+        if not requires_backward or "backward" in item.implementation.directions
+    )
+    preferred = next(
+        (item for item in candidates if item.implementation_id == preferred_id), None
+    )
+    if preferred is not None:
+        return preferred
+    return candidates[0] if candidates else None
 
 
 def _catalog_declares_kernel(

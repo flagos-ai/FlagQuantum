@@ -14,7 +14,11 @@ from flagquantum.simulation.kernels.catalog import (
     KernelRequest,
     match_kernel_implementations,
 )
-from flagquantum.simulation.kernels.dispatch import _require_cataloged_kernel
+from flagquantum.simulation.kernels.dispatch import (
+    _find_cataloged_operand_kernel,
+    _load_cataloged_tensor_kernel,
+    _require_cataloged_kernel,
+)
 
 from ..numerics.complex_arithmetic import complex_mul
 
@@ -132,16 +136,16 @@ def _diagonal_matrix_shape_supported(
     )
 
 
-def _diagonal_matrix_kernel_enabled(
+def _diagonal_matrix_kernel_implementation(
     state: torch.Tensor,
     matrix: torch.Tensor,
     *,
     qubits: Sequence[int],
     n_qubits: int,
-) -> bool:
-    """Return whether SV-010 supports this exact public runtime request."""
+) -> KernelImplementation | None:
+    """Return the authorized launcher record for an eligible request."""
 
-    return bool(
+    if not (
         _diagonal_matrix_dispatch_enabled()
         and _diagonal_matrix_shape_supported(
             state.shape,
@@ -149,11 +153,6 @@ def _diagonal_matrix_kernel_enabled(
             qubits=qubits,
             n_qubits=n_qubits,
         )
-        and state.is_cuda
-        and matrix.is_cuda
-        and state.device == matrix.device
-        and state.dtype == torch.complex64
-        and matrix.dtype == state.dtype
         and state.is_contiguous()
         and matrix.is_contiguous()
         and not state.is_conj()
@@ -162,9 +161,30 @@ def _diagonal_matrix_kernel_enabled(
         and not matrix.is_neg()
         and not state.requires_grad
         and not matrix.requires_grad
+    ):
+        return None
+    return _find_cataloged_operand_kernel(
+        (state, matrix), _diagonal_matrix_kernel_match, _IMPLEMENTATION_ID
     )
 
 
+def _diagonal_matrix_kernel_enabled(
+    state: torch.Tensor,
+    matrix: torch.Tensor,
+    *,
+    qubits: Sequence[int],
+    n_qubits: int,
+) -> bool:
+    """Report eligibility without importing a launcher."""
+    return (
+        _diagonal_matrix_kernel_implementation(
+            state, matrix, qubits=qubits, n_qubits=n_qubits
+        )
+        is not None
+    )
+
+
+@lru_cache(maxsize=32)
 def _diagonal_matrix_kernel_match(*, device_type: str, dtype: str) -> KernelMatchResult:
     """Match the local diagonal kernel against its catalog contract."""
 
@@ -199,17 +219,17 @@ def _apply_cataloged_diagonal_matrix(
     matrix: torch.Tensor,
     *,
     qubits: Sequence[int],
+    implementation: KernelImplementation | None = None,
 ) -> torch.Tensor:
     """Execute SV-010 after exact catalog authorization."""
 
     normalized_qubits = tuple(int(qubit) for qubit in qubits)
-    _require_diagonal_matrix_kernel(
-        device_type=state.device.type,
-        dtype=str(state.dtype).removeprefix("torch."),
-    )
-    from flagquantum.simulation.kernels.triton.statevector.diagonal import (
-        apply_complex64_local_diagonal,
-    )
+    if implementation is None:
+        implementation = _require_diagonal_matrix_kernel(
+            device_type=state.device.type,
+            dtype=str(state.dtype).removeprefix("torch."),
+        )
+    apply_complex64_local_diagonal = _load_cataloged_tensor_kernel(implementation)
 
     diagonal = torch.diagonal(matrix, dim1=-2, dim2=-1)
     return apply_complex64_local_diagonal(
@@ -228,14 +248,17 @@ def _try_apply_cataloged_diagonal_matrix(
 ) -> torch.Tensor | None:
     """Route an evidenced diagonal request or preserve the reference path."""
 
-    if not _diagonal_matrix_kernel_enabled(
+    implementation = _diagonal_matrix_kernel_implementation(
         state,
         matrix,
         qubits=qubits,
         n_qubits=n_qubits,
-    ):
+    )
+    if implementation is None:
         return None
-    return _apply_cataloged_diagonal_matrix(state, matrix, qubits=qubits)
+    return _apply_cataloged_diagonal_matrix(
+        state, matrix, qubits=qubits, implementation=implementation
+    )
 
 
 def _apply_diagonal_matrix(

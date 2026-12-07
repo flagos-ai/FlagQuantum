@@ -4,7 +4,6 @@ import pytest
 import torch
 
 from flagquantum.core.ir import Instruction
-from flagquantum.simulation.kernels import triton as triton_kernels
 from flagquantum.simulation.statevector import rx_rz_dispatch
 from flagquantum.simulation.statevector.operations import (
     _apply_rx_rz_loop,
@@ -25,10 +24,11 @@ def _authorized(monkeypatch: pytest.MonkeyPatch) -> None:
     ``test_the_fused_loop_fails_closed_on_a_cpu_tensor``.
     """
 
+    implementation = rx_rz_dispatch._require_rx_rz_sequence_kernel(
+        device_type="cuda", dtype="complex64"
+    )
     monkeypatch.setattr(
-        rx_rz_dispatch,
-        "_require_rx_rz_sequence_kernel",
-        lambda **_: None,
+        rx_rz_dispatch, "_require_rx_rz_sequence_kernel", lambda **_: implementation
     )
 
 
@@ -55,7 +55,9 @@ def test_loop_boundary_restores_wire_layout(
         torch.testing.assert_close(rz, torch.full((2, 1), -0.3, dtype=torch.float64))
         return paired
 
-    monkeypatch.setitem(triton_kernels.__dict__, "repeated_rx_rz", identity_loop)
+    monkeypatch.setattr(
+        rx_rz_dispatch, "_load_cataloged_kernel", lambda _: identity_loop
+    )
     actual = _apply_rx_rz_loop(state, step, 3, None)
     torch.testing.assert_close(actual, state)
 
@@ -73,7 +75,9 @@ def test_loop_boundary_rejects_nontensor_output(
             ),
         ),
     )
-    monkeypatch.setitem(triton_kernels.__dict__, "repeated_rx_rz", lambda *args: output)
+    monkeypatch.setattr(
+        rx_rz_dispatch, "_load_cataloged_kernel", lambda _: lambda *args: output
+    )
     with pytest.raises(TypeError, match="RX/RZ loop kernel must return a tensor"):
         _apply_rx_rz_loop(torch.ones(1, 2, dtype=torch.complex64), step, 1, None)
 

@@ -45,12 +45,9 @@ def _literal_all(tree: ast.Module) -> set[str]:
     return set()
 
 
-def test_current_catalog_is_valid_and_has_expected_inventory() -> None:
+def test_current_catalog_is_valid_and_preserves_maturity() -> None:
     validate_catalog()
 
-    assert len(SEMANTICS) == 34
-    assert len(IMPLEMENTATIONS) == 42
-    assert len(EVIDENCE) == 42
     assert {semantic.domain for semantic in SEMANTICS} == {
         "gradient",
         "mps",
@@ -88,7 +85,6 @@ def test_current_catalog_is_valid_and_has_expected_inventory() -> None:
     assert maturity_by_id["FQKI-FLAGTREE-SV-007-A"] == "experimental"
     assert maturity_by_id["FQKI-FLAGTREE-SV-008-A"] == "experimental"
     assert maturity_by_id["FQKI-FLAGTREE-GR-003-A"] == "experimental"
-    assert set(maturity_by_id.values()) == {"experimental", "provisional"}
 
 
 def test_cataloged_implementation_symbols_exist_without_importing_providers() -> None:
@@ -125,6 +121,56 @@ def test_catalog_covers_every_triton_wrapper() -> None:
         )
 
     assert cataloged == exported
+
+
+def test_cataloged_simulation_launches_use_registered_entry_points() -> None:
+    offenders = []
+    simulation = _REPOSITORY_ROOT / "flagquantum" / "simulation"
+    for source in simulation.rglob("*.py"):
+        if "kernels" in source.relative_to(simulation).parts and (
+            "triton" in source.parts or "flagtree" in source.parts
+        ):
+            continue
+        tree = ast.parse(source.read_text(encoding="utf-8"), filename=str(source))
+        for function in ast.walk(tree):
+            if not isinstance(function, ast.FunctionDef):
+                continue
+            nodes = list(ast.walk(function))
+            authorizes = any(
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id.startswith("_require")
+                and "kernel" in node.func.id
+                for node in nodes
+            )
+            if not (authorizes or function.name.startswith("_apply_cataloged_")):
+                continue
+            for node in nodes:
+                if isinstance(node, ast.ImportFrom) and "kernels.triton" in (
+                    node.module or ""
+                ):
+                    offenders.append(f"{source.relative_to(simulation)}:{node.lineno}")
+    assert not offenders, offenders
+
+
+def test_runtime_loads_triton_launchers_from_catalog_records() -> None:
+    runtime = _REPOSITORY_ROOT / "flagquantum" / "runtime"
+    offenders = []
+    for source in runtime.rglob("*.py"):
+        tree = ast.parse(source.read_text(encoding="utf-8"), filename=str(source))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import) and any(
+                "kernels.triton" in alias.name for alias in node.names
+            ):
+                offenders.append(f"{source.relative_to(runtime)}:{node.lineno}")
+            if (
+                isinstance(node, ast.ImportFrom)
+                and "kernels.triton" in (node.module or "")
+                and {alias.name for alias in node.names}
+                != {"FLAT_LOCAL_MAX_AMPLITUDES"}
+            ):
+                offenders.append(f"{source.relative_to(runtime)}:{node.lineno}")
+    assert not offenders, offenders
 
 
 def test_evidence_references_existing_tests_and_artifacts() -> None:

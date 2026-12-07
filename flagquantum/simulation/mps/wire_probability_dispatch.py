@@ -14,7 +14,11 @@ from flagquantum.simulation.kernels.catalog import (
     KernelRequest,
     match_kernel_implementations,
 )
-from flagquantum.simulation.kernels.dispatch import _require_cataloged_kernel
+from flagquantum.simulation.kernels.dispatch import (
+    _find_cataloged_operand_kernel,
+    _load_cataloged_tensor_kernel,
+    _require_cataloged_kernel,
+)
 
 from .site_kernels import (
     _record_mps_qubit_probability_fallback,
@@ -39,20 +43,20 @@ def _mps_wire_probability_dispatch_enabled() -> bool:
     }
 
 
-def _mps_wire_probability_kernel_enabled(tensor: torch.Tensor) -> bool:
-    """Return whether MPS-007 supports this exact site tensor."""
+def _mps_wire_probability_kernel_implementation(
+    tensor: torch.Tensor,
+) -> KernelImplementation | None:
+    """Return the authorized launcher record for an eligible request."""
 
     if (
         not _mps_wire_probability_dispatch_enabled()
         or tensor.ndim != 4
         or int(tensor.shape[2]) != 2
     ):
-        return False
+        return None
     batch, left_dim, _, right_dim = tensor.shape
-    return bool(
-        tensor.is_cuda
-        and tensor.dtype == torch.complex64
-        and not tensor.requires_grad
+    if not (
+        not tensor.requires_grad
         and tensor.is_contiguous()
         and not tensor.is_conj()
         and not tensor.is_neg()
@@ -60,9 +64,19 @@ def _mps_wire_probability_kernel_enabled(tensor: torch.Tensor) -> bool:
         and left_dim > 0
         and right_dim > 0
         and left_dim * right_dim <= _MAX_SITE_ELEMENTS
+    ):
+        return None
+    return _find_cataloged_operand_kernel(
+        (tensor,), _mps_wire_probability_kernel_match, _IMPLEMENTATION_ID
     )
 
 
+def _mps_wire_probability_kernel_enabled(tensor: torch.Tensor) -> bool:
+    """Report eligibility without importing a launcher."""
+    return _mps_wire_probability_kernel_implementation(tensor) is not None
+
+
+@lru_cache(maxsize=32)
 def _mps_wire_probability_kernel_match(
     *, device_type: str, dtype: str
 ) -> KernelMatchResult:
@@ -97,16 +111,17 @@ def _require_mps_wire_probability_kernel(
     )
 
 
-def _apply_cataloged_mps_wire_probabilities(tensor: torch.Tensor) -> torch.Tensor:
+def _apply_cataloged_mps_wire_probabilities(
+    tensor: torch.Tensor, *, implementation: KernelImplementation | None = None
+) -> torch.Tensor:
     """Execute MPS-007 after exact catalog authorization."""
 
-    _require_mps_wire_probability_kernel(
-        device_type=tensor.device.type,
-        dtype=str(tensor.dtype).removeprefix("torch."),
-    )
-    from flagquantum.simulation.kernels.triton.mps.wire_probabilities import (
-        fused_mps_qubit_probabilities,
-    )
+    if implementation is None:
+        implementation = _require_mps_wire_probability_kernel(
+            device_type=tensor.device.type,
+            dtype=str(tensor.dtype).removeprefix("torch."),
+        )
+    fused_mps_qubit_probabilities = _load_cataloged_tensor_kernel(implementation)
 
     return fused_mps_qubit_probabilities(tensor)
 
@@ -116,9 +131,12 @@ def _try_apply_cataloged_mps_wire_probabilities(
 ) -> torch.Tensor | None:
     """Route an evidenced site tensor or preserve the reference path."""
 
-    if not _mps_wire_probability_kernel_enabled(tensor):
+    implementation = _mps_wire_probability_kernel_implementation(tensor)
+    if implementation is None:
         return None
-    return _apply_cataloged_mps_wire_probabilities(tensor)
+    return _apply_cataloged_mps_wire_probabilities(
+        tensor, implementation=implementation
+    )
 
 
 def _require_valid_accelerator_probabilities(
