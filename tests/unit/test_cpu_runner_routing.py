@@ -1,4 +1,4 @@
-"""Trusted CPU CI uses the dedicated pool without exposing it to fork PRs."""
+"""Self-hosted CPU CI requires a trusted source or an approved fork revision."""
 
 import json
 from itertools import product
@@ -12,7 +12,7 @@ from tools.architecture.source_relocations import source_path
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github/workflows"
-FULL_CPU_ROUTE = '${{ fromJSON((github.event_name != \'pull_request\' || github.event.pull_request.head.repo.full_name == github.repository) && \'["self-hosted","linux","x64","flagquantum-cpu"]\' || \'["ubuntu-latest"]\') }}'
+FULL_CPU_ROUTE = '${{ fromJSON((needs.prepare-source.outputs.cpu-runner == \'self-hosted\') && \'["self-hosted","linux","x64","flagquantum-cpu"]\' || \'["ubuntu-latest"]\') }}'
 
 
 def _inventoried_r300_labels() -> set[str]:
@@ -20,7 +20,7 @@ def _inventoried_r300_labels() -> set[str]:
     return set(validation["jobs"]["resources"]["strategy"]["matrix"]["scale_set"])
 
 
-def test_cpu_pool_routes_require_a_same_repository_pull_request() -> None:
+def test_cpu_pool_routes_use_the_source_preparation_policy() -> None:
     document = yaml.safe_load((WORKFLOWS / "ci.yml").read_text())
     routed = [
         job
@@ -37,8 +37,7 @@ def test_cpu_pool_routes_require_a_same_repository_pull_request() -> None:
     ]
     assert routed, "The policy must discover at least one CPU-pool job"
     expected = (
-        "${{ (github.event_name != 'pull_request' || "
-        "github.event.pull_request.head.repo.full_name == github.repository) "
+        "${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') "
         "&& 'flagquantum-a100-cpu' || 'ubuntu-latest' }}"
     )
     for job in routed:
@@ -56,7 +55,7 @@ def test_cpu_pool_routes_require_a_same_repository_pull_request() -> None:
                 '\'["self-hosted","linux","x64","flagquantum-cpu"]\'',
                 'format(\'["self-hosted","linux","x64","flagquantum-cpu","{0}"]\', matrix.runner)',
             ),
-            '${{ fromJSON((github.event_name != \'pull_request\' || github.event.pull_request.head.repo.full_name == github.repository) && (matrix.runner && format(\'["self-hosted","linux","x64","flagquantum-cpu","{0}"]\', matrix.runner) || matrix.a800 && \'["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]\' || \'["self-hosted","linux","x64","flagquantum-cpu"]\') || \'["ubuntu-latest"]\') }}',
+            '${{ fromJSON((needs.prepare-source.outputs.cpu-runner == \'self-hosted\') && (matrix.runner && format(\'["self-hosted","linux","x64","flagquantum-cpu","{0}"]\', matrix.runner) || matrix.a800 && \'["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]\' || \'["self-hosted","linux","x64","flagquantum-cpu"]\') || \'["ubuntu-latest"]\') }}',
             FULL_CPU_ROUTE.replace(
                 '"flagquantum-cpu"]', '"flagquantum-cpu","flagquantum-a800-cpu"]'
             ),
@@ -69,7 +68,6 @@ def test_cpu_pool_routes_require_a_same_repository_pull_request() -> None:
             FULL_CPU_ROUTE.replace(
                 '"flagquantum-cpu"]', '"flagquantum-cpu","flagquantum-core-qualified"]'
             ),
-            FULL_CPU_ROUTE.replace("!= 'pull_request' ||", "== 'pull_request' &&"),
             expected.replace("flagquantum-a100-cpu", "flagquantum-a100-cpu-entry"),
             expected.replace("flagquantum-a100-cpu", "flagquantum-cpu-general"),
             *(
@@ -139,9 +137,14 @@ def test_trusted_cpu_jobs_and_matrix_legs_do_not_share_hosted_buckets() -> None:
                 if name == "ftqc-reference"
                 else "strategy.job-index || 0"
             )
+            guard = (
+                "needs.prepare-source.outputs.cpu-runner == 'self-hosted'"
+                if workflow == "ci.yml"
+                else "github.event_name != 'pull_request' || "
+                "github.event.pull_request.head.repo.full_name == github.repository"
+            )
             selector = (
-                "${{ (github.event_name != 'pull_request' || "
-                "github.event.pull_request.head.repo.full_name == github.repository) "
+                "${{ (" + guard + ") "
                 f"&& format('{prefix}-{{0}}-{name}-{{1}}', "
                 f"github.run_id, {stable_key}) || 'gh' }}"
             )
@@ -211,8 +214,7 @@ def test_portable_cpu_work_uses_general_or_validated_scale_sets() -> None:
         job = jobs[name]
         if name == "dependency-bounds":
             assert job["runs-on"] == (
-                "${{ (github.event_name != 'pull_request' || "
-                "github.event.pull_request.head.repo.full_name == github.repository) "
+                "${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') "
                 "&& 'flagquantum-bw1100-cpu' || 'ubuntu-latest' }}"
             )
             isolated = next(
@@ -258,9 +260,8 @@ def test_portable_cpu_work_uses_general_or_validated_scale_sets() -> None:
             # the provisioned MC550 wheel directories and network path.
             labels = '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-mc550-cpu"]'
         assert f"'{labels}'" in job["runs-on"]
-        assert "github.event_name != 'pull_request'" in job["runs-on"]
-        assert "github.event.pull_request.head.repo.full_name == github.repository" in (
-            job["runs-on"]
+        assert (
+            "needs.prepare-source.outputs.cpu-runner == 'self-hosted'" in job["runs-on"]
         )
         assert "'[\"ubuntu-latest\"]'" in job["runs-on"]
         assert not any(
@@ -496,12 +497,13 @@ def test_mixed_runtime_partitions_use_distinct_qualified_bw_recipients() -> None
         31: "fq-bw1100-2-cpu14-validation",
     }
     assert {index: rows[index]["runner"] for index in expected} == expected
-    pooled = set(range(30)) | {47, 68, 69, 85, 96, 124}
+    bw17_overflow = {38, 46, 54, 62, 70, 78, 86, 94, 102, 110, 118, 126}
+    pooled = set(range(30)) | {47, 68, 69, 85, 96, 124} | bw17_overflow
     assert {
         row["shard"] for row in rows if row["runner"] == "flagquantum-a800-cpu"
     } == pooled
     recipients = [row["runner"] for row in rows if row["shard"] not in pooled]
-    assert len(set(recipients)) == 92
+    assert len(set(recipients)) == len(recipients) == 80
     record = json.loads(
         (
             ROOT / "docs/development/migration/ci-cpu-cache-qualification.json"

@@ -63,6 +63,8 @@ def test_self_hosted_cpu_capacity_groups_do_not_serialize_ready_work() -> None:
                 ):
                     assert "concurrency" not in job, (workflow, name)
                 continue
+            if workflow == "ci.yml":
+                guard = "needs.prepare-source.outputs.cpu-runner == 'self-hosted'"
             found.append(name)
             stable_key = (
                 "matrix.shard"
