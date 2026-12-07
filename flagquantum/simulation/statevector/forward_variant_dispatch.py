@@ -64,14 +64,14 @@ def _require_forward_variant(
 def _try_apply_batched_matrix(
     state: torch.Tensor,
     matrix: torch.Tensor,
-    wires: Sequence[int],
-    n_wires: int,
+    qubits: Sequence[int],
+    n_qubits: int,
 ) -> torch.Tensor | None:
-    variant = _MATRIX_IMPLEMENTATIONS.get(len(wires))
+    variant = _MATRIX_IMPLEMENTATIONS.get(len(qubits))
     if variant is None or not _variants_enabled():
         return None
-    bits = tuple(n_wires - 1 - wire for wire in wires)
-    if not is_supported_matrix(state, matrix, bits) or state.shape[1] != 1 << n_wires:
+    bits = tuple(n_qubits - 1 - qubit for qubit in qubits)
+    if not is_supported_matrix(state, matrix, bits) or state.shape[1] != 1 << n_qubits:
         return None
     implementation = _require_forward_variant(
         *variant, "flat_statevector_batched_matrix"
@@ -83,14 +83,14 @@ def _try_apply_batched_matrix(
 def _try_apply_packed_permutation(
     state: torch.Tensor,
     name: str,
-    wires: Sequence[int],
-    n_wires: int,
+    qubits: Sequence[int],
+    n_qubits: int,
 ) -> torch.Tensor | None:
     variant = _PERMUTATION_IMPLEMENTATIONS.get(name)
-    if variant is None or len(wires) != 2 or not _variants_enabled():
+    if variant is None or len(qubits) != 2 or not _variants_enabled():
         return None
-    bits = tuple(n_wires - 1 - wire for wire in wires)
-    if not is_supported_state(state, bits) or state.shape[1] != 1 << n_wires:
+    bits = tuple(n_qubits - 1 - qubit for qubit in qubits)
+    if not is_supported_state(state, bits) or state.shape[1] != 1 << n_qubits:
         return None
     implementation = _require_forward_variant(*variant, "flat_statevector")
     launcher = _load_cataloged_tensor_kernel(implementation)
