@@ -85,6 +85,26 @@ on pull-request CPU runners.
 Equivalent direct marker commands are available when a focused local run is
 clearer:
 
+## Approving a fork revision for self-hosted CPU CI
+
+Fork PRs use GitHub-hosted runners by default for the CPU jobs that have two
+runner routes. Administrators can opt an audited revision into the existing
+self-hosted CPU pools through the repository Actions variable
+`FQ_APPROVED_FORK_CPU_REVISIONS`.
+
+1. Review the PR source at its current head SHA, including workflow, build and
+   test entry points. Record one line in the repository variable for each
+   approved revision using `<PR number> <fork owner/repository> <full head SHA>`.
+2. Start or approve a new `pull_request` run for that revision. Keep the existing
+   GitHub approval for external contributors. The source preparation job logs
+   the selected route. Jobs originally restricted to GitHub-hosted runners
+   and the separate GPU workflow keep their existing routing.
+3. Remove the entry after validation. A new fork commit needs a new review and
+   a matching entry. The variable is sampled by the workflow and changing it
+   only takes effect on a subsequent run that recomputes the source outputs.
+
+All normal checks and the `CI complete` requirement still apply.
+
 ## Triton CPU-lane setup
 
 The `triton-optional` job runs CPU-side kernel validation; device tests remain
