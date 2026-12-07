@@ -497,12 +497,13 @@ def test_mixed_runtime_partitions_use_distinct_qualified_bw_recipients() -> None
         31: "fq-bw1100-2-cpu14-validation",
     }
     assert {index: rows[index]["runner"] for index in expected} == expected
-    pooled = set(range(30)) | {47, 68, 69, 85, 96, 124}
+    bw17_overflow = {38, 46, 54, 62, 70, 78, 86, 94, 102, 110, 118, 126}
+    pooled = set(range(30)) | {47, 68, 69, 85, 96, 124} | bw17_overflow
     assert {
         row["shard"] for row in rows if row["runner"] == "flagquantum-a800-cpu"
     } == pooled
     recipients = [row["runner"] for row in rows if row["shard"] not in pooled]
-    assert len(set(recipients)) == 92
+    assert len(set(recipients)) == len(recipients) == 80
     record = json.loads(
         (
             ROOT / "docs/development/migration/ci-cpu-cache-qualification.json"
