@@ -10,10 +10,12 @@ from . import FLAT_LOCAL_MAX_AMPLITUDES
 MAX_GRID_BATCH = 65535
 
 
-def is_supported_tensor(tensor: torch.Tensor) -> bool:
+def is_supported_tensor(
+    tensor: torch.Tensor, dtype: torch.dtype = torch.complex64
+) -> bool:
     return (
         tensor.is_cuda
-        and tensor.dtype == torch.complex64
+        and tensor.dtype == dtype
         and tensor.layout == torch.strided
         and tensor.is_contiguous()
         and not tensor.is_conj()
@@ -22,8 +24,10 @@ def is_supported_tensor(tensor: torch.Tensor) -> bool:
     )
 
 
-def is_supported_state(state: torch.Tensor, bits: tuple[int, ...]) -> bool:
-    if not is_supported_tensor(state) or state.ndim != 2:
+def is_supported_state(
+    state: torch.Tensor, bits: tuple[int, ...], dtype: torch.dtype = torch.complex64
+) -> bool:
+    if not is_supported_tensor(state, dtype) or state.ndim != 2:
         return False
     batch, size = state.shape
     return (
@@ -37,34 +41,42 @@ def is_supported_state(state: torch.Tensor, bits: tuple[int, ...]) -> bool:
 
 
 def validate_inplace_state(
-    state: torch.Tensor, bits: tuple[int, ...]
+    state: torch.Tensor,
+    bits: tuple[int, ...],
+    dtype: torch.dtype = torch.complex64,
 ) -> tuple[int, int]:
-    if not is_supported_state(state, bits):
+    if not is_supported_state(state, bits, dtype):
         raise ValueError(
-            "expected a contiguous CUDA complex64 state (B, N), a supported batch "
+            f"expected a contiguous CUDA {dtype} state (B, N), a supported batch "
             "and power-of-two N, distinct valid target bits, and no autograd"
         )
     return state.shape[1], state.shape[0]
 
 
 def is_supported_matrix(
-    state: torch.Tensor, matrix: torch.Tensor, bits: tuple[int, ...]
+    state: torch.Tensor,
+    matrix: torch.Tensor,
+    bits: tuple[int, ...],
+    dtype: torch.dtype = torch.complex64,
 ) -> bool:
     width = 1 << len(bits)
     return (
-        is_supported_state(state, bits)
-        and is_supported_tensor(matrix)
+        is_supported_state(state, bits, dtype)
+        and is_supported_tensor(matrix, dtype)
         and matrix.device == state.device
         and matrix.shape == (state.shape[0], width, width)
     )
 
 
 def validate_matrix_inputs(
-    state: torch.Tensor, matrix: torch.Tensor, bits: tuple[int, ...]
+    state: torch.Tensor,
+    matrix: torch.Tensor,
+    bits: tuple[int, ...],
+    dtype: torch.dtype = torch.complex64,
 ) -> tuple[int, int]:
-    if not is_supported_matrix(state, matrix, bits):
+    if not is_supported_matrix(state, matrix, bits, dtype):
         raise ValueError(
-            "expected a supported state and one contiguous complex64 matrix per "
+            f"expected a supported state and one contiguous {dtype} matrix per "
             "state row on the same CUDA device, with no autograd"
         )
     return state.shape[1], state.shape[0]

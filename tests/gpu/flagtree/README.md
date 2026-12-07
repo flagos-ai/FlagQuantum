@@ -43,3 +43,11 @@ kernels for per-sample dense 1q/2q matrices, packed CX, and tiled SWAP. Use
 operands and falls back for unsupported shapes or gradient-tracked execution.
 The FlagTree tests in this lane set the flag themselves and check the selected
 launchers against PyTorch.
+
+The experimental dense route also accepts contiguous complex128 on NVIDIA
+CUDA. The standalone `statevector.batched_matrix.apply` entry point supports
+explicit FP32 product / FP64 accumulation and Double-Single arithmetic. The
+latter accepts normalized high/low complex64 words when a two-word output is
+needed. FlagQuantum's opt-in route uses native arithmetic for its tensor dtype.
+The standalone CX and SWAP operations check 64-bit, 128-bit and paired
+Double-Single payloads without using floating-point arithmetic.

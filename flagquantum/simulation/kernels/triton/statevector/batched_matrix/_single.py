@@ -8,12 +8,11 @@ import torch
 import triton
 import triton.language as tl
 
-from .._precision import require_fp32_kernel
-from ._forward_inputs import validate_matrix_inputs
-from ._indexing import _insert_zero_bit
+from .._forward_inputs import validate_matrix_inputs
+from .._indexing import _insert_zero_bit
 
 if TYPE_CHECKING:
-    from .._jit import jit
+    from ..._jit import jit
 else:
     from triton import jit
 
@@ -204,27 +203,3 @@ def apply_2q(
             num_warps=4,
         )
     return out
-
-
-def apply(
-    state: torch.Tensor,
-    matrix: torch.Tensor,
-    *,
-    bit_positions: tuple[int, ...],
-    compute_dtype: torch.dtype | None = None,
-) -> torch.Tensor:
-    """Apply one dense matrix per state row on one or two local bits.
-
-    Bit zero is the least significant bit of the state. The tuple gives matrix
-    basis order, most significant first. This forward kernel accepts contiguous
-    CUDA complex64 operands and computes with FP32.
-    """
-    require_fp32_kernel(state, compute_dtype=compute_dtype)
-    if len(bit_positions) == 1:
-        return apply_1q(state, matrix, *bit_positions)
-    if len(bit_positions) == 2:
-        return apply_2q(state, matrix, *bit_positions)
-    raise ValueError("expected one or two bit positions")
-
-
-__all__ = ("apply", "apply_1q", "apply_2q")

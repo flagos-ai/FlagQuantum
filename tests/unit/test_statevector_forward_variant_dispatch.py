@@ -28,21 +28,26 @@ def test_compiler_and_opt_in_are_required(monkeypatch, switch, provenance, enabl
 
 
 @pytest.mark.parametrize(
-    ("operation", "wires", "symbol"),
+    ("operation", "wires", "symbol", "dtype"),
     [
-        ("matrix", (1,), "apply_1q"),
-        ("matrix", (2, 0), "apply_2q"),
-        ("cx", (2, 0), "apply_cx_inplace"),
-        ("swap", (0, 2), "apply_swap_inplace"),
+        ("matrix", (1,), "apply_1q", torch.complex64),
+        ("matrix", (1,), "apply_fp64_1q", torch.complex128),
+        ("matrix", (2, 0), "apply_2q", torch.complex64),
+        ("matrix", (2, 0), "apply_fp64_2q", torch.complex128),
+        ("cx", (2, 0), "apply_cx_inplace", torch.complex128),
+        ("swap", (0, 2), "apply_swap_inplace", torch.complex64),
     ],
 )
-def test_catalog_selects_replaceable_launcher(monkeypatch, operation, wires, symbol):
+def test_catalog_selects_replaceable_launcher(
+    monkeypatch, operation, wires, symbol, dtype
+):
     monkeypatch.setattr(dispatch, "_variants_enabled", lambda: True)
+    monkeypatch.setattr(torch.version, "cuda", "12.8")
     monkeypatch.setattr(dispatch, "is_supported_matrix", lambda *_: True)
     monkeypatch.setattr(dispatch, "is_supported_state", lambda *_: True)
-    state = torch.zeros(2, 8, dtype=torch.complex64)
+    state = torch.zeros(2, 8, dtype=dtype)
     width = 1 << len(wires)
-    matrix = torch.ones(2, width, width, dtype=torch.complex64)
+    matrix = torch.ones(2, width, width, dtype=dtype)
     expected_bits = tuple(2 - wire for wire in wires)
 
     def launcher(operand, *args):
@@ -56,7 +61,13 @@ def test_catalog_selects_replaceable_launcher(monkeypatch, operation, wires, sym
         return operand.fill_(1)
 
     def load(implementation):
-        expected_module = "batched_matrix" if operation == "matrix" else "permutation"
+        expected_module = "permutation"
+        if operation == "matrix":
+            expected_module = (
+                "batched_matrix._double"
+                if dtype == torch.complex128
+                else "batched_matrix._single"
+            )
         assert (
             implementation.module
             == f"flagquantum.simulation.kernels.triton.statevector.{expected_module}"
