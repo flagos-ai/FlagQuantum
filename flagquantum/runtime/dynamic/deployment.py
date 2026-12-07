@@ -176,6 +176,16 @@ def _require_dynamic_compatibility(
     return compatibility
 
 
+def _validate_deployment_builder(circuit: DynamicCircuit) -> None:
+    if circuit.bsz != 1 or circuit._inputs is not None:
+        raise ValueError(
+            "dynamic hardware deployment requires one circuit with the default "
+            "|0...0> initial state"
+        )
+    if circuit.parameter_names:
+        raise ValueError("dynamic deployment requires all parameters to be bound")
+
+
 def create_dynamic_deployment_package(
     circuit: DynamicCircuit | CircuitIR,
     *,
@@ -209,30 +219,14 @@ def create_dynamic_deployment_package(
         _ProjectedDynamicTarget,
     )
 
-    if isinstance(circuit, CircuitIR):
-        if not isinstance(backend, _ProjectedDynamicTarget):
-            raise TypeError(
-                "CircuitIR deployment requires a qualified projected target"
-            )
-        return _create_projected_dynamic_deployment_package(
-            circuit.validate(), backend, name=name, shots=int(shots), metadata=metadata
-        )
-
-    if circuit.bsz != 1 or circuit._inputs is not None:
-        raise ValueError(
-            "dynamic hardware deployment requires one circuit with the default "
-            "|0...0> initial state"
-        )
-    if circuit.parameter_names:
-        raise ValueError("dynamic deployment requires all parameters to be bound")
     if isinstance(backend, _ProjectedDynamicTarget):
         return _create_projected_dynamic_deployment_package(
-            circuit.to_ir(),
-            backend,
-            name=name,
-            shots=int(shots),
-            metadata=metadata,
+            circuit, backend, name=name, shots=int(shots), metadata=metadata
         )
+    if isinstance(circuit, CircuitIR):
+        raise TypeError("CircuitIR deployment requires a qualified projected target")
+
+    _validate_deployment_builder(circuit)
     compatibility = _require_dynamic_compatibility(
         circuit, backend, stage="before_routing"
     )
@@ -313,24 +307,21 @@ def deploy_dynamic_circuit(
     metadata: Mapping[str, Any] | None = None,
 ) -> Any:
     from .projected_deployment import (
-        _ProjectedDeploymentPackage,
         _ProjectedDynamicTarget,
+        _run_projected_dynamic_deployment,
     )
 
-    if isinstance(backend, _ProjectedDynamicTarget) and provider is not backend.adapter:
-        raise CapabilityError("projected_dynamic_deployment_adapter_mismatch")
-    package = create_dynamic_deployment_package(
-        circuit,
-        backend=backend,
-        name=name,
-        shots=shots,
-        metadata=metadata,
-    )
-    if isinstance(package, _ProjectedDeploymentPackage):
-        return backend.adapter.run_attested(
-            package, expected_producer_identity=package._identity
+    if isinstance(backend, _ProjectedDynamicTarget):
+        if provider is not backend.adapter:
+            raise CapabilityError("projected_dynamic_deployment_adapter_mismatch")
+        return _run_projected_dynamic_deployment(
+            circuit, backend, name=name, shots=int(shots), metadata=metadata
         )
-    return provider.run(package)
+    return provider.run(
+        create_dynamic_deployment_package(
+            circuit, backend=backend, name=name, shots=shots, metadata=metadata
+        )
+    )
 
 
 __all__ = (

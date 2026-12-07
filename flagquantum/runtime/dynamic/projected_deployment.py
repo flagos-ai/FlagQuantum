@@ -37,6 +37,7 @@ from .projected_remote import (
 from .remote_preflight import _evaluate_dynamic_remote_preflight
 
 if TYPE_CHECKING:
+    from ...dynamic import DynamicCircuit
     from ..results import ExecutionResult
 
 _prepared_feedback_state = local()
@@ -379,16 +380,26 @@ def _resolve_projected_feedback(
 
 
 def _create_projected_dynamic_deployment_package(
-    source: CircuitIR,
+    circuit: DynamicCircuit | CircuitIR,
     target: _ProjectedDynamicTarget,
     *,
     name: str,
     shots: int,
     metadata: Mapping[str, Any] | None,
+    target_qubits: Sequence[int] | None = None,
 ) -> _ProjectedDeploymentPackage:
+    if isinstance(circuit, CircuitIR):
+        ir = circuit.validate()
+    else:
+        from .deployment import _validate_deployment_builder
+
+        _validate_deployment_builder(circuit)
+        ir = circuit.to_ir()
     if not isinstance(name, str) or not name.strip():
         raise ValueError("projected dynamic package requires a name")
-    source, conformance, source_proof = _resolve_projected_feedback(source, target)
+    source, conformance, source_proof = _resolve_projected_feedback(
+        ir, target, target_qubits
+    )
     profile, snapshot = target.profile, target.snapshot
     artifact = conformance.artifact
     legality = dict(
@@ -438,4 +449,28 @@ def _create_projected_dynamic_deployment_package(
         _source=source,
         _target=target,
         _provider_legality=legality,
+    )
+
+
+def _run_projected_dynamic_deployment(
+    circuit: DynamicCircuit | CircuitIR,
+    target: _ProjectedDynamicTarget,
+    *,
+    name: str,
+    shots: int,
+    metadata: Mapping[str, Any] | None = None,
+    target_qubits: Sequence[int] | None = None,
+) -> ExecutionResult:
+    if shots <= 0:
+        raise ValueError("shots must be a positive integer")
+    package = _create_projected_dynamic_deployment_package(
+        circuit,
+        target,
+        name=name,
+        shots=shots,
+        metadata=metadata,
+        target_qubits=target_qubits,
+    )
+    return target.adapter.run_attested(
+        package, expected_producer_identity=package._identity
     )

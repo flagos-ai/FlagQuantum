@@ -96,8 +96,10 @@ def _execute_projected_dynamic(
     name: str | None,
     target_qubits: Sequence[int] | None = None,
 ) -> ExecutionResult:
-    from .deployment import deploy_dynamic_circuit
-    from .projected_deployment import _projected_feedback_source
+    from .projected_deployment import (
+        _projected_feedback_source,
+        _run_projected_dynamic_deployment,
+    )
 
     if type(shots) is not int or shots <= 0:
         raise ValueError("remote execution shots must be a positive integer")
@@ -111,24 +113,11 @@ def _execute_projected_dynamic(
         else circuit.n_qubits
     )
     output, wires = _projected_output(outputs, logical_width)
-    if target_qubits is not None:
-        if not isinstance(circuit, CircuitIR):
-            if circuit.bsz != 1 or circuit._inputs is not None:
-                raise ValueError(
-                    "dynamic hardware deployment requires one circuit with the default "
-                    "|0...0> initial state"
-                )
-            if circuit.parameter_names:
-                raise ValueError(
-                    "dynamic deployment requires all parameters to be bound"
-                )
-            circuit = circuit.to_ir()
-        circuit = _compile_projected_dynamic(circuit, target, target_qubits)
-    result = deploy_dynamic_circuit(
+    result = _run_projected_dynamic_deployment(
         circuit,
-        target.adapter,
-        backend=target,
+        target,
         name=name or "flagquantum_dynamic_job",
         shots=shots,
+        target_qubits=target_qubits,
     )
     return _project_execution_result(result, output, wires, shots, logical_width)
