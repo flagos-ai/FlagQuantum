@@ -3,11 +3,23 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Protocol
+from functools import lru_cache
+from typing import TYPE_CHECKING, Protocol, cast
 
 import torch
 
 from flagquantum.core.operators.schema import canonical_opcode
+from flagquantum.simulation.kernels.catalog import (
+    KERNEL_DEVICES,
+    KernelImplementation,
+    KernelRequest,
+    match_kernel_implementations,
+)
+from flagquantum.simulation.kernels.dispatch import (
+    _find_cataloged_kernel,
+    _load_cataloged_kernel,
+    _load_cataloged_tensor_kernel,
+)
 
 if TYPE_CHECKING:
     from flagquantum.core.ir.circuit import Instruction
@@ -28,30 +40,26 @@ class _Context(Protocol):
     def save_for_backward(self, *tensors: torch.Tensor) -> None: ...
 
 
-def _require_fp64_kernel(state: torch.Tensor, backward: bool = False) -> None:
-    from flagquantum.simulation.kernels.catalog import (
-        KernelRequest,
-        match_kernel_implementations,
-    )
-    from flagquantum.simulation.kernels.dispatch import _require_cataloged_kernel
-
+@lru_cache(maxsize=32)
+def _fp64_kernel_implementation(
+    device_type: str, dtype: torch.dtype, backward: bool = False
+) -> KernelImplementation | None:
+    if device_type not in KERNEL_DEVICES:
+        return None
     request = KernelRequest(
         semantic_id=(
             "gradient.vjp.ry.local" if backward else "statevector.apply.ry.local"
         ),
-        device=state.device.type,
-        dtype=str(state.dtype).removeprefix("torch."),
+        device=device_type,
+        dtype=str(dtype).removeprefix("torch."),
         layout="flat_statevector",
         direction="vjp" if backward else "forward",
         addressing=("local",),
         providers=("triton",),
     )
-    _require_cataloged_kernel(
+    return _find_cataloged_kernel(
         match_kernel_implementations(request),
-        implementation_id=(
-            "FQKI-TRITON-GR-090-A" if backward else "FQKI-TRITON-SV-090-A"
-        ),
-        description="double-precision RY kernel",
+        "FQKI-TRITON-GR-090-A" if backward else "FQKI-TRITON-SV-090-A",
     )
 
 
@@ -60,14 +68,15 @@ def _apply_real_ry(
 ) -> torch.Tensor:
     """Apply the real RY matrix to both float64 components of complex128."""
     if (
-        state.device.type == "flagos"
-        and state.dtype == torch.complex128
-        and not torch.is_grad_enabled()
-    ):
-        _require_fp64_kernel(state)
-        from flagquantum.simulation.kernels.triton.statevector.ry_fp64 import (
-            forward,
+        not torch.is_grad_enabled()
+        and (
+            implementation := _fp64_kernel_implementation(
+                state.device.type, state.dtype
+            )
         )
+        is not None
+    ):
+        forward = _load_cataloged_tensor_kernel(implementation)
 
         return forward(state, matrix.reshape(-1, 2, 2), qubit, n_qubits)
     batch = state.shape[0]
@@ -116,10 +125,18 @@ class _RYRotation(torch.autograd.Function):
         output, parameters = ctx.saved_tensors
         qubit, n_qubits = ctx.qubit, ctx.n_qubits
         state_gradient = parameter_gradient = None
-        if gradient.device.type == "flagos" and not torch.is_grad_enabled():
-            _require_fp64_kernel(gradient, backward=True)
-            from flagquantum.simulation.kernels.triton.statevector.ry_fp64 import (
-                backward,
+        if (
+            not torch.is_grad_enabled()
+            and (
+                implementation := _fp64_kernel_implementation(
+                    gradient.device.type, gradient.dtype, backward=True
+                )
+            )
+            is not None
+        ):
+            backward = cast(
+                Callable[..., tuple[torch.Tensor | None, torch.Tensor | None]],
+                _load_cataloged_kernel(implementation),
             )
 
             half_angle = parameters[:, 0] * 0.5
@@ -185,9 +202,8 @@ def try_apply_ry_rotation(
     if (
         canonical_opcode(instruction.name) != "ry"
         or carries_matrix
-        or output.device.type != "flagos"
-        or output.dtype != torch.complex128
         or output.shape[-1] < 1 << 22
+        or _fp64_kernel_implementation(output.device.type, output.dtype) is None
     ):
         return None
     from .batching import _gate_parameters

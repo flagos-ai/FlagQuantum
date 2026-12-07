@@ -123,6 +123,36 @@ def test_catalog_covers_every_triton_wrapper() -> None:
     assert cataloged == exported
 
 
+def test_cataloged_simulation_launches_use_registered_entry_points() -> None:
+    offenders = []
+    simulation = _REPOSITORY_ROOT / "flagquantum" / "simulation"
+    for source in simulation.rglob("*.py"):
+        if "kernels" in source.relative_to(simulation).parts and (
+            "triton" in source.parts or "flagtree" in source.parts
+        ):
+            continue
+        tree = ast.parse(source.read_text(encoding="utf-8"), filename=str(source))
+        for function in ast.walk(tree):
+            if not isinstance(function, ast.FunctionDef):
+                continue
+            nodes = list(ast.walk(function))
+            authorizes = any(
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id.startswith("_require")
+                and "kernel" in node.func.id
+                for node in nodes
+            )
+            if not (authorizes or function.name.startswith("_apply_cataloged_")):
+                continue
+            for node in nodes:
+                if isinstance(node, ast.ImportFrom) and "kernels.triton" in (
+                    node.module or ""
+                ):
+                    offenders.append(f"{source.relative_to(simulation)}:{node.lineno}")
+    assert not offenders, offenders
+
+
 def test_evidence_references_existing_tests_and_artifacts() -> None:
     for record in EVIDENCE:
         references = (

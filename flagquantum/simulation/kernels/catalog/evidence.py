@@ -292,6 +292,7 @@ EVIDENCE: tuple[KernelEvidence, ...] = (
             "tests/unit/test_mps_one_site_triton.py::test_fused_mps_one_site_cpu_fallback_matches_reference",
             "tests/unit/test_mps_one_site_catalog_dispatch.py::test_mps_one_site_rollout_defaults_on_and_supports_kill_switch",
             "tests/unit/test_mps_one_site_catalog_dispatch.py::test_mps_one_site_kill_switch_uses_reference",
+            "tests/unit/test_mps_one_site_catalog_dispatch.py::test_mps_one_site_uses_the_registered_launcher",
         ),
         benchmark_artifacts=(
             "benchmarks/results/local/mps_one_site_dispatch_a800.json",
@@ -457,6 +458,7 @@ EVIDENCE: tuple[KernelEvidence, ...] = (
         ),
         capability_tests=(
             "tests/unit/test_triton_complex_bmm.py::test_fused_complex_bmm_cpu_fallback_matches_torch",
+            "tests/unit/test_density_matrix_catalog_dispatch.py::test_declaring_a_cpu_implementation_moves_the_route_without_a_code_edit",
         ),
         benchmark_artifacts=(
             "benchmarks/results/local/complex_bmm_dispatch_a800.json",
@@ -470,6 +472,7 @@ EVIDENCE: tuple[KernelEvidence, ...] = (
         ),
         capability_tests=(
             "tests/unit/test_triton_complex_bmm.py::test_fused_complex_layout_bmm_cpu_fallback_matches_torch",
+            "tests/unit/test_layout_bmm_device_axis.py::test_layout_bmm_executes_the_selected_catalog_record",
         ),
         benchmark_artifacts=(
             "benchmarks/results/local/tn_layout_contraction_a800.json",

@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from functools import lru_cache
-from importlib import import_module
-from typing import cast
 
 import torch
 
@@ -16,7 +14,8 @@ from flagquantum.simulation.kernels.catalog import (
     match_kernel_implementations,
 )
 from flagquantum.simulation.kernels.dispatch import (
-    _operand_kernel_axis,
+    _find_cataloged_operand_kernel,
+    _load_cataloged_tensor_kernel,
     _opt_in_environment_flag,
     _require_cataloged_kernel,
 )
@@ -61,14 +60,14 @@ def _two_qubit_matrix_shape_supported(
     )
 
 
-def _two_qubit_matrix_kernel_enabled(
+def _two_qubit_matrix_kernel_implementation(
     state: torch.Tensor,
     matrix: torch.Tensor,
     *,
     qubits: Sequence[int],
     n_qubits: int,
-) -> bool:
-    """Return whether SV-009 supports this exact public runtime request."""
+) -> KernelImplementation | None:
+    """Return the authorized launcher record for an eligible request."""
 
     if not (
         _two_qubit_matrix_dispatch_enabled()
@@ -84,16 +83,25 @@ def _two_qubit_matrix_kernel_enabled(
         and not state.requires_grad
         and not matrix.requires_grad
     ):
-        return False
-    axis = _operand_kernel_axis((state, matrix))
-    if axis is None:
-        return False
-    device_type, dtype = axis
-    return any(
-        candidate.implementation.implementation_id == _IMPLEMENTATION_ID
-        for candidate in _two_qubit_matrix_kernel_match(
-            device_type=device_type, dtype=dtype
-        ).candidates
+        return None
+    return _find_cataloged_operand_kernel(
+        (state, matrix), _two_qubit_matrix_kernel_match, _IMPLEMENTATION_ID
+    )
+
+
+def _two_qubit_matrix_kernel_enabled(
+    state: torch.Tensor,
+    matrix: torch.Tensor,
+    *,
+    qubits: Sequence[int],
+    n_qubits: int,
+) -> bool:
+    """Report eligibility without importing a launcher."""
+    return (
+        _two_qubit_matrix_kernel_implementation(
+            state, matrix, qubits=qubits, n_qubits=n_qubits
+        )
+        is not None
     )
 
 
@@ -137,18 +145,17 @@ def _apply_cataloged_two_qubit_matrix(
     *,
     qubits: Sequence[int],
     n_qubits: int,
+    implementation: KernelImplementation | None = None,
 ) -> torch.Tensor:
     """Execute SV-009 after exact catalog authorization."""
 
     normalized_qubits = tuple(int(qubit) for qubit in qubits)
-    implementation = _require_two_qubit_matrix_kernel(
-        device_type=state.device.type,
-        dtype=str(state.dtype).removeprefix("torch."),
-    )
-    launcher = cast(
-        Callable[..., torch.Tensor],
-        getattr(import_module(implementation.module), implementation.symbol),
-    )
+    if implementation is None:
+        implementation = _require_two_qubit_matrix_kernel(
+            device_type=state.device.type,
+            dtype=str(state.dtype).removeprefix("torch."),
+        )
+    launcher = _load_cataloged_tensor_kernel(implementation)
 
     return launcher(
         state,
@@ -167,18 +174,20 @@ def _try_apply_cataloged_two_qubit_matrix(
 ) -> torch.Tensor | None:
     """Route an evidenced dense request or preserve the reference path."""
 
-    if not _two_qubit_matrix_kernel_enabled(
+    implementation = _two_qubit_matrix_kernel_implementation(
         state,
         matrix,
         qubits=qubits,
         n_qubits=n_qubits,
-    ):
+    )
+    if implementation is None:
         return None
     return _apply_cataloged_two_qubit_matrix(
         state,
         matrix,
         qubits=qubits,
         n_qubits=n_qubits,
+        implementation=implementation,
     )
 
 
