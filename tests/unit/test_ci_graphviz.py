@@ -290,9 +290,9 @@ def test_render_tests_are_split_into_parallel_subten_minute_shards() -> None:
             '"linux"',
             '"x64"',
             '"flagquantum-cpu"',
-            '"flagquantum-a800-cpu"',
         )
     )
+    assert '"flagquantum-a800-cpu"' not in job["runs-on"]
     assert "ubuntu-latest" in job["runs-on"]
     restore = next(
         step
