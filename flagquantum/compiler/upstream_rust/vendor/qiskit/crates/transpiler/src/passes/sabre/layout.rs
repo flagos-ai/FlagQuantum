@@ -10,6 +10,8 @@
 // copyright notice, and modified files need to carry a notice indicating
 // that they have been altered from the originals.
 
+// FlagQuantum preserves the Qiskit trial stream and optionally scores emitted restoration.
+
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
@@ -36,7 +38,10 @@ use crate::target::{Target, TargetCouplingError};
 
 use super::dag::SabreDAG;
 use super::heuristic::Heuristic;
-use super::route::{RoutingProblem, RoutingResult, RoutingTarget, swap_map, swap_map_trial};
+use super::route::{
+    RoutingProblem, RoutingResult, RoutingTarget, TrialCost, swap_map, swap_map_trial,
+    swap_map_with_cost,
+};
 
 #[allow(clippy::too_many_arguments)]
 #[pyfunction(name = "sabre_layout_and_routing")]
@@ -84,6 +89,33 @@ pub fn sabre_layout_and_routing(
     seed: Option<u64>,
     partial_layouts: Vec<Vec<Option<PhysicalQubit>>>,
     skip_routing: bool,
+) -> PyResult<(DAGCircuit, NLayout, NLayout)> {
+    sabre_layout_and_routing_with_cost(
+        dag,
+        target,
+        heuristic,
+        max_iterations,
+        num_swap_trials,
+        num_random_trials,
+        seed,
+        partial_layouts,
+        skip_routing,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn sabre_layout_and_routing_with_cost(
+    dag: &mut DAGCircuit,
+    target: &Target,
+    heuristic: &Heuristic,
+    max_iterations: usize,
+    num_swap_trials: usize,
+    num_random_trials: usize,
+    seed: Option<u64>,
+    partial_layouts: Vec<Vec<Option<PhysicalQubit>>>,
+    skip_routing: bool,
+    cost: Option<&TrialCost<'_>>,
 ) -> PyResult<(DAGCircuit, NLayout, NLayout)> {
     let Some(num_physical_qubits) = target.num_qubits else {
         return Err(TranspilerError::new_err(
@@ -156,6 +188,11 @@ pub fn sabre_layout_and_routing(
     let sabre_full = SabreDAG::from_dag(dag)?;
     match components {
         TargetSplit::Single(mut subset) => {
+            let cost = if subset.is_none() && dag.num_qubits() == num_physical_qubits {
+                cost
+            } else {
+                None
+            };
             // All the DAG fits into a single component of a disjoint `Target`, so we can safely
             // continue with the entire layout and routing, providing we stay within the subset of
             // the `Target` (if any).
@@ -197,10 +234,16 @@ pub fn sabre_layout_and_routing(
                         num_swap_trials,
                         allow_parallel && num_swap_trials > 1,
                         &starting_layouts[index],
+                        cost,
                     ),
                 )
             })
-            .min_by_key(|(index, result)| (result.swap_count(), *index))
+            .min_by_key(|(index, result)| {
+                (
+                    cost.map_or_else(|| result.swap_count(), |cost| cost(result)),
+                    *index,
+                )
+            })
             .expect("should have at least one layout trial");
             let num_swaps = result.swap_count();
             let out = dag.physical_empty_like_with_capacity(
@@ -303,6 +346,7 @@ pub fn sabre_layout_and_routing(
                             num_swap_trials,
                             allow_parallel && num_layout_trials == 1,
                             &starting_layouts[index],
+                            None,
                         ),
                     )
                 })
@@ -384,6 +428,7 @@ fn layout_trial<'a>(
     num_swap_trials: usize,
     run_swap_in_parallel: bool,
     starting_layout: &'_ [Option<PhysicalQubit>],
+    cost: Option<&TrialCost<'_>>,
 ) -> RoutingResult<'a> {
     let num_physical_qubits: u32 = problem.target.neighbors.num_qubits().try_into().unwrap();
     let mut rng = Pcg64Mcg::seed_from_u64(seed);
@@ -440,12 +485,13 @@ fn layout_trial<'a>(
         }
         NLayout::from_vecs_unchecked(virt_to_phys, phys_to_virt)
     };
-    swap_map(
+    swap_map_with_cost(
         problem,
         &initial_layout,
         Some(seed),
         num_swap_trials,
         Some(run_swap_in_parallel),
+        cost,
     )
 }
 

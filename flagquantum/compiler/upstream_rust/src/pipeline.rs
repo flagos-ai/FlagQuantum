@@ -469,6 +469,17 @@ impl StageResources {
         seed: u64,
         initial_layout: Option<Vec<u32>>,
     ) -> Result<(DAGCircuit, Vec<u32>, Vec<u32>)> {
+        self.route_operand_dag_with_cost(dag, target, seed, initial_layout, None)
+    }
+
+    pub fn route_operand_dag_with_cost(
+        &mut self,
+        dag: &mut DAGCircuit,
+        target: &Target,
+        seed: u64,
+        initial_layout: Option<Vec<u32>>,
+        cost: Option<&qiskit_transpiler::passes::sabre::TrialCost<'_>>,
+    ) -> Result<(DAGCircuit, Vec<u32>, Vec<u32>)> {
         let router = match self.fixed_router {
             Some(ref router) => router,
             None => self
@@ -476,7 +487,7 @@ impl StageResources {
                 .insert(FixedRouter::new(target, &self.heuristic)?),
         };
         if let Some(initial) = initial_layout {
-            let permutation = router.run(dag, seed, 20)?;
+            let permutation = router.run_with_cost(dag, seed, 20, cost)?;
             let final_layout = initial.iter().map(|&q| permutation[q as usize].0).collect();
             return Ok((std::mem::take(dag), initial, final_layout));
         }
@@ -484,17 +495,19 @@ impl StageResources {
             router.supports_connected_layout_search(),
             "manual SABRE layout search requires a connected topology"
         );
-        let (routed, initial, final_layout) = sabre_layout_and_routing(
-            dag,
-            target,
-            &self.heuristic,
-            2,
-            20,
-            20,
-            Some(seed),
-            Vec::new(),
-            false,
-        )?;
+        let (routed, initial, final_layout) =
+            qiskit_transpiler::passes::sabre::sabre_layout_and_routing_with_cost(
+                dag,
+                target,
+                &self.heuristic,
+                2,
+                20,
+                20,
+                Some(seed),
+                Vec::new(),
+                false,
+                cost,
+            )?;
         let read = |layout: &qiskit_circuit::nlayout::NLayout| {
             (0..dag.num_qubits() as u32)
                 .map(|q| layout.virtual_to_physical(VirtualQubit(q)).0)

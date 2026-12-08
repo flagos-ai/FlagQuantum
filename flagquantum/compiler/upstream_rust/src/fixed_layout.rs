@@ -1,17 +1,17 @@
 //! Access the pinned upstream fixed-layout SabreSwap pass.
 
 use anyhow::{Result, ensure};
-use pyo3::prelude::*;
-use qiskit_circuit::dag_circuit::{DAGCircuit, PyDAGCircuit};
+use qiskit_circuit::dag_circuit::DAGCircuit;
 use qiskit_circuit::nlayout::NLayout;
 use qiskit_circuit::{Qubit, VirtualQubit};
-use qiskit_transpiler::passes::sabre::{heuristic::Heuristic, sabre};
+use qiskit_transpiler::passes::sabre::{
+    PyRoutingTarget, TrialCost, heuristic::Heuristic, sabre_routing_with_cost,
+};
 use qiskit_transpiler::target::Target;
 
 pub struct FixedRouter {
-    route: Py<PyAny>,
-    routing_target: Py<PyAny>,
-    heuristic: Py<Heuristic>,
+    routing_target: PyRoutingTarget,
+    heuristic: Heuristic,
     components: Vec<usize>,
 }
 
@@ -37,20 +37,10 @@ impl FixedRouter {
             }
         }
 
-        // The Rust fixed-layout function is crate-private in 2.6.2. Register only
-        // its compiled binding locally. No Python Qiskit modules are imported.
-        Python::attach(|py| {
-            let module = PyModule::new(py, "_flagquantum_upstream_sabre")?;
-            sabre(&module)?;
-            let routing_target = module
-                .getattr("RoutingTarget")?
-                .call_method1("from_target", (Py::new(py, target.clone())?,))?;
-            Ok(Self {
-                route: module.getattr("sabre_routing")?.unbind(),
-                routing_target: routing_target.unbind(),
-                heuristic: Py::new(py, heuristic.clone())?,
-                components,
-            })
+        Ok(Self {
+            routing_target: PyRoutingTarget::from_target(target)?,
+            heuristic: heuristic.clone(),
+            components,
         })
     }
 
@@ -79,28 +69,32 @@ impl FixedRouter {
     }
 
     pub fn run(&self, dag: &mut DAGCircuit, seed: u64, trials: usize) -> Result<Vec<Qubit>> {
+        self.run_with_cost(dag, seed, trials, None)
+    }
+
+    pub fn run_with_cost(
+        &self,
+        dag: &mut DAGCircuit,
+        seed: u64,
+        trials: usize,
+        cost: Option<&TrialCost<'_>>,
+    ) -> Result<Vec<Qubit>> {
         self.check_components(dag, None)?;
-        Python::attach(|py| -> PyResult<_> {
-            let width = dag.num_qubits() as u32;
-            let initial = NLayout::generate_trivial_layout(width);
-            let routed = self.route.call1(
-                py,
-                (
-                    Py::new(py, PyDAGCircuit::from(std::mem::take(dag)))?,
-                    self.routing_target.bind(py),
-                    self.heuristic.bind(py),
-                    Py::new(py, initial)?,
-                    trials,
-                    seed,
-                ),
-            )?;
-            let (output, layout) = routed.extract::<(Py<PyDAGCircuit>, Py<NLayout>)>(py)?;
-            *dag = std::mem::take(output.bind(py).try_borrow_mut()?.try_write()?);
-            let layout = layout.bind(py).try_borrow()?;
-            Ok((0..width)
-                .map(|index| Qubit::from(layout.virtual_to_physical(VirtualQubit::new(index))))
-                .collect())
-        })
-        .map_err(Into::into)
+        let width = dag.num_qubits() as u32;
+        let initial = NLayout::generate_trivial_layout(width);
+        let (routed, layout) = sabre_routing_with_cost(
+            dag,
+            &self.routing_target,
+            &self.heuristic,
+            &initial,
+            trials,
+            Some(seed),
+            None,
+            cost,
+        )?;
+        *dag = routed;
+        Ok((0..width)
+            .map(|index| Qubit::from(layout.virtual_to_physical(VirtualQubit::new(index))))
+            .collect())
     }
 }

@@ -8,6 +8,7 @@ use qiskit_circuit::{PhysicalQubit, Qubit};
 use qiskit_transpiler::target::Target;
 
 use crate::empty_circuit;
+use crate::manual_sabre_cost::{Orientation, RestoredCost};
 use crate::pipeline::StageResources;
 
 pub type RoutePlan = (
@@ -27,6 +28,8 @@ pub fn plan(
     operands: &[Vec<u32>],
     seed: u64,
     initial_layout: Option<Vec<u32>>,
+    restore_cost: bool,
+    orientation: Option<Orientation>,
 ) -> Result<RoutePlan> {
     let mut circuit = empty_circuit(width)?;
     if let Some(layout) = &initial_layout {
@@ -60,8 +63,24 @@ pub fn plan(
         circuit.push(inst)?;
     }
     let mut dag = DAGCircuit::from_circuit_data(&circuit, false, None, None)?;
-    let (routed, initial, final_layout) =
-        resources.route_operand_dag(&mut dag, target, seed, initial_layout)?;
+    let (routed, initial, final_layout) = if restore_cost {
+        let cost = RestoredCost::new(
+            target,
+            width,
+            initial_layout.as_deref(),
+            orientation,
+            operands.len(),
+        )?;
+        resources.route_operand_dag_with_cost(
+            &mut dag,
+            target,
+            seed,
+            initial_layout.clone(),
+            Some(&|trial| cost.score(trial)),
+        )?
+    } else {
+        resources.route_operand_dag(&mut dag, target, seed, initial_layout)?
+    };
     validate(operands, target, &routed, initial, final_layout)
 }
 

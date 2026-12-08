@@ -10,6 +10,7 @@ from flagquantum.core.classical.control import is_classical_control_instruction
 from flagquantum.core.ir.circuit import CircuitIR
 from flagquantum.core.operators.schema import get_operator_schema
 
+from ..lowering.operand_semantics import _operand_symmetry
 from ..optimization.ordering_barrier import is_ordering_barrier
 from .coupling import CouplingMap
 from .routing_cost import _count_sabre_orientation_swaps, _TopologyCostModel
@@ -22,11 +23,18 @@ from .sabre import (
 )
 
 _Operands = list[tuple[int, ...]]
+_Orientation = tuple[tuple[tuple[int, int], ...], tuple[bool, ...]]
 
 
 class _PreparedSabre(Protocol):
     def route_static_plan(
-        self, operands: _Operands, seed: int, initial_layout: tuple[int, ...] | None
+        self,
+        operands: _Operands,
+        seed: int,
+        initial_layout: tuple[int, ...] | None,
+        *,
+        restore_cost: bool = False,
+        orientation: _Orientation | None = None,
     ) -> tuple[
         list[int],
         list[list[int]],
@@ -99,9 +107,16 @@ def _plan_prepared_static_sabre(
     initial_layout: tuple[int, ...] | None,
     *,
     restore_on: CouplingMap | None = None,
+    orientation: _Orientation | None = None,
 ) -> SabrePlan:
     sequence, placements, swaps, offsets, anchors, initial, final = (
-        target.route_static_plan(operands, 19, initial_layout)
+        target.route_static_plan(
+            operands,
+            19,
+            initial_layout,
+            restore_cost=restore_on is not None,
+            orientation=orientation,
+        )
     )
     fields = (
         tuple(sequence),
@@ -153,7 +168,19 @@ def _plan_upstream_sabre_candidate(
     prepared = _prepare_static_sabre(program, coupling)
     if prepared is None:
         return None
-    fixed = _plan_prepared_static_sabre(*prepared, identity, restore_on=coupling)
+    orientation = (
+        (
+            topology.edges,
+            tuple(
+                len(op.wires) == 2 and _operand_symmetry(op) is False for op in program
+            ),
+        )
+        if topology.is_ordered
+        else None
+    )
+    fixed = _plan_prepared_static_sabre(
+        *prepared, identity, restore_on=coupling, orientation=orientation
+    )
     if strategy != "sabre_layout" or not fixed.swaps:
         # A locally executable program retains its initial assignment, even
         # when the ordered device requires a repair for an individual gate.
@@ -166,5 +193,7 @@ def _plan_upstream_sabre_candidate(
             + 2 * _count_sabre_orientation_swaps(program, topology, plan.placements)
         )
 
-    searched = _plan_prepared_static_sabre(*prepared, None, restore_on=coupling)
+    searched = _plan_prepared_static_sabre(
+        *prepared, None, restore_on=coupling, orientation=orientation
+    )
     return searched if cost(searched) < cost(fixed) else fixed

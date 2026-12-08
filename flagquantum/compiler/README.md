@@ -146,9 +146,9 @@ before creating target artifacts.
 
 The same `sabre` setting exercises the upstream planner through the manual
 topology compiler and its routing estimates on connected, static circuits with
-one- and two-qubit unitary instructions. Explicit `sabre_layout` compares the
-identity and searched routes using forward, direction-repair, and output
-restoration SWAPs. An adjacent program keeps its initial assignment and receives
+one- and two-qubit unitary instructions. Native SABRE ranks its existing swap
+and layout trials by forward, direction-repair, and output restoration SWAPs.
+Explicit `sabre_layout` compares the resulting identity and searched routes. An adjacent program keeps its initial assignment and receives
 any required direction repair. Automatic selection prices the resulting plan and
 can reuse it during emission.
 

@@ -123,6 +123,41 @@ def test_native_layout_keeps_an_adjacent_reversed_gate_on_the_initial_wires(
     )
 
 
+def test_native_trial_tie_is_decided_by_actual_output_restore(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    monkeypatch.setenv("FQ_RUST_STATIC_PIPELINE", "sabre")
+    topology = CouplingMap(4, ((0, 1), (0, 3), (1, 2), (2, 3)))
+    source = fq.Circuit(4, dtype=torch.complex128).cz(2, 0).cx(0, 3).cz(1, 0).to_ir()
+    upstream = _plan_upstream_static_sabre(source, topology, (0, 1, 2, 3))
+    assert upstream is not None
+    assert len(upstream.swaps) == 2
+    assert len(upstream_sabre.plan_restore_swaps(upstream, topology)) == 2
+
+    estimate = routing_strategy.estimate_routing_cost(
+        source, topology, strategy="sabre"
+    )
+    compiled = compile(
+        source, coupling_map=topology, routing_strategy="sabre", optimize=False
+    )
+
+    assert estimate.planned_inserted_swap_count == 2
+    routing = compiled.metadata["routing"]
+    assert routing["inserted_swap_count"] == 2
+    assert routing["pre_restore_logical_to_physical"] == (0, 1, 2, 3)
+    assert all(op.metadata.get("routing_phase") != "final_restore" for op in compiled)
+    for wire in range(4):
+        prepared = Instruction("x", (wire,))
+        expected = fq.run(
+            replace(source, instructions=(prepared, *source.instructions))
+        ).statevector()
+        actual = fq.run(
+            replace(compiled, instructions=(prepared, *compiled.instructions))
+        ).statevector()
+        torch.testing.assert_close(actual, expected)
+
+
 def test_static_operand_planner_defers_classical_control() -> None:
     from flagquantum.compiler.construction.dynamic import (
         conditional_instruction,

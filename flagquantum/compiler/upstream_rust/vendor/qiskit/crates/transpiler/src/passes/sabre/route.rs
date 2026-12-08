@@ -16,6 +16,8 @@ use std::convert::Infallible;
 use std::num::NonZero;
 
 use numpy::{PyArray2, ToPyArray};
+// FlagQuantum adds a native trial-cost hook for identity-restored circuit output.
+
 use pyo3::Python;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -164,6 +166,43 @@ impl RoutingResult<'_> {
     #[inline]
     pub fn swap_count(&self) -> usize {
         self.order.swap_count()
+    }
+
+    /// Sum a cost over placed two-qubit operations in a straight-line result.
+    pub fn two_qubit_placement_cost(
+        &self,
+        cost: impl Fn(&PackedInstruction, PhysicalQubit, PhysicalQubit) -> usize,
+    ) -> usize {
+        let mut layout = self.initial_layout.clone();
+        let mut sum = 0;
+        for node in &self.problem.sabre.initial {
+            if let NodeType::Operation(inst) = &self.problem.dag[*node]
+                && let [left, right] = self.problem.dag.get_qargs(inst.qubits)
+            {
+                sum += cost(
+                    inst,
+                    VirtualQubit(left.0).to_phys(&layout),
+                    VirtualQubit(right.0).to_phys(&layout),
+                );
+            }
+        }
+        for item in &self.order.order {
+            for swap in item.initial_swaps() {
+                layout.swap_physical(swap[0], swap[1]);
+            }
+            for node in &self.problem.sabre.dag[item.node].indices {
+                if let NodeType::Operation(inst) = &self.problem.dag[*node]
+                    && let [left, right] = self.problem.dag.get_qargs(inst.qubits)
+                {
+                    sum += cost(
+                        inst,
+                        VirtualQubit(left.0).to_phys(&layout),
+                        VirtualQubit(right.0).to_phys(&layout),
+                    );
+                }
+            }
+        }
+        sum
     }
 
     fn num_qubits(&self) -> usize {
@@ -394,7 +433,7 @@ impl PyRoutingTarget {
     }
 
     #[staticmethod]
-    pub(crate) fn from_target(target: &Target) -> PyResult<Self> {
+    pub fn from_target(target: &Target) -> PyResult<Self> {
         let coupling = match target.coupling_graph() {
             Ok(coupling) => coupling,
             Err(TargetCouplingError::AllToAll) => return Ok(Self(None)),
@@ -1006,12 +1045,37 @@ pub fn sabre_routing(
     seed: Option<u64>,
     run_in_parallel: Option<bool>,
 ) -> PyResult<(DAGCircuit, NLayout)> {
+    sabre_routing_with_cost(
+        dag,
+        target,
+        heuristic,
+        initial_layout,
+        num_trials,
+        seed,
+        run_in_parallel,
+        None,
+    )
+}
+
+pub type TrialCost<'a> = dyn Fn(&RoutingResult<'_>) -> usize + Sync + 'a;
+
+#[allow(clippy::too_many_arguments)]
+pub fn sabre_routing_with_cost(
+    dag: &DAGCircuit,
+    target: &PyRoutingTarget,
+    heuristic: &Heuristic,
+    initial_layout: &NLayout,
+    num_trials: usize,
+    seed: Option<u64>,
+    run_in_parallel: Option<bool>,
+    cost: Option<&TrialCost<'_>>,
+) -> PyResult<(DAGCircuit, NLayout)> {
     let Some(target) = target.0.as_ref() else {
         // All-to-all coupling.
         return Ok((dag.clone(), initial_layout.clone()));
     };
     let sabre = SabreDAG::from_dag(dag)?;
-    let result = swap_map(
+    let result = swap_map_with_cost(
         RoutingProblem {
             target,
             sabre: &sabre,
@@ -1022,6 +1086,7 @@ pub fn sabre_routing(
         seed,
         num_trials,
         run_in_parallel,
+        cost,
     );
     result.rebuild().map(|dag| (dag, result.final_layout))
 }
@@ -1034,6 +1099,24 @@ pub fn swap_map<'a>(
     seed: Option<u64>,
     num_trials: usize,
     run_in_parallel: Option<bool>,
+) -> RoutingResult<'a> {
+    swap_map_with_cost(
+        problem,
+        initial_layout,
+        seed,
+        num_trials,
+        run_in_parallel,
+        None,
+    )
+}
+
+pub fn swap_map_with_cost<'a>(
+    problem: RoutingProblem<'a>,
+    initial_layout: &'_ NLayout,
+    seed: Option<u64>,
+    num_trials: usize,
+    run_in_parallel: Option<bool>,
+    cost: Option<&TrialCost<'_>>,
 ) -> RoutingResult<'a> {
     let seeds = match seed {
         Some(seed) => Pcg64Mcg::seed_from_u64(seed),
@@ -1050,7 +1133,12 @@ pub fn swap_map<'a>(
     )
     .map(|seed| swap_map_trial(problem, initial_layout, seed))
     .enumerate()
-    .min_by_key(|(index, result)| (result.order.swap_count(), *index))
+    .min_by_key(|(index, result)| {
+        (
+            cost.map_or_else(|| result.swap_count(), |cost| cost(result)),
+            *index,
+        )
+    })
     .map(|(_, result)| result)
     .expect("must have at least one trial")
 }

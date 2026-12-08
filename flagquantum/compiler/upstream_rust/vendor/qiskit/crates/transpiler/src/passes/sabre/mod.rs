@@ -10,6 +10,8 @@
 // copyright notice, and modified files need to carry a notice indicating
 // that they have been altered from the originals.
 
+// FlagQuantum exposes the Rust trial-cost hook to its native compiler.
+
 mod dag;
 pub mod heuristic;
 mod layer;
@@ -22,8 +24,9 @@ use pyo3::wrap_pyfunction;
 
 pub(crate) use heuristic::Heuristic;
 pub(crate) use heuristic::SetScaling;
-pub use layout::sabre_layout_and_routing;
+pub use layout::{sabre_layout_and_routing, sabre_layout_and_routing_with_cost};
 pub(crate) use route::sabre_routing;
+pub use route::{PyRoutingTarget, RoutingResult, TrialCost, sabre_routing_with_cost};
 
 pub fn sabre(m: &Bound<PyModule>) -> PyResult<()> {
     m.add_wrapped(wrap_pyfunction!(route::py_sabre_routing))?;

@@ -13,6 +13,7 @@ mod feedback_store;
 mod fixed_layout;
 mod layout_restore;
 mod manual_sabre;
+mod manual_sabre_cost;
 mod matrix_input;
 mod pipeline;
 mod static_input;
@@ -276,12 +277,14 @@ impl PreparedTarget {
     }
 
     // Route an operand DAG without translating or synthesizing the source gates.
-    #[pyo3(signature = (operands, seed, initial_layout=None))]
+    #[pyo3(signature = (operands, seed, initial_layout=None, *, restore_cost=false, orientation=None))]
     fn route_static_plan(
         &mut self,
         operands: Vec<Vec<u32>>,
         seed: u64,
         initial_layout: Option<Vec<u32>>,
+        restore_cost: bool,
+        orientation: Option<manual_sabre_cost::Orientation>,
     ) -> PyResult<manual_sabre::RoutePlan> {
         manual_sabre::plan(
             &mut self.resources,
@@ -290,6 +293,8 @@ impl PreparedTarget {
             &operands,
             seed,
             initial_layout,
+            restore_cost,
+            orientation,
         )
         .map_err(|error| PyValueError::new_err(format!("{error:#}")))
     }
