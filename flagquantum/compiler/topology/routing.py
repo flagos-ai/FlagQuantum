@@ -168,6 +168,13 @@ def route_to_topology(
         )
         if routed is not None:
             return routed
+        from .upstream_feedback_sabre import _try_route_upstream_feedback
+
+        routed = _try_route_upstream_feedback(
+            ir, topology, path_cache_before=path_cache_before
+        )
+        if routed is not None:
+            return routed
     if strategy == "persistent_layout":
         return _route_persistent_layout(
             ir,

@@ -7,6 +7,7 @@ static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 mod control_flow;
 mod feedback;
 mod feedback_predicate;
+mod feedback_routing;
 mod feedback_store;
 mod fixed_layout;
 mod layout_restore;
@@ -288,6 +289,23 @@ impl PreparedTarget {
             &operands,
             seed,
             initial_layout,
+        )
+        .map_err(|error| PyValueError::new_err(format!("{error:#}")))
+    }
+
+    fn route_feedback_word(
+        &mut self,
+        classical_width: u32,
+        word: feedback::FeedbackWord,
+        seed: u64,
+    ) -> PyResult<feedback_routing::RoutedFeedback> {
+        feedback_routing::route(
+            &mut self.resources,
+            &self.target,
+            self.width,
+            classical_width,
+            word,
+            seed,
         )
         .map_err(|error| PyValueError::new_err(format!("{error:#}")))
     }
