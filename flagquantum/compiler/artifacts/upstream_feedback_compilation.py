@@ -15,6 +15,7 @@ from ..construction.dynamic import (
     measurement_instruction,
     reset_instruction,
 )
+from ..optimization.ordering_barrier import is_ordering_barrier
 from .artifact_compilation import ArtifactCompilationError
 from .upstream_static_compilation import (
     _FeedbackInputOperation,
@@ -44,6 +45,7 @@ def _encode_feedback(
     *,
     remember_angle: Callable[[object], int] | None = None,
     preserve_branch_anchors: bool = False,
+    passthrough: list[Instruction] | None = None,
 ) -> _FeedbackInputWord:
     if source.measurements or source.observables:
         raise ArtifactCompilationError(
@@ -60,6 +62,15 @@ def _encode_feedback(
             )
             or None
         )
+        if (
+            passthrough is not None
+            and guard is None
+            and is_ordering_barrier(instruction)
+        ):
+            word.append((None, [(len(passthrough),)]))
+            passthrough.append(instruction)
+            previous_gate = False
+            continue
         if instruction.name == "classical_xor":
             assignment = parse_classical_xor(instruction)
             # A write can change the predicate for the very next instruction.
@@ -120,13 +131,27 @@ def _decode_feedback(
     *,
     active_slots: tuple[int, ...] | None = None,
     deferred_angles: Sequence[object] | None = None,
+    passthrough: Sequence[Instruction] = (),
 ) -> tuple[Instruction, ...]:
     instructions = []
+    next_passthrough = 0
     for anchor, (guard, operations) in enumerate(word):
         predicate = tuple(
             {bit: int(value) for bit, value in clause} for clause in guard or ()
         )
         for operation in operations:
+            if len(operation) == 1:
+                if (
+                    guard is not None
+                    or operation[0] != next_passthrough
+                    or next_passthrough >= len(passthrough)
+                ):
+                    raise ArtifactCompilationError(
+                        "compiled feedback changed passthrough order"
+                    )
+                instructions.append(passthrough[next_passthrough])
+                next_passthrough += 1
+                continue
             if len(operation) == 3:
                 sources, target, constant = operation
                 instruction = ClassicalXor(
@@ -235,6 +260,10 @@ def _decode_feedback(
                         },
                     )
             instructions.append(instruction)
+    if next_passthrough != len(passthrough):
+        raise ArtifactCompilationError(
+            "compiled feedback omitted a passthrough instruction"
+        )
     return tuple(instructions)
 
 

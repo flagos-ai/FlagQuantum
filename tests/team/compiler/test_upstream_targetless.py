@@ -7,20 +7,24 @@ import pytest
 import torch
 
 import flagquantum as fq
+from flagquantum.compiler import compile
 from flagquantum.compiler.pipeline import _compile_targetless
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 
 pytestmark = pytest.mark.unit
 
 
-def test_targetless_compilation_preserves_phase_and_wire_order() -> None:
+def test_targetless_compilation_preserves_phase_and_wire_order(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     pytest.importorskip("flagquantum.compiler._upstream_compiler")
     source = fq.Circuit(3, dtype=torch.complex128).ry(2, 0.13).rx(2, -0.87).ry(2, 0.49)
     source.cx(2, 1).s(0).swap(0, 2)
     initial = torch.tensor([1, 0, 2j, 0, 0, 3 + 4j, 0, 0], dtype=torch.complex128)
     initial /= torch.linalg.vector_norm(initial)
+    monkeypatch.setenv("FQ_RUST_STATIC_PIPELINE", "sabre")
 
-    compiled = _compile_targetless(source)
+    compiled = fq.compile(source)
 
     assert compiled.metadata["optimization"] == {"level": 2}
     assert compiled.n_wires == source.n_qubits
@@ -371,6 +375,7 @@ def test_targetless_phase_uses_a_gate_off_the_critical_path() -> None:
 @pytest.mark.parametrize("feedback", [False, True])
 def test_targetless_records_active_runtime_config_without_mutating_source(
     feedback: bool,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from flagquantum.compiler.construction.dynamic import measurement_instruction
     from flagquantum.core.runtime_config import runtime_config
@@ -381,15 +386,18 @@ def test_targetless_records_active_runtime_config_without_mutating_source(
         operations += (measurement_instruction(0, classical_bit=1),)
     source = CircuitIR(1, operations, metadata={"owner": "experiment"})
 
+    monkeypatch.setenv("FQ_RUST_STATIC_PIPELINE", "sabre")
     with runtime_config(drawing_style="unicode") as selected:
-        compiled = _compile_targetless(source)
+        compiled = fq.compile(source)
 
     assert compiled.metadata["runtime_config"] == selected.to_manifest()
     assert compiled.metadata["owner"] == "experiment"
     assert source.metadata == {"owner": "experiment"}
 
 
-def test_native_compilation_interleaves_custom_passes_until_stable() -> None:
+def test_native_compilation_interleaves_custom_passes_until_stable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     pytest.importorskip("flagquantum.compiler._upstream_compiler")
     source = fq.Circuit(2).x(0).x(0).h(1).to_ir()
     observed: list[tuple[str, tuple[str, ...]]] = []
@@ -411,7 +419,8 @@ def test_native_compilation_interleaves_custom_passes_until_stable() -> None:
         observed.append(("observe", tuple(op.name for op in program)))
         return program
 
-    compiled = _compile_targetless(
+    monkeypatch.setenv("FQ_RUST_STATIC_PIPELINE", "sabre")
+    compiled = compile(
         source, passes={"example.add_pair": add_pair_once, "example.observe": observe}
     )
 
@@ -427,6 +436,54 @@ def test_native_compilation_interleaves_custom_passes_until_stable() -> None:
         "example.observe",
     ]
     assert compiled.metadata["optimization"] == {"level": 2}
+
+
+@pytest.mark.parametrize("feedback", (False, True))
+def test_public_targetless_keeps_barrier_between_original_operations(
+    monkeypatch: pytest.MonkeyPatch, feedback: bool
+) -> None:
+    from flagquantum.compiler.construction.dynamic import (
+        conditional_instruction,
+        measurement_instruction,
+    )
+    from flagquantum.runtime.options import ExecutionOptions
+
+    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    monkeypatch.setenv("FQ_RUST_STATIC_PIPELINE", "sabre")
+    barrier = Instruction(
+        "barrier", (0, 2), metadata={"is_dynamic": True, "owner": "caller"}
+    )
+    operations = (Instruction("h", (2,)),)
+    if feedback:
+        operations += (measurement_instruction(2, classical_bit=2),)
+    operations += (Instruction("x", (0,)), barrier, Instruction("x", (0,)))
+    if feedback:
+        operations += (conditional_instruction("x", (1,), classical_bit=2),)
+    source = CircuitIR(3, operations, dtype="complex128")
+
+    compiled = fq.compile(source)
+    untouched = compile(source, optimize=False)
+
+    assert untouched.instructions == source.instructions
+    assert "optimization" not in untouched.metadata
+    assert tuple(op for op in compiled if op.name == "barrier") == (barrier,)
+    assert [op.name for op in compiled if 0 in op.wires] == ["x", "barrier", "x"]
+
+    def executable(ir: CircuitIR) -> CircuitIR:
+        return replace(ir, instructions=tuple(op for op in ir if op.name != "barrier"))
+
+    if feedback:
+        options = ExecutionOptions(seed=21)
+        expected = fq.run(executable(source), shots=128, options=options)
+        actual = fq.run(executable(compiled), shots=128, options=options)
+        torch.testing.assert_close(actual.samples, expected.samples)
+        torch.testing.assert_close(
+            actual.measurements[1].value, expected.measurements[1].value
+        )
+    else:
+        expected_state = fq.run(executable(source)).statevector()
+        actual_state = fq.run(executable(compiled)).statevector()
+        torch.testing.assert_close(actual_state, expected_state)
 
 
 def test_native_feedback_recompiles_branches_changed_by_custom_pass() -> None:

@@ -10,7 +10,7 @@ use qiskit_circuit::packed_instruction::PackedInstruction;
 use crate::matrix_input::push_matrix;
 use crate::{deferred_angle, empty_circuit, push_gate_parameters};
 
-fn push_passthrough(circuit: &mut CircuitData, position: u32) -> Result<()> {
+pub(crate) fn push_passthrough(circuit: &mut CircuitData, position: u32) -> Result<()> {
     // Use a directive on the whole register. Operations outside the native
     // compiler can have side effects, such as drawing from the runtime RNG.
     let width = u32::try_from(circuit.num_qubits())?;

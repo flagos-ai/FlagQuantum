@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import replace
+from os import environ
 from typing import Any
 
 from flagquantum.compiler.optimization.pass_manager import (
@@ -179,6 +180,17 @@ def compile(
     call asked for nothing to run.
     """
 
+    if (
+        optimize
+        and coupling_map is None
+        and environ.get("FQ_RUST_STATIC_PIPELINE") == "sabre"
+    ):
+        return _compile_targetless(
+            circuit_or_ir,
+            passes=passes,
+            config=config,
+            optimization_level=optimization_level,
+        )
     return _compile_circuit(
         circuit_or_ir,
         coupling_map=coupling_map,

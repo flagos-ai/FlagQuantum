@@ -7,7 +7,7 @@ from functools import cache
 from importlib import import_module
 
 from ...core.classical.control import (
-    is_classical_control_instruction,
+    CLASSICAL_CONTROL_KEYS,
     validate_classical_control,
 )
 from ...core.ir.circuit import CircuitIR, Instruction
@@ -149,6 +149,7 @@ def _optimize_feedback(
         raise CompilationError(
             "the native optimizer extension is unavailable"
         ) from error
+    passthrough: list[Instruction] = []
     try:
         word = extension.compile_targetless_feedback(
             width,
@@ -157,10 +158,16 @@ def _optimize_feedback(
                 replace(source, measurements=(), observables=()),
                 remember_angle=remember_angle,
                 preserve_branch_anchors=True,
+                passthrough=passthrough,
             ),
             optimization_level,
         )
-        instructions = _decode_feedback(word, None, deferred_angles=deferred_angles)
+        instructions = _decode_feedback(
+            word,
+            None,
+            deferred_angles=deferred_angles,
+            passthrough=passthrough,
+        )
     except (IndexError, OverflowError, RuntimeError, ValueError) as error:
         raise CompilationError(str(error)) from error
     if validate_classical_control(instructions, n_qubits=width) != classical_width:
@@ -186,7 +193,11 @@ def _optimized_instructions(
 
     if any(
         instruction.name in ("measure", "reset", "classical_xor")
-        or (instruction.metadata and is_classical_control_instruction(instruction))
+        or any(
+            key in instruction.metadata
+            for key in CLASSICAL_CONTROL_KEYS
+            if key != "is_dynamic"
+        )
         for instruction in source.instructions
     ):
         return _optimize_feedback(

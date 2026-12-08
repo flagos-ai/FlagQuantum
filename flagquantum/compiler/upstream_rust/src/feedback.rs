@@ -14,6 +14,8 @@ use qiskit_circuit::packed_instruction::PackedInstruction;
 use qiskit_circuit::{Clbit, Qubit};
 use qiskit_transpiler::target::Target;
 
+use crate::static_input::push_passthrough;
+
 use crate::matrix_input::{MatrixValues, matrix_rows, push_matrix};
 use crate::{
     deferred_angle, deferred_slot, feedback_predicate, feedback_store, number, push_gate_parameters,
@@ -36,6 +38,8 @@ pub enum FeedbackOp {
     Store(feedback_store::Assignment),
     #[pyo3(transparent)]
     Matrix((Vec<u32>, MatrixValues)),
+    #[pyo3(transparent)]
+    Passthrough((u32,)),
 }
 
 pub type FeedbackWord = Vec<(Option<feedback_predicate::Predicate>, Vec<FeedbackOp>)>;
@@ -91,6 +95,7 @@ fn push_gate(
 
 fn push(circuit: &mut CircuitData, op: FeedbackOp) -> Result<()> {
     match op {
+        FeedbackOp::Passthrough((position,)) => push_passthrough(circuit, position)?,
         FeedbackOp::Gate(((opcode, wires, angles), dest)) => match (opcode.as_str(), dest) {
             ("measure", Some(bit))
                 if (bit as usize) < circuit.num_clbits()
@@ -172,6 +177,7 @@ pub fn pack(width: u32, classical_width: u32, word: FeedbackWord) -> Result<Circ
                 |wire: u32| operands.get_index_of(&wire).expect("collected branch wire") as u32;
             for operation in operations {
                 match operation {
+                    FeedbackOp::Passthrough(_) => bail!("conditional passthrough is unsupported"),
                     FeedbackOp::Gate(((opcode, wires, angles), _)) => {
                         let local_wires = wires.into_iter().map(local_wire).collect();
                         push_gate(&mut block, &opcode, local_wires, angles)?;
@@ -243,6 +249,13 @@ fn unpack_op(
         [bit] if instruction.op.name() == "measure" => Some(classical_bit(bit.0)),
         _ => bail!("unexpected classical operand in feedback output"),
     };
+    if instruction.op.name() == "barrier" {
+        let label = instruction
+            .label
+            .as_deref()
+            .context("untracked feedback barrier")?;
+        return Ok(FeedbackOp::Passthrough((label.parse()?,)));
+    }
     let wires: Vec<u32> = circuit
         .get_qargs(instruction.qubits)
         .iter()

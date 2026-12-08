@@ -66,7 +66,9 @@ _FeedbackAssignment = tuple[tuple[int, ...], int, bool]
 _FeedbackOperation = _FeedbackGate | _FeedbackAssignment
 _FeedbackPredicate = tuple[tuple[tuple[int, bool], ...], ...]
 _MatrixValues = list[list[complex]]
-_FeedbackInputOperation = _FeedbackOperation | tuple[tuple[int, ...], _MatrixValues]
+_FeedbackInputOperation = (
+    _FeedbackOperation | tuple[tuple[int, ...], _MatrixValues] | tuple[int]
+)
 _FeedbackWord = list[tuple[_FeedbackPredicate | None, list[_FeedbackInputOperation]]]
 _FeedbackInputWord = _FeedbackWord
 _NativeBranchTrace = tuple[list[tuple[int, int]], list[int], list[tuple[int, int]]]

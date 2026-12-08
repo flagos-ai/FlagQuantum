@@ -144,6 +144,11 @@ the FlagQuantum basis. The pass emits forward SWAPs, physical operands, and
 the pre-restoration layout. The compiler separately restores the layout
 before creating target artifacts.
 
+The `sabre` setting also exercises the native optimizer through `fq.compile`
+and `flagquantum.compiler.compile` for calls without a target or topology.
+Optimization levels, custom passes, and the runtime configuration use the
+existing compile arguments. Calls with `optimize=False` retain source lowering.
+
 The same `sabre` setting exercises the upstream planner through the manual
 topology compiler and its routing estimates on connected, static circuits with
 one- and two-qubit unitary instructions and wire-scoped ordering barriers.
