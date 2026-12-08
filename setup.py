@@ -28,10 +28,6 @@ _BUILD_EMBEDDED_STIM = os.environ.get("FQ_BUILD_EMBEDDED_STIM") == "1"
 # checkout builds usable in locked development images without Rust.
 _FROM_SDIST = Path(__file__).with_name("PKG-INFO").is_file()
 _RUST_DEFAULT = "1" if _FROM_SDIST else "0"
-# An unpacked source distribution has root package metadata. Keep editable
-# checkout builds usable in locked development images without Rust.
-_FROM_SDIST = Path(__file__).with_name("PKG-INFO").is_file()
-_RUST_DEFAULT = "1" if _FROM_SDIST else "0"
 _BUILD_RUST_COMPILER = os.environ.get("FQ_BUILD_RUST_COMPILER", _RUST_DEFAULT) == "1"
 _BUILD_UPSTREAM_COMPILER = (
     os.environ.get("FQ_BUILD_UPSTREAM_COMPILER", _RUST_DEFAULT) == "1"
@@ -55,6 +51,17 @@ if _BUILD_RUST_COMPILER or _BUILD_UPSTREAM_COMPILER:
         rust_environment = os.environ.copy()
         if _FROM_SDIST:
             rust_environment.setdefault("CARGO_PROFILE_RELEASE_OPT_LEVEL", "s")
+        if _FROM_SDIST and "SOURCE_DATE_EPOCH" in rust_environment:
+            # PEP 517 extracts each sdist into a different temporary directory.
+            # Normalize paths in every crate, including build scripts and FFI dependencies.
+            encoded_rustflags = rust_environment.get("CARGO_ENCODED_RUSTFLAGS")
+            if encoded_rustflags is None:
+                encoded_rustflags = "\x1f".join(rust_environment.get("RUSTFLAGS", "").split())
+            source_remap = f"--remap-path-prefix={Path(__file__).resolve().parent}=/flagquantum"
+            rust_environment["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(
+                flag for flag in (encoded_rustflags, source_remap) if flag
+            )
+            rust_environment.pop("RUSTFLAGS", None)
         rustc_flags = ()
         if sys.platform == "darwin":
             # Let the linker omit local symbols while laying out LINKEDIT.
