@@ -17,7 +17,7 @@ use qiskit_transpiler::commutation_checker::CommutationChecker;
 use qiskit_transpiler::equivalence::EquivalenceLibrary;
 use qiskit_transpiler::passes::sabre::heuristic::{Heuristic, SetScaling};
 use qiskit_transpiler::passes::sabre::{
-    RoutingResult, TrialCost, sabre_layout_and_routing_with_cost,
+    RoutingResult, TrialCost, sabre_layout_and_routing_with_cost, sabre_layout_with_baseline,
 };
 use qiskit_transpiler::passes::vf2::{
     Vf2PassConfiguration, Vf2PassReturn, vf2_layout_pass_average, vf2_layout_pass_exact,
@@ -37,6 +37,15 @@ use qiskit_transpiler::target::Target;
 use qiskit_transpiler::transpile_layout::TranspileLayout;
 use qiskit_transpiler::transpiler::{get_sabre_heuristic, translation_stage};
 use std::cell::RefCell;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SampleRouteRanking {
+    SwapCount,
+    EstimatedDepth,
+    VerifiedDepth,
+}
+
+type RoutedAlternative = (DAGCircuit, TranspileLayout);
 
 const ROUTING_BARRIER_LABEL: &str = "qiskit.transpiler.internal.routing.protection.barrier";
 
@@ -87,8 +96,8 @@ fn layout_for_level(
     heuristic: &Heuristic,
     layout: &mut TranspileLayout,
     level: u8,
-    prefer_entangling_depth: bool,
-) -> Result<bool> {
+    ranking: SampleRouteRanking,
+) -> Result<(bool, Option<RoutedAlternative>)> {
     let trials = if level == 1 { 5 } else { 20 };
     if level == 1 {
         let trivial: Vec<_> = (0..dag.num_qubits() as u32).map(Qubit).collect();
@@ -96,7 +105,7 @@ fn layout_for_level(
             apply_layout(dag, layout, target.num_qubits.unwrap(), |qubit| {
                 PhysicalQubit::new(qubit.0)
             });
-            return Ok(false);
+            return Ok((false, None));
         }
     }
     let config = Vf2PassConfiguration {
@@ -117,7 +126,7 @@ fn layout_for_level(
         apply_layout(dag, layout, target.num_qubits.unwrap(), |qubit| {
             placement[&qubit]
         });
-        return Ok(false);
+        return Ok((false, None));
     }
 
     // The Python preset protects terminal measurements before running SABRE.
@@ -139,38 +148,54 @@ fn layout_for_level(
             }),
         )
     };
-    let rank_depth = prefer_entangling_depth
+    let rank_depth = ranking != SampleRouteRanking::SwapCount
         && level == 2
         && dag.num_clbits() == 0
         && target
             .operation_names()
             .all(|name| matches!(name, "rx" | "rz" | "cz"))
         && target.operation_names().any(|name| name == "cz");
-    let (routed, initial, final_layout) = sabre_layout_and_routing_with_cost(
-        dag,
-        target,
-        heuristic,
-        if level == 3 { 4 } else { 2 },
-        trials,
-        trials,
-        Some(seed),
-        Vec::new(),
-        false,
-        rank_depth.then_some(&score as &TrialCost<'_>),
-    )?;
-    let mut routed_layout = TranspileLayout::from_layouts(
-        initial,
-        &final_layout,
-        routed.qubits().objects().clone(),
-        layout.num_input_qubits(),
-        routed.qregs().to_vec(),
-    );
-    if let Some(permutation) = layout.output_permutation() {
-        routed_layout.add_permutation_outside(|qubit| VirtualQubit(permutation[qubit.index()].0));
-    }
+    let ((routed, initial, final_layout), alternate) =
+        if rank_depth && ranking == SampleRouteRanking::VerifiedDepth {
+            sabre_layout_with_baseline(dag, target, heuristic, 2, trials, trials, seed, &score)?
+        } else {
+            (
+                sabre_layout_and_routing_with_cost(
+                    dag,
+                    target,
+                    heuristic,
+                    if level == 3 { 4 } else { 2 },
+                    trials,
+                    trials,
+                    Some(seed),
+                    Vec::new(),
+                    false,
+                    rank_depth.then_some(&score as &TrialCost<'_>),
+                )?,
+                None,
+            )
+        };
+    let original_permutation = layout.output_permutation();
+    let routed_layout = |routed: &DAGCircuit, initial, final_layout| {
+        let mut output = TranspileLayout::from_layouts(
+            initial,
+            &final_layout,
+            routed.qubits().objects().clone(),
+            layout.num_input_qubits(),
+            routed.qregs().to_vec(),
+        );
+        if let Some(ref permutation) = original_permutation {
+            output.add_permutation_outside(|qubit| VirtualQubit(permutation[qubit.index()].0));
+        }
+        output
+    };
+    let baseline = alternate.map(|(dag, initial, final_layout)| {
+        let layout = routed_layout(&dag, initial, final_layout);
+        (dag, layout)
+    });
+    *layout = routed_layout(&routed, initial, final_layout);
     *dag = routed;
-    *layout = routed_layout;
-    Ok(true)
+    Ok((true, baseline))
 }
 
 fn improve_routed_layout(
@@ -562,7 +587,7 @@ impl StageResources {
         target: &Target,
         seed: u64,
         initial_layout: Option<&[u32]>,
-        prefer_entangling_depth: bool,
+        ranking: SampleRouteRanking,
     ) -> Result<(CircuitData, TranspileLayout, Vec<BranchRoutingTrace>)> {
         let approximation = Some(1.0);
         let mut dag = DAGCircuit::from_circuit_data(circuit, false, None, None)?;
@@ -635,6 +660,7 @@ impl StageResources {
         let trivial = (self.optimization_level == 0 && initial_layout.is_none())
             .then(|| (0..dag.num_qubits() as u32).collect::<Vec<_>>());
         let requested_layout = initial_layout.or(trivial.as_deref());
+        let mut baseline = None;
         let protected_measurements = if let Some(initial) = requested_layout {
             apply_layout(&mut dag, &mut layout, physical_qubits.len() as u32, |q| {
                 PhysicalQubit::new(initial[q.index()])
@@ -660,14 +686,14 @@ impl StageResources {
                 false
             }
         } else {
-            let used_sabre = layout_for_level(
+            let (used_sabre, alternative) = layout_for_level(
                 &mut dag,
                 target,
                 seed,
                 &self.heuristic,
                 &mut layout,
                 self.optimization_level,
-                prefer_entangling_depth,
+                ranking,
             )?;
             if used_sabre {
                 improve_routed_layout(
@@ -678,6 +704,7 @@ impl StageResources {
                     false,
                 )?;
             }
+            baseline = alternative;
             used_sabre
         };
         if protected_measurements {
@@ -685,20 +712,52 @@ impl StageResources {
                 op.label.as_deref().map(String::as_str) != Some(ROUTING_BARRIER_LABEL)
             });
         }
-        let branches = verify_branch_joins(&dag)?;
-        mark_branch_swaps(&mut dag, false)?;
-        translation_stage(&mut dag, target, &mut synthesis, &mut self.library)?;
+        let mut branches =
+            self.finish_routed_word(&mut dag, target, &mut synthesis, approximation)?;
+        if let Some((mut alternate, mut alternate_layout)) = baseline {
+            improve_routed_layout(
+                &mut alternate,
+                target,
+                &mut alternate_layout,
+                self.optimization_level,
+                false,
+            )?;
+            let alternate_branches =
+                self.finish_routed_word(&mut alternate, target, &mut synthesis, approximation)?;
+            if !improves_entangling_depth(&dag, &alternate)? {
+                dag = alternate;
+                layout = alternate_layout;
+                branches = alternate_branches;
+            }
+        }
+        if self.optimization_level == 3 && initial_layout.is_none() {
+            improve_routed_layout(&mut dag, target, &mut layout, 3, true)?;
+        }
+        let circuit = CircuitData::from_dag_ref(&dag)?;
+        Ok((circuit, layout, branches))
+    }
+
+    fn finish_routed_word(
+        &mut self,
+        dag: &mut DAGCircuit,
+        target: &Target,
+        synthesis: &mut UnitarySynthesisState,
+        approximation: Option<f64>,
+    ) -> Result<Vec<BranchRoutingTrace>> {
+        let branches = verify_branch_joins(dag)?;
+        mark_branch_swaps(dag, false)?;
+        translation_stage(dag, target, synthesis, &mut self.library)?;
         let repair_basis = |dag: &mut DAGCircuit| {
             if gates_missing_from_target(dag, target)? {
-                translation_stage(dag, target, &mut synthesis, &mut self.library)?;
+                translation_stage(dag, target, synthesis, &mut self.library)?;
             }
             Ok(())
         };
         match self.optimization_level {
             0 => {}
-            1 => optimize_device_level_one(&mut dag, &self.one_qubit, target, repair_basis)?,
+            1 => optimize_device_level_one(dag, &self.one_qubit, target, repair_basis)?,
             2 | 3 => optimize_with_synthesis(
-                &mut dag,
+                dag,
                 &self.one_qubit,
                 &mut self.checker,
                 target,
@@ -710,10 +769,29 @@ impl StageResources {
             )?,
             _ => unreachable!("validated optimization level"),
         }
-        if self.optimization_level == 3 && initial_layout.is_none() {
-            improve_routed_layout(&mut dag, target, &mut layout, 3, true)?;
-        }
-        let circuit = CircuitData::from_dag_ref(&dag)?;
-        Ok((circuit, layout, branches))
+        Ok(branches)
     }
+}
+
+fn improves_entangling_depth(preferred: &DAGCircuit, baseline: &DAGCircuit) -> Result<bool> {
+    let resources = |dag: &DAGCircuit| {
+        let mut count = 0;
+        let mut depth = vec![0; dag.num_qubits()];
+        for node in dag.topological_op_nodes(false) {
+            let inst = dag[node].unwrap_operation();
+            if let [a, b] = dag.get_qargs(inst.qubits) {
+                count += 1;
+                let layer = depth[a.index()].max(depth[b.index()]) + 1;
+                depth[a.index()] = layer;
+                depth[b.index()] = layer;
+            }
+        }
+        (count, depth.into_iter().max().unwrap_or(0))
+    };
+    let (preferred_count, preferred_depth) = resources(preferred);
+    let (baseline_count, baseline_depth) = resources(baseline);
+    Ok(preferred_count <= baseline_count
+        && preferred_depth <= baseline_depth
+        && (preferred_count, preferred_depth) < (baseline_count, baseline_depth)
+        && preferred.depth(false)? <= baseline.depth(false)?)
 }

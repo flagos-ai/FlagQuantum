@@ -14,6 +14,7 @@ use std::cmp::Ordering;
 use std::collections::VecDeque;
 use std::convert::Infallible;
 use std::num::NonZero;
+use std::sync::Arc;
 
 use numpy::{PyArray2, ToPyArray};
 // FlagQuantum adds native trial scoring for identity restoration and scheduled depth.
@@ -1164,13 +1165,7 @@ pub fn swap_map_with_cost<'a>(
     run_in_parallel: Option<bool>,
     cost: Option<&TrialCost<'_>>,
 ) -> RoutingResult<'a> {
-    let seeds = match seed {
-        Some(seed) => Pcg64Mcg::seed_from_u64(seed),
-        None => Pcg64Mcg::try_from_rng(&mut SysRng).unwrap(),
-    }
-    .sample_iter(&rand::distr::StandardUniform)
-    .take(num_trials)
-    .collect::<Vec<_>>();
+    let seeds = swap_trial_seeds(seed, num_trials);
 
     CondIterator::new(
         seeds,
@@ -1186,6 +1181,81 @@ pub fn swap_map_with_cost<'a>(
         )
     })
     .map(|(_, result)| result)
+    .expect("must have at least one trial")
+}
+
+fn swap_trial_seeds(seed: Option<u64>, num_trials: usize) -> Vec<u64> {
+    match seed {
+        Some(seed) => Pcg64Mcg::seed_from_u64(seed),
+        None => Pcg64Mcg::try_from_rng(&mut SysRng).unwrap(),
+    }
+    .sample_iter(&rand::distr::StandardUniform)
+    .take(num_trials)
+    .collect()
+}
+
+// Keep the original trial winner alongside the depth-ranked one. Share a
+// route when both rankings choose it, including while reducing parallel trials.
+pub(super) struct RoutingFinalists<'a> {
+    pub preferred: Arc<RoutingResult<'a>>,
+    pub baseline: Arc<RoutingResult<'a>>,
+    preferred_key: ((usize, usize), usize),
+    baseline_key: (usize, usize),
+}
+
+impl<'a> RoutingFinalists<'a> {
+    pub fn at_layout(mut self, index: usize) -> Self {
+        self.preferred_key.1 = index;
+        self.baseline_key.1 = index;
+        self
+    }
+
+    pub fn merge(self, other: Self) -> Self {
+        let (preferred, preferred_key) = if self.preferred_key <= other.preferred_key {
+            (self.preferred, self.preferred_key)
+        } else {
+            (other.preferred, other.preferred_key)
+        };
+        let (baseline, baseline_key) = if self.baseline_key <= other.baseline_key {
+            (self.baseline, self.baseline_key)
+        } else {
+            (other.baseline, other.baseline_key)
+        };
+        Self {
+            preferred,
+            baseline,
+            preferred_key,
+            baseline_key,
+        }
+    }
+}
+
+pub(super) fn swap_map_finalists<'a>(
+    problem: RoutingProblem<'a>,
+    initial_layout: &NLayout,
+    seed: u64,
+    num_trials: usize,
+    run_in_parallel: bool,
+    cost: &TrialCost<'_>,
+) -> RoutingFinalists<'a> {
+    CondIterator::new(
+        swap_trial_seeds(Some(seed), num_trials),
+        num_trials > 1 && run_in_parallel,
+    )
+    .map(|seed| swap_map_trial(problem, initial_layout, seed))
+    .enumerate()
+    .map(|(index, result)| {
+        let preferred_key = (cost(&result), index);
+        let baseline_key = (result.swap_count(), index);
+        let preferred = Arc::new(result);
+        RoutingFinalists {
+            baseline: Arc::clone(&preferred),
+            preferred,
+            preferred_key,
+            baseline_key,
+        }
+    })
+    .reduce_with(RoutingFinalists::merge)
     .expect("must have at least one trial")
 }
 

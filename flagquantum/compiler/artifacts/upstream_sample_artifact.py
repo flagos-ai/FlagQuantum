@@ -207,19 +207,20 @@ def _verify_upstream_sample_recompilation(
     """Verify a receipt by rerunning the pinned native preset on trusted inputs."""
     circuit_artifact, _, _ = _resolve_circuit_artifact_lineage(source)
     program = _read_bound_circuit_artifact(circuit_artifact)
-    # Both trial rankings are deterministic. Older rotational receipts can
-    # be reproduced with SWAP-count ranking on the same native pipeline.
+    # Reproduce the earlier ranking only for cold verification of a receipt
+    # that did not match the final-resource comparison on the same pipeline.
     rankings = (
-        (True, False)
+        ((True, True), (True, False), (False, True))
         if initial_layout is None and set(compiler.basis) == {"rx", "rz", "cz"}
-        else (True,)
+        else ((True, True),)
     )
-    for prefer_entangling_depth in rankings:
+    for prefer_entangling_depth, verify_entangling_depth in rankings:
         compiled = compiler.compile_samples(
             program,
             seed=seed,
             initial_layout=initial_layout,
             prefer_entangling_depth=prefer_entangling_depth,
+            verify_entangling_depth=verify_entangling_depth,
         )
         if artifact.openqasm != compiled.openqasm:
             continue

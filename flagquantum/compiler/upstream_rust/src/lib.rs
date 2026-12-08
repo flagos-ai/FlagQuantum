@@ -23,7 +23,7 @@ mod static_input;
 use anyhow::{Context, Result, bail};
 use indexmap::IndexMap;
 use num_complex::Complex64;
-use pipeline::StageResources;
+use pipeline::{SampleRouteRanking, StageResources};
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict};
@@ -362,7 +362,7 @@ impl PreparedTarget {
             .map_err(|error| PyRuntimeError::new_err(format!("{error:#}")))
     }
 
-    #[pyo3(signature = (source, schemas, scalar_angle, seed, initial_layout, matrix_values=None, *, prefer_entangling_depth=false))]
+    #[pyo3(signature = (source, schemas, scalar_angle, seed, initial_layout, matrix_values=None, *, prefer_entangling_depth=false, verify_entangling_depth=true))]
     fn compile_device_circuit<'py>(
         &mut self,
         py: Python<'py>,
@@ -373,6 +373,7 @@ impl PreparedTarget {
         initial_layout: Option<Vec<u32>>,
         matrix_values: Option<&Bound<'py, PyAny>>,
         prefer_entangling_depth: bool,
+        verify_entangling_depth: bool,
     ) -> PyResult<PackedProgram<'py>> {
         let logical_width = source.getattr(pyo3::intern!(py, "n_wires"))?.extract()?;
         self.validate_layout(logical_width, initial_layout.as_deref())?;
@@ -386,12 +387,13 @@ impl PreparedTarget {
             false,
         )
         .map_err(|error| PyValueError::new_err(format!("{error:#}")))?;
-        let (output, layout, logical_width) = self.transpile_bound(
-            &input,
-            seed,
-            initial_layout.as_deref(),
-            prefer_entangling_depth,
-        )?;
+        let ranking = match (prefer_entangling_depth, verify_entangling_depth) {
+            (false, _) => SampleRouteRanking::SwapCount,
+            (true, false) => SampleRouteRanking::EstimatedDepth,
+            (true, true) => SampleRouteRanking::VerifiedDepth,
+        };
+        let (output, layout, logical_width) =
+            self.transpile_bound(&input, seed, initial_layout.as_deref(), ranking)?;
         let packed = pack_device_word(&output)
             .map_err(|error| PyRuntimeError::new_err(format!("{error:#}")))?;
         let (initial, final_layout) = logical_placements(&layout, logical_width);
@@ -423,7 +425,7 @@ impl PreparedTarget {
                 &self.target,
                 seed,
                 initial_layout.as_deref(),
-                false,
+                SampleRouteRanking::SwapCount,
             )?;
             if output.num_qubits() != self.width as usize
                 || output.num_clbits() != classical_width as usize
@@ -449,7 +451,12 @@ impl PreparedTarget {
         self.validate_layout(logical_width, initial_layout.as_deref())?;
         let input = circuit_data(logical_width, operations)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
-        self.transpile_bound(&input, seed, initial_layout.as_deref(), false)
+        self.transpile_bound(
+            &input,
+            seed,
+            initial_layout.as_deref(),
+            SampleRouteRanking::SwapCount,
+        )
     }
 
     fn validate_layout(&self, logical_width: u32, initial_layout: Option<&[u32]>) -> PyResult<()> {
@@ -478,17 +485,11 @@ impl PreparedTarget {
         input: &CircuitData,
         seed: u64,
         initial_layout: Option<&[u32]>,
-        prefer_entangling_depth: bool,
+        ranking: SampleRouteRanking,
     ) -> PyResult<(CircuitData, TranspileLayout, usize)> {
         let (output, layout, _) = self
             .resources
-            .transpile(
-                input,
-                &self.target,
-                seed,
-                initial_layout,
-                prefer_entangling_depth,
-            )
+            .transpile(input, &self.target, seed, initial_layout, ranking)
             .context("upstream static compilation failed")
             .map_err(|error| PyRuntimeError::new_err(format!("{error:#}")))?;
         if output.num_qubits() != self.width as usize {

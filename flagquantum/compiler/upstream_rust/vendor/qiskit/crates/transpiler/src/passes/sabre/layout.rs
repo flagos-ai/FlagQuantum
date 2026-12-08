@@ -12,6 +12,8 @@
 
 // FlagQuantum preserves the Qiskit trial stream and optionally scores emitted restoration.
 
+use std::sync::Arc;
+
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
@@ -39,8 +41,8 @@ use crate::target::{Target, TargetCouplingError};
 use super::dag::SabreDAG;
 use super::heuristic::Heuristic;
 use super::route::{
-    RoutingProblem, RoutingResult, RoutingTarget, TrialCost, swap_map, swap_map_trial,
-    swap_map_with_cost,
+    RoutingFinalists, RoutingProblem, RoutingResult, RoutingTarget, TrialCost, swap_map,
+    swap_map_finalists, swap_map_trial, swap_map_with_cost,
 };
 
 #[allow(clippy::too_many_arguments)]
@@ -117,6 +119,65 @@ pub fn sabre_layout_and_routing_with_cost(
     skip_routing: bool,
     cost: Option<&TrialCost<'_>>,
 ) -> PyResult<(DAGCircuit, NLayout, NLayout)> {
+    route_layout(
+        dag,
+        target,
+        heuristic,
+        max_iterations,
+        num_swap_trials,
+        num_random_trials,
+        seed,
+        partial_layouts,
+        skip_routing,
+        cost,
+        None,
+    )
+}
+
+pub type PhysicalSabreRoute = (DAGCircuit, NLayout, NLayout);
+
+#[allow(clippy::too_many_arguments)]
+pub fn sabre_layout_with_baseline(
+    dag: &mut DAGCircuit,
+    target: &Target,
+    heuristic: &Heuristic,
+    max_iterations: usize,
+    num_swap_trials: usize,
+    num_random_trials: usize,
+    seed: u64,
+    cost: &TrialCost<'_>,
+) -> PyResult<(PhysicalSabreRoute, Option<PhysicalSabreRoute>)> {
+    let mut baseline = None;
+    let preferred = route_layout(
+        dag,
+        target,
+        heuristic,
+        max_iterations,
+        num_swap_trials,
+        num_random_trials,
+        Some(seed),
+        Vec::new(),
+        false,
+        Some(cost),
+        Some(&mut baseline),
+    )?;
+    Ok((preferred, baseline))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn route_layout(
+    dag: &mut DAGCircuit,
+    target: &Target,
+    heuristic: &Heuristic,
+    max_iterations: usize,
+    num_swap_trials: usize,
+    num_random_trials: usize,
+    seed: Option<u64>,
+    partial_layouts: Vec<Vec<Option<PhysicalQubit>>>,
+    skip_routing: bool,
+    cost: Option<&TrialCost<'_>>,
+    baseline: Option<&mut Option<PhysicalSabreRoute>>,
+) -> PyResult<PhysicalSabreRoute> {
     let Some(num_physical_qubits) = target.num_qubits else {
         return Err(TranspilerError::new_err(
             "given 'Target' was not initialized with a qubit count",
@@ -219,54 +280,84 @@ pub fn sabre_layout_and_routing_with_cost(
             starting_layouts.extend(partial_layouts);
             add_heuristic_layouts(&mut starting_layouts, problem, allow_parallel);
             let num_layout_trials = starting_layouts.len();
-            let (_, result) = CondIterator::new(
+            let trials = CondIterator::new(
                 seeds(num_layout_trials),
                 allow_parallel && num_layout_trials > 1,
             )
-            .enumerate()
-            .map(|(index, seed)| {
-                (
-                    index,
-                    layout_trial(
-                        problem,
-                        seed,
-                        max_iterations,
-                        num_swap_trials,
-                        allow_parallel && num_swap_trials > 1,
-                        &starting_layouts[index],
-                        cost,
-                    ),
-                )
-            })
-            .min_by_key(|(index, result)| {
-                (
-                    cost.map_or_else(|| (result.swap_count(), 0), |cost| cost(result)),
-                    *index,
-                )
-            })
-            .expect("should have at least one layout trial");
-            let num_swaps = result.swap_count();
-            let out = dag.physical_empty_like_with_capacity(
-                num_physical_qubits,
-                dag.num_ops() + num_swaps,
-                dag.dag().edge_count() + 2 * num_swaps,
-                BlocksMode::Drop,
-            )?;
-            let qubit_fn = |q: PhysicalQubit| {
-                subset
-                    .as_deref()
-                    .map_or(q, |subset: &[PhysicalQubit]| subset[q.index()])
+            .enumerate();
+            let rebuild = |result: &RoutingResult<'_>| -> PyResult<PhysicalSabreRoute> {
+                let num_swaps = result.swap_count();
+                let out = dag.physical_empty_like_with_capacity(
+                    num_physical_qubits,
+                    dag.num_ops() + num_swaps,
+                    dag.dag().edge_count() + 2 * num_swaps,
+                    BlocksMode::Drop,
+                )?;
+                let qubit_fn = |q: PhysicalQubit| {
+                    subset
+                        .as_deref()
+                        .map_or(q, |subset: &[PhysicalQubit]| subset[q.index()])
+                };
+                let out = if skip_routing {
+                    out
+                } else {
+                    result.rebuild_onto(out, qubit_fn)?
+                };
+                Ok((
+                    out,
+                    expand_layout(num_physical_qubits as u32, &result.initial_layout, qubit_fn),
+                    expand_layout(num_physical_qubits as u32, &result.final_layout, qubit_fn),
+                ))
             };
-            let out = if skip_routing {
-                out
-            } else {
-                result.rebuild_onto(out, qubit_fn)?
-            };
-            Ok((
-                out,
-                expand_layout(num_physical_qubits as u32, &result.initial_layout, qubit_fn),
-                expand_layout(num_physical_qubits as u32, &result.final_layout, qubit_fn),
-            ))
+            if let (Some(cost), Some(baseline)) = (cost, baseline) {
+                let finalists = trials
+                    .map(|(index, seed)| {
+                        let initial = optimize_initial_layout(
+                            problem,
+                            seed,
+                            max_iterations,
+                            &starting_layouts[index],
+                        );
+                        swap_map_finalists(
+                            problem,
+                            &initial,
+                            seed,
+                            num_swap_trials,
+                            allow_parallel && num_swap_trials > 1,
+                            cost,
+                        )
+                        .at_layout(index)
+                    })
+                    .reduce_with(RoutingFinalists::merge)
+                    .expect("should have at least one layout trial");
+                if !Arc::ptr_eq(&finalists.baseline, &finalists.preferred) {
+                    *baseline = Some(rebuild(&finalists.baseline)?);
+                }
+                return rebuild(&finalists.preferred);
+            }
+            let (_, result) = trials
+                .map(|(index, seed)| {
+                    (
+                        index,
+                        layout_trial(
+                            problem,
+                            seed,
+                            max_iterations,
+                            num_swap_trials,
+                            allow_parallel && num_swap_trials > 1,
+                            &starting_layouts[index],
+                            cost,
+                        ),
+                    )
+                })
+                .min_by_key(|(index, result)| {
+                    (
+                        cost.map_or_else(|| (result.swap_count(), 0), |cost| cost(result)),
+                        *index,
+                    )
+                })
+                .expect("should have at least one layout trial");
+            rebuild(&result)
         }
         TargetSplit::Multiple(components) => {
             // The DAG needs splitting across multiple chips.  We can build an initial layout
@@ -430,6 +521,23 @@ fn layout_trial<'a>(
     starting_layout: &'_ [Option<PhysicalQubit>],
     cost: Option<&TrialCost<'_>>,
 ) -> RoutingResult<'a> {
+    let initial_layout = optimize_initial_layout(problem, seed, max_iterations, starting_layout);
+    swap_map_with_cost(
+        problem,
+        &initial_layout,
+        Some(seed),
+        num_swap_trials,
+        Some(run_swap_in_parallel),
+        cost,
+    )
+}
+
+fn optimize_initial_layout(
+    problem: RoutingProblem<'_>,
+    seed: u64,
+    max_iterations: usize,
+    starting_layout: &[Option<PhysicalQubit>],
+) -> NLayout {
     let num_physical_qubits: u32 = problem.target.neighbors.num_qubits().try_into().unwrap();
     let mut rng = Pcg64Mcg::seed_from_u64(seed);
 
@@ -475,7 +583,7 @@ fn layout_trial<'a>(
         });
     // Remap implicit ancillas to be assigned in numerical order.  This is pretty meaningless, but
     // ensures we have exact RNG compatibility with previous versions of Sabre.
-    let initial_layout = {
+    {
         let first_ancilla = problem.dag.num_qubits();
         let (mut virt_to_phys, mut phys_to_virt) = initial_layout.take();
         let ancillas = &mut virt_to_phys[first_ancilla..];
@@ -484,15 +592,7 @@ fn layout_trial<'a>(
             phys_to_virt[phys.index()] = VirtualQubit((first_ancilla + offset) as u32);
         }
         NLayout::from_vecs_unchecked(virt_to_phys, phys_to_virt)
-    };
-    swap_map_with_cost(
-        problem,
-        &initial_layout,
-        Some(seed),
-        num_swap_trials,
-        Some(run_swap_in_parallel),
-        cost,
-    )
+    }
 }
 
 fn compute_dense_starting_layout(

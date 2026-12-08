@@ -148,6 +148,7 @@ class _NativePreparedTarget(Protocol):
         matrix_values: Callable[[Instruction], _MatrixValues],
         *,
         prefer_entangling_depth: bool = False,
+        verify_entangling_depth: bool = True,
     ) -> tuple[bytes, list[int], list[int], float]: ...
 
 
@@ -386,6 +387,7 @@ class _PreparedNativeTopology:
         initial_layout: tuple[int, ...] | None,
         *,
         prefer_entangling_depth: bool = False,
+        verify_entangling_depth: bool = True,
     ) -> tuple[list[Instruction], tuple[int, ...], tuple[int, ...], float]:
         if type(seed) is not int or not 0 <= seed < 2**64:
             raise ValueError("compiler seed must be an unsigned 64-bit integer")
@@ -401,6 +403,7 @@ class _PreparedNativeTopology:
                     native_layout,
                     _upstream_matrix_values,
                     prefer_entangling_depth=prefer_entangling_depth,
+                    verify_entangling_depth=verify_entangling_depth,
                 )
             )
             initial = (
@@ -545,6 +548,7 @@ class _PreparedUpstreamCompiler(_PreparedNativeTopology):
         seed: int = 19,
         initial_layout: tuple[int, ...] | None = None,
         prefer_entangling_depth: bool = True,
+        verify_entangling_depth: bool = True,
     ) -> _UpstreamSampleCompilation:
         """Compile terminal samples for a device initialized to the all-zero state."""
         source = self._source_circuit(source)
@@ -555,6 +559,7 @@ class _PreparedUpstreamCompiler(_PreparedNativeTopology):
             seed,
             initial_layout,
             prefer_entangling_depth=prefer_entangling_depth,
+            verify_entangling_depth=verify_entangling_depth,
         )
         physical = _upstream_sample_program(
             source,
