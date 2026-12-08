@@ -317,3 +317,25 @@ def test_targetless_preserves_scalar_phase_without_a_bound_carrier() -> None:
         actual = fq.run(fq.Circuit.from_ir(compiled), inputs=inputs).statevector()
         expected = fq.run(source, inputs=inputs).statevector()
         torch.testing.assert_close(actual, expected, atol=1e-9, rtol=1e-9)
+
+
+def test_targetless_phase_uses_a_gate_off_the_critical_path() -> None:
+    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    source = fq.Circuit(4, dtype=torch.complex128)
+    source.rx(0, 0.3).h(0).ccx(0, 1, 2).ccx(2, 1, 0).h(3)
+    compiled = _compile_targetless(source)
+
+    assert sum(op.wires == (3,) for op in compiled) == 2
+    assert len(fq.Circuit.from_ir(compiled).layers()) == 3
+    for index in range(16):
+        prepare = tuple(
+            Instruction("x", (wire,)) for wire in range(4) if index & (1 << (3 - wire))
+        )
+        original = source.to_ir()
+        actual = fq.run(replace(compiled, instructions=prepare + compiled.instructions))
+        expected = fq.run(
+            replace(original, instructions=prepare + original.instructions)
+        )
+        torch.testing.assert_close(
+            actual.statevector(), expected.statevector(), atol=1e-9, rtol=1e-9
+        )

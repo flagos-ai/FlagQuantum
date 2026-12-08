@@ -22,6 +22,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict};
 use qiskit_circuit::bit::ShareableQubit;
 use qiskit_circuit::circuit_data::CircuitData;
+use qiskit_circuit::dag_circuit::DAGCircuit;
 use qiskit_circuit::instruction::Parameters;
 use qiskit_circuit::operations::{Operation, OperationRef, Param, StandardGate};
 use qiskit_circuit::parameter::parameter_expression::ParameterExpression;
@@ -527,6 +528,51 @@ fn append_phased_rotation(
     append_targetless_rotation(word, StandardGate::U, wire, &[theta, phi, last]);
 }
 
+fn phase_carrier(dag: &DAGCircuit) -> Option<usize> {
+    let mut layers = vec![0; dag.num_qubits()];
+    let mut forward = Vec::with_capacity(dag.num_ops());
+    for node in dag.topological_op_nodes(false) {
+        let op = dag[node].unwrap_operation();
+        let wires = dag.get_qargs(op.qubits);
+        let depth = 1 + wires
+            .iter()
+            .map(|wire| layers[wire.index()])
+            .max()
+            .unwrap_or(0);
+        for wire in wires {
+            layers[wire.index()] = depth;
+        }
+        forward.push((node, depth));
+    }
+
+    // The longest dependency path through a gate is its forward depth plus
+    // its downstream depth. Inserting one gate there adds one to that path.
+    layers.fill(0);
+    let mut best = None;
+    let mut shortest = usize::MAX;
+    for (node, depth) in forward.into_iter().rev() {
+        let op = dag[node].unwrap_operation();
+        let wires = dag.get_qargs(op.qubits);
+        let downstream = wires
+            .iter()
+            .map(|wire| layers[wire.index()])
+            .max()
+            .unwrap_or(0);
+        for wire in wires {
+            layers[wire.index()] = downstream + 1;
+        }
+        if depth + downstream <= shortest
+            && wires.len() == 1
+            && matches!(op.op.view(), OperationRef::StandardGate(_))
+            && !op.is_parameterized()
+        {
+            shortest = depth + downstream;
+            best = Some(node.index());
+        }
+    }
+    best
+}
+
 #[pyfunction]
 fn targetless_gate_names() -> &'static [&'static str] {
     get_standard_gate_names()
@@ -562,6 +608,11 @@ fn compile_targetless_circuit<'py>(
                     || (matches!(op.op.view(), OperationRef::StandardGate(StandardGate::R))
                         && !op.is_parameterized())
             });
+        let carrier = if phase.is_some() && !has_matrix {
+            phase_carrier(&dag)
+        } else {
+            None
+        };
         let mut preserved = preserved.into_iter();
         let mut word = Vec::with_capacity(dag.num_ops() * 17);
         for node in dag.topological_op_nodes(false) {
@@ -588,7 +639,7 @@ fn compile_targetless_circuit<'py>(
             let parameterized = instruction.is_parameterized();
             let tag = match instruction.op.view() {
                 OperationRef::StandardGate(gate) if gate != StandardGate::R || parameterized => {
-                    if !has_matrix && !parameterized && wires.len() == 1 {
+                    if carrier == Some(node.index()) {
                         if let Some(phase) = phase.take() {
                             let matrix = instruction
                                 .try_matrix()
