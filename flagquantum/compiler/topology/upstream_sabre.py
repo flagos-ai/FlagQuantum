@@ -15,6 +15,7 @@ from .coupling import CouplingMap
 from .routing_cost import _count_sabre_orientation_swaps, _TopologyCostModel
 from .sabre import (
     SabrePlan,
+    _NativeSabrePlan,
     _planning_coupling,
     _validated_layout,
     plan_restore_swaps,
@@ -35,6 +36,10 @@ class _PreparedSabre(Protocol):
         list[int],
         list[int],
     ]: ...
+
+    def restore_static_layout(
+        self, layout: tuple[int, ...], incumbent: int
+    ) -> list[tuple[int, int]] | None: ...
 
 
 _prepared_sabre = local()
@@ -89,11 +94,13 @@ def _plan_prepared_static_sabre(
     target: _PreparedSabre,
     operands: _Operands,
     initial_layout: tuple[int, ...] | None,
+    *,
+    restore_on: CouplingMap | None = None,
 ) -> SabrePlan:
     sequence, placements, swaps, offsets, anchors, initial, final = (
         target.route_static_plan(operands, 19, initial_layout)
     )
-    return SabrePlan(
+    fields = (
         tuple(sequence),
         tuple(map(tuple, placements)),
         tuple(swaps),
@@ -101,6 +108,22 @@ def _plan_prepared_static_sabre(
         tuple(anchors),
         tuple(initial),
         tuple(final),
+    )
+    plan = SabrePlan(*fields)
+    if restore_on is None:
+        return plan
+    restore = plan_restore_swaps(plan, restore_on)
+    if restore:
+        shorter = target.restore_static_layout(
+            plan.final_logical_to_physical, len(restore)
+        )
+        if shorter is not None:
+            anchor = plan.swap_anchors[0] if plan.swap_anchors else 0
+            restore = tuple((left, right, anchor) for left, right in shorter)
+    return _NativeSabrePlan(
+        *fields,
+        _restore_topology=(restore_on.n_qubits, restore_on.edges),
+        _restoration=restore,
     )
 
 
@@ -127,7 +150,7 @@ def _plan_upstream_sabre_candidate(
     prepared = _prepare_static_sabre(program, coupling)
     if prepared is None:
         return None
-    fixed = _plan_prepared_static_sabre(*prepared, identity)
+    fixed = _plan_prepared_static_sabre(*prepared, identity, restore_on=coupling)
     if strategy != "sabre_layout":
         return fixed
 
@@ -143,5 +166,5 @@ def _plan_upstream_sabre_candidate(
     fixed_cost = cost(fixed)
     if fixed_cost == 0:
         return fixed
-    searched = _plan_prepared_static_sabre(*prepared, None)
+    searched = _plan_prepared_static_sabre(*prepared, None, restore_on=coupling)
     return searched if cost(searched) < fixed_cost else fixed

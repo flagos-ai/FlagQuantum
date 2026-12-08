@@ -158,6 +158,10 @@ def plan_restore_swaps(
             qubits.
     """
 
+    # Native plans price the same restore that will be emitted.
+    if getattr(plan, "_restore_topology", None) == (coupling.n_qubits, coupling.edges):
+        return getattr(plan, "_restoration")
+
     replayed = tuple(
         (plan.swaps[index][0], plan.swaps[index][1], plan.swap_anchors[index])
         for index in range(len(plan.swaps) - 1, -1, -1)

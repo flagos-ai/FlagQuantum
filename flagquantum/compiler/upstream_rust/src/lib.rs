@@ -9,6 +9,7 @@ mod feedback;
 mod feedback_predicate;
 mod feedback_store;
 mod fixed_layout;
+mod layout_restore;
 mod manual_sabre;
 mod matrix_input;
 mod pipeline;
@@ -289,6 +290,15 @@ impl PreparedTarget {
             initial_layout,
         )
         .map_err(|error| PyValueError::new_err(format!("{error:#}")))
+    }
+
+    fn restore_static_layout(
+        &self,
+        layout: Vec<u32>,
+        incumbent: usize,
+    ) -> PyResult<Option<Vec<(u32, u32)>>> {
+        layout_restore::find_shorter(&self.target, self.width, &layout, incumbent)
+            .map_err(|error| PyValueError::new_err(format!("{error:#}")))
     }
 
     #[pyo3(signature = (operations, seed, logical_width=None, initial_layout=None))]

@@ -127,6 +127,12 @@ class SabrePlan:
     final_logical_to_physical: tuple[int, ...]
 
 
+@dataclass(frozen=True)
+class _NativeSabrePlan(SabrePlan):
+    _restore_topology: tuple[int, tuple[tuple[int, int], ...]]
+    _restoration: tuple[tuple[int, int, int], ...]
+
+
 #: The opcode that writes classical state, the metadata key naming the bit it
 #: writes, and the two spellings a classical condition reads bits with. No other
 #: instruction in the IR writes a classical bit, so a program without a

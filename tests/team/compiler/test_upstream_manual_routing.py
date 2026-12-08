@@ -119,3 +119,47 @@ def test_manual_layout_search_rejects_disconnected_graph_before_native_search() 
     target = PreparedTarget(4, ((0, 1), (1, 0), (2, 3), (3, 2)), ("cx",))
     with pytest.raises(ValueError, match="requires a connected topology"):
         target.route_static_plan([(0, 3)], 19)
+
+
+def test_native_restore_cost_and_emission_use_the_same_shortest_swap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.compiler.topology.layout_restore import restore_swaps
+    from flagquantum.compiler.topology.upstream_sabre import (
+        _plan_prepared_static_sabre,
+        _prepare_static_sabre,
+    )
+
+    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    topology = CouplingMap(4, ((0, 1), (0, 3), (1, 2), (2, 3)))
+    source = fq.Circuit(4, dtype=torch.complex128).h(2).to_ir()
+    layout = (0, 1, 3, 2)
+    assert len(restore_swaps(layout, topology)) == 5
+    prepared = _prepare_static_sabre(source, topology)
+    assert prepared is not None
+    target, _ = prepared
+    assert target.restore_static_layout(layout, 1) is None
+
+    def choose(program, model, strategy, **_options):
+        assert program.instructions == source.instructions
+        assert strategy == "sabre_layout"
+        return _plan_prepared_static_sabre(
+            *prepared, layout, restore_on=model.weak_coupling
+        )
+
+    monkeypatch.setattr(routing_strategy, "_plan_sabre_candidate", choose)
+    monkeypatch.setattr(routing_emission, "_plan_sabre_candidate", choose)
+    estimate = routing_strategy.estimate_routing_cost(
+        source, topology, strategy="sabre_layout"
+    )
+    compiled = compile(
+        source, coupling_map=topology, routing_strategy="sabre_layout", optimize=False
+    )
+
+    assert estimate.planned_inserted_swap_count == 1
+    assert compiled.metadata["routing"]["inserted_swap_count"] == 1
+    assert [(op.name, op.wires) for op in compiled] == [("h", (3,)), ("swap", (2, 3))]
+    assert compiled.instructions[-1].metadata["routing_phase"] == "final_restore"
+    torch.testing.assert_close(
+        fq.run(compiled).statevector(), fq.run(source).statevector()
+    )
