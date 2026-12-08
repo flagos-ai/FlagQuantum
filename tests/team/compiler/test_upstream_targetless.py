@@ -45,6 +45,71 @@ def test_targetless_compilation_preserves_phase_and_wire_order(
     torch.testing.assert_close(actual, expected, atol=1e-9, rtol=1e-9)
 
 
+@pytest.mark.parametrize("explicit", [False, True])
+def test_public_targetless_optimization_uses_the_installed_native_pipeline(
+    monkeypatch: pytest.MonkeyPatch,
+    explicit: bool,
+) -> None:
+    pytest.importorskip("flagquantum.compiler._native_compiler")
+    source = fq.Circuit(3, dtype=torch.complex128).h(0).cx(0, 2).h(1).h(1)
+    source.rz(2, 0.17).x(0).x(0)
+    if explicit:
+        monkeypatch.setenv("FQ_RUST_STATIC_PIPELINE", "sabre")
+    else:
+        monkeypatch.delenv("FQ_RUST_STATIC_PIPELINE", raising=False)
+
+    with patch.object(
+        pipeline,
+        "_optimize_to_fixed_point",
+        side_effect=AssertionError(
+            "installed optimize() should use the native pipeline"
+        ),
+    ):
+        optimized = pipeline.optimize(source)
+
+    assert optimized.metadata["optimization"] == {"level": 2}
+    assert (
+        optimized.metadata["runtime_config"]
+        == pipeline._lower_source(source)[0].metadata["runtime_config"]
+    )
+    torch.testing.assert_close(
+        fq.run(fq.Circuit.from_ir(optimized)).statevector(),
+        fq.run(source).statevector(),
+        atol=1e-9,
+        rtol=1e-9,
+    )
+
+
+def test_public_targetless_optimization_runs_admitted_passes_in_the_native_path(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pytest.importorskip("flagquantum.compiler._native_compiler")
+    monkeypatch.setenv("FQ_RUST_STATIC_PIPELINE", "sabre")
+    source = fq.Circuit(2).x(0).x(0).h(1).to_ir()
+    rounds: list[tuple[str, ...]] = []
+
+    def observe(program: CircuitIR) -> CircuitIR:
+        rounds.append(tuple(op.name for op in program))
+        return program
+
+    with patch.object(
+        pipeline,
+        "_optimize_to_fixed_point",
+        side_effect=AssertionError(
+            "admitted passes should use the native fixed-point path"
+        ),
+    ):
+        optimized = pipeline.optimize(source, passes={"example.observe": observe})
+
+    assert rounds == [("h",), ("h",)]
+    assert optimized.metadata["admitted_passes"] == ["example.observe"]
+    assert (
+        optimized.metadata["runtime_config"]
+        == pipeline._lower_source(source)[0].metadata["runtime_config"]
+    )
+    assert [op.name for op in optimized] == ["h"]
+
+
 def test_targetless_compilation_preserves_asymmetric_custom_matrix() -> None:
     pytest.importorskip("flagquantum.compiler._native_compiler")
     matrix = torch.tensor(
@@ -1284,3 +1349,124 @@ def test_static_targetless_merged_rotation_keeps_source_order(
         assert phi.grad == pytest.approx(1.0)
     else:
         assert merged == pytest.approx(0.3)
+
+
+@pytest.mark.parametrize("pair", [("csx", "csxdg"), ("iswap", "iswapdg")])
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("level", [1, 2])
+def test_native_cancels_source_adjoints_across_disjoint_wires(
+    pair: tuple[str, str], reverse: bool, level: int
+) -> None:
+    pytest.importorskip("flagquantum.compiler._native_compiler")
+    first, second = reversed(pair) if reverse else pair
+    survivor = Instruction("h", (1,))
+    source = CircuitIR(
+        3, (Instruction(first, (2, 0)), survivor, Instruction(second, (2, 0)))
+    )
+    compiled = _compile_targetless(source, optimization_level=level)
+    assert [(op.name, op.wires) for op in compiled] == [("h", (1,))]
+
+
+def test_native_does_not_cancel_controlled_adjoints_with_reversed_operands() -> None:
+    pytest.importorskip("flagquantum.compiler._native_compiler")
+    source = CircuitIR(
+        2,
+        (Instruction("csx", (1, 0)), Instruction("csxdg", (0, 1))),
+        dtype="complex128",
+    )
+    compiled = _compile_targetless(source, optimization_level=1)
+    prepare = (Instruction("x", (1,)),)
+    expected = fq.run(
+        fq.Circuit.from_ir(replace(source, instructions=prepare + source.instructions))
+    ).statevector()
+    actual = fq.run(
+        fq.Circuit.from_ir(
+            replace(compiled, instructions=prepare + compiled.instructions)
+        )
+    ).statevector()
+    probe = torch.tensor([0, 1, 0, 0], dtype=torch.complex128)
+    assert not torch.allclose(expected, probe)
+    torch.testing.assert_close(actual, expected, atol=1e-12, rtol=0)
+
+
+def test_native_unmatched_inverse_becomes_an_opaque_unitary() -> None:
+    pytest.importorskip("flagquantum.compiler._native_compiler")
+    inverse = Instruction("csxdg", (2, 0))
+    source = CircuitIR(3, (inverse,), dtype="complex128")
+
+    optimized = _compile_targetless(source, optimization_level=1)
+
+    (opaque,) = optimized
+    assert opaque.name == "unitary"
+    assert opaque.wires == inverse.wires
+    assert opaque.matrix is not None
+    assert not any(key.startswith("order:") for key in opaque.metadata)
+    restored = CircuitIR.from_json(optimized.to_json())
+    torch.testing.assert_close(
+        fq.run(restored).statevector(),
+        fq.run(source).statevector(),
+        atol=1e-12,
+        rtol=0,
+    )
+
+
+def test_native_unmatched_inverses_preserve_an_opaque_custom_matrix() -> None:
+    pytest.importorskip("flagquantum.compiler._native_compiler")
+    matrix = torch.tensor(
+        [[0, 1, 0, 0], [1, 0, 0, 0], [0, 0, 1, 0], [0, 0, 0, -1]],
+        dtype=torch.complex128,
+    )
+    opaque = Instruction("unitary", (1, 0), matrix=matrix)
+    source = CircuitIR(
+        2,
+        (Instruction("iswap", (1, 0)), opaque, Instruction("iswapdg", (1, 0))),
+        dtype="complex128",
+    )
+
+    optimized = _compile_targetless(source, optimization_level=1)
+
+    assert optimized.instructions[1].matrix is not None
+    torch.testing.assert_close(optimized.instructions[1].matrix, opaque.matrix)
+    restored = CircuitIR.from_json(optimized.to_json())
+    torch.testing.assert_close(
+        fq.run(restored).statevector(),
+        fq.run(source).statevector(),
+        atol=1e-12,
+        rtol=0,
+    )
+
+
+def test_native_cancels_conditioned_adjoints_without_changing_readout() -> None:
+    from flagquantum.compiler.construction.dynamic import (
+        conditional_instruction,
+        measurement_instruction,
+    )
+
+    pytest.importorskip("flagquantum.compiler._native_compiler")
+    source = CircuitIR(
+        3,
+        (
+            Instruction("h", (0,)),
+            Instruction("h", (2,)),
+            measurement_instruction(0, classical_bit=0),
+            conditional_instruction("csx", (2, 1), classical_bit=0),
+            Instruction("x", (0,)),
+            conditional_instruction("csxdg", (2, 1), classical_bit=0),
+            measurement_instruction(2, classical_bit=2),
+        ),
+        dtype="complex128",
+    )
+
+    optimized = _compile_targetless(source, optimization_level=1)
+
+    assert not any(op.name in {"csx", "csxdg"} for op in optimized)
+    options = fq.ExecutionOptions(seed=19)
+    expected = fq.run(source, shots=64, options=options)
+    actual = fq.run(optimized, shots=64, options=options)
+    torch.testing.assert_close(actual.samples, expected.samples, atol=0, rtol=0)
+    torch.testing.assert_close(
+        actual.measurements[1].value,
+        expected.measurements[1].value,
+        atol=0,
+        rtol=0,
+    )

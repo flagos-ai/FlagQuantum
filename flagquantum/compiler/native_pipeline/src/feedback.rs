@@ -44,6 +44,106 @@ pub enum FeedbackOp {
 
 pub type FeedbackWord = Vec<(Option<feedback_predicate::Predicate>, Vec<FeedbackOp>)>;
 
+fn retained_inverse(op: &FeedbackOp) -> Option<(&str, &[u32], bool)> {
+    let FeedbackOp::Gate(((opcode, wires, angles), None)) = op else {
+        return None;
+    };
+    if !angles.is_empty() {
+        return None;
+    }
+    let (gate, inverse) = match opcode.as_str() {
+        "csx" => ("csx", false),
+        "csxdg" => ("csx", true),
+        "iswap" => ("iswap", false),
+        "iswapdg" => ("iswap", true),
+        _ => return None,
+    };
+    Some((gate, wires, inverse))
+}
+
+fn feedback_wires(op: &FeedbackOp) -> Option<&[u32]> {
+    match op {
+        FeedbackOp::Gate(((_, wires, _), _)) | FeedbackOp::Matrix((wires, _)) => Some(wires),
+        FeedbackOp::Store(_) | FeedbackOp::Passthrough(_) => None,
+    }
+}
+
+fn blocks_retained_inverse_cancellation(op: &FeedbackOp, wires: &[u32]) -> bool {
+    match op {
+        // Predicates are sampled when their branch executes. Any operation
+        // that can mutate classical state between branches is a barrier.
+        FeedbackOp::Store(_) => true,
+        FeedbackOp::Gate(((opcode, _, _), Some(_))) if opcode == "measure" => true,
+        // Passthrough placeholders preserve pass positions and have no local
+        // quantum semantics beyond the compiled operation they represent.
+        FeedbackOp::Passthrough(_) => true,
+        _ => feedback_wires(op).is_some_and(|operands| {
+            operands
+                .iter()
+                .any(|operand| wires.iter().any(|wire| wire == operand))
+        }),
+    }
+}
+
+/// Cancel inverse pairs that Qiskit represents as adjacent control-flow blocks.
+///
+/// Each feedback predicate becomes a separate `IfElse` block before routing.
+/// The block-local DAG cannot see that identical predicates on the same
+/// operands form an inverse pair. This normalization removes the pair while
+/// treating quantum operations on unrelated wires as commuting and every
+/// intervening classical write as a barrier.
+pub fn cancel_retained_inverses(word: &mut FeedbackWord) {
+    loop {
+        let mut cancelled = false;
+        'pairs: for left_index in 0..word.len() {
+            let (Some(left_predicate), [left]) = (&word[left_index].0, &word[left_index].1[..])
+            else {
+                continue;
+            };
+            let Some((left_gate, left_wires, left_inverse)) = retained_inverse(left) else {
+                continue;
+            };
+            for right_index in left_index + 1..word.len() {
+                let (right_predicate, right_operations) = &word[right_index];
+                let Some((right_gate, right_wires, right_inverse)) =
+                    right_operations.first().and_then(|right| {
+                        (right_operations.len() == 1)
+                            .then(|| retained_inverse(right))
+                            .flatten()
+                    })
+                else {
+                    let blocked = right_operations
+                        .iter()
+                        .any(|op| blocks_retained_inverse_cancellation(op, left_wires));
+                    if blocked {
+                        break;
+                    }
+                    continue;
+                };
+                if right_predicate.as_ref() == Some(left_predicate)
+                    && left_gate == right_gate
+                    && left_wires == right_wires
+                    && left_inverse != right_inverse
+                {
+                    word.remove(right_index);
+                    word.remove(left_index);
+                    cancelled = true;
+                    break 'pairs;
+                }
+                if right_operations
+                    .iter()
+                    .any(|op| blocks_retained_inverse_cancellation(op, left_wires))
+                {
+                    break;
+                }
+            }
+        }
+        if !cancelled {
+            return;
+        }
+    }
+}
+
 #[pyclass]
 struct IfElseCapability;
 
@@ -81,6 +181,7 @@ fn push_gate(
     opcode: &str,
     wires: Vec<u32>,
     angles: Vec<FeedbackAngle>,
+    retain_inverse: bool,
 ) -> Result<()> {
     let qubits = wires.into_iter().map(Qubit).collect::<Vec<_>>();
     let params = angles
@@ -90,10 +191,10 @@ fn push_gate(
             FeedbackAngle::Symbol((slot,)) => deferred_angle(slot),
         })
         .collect::<Vec<_>>();
-    push_gate_parameters(circuit, opcode, &qubits, &params)
+    push_gate_parameters(circuit, opcode, &qubits, &params, retain_inverse)
 }
 
-fn push(circuit: &mut CircuitData, op: FeedbackOp) -> Result<()> {
+fn push(circuit: &mut CircuitData, op: FeedbackOp, retain_inverse: bool) -> Result<()> {
     match op {
         FeedbackOp::Passthrough((position,)) => push_passthrough(circuit, position)?,
         FeedbackOp::Gate(((opcode, wires, angles), dest)) => match (opcode.as_str(), dest) {
@@ -122,7 +223,7 @@ fn push(circuit: &mut CircuitData, op: FeedbackOp) -> Result<()> {
                     &[],
                 )?;
             }
-            (_, None) => push_gate(circuit, &opcode, wires, angles)?,
+            (_, None) => push_gate(circuit, &opcode, wires, angles, retain_inverse)?,
             _ => bail!("invalid classical destination in feedback circuit"),
         },
         FeedbackOp::Store(assignment) => {
@@ -137,7 +238,12 @@ fn push(circuit: &mut CircuitData, op: FeedbackOp) -> Result<()> {
     Ok(())
 }
 
-pub fn pack(width: u32, classical_width: u32, word: FeedbackWord) -> Result<CircuitData> {
+pub fn pack(
+    width: u32,
+    classical_width: u32,
+    word: FeedbackWord,
+    retain_inverse: bool,
+) -> Result<CircuitData> {
     let clbits = (0..classical_width)
         .map(|_| ShareableClbit::new_anonymous())
         .collect::<Vec<_>>();
@@ -190,6 +296,7 @@ pub fn pack(width: u32, classical_width: u32, word: FeedbackWord) -> Result<Circ
                         push(
                             &mut block,
                             FeedbackOp::Gate(((opcode, local_wires, angles), dest.map(local_bit))),
+                            retain_inverse,
                         )?;
                     }
                     FeedbackOp::Matrix((wires, values)) => {
@@ -208,6 +315,7 @@ pub fn pack(width: u32, classical_width: u32, word: FeedbackWord) -> Result<Circ
                                 local_bit(target),
                                 constant,
                             )),
+                            retain_inverse,
                         )?;
                     }
                 }
@@ -228,7 +336,7 @@ pub fn pack(width: u32, classical_width: u32, word: FeedbackWord) -> Result<Circ
             )?;
         } else {
             for operation in operations {
-                push(&mut circuit, operation)?;
+                push(&mut circuit, operation, retain_inverse)?;
             }
         }
     }

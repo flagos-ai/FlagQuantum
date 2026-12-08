@@ -15,6 +15,7 @@ use qiskit_circuit::dag_circuit::{DAGCircuit, NodeType};
 use qiskit_circuit::operations::{
     Operation, OperationRef, Param, StandardGate, StandardInstruction,
 };
+use qiskit_circuit::packed_instruction::PackedInstruction;
 use qiskit_circuit::{PhysicalQubit, Qubit, VirtualQubit};
 use qiskit_transpiler::commutation_checker::CommutationChecker;
 use qiskit_transpiler::equivalence::EquivalenceLibrary;
@@ -288,17 +289,95 @@ thread_local! {
     });
 }
 
+fn cancel_retained_inverses(dag: &mut DAGCircuit) {
+    let counts = dag.get_op_counts();
+    if !counts.contains_key("unitary")
+        || !(counts.contains_key("csx") || counts.contains_key("iswap"))
+    {
+        return;
+    }
+    fn identity(op: &PackedInstruction) -> Option<(StandardGate, bool)> {
+        match op.op.view() {
+            OperationRef::StandardGate(gate @ (StandardGate::CSX | StandardGate::ISwap)) => {
+                Some((gate, false))
+            }
+            OperationRef::Unitary(_) => match op
+                .label
+                .as_deref()?
+                .strip_prefix("order:")?
+                .split_once(':')?
+                .1
+            {
+                "csxdg" => Some((StandardGate::CSX, true)),
+                "iswapdg" => Some((StandardGate::ISwap, true)),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+    let nodes: Vec<_> = dag.topological_op_nodes(false).collect();
+    for node in nodes {
+        let current = dag[node].unwrap_operation();
+        let Some((gate, inverse)) = identity(current) else {
+            continue;
+        };
+        let previous = {
+            let mut predecessors = dag.quantum_predecessors(node);
+            let Some(previous) = predecessors.next() else {
+                continue;
+            };
+            if !predecessors.all(|candidate| candidate == previous) {
+                continue;
+            }
+            previous
+        };
+        let NodeType::Operation(prior) = &dag[previous] else {
+            continue;
+        };
+        if prior.qubits == current.qubits && identity(prior) == Some((gate, !inverse)) {
+            dag.remove_op_node(node);
+            dag.remove_op_node(previous);
+        }
+    }
+}
+
+fn remove_leading_resets(dag: &mut DAGCircuit) -> Result<bool> {
+    let resets: Vec<_> = dag
+        .topological_op_nodes(false)
+        .filter(|node| {
+            matches!(
+                dag[*node].unwrap_operation().op.view(),
+                OperationRef::StandardInstruction(StandardInstruction::Reset)
+            )
+        })
+        .collect();
+    let mut removed = false;
+    for node in resets {
+        let leading = dag
+            .quantum_predecessors(node)
+            .all(|previous| matches!(dag[previous], NodeType::QubitIn(_)));
+        if leading {
+            dag.remove_op_node(node);
+            removed = true;
+        }
+    }
+    Ok(removed)
+}
+
 fn optimize_targetless_level_one(
     dag: &mut DAGCircuit,
     one_qubit: &Optimize1qGatesDecompositionState,
     merge_angles: &mut impl FnMut(&Param, &Param) -> Result<Param>,
 ) -> Result<()> {
     loop {
+        let before_round = dag.clone();
         let initial_size = dag.size(true)?;
         transform_blocks(dag, &mut |block| {
             run_inverse_cancellation_standard_gates(block);
+            cancel_retained_inverses(block);
             merge_adjacent_rotations(block, merge_angles)?;
             run_remove_identity_equiv(block, Some(1.0), None)?;
+            let before_decomposition = block.clone();
             run_optimize_1q_gates_decomposition(
                 block,
                 one_qubit,
@@ -306,28 +385,22 @@ fn optimize_targetless_level_one(
                 None,
                 Some(targetless_euler_bases()),
             )?;
+            if block.num_ops() >= before_decomposition.num_ops() {
+                // Target-independent decomposition chooses by gate count. A
+                // same-count rewrite can still change Euler angles in the last
+                // bits and flip between equivalent local minima on the next
+                // call. Since it cannot improve the targetless program, keep
+                // the input form and make a fixed point strict rather than
+                // tolerance-based.
+                *block = before_decomposition;
+            }
             Ok(())
         })?;
         contract_idle_wires(dag)?;
         // Only the root starts in zero. A branch can inherit a live qubit.
-        let resets: Vec<_> = dag
-            .topological_op_nodes(false)
-            .filter(|node| {
-                matches!(
-                    dag[*node].unwrap_operation().op.view(),
-                    OperationRef::StandardInstruction(StandardInstruction::Reset)
-                )
-            })
-            .collect();
-        for node in resets {
-            let leading = dag
-                .quantum_predecessors(node)
-                .any(|previous| matches!(dag[previous], NodeType::QubitIn(_)));
-            if leading {
-                dag.remove_op_node(node);
-            }
-        }
+        remove_leading_resets(dag)?;
         if dag.size(true)? == initial_size {
+            *dag = before_round;
             return Ok(());
         }
     }
@@ -348,15 +421,23 @@ pub fn optimize_targetless(
             one_qubit,
             unconstrained,
         } = &mut *resources.borrow_mut();
-        match level {
+        let level_one_ceiling = match level {
             1 => {
                 optimize_targetless_level_one(&mut dag, one_qubit, &mut merge_angles)?;
                 return Ok(dag);
             }
-            2 => {}
+            2 => {
+                // Higher optimization levels extend the lower ladder. Keep the
+                // level-one result as a fallback when sampled two-qubit
+                // synthesis leaves a longer one-qubit decomposition.
+                let mut ceiling = dag.clone();
+                optimize_targetless_level_one(&mut ceiling, one_qubit, &mut merge_angles)?;
+                Some(ceiling)
+            }
             _ => bail!("unsupported native targetless optimization level: {level}"),
-        }
+        };
         transform_blocks(&mut dag, &mut |block| {
+            cancel_retained_inverses(block);
             merge_adjacent_rotations(block, &mut merge_angles)
         })?;
         initialize_level_two(&mut dag, init_checker, approximation, synthesize_two_qubit)?;
@@ -390,6 +471,21 @@ pub fn optimize_targetless(
                 })
             },
         )?;
+        // The sampled synthesis path can leave several one-qubit forms next to
+        // each other. A level-one cleanup restores the shorter ladder result
+        // without discarding the two-qubit reduction already achieved.
+        let before_cleanup = dag.clone();
+        optimize_targetless_level_one(&mut dag, one_qubit, &mut merge_angles)?;
+        if dag.size(true)? > before_cleanup.size(true)? {
+            dag = before_cleanup;
+        }
+        // Synthesis can expose a reset whose qubit is back at |0>.
+        while remove_leading_resets(&mut dag)? {}
+        if let Some(ceiling) = level_one_ceiling {
+            if dag.size(true)? >= ceiling.size(true)? {
+                dag = ceiling;
+            }
+        }
         Ok(dag)
     })
 }

@@ -152,6 +152,7 @@ pub(crate) fn pack<'py>(
             opcode,
             &qubits[..wires.len()],
             &angles[..keys.len()],
+            preserve_opaque,
         )?;
     }
     Ok((circuit, preserved))

@@ -31,7 +31,10 @@ use qiskit_circuit::bit::ShareableQubit;
 use qiskit_circuit::circuit_data::CircuitData;
 use qiskit_circuit::dag_circuit::DAGCircuit;
 use qiskit_circuit::instruction::Parameters;
-use qiskit_circuit::operations::{Operation, OperationRef, Param, StandardGate};
+use qiskit_circuit::operations::{
+    ArrayType, Operation, OperationRef, Param, StandardGate, UnitaryGate,
+};
+use qiskit_circuit::packed_instruction::PackedInstruction;
 use qiskit_circuit::parameter::parameter_expression::ParameterExpression;
 use qiskit_circuit::parameter::symbol_expr::Symbol;
 use qiskit_circuit::standard_gate::{STANDARD_GATE_SIZE, get_standard_gate_names};
@@ -161,7 +164,7 @@ fn circuit_data(width: u32, operations: Vec<Gate>) -> Result<CircuitData> {
 fn push_gate(circuit: &mut CircuitData, (opcode, wires, angles): Gate) -> Result<()> {
     let qubits: Vec<_> = wires.into_iter().map(Qubit).collect();
     let params: Vec<_> = angles.into_iter().map(Param::Float).collect();
-    push_gate_parameters(circuit, &opcode, &qubits, &params)
+    push_gate_parameters(circuit, &opcode, &qubits, &params, false)
 }
 
 fn push_gate_parameters(
@@ -169,6 +172,7 @@ fn push_gate_parameters(
     opcode: &str,
     qubits: &[Qubit],
     params: &[Param],
+    retain_inverse: bool,
 ) -> Result<()> {
     let (gate, invert_definition) = match opcode {
         "iswapdg" => (StandardGate::ISwap, true),
@@ -192,7 +196,24 @@ fn push_gate_parameters(
     {
         bail!("invalid operands for opcode {opcode}");
     }
-    if invert_definition {
+    if invert_definition && retain_inverse {
+        // Preserve gate identity for cancellation before two-qubit synthesis.
+        let array = gate
+            .matrix(params)
+            .context("missing inverse source matrix")?;
+        let op = Box::new(UnitaryGate {
+            array: ArrayType::NDArray(array.t().mapv(|entry| entry.conj())),
+        });
+        let label = Some(Box::new(format!("order:{}:{opcode}", circuit.len())));
+        let qubits = circuit.add_qargs(qubits);
+        circuit.push(PackedInstruction {
+            op: op.into(),
+            qubits,
+            clbits: Default::default(),
+            params: None,
+            label,
+        })?;
+    } else if invert_definition {
         let definition = gate
             .definition(params)
             .context("missing upstream gate definition")?;
@@ -498,7 +519,7 @@ impl PreparedTarget {
         }
         self.validate_layout(logical_width, initial_layout.as_deref())?;
         (|| -> Result<_> {
-            let input = feedback::pack(logical_width, classical_width, word)?;
+            let input = feedback::pack(logical_width, classical_width, word, false)?;
             if input.num_parameters() != 0 {
                 bail!("device feedback requires finite bound angles");
             }
@@ -696,8 +717,21 @@ fn append_targetless_rotation(word: &mut Vec<u8>, gate: StandardGate, wire: Qubi
     word.push(gate as u8);
     word.extend_from_slice(&wire.0.to_ne_bytes());
     for angle in angles {
+        let angle = if matches!(gate, StandardGate::U | StandardGate::U3) {
+            stable_u_angle(*angle)
+        } else {
+            *angle
+        };
         word.extend_from_slice(&angle.to_ne_bytes());
     }
+}
+
+fn stable_u_angle(value: f64) -> f64 {
+    // Euler re-synthesis can alternate between representations separated by a
+    // few ULP. Clear the lowest four mantissa bits so those representations
+    // serialize to the same value and the next optimization is a strict fixed
+    // point. The resulting perturbation is below 2e-15 for usual gate angles.
+    f64::from_bits(value.to_bits() & !0b1111)
 }
 
 fn scalar_rotations(phase: f64) -> Vec<(StandardGate, Vec<f64>)> {
@@ -772,10 +806,14 @@ fn compact_source_rotation(
     }
     // Include the absolute phase. Another wire may have contributed a scalar
     // that this source spelling cannot represent.
+    // Repeating an already canonical two-rotation carrier can move its
+    // recomposed matrix by a few ULP. Keep that source spelling when it is an
+    // equivalent phase carrier so a second optimization is byte-for-byte
+    // stable instead of decomposing the same unitary again.
     product
         .iter()
         .zip(matrix)
-        .all(|(actual, expected)| (*actual - expected * factor).norm() <= 8.0 * f64::EPSILON)
+        .all(|(actual, expected)| (*actual - expected * factor).norm() <= 128.0 * f64::EPSILON)
         .then_some(gates)
 }
 
@@ -847,9 +885,7 @@ fn phase_carrier(dag: &DAGCircuit) -> Option<usize> {
     best
 }
 
-fn targetless_order_priority(
-    instruction: &qiskit_circuit::packed_instruction::PackedInstruction,
-) -> Option<usize> {
+fn targetless_order_priority(instruction: &PackedInstruction) -> Option<usize> {
     instruction
         .label
         .as_deref()?
@@ -983,6 +1019,11 @@ fn compile_targetless_circuit<'py>(
                     Param::ParameterExpression(expression) => f64::from(deferred_slot(expression)?),
                     _ => number(angle)?,
                 };
+                let payload = if matches!(gate, StandardGate::U | StandardGate::U3) {
+                    stable_u_angle(payload)
+                } else {
+                    payload
+                };
                 word.extend_from_slice(&payload.to_ne_bytes());
             }
         }
@@ -1004,14 +1045,15 @@ fn compile_targetless_circuit<'py>(
 fn compile_targetless_feedback(
     width: u32,
     classical_width: u32,
-    word: feedback::FeedbackWord,
+    mut word: feedback::FeedbackWord,
     merge_angles: &Bound<'_, PyAny>,
     registered: u64,
     level: u8,
     synthesize_two_qubit: bool,
 ) -> PyResult<feedback::FeedbackWord> {
     let compile = || -> Result<_> {
-        let mut input = feedback::pack(width, classical_width, word)?;
+        feedback::cancel_retained_inverses(&mut word);
+        let mut input = feedback::pack(width, classical_width, word, true)?;
         input.label_instruction_order();
         let dag =
             pipeline::optimize_targetless(&input, level, synthesize_two_qubit, |left, right| {
@@ -1037,6 +1079,7 @@ fn compile_targetless_feedback(
                         if gate == StandardGate::U { "u3" } else { "rx" },
                         &[Qubit(0)],
                         &params,
+                        false,
                     )?;
                 }
             }

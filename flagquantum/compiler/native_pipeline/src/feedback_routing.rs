@@ -25,7 +25,7 @@ pub fn route(
     seed: u64,
 ) -> Result<RoutedFeedback> {
     let count: usize = word.iter().map(|(_, steps)| steps.len()).sum();
-    let circuit = feedback::pack(width, classical_width, word)?;
+    let circuit = feedback::pack(width, classical_width, word, false)?;
     let mut circuit = DAGCircuit::from_circuit_data(&circuit, false, None, None)?;
     let mut position = 0;
     label_sources(&mut circuit, &mut position)?;
