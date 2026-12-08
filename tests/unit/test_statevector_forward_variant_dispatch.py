@@ -153,7 +153,13 @@ def test_ascend_910c_target_gate(
     [None, "FQ_STATEVECTOR_FLAGTREE_ASCEND", "FQ_STATEVECTOR_FLAGTREE_ASCEND_1Q"],
 )
 @pytest.mark.parametrize("matches_target", [False, True])
-def test_flagos_matrix_dispatch(monkeypatch, wires, flag, matches_target):
+def test_flagos_matrix_dispatch(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    wires: tuple[int, ...],
+    flag: str | None,
+    matches_target: bool,
+) -> None:
     device = SimpleNamespace(type="flagos", index=0)
     state = SimpleNamespace(device=device, dtype=torch.complex64, shape=(2, 8))
     matrix = object()
@@ -186,6 +192,12 @@ def test_flagos_matrix_dispatch(monkeypatch, wires, flag, matches_target):
     monkeypatch.setattr(dispatch, "_matches_ascend_910c", lambda _: matches_target)
     monkeypatch.setattr(dispatch, "is_supported_matrix", valid_inputs)
     monkeypatch.setattr(dispatch, "_load_cataloged_tensor_kernel", load)
-    assert dispatch._try_apply_batched_matrix(state, matrix, wires, 3) is (
-        result if enabled and matches_target else None
-    )
+    with caplog.at_level("DEBUG", logger=dispatch.__name__):
+        actual = dispatch._try_apply_batched_matrix(state, matrix, wires, 3)
+    assert actual is (result if enabled and matches_target else None)
+    route_logs = [record for record in caplog.records if record.name == dispatch.__name__]
+    if enabled and matches_target:
+        (record,) = route_logs
+        assert record.args == (len(wires), device)
+    else:
+        assert not route_logs

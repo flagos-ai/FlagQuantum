@@ -65,7 +65,10 @@ def _variants_enabled() -> bool:
 def _matches_ascend_910c(device: torch.device) -> bool:
     expected = ("flagtree", _ASCEND_WHEEL, "flagtree", "resolved")
     if triton_compiler_provenance() != expected or device.index is None:
-        _LOGGER.debug("FlagTree Ascend 1q requires the pinned wheel and a device index")
+        _LOGGER.debug(
+            "Ascend statevector requires FlagTree %s and an explicit device index",
+            _ASCEND_WHEEL,
+        )
         return False
     try:
         with torch.accelerator.device_index(device.index):
@@ -82,12 +85,12 @@ def _matches_ascend_910c(device: torch.device) -> bool:
                 stream = acl.current_acl_raw_stream(device.index)
                 if stream and active.get_current_stream(device.index) == stream:
                     return True
-                _LOGGER.debug("FlagTree Ascend 1q ACL stream mismatch for %s", device)
+                _LOGGER.debug("FlagTree Ascend ACL stream mismatch for %s", device)
                 return False
     except (ImportError, AttributeError, OSError, RuntimeError, SystemError) as exc:
-        _LOGGER.debug("FlagTree Ascend 1q target probe failed: %s", exc)
+        _LOGGER.debug("FlagTree Ascend target probe failed: %s", exc)
         return False
-    _LOGGER.debug("FlagTree Ascend 1q target mismatch for %s: %s", device, target)
+    _LOGGER.debug("FlagTree Ascend target mismatch for %s: %s", device, target)
     return False
 
 
@@ -160,7 +163,14 @@ def _try_apply_batched_matrix(
         device_type=device_type,
     )
     launcher = _load_cataloged_tensor_kernel(implementation)
-    return launcher(state, matrix, *bits)
+    result = launcher(state, matrix, *bits)
+    if is_flagos:
+        _LOGGER.debug(
+            "FlagTree Ascend launched the %dq statevector kernel on %s",
+            len(qubits),
+            state.device,
+        )
+    return result
 
 
 def _try_apply_packed_permutation(

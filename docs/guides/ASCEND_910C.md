@@ -127,13 +127,67 @@ reapplying a patch to an already modified tree fails explicitly.
 
 ## Experimental FlagTree statevector kernel
 
-Set `FQ_STATEVECTOR_FLAGTREE_ASCEND=1` on the documented 910C stack to try
-batched 1q and 2q matrices with `backend="pytorch"` and `device="flagos:0"`. The route
-requires contiguous `complex64` operands on the same device and runs forward
-without autograd. The FlagTree launcher must use the same nonzero ACL stream
-handle as Torch-FL's Ascend runtime. If the target or stream check fails, the
-operation uses the existing execution path. The earlier
-`FQ_STATEVECTOR_FLAGTREE_ASCEND_1Q=1` switch enables only 1q matrices.
+On a configured Ascend 910C environment, use FlagTree `0.7.0+ascend3.5` and
+a Torch-FL build containing the blocking-copy fix. The Torch-FL pin in the
+installation section above applies to the baseline workflows.
+See [Torch-FL #1057](https://github.com/flagos-ai/Torch-FL/pull/1057) for the fix.
+
+Save this example as `flag_tree_demo.py`. It runs a batched single-qubit RX
+gate followed by a two-qubit controlled-RX gate.
+
+```python
+import logging
+
+import torch_fl  # Registers the flagos device.
+import torch
+import flagquantum as fq
+
+# Optional diagnostics for FlagTree kernel selection.
+logger = logging.getLogger("flagquantum.simulation.statevector.forward_variant_dispatch")
+logger.addHandler(logging.StreamHandler())
+logger.setLevel(logging.DEBUG)
+
+circuit = (
+    fq.Circuit(3, bsz=3, dtype=torch.complex64)
+    .rx(0, theta=torch.tensor([0.2, -0.7, 1.1], dtype=torch.float32))
+    .crx(0, 2, theta=torch.tensor([0.4, 0.6, -0.9], dtype=torch.float32))
+)
+options = fq.ExecutionOptions(
+    mode="statevector",
+    backend="pytorch",
+    device="flagos:0",
+    precision="complex64",
+    allow_backend_fallback=False,
+)
+state = fq.run(circuit, options=options).state
+assert state is not None
+assert state.shape == (3, 8)
+assert state.device == torch.device("flagos:0")
+print(state.shape, state.device, state.dtype)
+```
+
+Enable the experiment for this invocation.
+
+```bash
+FQ_STATEVECTOR_FLAGTREE_ASCEND=1 python flag_tree_demo.py
+```
+
+When both gates use FlagTree, the diagnostic output includes these lines.
+
+```text
+FlagTree Ascend launched the 1q statevector kernel on flagos:0
+FlagTree Ascend launched the 2q statevector kernel on flagos:0
+```
+
+The result's device shows where the state lives. The log messages show which
+gates used FlagTree. `allow_backend_fallback=False` governs backend selection.
+FlagTree kernel selection happens within the PyTorch backend.
+
+The opt-in covers forward-only batched dense gates with contiguous
+`complex64` operands on the same device. Operations outside that scope and
+operations that fail the 910C target or ACL stream check use the existing
+PyTorch path. The older `FQ_STATEVECTOR_FLAGTREE_ASCEND_1Q=1` switch enables
+only single-qubit matrices.
 
 Run the hardware test in a fresh process to check the compiler target, launcher
 selection, non-default stream, device residency, and numerical agreement.
