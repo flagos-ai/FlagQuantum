@@ -272,11 +272,16 @@ else
 fi
 """
 before-build = [
-    "python -m pip install --upgrade setuptools wheel setuptools-rust==1.14.0",
+    "python -m pip install --upgrade setuptools wheel setuptools-rust==1.14.0 auditwheel==6.8.2",
     "python -m pip install 'torch>=2.10,<2.11' --index-url https://download.pytorch.org/whl/cpu",
 ]
 before-test = "python -m pip install 'torch>=2.14,<2.15' --index-url https://download.pytorch.org/whl/cpu"
-repair-wheel-command = "auditwheel repair --exclude libc10.so --exclude libtorch.so --exclude libtorch_cpu.so --exclude libtorch_python.so -w {dest_dir} {wheel}"
+# Strip bundled ELF libraries before patching their load paths, then apply
+# the same deterministic wheel compression used for the macOS release.
+repair-wheel-command = [
+    'auditwheel repair --strip --exclude libc10.so --exclude libtorch.so --exclude libtorch_cpu.so --exclude libtorch_python.so -w {dest_dir} {wheel}',
+    'python "{project}/tools/release/compress_wheel.py" "{dest_dir}"',
+]
 
 [tool.cibuildwheel.linux.environment]
 PATH = "$HOME/.cargo/bin:$PATH"
