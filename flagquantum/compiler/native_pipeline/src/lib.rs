@@ -238,14 +238,11 @@ fn deferred_slot(expression: &ParameterExpression) -> Result<u32> {
 // Merge same-axis rotations only when both operands have the same immediate
 // predecessor. The DAG determines legality. The bridge evaluates the sum on
 // the original FlagQuantum objects, retaining autograd and parameter binding.
-fn merge_deferred_rotations(
+fn merge_adjacent_rotations(
     dag: &mut DAGCircuit,
     merge_angles: &mut impl FnMut(&Param, &Param) -> Result<Param>,
 ) -> Result<()> {
     use StandardGate::*;
-    if !dag.op_nodes(false).any(|(_, op)| op.is_parameterized()) {
-        return Ok(());
-    }
     let nodes: Vec<_> = dag.topological_op_nodes(false).collect();
     for node in nodes {
         let current = dag[node].unwrap_operation();
@@ -265,20 +262,39 @@ fn merge_deferred_rotations(
         let qiskit_circuit::dag_circuit::NodeType::Operation(prior) = &dag[previous] else {
             continue;
         };
-        if prior.op.try_standard_gate() != Some(gate)
-            || prior.qubits != current.qubits
-            || !(prior.is_parameterized() || current.is_parameterized())
-        {
+        if prior.op.try_standard_gate() != Some(gate) || prior.qubits != current.qubits {
             continue;
         }
-        let angle = merge_angles(&prior.params_view()[0], &current.params_view()[0])?;
+        let left = &prior.params_view()[0];
+        let right = &current.params_view()[0];
+        let angle = match (left, right) {
+            (Param::Float(a), Param::Float(b)) => {
+                let sum = a + b;
+                if !sum.is_finite() {
+                    continue;
+                }
+                if sum == 0.0 {
+                    dag.remove_op_node(node);
+                    dag.remove_op_node(previous);
+                    continue;
+                }
+                // Defer a small nonzero result to protect its amplitude during synthesis.
+                let residual = (sum - (sum / PI).round() * PI).abs();
+                if sum.abs() < 16.0 * PI && residual > 0.0 && residual <= 8e-6 {
+                    merge_angles(left, right)?
+                } else {
+                    Param::Float(sum)
+                }
+            }
+            _ => merge_angles(left, right)?,
+        };
         dag.substitute_op(
-            node,
+            previous,
             gate.into(),
             Some(Parameters::Params([angle].into_iter().collect())),
             None,
         )?;
-        dag.remove_op_node(previous);
+        dag.remove_op_node(node);
     }
     Ok(())
 }

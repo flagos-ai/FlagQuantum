@@ -931,6 +931,29 @@ def test_targetless_rechecks_diagonal_gates_after_rewrites(middle: str) -> None:
     assert compiled.instructions == source.instructions[-2:]
 
 
+@pytest.mark.parametrize("level", [1, 2])
+@pytest.mark.parametrize("right", [0.6, -0.3, -0.29999999])
+def test_native_merges_bound_rotations_without_euler_resynthesis(
+    level: int, right: float
+) -> None:
+    pytest.importorskip("flagquantum.compiler._native_compiler")
+    source = (
+        fq.Circuit(2, dtype=torch.complex128).rx(0, 0.3).h(1).rx(0, right).to_ir()
+    )
+    compiled = _compile_targetless(source, optimization_level=level)
+    rotations = tuple(op for op in compiled if op.wires == (0,))
+    expected_angle = 0.3 + right
+    if expected_angle == 0.0:
+        assert not rotations
+    else:
+        (rotation,) = rotations
+        assert rotation.name == "rx"
+        assert rotation.params["theta"] == expected_angle
+    torch.testing.assert_close(
+        fq.run(compiled).statevector(), fq.run(source).statevector(), atol=1e-14, rtol=0
+    )
+
+
 def test_native_level_one_preserves_rotations_separated_by_entanglers() -> None:
     pytest.importorskip("flagquantum.compiler._native_compiler")
     source = (

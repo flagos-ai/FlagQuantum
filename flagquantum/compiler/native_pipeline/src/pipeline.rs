@@ -8,7 +8,7 @@ use crate::control_flow::{
     BranchRoutingTrace, contract_idle_wires, mark_branch_swaps, verify_branch_joins,
 };
 use crate::fixed_layout::FixedRouter;
-use crate::merge_deferred_rotations;
+use crate::merge_adjacent_rotations;
 use anyhow::{Result, bail};
 use qiskit_circuit::circuit_data::CircuitData;
 use qiskit_circuit::dag_circuit::{DAGCircuit, NodeType};
@@ -297,7 +297,7 @@ fn optimize_targetless_level_one(
         let initial_size = dag.size(true)?;
         transform_blocks(dag, &mut |block| {
             run_inverse_cancellation_standard_gates(block);
-            merge_deferred_rotations(block, merge_angles)?;
+            merge_adjacent_rotations(block, merge_angles)?;
             run_remove_identity_equiv(block, Some(1.0), None)?;
             run_optimize_1q_gates_decomposition(
                 block,
@@ -357,7 +357,7 @@ pub fn optimize_targetless(
             _ => bail!("unsupported native targetless optimization level: {level}"),
         }
         transform_blocks(&mut dag, &mut |block| {
-            merge_deferred_rotations(block, &mut merge_angles)
+            merge_adjacent_rotations(block, &mut merge_angles)
         })?;
         initialize_level_two(&mut dag, init_checker, approximation, synthesize_two_qubit)?;
         // With routing disabled, the Python preset keeps explicit wire permutations.
@@ -378,7 +378,7 @@ pub fn optimize_targetless(
             synthesize_two_qubit,
             |dag| {
                 transform_blocks(dag, &mut |block| {
-                    merge_deferred_rotations(block, &mut merge_angles)?;
+                    merge_adjacent_rotations(block, &mut merge_angles)?;
                     // Repeat after cancellation and synthesis expose new readout edges.
                     loop {
                         let count = block.num_ops();
