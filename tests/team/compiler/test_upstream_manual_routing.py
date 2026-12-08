@@ -10,7 +10,10 @@ from flagquantum.compiler import compile
 from flagquantum.compiler.topology import routing_emission, routing_strategy
 from flagquantum.compiler.topology.coupling import CouplingMap
 from flagquantum.compiler.topology.directed_topology import DirectedCouplingMap
-from flagquantum.compiler.topology.upstream_sabre import _plan_upstream_static_sabre
+from flagquantum.compiler.topology.upstream_sabre import (
+    _plan_upstream_sabre_candidate,
+    _plan_upstream_static_sabre,
+)
 from flagquantum.core.ir import CircuitIR, Instruction
 
 pytestmark = pytest.mark.unit
@@ -39,8 +42,7 @@ def test_upstream_manual_routing_preserves_ir_and_pass_boundary(
     planned = []
 
     def choose(program, model, requested, **_options):
-        layout = None if requested == "sabre_layout" else tuple(range(program.n_wires))
-        plan = _plan_upstream_static_sabre(program, model.weak_coupling, layout)
+        plan = _plan_upstream_sabre_candidate(program, model, requested)
         assert plan is not None
         planned.append(requested)
         return plan
@@ -105,3 +107,15 @@ def test_static_operand_planner_defers_classical_control() -> None:
         ),
     )
     assert _plan_upstream_static_sabre(source, CouplingMap.line(3), (0, 1, 2)) is None
+
+
+def test_manual_layout_search_rejects_disconnected_graph_before_native_search() -> None:
+    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    coupling = CouplingMap(4, ((0, 1), (2, 3)))
+    source = fq.Circuit(4).cx(0, 3).to_ir()
+    assert _plan_upstream_static_sabre(source, coupling, None) is None
+    from flagquantum.compiler._upstream_compiler import PreparedTarget
+
+    target = PreparedTarget(4, ((0, 1), (1, 0), (2, 3), (3, 2)), ("cx",))
+    with pytest.raises(ValueError, match="requires a connected topology"):
+        target.route_static_indices([(0, 3)], 19)

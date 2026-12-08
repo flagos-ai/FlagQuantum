@@ -54,6 +54,10 @@ impl FixedRouter {
         })
     }
 
+    pub fn supports_connected_layout_search(&self) -> bool {
+        self.components.windows(2).all(|pair| pair[0] == pair[1])
+    }
+
     fn check_components(&self, dag: &DAGCircuit, parent: Option<&[Qubit]>) -> Result<()> {
         let physical = |wire: Qubit| parent.map_or(wire, |parent| parent[wire.index()]);
         for (_, gate) in dag.op_nodes(false) {

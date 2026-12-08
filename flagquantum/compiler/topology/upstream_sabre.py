@@ -12,11 +12,13 @@ from flagquantum.core.operators.schema import get_operator_schema
 
 from ..optimization.ordering_barrier import is_ordering_barrier
 from .coupling import CouplingMap
+from .routing_cost import _count_sabre_orientation_swaps, _TopologyCostModel
 from .sabre import (
     SabrePlan,
     _build_sabre_dependencies,
     _planning_coupling,
     _validated_layout,
+    plan_restore_swaps,
 )
 
 
@@ -32,15 +34,26 @@ class _PreparedSabre(Protocol):
 _prepared_sabre = local()
 
 
-def _upstream_sabre_target(coupling: CouplingMap) -> _PreparedSabre:
+def _upstream_sabre_target(coupling: CouplingMap) -> _PreparedSabre | None:
     key = (getpid(), coupling)
     if getattr(_prepared_sabre, "key", None) != key:
         from .._upstream_compiler import PreparedTarget
 
-        edges = tuple(edge for a, b in coupling.edges for edge in ((a, b), (b, a)))
-        _prepared_sabre.target = PreparedTarget(coupling.n_qubits, edges, ["cx"])
+        visited = {0}
+        frontier = [0]
+        while frontier:
+            for neighbor in coupling.neighbors(frontier.pop()):
+                if neighbor not in visited:
+                    visited.add(neighbor)
+                    frontier.append(neighbor)
+        if len(visited) == coupling.n_qubits:
+            edges = tuple(edge for a, b in coupling.edges for edge in ((a, b), (b, a)))
+            _prepared_sabre.target = PreparedTarget(coupling.n_qubits, edges, ["cx"])
+        else:
+            # Component routing has different constraints from a connected target.
+            _prepared_sabre.target = None
         _prepared_sabre.key = key
-    return cast(_PreparedSabre, _prepared_sabre.target)
+    return cast(_PreparedSabre | None, _prepared_sabre.target)
 
 
 def _plan_upstream_static_sabre(
@@ -68,7 +81,10 @@ def _plan_upstream_static_sabre(
         if initial_layout is None
         else _validated_layout(initial_layout, program.n_wires)
     )
-    events, initial, final = _upstream_sabre_target(planning).route_static_indices(
+    target = _upstream_sabre_target(planning)
+    if target is None:
+        return None
+    events, initial, final = target.route_static_indices(
         [op.wires for op in instructions], 19, initial_layout
     )
     placements = [()] * len(instructions)
@@ -139,3 +155,30 @@ def _plan_upstream_static_sabre(
         tuple(initial),
         tuple(final),
     )
+
+
+def _plan_upstream_sabre_candidate(
+    program: CircuitIR, topology: _TopologyCostModel, strategy: str
+) -> SabrePlan | None:
+    """Rank native layouts by the emitted SWAPs, including output restoration."""
+    coupling = topology.weak_coupling
+    identity = tuple(range(program.n_wires))
+    fixed = _plan_upstream_static_sabre(program, coupling, identity)
+    if fixed is None or strategy != "sabre_layout":
+        return fixed
+
+    # Identity keeps an already legal program unchanged and is the incumbent
+    # when alternative layouts offer no saving after returning outputs home.
+    def cost(plan: SabrePlan) -> int:
+        return (
+            len(plan.swaps)
+            + len(plan_restore_swaps(plan, coupling))
+            + 2 * _count_sabre_orientation_swaps(program, topology, plan.placements)
+        )
+
+    fixed_cost = cost(fixed)
+    if fixed_cost == 0:
+        return fixed
+    searched = _plan_upstream_static_sabre(program, coupling, None)
+    assert searched is not None
+    return searched if cost(searched) < fixed_cost else fixed

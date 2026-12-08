@@ -469,17 +469,21 @@ impl StageResources {
         seed: u64,
         initial_layout: Option<Vec<u32>>,
     ) -> Result<(DAGCircuit, Vec<u32>, Vec<u32>)> {
+        let router = match self.fixed_router {
+            Some(ref router) => router,
+            None => self
+                .fixed_router
+                .insert(FixedRouter::new(target, &self.heuristic)?),
+        };
         if let Some(initial) = initial_layout {
-            let router = match self.fixed_router {
-                Some(ref router) => router,
-                None => self
-                    .fixed_router
-                    .insert(FixedRouter::new(target, &self.heuristic)?),
-            };
             let permutation = router.run(dag, seed, 20)?;
             let final_layout = initial.iter().map(|&q| permutation[q as usize].0).collect();
             return Ok((std::mem::take(dag), initial, final_layout));
         }
+        anyhow::ensure!(
+            router.supports_connected_layout_search(),
+            "manual SABRE layout search requires a connected topology"
+        );
         let (routed, initial, final_layout) = sabre_layout_and_routing(
             dag,
             target,
