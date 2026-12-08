@@ -42,6 +42,7 @@ _CompileWord = Callable[
         Callable[[object], int],
         _MergeAngles,
         int,
+        int,
         bool,
     ],
     bytes,
@@ -55,7 +56,7 @@ _MATRIX_WIRES = {254: struct.Struct("=I"), 255: struct.Struct("=II")}
 
 
 @cache
-def _native_targetless_backend() -> tuple[_CompileWord, _GateRecords]:
+def _native_targetless_backend() -> tuple[_CompileWord, _GateRecords, int]:
     try:
         extension = import_module("flagquantum.compiler._native_compiler")
     except ImportError as error:
@@ -71,7 +72,8 @@ def _native_targetless_backend() -> tuple[_CompileWord, _GateRecords]:
                 schema,
                 struct.Struct(f"={schema.arity}I{len(schema.parameters)}d"),
             )
-    return extension.compile_targetless_circuit, records
+    registered = sum(1 << tag for tag in records)
+    return extension.compile_targetless_circuit, records, registered
 
 
 def _targetless_angle(value: object) -> float | None:
@@ -177,6 +179,7 @@ def _optimize_feedback(
         raise CompilationError(
             "the native optimizer extension is unavailable"
         ) from error
+    _, _, registered = _native_targetless_backend()
     passthrough: list[Instruction] = []
     try:
         word = extension.compile_targetless_feedback(
@@ -190,6 +193,7 @@ def _optimize_feedback(
                 passthrough=passthrough,
             ),
             merge_angles,
+            registered,
             optimization_level,
             synthesize_two_qubit,
         )
@@ -249,7 +253,7 @@ def _optimized_instructions(
             optimization_level,
             synthesize_two_qubit,
         )
-    compile_word, records = _native_targetless_backend()
+    compile_word, records, registered = _native_targetless_backend()
     try:
         word = compile_word(
             replace(source, observables=()) if source.observables else source,
@@ -258,6 +262,7 @@ def _optimized_instructions(
             _targetless_matrix_values,
             remember_angle,
             merge_angles,
+            registered,
             optimization_level,
             synthesize_two_qubit,
         )

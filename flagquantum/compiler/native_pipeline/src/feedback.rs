@@ -7,8 +7,7 @@ use qiskit_circuit::bit::{ShareableClbit, ShareableQubit};
 use qiskit_circuit::circuit_data::CircuitData;
 use qiskit_circuit::instruction::Parameters;
 use qiskit_circuit::operations::{
-    ControlFlow, ControlFlowInstruction, Operation, OperationRef, Param, StandardGate,
-    StandardInstruction,
+    ControlFlow, ControlFlowInstruction, Operation, OperationRef, Param, StandardInstruction,
 };
 use qiskit_circuit::packed_instruction::PackedInstruction;
 use qiskit_circuit::{Clbit, Qubit};
@@ -18,7 +17,8 @@ use crate::static_input::push_passthrough;
 
 use crate::matrix_input::{MatrixValues, matrix_rows, push_matrix};
 use crate::{
-    deferred_angle, deferred_slot, feedback_predicate, feedback_store, number, push_gate_parameters,
+    deferred_angle, deferred_slot, feedback_predicate, feedback_store, number,
+    push_gate_parameters, requires_logical_matrix,
 };
 
 #[derive(FromPyObject, IntoPyObject)]
@@ -181,8 +181,7 @@ pub fn pack(width: u32, classical_width: u32, word: FeedbackWord) -> Result<Circ
             let mut block = empty_circuit(operands.len() as u32, body_bits)?;
             let local_wire =
                 |wire: u32| operands.get_index_of(&wire).expect("collected branch wire") as u32;
-            let local_bit =
-                |slot| reads.binary_search(&slot).expect("collected branch bit") as u32;
+            let local_bit = |slot| reads.binary_search(&slot).expect("collected branch bit") as u32;
             for operation in operations {
                 match operation {
                     FeedbackOp::Passthrough(_) => bail!("conditional passthrough is unsupported"),
@@ -190,10 +189,7 @@ pub fn pack(width: u32, classical_width: u32, word: FeedbackWord) -> Result<Circ
                         let local_wires = wires.into_iter().map(local_wire).collect();
                         push(
                             &mut block,
-                            FeedbackOp::Gate((
-                                (opcode, local_wires, angles),
-                                dest.map(local_bit),
-                            )),
+                            FeedbackOp::Gate(((opcode, local_wires, angles), dest.map(local_bit))),
                         )?;
                     }
                     FeedbackOp::Matrix((wires, values)) => {
@@ -244,6 +240,7 @@ fn unpack_op(
     instruction: &PackedInstruction,
     wire: impl Fn(Qubit) -> u32,
     classical_bit: impl Fn(u32) -> u32,
+    registered: Option<u64>,
 ) -> Result<FeedbackOp> {
     if let OperationRef::Store(store) = instruction.op.view() {
         return Ok(FeedbackOp::Store(feedback_store::unpack(
@@ -274,12 +271,11 @@ fn unpack_op(
         .copied()
         .map(wire)
         .collect();
-    if matches!(instruction.op.view(), OperationRef::Unitary(_))
-        || (matches!(
-            instruction.op.view(),
-            OperationRef::StandardGate(StandardGate::R)
-        ) && !instruction.is_parameterized())
-    {
+    if requires_logical_matrix(
+        instruction.op.view(),
+        instruction.is_parameterized(),
+        registered.unwrap_or(u64::MAX),
+    ) {
         ensure!(
             dest.is_none(),
             "unexpected classical operand on feedback matrix"
@@ -306,7 +302,7 @@ fn unpack_op(
     )))
 }
 
-pub fn unpack(circuit: &CircuitData) -> Result<FeedbackWord> {
+pub fn unpack(circuit: &CircuitData, registered: Option<u64>) -> Result<FeedbackWord> {
     let mut word = Vec::new();
     for instruction in circuit.iter() {
         if let Some(control) = instruction.op.try_control_flow() {
@@ -331,12 +327,13 @@ pub fn unpack(circuit: &CircuitData) -> Result<FeedbackWord> {
                         op,
                         |wire| wires[wire.index()].0,
                         |bit| cargs[bit as usize].0,
+                        registered,
                     )
                 })
                 .collect::<Result<Vec<_>>>()?;
             word.push((Some(predicate), operations));
         } else {
-            let op = unpack_op(circuit, instruction, |wire| wire.0, |bit| bit)?;
+            let op = unpack_op(circuit, instruction, |wire| wire.0, |bit| bit, registered)?;
             word.push((None, vec![op]));
         }
     }

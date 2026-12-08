@@ -498,7 +498,12 @@ impl PreparedTarget {
                 bail!("upstream feedback changed device or classical width");
             }
             let (initial, final_layout) = logical_placements(&layout, input.num_qubits());
-            Ok((feedback::unpack(&output)?, initial, final_layout, branches))
+            Ok((
+                feedback::unpack(&output, None)?,
+                initial,
+                final_layout,
+                branches,
+            ))
         })()
         .map_err(|error| PyRuntimeError::new_err(format!("{error:#}")))
     }
@@ -639,7 +644,20 @@ const PASSTHROUGH: u8 = 252;
 const SYMBOLIC_GATE: u8 = 253;
 const MATRIX_1Q: u8 = 254;
 const MATRIX_2Q: u8 = 255;
-const _: () = assert!(STANDARD_GATE_SIZE <= PASSTHROUGH as usize);
+const _: () = assert!(STANDARD_GATE_SIZE <= u64::BITS as usize);
+
+// The logical schema supplies a bit per registered standard-gate tag.
+fn requires_logical_matrix(op: OperationRef<'_>, parameterized: bool, registered: u64) -> bool {
+    match op {
+        OperationRef::Unitary(_) => true,
+        OperationRef::StandardGate(gate) => {
+            !parameterized
+                && gate.num_qubits() <= 2
+                && (gate == StandardGate::R || registered & (1 << gate as u8) == 0)
+        }
+        _ => false,
+    }
+}
 
 fn append_targetless_matrix(
     word: &mut Vec<u8>,
@@ -818,7 +836,7 @@ fn targetless_gate_names() -> &'static [&'static str] {
 }
 
 #[pyfunction]
-#[pyo3(signature = (source, schemas, scalar_angle, matrix_values, symbol_slot, merge_angles, level=2, synthesize_two_qubit=true))]
+#[pyo3(signature = (source, schemas, scalar_angle, matrix_values, symbol_slot, merge_angles, registered, level=2, synthesize_two_qubit=true))]
 fn compile_targetless_circuit<'py>(
     source: &Bound<'py, PyAny>,
     schemas: &Bound<'py, PyDict>,
@@ -826,6 +844,7 @@ fn compile_targetless_circuit<'py>(
     matrix_values: &Bound<'py, PyAny>,
     symbol_slot: &Bound<'py, PyAny>,
     merge_angles: &Bound<'py, PyAny>,
+    registered: u64,
     level: u8,
     synthesize_two_qubit: bool,
 ) -> PyResult<Bound<'py, PyBytes>> {
@@ -849,9 +868,7 @@ fn compile_targetless_circuit<'py>(
         let mut phase = (phase != 0.0).then_some(phase);
         let has_matrix = phase.is_some()
             && dag.op_nodes(false).any(|(_, op)| {
-                matches!(op.op.view(), OperationRef::Unitary(_))
-                    || (matches!(op.op.view(), OperationRef::StandardGate(StandardGate::R))
-                        && !op.is_parameterized())
+                requires_logical_matrix(op.op.view(), op.is_parameterized(), registered)
             });
         let carrier = if phase.is_some() && !has_matrix {
             phase_carrier(&dag)
@@ -882,44 +899,41 @@ fn compile_targetless_circuit<'py>(
             }
             let wires = dag.get_qargs(instruction.qubits);
             let parameterized = instruction.is_parameterized();
-            let tag = match instruction.op.view() {
-                OperationRef::StandardGate(gate) if gate != StandardGate::R || parameterized => {
-                    if carrier == Some(node.index()) {
-                        if let Some(phase) = phase.take() {
-                            let matrix = instruction
-                                .try_matrix()
-                                .context("missing rotation matrix")?;
-                            let factor = Complex64::from_polar(1.0, phase);
-                            if let Some(gates) =
-                                compact_source_rotation(&input, wires[0], &matrix, factor)
-                            {
-                                for (gate, angles) in gates {
-                                    append_targetless_rotation(&mut word, gate, wires[0], &angles);
-                                }
-                            } else {
-                                append_phased_rotation(&mut word, wires[0], &matrix, factor);
-                            }
-                            continue;
-                        }
-                    }
-                    gate as u8
+            if requires_logical_matrix(instruction.op.view(), parameterized, registered) {
+                let mut matrix = instruction
+                    .try_matrix()
+                    .context("missing upstream unitary matrix")?;
+                if let Some(phase) = phase.take() {
+                    let factor = Complex64::from_polar(1.0, phase);
+                    matrix.mapv_inplace(|entry| entry * factor);
                 }
-                OperationRef::Unitary(_) | OperationRef::StandardGate(StandardGate::R) => {
-                    let mut matrix = instruction
-                        .try_matrix()
-                        .context("missing upstream unitary matrix")?;
-                    if let Some(phase) = phase.take() {
-                        let factor = Complex64::from_polar(1.0, phase);
-                        matrix.mapv_inplace(|entry| entry * factor);
-                    }
-                    append_targetless_matrix(&mut word, wires, &matrix)?;
-                    continue;
-                }
-                _ => bail!(
+                append_targetless_matrix(&mut word, wires, &matrix)?;
+                continue;
+            }
+            let OperationRef::StandardGate(gate) = instruction.op.view() else {
+                bail!(
                     "unsupported targetless output instruction: {}",
                     instruction.op.name()
-                ),
+                );
             };
+            if carrier == Some(node.index()) {
+                if let Some(phase) = phase.take() {
+                    let matrix = instruction
+                        .try_matrix()
+                        .context("missing rotation matrix")?;
+                    let factor = Complex64::from_polar(1.0, phase);
+                    if let Some(gates) = compact_source_rotation(&input, wires[0], &matrix, factor)
+                    {
+                        for (gate, angles) in gates {
+                            append_targetless_rotation(&mut word, gate, wires[0], &angles);
+                        }
+                    } else {
+                        append_phased_rotation(&mut word, wires[0], &matrix, factor);
+                    }
+                    continue;
+                }
+            }
+            let tag = gate as u8;
             if parameterized {
                 let mask = instruction.params_view().iter().enumerate().fold(
                     0,
@@ -957,12 +971,13 @@ fn compile_targetless_circuit<'py>(
 }
 
 #[pyfunction]
-#[pyo3(signature = (width, classical_width, word, merge_angles, level=2, synthesize_two_qubit=true))]
+#[pyo3(signature = (width, classical_width, word, merge_angles, registered, level=2, synthesize_two_qubit=true))]
 fn compile_targetless_feedback(
     width: u32,
     classical_width: u32,
     word: feedback::FeedbackWord,
     merge_angles: &Bound<'_, PyAny>,
+    registered: u64,
     level: u8,
     synthesize_two_qubit: bool,
 ) -> PyResult<feedback::FeedbackWord> {
@@ -996,7 +1011,7 @@ fn compile_targetless_feedback(
                 }
             }
         }
-        let word = feedback::unpack(&output)?;
+        let word = feedback::unpack(&output, Some(registered))?;
         Ok(if level == 2 {
             feedback_dataflow::simplify(word, classical_width as usize)
         } else {

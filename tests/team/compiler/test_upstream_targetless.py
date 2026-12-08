@@ -68,6 +68,55 @@ def test_targetless_compilation_preserves_asymmetric_custom_matrix() -> None:
         )
 
 
+@pytest.mark.parametrize("guarded", [False, True])
+def test_native_encodes_internal_controlled_phase_as_a_logical_matrix(
+    guarded: bool,
+) -> None:
+    from flagquantum.compiler.construction.dynamic import (
+        conditional_instruction,
+        measurement_instruction,
+    )
+
+    pytest.importorskip("flagquantum.compiler._native_compiler")
+    wires = (2, 0)
+    if guarded:
+        instructions = (
+            Instruction("x", (1,)),
+            measurement_instruction(1, classical_bit=0),
+            conditional_instruction("csxdg", wires, classical_bit=0),
+        )
+    else:
+        instructions = (Instruction("csxdg", wires),)
+    source = CircuitIR(3, instructions, dtype="complex128")
+    compiled = _compile_targetless(source, optimization_level=1)
+    (matrix_gate,) = (op for op in compiled if op.name == "unitary")
+    assert matrix_gate.wires == wires
+    if guarded:
+        assert matrix_gate.metadata["conditions"] == ((0, 1),)
+        probe = (Instruction("x", (2,)), Instruction("h", (0,)))
+        source = replace(source, instructions=probe + source.instructions)
+        compiled = replace(compiled, instructions=probe + compiled.instructions)
+        expected = fq.run(source, shots=16, options=fq.ExecutionOptions(seed=19))
+        actual = fq.run(compiled, shots=16, options=fq.ExecutionOptions(seed=19))
+        torch.testing.assert_close(actual.samples, expected.samples)
+    else:
+        for index in range(8):
+            prepare = tuple(
+                Instruction("x", (wire,))
+                for wire in range(3)
+                if index & (1 << (2 - wire))
+            )
+            expected = fq.run(
+                replace(source, instructions=prepare + source.instructions)
+            )
+            actual = fq.run(
+                replace(compiled, instructions=prepare + compiled.instructions)
+            )
+            torch.testing.assert_close(
+                actual.statevector(), expected.statevector(), atol=1e-12, rtol=0
+            )
+
+
 def test_targetless_preserves_named_expressions_and_gradients() -> None:
     pytest.importorskip("flagquantum.compiler._native_compiler")
     angle = fq.Parameter("θ")
