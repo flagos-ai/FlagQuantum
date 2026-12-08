@@ -244,6 +244,7 @@ def _compile_upstream_feedback(
     *,
     seed: int = 19,
     initial_layout: tuple[int, ...] | None = None,
+    preserve_branch_anchors: bool = False,
 ) -> _UpstreamFeedbackCompilation:
     """Compile inline measurement, reset, Boolean predicates, and parity assignments."""
     width = compiler.coupling.n_qubits
@@ -260,7 +261,7 @@ def _compile_upstream_feedback(
     native_layout = compiler._compact_initial_layout(source.n_wires, initial_layout)
     try:
         word, initial, final, branches = compiler.native.compile_feedback(
-            _encode_feedback(source),
+            _encode_feedback(source, preserve_branch_anchors=preserve_branch_anchors),
             source.n_wires,
             classical_width,
             seed,

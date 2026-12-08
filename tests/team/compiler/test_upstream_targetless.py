@@ -470,3 +470,123 @@ def test_native_custom_passes_admit_matrix_results_and_refuse_nonconvergence() -
         _compile_targetless(source, passes={"merge_self_inverse": inspect})
     with pytest.raises(CompilationError, match="fixed point"):
         _compile_targetless(source, passes={"example.grow": grow})
+
+
+def test_device_compilation_relegalizes_custom_pass_with_fixed_layout() -> None:
+    from flagquantum.compiler._native_target import compile_native_target
+    from flagquantum.compiler.topology.directed_topology import DirectedCouplingMap
+
+    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    device = DirectedCouplingMap(4, ((0, 1), (1, 2), (2, 3)))
+    basis = ("sx", "x", "rz", "cx")
+    source = fq.Circuit(3, dtype=torch.complex128).h(0).cx(0, 2).to_ir()
+    layout = (2, 0, 1)
+    observed = []
+
+    def add_operations(program: CircuitIR) -> CircuitIR:
+        routed = "native_topology_compilation" in program.metadata
+        phase = "after_routing" if routed else "before_routing"
+        observed.append(phase)
+        if program.metadata.get(phase):
+            return program
+        if routed:
+            assert all(op.name in basis for op in program)
+            op = Instruction("cx", (0, 2))
+        else:
+            op = Instruction("h", (1,))
+        return replace(
+            program,
+            instructions=(*program.instructions, op),
+            metadata={**program.metadata, phase: True},
+        )
+
+    compiled = compile_native_target(
+        source,
+        {"coupling_map": device, "basis_gates": basis},
+        layout,
+        passes={"example.add_operations": add_operations},
+    )
+
+    assert observed[0] == "before_routing" and observed[-1] == "after_routing"
+    info = compiled.metadata["native_topology_compilation"]
+    assert info["routed_initial_layout"] == layout
+    assert info["workspace_qubits"] == (3,)
+    assert compiled.metadata["admitted_passes"] == ["example.add_operations"]
+    word = compiled.instructions[: info["native_operation_count"]]
+    assert all(op.name in basis for op in word)
+    assert all(device.has_edge(*op.wires) for op in word if len(op.wires) == 2)
+
+    expected = fq.Circuit(4, dtype=torch.complex128).h(0).cx(0, 2).h(1).cx(0, 2).to_ir()
+    restored = CircuitIR.from_json(compiled.to_json())
+    for index in range(8):
+        prepare = tuple(
+            Instruction("x", (wire,)) for wire in range(3) if index & (1 << (2 - wire))
+        )
+        actual = fq.run(replace(restored, instructions=prepare + restored.instructions))
+        reference = fq.run(
+            replace(expected, instructions=prepare + expected.instructions)
+        )
+        torch.testing.assert_close(
+            actual.statevector(), reference.statevector(), atol=1e-9, rtol=1e-9
+        )
+
+
+def test_device_compilation_relegalizes_custom_feedback_pass() -> None:
+    from flagquantum.compiler._native_target import compile_native_target
+    from flagquantum.compiler.construction.dynamic import (
+        conditional_instruction,
+        measurement_instruction,
+    )
+    from flagquantum.compiler.topology.directed_topology import DirectedCouplingMap
+
+    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    device = DirectedCouplingMap(3, ((0, 1), (1, 2)))
+    basis = ("sx", "x", "rz", "cx")
+    source = CircuitIR(
+        3,
+        (
+            Instruction("x", (0,)),
+            measurement_instruction(0, classical_bit=2),
+            conditional_instruction("x", 1, classical_bit=2),
+        ),
+        dtype="complex128",
+    )
+
+    def add_feedback(program: CircuitIR) -> CircuitIR:
+        if (
+            "native_topology_compilation" not in program.metadata
+            or program.metadata.get("feedback_added")
+        ):
+            return program
+        assert any("routing_branch_anchor" in op.metadata for op in program)
+        return replace(
+            program,
+            instructions=(
+                *program.instructions,
+                conditional_instruction("cx", (0, 2), classical_bit=2),
+            ),
+            metadata={**program.metadata, "feedback_added": True},
+        )
+
+    compiled = compile_native_target(
+        source,
+        {"coupling_map": device, "basis_gates": basis},
+        (2, 1, 0),
+        passes={"example.add_feedback": add_feedback},
+    )
+
+    assert all(op.name in (*basis, "measure") for op in compiled)
+    assert all(device.has_edge(*op.wires) for op in compiled if len(op.wires) == 2)
+    expected = replace(
+        source,
+        instructions=(
+            *source.instructions,
+            conditional_instruction("cx", (0, 2), classical_bit=2),
+        ),
+    )
+    actual_readout = fq.run(CircuitIR.from_json(compiled.to_json()), shots=8)
+    expected_readout = fq.run(expected, shots=8)
+    assert torch.equal(actual_readout.samples, expected_readout.samples)
+    assert torch.equal(
+        actual_readout.measurements[1].value, expected_readout.measurements[1].value
+    )
