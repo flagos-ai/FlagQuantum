@@ -97,6 +97,8 @@ _V2_SENSITIVE_KEY_FRAGMENTS = (
     "url",
 )
 
+_V2_SENSITIVE_KEY = re.compile("|".join(map(re.escape, _V2_SENSITIVE_KEY_FRAGMENTS)))
+
 
 class ArtifactKind(str, Enum):
     SOURCE = "source"
@@ -199,67 +201,73 @@ def _strict_v2_value(
     counter: list[int] | None = None,
     limit_strings: bool = True,
     maximum_entries: int = _V2_MAX_ENTRIES,
+    freeze: bool = True,
 ) -> Any:
-    if isinstance(value, (Mapping, tuple, list)) and depth > _V2_MAX_DEPTH:
-        raise ValueError(f"{owner} exceeds maximum nesting depth {_V2_MAX_DEPTH}")
-    if counter is None:
-        counter = [0]
-    if isinstance(value, Mapping):
+    kind = type(value)
+    if value is None or kind is bool or kind is int:
+        return value
+    if kind is str:
+        # A JSON token cannot be shorter than its source string. Bound the
+        # encoder's largest token before it allocates an escaped copy.
+        if not limit_strings and len(value) > _V2_MAX_PAYLOAD_BYTES:
+            raise ValueError("artifact payload exceeds maximum UTF-8 bytes")
+        if limit_strings and len(value.encode("utf-8")) > _V2_MAX_STRING_BYTES:
+            raise ValueError(
+                f"{owner} string exceeds maximum UTF-8 bytes {_V2_MAX_STRING_BYTES}"
+            )
+        return value
+    if kind is float:
+        if not math.isfinite(value):
+            raise ValueError(f"{owner} cannot contain non-finite numbers")
+        return value
+
+    mapping = kind is dict or (
+        kind is not tuple and kind is not list and isinstance(value, Mapping)
+    )
+    if mapping or isinstance(value, (tuple, list)):
+        if depth > _V2_MAX_DEPTH:
+            raise ValueError(f"{owner} exceeds maximum nesting depth {_V2_MAX_DEPTH}")
+        if counter is None:
+            counter = [0]
         counter[0] += len(value)
         if counter[0] > maximum_entries:
             raise ValueError(f"{owner} exceeds maximum entry count {maximum_entries}")
+        if not mapping:
+            items = (
+                _strict_v2_value(
+                    item,
+                    owner=owner,
+                    depth=depth + 1,
+                    counter=counter,
+                    limit_strings=limit_strings,
+                    maximum_entries=maximum_entries,
+                    freeze=freeze,
+                )
+                for item in value
+            )
+            if freeze:
+                return tuple(items)
+            for _ in items:
+                pass
+            return None
         normalized: dict[str, Any] = {}
         for key, item in value.items():
             if type(key) is not str or not key:
                 raise TypeError(f"{owner} keys must be non-empty strings")
             if not limit_strings and len(key) > _V2_MAX_PAYLOAD_BYTES:
                 raise ValueError("artifact payload exceeds maximum UTF-8 bytes")
-            normalized[key] = _strict_v2_value(
+            validated = _strict_v2_value(
                 item,
                 owner=owner,
                 depth=depth + 1,
                 counter=counter,
                 limit_strings=limit_strings,
                 maximum_entries=maximum_entries,
+                freeze=freeze,
             )
-        return MappingProxyType(normalized)
-    if isinstance(value, (tuple, list)):
-        counter[0] += len(value)
-        if counter[0] > maximum_entries:
-            raise ValueError(f"{owner} exceeds maximum entry count {maximum_entries}")
-        return tuple(
-            _strict_v2_value(
-                item,
-                owner=owner,
-                depth=depth + 1,
-                counter=counter,
-                limit_strings=limit_strings,
-                maximum_entries=maximum_entries,
-            )
-            for item in value
-        )
-    if value is None or type(value) in {bool, int, str}:
-        # A JSON token cannot be shorter than its source string. Bound the
-        # encoder's largest token before it allocates an escaped copy.
-        if (
-            not limit_strings
-            and type(value) is str
-            and len(value) > _V2_MAX_PAYLOAD_BYTES
-        ):
-            raise ValueError("artifact payload exceeds maximum UTF-8 bytes")
-        if (
-            limit_strings
-            and isinstance(value, str)
-            and len(value.encode("utf-8")) > _V2_MAX_STRING_BYTES
-        ):
-            raise ValueError(
-                f"{owner} string exceeds maximum UTF-8 bytes {_V2_MAX_STRING_BYTES}"
-            )
-        return value
-    if type(value) is float:
-        if not math.isfinite(value):
-            raise ValueError(f"{owner} cannot contain non-finite numbers")
-        return value
+            if freeze:
+                normalized[key] = validated
+        return MappingProxyType(normalized) if freeze else None
     raise TypeError(f"{owner} contains unsupported value type {type(value).__name__}")
 
 
@@ -295,17 +303,17 @@ def _require_sha256(value: Any, *, owner: str) -> str:
 
 
 def _reject_sensitive_v2(value: Any, *, owner: str) -> None:
-    if isinstance(value, Mapping):
+    kind = type(value)
+    if kind is dict or (kind is not str and isinstance(value, Mapping)):
         for key, item in value.items():
-            normalized = key.lower().replace("-", "_")
-            if any(fragment in normalized for fragment in _V2_SENSITIVE_KEY_FRAGMENTS):
+            if _V2_SENSITIVE_KEY.search(key.lower().replace("-", "_")):
                 raise ValueError(f"{owner} contains prohibited field {key!r}")
             _reject_sensitive_v2(item, owner=owner)
     elif isinstance(value, (tuple, list)):
         for item in value:
             _reject_sensitive_v2(item, owner=owner)
-    elif isinstance(value, str) and (
-        value.startswith(("/", "~/", "file://", "http://", "https://"))
+    elif isinstance(value, str) and value.startswith(
+        ("/", "~/", "file://", "http://", "https://")
     ):
         raise ValueError(f"{owner} contains a prohibited locator")
 
