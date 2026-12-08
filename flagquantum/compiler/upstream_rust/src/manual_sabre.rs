@@ -32,6 +32,7 @@ pub fn plan(
     restore_cost: bool,
     orientation: Option<Orientation>,
     barrier_positions: &[usize],
+    cost_ceiling: Option<usize>,
 ) -> Result<RoutePlan> {
     let mut circuit = empty_circuit(width)?;
     if let Some(layout) = &initial_layout {
@@ -99,6 +100,7 @@ pub fn plan(
             initial_layout.as_deref(),
             orientation,
             operands.len(),
+            cost_ceiling,
         )?;
         resources.route_operand_dag_with_cost(
             &mut dag,

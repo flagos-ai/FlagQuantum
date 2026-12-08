@@ -16,6 +16,7 @@ pub type Orientation = (Vec<(u32, u32)>, Vec<bool>);
 
 pub(crate) struct RestoredCost<'a> {
     width: u32,
+    cost_ceiling: Option<usize>,
     fixed: Option<&'a [u32]>,
     orientation: Option<(HashSet<(u32, u32)>, Vec<bool>)>,
     parent: Vec<usize>,
@@ -33,6 +34,7 @@ impl<'a> RestoredCost<'a> {
         fixed: Option<&'a [u32]>,
         orientation: Option<Orientation>,
         instructions: usize,
+        cost_ceiling: Option<usize>,
     ) -> Result<Self> {
         ensure!(
             width != 0,
@@ -94,6 +96,7 @@ impl<'a> RestoredCost<'a> {
 
         Ok(Self {
             width,
+            cost_ceiling,
             fixed,
             orientation: orientation.map(|(edges, flags)| (edges.into_iter().collect(), flags)),
             parent,
@@ -107,6 +110,10 @@ impl<'a> RestoredCost<'a> {
 
     pub fn score(&self, trial: &RoutingResult<'_>) -> usize {
         let forward = trial.swap_count();
+        let ceiling = self.cost_ceiling.unwrap_or(usize::MAX);
+        if forward >= ceiling {
+            return ceiling;
+        }
         let initial;
         let final_layout: Vec<u32>;
         if let Some(fixed) = self.fixed {
@@ -124,6 +131,11 @@ impl<'a> RestoredCost<'a> {
                 .collect();
         }
 
+        if let Some(search) = &self.search
+            && search.lower_bound(&final_layout) >= ceiling - forward
+        {
+            return ceiling;
+        }
         let upper = if forward == 0 {
             self.tree_cost(&final_layout)
         } else {
@@ -133,12 +145,13 @@ impl<'a> RestoredCost<'a> {
         let restore = if let Some(search) = &self.search
             && upper > 1
         {
-            let key = (final_layout, upper);
+            let capped = upper.min(ceiling - forward);
+            let key = (final_layout, capped);
             let known = self.search_costs.lock().unwrap().get(&key).copied();
             known.unwrap_or_else(|| {
                 let best = search
-                    .find_shorter(&key.0, upper)
-                    .map_or(upper, |swaps| swaps.len());
+                    .find_shorter(&key.0, capped)
+                    .map_or(capped, |swaps| swaps.len());
                 self.search_costs.lock().unwrap().insert(key, best);
                 best
             })
@@ -160,7 +173,7 @@ impl<'a> RestoredCost<'a> {
                 }
             })
         });
-        forward + restore + directions
+        (forward + restore + directions).min(ceiling)
     }
 
     fn placed(layout: &NLayout, wire: u32) -> u32 {

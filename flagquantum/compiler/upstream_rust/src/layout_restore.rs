@@ -77,6 +77,15 @@ impl SearchGraph {
         Some(Self { edges, distances })
     }
 
+    pub(crate) fn lower_bound(&self, placement: &[u32]) -> usize {
+        placement
+            .iter()
+            .enumerate()
+            .map(|(token, &slot)| self.distances[slot as usize][token])
+            .sum::<usize>()
+            .div_ceil(2)
+    }
+
     pub(crate) fn find_shorter(&self, layout: &[u32], incumbent: usize) -> Option<Vec<Swap>> {
         if incumbent < 2 {
             return None;

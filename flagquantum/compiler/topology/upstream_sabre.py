@@ -19,6 +19,7 @@ from .coupling import CouplingMap
 from .routing_cost import _count_sabre_orientation_swaps, _TopologyCostModel
 from .sabre import (
     SabrePlan,
+    _build_sabre_dependencies,
     _NativeSabrePlan,
     _planning_coupling,
     _validated_layout,
@@ -39,6 +40,7 @@ class _PreparedSabre(Protocol):
         restore_cost: bool = False,
         orientation: _Orientation | None = None,
         barriers: tuple[int, ...] = (),
+        cost_ceiling: int | None = None,
     ) -> tuple[
         list[int],
         list[list[int]],
@@ -48,6 +50,10 @@ class _PreparedSabre(Protocol):
         list[int],
         list[int],
     ]: ...
+
+    def shorten_manual_route(
+        self, interactions: list[tuple[int, int]], incumbent: int, identity_output: bool
+    ) -> list[tuple[int, int]] | None: ...
 
     def restore_static_layout(
         self, layout: tuple[int, ...], incumbent: int
@@ -124,6 +130,7 @@ def _plan_prepared_static_sabre(
     restore_on: CouplingMap | None = None,
     orientation: _Orientation | None = None,
     barriers: tuple[int, ...] = (),
+    cost_ceiling: int | None = None,
 ) -> SabrePlan:
     sequence, placements, swaps, offsets, anchors, initial, final = (
         target.route_static_plan(
@@ -133,6 +140,7 @@ def _plan_prepared_static_sabre(
             restore_cost=restore_on is not None,
             orientation=orientation,
             barriers=barriers,
+            cost_ceiling=cost_ceiling,
         )
     )
     fields = (
@@ -182,6 +190,114 @@ def _ordering_barriers(program: CircuitIR) -> tuple[int, ...]:
     return tuple(index for index, op in enumerate(program) if is_ordering_barrier(op))
 
 
+def _emit_refined_trace(
+    instructions: tuple[Instruction, ...],
+    coupling: CouplingMap,
+    identity: tuple[int, ...],
+    swaps: list[tuple[int, int]],
+) -> SabrePlan:
+    """Recover the placements and source anchors from a bounded SWAP search."""
+    successors, indegrees = _build_sabre_dependencies(instructions)
+    pending = list(indegrees)
+    ready = {index for index, count in enumerate(pending) if not count}
+    sequence: list[int] = []
+    placements: list[tuple[int, ...]] = [()] * len(instructions)
+    physical = list(identity)
+    offsets: list[int] = []
+    anchors: list[int] = []
+
+    def place_local() -> None:
+        while True:
+            local = {
+                index: wires
+                for index in sorted(ready)
+                if len(wires := tuple(physical[q] for q in instructions[index].wires))
+                == 1
+                or coupling.has_edge(*wires)
+            }
+            if not local:
+                return
+            for index, wires in local.items():
+                ready.remove(index)
+                sequence.append(index)
+                placements[index] = wires
+                for successor in successors[index]:
+                    pending[successor] -= 1
+                    if not pending[successor]:
+                        ready.add(successor)
+
+    for left, right in swaps:
+        if not coupling.has_edge(left, right):
+            raise RuntimeError(
+                "native routing refinement emitted a SWAP outside the topology"
+            )
+        place_local()
+        offsets.append(len(sequence))
+        anchors.append(min(ready, default=sequence[-1] if sequence else 0))
+        logical_left = physical.index(left)
+        logical_right = physical.index(right)
+        physical[logical_left], physical[logical_right] = right, left
+    place_local()
+    if len(sequence) != len(instructions):
+        raise RuntimeError("native routing refinement did not place all instructions")
+    return SabrePlan(
+        tuple(sequence),
+        tuple(placements),
+        tuple(swaps),
+        tuple(offsets),
+        tuple(anchors),
+        identity,
+        tuple(physical),
+    )
+
+
+def _reverse_trace(plan: SabrePlan) -> SabrePlan:
+    last = len(plan.sequence) - 1
+    return SabrePlan(
+        tuple(last - index for index in reversed(plan.sequence)),
+        tuple(reversed(plan.placements)),
+        tuple(reversed(plan.swaps)),
+        tuple(last + 1 - offset for offset in reversed(plan.swap_placements)),
+        tuple(last - index for index in reversed(plan.swap_anchors)),
+        plan.final_logical_to_physical,
+        plan.initial_logical_to_physical,
+    )
+
+
+def _retain_terminal_restore(
+    plan: SabrePlan, coupling: CouplingMap
+) -> _NativeSabrePlan:
+    # A trace constructed from a fixed output can contain SWAPs after the last
+    # source operation. Keep them in the restore suffix of the emission plan.
+    cut = (
+        plan.swap_placements.index(len(plan.sequence))
+        if len(plan.sequence) in plan.swap_placements
+        else len(plan.swaps)
+    )
+    before_restore = list(plan.final_logical_to_physical)
+    suffix = tuple(
+        (left, right, anchor)
+        for (left, right), anchor in zip(
+            plan.swaps[cut:], plan.swap_anchors[cut:], strict=True
+        )
+    )
+    for left, right, _ in reversed(suffix):
+        logical_left = before_restore.index(left)
+        logical_right = before_restore.index(right)
+        before_restore[logical_left], before_restore[logical_right] = right, left
+    return _NativeSabrePlan(
+        plan.sequence,
+        plan.placements,
+        plan.swaps[:cut],
+        plan.swap_placements[:cut],
+        plan.swap_anchors[:cut],
+        plan.initial_logical_to_physical,
+        tuple(before_restore),
+        _restore_topology=(coupling.n_qubits, coupling.edges),
+        _restoration=suffix,
+    )
+
+
 def _plan_upstream_sabre_candidate(
     program: CircuitIR, topology: _TopologyCostModel, strategy: str
 ) -> SabrePlan | None:
@@ -209,7 +325,7 @@ def _plan_upstream_sabre_candidate(
         orientation=orientation,
         barriers=barriers,
     )
-    if strategy != "sabre_layout" or not fixed.swaps:
+    if not fixed.swaps:
         # A locally executable program retains its initial assignment, even
         # when the ordered device requires a repair for an individual gate.
         return fixed
@@ -221,7 +337,59 @@ def _plan_upstream_sabre_candidate(
             + 2 * _count_sabre_orientation_swaps(program, topology, plan.placements)
         )
 
-    searched = _plan_prepared_static_sabre(
-        *prepared, None, restore_on=coupling, orientation=orientation, barriers=barriers
-    )
-    return searched if cost(searched) < cost(fixed) else fixed
+    fixed_output_search = strategy != "sabre_layout"
+    best = fixed
+    best_cost = cost(fixed)
+    if not fixed_output_search:
+        # SABRE can start from the caller's output layout, then reverse the
+        # trace. This provides an incumbent with a known identity output.
+        reverse = _plan_prepared_static_sabre(
+            prepared[0],
+            list(reversed(prepared[1])),
+            identity,
+            barriers=tuple(len(program) - 1 - index for index in reversed(barriers)),
+        )
+        reverse = _retain_terminal_restore(_reverse_trace(reverse), coupling)
+        reverse_cost = cost(reverse)
+        if reverse_cost < best_cost:
+            best, best_cost = reverse, reverse_cost
+        searched = _plan_prepared_static_sabre(
+            *prepared,
+            None,
+            restore_on=coupling,
+            orientation=orientation,
+            barriers=barriers,
+            cost_ceiling=best_cost,
+        )
+        searched_cost = cost(searched)
+        if searched_cost < best_cost:
+            best, best_cost = searched, searched_cost
+
+    # The finite search is deliberately bounded to compact, unweighted circuits.
+    # Its result is installed only if it reduces the emitted SWAP count.
+    if (
+        program.n_wires <= 6
+        and best_cost > 1
+        and not topology.is_ordered
+        and not barriers
+    ):
+        target, _ = prepared
+        instructions = (
+            program.instructions
+            if fixed_output_search
+            else tuple(reversed(program.instructions))
+        )
+        pairs = [
+            (op.wires[0], op.wires[1]) for op in instructions if len(op.wires) == 2
+        ]
+        swaps = target.shorten_manual_route(pairs, best_cost, fixed_output_search)
+        if swaps is not None:
+            refined = _emit_refined_trace(instructions, coupling, identity, swaps)
+            if not fixed_output_search:
+                refined = _reverse_trace(refined)
+            if refined.final_logical_to_physical != identity or len(swaps) >= best_cost:
+                raise RuntimeError(
+                    "native routing refinement exceeded its layout or cost bound"
+                )
+            best = _retain_terminal_restore(refined, coupling)
+    return best

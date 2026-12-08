@@ -150,7 +150,11 @@ one- and two-qubit unitary instructions and wire-scoped ordering barriers.
 Barriers retain their position relative to their operands and create no routing
 interactions. Native SABRE ranks its existing swap
 and layout trials by forward, direction-repair, and output restoration SWAPs.
-Explicit `sabre_layout` compares the resulting identity and searched routes. An adjacent program keeps its initial assignment and receives
+Explicit `sabre_layout` also considers a reverse SABRE trace starting at the
+requested output layout. For compact undirected straight-line programs a
+bounded SWAP search can refine that trace or refine a fixed-layout route.
+Refinements preserve the fixed input assignment when required and restore the
+caller's output order. They are used only when fewer SWAPs are emitted. An adjacent program keeps its initial assignment and receives
 any required direction repair. Automatic selection prices the resulting plan and
 can reuse it during emission.
 

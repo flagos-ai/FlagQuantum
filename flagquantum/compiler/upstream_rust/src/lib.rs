@@ -14,6 +14,7 @@ mod fixed_layout;
 mod layout_restore;
 mod manual_sabre;
 mod manual_sabre_cost;
+mod manual_sabre_search;
 mod matrix_input;
 mod pipeline;
 mod static_input;
@@ -277,7 +278,7 @@ impl PreparedTarget {
     }
 
     // Route an operand DAG without translating or synthesizing the source gates.
-    #[pyo3(signature = (operands, seed, initial_layout=None, *, restore_cost=false, orientation=None, barriers=vec![]))]
+    #[pyo3(signature = (operands, seed, initial_layout=None, *, restore_cost=false, orientation=None, barriers=vec![], cost_ceiling=None))]
     #[allow(clippy::too_many_arguments)]
     fn route_static_plan(
         &mut self,
@@ -287,6 +288,7 @@ impl PreparedTarget {
         restore_cost: bool,
         orientation: Option<manual_sabre_cost::Orientation>,
         barriers: Vec<usize>,
+        cost_ceiling: Option<usize>,
     ) -> PyResult<manual_sabre::RoutePlan> {
         manual_sabre::plan(
             &mut self.resources,
@@ -298,6 +300,23 @@ impl PreparedTarget {
             restore_cost,
             orientation,
             &barriers,
+            cost_ceiling,
+        )
+        .map_err(|error| PyValueError::new_err(format!("{error:#}")))
+    }
+
+    fn shorten_manual_route(
+        &self,
+        interactions: Vec<(u32, u32)>,
+        incumbent: usize,
+        identity_output: bool,
+    ) -> PyResult<Option<Vec<(u32, u32)>>> {
+        manual_sabre_search::search(
+            &self.target,
+            self.width,
+            interactions,
+            incumbent,
+            identity_output,
         )
         .map_err(|error| PyValueError::new_err(format!("{error:#}")))
     }

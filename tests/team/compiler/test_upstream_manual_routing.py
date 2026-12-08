@@ -158,6 +158,91 @@ def test_native_trial_tie_is_decided_by_actual_output_restore(
         torch.testing.assert_close(actual, expected)
 
 
+@pytest.mark.parametrize(
+    "strategy, topology, interactions, expected",
+    [
+        (
+            "sabre",
+            CouplingMap.line(4),
+            (
+                (2, 1),
+                (1, 2),
+                (1, 2),
+                (1, 0),
+                (1, 0),
+                (0, 2),
+                (1, 2),
+                (2, 0),
+                (3, 0),
+                (0, 1),
+            ),
+            4,
+        ),
+        (
+            "sabre_layout",
+            CouplingMap.grid(2, 4),
+            (
+                (2, 4),
+                (1, 2),
+                (1, 3),
+                (7, 3),
+                (6, 7),
+                (3, 0),
+                (7, 0),
+                (6, 3),
+                (0, 5),
+                (7, 2),
+            ),
+            5,
+        ),
+    ],
+)
+def test_native_refinement_preserves_fixed_output_and_terminal_restore(
+    monkeypatch: pytest.MonkeyPatch,
+    strategy: str,
+    topology: CouplingMap,
+    interactions: tuple[tuple[int, int], ...],
+    expected: int,
+) -> None:
+    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    monkeypatch.setenv("FQ_RUST_STATIC_PIPELINE", "sabre")
+    width = topology.n_qubits
+    identity = tuple(range(width))
+    source = CircuitIR(
+        width,
+        tuple(Instruction("cx", pair) for pair in interactions),
+        dtype="complex128",
+    )
+    estimate = routing_strategy.estimate_routing_cost(
+        source, topology, strategy=strategy
+    )
+    routed = compile(
+        source, coupling_map=topology, routing_strategy=strategy, optimize=False
+    )
+    routing = routed.metadata["routing"]
+    assert (
+        routing["inserted_swap_count"]
+        == estimate.planned_inserted_swap_count
+        == expected
+    )
+    assert routing["final_logical_to_physical"] == identity
+    initial = routing["initial_logical_to_physical"]
+    assert (initial == identity) == (strategy == "sabre")
+    assert routed.instructions[-1].metadata["routing_phase"] == "final_restore"
+    assert all(topology.has_edge(*op.wires) for op in routed)
+    for wire in identity:
+        original = Instruction("x", (wire,))
+        placed = Instruction("x", (initial[wire],))
+        torch.testing.assert_close(
+            fq.run(
+                replace(routed, instructions=(placed, *routed.instructions))
+            ).statevector(),
+            fq.run(
+                replace(source, instructions=(original, *source.instructions))
+            ).statevector(),
+        )
+
+
 @pytest.mark.parametrize("ordered", [False, True])
 @pytest.mark.parametrize("strategy", ["sabre", "sabre_layout"])
 def test_native_sabre_keeps_barrier_dependencies_without_routing_the_barrier(
