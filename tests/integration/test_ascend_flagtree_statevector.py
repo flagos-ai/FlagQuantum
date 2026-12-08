@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib
 import os
 from unittest.mock import patch
 
@@ -20,7 +19,7 @@ def test_ascend_flagtree_batched_gates_on_nondefault_stream(
 ) -> None:
     if os.environ.get("FLAGQUANTUM_TEST_ASCEND_910C") != "1":
         pytest.skip("requires the documented Ascend 910C stack")
-    importlib.import_module("torch_fl")
+    pytest.importorskip("torch_fl")
     import torch
     from torch_fl.accelerator.ascend import acl_stream
 
@@ -29,9 +28,9 @@ def test_ascend_flagtree_batched_gates_on_nondefault_stream(
     from flagquantum.simulation.statevector import forward_variant_dispatch as dispatch
 
     device = torch.device("flagos:0")
-    assert torch.flagos.is_available(), (
-        "Torch-FL could not initialize the Ascend runtime"
-    )
+    assert (
+        torch.flagos.is_available()
+    ), "Torch-FL could not initialize the Ascend runtime"
     torch.flagos.init()
     assert dispatch._matches_ascend_910c(device)
     if not enable_capability:
