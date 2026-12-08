@@ -3970,9 +3970,6 @@ jobs:
           PIP_REQUIRE_VIRTUALENV: "false"
         with:
           python-version: "3.12"
-      - uses: actions/setup-node@v6
-        with:
-          node-version: "24"
       - uses: ./.github/actions/isolated-python
         with:
           inherit-installed-dependencies: "false"

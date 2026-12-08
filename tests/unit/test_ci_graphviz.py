@@ -367,9 +367,7 @@ def test_graphviz_wheel_is_pinned_in_the_shared_reference_environment() -> None:
         for step in plan["steps"]
     )
     ftqc_reference = document["jobs"]["ftqc-reference"]
-    node = next(
-        step
+    assert all(
+        step.get("uses") != "actions/setup-node@v6"
         for step in ftqc_reference["steps"]
-        if step.get("uses") == "actions/setup-node@v6"
     )
-    assert node["with"] == {"node-version": "24"}
