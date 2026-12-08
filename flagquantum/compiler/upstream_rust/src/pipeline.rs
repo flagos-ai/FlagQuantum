@@ -33,6 +33,7 @@ use qiskit_transpiler::standard_gates_commutations::get_commutation_library;
 use qiskit_transpiler::target::Target;
 use qiskit_transpiler::transpile_layout::TranspileLayout;
 use qiskit_transpiler::transpiler::{get_sabre_heuristic, translation_stage};
+use std::cell::RefCell;
 
 const ROUTING_BARRIER_LABEL: &str = "qiskit.transpiler.internal.routing.protection.barrier";
 
@@ -168,27 +169,48 @@ fn initialize_level_two(
     Ok(())
 }
 
-pub fn optimize_targetless(circuit: &CircuitData) -> Result<CircuitData> {
+struct TargetlessResources {
+    init_checker: CommutationChecker,
+    checker: CommutationChecker,
+    one_qubit: Optimize1qGatesDecompositionState,
+    unconstrained: Target,
+}
+
+thread_local! {
+    static TARGETLESS_RESOURCES: RefCell<TargetlessResources> = RefCell::new(TargetlessResources {
+        init_checker: cancellation_checker(),
+        checker: cancellation_checker(),
+        one_qubit: Optimize1qGatesDecompositionState::new(0),
+        unconstrained: Target::default(),
+    });
+}
+
+pub fn optimize_targetless(circuit: &CircuitData) -> Result<DAGCircuit> {
     let approximation = Some(1.0);
     let mut dag = DAGCircuit::from_circuit_data(circuit, false, None, None)?;
-    initialize_level_two(&mut dag, &mut cancellation_checker(), approximation)?;
-    // With routing disabled, the Python preset keeps explicit wire permutations.
-    if let Some((output, _)) = run_split_2q_unitaries(&mut dag, 1.0 - f64::EPSILON, false)? {
-        dag = output;
-    }
-    let unconstrained = Target::default();
-    let one_qubit = Optimize1qGatesDecompositionState::new(0);
-    let mut checker = cancellation_checker();
-    optimize_level_two(
-        &mut dag,
-        &one_qubit,
-        &mut checker,
-        &unconstrained,
-        None,
-        approximation,
-        |_| Ok(()),
-    )?;
-    Ok(CircuitData::from_dag_ref(&dag)?)
+    TARGETLESS_RESOURCES.with(|resources| {
+        let TargetlessResources {
+            init_checker,
+            checker,
+            one_qubit,
+            unconstrained,
+        } = &mut *resources.borrow_mut();
+        initialize_level_two(&mut dag, init_checker, approximation)?;
+        // With routing disabled, the Python preset keeps explicit wire permutations.
+        if let Some((output, _)) = run_split_2q_unitaries(&mut dag, 1.0 - f64::EPSILON, false)? {
+            dag = output;
+        }
+        optimize_level_two(
+            &mut dag,
+            one_qubit,
+            checker,
+            unconstrained,
+            None,
+            approximation,
+            |_| Ok(()),
+        )?;
+        Ok(dag)
+    })
 }
 
 fn optimize_level_two(

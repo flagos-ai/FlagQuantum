@@ -6,7 +6,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import replace
 from typing import Any
 
-from flagquantum.core.ir.circuit import CircuitIR, ensure_circuit_ir
+from flagquantum.core.ir.circuit import CircuitIR, Instruction, ensure_circuit_ir
 
 from .commutation import _reuse_commutation_analysis
 from .optimization_levels import DEFAULT_OPTIMIZATION_LEVEL, optimization_level_stages
@@ -15,7 +15,11 @@ from .pass_registry import default_pass_registry
 
 
 def _with_recorded_level(
-    ir: CircuitIR, level: int, admitted: tuple[str, ...] = ()
+    ir: CircuitIR,
+    level: int,
+    admitted: tuple[str, ...] = (),
+    *,
+    instructions: tuple[Instruction, ...] | None = None,
 ) -> CircuitIR:
     """Record the level the caller asked for, so the request is readable.
 
@@ -34,7 +38,11 @@ def _with_recorded_level(
     metadata["optimization"] = {"level": level}
     if admitted:
         metadata["admitted_passes"] = list(admitted)
-    return replace(ir, metadata=metadata)
+    return replace(
+        ir,
+        instructions=ir.instructions if instructions is None else instructions,
+        metadata=metadata,
+    )
 
 
 def _registry_admitting(

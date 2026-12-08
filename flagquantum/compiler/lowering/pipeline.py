@@ -54,11 +54,11 @@ def compile_circuit(
     from .select_lowering import lower_select_program
 
     ir = lower_select_program(ensure_circuit_ir(circuit_or_ir), "dense")
-    ir = replace(ir, instructions=lower_deferred_operations(ir.instructions))
+    instructions = lower_deferred_operations(ir.instructions)
     selected_config = config or get_runtime_config()
     metadata = dict(ir.metadata)
     metadata["runtime_config"] = selected_config.to_manifest()
-    ir = replace(ir, metadata=metadata)
+    ir = replace(ir, instructions=instructions, metadata=metadata)
     if optimize:
         ir = optimize_program(ir, optimization_level, passes)
     if coupling_map is not None:

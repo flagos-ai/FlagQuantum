@@ -1,5 +1,6 @@
 """Check native target-independent optimization through source lowering."""
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 
 import pytest
@@ -58,3 +59,18 @@ def test_targetless_bound_candidate_refuses_symbolic_angles() -> None:
 
     with pytest.raises(CompilationError, match="finite bound angles"):
         _compile_targetless(source)
+
+
+def test_targetless_pass_resources_can_be_reused_across_compilations() -> None:
+    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    circuits = (
+        fq.Circuit(3).h(0).cx(0, 2).rz(2, 0.13).cx(0, 2),
+        fq.Circuit(2).x(1).ry(1, -0.4).cz(0, 1).rz(1, 0.97),
+    )
+    sources = tuple(circuit.to_ir() for circuit in circuits)
+    expected = tuple(_compile_targetless(source).content_hash for source in sources)
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        actual = tuple(executor.map(_compile_targetless, sources * 4))
+
+    assert tuple(program.content_hash for program in actual) == expected * 4

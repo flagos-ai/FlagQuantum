@@ -13,7 +13,11 @@ fn reverse_local_bits(index: usize, width: usize) -> usize {
     index.reverse_bits() >> (usize::BITS as usize - width)
 }
 
-pub(crate) fn unpack_matrix(array: &Array2<Complex64>, width: usize) -> Result<MatrixValues> {
+pub(crate) fn append_matrix(
+    word: &mut Vec<u8>,
+    array: &Array2<Complex64>,
+    width: usize,
+) -> Result<()> {
     ensure!((1..=2).contains(&width), "unsupported matrix operand width");
     let dimension = 1 << width;
     ensure!(
@@ -21,13 +25,14 @@ pub(crate) fn unpack_matrix(array: &Array2<Complex64>, width: usize) -> Result<M
         "invalid upstream unitary shape"
     );
     let reverse = |index| reverse_local_bits(index, width);
-    Ok((0..dimension)
-        .map(|row| {
-            (0..dimension)
-                .map(|col| array[(reverse(row), reverse(col))])
-                .collect()
-        })
-        .collect())
+    for row in 0..dimension {
+        for col in 0..dimension {
+            let value = array[(reverse(row), reverse(col))];
+            word.extend_from_slice(&value.re.to_ne_bytes());
+            word.extend_from_slice(&value.im.to_ne_bytes());
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn push_matrix(

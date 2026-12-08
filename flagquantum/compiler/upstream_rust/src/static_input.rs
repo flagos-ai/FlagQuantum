@@ -25,6 +25,7 @@ pub(crate) fn pack<'py>(
         .getattr(intern!(py, "instructions"))?
         .cast_into::<PyTuple>()
         .map_err(PyErr::from)?;
+    circuit.reserve(instructions.len());
     for instruction in instructions.iter() {
         let name = instruction
             .getattr(intern!(py, "name"))?

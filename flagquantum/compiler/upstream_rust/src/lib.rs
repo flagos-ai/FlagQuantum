@@ -25,6 +25,7 @@ use qiskit_circuit::instruction::Parameters;
 use qiskit_circuit::operations::{Operation, OperationRef, Param, StandardGate};
 use qiskit_circuit::parameter::parameter_expression::ParameterExpression;
 use qiskit_circuit::parameter::symbol_expr::Symbol;
+use qiskit_circuit::standard_gate::{STANDARD_GATE_SIZE, get_standard_gate_names};
 use qiskit_circuit::{PhysicalQubit, Qubit};
 use qiskit_transpiler::target::{Qargs, Target};
 use qiskit_transpiler::transpile_layout::TranspileLayout;
@@ -422,56 +423,64 @@ fn logical_placements(layout: &TranspileLayout, logical_width: usize) -> (Vec<us
     (initial, final_layout)
 }
 
-type TargetlessGate = (
-    String,
-    Vec<u32>,
-    Vec<f64>,
-    Option<matrix_input::MatrixValues>,
-);
+// A process-local record consists of a gate tag, u32 wires, and f64 parameters.
+// Matrix tags carry row-major pairs of f64 values in CircuitIR operand order.
+const MATRIX_1Q: u8 = 254;
+const MATRIX_2Q: u8 = 255;
+const _: () = assert!(STANDARD_GATE_SIZE <= MATRIX_1Q as usize);
 
 #[pyfunction]
-fn compile_targetless_circuit(
-    source: &Bound<'_, PyAny>,
-    schemas: &Bound<'_, PyDict>,
-    scalar_angle: &Bound<'_, PyAny>,
-    matrix_values: &Bound<'_, PyAny>,
-) -> PyResult<(Vec<TargetlessGate>, f64)> {
+fn targetless_gate_names() -> &'static [&'static str] {
+    get_standard_gate_names()
+}
+
+#[pyfunction]
+fn compile_targetless_circuit<'py>(
+    source: &Bound<'py, PyAny>,
+    schemas: &Bound<'py, PyDict>,
+    scalar_angle: &Bound<'py, PyAny>,
+    matrix_values: &Bound<'py, PyAny>,
+) -> PyResult<(Bound<'py, PyBytes>, f64)> {
     let result = || -> Result<_> {
-        let width = source
-            .getattr(pyo3::intern!(source.py(), "n_wires"))?
-            .extract()?;
+        let py = source.py();
+        let width = source.getattr(pyo3::intern!(py, "n_wires"))?.extract()?;
         let input = static_input::pack(source, width, schemas, scalar_angle, Some(matrix_values))?;
-        let output = pipeline::optimize_targetless(&input)?;
-        let mut gates = Vec::with_capacity(output.len());
-        for instruction in output.iter() {
-            let wires = output.get_qargs(instruction.qubits);
-            let opcode = instruction.op.name();
-            let mut angles = Vec::new();
-            let matrix = match instruction.op.view() {
-                OperationRef::StandardGate(gate) if gate != StandardGate::R => {
-                    angles = instruction
-                        .params_view()
-                        .iter()
-                        .map(number)
-                        .collect::<Result<_>>()?;
-                    None
-                }
+        let dag = pipeline::optimize_targetless(&input)?;
+        let mut word = Vec::with_capacity(dag.num_ops() * 17);
+        for node in dag.topological_op_nodes(false) {
+            let instruction = dag[node].unwrap_operation();
+            let wires = dag.get_qargs(instruction.qubits);
+            let (tag, matrix) = match instruction.op.view() {
+                OperationRef::StandardGate(gate) if gate != StandardGate::R => (gate as u8, None),
                 OperationRef::Unitary(_) | OperationRef::StandardGate(StandardGate::R) => {
-                    let array = instruction
+                    let tag = match wires.len() {
+                        1 => MATRIX_1Q,
+                        2 => MATRIX_2Q,
+                        _ => bail!("unsupported matrix operand width"),
+                    };
+                    let matrix = instruction
                         .try_matrix()
                         .context("missing upstream unitary matrix")?;
-                    Some(matrix_input::unpack_matrix(&array, wires.len())?)
+                    (tag, Some(matrix))
                 }
-                _ => bail!("unsupported targetless output instruction: {opcode}"),
+                _ => bail!(
+                    "unsupported targetless output instruction: {}",
+                    instruction.op.name()
+                ),
             };
-            gates.push((
-                opcode.to_owned(),
-                wires.iter().map(|wire| wire.0).collect(),
-                angles,
-                matrix,
-            ));
+            word.push(tag);
+            for wire in wires {
+                word.extend_from_slice(&wire.0.to_ne_bytes());
+            }
+            if let Some(matrix) = matrix {
+                matrix_input::append_matrix(&mut word, &matrix, wires.len())?;
+            } else {
+                for angle in instruction.params_view() {
+                    word.extend_from_slice(&number(angle)?.to_ne_bytes());
+                }
+            }
         }
-        Ok((gates, number(output.global_phase())?))
+        Ok((PyBytes::new(py, &word), number(dag.global_phase())?))
     };
     result().map_err(|error| PyRuntimeError::new_err(format!("{error:#}")))
 }
@@ -479,6 +488,7 @@ fn compile_targetless_circuit(
 #[pymodule]
 fn _upstream_compiler(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PreparedTarget>()?;
+    module.add_function(wrap_pyfunction!(targetless_gate_names, module)?)?;
     module.add_function(wrap_pyfunction!(compile_targetless_circuit, module)?)?;
     Ok(())
 }
