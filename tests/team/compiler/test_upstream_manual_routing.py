@@ -12,6 +12,7 @@ from flagquantum.compiler.construction.dynamic import (
     conditional_instruction,
     measurement_instruction,
 )
+from flagquantum.compiler.lowering.schedule_legalization import schedule_layers
 from flagquantum.compiler.topology import (
     routing_emission,
     routing_strategy,
@@ -187,6 +188,52 @@ def test_native_layout_keeps_an_adjacent_reversed_gate_on_the_initial_wires(
     torch.testing.assert_close(
         fq.run(compiled).statevector(), fq.run(source).statevector()
     )
+
+
+def test_reverse_native_route_preserves_all_input_basis_states(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    monkeypatch.setenv("FQ_RUST_STATIC_PIPELINE", "sabre")
+    topology = CouplingMap.line(4)
+    source = CircuitIR(
+        4,
+        (
+            Instruction("cx", (2, 0)),
+            Instruction("cx", (1, 2)),
+            Instruction("h", (1,)),
+            Instruction("cx", (0, 2)),
+            Instruction("cx", (1, 0)),
+            Instruction("cx", (0, 2)),
+            Instruction("h", (3,)),
+            Instruction("h", (3,)),
+            Instruction("h", (2,)),
+            Instruction("cx", (2, 1)),
+        ),
+        dtype="complex128",
+    )
+    compiled = compile(
+        source, coupling_map=topology, routing_strategy="sabre", optimize=False
+    )
+    routing = compiled.metadata["routing"]
+    assert routing["initial_logical_to_physical"] == (0, 1, 2, 3)
+    assert routing["final_logical_to_physical"] == (0, 1, 2, 3)
+    assert routing["planned_inserted_swap_count"] == 4
+    assert compiled.instructions[0].metadata["routing_phase"] == "forward"
+    assert len(schedule_layers(compiled)) == 10
+    for basis in range(1 << source.n_wires):
+        preparation = tuple(
+            Instruction("x", (wire,))
+            for wire in range(source.n_wires)
+            if basis & (1 << wire)
+        )
+        expected = fq.run(
+            replace(source, instructions=preparation + source.instructions)
+        ).statevector()
+        actual = fq.run(
+            replace(compiled, instructions=preparation + compiled.instructions)
+        ).statevector()
+        torch.testing.assert_close(actual, expected, atol=1e-12, rtol=1e-12)
 
 
 def test_native_trial_tie_is_decided_by_actual_output_restore(

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from os import getpid
 from threading import local
 from typing import Protocol, cast
@@ -300,6 +301,58 @@ def _retain_terminal_restore(
     )
 
 
+def _planned_depth(plan: SabrePlan, coupling: CouplingMap) -> int:
+    """Schedule the placed operations and both ends of the physical route."""
+    layers = [0] * len(plan.initial_logical_to_physical)
+
+    def place(wires: tuple[int, ...]) -> None:
+        layer = 1 + max(layers[wire] for wire in wires)
+        for wire in wires:
+            layers[wire] = layer
+
+    swap_index = 0
+    for offset, source in enumerate(plan.sequence):
+        while (
+            swap_index < len(plan.swaps) and plan.swap_placements[swap_index] == offset
+        ):
+            place(plan.swaps[swap_index])
+            swap_index += 1
+        place(plan.placements[source])
+    for left, right, _ in plan_restore_swaps(plan, coupling):
+        place((left, right))
+    return max(layers)
+
+
+def _fixed_route_from_output(
+    prepared: tuple[_PreparedSabre, _Operands],
+    identity: tuple[int, ...],
+    coupling: CouplingMap,
+    barriers: tuple[int, ...],
+    cost_ceiling: int,
+) -> SabrePlan:
+    target, operands = prepared
+    size = len(operands)
+    reverse = _plan_prepared_static_sabre(
+        target,
+        list(reversed(operands)),
+        identity,
+        restore_on=coupling,
+        barriers=tuple(size - 1 - index for index in reversed(barriers)),
+        cost_ceiling=cost_ceiling,
+    )
+    restore = plan_restore_swaps(reverse, coupling)
+    # Reversing a restored word preserves both public layouts. The reverse
+    # restoration becomes physical prefix SWAPs in the forward direction.
+    restored = replace(
+        reverse,
+        swaps=reverse.swaps + tuple((left, right) for left, right, _ in restore),
+        swap_placements=reverse.swap_placements + (size,) * len(restore),
+        swap_anchors=reverse.swap_anchors + tuple(anchor for _, _, anchor in restore),
+        final_logical_to_physical=identity,
+    )
+    return _retain_terminal_restore(_reverse_trace(restored), coupling)
+
+
 def _plan_upstream_sabre_candidate(
     program: CircuitIR, topology: _TopologyCostModel, strategy: str
 ) -> SabrePlan | None:
@@ -394,4 +447,18 @@ def _plan_upstream_sabre_candidate(
                     "native routing refinement exceeded its layout or cost bound"
                 )
             best = _retain_terminal_restore(refined, coupling)
+            best_cost = len(swaps)
+    if fixed_output_search and not topology.is_ordered:
+        from_output = _fixed_route_from_output(
+            prepared, identity, coupling, barriers, cost_ceiling=best_cost + 1
+        )
+        output_cost = cost(from_output)
+        if output_cost <= best_cost:
+            output_depth = _planned_depth(from_output, coupling)
+            best_depth = _planned_depth(best, coupling)
+            if output_depth <= best_depth and (output_cost, output_depth) < (
+                best_cost,
+                best_depth,
+            ):
+                best = from_output
     return best

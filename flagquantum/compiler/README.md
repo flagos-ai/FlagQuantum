@@ -160,6 +160,11 @@ interactions. Native SABRE ranks its existing swap
 and layout trials by forward, direction-repair, and output restoration SWAPs.
 For tied estimates it favors lower scheduled physical depth, with restoration
 SWAP count as an upper bound on the depth added at the output.
+On an undirected device, fixed-layout routing also searches from the final
+layout. Reversing that route moves its restoration SWAPs to the physical
+prefix, preserving identity at both ends. The compiler selects that route
+only when its full SWAP count and scheduled depth both meet or improve on
+the forward route.
 Explicit `sabre_layout` also considers a reverse SABRE trace starting at the
 requested output layout. For compact undirected straight-line programs a
 bounded SWAP search can refine that trace or refine a fixed-layout route.
