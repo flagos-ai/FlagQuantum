@@ -10,6 +10,7 @@ from ...core.artifacts._feedback import (
     _UpstreamFeedbackCompilation as _UpstreamFeedbackCompilation,
 )
 from ...core.classical.control import (
+    CLASSICAL_CONTROL_KEYS,
     instruction_condition_clauses,
     validate_classical_control,
 )
@@ -32,6 +33,20 @@ from .upstream_static_compilation import (
     _upstream_gate_operands,
     _upstream_matrix_values,
 )
+
+
+def _is_measurement_marker(instruction: Instruction) -> bool:
+    """Identify an opaque inline measurement with no classical destination."""
+    return (
+        instruction.name == "measure"
+        and instruction.metadata.get("is_dynamic") is True
+        and "guarded_effect" not in instruction.metadata
+        and not any(
+            key in instruction.metadata
+            for key in CLASSICAL_CONTROL_KEYS
+            if key != "is_dynamic"
+        )
+    )
 
 
 def _encode_feedback(
@@ -60,7 +75,7 @@ def _encode_feedback(
         if (
             passthrough is not None
             and guard is None
-            and is_ordering_barrier(instruction)
+            and (is_ordering_barrier(instruction) or _is_measurement_marker(instruction))
         ):
             word.append((None, [(len(passthrough),)]))
             passthrough.append(instruction)

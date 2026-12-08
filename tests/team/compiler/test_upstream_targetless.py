@@ -1020,3 +1020,44 @@ def test_guarded_measurement_rechecks_feedback_after_overwriting_its_guard(
     assert set(map(tuple, expected.samples.tolist())) == {(0, 0, 0), (1, 0, 0)}
     assert torch.equal(actual.samples, expected.samples)
     assert torch.equal(actual.measurements[1].value, expected.measurements[1].value)
+
+
+@pytest.mark.parametrize("feedback", [False, True])
+def test_native_compiler_preserves_measurement_marker(feedback: bool) -> None:
+    from flagquantum.compiler.construction.dynamic import measurement_instruction
+
+    pytest.importorskip("flagquantum.compiler._native_compiler")
+    marker = Instruction("measure", (0,), metadata={"is_dynamic": True})
+    readout = (measurement_instruction(1, classical_bit=3),) if feedback else ()
+    source = CircuitIR(
+        2,
+        (
+            Instruction("x", (0,)),
+            Instruction("x", (0,)),
+            Instruction("h", (0,)),
+            marker,
+            Instruction("h", (0,)),
+            *readout,
+        ),
+    )
+    compiled = _compile_targetless(source)
+    assert tuple(op.name for op in compiled) == ("h", "measure", "h") + (
+        ("measure",) if feedback else ()
+    )
+    assert compiled.instructions[1] is marker
+
+
+def test_native_feedback_rejects_read_from_marker_without_destination() -> None:
+    from flagquantum.compiler.construction.dynamic import conditional_instruction
+    from flagquantum.errors import ValidationError
+
+    pytest.importorskip("flagquantum.compiler._native_compiler")
+    source = CircuitIR(
+        2,
+        (
+            Instruction("measure", (0,), metadata={"is_dynamic": True}),
+            conditional_instruction("x", 1, classical_bit=0),
+        ),
+    )
+    with pytest.raises(ValidationError, match="classical bit 0 was read before measurement"):
+        _compile_targetless(source)

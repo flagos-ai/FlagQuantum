@@ -15,7 +15,11 @@ from ...core.ir.circuit import CircuitIR, Instruction
 from ...core.operators.schema import OperatorSchema, get_operator_schema
 from ...core.runtime_config import RuntimeConfig
 from ...errors import CompilationError
-from ..artifacts.upstream_feedback_compilation import _decode_feedback, _encode_feedback
+from ..artifacts.upstream_feedback_compilation import (
+    _decode_feedback,
+    _encode_feedback,
+    _is_measurement_marker,
+)
 from ..artifacts.upstream_static_compilation import (
     _UNITARY_PARAMETER_NAMES,
     _MatrixValues,
@@ -158,7 +162,9 @@ def _optimize_feedback(
     synthesize_two_qubit: bool,
 ) -> tuple[Instruction, ...]:
     width = source.n_wires
-    classical_width = validate_classical_control(source.instructions, n_qubits=width)
+    classical_width = validate_classical_control(
+        (op for op in source if not _is_measurement_marker(op)), n_qubits=width
+    )
     try:
         extension = import_module("flagquantum.compiler._native_compiler")
     except ImportError as error:
@@ -188,7 +194,10 @@ def _optimize_feedback(
         )
     except (IndexError, OverflowError, RuntimeError, ValueError) as error:
         raise CompilationError(str(error)) from error
-    if validate_classical_control(instructions, n_qubits=width) != classical_width:
+    output_width = validate_classical_control(
+        (op for op in instructions if not _is_measurement_marker(op)), n_qubits=width
+    )
+    if output_width != classical_width:
         raise CompilationError(
             "target-independent feedback changed the classical width"
         )
@@ -210,7 +219,8 @@ def _optimized_instructions(
         return len(deferred_angles) - 1
 
     if any(
-        instruction.name in ("measure", "reset", "classical_xor")
+        instruction.name in ("reset", "classical_xor")
+        or (instruction.name == "measure" and not _is_measurement_marker(instruction))
         or any(
             key in instruction.metadata
             for key in CLASSICAL_CONTROL_KEYS
