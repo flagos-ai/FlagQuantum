@@ -4,13 +4,13 @@ import json
 from base64 import b64encode
 from dataclasses import replace
 from datetime import datetime, timezone
-from importlib.util import module_from_spec, spec_from_file_location
+from importlib.util import find_spec, module_from_spec, spec_from_file_location
 from pathlib import Path
 from types import SimpleNamespace
 from zlib import compress
 
-import numpy as np
 import pytest
+
 from flagquantum.compiler.artifacts.artifact_compilation import ArtifactCompilationError
 from flagquantum.compiler.artifacts.upstream_feedback_artifact import (
     _compile_validated_upstream_feedback_device,
@@ -39,6 +39,16 @@ from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.errors import CapabilityError, ExecutionError
 
 pytestmark = pytest.mark.unit
+
+_requires_native_compiler = pytest.mark.skipif(
+    find_spec("flagquantum.compiler._upstream_compiler") is None,
+    reason="requires the native compiler extension",
+)
+
+_requires_native_compiler = pytest.mark.skipif(
+    find_spec("flagquantum.compiler._upstream_compiler") is None,
+    reason="requires the native compiler extension",
+)
 
 
 class _DeviceMetadata:
@@ -166,6 +176,8 @@ def test_discovery_excludes_a_faulty_cz_in_both_directions() -> None:
             )
 
 
+@_requires_native_compiler
+@_requires_native_compiler
 def test_ibm_layout_uses_reported_cz_errors_including_zero_fidelity() -> None:
     from flagquantum.compiler.artifacts.upstream_static_compilation import (
         _CZ_LINK_ERRORS,
@@ -215,6 +227,8 @@ def test_store_inlining_limits_number_of_measurement_operands() -> None:
         )
 
 
+@_requires_native_compiler
+@_requires_native_compiler
 def test_faulty_zero_is_excluded_from_layout_and_physical_branch_readback() -> None:
     transport = _DeviceMetadata()
     transport.properties["qubits"] = [[{"name": "operational", "value": 0}], [], []]
@@ -287,11 +301,14 @@ def _encoded(data: bytes) -> str:
 
 
 def _tensor(rows: list[list[int]]) -> dict[str, object]:
-    array = np.array(rows, dtype=np.uint8)
+    width = len(rows[0])
+    packed = bytearray((len(rows) * width + 7) // 8)
+    for index, bit in enumerate(bit for row in rows for bit in row):
+        packed[index // 8] |= bit << (index % 8)
     return {
-        "data": _encoded(np.packbits(array, bitorder="little").tobytes()),
+        "data": _encoded(bytes(packed)),
         "dtype": "bool",
-        "shape": list(array.shape),
+        "shape": [len(rows), width],
     }
 
 
@@ -358,6 +375,8 @@ class _ProbeBackend(_DeviceMetadata):
         ("dynamic", "unpaired", False),
     ],
 )
+@_requires_native_compiler
+@_requires_native_compiler
 def test_qualification_requires_ordered_readout_and_live_branches(
     mode, fault, passed
 ) -> None:
@@ -425,6 +444,8 @@ class _QualifiedTransport(_ProbeBackend):
         return super().get_json(url, headers, timeout)
 
 
+@_requires_native_compiler
+@_requires_native_compiler
 def test_ibm_probe_cli_checks_then_submits_once_and_resumes(
     probe_cli, tmp_path, capsys
 ) -> None:
@@ -520,6 +541,8 @@ def test_ibm_probe_cli_checks_then_submits_once_and_resumes(
     )
 
 
+@_requires_native_compiler
+@_requires_native_compiler
 def test_ibm_probe_cli_keeps_ambiguous_submissions_from_being_repeated(
     probe_cli, tmp_path
 ) -> None:
@@ -719,6 +742,8 @@ def _public_ibm_snapshot(transport, now):
     )
 
 
+@_requires_native_compiler
+@_requires_native_compiler
 def test_public_ibm_target_uses_existing_compile_and_run_without_sdk() -> None:
     import flagquantum as fq
     from flagquantum.compute.remote import ibm_executor_target
@@ -755,6 +780,8 @@ def test_public_ibm_target_uses_existing_compile_and_run_without_sdk() -> None:
     assert transport.request["calibration_id"] == "cal-ibm"
 
 
+@_requires_native_compiler
+@_requires_native_compiler
 def test_public_ibm_static_sampling_compilation_can_round_trip(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -844,6 +871,8 @@ def test_public_ibm_static_sampling_compilation_can_round_trip(
     )
 
 
+@_requires_native_compiler
+@_requires_native_compiler
 def test_ibm_static_artifact_submission_verifies_the_transport_binding(
     monkeypatch,
 ) -> None:
@@ -932,6 +961,8 @@ def test_ibm_static_artifact_submission_verifies_the_transport_binding(
     assert result.samples.tolist() == [[0, 1]] * 256
 
 
+@_requires_native_compiler
+@_requires_native_compiler
 def test_public_ibm_unitary_compilation_preserves_source_width_on_execution() -> None:
     import flagquantum as fq
     from flagquantum.compute.remote import ibm_executor_target
@@ -1048,6 +1079,8 @@ def test_public_ibm_target_rejects_stale_snapshot_without_network() -> None:
 
 @pytest.mark.parametrize("mode", ("static", "dynamic"))
 @pytest.mark.parametrize("calibrated_layout", (False, True))
+@_requires_native_compiler
+@_requires_native_compiler
 def test_ibm_probe_cli_exports_only_verified_snapshot(
     probe_cli, tmp_path, capsys, mode, calibrated_layout, monkeypatch
 ):
