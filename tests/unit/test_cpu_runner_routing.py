@@ -68,6 +68,7 @@ def test_cpu_pool_routes_use_the_source_preparation_policy() -> None:
             FULL_CPU_ROUTE.replace(
                 '"flagquantum-cpu"]', '"flagquantum-cpu","flagquantum-core-qualified"]'
             ),
+            FULL_CPU_ROUTE.replace('"flagquantum-cpu"]', '"flagquantum-cpu-general"]'),
             expected.replace("flagquantum-a100-cpu", "flagquantum-a100-cpu-entry"),
             expected.replace("flagquantum-a100-cpu", "flagquantum-cpu-general"),
             *(

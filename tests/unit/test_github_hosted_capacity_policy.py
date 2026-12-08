@@ -26,6 +26,9 @@ TRUSTED_CPU_ROUTE = "${{ (needs.prepare-source.outputs.cpu-runner == 'self-hoste
 BW_CPU_ROUTE = "${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && 'flagquantum-bw1100-cpu' || 'ubuntu-latest' }}"
 A800_CPU_ROUTE = '${{ fromJSON((needs.prepare-source.outputs.cpu-runner == \'self-hosted\') && \'["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]\' || \'["ubuntu-latest"]\') }}'
 FULL_CPU_ROUTE = A800_CPU_ROUTE.replace(',"flagquantum-a800-cpu"', "")
+GENERAL_CPU_ROUTE = FULL_CPU_ROUTE.replace(
+    '"flagquantum-cpu"]', '"flagquantum-cpu-general"]'
+)
 BOUNDED_PYTEST_ADDOPTS = "-n 16 --dist=worksteal --durations=50"
 
 _MATRIX_REFERENCE = re.compile(r"\$\{\{\s*matrix\.([A-Za-z0-9_-]+)\s*\}\}")
@@ -341,7 +344,7 @@ def test_reference_shards_use_independent_trusted_capacity() -> None:
     rows = job["strategy"]["matrix"]["include"]
     assert [row["shard"] for row in rows] == list(range(32))
     assert "max-parallel" not in job["strategy"]
-    assert _normalized_route(job["runs-on"]) == _normalized_route(FULL_CPU_ROUTE)
+    assert job["runs-on"] == GENERAL_CPU_ROUTE
     assert all(
         row["hosted-bucket"] == (0, 1, 2, 3, 4, 6, 7)[row["shard"] % 7] for row in rows
     )
@@ -459,11 +462,26 @@ def test_reference_environment_is_produced_once_and_restored_offline() -> None:
     assert "import graphviz, numpy, pydot, pytest, qualtran, torch" in download["run"]
     bootstrap = next(
         step
-        for step in consumer
+        for step in jobs["ftqc-reference"]["steps"]
         if step.get("name") == "Select the preinstalled Python 3.12 interpreter"
     )
     assert bootstrap["env"]["PIP_REQUIRE_VIRTUALENV"] == "false"
-    assert "sys.version_info[:2] == (3, 12)" in bootstrap["run"]
+    for job_name in ("ftqc-reference", "graphviz-render"):
+        bootstrap = next(
+            step
+            for step in jobs[job_name]["steps"]
+            if step.get("name") == "Select the preinstalled Python 3.12 interpreter"
+        )
+        assert jobs[job_name]["runs-on"] == GENERAL_CPU_ROUTE
+        assert 'python_bin="$(command -v python3.12 || true)"' in bootstrap["run"]
+        assert 'test -n "$python_bin"' in bootstrap["run"]
+        assert "sys.version_info[:2] == (3, 12)" in bootstrap["run"]
+        assert '"$python_bin_dir/python"' in bootstrap["run"]
+        assert '"$python_bin_dir/python3"' in bootstrap["run"]
+        assert '"$python_bin_dir/python3.12"' in bootstrap["run"]
+        assert (
+            'printf \'%s\\n\' "$python_bin_dir" >> "$GITHUB_PATH"' in bootstrap["run"]
+        )
     assert not any(
         step.get("uses", "").startswith("actions/")
         for job_name in ("ftqc-reference", "graphviz-render")
@@ -850,7 +868,9 @@ def test_container_builds_share_capacity_only_with_reference_shards() -> None:
     build_groups = _groups(publish)
     assert len(build_groups) == publish["strategy"]["max-parallel"] == 2
     reference = _document("ci.yml")["jobs"]["ftqc-reference"]
-    assert _normalized_route(FULL_CPU_ROUTE) == _normalized_route(reference["runs-on"])
+    assert _normalized_route(GENERAL_CPU_ROUTE) == _normalized_route(
+        reference["runs-on"]
+    )
     assert _groups(reference) & build_groups == build_groups
     for name, job in _github_hosted_jobs("ci.yml").items():
         if name == "ftqc-reference":
