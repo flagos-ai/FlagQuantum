@@ -144,6 +144,14 @@ the FlagQuantum basis. The pass emits forward SWAPs, physical operands, and
 the pre-restoration layout. The compiler separately restores the layout
 before creating target artifacts.
 
+The same `sabre` setting exercises the upstream planner through the manual
+topology compiler and its routing estimates on connected, static circuits with
+one- and two-qubit unitary instructions. Explicit `sabre_layout` compares the
+identity and searched routes using forward, direction-repair, and output
+restoration SWAPs. An adjacent program keeps its initial assignment and receives
+any required direction repair. Automatic selection prices the resulting plan and
+can reuse it during emission.
+
 The compiler crate pins `rand` and `rand_pcg` to the Qiskit reference versions
 to reproduce trial seeds and tie breaking. Their licenses are MIT OR
 Apache-2.0. The dependencies are scoped to the Rust crate with `rand` default

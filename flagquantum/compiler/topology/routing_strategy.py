@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from os import environ
 from types import MappingProxyType
 from typing import Any
 
@@ -373,6 +374,12 @@ def _plan_sabre_candidate(
     planner: Callable[[CircuitIR, _TopologyCostModel, tuple[int, ...]], SabrePlan]
     | None = None,
 ) -> SabrePlan:
+    if environ.get("FQ_RUST_STATIC_PIPELINE") == "sabre":
+        from .upstream_sabre import _plan_upstream_sabre_candidate
+
+        native_plan = _plan_upstream_sabre_candidate(ir, topology, strategy)
+        if native_plan is not None:
+            return native_plan
     initial_layout = (
         plan_sabre_layout(ir, topology.weak_coupling)
         if strategy == "sabre_layout"

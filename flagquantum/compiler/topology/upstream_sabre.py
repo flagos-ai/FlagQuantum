@@ -48,7 +48,10 @@ _prepared_sabre = local()
 def _upstream_sabre_target(coupling: CouplingMap) -> _PreparedSabre | None:
     key = (getpid(), coupling)
     if getattr(_prepared_sabre, "key", None) != key:
-        from .._upstream_compiler import PreparedTarget
+        try:
+            from .._upstream_compiler import PreparedTarget
+        except ImportError:
+            return None
 
         visited = {0}
         frontier = [0]
@@ -151,11 +154,11 @@ def _plan_upstream_sabre_candidate(
     if prepared is None:
         return None
     fixed = _plan_prepared_static_sabre(*prepared, identity, restore_on=coupling)
-    if strategy != "sabre_layout":
+    if strategy != "sabre_layout" or not fixed.swaps:
+        # A locally executable program retains its initial assignment, even
+        # when the ordered device requires a repair for an individual gate.
         return fixed
 
-    # Identity keeps an already legal program unchanged and is the incumbent
-    # when alternative layouts offer no saving after returning outputs home.
     def cost(plan: SabrePlan) -> int:
         return (
             len(plan.swaps)
@@ -163,8 +166,5 @@ def _plan_upstream_sabre_candidate(
             + 2 * _count_sabre_orientation_swaps(program, topology, plan.placements)
         )
 
-    fixed_cost = cost(fixed)
-    if fixed_cost == 0:
-        return fixed
     searched = _plan_prepared_static_sabre(*prepared, None, restore_on=coupling)
-    return searched if cost(searched) < fixed_cost else fixed
+    return searched if cost(searched) < cost(fixed) else fixed

@@ -1,13 +1,18 @@
 """Verify the upstream operand planner through FlagQuantum routing and emission."""
 
 from dataclasses import replace
+from unittest.mock import patch
 
 import pytest
 import torch
 
 import flagquantum as fq
 from flagquantum.compiler import compile
-from flagquantum.compiler.topology import routing_emission, routing_strategy
+from flagquantum.compiler.topology import (
+    routing_emission,
+    routing_strategy,
+    upstream_sabre,
+)
 from flagquantum.compiler.topology.coupling import CouplingMap
 from flagquantum.compiler.topology.directed_topology import DirectedCouplingMap
 from flagquantum.compiler.topology.upstream_sabre import (
@@ -39,29 +44,25 @@ def test_upstream_manual_routing_preserves_ir_and_pass_boundary(
         .cz(2, 0)
         .to_ir()
     )
-    planned = []
-
-    def choose(program, model, requested, **_options):
-        plan = _plan_upstream_sabre_candidate(program, model, requested)
-        assert plan is not None
-        planned.append(requested)
-        return plan
-
+    monkeypatch.setenv("FQ_RUST_STATIC_PIPELINE", "sabre")
     observed = []
 
     def inspect(program: CircuitIR) -> CircuitIR:
         observed.append("routing" in program.metadata)
         return program
 
-    monkeypatch.setattr(routing_strategy, "_plan_sabre_candidate", choose)
-    monkeypatch.setattr(routing_emission, "_plan_sabre_candidate", choose)
-    compiled = compile(
-        source,
-        coupling_map=topology,
-        routing_strategy=strategy,
-        passes={"example.inspect": inspect},
-    )
-    assert planned
+    with patch.object(
+        upstream_sabre,
+        "_plan_upstream_sabre_candidate",
+        wraps=_plan_upstream_sabre_candidate,
+    ) as planner:
+        compiled = compile(
+            source,
+            coupling_map=topology,
+            routing_strategy=strategy,
+            passes={"example.inspect": inspect},
+        )
+    assert planner.call_count == 1
     assert False in observed and True in observed
     routing = compiled.metadata["routing"]
     if strategy == "auto":
@@ -91,6 +92,35 @@ def test_upstream_manual_routing_preserves_ir_and_pass_boundary(
             replace(compiled, instructions=(placed, *compiled.instructions))
         ).statevector()
         torch.testing.assert_close(actual, expected, atol=1e-12, rtol=1e-12)
+
+
+def test_native_layout_keeps_an_adjacent_reversed_gate_on_the_initial_wires(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    monkeypatch.setenv("FQ_RUST_STATIC_PIPELINE", "sabre")
+    topology = DirectedCouplingMap(2, ((0, 1),))
+    source = fq.Circuit(2, dtype=torch.complex128).h(1).cx(1, 0).to_ir()
+    estimate = routing_strategy.estimate_routing_cost(
+        source, topology, strategy="sabre_layout"
+    )
+    compiled = compile(
+        source, coupling_map=topology, routing_strategy="sabre_layout", optimize=False
+    )
+    evidence = compiled.metadata["routing"]
+
+    assert evidence["initial_logical_to_physical"] == (0, 1)
+    assert evidence["direction_swap_count"] == estimate.direction_swap_count == 1
+    assert evidence["inserted_swap_count"] == estimate.planned_inserted_swap_count == 2
+    assert [(op.name, op.wires) for op in compiled] == [
+        ("h", (1,)),
+        ("swap", (1, 0)),
+        ("cx", (0, 1)),
+        ("swap", (1, 0)),
+    ]
+    torch.testing.assert_close(
+        fq.run(compiled).statevector(), fq.run(source).statevector()
+    )
 
 
 def test_static_operand_planner_defers_classical_control() -> None:
