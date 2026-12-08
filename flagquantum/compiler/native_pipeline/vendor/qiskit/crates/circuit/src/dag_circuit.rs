@@ -6296,7 +6296,7 @@ impl DAGCircuit {
 
     /// Order operations by caller-supplied priority while respecting DAG edges.
     /// An operation inherits the earliest priority of any operation it enables.
-    pub(crate) fn topological_op_nodes_by_priority(
+    pub fn topological_op_nodes_by_priority(
         &self,
         priority: impl Fn(&PackedInstruction) -> Option<usize>,
     ) -> impl Iterator<Item = NodeIndex> + '_ {

@@ -1246,3 +1246,14 @@ def test_targetless_preserves_extra_parameters_on_a_registered_gate(level: int) 
     torch.testing.assert_close(
         fq.run(compiled).statevector(), fq.run(source).statevector()
     )
+
+
+@pytest.mark.parametrize("level", [1, 2])
+def test_static_targetless_keeps_independent_source_order(level: int) -> None:
+    pytest.importorskip("flagquantum.compiler._native_compiler")
+    first = Instruction("h", (2,))
+    second = Instruction("x", (0,))
+    noop = Instruction("i", (1,))
+    source = CircuitIR(3, (first, noop, second))
+    compiled = _compile_targetless(source, optimization_level=level)
+    assert compiled.instructions == (first, second)

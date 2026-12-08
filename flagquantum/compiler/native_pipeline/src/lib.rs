@@ -846,6 +846,17 @@ fn phase_carrier(dag: &DAGCircuit) -> Option<usize> {
     best
 }
 
+fn targetless_order_priority(
+    instruction: &qiskit_circuit::packed_instruction::PackedInstruction,
+) -> Option<usize> {
+    instruction
+        .label
+        .as_deref()?
+        .strip_prefix("order:")?
+        .parse()
+        .ok()
+}
+
 #[pyfunction]
 fn targetless_gate_names() -> &'static [&'static str] {
     get_standard_gate_names()
@@ -867,7 +878,7 @@ fn compile_targetless_circuit<'py>(
     let result = || -> Result<_> {
         let py = source.py();
         let width = source.getattr(pyo3::intern!(py, "n_wires"))?.extract()?;
-        let (input, preserved) = static_input::pack(
+        let (mut input, preserved) = static_input::pack(
             source,
             width,
             schemas,
@@ -876,6 +887,7 @@ fn compile_targetless_circuit<'py>(
             Some(symbol_slot),
             true,
         )?;
+        input.label_instruction_order();
         let dag =
             pipeline::optimize_targetless(&input, level, synthesize_two_qubit, |left, right| {
                 merge_deferred_angles(merge_angles, left, right)
@@ -893,7 +905,7 @@ fn compile_targetless_circuit<'py>(
         };
         let mut preserved = preserved.into_iter();
         let mut word = Vec::with_capacity(dag.num_ops() * 17);
-        for node in dag.topological_op_nodes(false) {
+        for node in dag.topological_op_nodes_by_priority(targetless_order_priority) {
             let instruction = dag[node].unwrap_operation();
             if matches!(
                 instruction.op.view(),
@@ -1007,14 +1019,7 @@ fn compile_targetless_feedback(
         if dag.num_qubits() != width as usize || dag.num_clbits() != classical_width as usize {
             bail!("target-independent feedback changed the register widths");
         }
-        let mut output = CircuitData::from_dag_ref_with_priority(&dag, |instruction| {
-            instruction
-                .label
-                .as_deref()?
-                .strip_prefix("order:")?
-                .parse()
-                .ok()
-        })?;
+        let mut output = CircuitData::from_dag_ref_with_priority(&dag, targetless_order_priority)?;
         if level == 1
             && classical_width == 0
             && !dag.has_control_flow()
