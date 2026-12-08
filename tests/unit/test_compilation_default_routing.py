@@ -39,11 +39,13 @@ def test_default_matches_approved_authorization() -> None:
             / "contracts/compiler-routing-default-v1-candidate.json"
         ).read_text()
     )
-    assert inspect.signature(compile).parameters["routing_strategy"].default == (
-        authorization["change"]["approved_default"]
+    assert (
+        inspect.signature(compile).parameters["routing_strategy"].default
+        == (authorization["change"]["approved_default"])
     )
-    assert inspect.signature(route_to_topology).parameters["strategy"].default == (
-        authorization["change"]["previous_default"]
+    assert (
+        inspect.signature(route_to_topology).parameters["strategy"].default
+        == (authorization["change"]["previous_default"])
     )
 
 
@@ -98,8 +100,8 @@ def test_auto_reuses_search_without_reusing_another_compilations_plan() -> None:
     for index, (source, device) in enumerate(programs_and_devices):
         with patch.object(
             routing_strategy,
-            "plan_sabre_swaps",
-            wraps=routing_strategy.plan_sabre_swaps,
+            "_plan_sabre_candidate",
+            wraps=routing_strategy._plan_sabre_candidate,
         ) as search:
             result = compile(source, coupling_map=device, optimize=False)
         # Every uncalibrated auto call prices SABRE exactly once, including
