@@ -127,18 +127,20 @@ reapplying a patch to an already modified tree fails explicitly.
 
 ## Experimental FlagTree statevector kernel
 
-Set `FQ_STATEVECTOR_FLAGTREE_ASCEND_1Q=1` on the documented 910C stack to try
-batched 1q matrices with `backend="pytorch"` and `device="flagos:0"`. The route
+Set `FQ_STATEVECTOR_FLAGTREE_ASCEND=1` on the documented 910C stack to try
+batched 1q and 2q matrices with `backend="pytorch"` and `device="flagos:0"`. The route
 requires contiguous `complex64` operands on the same device and runs forward
 without autograd. The FlagTree launcher must use the same nonzero ACL stream
 handle as Torch-FL's Ascend runtime. If the target or stream check fails, the
-operation uses the existing execution path.
+operation uses the existing execution path. The earlier
+`FQ_STATEVECTOR_FLAGTREE_ASCEND_1Q=1` switch enables only 1q matrices.
 
 Run the hardware test in a fresh process to check the compiler target, launcher
 selection, non-default stream, device residency, and numerical agreement.
-The test passed on an Ascend 910C with a prototype Torch-FL build containing
-the [blocking-copy fix](https://github.com/flagos-ai/Torch-FL/pull/1057).
-Qualification with the upstream Torch-FL build is pending.
+The RX and controlled-RX cases passed on Ascend 910C with a prototype
+Torch-FL build containing the [blocking-copy fix](https://github.com/flagos-ai/Torch-FL/pull/1057).
+The test covers adjacent, nonadjacent, and reversed wires. Repeat it with
+the upstream Torch-FL build before qualifying that stack.
 
 ```bash
 FLAGQUANTUM_TEST_ASCEND_910C=1 FLAGOS_LOG=fallback python -m pytest -q tests/integration/test_ascend_flagtree_statevector.py

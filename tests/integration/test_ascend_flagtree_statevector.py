@@ -11,8 +11,10 @@ import pytest
 pytestmark = [pytest.mark.integration, pytest.mark.gpu]
 
 
-def test_ascend_flagtree_batched_1q_on_nondefault_stream(
+@pytest.mark.parametrize("wires", [(0, 1), (0, 2), (2, 0)])
+def test_ascend_flagtree_batched_gates_on_nondefault_stream(
     monkeypatch: pytest.MonkeyPatch,
+    wires: tuple[int, int],
 ) -> None:
     if os.environ.get("FLAGQUANTUM_TEST_ASCEND_910C") != "1":
         pytest.skip("requires the documented Ascend 910C stack")
@@ -25,16 +27,22 @@ def test_ascend_flagtree_batched_1q_on_nondefault_stream(
     from flagquantum.simulation.statevector import forward_variant_dispatch as dispatch
 
     device = torch.device("flagos:0")
-    assert torch.flagos.is_available(), "Torch-FL could not initialize the Ascend runtime"
+    assert (
+        torch.flagos.is_available()
+    ), "Torch-FL could not initialize the Ascend runtime"
     torch.flagos.init()
     assert dispatch._matches_ascend_910c(device)
-    monkeypatch.setenv("FQ_STATEVECTOR_FLAGTREE_ASCEND_1Q", "1")
-    circuit = fq.Circuit(3, bsz=3, dtype=torch.complex64).rx(
-        1, theta=torch.tensor([0.2, -0.7, 1.1], dtype=torch.float32)
+    monkeypatch.setenv("FQ_STATEVECTOR_FLAGTREE_ASCEND", "1")
+    circuit = (
+        fq.Circuit(3, bsz=3, dtype=torch.complex64)
+        .rx(wires[0], theta=torch.tensor([0.2, -0.7, 1.1], dtype=torch.float32))
+        .crx(*wires, theta=torch.tensor([0.4, 0.6, -0.9], dtype=torch.float32))
     )
     expected = fq.run(
         circuit,
-        options=fq.ExecutionOptions(mode="statevector", backend="pytorch", device="cpu"),
+        options=fq.ExecutionOptions(
+            mode="statevector", backend="pytorch", device="cpu"
+        ),
     ).state
     assert expected is not None
     options = fq.ExecutionOptions(
@@ -48,12 +56,20 @@ def test_ascend_flagtree_batched_1q_on_nondefault_stream(
     with torch.accelerator.device_index(0):
         original_stream = current_acl_raw_stream(0)
         stream = torch.flagos.Stream(device=0)
-        with torch.flagos.stream(stream), patch.object(
-            _single, "apply_1q", wraps=_single.apply_1q
-        ) as launch:
-            assert driver.get_current_stream(0) == current_acl_raw_stream(0) != original_stream
+        with (
+            torch.flagos.stream(stream),
+            patch.object(_single, "apply_1q", wraps=_single.apply_1q) as launch_1q,
+            patch.object(_single, "apply_2q", wraps=_single.apply_2q) as launch_2q,
+        ):
+            assert (
+                driver.get_current_stream(0)
+                == current_acl_raw_stream(0)
+                != original_stream
+            )
             actual = fq.run(circuit, options=options).state
-            launch.assert_called_once()
+            launch_1q.assert_called_once()
+            launch_2q.assert_called_once()
+            assert launch_2q.call_args.args[2:] == tuple(2 - wire for wire in wires)
         stream.synchronize()
     assert actual is not None
     assert actual.device == device

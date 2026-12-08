@@ -473,6 +473,7 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
         "statevector.apply.batched_matrix_2q.local",
         "statevector.batched_matrix._single",
         "apply_2q",
+        devices=("cuda", "flagos"),
         layouts=("flat_statevector_batched_matrix",),
         precision=_COMPLEX64_FP32_ACCUMULATION,
     ),

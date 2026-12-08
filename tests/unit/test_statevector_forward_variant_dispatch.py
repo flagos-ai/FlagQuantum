@@ -1,4 +1,3 @@
-from collections.abc import Callable
 from contextlib import nullcontext
 from types import SimpleNamespace
 
@@ -129,7 +128,9 @@ def test_ascend_910c_target_gate(
         get_current_device=lambda: index,
         get_current_stream=lambda _: stream,
     )
-    triton = SimpleNamespace(runtime=SimpleNamespace(driver=SimpleNamespace(active=active)))
+    triton = SimpleNamespace(
+        runtime=SimpleNamespace(driver=SimpleNamespace(active=active))
+    )
     modules = {
         "triton": triton,
         "torch_fl.accelerator.ascend.acl_stream": SimpleNamespace(
@@ -139,36 +140,45 @@ def test_ascend_910c_target_gate(
     monkeypatch.setattr(dispatch, "import_module", modules.__getitem__)
     monkeypatch.setattr(torch.accelerator, "device_index", lambda _: nullcontext())
     monkeypatch.setattr(
-        dispatch, "triton_compiler_provenance", lambda: (owner, version, owner, "resolved")
+        dispatch,
+        "triton_compiler_provenance",
+        lambda: (owner, version, owner, "resolved"),
     )
     assert dispatch._matches_ascend_910c(torch.device("privateuseone:0")) is accepted
 
 
+@pytest.mark.parametrize("wires", [(1,), (0, 1), (0, 2), (2, 0)])
 @pytest.mark.parametrize(
-    ("enabled", "matches_target"), [(False, True), (True, False), (True, True)]
+    "flag",
+    [None, "FQ_STATEVECTOR_FLAGTREE_ASCEND", "FQ_STATEVECTOR_FLAGTREE_ASCEND_1Q"],
 )
-def test_flagos_1q_dispatch_is_opt_in(
-    monkeypatch: pytest.MonkeyPatch, enabled: bool, matches_target: bool
-) -> None:
+@pytest.mark.parametrize("matches_target", [False, True])
+def test_flagos_matrix_dispatch(monkeypatch, wires, flag, matches_target):
     device = SimpleNamespace(type="flagos", index=0)
     state = SimpleNamespace(device=device, dtype=torch.complex64, shape=(2, 8))
     matrix = object()
     result = torch.empty(2, 8, dtype=torch.complex64)
-    monkeypatch.setenv("FQ_STATEVECTOR_FLAGTREE_ASCEND_1Q", str(int(enabled)))
+    monkeypatch.delenv("FQ_STATEVECTOR_FLAGTREE_ASCEND", raising=False)
+    monkeypatch.delenv("FQ_STATEVECTOR_FLAGTREE_ASCEND_1Q", raising=False)
+    if flag is not None:
+        monkeypatch.setenv(flag, "1")
+    enabled = flag == "FQ_STATEVECTOR_FLAGTREE_ASCEND" or (
+        flag is not None and len(wires) == 1
+    )
+    bits = tuple(2 - wire for wire in wires)
 
-    def valid_inputs(*_args: object, device_type: str) -> bool:
+    def valid_inputs(*args, device_type):
         assert enabled and device_type == "flagos"
+        assert args == (state, matrix, bits, torch.complex64)
         return True
 
-    def load(
-        implementation: dispatch.KernelImplementation,
-    ) -> Callable[[object, object, int], torch.Tensor]:
+    def load(implementation):
         assert enabled and matches_target
-        assert implementation.implementation_id == "FQKI-TRITON-SV-022-A"
+        assert implementation.symbol == f"apply_{len(wires)}q"
         assert "flagos" in implementation.devices
 
-        def launch(operand: object, operator: object, target: int) -> torch.Tensor:
-            assert operand is state and operator is matrix and target == 1
+        def launch(operand, operator, *targets):
+            assert operand is state and operator is matrix and targets == bits
             return result
 
         return launch
@@ -176,7 +186,6 @@ def test_flagos_1q_dispatch_is_opt_in(
     monkeypatch.setattr(dispatch, "_matches_ascend_910c", lambda _: matches_target)
     monkeypatch.setattr(dispatch, "is_supported_matrix", valid_inputs)
     monkeypatch.setattr(dispatch, "_load_cataloged_tensor_kernel", load)
-    assert dispatch._try_apply_batched_matrix(state, matrix, (1,), 3) is (
+    assert dispatch._try_apply_batched_matrix(state, matrix, wires, 3) is (
         result if enabled and matches_target else None
     )
-    assert dispatch._try_apply_batched_matrix(state, matrix, (1, 0), 3) is None

@@ -27,6 +27,7 @@ from ..kernels.triton.statevector._forward_inputs import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+_ASCEND_FLAG = "FQ_STATEVECTOR_FLAGTREE_ASCEND"
 _ASCEND_1Q_FLAG = "FQ_STATEVECTOR_FLAGTREE_ASCEND_1Q"
 _ASCEND_WHEEL = "0.7.0+ascend3.5"
 _VARIANT_FLAG = "FQ_STATEVECTOR_FLAGTREE_VARIANTS"
@@ -128,11 +129,10 @@ def _try_apply_batched_matrix(
         return None
     is_flagos = state.device.type == "flagos"
     if is_flagos:
-        if (
-            len(qubits) != 1
-            or state.dtype != torch.complex64
-            or not _opt_in_environment_flag(_ASCEND_1Q_FLAG)
-        ):
+        enabled = _opt_in_environment_flag(_ASCEND_FLAG) or (
+            len(qubits) == 1 and _opt_in_environment_flag(_ASCEND_1Q_FLAG)
+        )
+        if state.dtype != torch.complex64 or not enabled:
             return None
     elif not _variants_enabled():
         return None
@@ -141,7 +141,9 @@ def _try_apply_batched_matrix(
         return None
     device_type = "flagos" if is_flagos else "cuda"
     if (
-        not is_supported_matrix(state, matrix, bits, state.dtype, device_type=device_type)
+        not is_supported_matrix(
+            state, matrix, bits, state.dtype, device_type=device_type
+        )
         or state.shape[1] != 1 << n_qubits
     ):
         return None

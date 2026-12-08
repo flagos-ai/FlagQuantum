@@ -191,8 +191,9 @@ def apply_2q(
     Returns a newly allocated state. Bit 0 is the least significant bit. Matrix basis order is
     |first, second>, even when the first target bit has a lower index.
     """
+    device_type = "flagos" if state.device.type == "flagos" else "cuda"
     size, batch = validate_matrix_inputs(
-        state, matrix, (first_target_bit, second_target_bit)
+        state, matrix, (first_target_bit, second_target_bit), device_type=device_type
     )
     out = torch.empty_like(state)
     if batch == 0:
@@ -200,7 +201,12 @@ def apply_2q(
 
     block = 256
     grid = (triton.cdiv(size // 4, block), batch)
-    with torch.get_device_module(state.device).device(state.device):
+    device_guard = (
+        torch.accelerator.device_index(state.device.index)
+        if device_type == "flagos"
+        else torch.get_device_module(state.device).device(state.device)
+    )
+    with device_guard:
         _apply_batched_matrix_2q_kernel[grid](
             torch.view_as_real(state),
             torch.view_as_real(matrix),
