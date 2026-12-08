@@ -151,10 +151,10 @@ fn circuit_data(width: u32, operations: Vec<Gate>) -> Result<CircuitData> {
 fn push_gate(circuit: &mut CircuitData, (opcode, wires, angles): Gate) -> Result<()> {
     let qubits: Vec<_> = wires.into_iter().map(Qubit).collect();
     let params: Vec<_> = angles.into_iter().map(Param::Float).collect();
-    push_bound_gate(circuit, &opcode, &qubits, &params)
+    push_gate_parameters(circuit, &opcode, &qubits, &params)
 }
 
-fn push_bound_gate(
+fn push_gate_parameters(
     circuit: &mut CircuitData,
     opcode: &str,
     qubits: &[Qubit],
@@ -174,7 +174,11 @@ fn push_bound_gate(
             .iter()
             .enumerate()
             .any(|(index, wire)| qubits[..index].contains(wire))
-        || params.iter().any(|param| number(param).is_err())
+        || params.iter().any(|param| match param {
+            Param::Float(value) => !value.is_finite(),
+            Param::ParameterExpression(_) => false,
+            _ => true,
+        })
     {
         bail!("invalid operands for opcode {opcode}");
     }
@@ -274,8 +278,15 @@ impl PreparedTarget {
     ) -> PyResult<PackedProgram<'py>> {
         let logical_width = source.getattr(pyo3::intern!(py, "n_wires"))?.extract()?;
         self.validate_layout(logical_width, initial_layout.as_deref())?;
-        let input = static_input::pack(source, logical_width, schemas, scalar_angle, matrix_values)
-            .map_err(|error| PyValueError::new_err(format!("{error:#}")))?;
+        let input = static_input::pack(
+            source,
+            logical_width,
+            schemas,
+            scalar_angle,
+            matrix_values,
+            None,
+        )
+        .map_err(|error| PyValueError::new_err(format!("{error:#}")))?;
         let (output, layout, logical_width) =
             self.transpile_bound(&input, seed, initial_layout.as_deref())?;
         let packed = pack_device_word(&output)
@@ -438,9 +449,12 @@ fn logical_placements(layout: &TranspileLayout, logical_width: usize) -> (Vec<us
 
 // A process-local record consists of a gate tag, u32 wires, and f64 parameters.
 // Matrix tags carry row-major pairs of f64 values in CircuitIR operand order.
+// A symbolic record prefixes the standard record with a gate tag and a bit mask.
+// A masked angle holds an index into the caller's original operands.
+const SYMBOLIC_GATE: u8 = 253;
 const MATRIX_1Q: u8 = 254;
 const MATRIX_2Q: u8 = 255;
-const _: () = assert!(STANDARD_GATE_SIZE <= MATRIX_1Q as usize);
+const _: () = assert!(STANDARD_GATE_SIZE <= SYMBOLIC_GATE as usize);
 
 #[pyfunction]
 fn targetless_gate_names() -> &'static [&'static str] {
@@ -453,18 +467,30 @@ fn compile_targetless_circuit<'py>(
     schemas: &Bound<'py, PyDict>,
     scalar_angle: &Bound<'py, PyAny>,
     matrix_values: &Bound<'py, PyAny>,
+    symbol_slot: &Bound<'py, PyAny>,
 ) -> PyResult<(Bound<'py, PyBytes>, f64)> {
     let result = || -> Result<_> {
         let py = source.py();
         let width = source.getattr(pyo3::intern!(py, "n_wires"))?.extract()?;
-        let input = static_input::pack(source, width, schemas, scalar_angle, Some(matrix_values))?;
+        let input = static_input::pack(
+            source,
+            width,
+            schemas,
+            scalar_angle,
+            Some(matrix_values),
+            Some(symbol_slot),
+        )?;
         let dag = pipeline::optimize_targetless(&input)?;
         let mut word = Vec::with_capacity(dag.num_ops() * 17);
         for node in dag.topological_op_nodes(false) {
             let instruction = dag[node].unwrap_operation();
             let wires = dag.get_qargs(instruction.qubits);
             let (tag, matrix) = match instruction.op.view() {
-                OperationRef::StandardGate(gate) if gate != StandardGate::R => (gate as u8, None),
+                OperationRef::StandardGate(gate)
+                    if gate != StandardGate::R || instruction.is_parameterized() =>
+                {
+                    (gate as u8, None)
+                }
                 OperationRef::Unitary(_) | OperationRef::StandardGate(StandardGate::R) => {
                     let tag = match wires.len() {
                         1 => MATRIX_1Q,
@@ -481,7 +507,18 @@ fn compile_targetless_circuit<'py>(
                     instruction.op.name()
                 ),
             };
-            word.push(tag);
+            if instruction.is_parameterized() {
+                let mask = instruction.params_view().iter().enumerate().fold(
+                    0,
+                    |mask, (index, parameter)| match parameter {
+                        Param::ParameterExpression(_) => mask | (1 << index),
+                        _ => mask,
+                    },
+                );
+                word.extend_from_slice(&[SYMBOLIC_GATE, tag, mask]);
+            } else {
+                word.push(tag);
+            }
             for wire in wires {
                 word.extend_from_slice(&wire.0.to_ne_bytes());
             }
@@ -489,7 +526,19 @@ fn compile_targetless_circuit<'py>(
                 matrix_input::append_matrix(&mut word, &matrix, wires.len())?;
             } else {
                 for angle in instruction.params_view() {
-                    word.extend_from_slice(&number(angle)?.to_ne_bytes());
+                    let payload =
+                        match angle {
+                            Param::ParameterExpression(expression) => {
+                                let symbol = expression.try_to_symbol_ref().context(
+                                    "target-independent optimization rewrote a deferred angle",
+                                )?;
+                                f64::from(symbol.name().parse::<u32>().context(
+                                    "unexpected symbol in target-independent optimization",
+                                )?)
+                            }
+                            _ => number(angle)?,
+                        };
+                    word.extend_from_slice(&payload.to_ne_bytes());
                 }
             }
         }

@@ -5,9 +5,12 @@ use pyo3::types::{PyDict, PyFloat, PyString, PyTuple};
 use qiskit_circuit::Qubit;
 use qiskit_circuit::circuit_data::CircuitData;
 use qiskit_circuit::operations::Param;
+use qiskit_circuit::parameter::parameter_expression::ParameterExpression;
+use qiskit_circuit::parameter::symbol_expr::Symbol;
+use std::sync::Arc;
 
 use crate::matrix_input::push_matrix;
-use crate::{empty_circuit, push_bound_gate};
+use crate::{empty_circuit, push_gate_parameters};
 
 pub(crate) fn pack<'py>(
     source: &Bound<'py, PyAny>,
@@ -15,6 +18,7 @@ pub(crate) fn pack<'py>(
     schemas: &Bound<'py, PyDict>,
     scalar_angle: &Bound<'py, PyAny>,
     matrix_values: Option<&Bound<'py, PyAny>>,
+    symbol_slot: Option<&Bound<'py, PyAny>>,
 ) -> Result<CircuitData> {
     let py = source.py();
     if source.getattr(intern!(py, "observables"))?.is_truthy()? {
@@ -73,16 +77,24 @@ pub(crate) fn pack<'py>(
             let value = params
                 .get_item(key)?
                 .context("upstream compilation requires finite bound angles")?;
-            let value = match value.cast_exact::<PyFloat>() {
-                Ok(value) => value.value(),
-                Err(_) => scalar_angle
-                    .call1((value,))?
-                    .extract::<Option<f64>>()?
-                    .context("upstream compilation requires finite bound angles")?,
+            *slot = if let Ok(value) = value.cast_exact::<PyFloat>() {
+                Param::Float(value.value())
+            } else if let Some(number) = scalar_angle.call1((&value,))?.extract::<Option<f64>>()? {
+                Param::Float(number)
+            } else {
+                let index = symbol_slot
+                    .context("upstream compilation requires finite bound angles")?
+                    .call1((&value,))?
+                    .extract::<Option<u32>>()?
+                    .context(
+                        "upstream compilation requires a supported scalar or deferred angle",
+                    )?;
+                Param::ParameterExpression(Arc::new(ParameterExpression::from_symbol(
+                    Symbol::standalone(index.to_string(), None),
+                )))
             };
-            *slot = Param::Float(value);
         }
-        push_bound_gate(
+        push_gate_parameters(
             &mut circuit,
             opcode,
             &qubits[..wires.len()],

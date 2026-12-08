@@ -30,10 +30,13 @@ _CompileWord = Callable[
         dict[str, tuple[str, ...]],
         Callable[[object], float | None],
         Callable[[Instruction], _MatrixValues],
+        Callable[[object], int],
     ],
     tuple[bytes, float],
 ]
 _GateRecords = dict[int, tuple[OperatorSchema, struct.Struct]]
+_SYMBOLIC_GATE = 253
+_SYMBOLIC_HEADER = struct.Struct("=BB")
 _MATRIX_WIRES = {254: struct.Struct("=I"), 255: struct.Struct("=II")}
 
 
@@ -57,12 +60,18 @@ def _native_targetless_backend() -> tuple[_CompileWord, _GateRecords]:
     return extension.compile_targetless_circuit, records
 
 
-def _decode_word(word: bytes, records: _GateRecords) -> list[Instruction]:
+def _decode_word(
+    word: bytes, records: _GateRecords, deferred_angles: list[object]
+) -> list[Instruction]:
     instructions = []
     cursor = 0
     while cursor < len(word):
         tag = word[cursor]
         cursor += 1
+        symbolic = 0
+        if tag == _SYMBOLIC_GATE:
+            tag, symbolic = _SYMBOLIC_HEADER.unpack_from(word, cursor)
+            cursor += _SYMBOLIC_HEADER.size
         if (matrix_wires := _MATRIX_WIRES.get(tag)) is not None:
             import torch
 
@@ -86,7 +95,17 @@ def _decode_word(word: bytes, records: _GateRecords) -> list[Instruction]:
             schema, record = records[tag]
             values = record.unpack_from(word, cursor)
             wires, angles = values[: schema.arity], values[schema.arity :]
-            params = dict(zip(schema.parameters, angles, strict=True))
+            if symbolic:
+                params = {
+                    name: deferred_angles[int(angle)]
+                    if symbolic & (1 << index)
+                    else angle
+                    for index, (name, angle) in enumerate(
+                        zip(schema.parameters, angles, strict=True)
+                    )
+                }
+            else:
+                params = dict(zip(schema.parameters, angles, strict=True))
             instructions.append(Instruction(schema.opcode, wires, params))
             cursor += record.size
     return instructions
@@ -126,15 +145,24 @@ def optimize_targetless(source: CircuitIR) -> CircuitIR:
     ):
         return _optimize_feedback(source)
     compile_word, records = _native_targetless_backend()
+    # Native passes see an unbound symbol. Binding and autograd continue to
+    # read the exact original angle, even when the same value feeds many gates.
+    deferred_angles: list[object] = []
+
+    def remember_angle(angle: object) -> int:
+        deferred_angles.append(angle)
+        return len(deferred_angles) - 1
+
     try:
         word, phase = compile_word(
             replace(source, observables=()) if source.observables else source,
             _UNITARY_PARAMETER_NAMES,
             _scalar_angle,
             _upstream_matrix_values,
+            remember_angle,
         )
-        instructions = _decode_word(word, records)
-    except (OverflowError, RuntimeError, ValueError, struct.error) as error:
+        instructions = _decode_word(word, records, deferred_angles)
+    except (IndexError, OverflowError, RuntimeError, ValueError, struct.error) as error:
         raise CompilationError(str(error)) from error
 
     instructions.extend(scalar_phase_ir(0, remainder(phase, tau)))

@@ -9,7 +9,6 @@ import torch
 import flagquantum as fq
 from flagquantum.compiler.pipeline import _compile_targetless
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
-from flagquantum.errors import CompilationError
 
 pytestmark = pytest.mark.unit
 
@@ -53,12 +52,52 @@ def test_targetless_compilation_preserves_asymmetric_custom_matrix() -> None:
         )
 
 
-def test_targetless_bound_candidate_refuses_symbolic_angles() -> None:
+def test_targetless_preserves_named_expressions_and_gradients() -> None:
     pytest.importorskip("flagquantum.compiler._upstream_compiler")
-    source = fq.Circuit(1).rz(0, fq.Parameter("angle"))
+    angle = fq.Parameter("θ")
+    offset = fq.Parameter("offset")
+    expression = 0.2 + angle * offset
+    source = fq.Circuit(2, dtype=torch.complex128)
+    source.x(1).x(1).h(0).ry(0, expression).cx(0, 1).rz(1, angle)
+    compiled = _compile_targetless(source)
+    assert len(compiled.instructions) < len(source.to_ir().instructions)
+    assert any(op.params.get("theta") is expression for op in compiled)
+    value = torch.tensor(0.37, dtype=torch.float64, requires_grad=True)
+    inputs = {angle.name: value, offset.name: -0.41}
+    actual = fq.run(fq.Circuit.from_ir(compiled), inputs=inputs).statevector()
+    expected = fq.run(source, inputs=inputs).statevector()
+    torch.testing.assert_close(actual, expected, atol=1e-9, rtol=1e-9)
+    observed = torch.autograd.grad(actual.real[0, 0], value)[0]
+    reference = torch.autograd.grad(expected.real[0, 0], value)[0]
+    torch.testing.assert_close(observed, reference, atol=1e-9, rtol=1e-9)
 
-    with pytest.raises(CompilationError, match="finite bound angles"):
-        _compile_targetless(source)
+
+def test_targetless_keeps_a_batched_trainable_angle() -> None:
+    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    angle = torch.tensor([0.3, -0.4], dtype=torch.float64, requires_grad=True)
+    source = CircuitIR(
+        2,
+        (
+            Instruction("x", (0,)),
+            Instruction("x", (0,)),
+            Instruction("ry", (0,), params={"theta": angle}),
+            Instruction("cx", (0, 1)),
+        ),
+        dtype="complex128",
+    )
+    compiled = _compile_targetless(source)
+    assert len(compiled.instructions) == 2
+    assert compiled.instructions[0].params["theta"] is angle
+    options = fq.ExecutionOptions(batch_size=2)
+    observed = fq.run(compiled, options=options).statevector()[..., 3].real.sum()
+    expected = fq.run(source, options=options).statevector()[..., 3].real.sum()
+    torch.testing.assert_close(observed, expected, atol=1e-9, rtol=1e-9)
+    torch.testing.assert_close(
+        torch.autograd.grad(observed, angle)[0],
+        torch.autograd.grad(expected, angle)[0],
+        atol=1e-9,
+        rtol=1e-9,
+    )
 
 
 def test_targetless_pass_resources_can_be_reused_across_compilations() -> None:
