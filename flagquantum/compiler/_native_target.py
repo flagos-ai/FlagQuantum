@@ -41,7 +41,7 @@ def compile_native_target(
     passes: Mapping[str, PassBinding] | None = None,
     optimization_level: int = DEFAULT_OPTIMIZATION_LEVEL,
 ) -> CircuitIR:
-    """Compile against an explicit target and restore logical wire order."""
+    """Compile against an explicit target and restore logical qubit order."""
     if type(optimization_level) is not int or optimization_level not in (0, 1, 2, 3):
         raise CompilationError(
             "offline target compilation supports optimization levels 0 through 3"

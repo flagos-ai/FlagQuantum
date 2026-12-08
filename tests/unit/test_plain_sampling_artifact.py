@@ -16,6 +16,8 @@ from flagquantum.core.ir import CircuitIR, Instruction, MeasurementNode
 from flagquantum.core.ir import circuit as codec
 from flagquantum.core.parameters import Parameter
 
+pytestmark = pytest.mark.unit
+
 
 def _source() -> CircuitIR:
     return CircuitIR(

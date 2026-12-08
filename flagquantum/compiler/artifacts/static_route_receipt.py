@@ -1,4 +1,4 @@
-"""Private experimental wire format for replaying a selected static route."""
+"""Private experimental serialization format for replaying a selected static route."""
 
 from __future__ import annotations
 

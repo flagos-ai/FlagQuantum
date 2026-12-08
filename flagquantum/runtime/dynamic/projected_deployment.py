@@ -120,7 +120,7 @@ def _active_feedback_view_scope(
 
 @dataclass(frozen=True)
 class _ProjectedDeploymentPackage(DeploymentPackage):
-    """The projected ABI uses its own sealed wire and trusted readback context."""
+    """The projected ABI uses its own sealed payload and trusted readback context."""
 
     _encoded: str = field(repr=False, kw_only=True)
     _identity: str = field(repr=False, kw_only=True)

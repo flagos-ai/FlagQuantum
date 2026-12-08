@@ -9,7 +9,7 @@ from typing import Any
 
 from flagquantum.core.ir.circuit import CircuitIR, ensure_circuit_ir
 
-from .._pipeline_selection import _rust_pipeline_setting
+from ._pipeline_selection import _rust_pipeline_setting
 from .routing_cost import (
     _count_sabre_orientation_swaps,
     _is_routable_two_wire_gate,

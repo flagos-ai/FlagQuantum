@@ -8,6 +8,8 @@ from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic import deployment
 
+pytestmark = pytest.mark.unit
+
 
 def _feedback() -> CircuitIR:
     circuit = DynamicCircuit(3)

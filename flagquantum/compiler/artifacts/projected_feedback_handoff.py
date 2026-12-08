@@ -73,7 +73,7 @@ def verify_feedback_compilation_artifact(
     evaluated_at: datetime | None,
     expected_initial_layout: tuple[int, ...] | None = None,
 ) -> _ValidatedUpstreamFeedbackDevice:
-    """Recompile from a separately supplied source before admitting wire output."""
+    """Recompile from a separately supplied source before admitting serialized output."""
     if not isinstance(artifact, FeedbackCompilationArtifact):
         raise TypeError("expected a feedback compilation artifact")
     bound, source_id, binding_id = _resolve_circuit_artifact_lineage(source)

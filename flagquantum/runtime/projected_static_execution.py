@@ -248,7 +248,7 @@ def _compile_projected_static(
     target: _ProjectedStaticTarget,
     target_qubits: Sequence[int] | None,
 ) -> CircuitIR:
-    """Compile either terminal sampling or a unitary with restored wire order."""
+    """Compile either terminal sampling or a unitary with restored qubit order."""
     submitted = program
     program, target_qubits = _projected_static_source(submitted, target, target_qubits)
     if program.measurements:

@@ -98,6 +98,7 @@ def _upstream_matrix_values(instruction: Instruction) -> _MatrixValues:
 def _upstream_gate_operands(
     instruction: Instruction,
     remember_angle: Callable[[object], int] | None = None,
+    scalar_angle: Callable[[object], float | None] | None = None,
 ) -> tuple[str, tuple[int, ...], tuple[_FeedbackAngle, ...]]:
     """Encode a unitary after its caller validates contextual metadata."""
     schema = OPERATOR_SCHEMAS.get(instruction.name) or get_operator_schema(
@@ -116,7 +117,10 @@ def _upstream_gate_operands(
     angles: list[_FeedbackAngle] = []
     for name in schema.parameters:
         value = instruction.params.get(name)
-        angle = value if type(value) is float else _scalar_angle(value)
+        if scalar_angle is not None:
+            angle = scalar_angle(value)
+        else:
+            angle = value if type(value) is float else _scalar_angle(value)
         if angle is None and remember_angle is not None and value is not None:
             angles.append((remember_angle(value),))
             continue

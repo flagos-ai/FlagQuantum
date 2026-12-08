@@ -117,9 +117,13 @@ pub(crate) fn pack<'py>(
             let value = params
                 .get_item(key)?
                 .context("upstream compilation requires finite bound angles")?;
-            *slot = if let Ok(value) = value.cast_exact::<PyFloat>() {
-                Param::Float(value.value())
-            } else if let Some(number) = scalar_angle.call1((&value,))?.extract::<Option<f64>>()? {
+            // Targetless simulation can defer a bound float to preserve an
+            // amplitude. Device compilation keeps the bound float fast path.
+            let number = match (preserve_opaque, value.cast_exact::<PyFloat>()) {
+                (false, Ok(float)) => Some(float.value()),
+                _ => scalar_angle.call1((&value,))?.extract::<Option<f64>>()?,
+            };
+            *slot = if let Some(number) = number {
                 Param::Float(number)
             } else {
                 let index = symbol_slot

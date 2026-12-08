@@ -42,7 +42,6 @@ from flagquantum.core.ir.circuit import ensure_circuit_ir as ensure_circuit_ir
 
 from ..core.runtime_config import RuntimeConfig
 from ..core.runtime_config import get_runtime_config as get_runtime_config
-from ._pipeline_selection import _rust_pipeline_setting
 from .lowering.pipeline import _lower_source
 from .lowering.pipeline import compile_circuit as _compile_circuit
 from .lowering.schedule_legalization import schedule_layers as schedule_layers
@@ -67,6 +66,7 @@ from .optimization.pass_registry import default_pass_registry as _default_pass_r
 from .optimization.zero_state_reset import (
     remove_zero_state_resets as remove_zero_state_resets,
 )
+from .topology._pipeline_selection import _rust_pipeline_setting
 from .topology.directed_topology import DirectedCouplingMap
 
 
@@ -142,6 +142,11 @@ def optimize(
     return _optimize_to_fixed_point(circuit_or_ir, optimization_level, passes)
 
 
+# Bounded construction prices and validates transformations on registered
+# leaves. Runtime must use the same profile when it compiles the submission.
+_BOUND_CONSTRUCTION = "construction_registered_leaves"
+
+
 def compile(
     circuit_or_ir: Any,
     *,
@@ -191,6 +196,12 @@ def compile(
         and default_pass_registry is _BUILTIN_REGISTRY_FACTORY
         and _rust_pipeline_setting("FQ_RUST_STATIC_PIPELINE") == "sabre"
     )
+    if (
+        use_native
+        and isinstance(circuit_or_ir, CircuitIR)
+        and circuit_or_ir.metadata.get(_BOUND_CONSTRUCTION) is True
+    ):
+        use_native = False
     if use_native and coupling_map is None:
         return _compile_targetless(
             circuit_or_ir,

@@ -39,9 +39,9 @@ def compile(
     For an offline FlagQuantum target, supply a mapping with a ``coupling_map``
     and ``basis_gates``. A ``LinkErrorRates`` coupling map supplies calibrated
     errors for native layout scoring. Optional ``target_qubits`` fixes the
-    routing layout. The returned circuit restores the original logical wire
+    routing layout. The returned circuit restores the original logical qubit
     order. If supplying an initial state, initialize any additional physical
-    wires to zero.
+    qubits to zero.
 
     Examples:
         >>> import flagquantum as fq

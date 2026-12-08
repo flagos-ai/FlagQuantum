@@ -38,6 +38,7 @@ def _encode_feedback(
     source: CircuitIR,
     *,
     remember_angle: Callable[[object], int] | None = None,
+    scalar_angle: Callable[[object], float | None] | None = None,
     preserve_branch_anchors: bool = False,
     passthrough: list[Instruction] | None = None,
 ) -> _FeedbackInputWord:
@@ -109,7 +110,10 @@ def _encode_feedback(
             if instruction.matrix is not None:
                 operation = (instruction.wires, _upstream_matrix_values(instruction))
             else:
-                operation = (_upstream_gate_operands(instruction, remember_angle), None)
+                operation = (
+                    _upstream_gate_operands(instruction, remember_angle, scalar_angle),
+                    None,
+                )
         if previous_gate and word[-1][0] == guard and previous_anchor == anchor:
             word[-1][1].append(operation)
         else:

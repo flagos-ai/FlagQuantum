@@ -11,7 +11,7 @@ from flagquantum.core.classical.control import (
 )
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 
-from .._pipeline_selection import _rust_pipeline_setting
+from ._pipeline_selection import _rust_pipeline_setting
 from .routing_cost import (
     _is_routable_two_wire_gate,
     _source_routing_counts,

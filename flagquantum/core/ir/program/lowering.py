@@ -467,7 +467,7 @@ def _admits_straight_line_circuit(program: CircuitIR) -> bool:
 
     This check is for local callers that need admission but no graph to hand
     off. Classification checks definition order and canonical classical guards.
-    With distinct wires and matching signatures, lowering consumes each current
+    With distinct qubits and matching signatures, lowering consumes each current
     qubit once and gives its successor a fresh value. Measurement and XOR are
     the only producers of the classical slots this lowering can read.
     """

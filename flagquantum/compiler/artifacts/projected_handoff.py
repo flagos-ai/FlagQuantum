@@ -298,7 +298,7 @@ def _compile_projected_handoff(
         producer, topology, device.receipt, artifact.artifact_identity
     )
     # The native compiler just proved this source-to-output relation. Cache
-    # only its exact identities, never a decision from the executable wire.
+    # only its exact identities, never a decision from the executable payload.
     _record_projected_handoff_proof(
         _projected_handoff_identity(source, snapshot, artifact, evidence)
     )

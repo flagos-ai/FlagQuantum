@@ -86,7 +86,7 @@ def _unconditional_routing_swap(op: Instruction) -> bool:
 
 
 def _cancel_routing_swaps(instructions: list[Instruction]) -> tuple[Instruction, ...]:
-    """Drop routing SWAPs that are adjacent on their physical wires."""
+    """Drop routing SWAPs that are adjacent on their physical qubits."""
     result: list[Instruction] = []
     active = _WireLocalProgram()
     for op in instructions:

@@ -76,8 +76,8 @@ def compact_routed_target_for_simulation(
     positions: list[list[int]] = []
     runs: list[list[Rotation]] = []
 
-    def close(wires: Iterable[int]) -> None:
-        for wire in wires:
+    def close(qubits: Iterable[int]) -> None:
+        for wire in qubits:
             indices, rotations = pending.pop(wire, ([], []))
             if len(indices) > 1:
                 positions.append(indices)

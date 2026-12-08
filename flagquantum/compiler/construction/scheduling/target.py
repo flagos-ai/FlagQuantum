@@ -11,7 +11,7 @@ from flagquantum.compiler.lowering.basis_conversion import (
     require_basis,
 )
 from flagquantum.compiler.lowering.schedule_legalization import schedule_layers
-from flagquantum.compiler.pipeline import compile
+from flagquantum.compiler.pipeline import _BOUND_CONSTRUCTION, compile
 from flagquantum.compiler.topology.coupling import CouplingMap
 from flagquantum.compiler.topology.layout import (
     Layout,
@@ -192,6 +192,9 @@ def compile_target(
 
     record("source", source)
     basis_program = convert(source, "initial_basis")
+    basis_program = replace(
+        basis_program, metadata={**basis_program.metadata, _BOUND_CONSTRUCTION: True}
+    )
     coupling = target.coupling_for(source.n_wires)
     try:
         routed = record(

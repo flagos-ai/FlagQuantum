@@ -11,9 +11,9 @@ from typing import TYPE_CHECKING, Any
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 
 from ...core.target_capabilities import TargetCapabilitySnapshot
-from .._pipeline_selection import _rust_pipeline_setting
 from ..optimization.one_qubit_optimization import _scalar_angle
 from ..optimization.one_qubit_synthesis import _as_complex_matrix
+from ..topology._pipeline_selection import _rust_pipeline_setting
 from ..topology.coupling import CouplingMap
 from ..topology.routing_cost import _source_routing_counts, _topology_cost_model
 from ..topology.routing_emission import (

@@ -82,7 +82,8 @@ import cmath
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
-from typing import Any
+from importlib import import_module
+from typing import Any, Protocol, cast
 
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.operators.schema import (
@@ -95,6 +96,23 @@ from ..synthesis.rotations._static_angle import static_real_angle
 
 #: A 4x4 matrix of Python complex numbers, rows first.
 Matrix = list[list[complex]]
+
+
+class _MultiplyBlock(Protocol):
+    def __call__(self, matrices: list[Matrix], /) -> Matrix: ...
+
+
+_rust_block_product: _MultiplyBlock | None
+try:
+    _rust = import_module(".._rust", __package__)
+except ModuleNotFoundError as exc:
+    if exc.name != "flagquantum.compiler._rust":
+        raise
+    _rust_block_product = None
+else:
+    _rust_block_product = cast(
+        _MultiplyBlock | None, getattr(_rust, "multiply_two_qubit_block", None)
+    )
 
 #: The declared two-qubit unitary opcodes, read from the operator schema rather
 #: than written out, so an opcode added to the table is a failing assertion here
@@ -485,11 +503,16 @@ def _block_product(
 ) -> Matrix | None:
     """The exact product of one block, or None when any member is unreadable."""
 
-    product = _IDENTITY
+    matrices: list[Matrix] = []
     for instruction in instructions:
         matrix = _lifted_matrix(instruction, pair)
         if matrix is None:
             return None
+        matrices.append(matrix)
+    if _rust_block_product is not None:
+        return _rust_block_product(matrices)
+    product = _IDENTITY
+    for matrix in matrices:
         product = _matmul(matrix, product)
     return product
 

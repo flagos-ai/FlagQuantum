@@ -142,7 +142,7 @@ def _schedule_fresh_static_program(
     fresh_circuit_hash: str,
     max_depth: int | None,
 ) -> CircuitSchedule:
-    """Schedule a freshly hashed compiler output with wire-only dependencies."""
+    """Schedule a freshly hashed compiler output with qubit-only dependencies."""
     if max_depth is not None and (type(max_depth) is not int or max_depth < 0):
         raise ScheduleLegalizationError("max_depth must be a non-negative integer")
     last_by_wire: dict[int, int] = {}
@@ -180,7 +180,7 @@ def _schedule_fresh_static_program(
         raise ScheduleLegalizationError(
             f"logical schedule depth {depth} exceeds maximum {max_depth}"
         )
-    # Every wire's last use is a predecessor, so sharing a wire forces different layers.
+    # Each qubit depends on its last use, so shared qubits force different layers.
     return CircuitSchedule(
         program=program,
         target_snapshot_id=target_snapshot_id,

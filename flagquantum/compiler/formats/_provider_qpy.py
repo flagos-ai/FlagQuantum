@@ -1,6 +1,6 @@
 """SDK-free QPY V17 writer for a validated physical word.
 
-Wire reference: https://quantum.cloud.ibm.com/docs/en/api/qiskit/qpy
+Format reference: https://quantum.cloud.ibm.com/docs/en/api/qiskit/qpy
 """
 
 from __future__ import annotations
@@ -242,7 +242,7 @@ def _encode_provider_qpy(
     *,
     inline_stores: bool = False,
 ) -> bytes:
-    """Encode explicit physical wires and a separate logical output register."""
+    """Encode explicit physical qubits and a separate logical output register."""
 
     def checked(index: int, size: int) -> int:
         if type(index) is not int or not 0 <= index < size:

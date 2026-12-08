@@ -178,7 +178,7 @@ def _plan_upstream_static_sabre(
     coupling: CouplingMap,
     initial_layout: tuple[int, ...] | None,
 ) -> SabrePlan | None:
-    """Build a provenance-preserving route for a static one/two-wire program."""
+    """Build a provenance-preserving route for a static program with one- and two-qubit gates."""
     prepared = _prepare_static_sabre(program, coupling)
     if prepared is None:
         return None

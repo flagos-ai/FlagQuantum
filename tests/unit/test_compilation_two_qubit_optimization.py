@@ -80,6 +80,36 @@ def _gap(left: list[list[complex]], right: list[list[complex]]) -> float:
     )
 
 
+def test_rust_block_product_preserves_order_and_absolute_phase() -> None:
+    rust = pytest.importorskip("flagquantum.compiler._rust")
+    pair = (2, 0)
+    theta = 0.37
+    rotation = Instruction("ry", (pair[1],), {"theta": theta})
+    controlled = Instruction("cy", pair)
+    phase_gate = Instruction("phase", (pair[0],), {"theta": -0.73})
+    ir = CircuitIR(3, (rotation, controlled, phase_gate))
+    assert callable(rust.multiply_two_qubit_block)
+    product = _block_product(ir.instructions, pair)
+    assert product is not None
+    identity = torch.eye(2, dtype=torch.complex128)
+    ry = gate_matrix(
+        rotation, bsz=1, device=torch.device("cpu"), dtype=torch.complex128
+    ).reshape(2, 2)
+    phase = torch.diag(
+        torch.tensor(
+            [1, complex(math.cos(0.73), -math.sin(0.73))], dtype=torch.complex128
+        )
+    )
+    expected = (
+        torch.kron(phase, identity)
+        @ torch.tensor(_runtime_matrix(controlled), dtype=torch.complex128)
+        @ torch.kron(identity, ry)
+    )
+    torch.testing.assert_close(
+        torch.tensor(product, dtype=torch.complex128), expected, atol=1e-14, rtol=0
+    )
+
+
 def _instruction(
     opcode: str, wires: tuple[int, ...] = (0, 1), angle: float | None = None
 ) -> Instruction:

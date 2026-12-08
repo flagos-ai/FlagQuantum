@@ -13,8 +13,8 @@ from typing import Any
 
 from flagquantum.core.ir.circuit import CircuitIR, ensure_circuit_ir
 
-from .._pipeline_selection import _rust_pipeline_setting
 from ..optimization.ordering_barrier import is_ordering_barrier as is_ordering_barrier
+from ._pipeline_selection import _rust_pipeline_setting
 from .coupling import UNREACHABLE_DISTANCE as UNREACHABLE_DISTANCE
 from .coupling import CouplingMap as CouplingMap
 from .directed_topology import DirectedCouplingMap

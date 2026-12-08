@@ -34,6 +34,17 @@ fn multiply_one_qubit_run(matrices: Vec<Matrix>) -> Matrix {
     product(matrices)
 }
 
+/// Multiply row-major matrices in circuit order without discarding phase.
+#[pyfunction]
+fn multiply_two_qubit_block(matrices: Vec<unitary_synthesis::Matrix4>) -> unitary_synthesis::Matrix4 {
+    let identity = std::array::from_fn(|row| {
+        std::array::from_fn(|column| if row == column { Complex64::ONE } else { Complex64::ZERO })
+    });
+    matrices.into_iter().fold(identity, |right, left| {
+        unitary_synthesis::product(left, right)
+    })
+}
+
 fn principal(angle: f64) -> f64 {
     let reduced = angle % TAU;
     if reduced > PI {
@@ -135,6 +146,7 @@ fn _rust(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(sabre::route_dynamic_sabre, module)?)?;
     module.add_function(wrap_pyfunction!(unitary_synthesis::synthesize_static_cz, module)?)?;
     module.add_function(wrap_pyfunction!(multiply_one_qubit_run, module)?)?;
+    module.add_function(wrap_pyfunction!(multiply_two_qubit_block, module)?)?;
     module.add_function(wrap_pyfunction!(compact_rx_rz_runs, module)?)?;
     module.add_function(wrap_pyfunction!(physical_rotation_compaction::compact_physical_rotations, module)?)?;
     module.add_function(wrap_pyfunction!(static_pipeline::compile_static_rx_rz_cz, module)?)?;

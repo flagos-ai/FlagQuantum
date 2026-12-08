@@ -5,6 +5,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from functools import cache
 from importlib import import_module
+from math import pi, remainder
 
 from ...core.classical.control import (
     CLASSICAL_CONTROL_KEYS,
@@ -62,6 +63,17 @@ def _native_targetless_backend() -> tuple[_CompileWord, _GateRecords]:
                 struct.Struct(f"={schema.arity}I{len(schema.parameters)}d"),
             )
     return extension.compile_targetless_circuit, records
+
+
+def _targetless_angle(value: object) -> float | None:
+    angle = value if type(value) is float else _scalar_angle(value)
+    # The upstream identity test measures infidelity, which is quadratic in
+    # the angle. Defer near-singular angles so it cannot erase amplitudes.
+    if angle is not None and abs(angle) < 16 * pi:
+        residual = abs(remainder(angle, pi))
+        if 0.0 < residual <= 8e-6:
+            return None
+    return angle
 
 
 def _targetless_matrix_values(instruction: Instruction) -> _MatrixValues | None:
@@ -161,6 +173,7 @@ def _optimize_feedback(
             _encode_feedback(
                 replace(source, measurements=(), observables=()),
                 remember_angle=remember_angle,
+                scalar_angle=_targetless_angle,
                 preserve_branch_anchors=True,
                 passthrough=passthrough,
             ),
@@ -217,7 +230,7 @@ def _optimized_instructions(
         word = compile_word(
             replace(source, observables=()) if source.observables else source,
             _UNITARY_PARAMETER_NAMES,
-            _scalar_angle,
+            _targetless_angle,
             _targetless_matrix_values,
             remember_angle,
             optimization_level,

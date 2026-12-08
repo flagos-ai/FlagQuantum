@@ -175,7 +175,7 @@ def _verify_projected_feedback_text(
         return _validate_replayed_feedback_device(
             artifact, source, snapshot, coupling, evaluated_at=evaluated_at
         )
-    # Wire readers always parse independently. The sender can reuse its proof
+    # Readers always parse the payload independently. The sender can reuse its proof
     # only while the exact circuit, target and receipt are still identical.
     _bind_validated_feedback_device(
         local_conformance,
