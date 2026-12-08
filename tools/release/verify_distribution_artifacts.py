@@ -27,9 +27,10 @@ FORBIDDEN_SUFFIXES = {
     ".pt",
     ".pth",
 }
-# The integrated register compiler and synthesis sources produce 6.8-6.9 MB
-# release wheels on macOS and manylinux. Keep a bounded source-growth budget.
-MAX_WHEEL_BYTES = 10_000_000
+# The integrated register compiler, synthesis sources, and native optimizer
+# produce a larger release payload. Keep a bounded growth budget while allowing
+# platform-specific debug and exception metadata in the compressed wheel.
+MAX_WHEEL_BYTES = 20_000_000
 MAX_SDIST_BYTES = 8_000_000
 ALLOWED_WHEEL_PACKAGE_ROOTS = ("flagquantum/", "flagquantum.libs/")
 FORBIDDEN_BUNDLED_TORCH_LIBRARIES = (

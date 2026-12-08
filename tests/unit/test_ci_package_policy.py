@@ -440,6 +440,7 @@ def test_release_builds_the_supported_platform_and_interpreter_matrix() -> None:
 
 @pytest.mark.parametrize("wheel", [True, False])
 def test_distribution_size_budget_boundary(tmp_path, monkeypatch, wheel) -> None:
+    assert distribution_policy.MAX_WHEEL_BYTES == 20_000_000
     if wheel:
         artifact = _fake_wheel(tmp_path, native_extension=NATIVE_EXTENSION)
         setting = "MAX_WHEEL_BYTES"
