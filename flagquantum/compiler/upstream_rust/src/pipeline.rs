@@ -15,7 +15,7 @@ use qiskit_circuit::operations::{OperationRef, StandardInstruction};
 use qiskit_circuit::{PhysicalQubit, Qubit, VirtualQubit};
 use qiskit_transpiler::commutation_checker::CommutationChecker;
 use qiskit_transpiler::equivalence::EquivalenceLibrary;
-use qiskit_transpiler::passes::sabre::heuristic::Heuristic;
+use qiskit_transpiler::passes::sabre::heuristic::{Heuristic, SetScaling};
 use qiskit_transpiler::passes::sabre::sabre_layout_and_routing;
 use qiskit_transpiler::passes::vf2::{
     Vf2PassConfiguration, Vf2PassReturn, vf2_layout_pass_average,
@@ -375,7 +375,7 @@ fn optimize_level_two(
 
 impl StageResources {
     pub fn new(target: &Target, optimization_level: u8) -> Result<Self> {
-        if !matches!(optimization_level, 1 | 2) {
+        if optimization_level > 2 {
             bail!("unsupported native device optimization level: {optimization_level}");
         }
         let mut basis_names = target
@@ -383,12 +383,24 @@ impl StageResources {
             .map(str::to_owned)
             .collect::<Vec<_>>();
         basis_names.sort_unstable();
+        let heuristic = if optimization_level == 0 {
+            Heuristic::new(
+                None,
+                None,
+                None,
+                target.num_qubits.map(|width| width as usize * 10),
+                1e-10,
+            )
+            .with_basic(1.0, SetScaling::Size)
+        } else {
+            get_sabre_heuristic(target)?
+        };
         Ok(Self {
             optimization_level,
             checker: cancellation_checker(),
             init_checker: cancellation_checker(),
             library: generate_standard_equivalence_library(),
-            heuristic: get_sabre_heuristic(target)?,
+            heuristic,
             one_qubit: Optimize1qGatesDecompositionState::new(
                 target.num_qubits.unwrap_or(0) as usize
             ),
@@ -445,27 +457,37 @@ impl StageResources {
             run_unroll_3q_or_more(block, Some(target))?;
             Ok(())
         })?;
-        if self.optimization_level == 1 {
-            transform_blocks(&mut dag, &mut |block| {
-                run_inverse_cancellation_standard_gates(block);
-                Ok(())
-            })?;
-            contract_idle_wires(&mut dag)?;
-        } else {
-            if let Some((output, order)) = run_elide_permutations(&dag)? {
-                dag = output;
-                layout.add_permutation_inside(|q| Qubit::new(order[q.index()]));
+        match self.optimization_level {
+            0 => {}
+            1 => {
+                transform_blocks(&mut dag, &mut |block| {
+                    run_inverse_cancellation_standard_gates(block);
+                    Ok(())
+                })?;
+                contract_idle_wires(&mut dag)?;
             }
-            initialize_level_two(&mut dag, &mut self.init_checker, approximation)?;
-            if let Some((output, order)) =
-                run_split_2q_unitaries(&mut dag, 1.0 - f64::EPSILON, true)?
-            {
-                dag = output;
-                layout.add_permutation_inside(|q| Qubit::new(order[q.index()]));
+            2 => {
+                if let Some((output, order)) = run_elide_permutations(&dag)? {
+                    dag = output;
+                    layout.add_permutation_inside(|q| Qubit::new(order[q.index()]));
+                }
+                initialize_level_two(&mut dag, &mut self.init_checker, approximation)?;
+                if let Some((output, order)) =
+                    run_split_2q_unitaries(&mut dag, 1.0 - f64::EPSILON, true)?
+                {
+                    dag = output;
+                    layout.add_permutation_inside(|q| Qubit::new(order[q.index()]));
+                }
             }
+            _ => unreachable!("validated optimization level"),
         }
         mark_branch_swaps(&mut dag, true)?;
-        let protected_measurements = if let Some(initial) = initial_layout {
+        // Level 0 embeds the source in its original order when the caller
+        // did not request a placement. Routing can still insert SWAPs.
+        let trivial = (self.optimization_level == 0 && initial_layout.is_none())
+            .then(|| (0..dag.num_qubits() as u32).collect::<Vec<_>>());
+        let requested_layout = initial_layout.or(trivial.as_deref());
+        let protected_measurements = if let Some(initial) = requested_layout {
             apply_layout(&mut dag, &mut layout, physical_qubits.len() as u32, |q| {
                 PhysicalQubit::new(initial[q.index()])
             });
@@ -482,7 +504,7 @@ impl StageResources {
                         .fixed_router
                         .insert(FixedRouter::new(target, &self.heuristic)?),
                 };
-                let trials = if self.optimization_level == 1 { 5 } else { 20 };
+                let trials = if self.optimization_level == 2 { 20 } else { 5 };
                 let permutation = router.run(&mut dag, seed, trials)?;
                 layout.add_permutation_inside(|q| permutation[q.index()]);
                 true
@@ -517,10 +539,10 @@ impl StageResources {
             }
             Ok(())
         };
-        if self.optimization_level == 1 {
-            optimize_device_level_one(&mut dag, &self.one_qubit, target, repair_basis)?;
-        } else {
-            optimize_level_two(
+        match self.optimization_level {
+            0 => {}
+            1 => optimize_device_level_one(&mut dag, &self.one_qubit, target, repair_basis)?,
+            2 => optimize_level_two(
                 &mut dag,
                 &self.one_qubit,
                 &mut self.checker,
@@ -528,7 +550,8 @@ impl StageResources {
                 Some(&self.basis_names),
                 approximation,
                 repair_basis,
-            )?;
+            )?,
+            _ => unreachable!("validated optimization level"),
         }
         let circuit = CircuitData::from_dag_ref(&dag)?;
         Ok((circuit, layout, branches))

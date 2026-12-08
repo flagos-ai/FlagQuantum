@@ -472,7 +472,7 @@ def test_native_custom_passes_admit_matrix_results_and_refuse_nonconvergence() -
         _compile_targetless(source, passes={"example.grow": grow})
 
 
-@pytest.mark.parametrize("optimization_level", [1, 2])
+@pytest.mark.parametrize("optimization_level", [0, 1, 2])
 def test_device_compilation_relegalizes_custom_pass_with_fixed_layout(
     optimization_level: int,
 ) -> None:
@@ -535,7 +535,7 @@ def test_device_compilation_relegalizes_custom_pass_with_fixed_layout(
         )
 
 
-@pytest.mark.parametrize("optimization_level", [1, 2])
+@pytest.mark.parametrize("optimization_level", [0, 1, 2])
 def test_device_compilation_relegalizes_custom_feedback_pass(
     optimization_level: int,
 ) -> None:
@@ -738,7 +738,10 @@ def test_device_level_one_keeps_a_legal_trivial_layout() -> None:
     )
 
 
-def test_device_level_one_checks_layout_inside_feedback_blocks() -> None:
+@pytest.mark.parametrize("optimization_level", [0, 1])
+def test_device_compilation_routes_interactions_inside_feedback_blocks(
+    optimization_level: int,
+) -> None:
     from flagquantum.compiler._native_target import compile_native_target
     from flagquantum.compiler.construction.dynamic import (
         conditional_instruction,
@@ -762,10 +765,43 @@ def test_device_level_one_checks_layout_inside_feedback_blocks() -> None:
         source,
         {"coupling_map": coupling, "basis_gates": ("rx", "rz", "cz")},
         None,
-        optimization_level=1,
+        optimization_level=optimization_level,
     )
     layout = compiled.metadata["native_topology_compilation"]["routed_initial_layout"]
-    assert layout != (0, 1, 2)
-    assert coupling.has_edge(layout[0], layout[2])
+    if optimization_level == 0:
+        assert layout == (0, 1, 2)
+    else:
+        assert layout != (0, 1, 2)
+        assert coupling.has_edge(layout[0], layout[2])
     assert all(coupling.has_edge(*op.wires) for op in compiled if len(op.wires) == 2)
     assert fq.run(compiled, shots=8).samples.tolist() == [[1, 0, 1]] * 8
+
+
+def test_device_level_zero_routes_without_cancelling_adjacent_gates() -> None:
+    from flagquantum.compiler._native_target import compile_native_target
+    from flagquantum.compiler.topology.directed_topology import DirectedCouplingMap
+
+    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    device = DirectedCouplingMap(3, ((0, 1), (1, 2)))
+    basis = ("sx", "x", "rz", "cx")
+    source = fq.Circuit(3, dtype=torch.complex128).x(1).x(1).h(0).cx(0, 2).to_ir()
+
+    compiled = compile_native_target(
+        source,
+        {"coupling_map": device, "basis_gates": basis},
+        None,
+        optimization_level=0,
+    )
+    metadata = compiled.metadata["native_topology_compilation"]
+    native = compiled.instructions[: metadata["native_operation_count"]]
+    assert metadata["routed_initial_layout"] == (0, 1, 2)
+    assert compiled.metadata["optimization"] == {"level": 0}
+    assert sum(op.name == "x" and op.wires == (1,) for op in native) == 2
+    assert all(op.name in basis for op in native)
+    assert all(device.has_edge(*op.wires) for op in native if len(op.wires) == 2)
+    torch.testing.assert_close(
+        fq.run(compiled).statevector(),
+        fq.run(source).statevector(),
+        atol=1e-9,
+        rtol=1e-9,
+    )
