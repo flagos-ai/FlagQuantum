@@ -45,11 +45,6 @@ _requires_native_compiler = pytest.mark.skipif(
     reason="requires the native compiler extension",
 )
 
-_requires_native_compiler = pytest.mark.skipif(
-    find_spec("flagquantum.compiler._upstream_compiler") is None,
-    reason="requires the native compiler extension",
-)
-
 
 class _DeviceMetadata:
     def __init__(self) -> None:
@@ -177,7 +172,6 @@ def test_discovery_excludes_a_faulty_cz_in_both_directions() -> None:
 
 
 @_requires_native_compiler
-@_requires_native_compiler
 def test_ibm_layout_uses_reported_cz_errors_including_zero_fidelity() -> None:
     from flagquantum.compiler.artifacts.upstream_static_compilation import (
         _CZ_LINK_ERRORS,
@@ -227,7 +221,6 @@ def test_store_inlining_limits_number_of_measurement_operands() -> None:
         )
 
 
-@_requires_native_compiler
 @_requires_native_compiler
 def test_faulty_zero_is_excluded_from_layout_and_physical_branch_readback() -> None:
     transport = _DeviceMetadata()
@@ -376,7 +369,6 @@ class _ProbeBackend(_DeviceMetadata):
     ],
 )
 @_requires_native_compiler
-@_requires_native_compiler
 def test_qualification_requires_ordered_readout_and_live_branches(
     mode, fault, passed
 ) -> None:
@@ -444,7 +436,6 @@ class _QualifiedTransport(_ProbeBackend):
         return super().get_json(url, headers, timeout)
 
 
-@_requires_native_compiler
 @_requires_native_compiler
 def test_ibm_probe_cli_checks_then_submits_once_and_resumes(
     probe_cli, tmp_path, capsys
@@ -541,7 +532,6 @@ def test_ibm_probe_cli_checks_then_submits_once_and_resumes(
     )
 
 
-@_requires_native_compiler
 @_requires_native_compiler
 def test_ibm_probe_cli_keeps_ambiguous_submissions_from_being_repeated(
     probe_cli, tmp_path
@@ -743,7 +733,6 @@ def _public_ibm_snapshot(transport, now):
 
 
 @_requires_native_compiler
-@_requires_native_compiler
 def test_public_ibm_target_uses_existing_compile_and_run_without_sdk() -> None:
     import flagquantum as fq
     from flagquantum.compute.remote import ibm_executor_target
@@ -780,7 +769,6 @@ def test_public_ibm_target_uses_existing_compile_and_run_without_sdk() -> None:
     assert transport.request["calibration_id"] == "cal-ibm"
 
 
-@_requires_native_compiler
 @_requires_native_compiler
 def test_public_ibm_static_sampling_compilation_can_round_trip(
     monkeypatch: pytest.MonkeyPatch,
@@ -872,7 +860,6 @@ def test_public_ibm_static_sampling_compilation_can_round_trip(
 
 
 @_requires_native_compiler
-@_requires_native_compiler
 def test_ibm_static_artifact_submission_verifies_the_transport_binding(
     monkeypatch,
 ) -> None:
@@ -961,7 +948,6 @@ def test_ibm_static_artifact_submission_verifies_the_transport_binding(
     assert result.samples.tolist() == [[0, 1]] * 256
 
 
-@_requires_native_compiler
 @_requires_native_compiler
 def test_public_ibm_unitary_compilation_preserves_source_width_on_execution() -> None:
     import flagquantum as fq
@@ -1079,7 +1065,6 @@ def test_public_ibm_target_rejects_stale_snapshot_without_network() -> None:
 
 @pytest.mark.parametrize("mode", ("static", "dynamic"))
 @pytest.mark.parametrize("calibrated_layout", (False, True))
-@_requires_native_compiler
 @_requires_native_compiler
 def test_ibm_probe_cli_exports_only_verified_snapshot(
     probe_cli, tmp_path, capsys, mode, calibrated_layout, monkeypatch
