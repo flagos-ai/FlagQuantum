@@ -937,9 +937,7 @@ def test_native_merges_bound_rotations_without_euler_resynthesis(
     level: int, right: float
 ) -> None:
     pytest.importorskip("flagquantum.compiler._native_compiler")
-    source = (
-        fq.Circuit(2, dtype=torch.complex128).rx(0, 0.3).h(1).rx(0, right).to_ir()
-    )
+    source = fq.Circuit(2, dtype=torch.complex128).rx(0, 0.3).h(1).rx(0, right).to_ir()
     compiled = _compile_targetless(source, optimization_level=level)
     rotations = tuple(op for op in compiled if op.wires == (0,))
     expected_angle = 0.3 + right
@@ -1202,6 +1200,7 @@ def test_native_feedback_rejects_read_from_marker_without_destination() -> None:
     ):
         _compile_targetless(source)
 
+
 @pytest.mark.parametrize("level", [1, 2])
 def test_targetless_preserves_extra_parameters_on_a_registered_gate(level: int) -> None:
     pytest.importorskip("flagquantum.compiler._native_compiler")
@@ -1214,4 +1213,6 @@ def test_targetless_preserves_extra_parameters_on_a_registered_gate(level: int) 
     compiled = _compile_targetless(source, optimization_level=level)
     assert [op.name for op in compiled] == ["h", "t"]
     assert compiled.instructions[1] is gate
-    torch.testing.assert_close(fq.run(compiled).statevector(), fq.run(source).statevector())
+    torch.testing.assert_close(
+        fq.run(compiled).statevector(), fq.run(source).statevector()
+    )

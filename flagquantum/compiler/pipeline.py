@@ -281,9 +281,11 @@ def _optimize_lowered_native(
     transform: Callable[[CircuitIR, int], tuple[Instruction, ...]],
     record_runtime_config: bool = False,
 ) -> CircuitIR:
-    def optimize_instructions(program: CircuitIR, level: int) -> tuple[Instruction, ...]:
+    def optimize_instructions(
+        program: CircuitIR, level: int
+    ) -> tuple[Instruction, ...]:
         # Construction schedules and prices the registered leaves replayed by
-        # Runtime. Apply the same wire-local optimization profile before and
+        # Runtime. Apply the same qubit-local optimization profile before and
         # after routing and during Runtime normalization.
         if source.metadata.get(_BOUND_CONSTRUCTION) is True:
             level = min(level, 1)

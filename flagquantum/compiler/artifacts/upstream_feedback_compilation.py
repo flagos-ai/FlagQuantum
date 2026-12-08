@@ -75,7 +75,9 @@ def _encode_feedback(
         if (
             passthrough is not None
             and guard is None
-            and (is_ordering_barrier(instruction) or _is_measurement_marker(instruction))
+            and (
+                is_ordering_barrier(instruction) or _is_measurement_marker(instruction)
+            )
         ):
             word.append((None, [(len(passthrough),)]))
             passthrough.append(instruction)
@@ -224,7 +226,9 @@ def _decode_feedback(
                 }
                 if bit is not None:
                     effect_metadata["classical_bit"] = bit
-                instruction = Instruction(opcode, tuple(wires), metadata=effect_metadata)
+                instruction = Instruction(
+                    opcode, tuple(wires), metadata=effect_metadata
+                )
             elif (
                 opcode == "measure"
                 and guard is None
