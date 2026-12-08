@@ -1,4 +1,4 @@
-"""Opt-in catalog dispatch for experimental local statevector kernels."""
+"""Catalog dispatch for experimental local statevector kernels."""
 
 from __future__ import annotations
 
@@ -27,8 +27,6 @@ from ..kernels.triton.statevector._forward_inputs import (
 )
 
 _LOGGER = logging.getLogger(__name__)
-_ASCEND_FLAG = "FQ_STATEVECTOR_FLAGTREE_ASCEND"
-_ASCEND_1Q_FLAG = "FQ_STATEVECTOR_FLAGTREE_ASCEND_1Q"
 _ASCEND_WHEEL = "0.7.0+ascend3.5"
 _VARIANT_FLAG = "FQ_STATEVECTOR_FLAGTREE_VARIANTS"
 _MATRIX_IMPLEMENTATIONS = {
@@ -71,6 +69,15 @@ def _matches_ascend_910c(device: torch.device) -> bool:
         )
         return False
     try:
+        acl = import_module("torch_fl.accelerator.ascend.acl_stream")
+        supports_blocking_copies = getattr(
+            acl, "supports_selected_stream_blocking_copies", None
+        )
+        if supports_blocking_copies is None or not supports_blocking_copies():
+            _LOGGER.debug(
+                "FlagTree Ascend requires Torch-FL with selected-stream blocking copies"
+            )
+            return False
         with torch.accelerator.device_index(device.index):
             active = import_module("triton").runtime.driver.active
             target = active.get_current_target()
@@ -80,7 +87,6 @@ def _matches_ascend_910c(device: torch.device) -> bool:
                 and active.get_current_device() == device.index
             )
             if matches:
-                acl = import_module("torch_fl.accelerator.ascend.acl_stream")
                 # Torch-FL uses its own ACL stream even outside a stream context.
                 stream = acl.current_acl_raw_stream(device.index)
                 if stream and active.get_current_stream(device.index) == stream:
@@ -132,10 +138,7 @@ def _try_apply_batched_matrix(
         return None
     is_flagos = state.device.type == "flagos"
     if is_flagos:
-        enabled = _opt_in_environment_flag(_ASCEND_FLAG) or (
-            len(qubits) == 1 and _opt_in_environment_flag(_ASCEND_1Q_FLAG)
-        )
-        if state.dtype != torch.complex64 or not enabled:
+        if state.dtype != torch.complex64:
             return None
     elif not _variants_enabled():
         return None

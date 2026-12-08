@@ -151,11 +151,9 @@ for _ in range(3):
 
 ## Experimental FlagTree statevector kernel
 
-This optional test is for users evaluating experimental kernel acceleration.
-On a configured Ascend 910C environment, use FlagTree `0.7.0+ascend3.5` and
-a Torch-FL build containing the blocking-copy fix. The Torch-FL pin in the
-installation section above applies to the baseline workflows.
-See [Torch-FL #1057](https://github.com/flagos-ai/Torch-FL/pull/1057) for the fix.
+On Ascend 910C, FlagQuantum automatically selects FlagTree for eligible gates
+when FlagTree `0.7.0+ascend3.5` and a Torch-FL build advertising selected-stream
+blocking copies are installed. See [Torch-FL #1057](https://github.com/flagos-ai/Torch-FL/pull/1057).
 
 Save this example as `flag_tree_demo.py`. It runs a batched single-qubit RX
 gate followed by a two-qubit controlled-RX gate.
@@ -191,10 +189,10 @@ assert state.device == torch.device("flagos:0")
 print(state.shape, state.device, state.dtype)
 ```
 
-Enable the experiment for this invocation.
+Run the example with the configured runtime.
 
 ```bash
-FQ_STATEVECTOR_FLAGTREE_ASCEND=1 python flag_tree_demo.py
+python flag_tree_demo.py
 ```
 
 When both gates use FlagTree, the diagnostic output includes these lines.
@@ -208,18 +206,17 @@ The result's device shows where the state lives. The log messages show which
 gates used FlagTree. `allow_backend_fallback=False` governs backend selection.
 FlagTree kernel selection happens within the PyTorch backend.
 
-The opt-in covers forward-only batched dense gates with contiguous
-`complex64` operands on the same device. Operations outside that scope and
-operations that fail the 910C target or ACL stream check use the existing
-PyTorch path. The older `FQ_STATEVECTOR_FLAGTREE_ASCEND_1Q=1` switch enables
-only single-qubit matrices.
+The accelerated path covers forward-only batched dense gates with contiguous
+`complex64` operands. If the build capability, target, inputs, or current ACL
+stream fail the eligibility checks, the gate uses the regular PyTorch path on
+the requested device.
 
-Run the hardware test in a fresh process to check the compiler target, launcher
-selection, non-default stream, device residency, and numerical agreement.
-The RX and controlled-RX cases passed on Ascend 910C with a prototype
-Torch-FL build containing the [blocking-copy fix](https://github.com/flagos-ai/Torch-FL/pull/1057).
-The test covers adjacent, nonadjacent, and reversed wires. Repeat it with
-the upstream Torch-FL build before qualifying that stack.
+Run the hardware test in a fresh process. With a wheel built from the linked
+Torch-FL PR plus its capability probe, six cases passed on Ascend 910C. They
+cover adjacent, nonadjacent, and reversed wires with and without FlagTree on a
+non-default stream. Each case checks device residency and compares a blocking
+readback with CPU amplitudes. The published 910C runtime still needs a build
+with the fix and capability probe to select this path automatically.
 
 ```bash
 FLAGQUANTUM_TEST_ASCEND_910C=1 FLAGOS_LOG=fallback python -m pytest -q tests/integration/test_ascend_flagtree_statevector.py
