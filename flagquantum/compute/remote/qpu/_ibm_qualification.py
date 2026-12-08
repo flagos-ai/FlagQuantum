@@ -77,7 +77,7 @@ class _IbmPreparedProbe:
 
 
 def _compilation_snapshot(
-    device: _IbmDeviceBinding, captured: datetime
+    device: _IbmDeviceBinding, captured: datetime, *, calibrated_layout: bool = False
 ) -> TargetCapabilitySnapshot:
     """Import the declared ISA as compiler evidence. Execution qualification is separate."""
     target = f"{_PROVIDER}:{device.backend}"
@@ -109,7 +109,7 @@ def _compilation_snapshot(
         ),
         evidence_refs=(declared,),
     )
-    return device.compile_snapshot(snapshot)
+    return device.compile_snapshot(snapshot, calibrated_layout=calibrated_layout)
 
 
 def _ibm_probe_source(mode: Literal["static", "dynamic"]) -> CircuitIR:
@@ -142,6 +142,7 @@ def _prepare_ibm_qualification_probe(
     *,
     mode: Literal["static", "dynamic"],
     captured: datetime | None = None,
+    calibrated_layout: bool = False,
 ) -> _IbmPreparedProbe:
     if mode not in ("static", "dynamic"):
         raise ValueError("invalid IBM qualification probe")
@@ -155,7 +156,7 @@ def _prepare_ibm_qualification_probe(
         )
 
     now = datetime.now(timezone.utc) if captured is None else captured
-    snapshot = _compilation_snapshot(device, now)
+    snapshot = _compilation_snapshot(device, now, calibrated_layout=calibrated_layout)
     coupling = CouplingMap(device.qubit_count, sorted(device.cz_edges))
     compiler = _prepare_upstream_compiler(
         snapshot, coupling, evaluated_at=now, feedback=mode == "dynamic"
@@ -164,7 +165,12 @@ def _prepare_ibm_qualification_probe(
     archive = None
     if mode == "static":
         # Asymmetric result on a reversed physical edge exercises logical bit order.
-        left, right = min(device.cz_edges)
+        if calibrated_layout:
+            left, right, _ = min(
+                device.cz_link_errors, key=lambda link: (link[2], link[:2])
+            )
+        else:
+            left, right = min(device.cz_edges)
         layout = (right, left)
         word, initial, readout, _ = compiler._compile_word(source, _SEED, layout)
         program = _upstream_sample_program(

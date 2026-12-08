@@ -98,8 +98,8 @@ fn target_for(
         bail!("invalid static target connectivity");
     }
     if let Some(rates) = link_errors {
-        if rates.len() != edges.len() || rates.iter().any(|rate| !(0.0..1.0).contains(rate)) {
-            bail!("link errors must specify a probability in [0, 1) for each target edge");
+        if rates.len() != edges.len() || rates.iter().any(|rate| !(0.0..=1.0).contains(rate)) {
+            bail!("link errors must specify a probability in [0, 1] for each target edge");
         }
     }
     let mut target = Target::new(None, Some(width), None, None, None, None, None, None, None)?;

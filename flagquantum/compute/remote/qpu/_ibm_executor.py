@@ -81,32 +81,53 @@ class _IbmDeviceBinding:
     unavailable_qubits: frozenset[int]
     cz_edges: frozenset[tuple[int, int]]
     response_digests: tuple[str, str, str]
+    cz_link_errors: tuple[tuple[int, int, float], ...] = ()
 
     def compile_snapshot(
-        self, snapshot: TargetCapabilitySnapshot
+        self,
+        snapshot: TargetCapabilitySnapshot,
+        *,
+        calibrated_layout: bool | None = None,
     ) -> TargetCapabilitySnapshot:
         from flagquantum.compiler.artifacts.upstream_static_compilation import (
+            _CZ_LINK_ERRORS,
             _UNAVAILABLE_WIRES,
         )
 
-        recorded = snapshot.extensions.get(_UNAVAILABLE_WIRES)
+        updates = {}
         unavailable = tuple(sorted(self.unavailable_qubits))
-        if recorded is not None:
-            if recorded != unavailable:
+        recorded = snapshot.extensions.get(_UNAVAILABLE_WIRES)
+        if recorded is not None and recorded != unavailable:
+            raise CapabilityError(
+                "IBM unavailable physical slots differ from the qualified target evidence"
+            )
+        if recorded is None and unavailable:
+            updates[_UNAVAILABLE_WIRES] = unavailable
+
+        if _CZ_LINK_ERRORS in snapshot.extensions:
+            if calibrated_layout is False:
+                raise CapabilityError("The IBM probe did not use a calibrated layout")
+            if (
+                not self.cz_link_errors
+                or snapshot.extensions[_CZ_LINK_ERRORS] != self.cz_link_errors
+            ):
                 raise CapabilityError(
-                    "IBM unavailable physical slots differ from the qualified target evidence"
+                    "IBM CZ link errors differ from the qualified target evidence"
                 )
-            return snapshot
-        if not unavailable:
-            return snapshot
-        return replace(
-            snapshot,
-            snapshot_id="",
-            extensions={
-                **snapshot.to_dict()["extensions"],
-                _UNAVAILABLE_WIRES: unavailable,
-            },
-        )
+        elif calibrated_layout:
+            if not self.cz_link_errors:
+                raise CapabilityError(
+                    "IBM device has no complete operational CZ link calibration"
+                )
+            updates[_CZ_LINK_ERRORS] = self.cz_link_errors
+
+        if updates:
+            return replace(
+                snapshot,
+                snapshot_id="",
+                extensions={**snapshot.to_dict()["extensions"], **updates},
+            )
+        return snapshot
 
     @classmethod
     def from_responses(
@@ -203,10 +224,26 @@ class _IbmDeviceBinding:
         )
         enabled: set[tuple[int, int]] = set()
         disabled: set[tuple[int, int]] = set()
+        errors: dict[tuple[int, int], set[float | None]] = {}
         for gate in gates:
-            if gate.get("gate") == "cz":
-                target = enabled if _operational(gate.get("parameters")) else disabled
-                target.add(edge(gate.get("qubits")))
+            if gate.get("gate") != "cz":
+                continue
+            link = edge(gate.get("qubits"))
+            params = gate.get("parameters")
+            if not _operational(params):
+                disabled.add(link)
+                continue
+            enabled.add(link)
+            values = [
+                item.get("value") for item in params if item.get("name") == "gate_error"
+            ]
+            value = values[0] if len(values) == 1 else None
+            probability = (
+                float(value)
+                if type(value) in (int, float) and 0 <= value <= 1
+                else None
+            )
+            errors.setdefault(link, set()).add(probability)
         calibrated_edges = (set(map(edge, couplings)) & enabled) - disabled
         cz_edges = frozenset(
             link for link in calibrated_edges if unavailable.isdisjoint(link)
@@ -215,6 +252,15 @@ class _IbmDeviceBinding:
             raise CapabilityError(
                 "IBM device returned no operational calibrated CZ edges"
             )
+        rates = []
+        for left, right in sorted(cz_edges):
+            values = errors[left, right]
+            if len(values) != 1 or None in values:
+                rates = []
+                break
+            rate = next(iter(values))
+            assert rate is not None
+            rates.append((left, right, rate))
         configuration_digest, properties_digest, status_digest = (
             sha256(
                 json.dumps(reply, sort_keys=True, separators=(",", ":")).encode()
@@ -232,6 +278,7 @@ class _IbmDeviceBinding:
             unavailable,
             cz_edges,
             (configuration_digest, properties_digest, status_digest),
+            tuple(rates),
         )
 
     def check_program(
@@ -898,6 +945,7 @@ def _bind_qualified_ibm_executor(
     """Bind the current calibration's physical topology to the stable execution facade."""
     from flagquantum.compiler.artifacts.projected_handoff import PROJECTED_TOPOLOGY
     from flagquantum.compiler.artifacts.upstream_static_compilation import (
+        _CZ_LINK_ERRORS,
         _upstream_target_basis,
     )
     from flagquantum.compiler.topology.coupling import CouplingMap
@@ -941,6 +989,12 @@ def _bind_qualified_ibm_executor(
             ):
                 raise CapabilityError(
                     "IBM probe does not match the execution mode or service instance"
+                )
+            if probe.get("calibrated_layout", False) is not (
+                _CZ_LINK_ERRORS in snapshot.extensions
+            ):
+                raise CapabilityError(
+                    "IBM probe does not match the snapshot layout calibration"
                 )
             qualified_probes.append(probe)
         if not match_target_capabilities(

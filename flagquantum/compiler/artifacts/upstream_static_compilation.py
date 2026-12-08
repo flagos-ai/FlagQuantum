@@ -48,6 +48,7 @@ from .target_conformance import (
 )
 
 _UNAVAILABLE_WIRES = "org.flagquantum.projected-unavailable-wires-v1"
+_CZ_LINK_ERRORS = "org.flagquantum.projected-cz-link-errors-v1"
 # Matches pack_device_word in the private Rust extension.
 _DEVICE_GATE = Struct("<BIId")
 _DEVICE_OPCODE = dict(zip(b"RZSXCP", ("rx", "rz", "sx", "x", "cx", "cz"), strict=True))
@@ -675,6 +676,32 @@ def _upstream_target_basis(
     raise ArtifactCompilationError("unsupported upstream compiler target basis")
 
 
+def _snapshot_cz_link_errors(
+    snapshot: TargetCapabilitySnapshot,
+    coupling: CouplingMap | DirectedCouplingMap,
+    basis: tuple[str, ...],
+) -> tuple[tuple[int, int, float], ...] | None:
+    if _CZ_LINK_ERRORS not in snapshot.extensions:
+        return None
+    entries = snapshot.extensions[_CZ_LINK_ERRORS]
+    if (
+        not isinstance(coupling, CouplingMap)
+        or "cz" not in basis
+        or not isinstance(entries, tuple)
+        or any(not isinstance(entry, tuple) or len(entry) != 3 for entry in entries)
+        or tuple(entry[:2] for entry in entries) != coupling.edges
+        or any(
+            type(left) is not int
+            or type(right) is not int
+            or type(value) not in (int, float)
+            or not 0 <= value <= 1
+            for left, right, value in entries
+        )
+    ):
+        raise ArtifactCompilationError("invalid target CZ link calibration")
+    return tuple((left, right, float(value)) for left, right, value in entries)
+
+
 def _prepare_upstream_compiler(
     snapshot: TargetCapabilitySnapshot,
     coupling: CouplingMap | DirectedCouplingMap,
@@ -697,7 +724,11 @@ def _prepare_upstream_compiler(
             "invalid unavailable physical slots in target snapshot"
         )
     weak, native, slots = _native_topology_resources(
-        coupling, basis, unavailable=unavailable, feedback=feedback
+        coupling,
+        basis,
+        unavailable=unavailable,
+        feedback=feedback,
+        link_errors=_snapshot_cz_link_errors(snapshot, coupling, basis),
     )
     return _PreparedUpstreamCompiler(
         coupling, weak, basis, native, slots, snapshot, evaluated_at
@@ -732,7 +763,7 @@ def _prepare_native_topology(
         coupling,
         canonical,
         feedback=feedback,
-        link_errors=rates,
+        link_errors=None if rates is None else rates.link_errors,
     )
     return _PreparedNativeTopology(coupling, weak, canonical, native, slots)
 
@@ -743,7 +774,7 @@ def _native_topology_resources(
     *,
     unavailable: tuple[int, ...] = (),
     feedback: bool = False,
-    link_errors: LinkErrorRates | None = None,
+    link_errors: tuple[tuple[int, int, float], ...] | None = None,
 ) -> tuple[CouplingMap, _NativePreparedTarget, tuple[int, ...] | None]:
     directed = isinstance(coupling, DirectedCouplingMap)
     try:
@@ -768,7 +799,7 @@ def _native_topology_resources(
     )
     error_probabilities = None
     if link_errors is not None:
-        rates = {(left, right): rate for left, right, rate in link_errors.link_errors}
+        rates = {(left, right): rate for left, right, rate in link_errors}
         error_probabilities = tuple(
             rates[min(left, right), max(left, right)] for left, right in edges
         )
