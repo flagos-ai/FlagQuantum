@@ -167,6 +167,36 @@ def test_discovery_excludes_a_faulty_cz_in_both_directions() -> None:
             )
 
 
+def test_ibm_layout_uses_reported_cz_errors_including_zero_fidelity() -> None:
+    from flagquantum.compiler.artifacts.upstream_static_compilation import (
+        _CZ_LINK_ERRORS,
+    )
+
+    transport = _DeviceMetadata()
+    transport.properties["qubits"][2] = []
+    gates = transport.properties["gates"]
+    gates[0]["parameters"] = [{"name": "gate_error", "value": 1.0}]
+    gates[1]["parameters"] = [{"name": "gate_error", "value": 0.015}]
+    client = _IbmExecutorClient(transport, "fixture-token", "fixture-crn")
+    device = client.discover(backend="ibm_fez", calibration_id="cal-ibm")
+    now = datetime(2026, 12, 8, tzinfo=timezone.utc)
+    snapshot = _compilation_snapshot(device, now, calibrated_layout=True)
+    assert snapshot.extensions[_CZ_LINK_ERRORS] == ((0, 1, 1.0), (1, 2, 0.015))
+    compiler = _prepare_upstream_compiler(
+        snapshot, CouplingMap(3, device.cz_edges), evaluated_at=now
+    )
+    source = CircuitIR(2, (Instruction("cx", (0, 1)),))
+    _, initial, final, _ = compiler._compile_word(source, 19, None)
+    assert set(initial) == {1, 2} and initial == final
+
+    gates[0]["parameters"] = []
+    incomplete = client.discover(backend="ibm_fez", calibration_id="cal-ibm")
+    with pytest.raises(
+        CapabilityError, match="no complete operational CZ link calibration"
+    ):
+        _compilation_snapshot(incomplete, now, calibrated_layout=True)
+
+
 def test_store_inlining_limits_number_of_measurement_operands() -> None:
     measurements = tuple(
         Instruction(
@@ -1018,13 +1048,21 @@ def test_public_ibm_target_rejects_stale_snapshot_without_network() -> None:
 
 
 @pytest.mark.parametrize("mode", ("static", "dynamic"))
+@pytest.mark.parametrize("calibrated_layout", (False, True))
 def test_ibm_probe_cli_exports_only_verified_snapshot(
-    probe_cli, tmp_path, capsys, mode, monkeypatch
+    probe_cli, tmp_path, capsys, mode, calibrated_layout, monkeypatch
 ):
+    from flagquantum.compiler.artifacts.upstream_static_compilation import (
+        _CZ_LINK_ERRORS,
+    )
     from flagquantum.compute.remote.qpu import ibm_executor_target
     from flagquantum.core.target_capabilities import TargetCapabilitySnapshot
 
     transport = _QualifiedTransport("static" if mode == "static" else None)
+    if calibrated_layout:
+        for gate in transport.properties["gates"]:
+            if gate["gate"] == "cz":
+                gate["parameters"].append({"name": "gate_error", "value": 0.014})
     environment = {
         "IBM_QUANTUM_CRN": "fixture-instance",
         "IBM_QUANTUM_API_KEY": "fixture-api-key",
@@ -1116,6 +1154,8 @@ def test_ibm_probe_cli_exports_only_verified_snapshot(
         "--capabilities",
         str(capability_file),
     )
+    if calibrated_layout:
+        probe_options += ("--calibrated-layout",)
     missing_fact = (
         "dynamic.classical_assignments" if mode == "dynamic" else "limits.maximum_shots"
     )
@@ -1187,6 +1227,8 @@ def test_ibm_probe_cli_exports_only_verified_snapshot(
     assert qualified.valid_until == candidate.valid_until
     proof = qualified.extensions[_TARGET_EXTENSION]["probe"]
     assert proof["mode"] == mode and proof["job_id"] == "qualification-job"
+    assert (_CZ_LINK_ERRORS in qualified.extensions) == calibrated_layout
+    assert proof.get("calibrated_layout", False) == calibrated_layout
     assert proof["portable_artifact_request_checked"] is True
     assert proof["qpy_sha256"] == accepted_record["qpy_sha256"]
     assert proof["result_sha256"] == accepted_record["result_sha256"]
@@ -1198,6 +1240,27 @@ def test_ibm_probe_cli_exports_only_verified_snapshot(
         **args, service_crn="fixture-instance", **qualified_mode
     ) as target:
         assert target == "ibm-quantum:ibm_fez"
+    if calibrated_layout:
+        errors = qualified.extensions[_CZ_LINK_ERRORS]
+        assert errors and all(rate == 0.014 for _, _, rate in errors)
+        for bad in (None, (*errors[1:], (*errors[0][:2], 0.8))):
+            extensions = qualified.to_dict()["extensions"]
+            if bad is None:
+                extensions.pop(_CZ_LINK_ERRORS)
+            else:
+                extensions[_CZ_LINK_ERRORS] = bad
+            forged = replace(qualified, snapshot_id="", extensions=extensions)
+            with (
+                pytest.raises(
+                    CapabilityError, match="layout calibration|CZ link errors"
+                ),
+                ibm_executor_target(
+                    **args,
+                    service_crn="fixture-instance",
+                    **{f"{mode}_snapshot": forged},
+                ),
+            ):
+                pytest.fail("altered calibration must fail before execution")
     with (
         pytest.raises(CapabilityError, match="mode or service instance"),
         ibm_executor_target(**args, service_crn="wrong-instance", **qualified_mode),

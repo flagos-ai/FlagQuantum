@@ -123,10 +123,12 @@ def _write_journal(path, payload, *, create=False):
                 temporary.unlink(missing_ok=True)
 
 
-def _prepare(client, backend, calibration, mode):
+def _prepare(client, backend, calibration, mode, *, calibrated_layout=False):
     device = client.discover(backend=backend, calibration_id=calibration)
     captured = datetime.now(timezone.utc)
-    plan = _prepare_ibm_qualification_probe(device, mode=mode, captured=captured)
+    plan = _prepare_ibm_qualification_probe(
+        device, mode=mode, captured=captured, calibrated_layout=calibrated_layout
+    )
     record = dict(
         schema=_SCHEMA,
         phase="prepared",
@@ -148,6 +150,8 @@ def _prepare(client, backend, calibration, mode):
         artifact_id=plan.artifact_id,
         qpy_sha256=sha256(plan.qpy).hexdigest(),
     )
+    if calibrated_layout:
+        record["calibrated_layout"] = True
     return replace(client, device=device), plan, record
 
 
@@ -198,6 +202,8 @@ def _read_journal(path):
         raise ValueError("Unrecognized IBM qualification journal")
     if record.get("mode") not in {"static", "dynamic"}:
         raise ValueError("Invalid mode in IBM qualification journal")
+    if type(record.get("calibrated_layout", False)) is not bool:
+        raise ValueError("Invalid layout calibration mode in IBM qualification journal")
     return record
 
 
@@ -372,8 +378,12 @@ def _export_snapshot(client, record, candidate, now):
 
     compiled_at = record.get("probe_compiled_at")
     captured = datetime.fromisoformat(compiled_at) if compiled_at is not None else None
+    calibrated_layout = record.get("calibrated_layout", False)
     plan = _prepare_ibm_qualification_probe(
-        device, mode=record["mode"], captured=captured
+        device,
+        mode=record["mode"],
+        captured=captured,
+        calibrated_layout=calibrated_layout,
     )
     qpy_digest = sha256(plan.qpy).hexdigest()
     if (
@@ -416,13 +426,16 @@ def _export_snapshot(client, record, candidate, now):
         "instance_sha256": record["instance_sha256"],
         "portable_artifact_request_checked": True,
     }
+    if calibrated_layout:
+        evidence["calibrated_layout"] = True
     extensions = candidate.to_dict()["extensions"]
     extensions[_TARGET_EXTENSION] = {
         **_executor_contract(calibration),
         "probe": evidence,
     }
     qualified = device.compile_snapshot(
-        replace(candidate, snapshot_id="", extensions=extensions)
+        replace(candidate, snapshot_id="", extensions=extensions),
+        calibrated_layout=calibrated_layout,
     )
     _check_public_request(client, qualified, device, plan, record["mode"], now)
     return qualified
@@ -438,6 +451,11 @@ def _parser():
         action.add_argument("--mode", required=True, choices=("static", "dynamic"))
         action.add_argument("--region", default="us-east", choices=("us-east", "eu-de"))
         action.add_argument("--capabilities", type=Path)
+        action.add_argument(
+            "--calibrated-layout",
+            action="store_true",
+            help="Use the device's reported CZ error rates for layout selection.",
+        )
         if command == "submit":
             action.add_argument("--journal", type=Path, required=True)
     resume = commands.add_parser("resume")
@@ -496,7 +514,11 @@ def main(argv=None, *, environment=None, transport=None):
                 )
             client = _client(environment, transport, args.region, 600)
             client, plan, record = _prepare(
-                client, args.backend, args.calibration_id, args.mode
+                client,
+                args.backend,
+                args.calibration_id,
+                args.mode,
+                calibrated_layout=args.calibrated_layout,
             )
             if args.capabilities is not None:
                 candidate = TargetCapabilitySnapshot.from_dict(
@@ -508,7 +530,8 @@ def main(argv=None, *, environment=None, transport=None):
                 extensions = candidate.to_dict()["extensions"]
                 extensions[_TARGET_EXTENSION] = _executor_contract(args.calibration_id)
                 preview = device.compile_snapshot(
-                    replace(candidate, snapshot_id="", extensions=extensions)
+                    replace(candidate, snapshot_id="", extensions=extensions),
+                    calibrated_layout=args.calibrated_layout,
                 )
                 _check_public_request(client, preview, device, plan, args.mode, now)
                 record["public_request_checked"] = True
