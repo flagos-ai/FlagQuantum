@@ -522,6 +522,69 @@ fn principal_angle(value: f64) -> f64 {
     if phase > PI { phase - TAU } else { phase }
 }
 
+fn compact_source_rotation(
+    input: &CircuitData,
+    wire: Qubit,
+    matrix: &ndarray::Array2<Complex64>,
+    factor: Complex64,
+) -> Option<Vec<(StandardGate, Vec<f64>)>> {
+    // An isolated, bound one-qubit word can supply its original vocabulary
+    // without spending more gates than the two-U3 phase carrier.
+    let mut gates: Vec<(StandardGate, Vec<f64>)> = Vec::with_capacity(2);
+    for inst in input.iter() {
+        let wires = input.get_qargs(inst.qubits);
+        if !wires.contains(&wire) {
+            continue;
+        }
+        if wires.len() != 1 || inst.is_parameterized() {
+            return None;
+        }
+        let gate = inst.op.try_standard_gate()?;
+        if gate == StandardGate::I {
+            continue;
+        }
+        let angles = inst
+            .params_view()
+            .iter()
+            .map(number)
+            .collect::<Result<Vec<_>>>()
+            .ok()?;
+        if matches!(gate, StandardGate::RX | StandardGate::RY | StandardGate::RZ) {
+            if let Some((previous, earlier)) = gates.last_mut() {
+                if *previous == gate {
+                    earlier[0] += angles[0];
+                    if earlier[0] == 0.0 {
+                        gates.pop();
+                    }
+                    continue;
+                }
+            }
+            if angles[0] == 0.0 {
+                continue;
+            }
+        }
+        if gates.len() == 2 {
+            return None;
+        }
+        gates.push((gate, angles));
+    }
+    if gates.is_empty() {
+        return None;
+    }
+    let mut product = ndarray::Array2::eye(2);
+    for (gate, angles) in &gates {
+        let params = angles.iter().copied().map(Param::Float).collect::<Vec<_>>();
+        product = gate.matrix(&params)?.dot(&product);
+    }
+    // Include the absolute phase. Another wire may have contributed a scalar
+    // that this source spelling cannot represent.
+    product
+        .iter()
+        .zip(matrix)
+        .all(|(actual, expected)| (*actual - expected * factor).norm() <= 8.0 * f64::EPSILON)
+        .then_some(gates)
+}
+
 fn append_phased_rotation(
     word: &mut Vec<u8>,
     wire: Qubit,
@@ -662,12 +725,16 @@ fn compile_targetless_circuit<'py>(
                             let matrix = instruction
                                 .try_matrix()
                                 .context("missing rotation matrix")?;
-                            append_phased_rotation(
-                                &mut word,
-                                wires[0],
-                                &matrix,
-                                Complex64::from_polar(1.0, phase),
-                            );
+                            let factor = Complex64::from_polar(1.0, phase);
+                            if let Some(gates) =
+                                compact_source_rotation(&input, wires[0], &matrix, factor)
+                            {
+                                for (gate, angles) in gates {
+                                    append_targetless_rotation(&mut word, gate, wires[0], &angles);
+                                }
+                            } else {
+                                append_phased_rotation(&mut word, wires[0], &matrix, factor);
+                            }
                             continue;
                         }
                     }

@@ -302,6 +302,33 @@ def test_targetless_preserves_phase_with_one_extra_standard_gate() -> None:
         )
 
 
+@pytest.mark.parametrize("axis", ["rx", "rz"])
+@pytest.mark.parametrize("separate_phase", [False, True])
+def test_targetless_reuses_an_exact_compact_rotation_word(
+    axis: str, separate_phase: bool
+) -> None:
+    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    source = fq.Circuit(2, dtype=torch.complex128)
+    rotation = getattr(source, axis)
+    rotation(0, 0.1)
+    rotation(0, 0.2)
+    source.h(0).h(1)
+    if separate_phase:
+        source.x(1).z(1).x(1).z(1)
+
+    compiled = _compile_targetless(source)
+    if not separate_phase:
+        assert [op.name for op in compiled if op.wires == (0,)] == [axis, "h"]
+    initial = torch.tensor([1, 2j, 3, 4j], dtype=torch.complex128)
+    initial /= torch.linalg.vector_norm(initial)
+    torch.testing.assert_close(
+        fq.run(fq.Circuit.from_ir(compiled), initial_state=initial).statevector(),
+        fq.run(source, initial_state=initial).statevector(),
+        atol=1e-12,
+        rtol=1e-12,
+    )
+
+
 def test_targetless_preserves_scalar_phase_without_a_bound_carrier() -> None:
     pytest.importorskip("flagquantum.compiler._upstream_compiler")
     angle = fq.Parameter("angle")
