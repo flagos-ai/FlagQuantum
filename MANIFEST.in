@@ -8,12 +8,12 @@ include CITATION.cff
 include flagquantum/compiler/rust/Cargo.toml flagquantum/compiler/rust/Cargo.lock
 recursive-include flagquantum/compiler/rust/src *.rs
 prune flagquantum/compiler/rust/target
-include flagquantum/compiler/upstream_rust/Cargo.toml flagquantum/compiler/upstream_rust/Cargo.lock
-include flagquantum/compiler/upstream_rust/build.rs
-include flagquantum/compiler/upstream_rust/LICENSE flagquantum/compiler/upstream_rust/LICENSE-mimalloc.txt
-recursive-include flagquantum/compiler/upstream_rust/src *.rs
-graft flagquantum/compiler/upstream_rust/vendor/qiskit
-prune flagquantum/compiler/upstream_rust/target
+include flagquantum/compiler/native_pipeline/Cargo.toml flagquantum/compiler/native_pipeline/Cargo.lock
+include flagquantum/compiler/native_pipeline/build.rs
+include flagquantum/compiler/native_pipeline/LICENSE flagquantum/compiler/native_pipeline/LICENSE-mimalloc.txt
+recursive-include flagquantum/compiler/native_pipeline/src *.rs
+graft flagquantum/compiler/native_pipeline/vendor/qiskit
+prune flagquantum/compiler/native_pipeline/target
 recursive-include flagquantum/simulation/kernels/native_cpu/csrc *.cpp *.h
 recursive-include flagquantum/simulation/stabilizer/csrc *.cc *.cpp *.h *.inl *.json *.md LICENSE
 recursive-include flagquantum/qec/decoders/csrc *.cc *.cpp *.h *.inl *.json LICENSE

@@ -22,9 +22,9 @@ license-files = [
     "third_party/openfermion/LICENSE",
     "third_party/openfermion/NOTICE",
     "flagquantum/qec/decoders/csrc/vendor/pymatching-2.4.0/LICENSE",
-    "flagquantum/compiler/upstream_rust/LICENSE",
-    "flagquantum/compiler/upstream_rust/LICENSE-mimalloc.txt",
-    "flagquantum/compiler/upstream_rust/vendor/qiskit/LICENSE.txt",
+    "flagquantum/compiler/native_pipeline/LICENSE",
+    "flagquantum/compiler/native_pipeline/LICENSE-mimalloc.txt",
+    "flagquantum/compiler/native_pipeline/vendor/qiskit/LICENSE.txt",
     "flagquantum/simulation/stabilizer/csrc/vendor/stim-1.16.0/LICENSE",
 ]
 readme = "README.md"
@@ -194,7 +194,7 @@ include = ["flagquantum*"]
 exclude = [
     "tests*", "docs*", "scripts*", "examples*",
     "flagquantum.compiler.rust", "flagquantum.compiler.rust.*",
-    "flagquantum.compiler.upstream_rust", "flagquantum.compiler.upstream_rust.*",
+    "flagquantum.compiler.native_pipeline", "flagquantum.compiler.native_pipeline.*",
     "flagquantum.qec.decoders.csrc", "flagquantum.qec.decoders.csrc.*",
     "flagquantum.simulation.kernels.native_cpu.csrc",
     "flagquantum.simulation.kernels.native_cpu.csrc.*",
@@ -204,7 +204,7 @@ exclude = [
 # Keep native build inputs in the sdist. The wheel records their licenses in
 # dist-info and carries only the compiled extensions and runtime resources.
 [tool.setuptools.exclude-package-data]
-"flagquantum.compiler" = ["rust/*", "upstream_rust/*"]
+"flagquantum.compiler" = ["rust/*", "native_pipeline/*"]
 "flagquantum.qec.decoders" = ["csrc/*"]
 "flagquantum.simulation.kernels.native_cpu" = ["csrc/*"]
 "flagquantum.simulation.stabilizer" = ["csrc/*"]

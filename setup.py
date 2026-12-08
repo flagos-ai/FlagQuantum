@@ -81,7 +81,7 @@ if _BUILD_RUST_COMPILER or _BUILD_UPSTREAM_COMPILER:
             rust_extensions.append(
                 RustExtension(
                     "flagquantum.compiler._upstream_compiler",
-                    path="flagquantum/compiler/upstream_rust/Cargo.toml",
+                    path="flagquantum/compiler/native_pipeline/Cargo.toml",
                     cargo_manifest_args=["--locked"],
                     features=["wheel-mimalloc"],
                     rustc_flags=rustc_flags,

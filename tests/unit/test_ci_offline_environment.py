@@ -633,11 +633,11 @@ def test_offline_manifest_accepts_resource_metadata_but_checks_dependencies(
     updated += '[tool.setuptools.package-data]\nflagquantum = ["drawer/_assets/*.pl"]\n'
     updated += (
         "[tool.setuptools.exclude-package-data]\n"
-        '"flagquantum.compiler" = ["upstream_rust/*"]\n'
+        '"flagquantum.compiler" = ["native_pipeline/*"]\n'
     )
     updated = updated.replace(
         '"tests*"',
-        '"tests*", "flagquantum.compiler.upstream_rust", "flagquantum.compiler.upstream_rust.*"',
+        '"tests*", "flagquantum.compiler.native_pipeline", "flagquantum.compiler.native_pipeline.*"',
     )
     if fault == "dependency":
         updated = updated.replace("torch>=2.13", "torch>=2.14")

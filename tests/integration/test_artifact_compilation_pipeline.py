@@ -1294,7 +1294,7 @@ def test_direct_static_pulses_preserve_order_on_asymmetric_cx_links(
 
 @pytest.mark.parametrize("directed", [False, True])
 @pytest.mark.parametrize("initial_layout", [None, (2, 1, 0)])
-def test_upstream_rust_compiler_restores_both_placements(
+def test_native_pipeline_compiler_restores_both_placements(
     directed: bool,
     initial_layout: tuple[int, ...] | None,
 ) -> None:
@@ -2445,7 +2445,7 @@ def test_upstream_fixed_layout_rejects_invalid_physical_assignments() -> None:
 
 @pytest.mark.parametrize("directed", [False, True])
 @pytest.mark.parametrize("physical_width", [5, 7])
-def test_upstream_rust_feedback_preserves_measurements_and_samples(
+def test_native_pipeline_feedback_preserves_measurements_and_samples(
     directed: bool,
     physical_width: int,
 ) -> None:

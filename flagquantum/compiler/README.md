@@ -27,6 +27,12 @@ product-formula schedules are implemented in [`lowering/`](lowering/).
 
 ## Rust compiler wheel
 
+FlagQuantum composes its Rust compilation stages and adapts CircuitIR in
+[native_pipeline/src/](native_pipeline/src/). The pinned upstream Rust
+crates live in [native_pipeline/vendor/qiskit/](native_pipeline/vendor/qiskit/).
+See the [upstream provenance notes](../../docs/development/COMPILER_UPSTREAM_REUSE.md)
+for the source revision and license.
+
 The single-qubit run pass in [`optimization/`](optimization/) can multiply a
 run's matrices through the private PyO3 extension built from [`rust/`](rust/).
 The existing Python pass handles run selection, gate emission, and equivalence
@@ -88,7 +94,7 @@ toolchain. Run the following from the checkout with the same build
 dependencies installed.
 
 ```bash
-python flagquantum/compiler/upstream_rust/tools/build_pgo_wheel.py \
+python flagquantum/compiler/native_pipeline/tools/build_pgo_wheel.py \
   --out-dir dist --llvm-profdata /path/to/llvm-profdata
 ```
 
@@ -99,7 +105,7 @@ compiler directly and uses no external quantum SDK. The profiling workloads
 are independent of the fixed performance fixtures. Both phases run with
 temporary host build directories.
 
-Use `upstream_rust/tools/audit_qualification.py` to check reports from the
+Use `native_pipeline/tools/audit_qualification.py` to check reports from the
 fixed static, feedback, sampling, and source-recompilation runs. The auditor
 cross-checks fixture hashes, case coverage, physical payloads, replay
 receipts, and performance stages. Its summary records the public handoff
