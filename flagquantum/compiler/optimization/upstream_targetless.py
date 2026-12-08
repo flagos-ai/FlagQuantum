@@ -14,7 +14,6 @@ from ...core.classical.control import (
 )
 from ...core.ir.circuit import CircuitIR, Instruction
 from ...core.operators.schema import OperatorSchema, get_operator_schema
-from ...core.runtime_config import RuntimeConfig
 from ...errors import CompilationError
 from ..artifacts.upstream_feedback_compilation import (
     _decode_feedback,
@@ -27,8 +26,6 @@ from ..artifacts.upstream_static_compilation import (
     _upstream_matrix_values,
 )
 from .one_qubit_optimization import _scalar_angle
-from .optimization_levels import DEFAULT_OPTIMIZATION_LEVEL
-from .pipeline import _with_recorded_level
 
 _AngleOperand = float | tuple[int]
 _MergeAngles = Callable[[_AngleOperand, _AngleOperand], int]
@@ -271,17 +268,3 @@ def _optimized_instructions(
         raise CompilationError(str(error)) from error
 
     return tuple(instructions)
-
-
-def optimize_targetless(
-    source: CircuitIR,
-    *,
-    optimization_level: int = DEFAULT_OPTIMIZATION_LEVEL,
-    runtime_config: RuntimeConfig | None = None,
-) -> CircuitIR:
-    return _with_recorded_level(
-        source,
-        optimization_level,
-        instructions=_optimized_instructions(source, optimization_level),
-        runtime_config=runtime_config,
-    )

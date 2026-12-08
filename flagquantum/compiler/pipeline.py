@@ -196,12 +196,6 @@ def compile(
         and default_pass_registry is _BUILTIN_REGISTRY_FACTORY
         and _rust_pipeline_setting("FQ_RUST_STATIC_PIPELINE") == "sabre"
     )
-    if (
-        use_native
-        and isinstance(circuit_or_ir, CircuitIR)
-        and circuit_or_ir.metadata.get(_BOUND_CONSTRUCTION) is True
-    ):
-        use_native = False
     if use_native and coupling_map is None:
         return _compile_targetless(
             circuit_or_ir,
@@ -262,26 +256,19 @@ def _compile_targetless(
     optimization_level: int = DEFAULT_OPTIMIZATION_LEVEL,
 ) -> CircuitIR:
     """Run the native optimizer through existing source lowering."""
-    from .optimization.upstream_targetless import (
-        _optimized_instructions,
-        optimize_targetless,
-    )
+    from .optimization.upstream_targetless import _optimized_instructions
 
     optimization_level_stages(optimization_level)
     source, instructions = _lower_source(circuit_or_ir)
     if instructions is not source.instructions:
         source = replace(source, instructions=instructions)
-    selected_config = config or get_runtime_config()
-    if passes:
-        return _optimize_lowered_native(
-            source,
-            optimization_level,
-            passes,
-            config=selected_config,
-            transform=_optimized_instructions,
-        )
-    return optimize_targetless(
-        source, optimization_level=optimization_level, runtime_config=selected_config
+    return _optimize_lowered_native(
+        source,
+        optimization_level,
+        passes,
+        config=config or get_runtime_config(),
+        transform=_optimized_instructions,
+        record_runtime_config=True,
     )
 
 
@@ -292,7 +279,16 @@ def _optimize_lowered_native(
     *,
     config: RuntimeConfig,
     transform: Callable[[CircuitIR, int], tuple[Instruction, ...]],
+    record_runtime_config: bool = False,
 ) -> CircuitIR:
+    def optimize_instructions(program: CircuitIR, level: int) -> tuple[Instruction, ...]:
+        # Construction schedules and prices the registered leaves replayed by
+        # Runtime. Apply the same wire-local optimization profile before and
+        # after routing and during Runtime normalization.
+        if source.metadata.get(_BOUND_CONSTRUCTION) is True:
+            level = min(level, 1)
+        return transform(program, level)
+
     if passes:
         return _optimization_pipeline._optimize_native_with_passes(
             source,
@@ -300,10 +296,13 @@ def _optimize_lowered_native(
             config,
             optimization_level=optimization_level,
             registry_factory=default_pass_registry,
-            optimize_instructions=transform,
+            optimize_instructions=optimize_instructions,
         )
     return _optimization_pipeline._with_recorded_level(
-        source, optimization_level, instructions=transform(source, optimization_level)
+        source,
+        optimization_level,
+        instructions=optimize_instructions(source, optimization_level),
+        runtime_config=config if record_runtime_config else None,
     )
 
 
