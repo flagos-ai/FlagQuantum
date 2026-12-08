@@ -76,6 +76,9 @@ def default_pass_registry() -> PassRegistry:
     return _default_pass_registry()
 
 
+_BUILTIN_REGISTRY_FACTORY = default_pass_registry
+
+
 def _optimize_to_fixed_point(
     circuit_or_ir: Any,
     optimization_level: int = DEFAULT_OPTIMIZATION_LEVEL,
@@ -181,8 +184,12 @@ def compile(
     call asked for nothing to run.
     """
 
+    # A replacement registry owns the built-in passes and their ordering.
+    # The native fused optimizer implements only the standard registry.
     use_native = (
-        optimize and _rust_pipeline_setting("FQ_RUST_STATIC_PIPELINE") == "sabre"
+        optimize
+        and default_pass_registry is _BUILTIN_REGISTRY_FACTORY
+        and _rust_pipeline_setting("FQ_RUST_STATIC_PIPELINE") == "sabre"
     )
     if use_native and coupling_map is None:
         return _compile_targetless(

@@ -40,35 +40,30 @@ their two wires. Measurements, controls, and custom annotations are boundaries.
 The versioned emission and the noisy execution use the verified target program
 so their instruction lineage and channels describe the emitted gates.
 
-To build the mixed Rust and C/C++ wheel from the repository root, make Cargo and
-Rust 1.85 or later available and run these commands in the build environment.
+Release wheels build both Rust compiler extensions and the C/C++ extensions
+through `cibuildwheel`. The installed-wheel smoke test exercises the default
+compiler with static routing, mid-circuit measurement, and classical feedback
+in a runtime without Qiskit or Cirq.
+
+To build a wheel from the source distribution, install Rust 1.89 and the
+Python build dependencies. Use the same Torch build floor as the release
+wheels. Given an activated build environment and a downloaded source archive:
 
 ```bash
-uv pip install 'torch>=2.10,<2.11' 'setuptools>=77.0.3' 'setuptools-rust>=1.12,<2' wheel
-FQ_BUILD_RUST_COMPILER=1 uv build --no-build-isolation --wheel
-```
-
-The upstream Level 2 candidate uses Rust 1.89 or later. Set
-`FQ_BUILD_UPSTREAM_COMPILER=1` alongside `FQ_BUILD_RUST_COMPILER=1` to include
-both compiler extensions in the wheel. The upstream extension statically
-links mimalloc for its Rust allocations. On macOS the wheel build selects
-dynamic pthread keys so it can share a process with Qiskit. Direct Cargo
-builds use the system allocator unless the `wheel-mimalloc` feature is enabled.
-
-To check that the source distribution contains everything needed to build the
-mixed wheel, run `uv build` without `--wheel`. This builds an sdist and then
-builds the wheel from that archive.
-
-```bash
+uv pip install 'torch>=2.10,<2.11' 'setuptools>=77.0.3' setuptools-rust==1.14.0 wheel
 FQ_BUILD_RUST_COMPILER=1 FQ_BUILD_UPSTREAM_COMPILER=1 \
-  uv build --no-build-isolation
+  uv build --no-build-isolation --wheel flagquantum-0.4.0.tar.gz
 ```
 
-On macOS arm64, the same resulting `cp310-abi3` wheel has been exercised on
-CPython 3.10, 3.11, and 3.12 with PyTorch 2.10. The installed smoke check
-loaded both Rust extensions and both C++ extensions and verified static
-sampling and dynamic feedback by compiling, reading the device text back,
-and executing it without Qiskit or Cirq installed.
+The upstream extension statically links mimalloc for its Rust allocations.
+On macOS the wheel build selects dynamic pthread keys so the extension can
+share a process with Qiskit. Direct Cargo builds use the system allocator
+unless the `wheel-mimalloc` feature is enabled.
+
+On macOS arm64, the mixed `cp310-abi3` wheel has been exercised on CPython
+3.10, 3.11, and 3.12 with PyTorch 2.10. The verification loaded both Rust and
+both C++ extensions and covered static sampling and dynamic feedback,
+including device text readback and execution.
 
 The target snapshot supplies the native gate descriptors. This path can emit
 `rx`, `rz`, `sx`, `x`, `cx`, and `cz`. It requires `rz`, either `rx`
