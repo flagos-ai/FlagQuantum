@@ -99,11 +99,13 @@ Reference-environment consumers use the exact producer artifact ID, verify its
 run, source SHA, attempt and complete SHA-256, then restore the sealed wheelhouse
 offline in the job-local Python environment. The large artifact uses resumable
 curl transport with HTTPS certificate validation and TLS 1.2 through runner
-proxies, with at most two retries under a shared 540-second deadline. Signed
-URLs pass through standard input and never appear in command arguments or logs.
-The system interpreter owns network transport. Python 3.12 owns installation
-and reference execution. Invoke the command as a module from the verified
-repository root to inspect its download, restore and pack operations.
+proxies, with at most two retries under a size-aware shared deadline. The budget
+allows one second per 512 KiB plus five minutes for verification and extraction,
+capped at 30 minutes. Signed URLs pass through standard input and never appear
+in command arguments or logs. The system interpreter owns network transport.
+Python 3.12 owns installation and reference execution. Invoke the command as a
+module from the verified repository root to inspect its download, restore and
+pack operations.
 
 A healthy range retains its connection while reads make progress. The shared
 75-second deadline and at-most-10-second socket timeout bound every attempt;
@@ -136,9 +138,10 @@ account removes only its own archives older than 24 hours.
 The FTQC and Graphviz reference consumers use the existing A800 CPU runner pool
 for trusted jobs. Current-run measurements on the generic pool showed proxy
 failures before actions started and first-writer reference downloads exceeding
-540 seconds. A800 measurements restored the same producer artifact in 157.72
-seconds for one consumer and 219.60 seconds for 32 consumers sharing one
-network transfer. These measurements cover verified download and extraction.
-Independent offline installation and reference tests remain required for each
-job. Fork pull requests retain the GitHub-hosted fallback and its existing
-capacity buckets.
+540 seconds. Prior A800 measurements restored the same producer artifact in
+157.72 seconds for one consumer and 219.60 seconds for 32 consumers sharing one
+network transfer. The full and Graphviz artifacts now occupy 746,694,677 and
+556,064,302 bytes, so their transport budgets are 1,725 and 1,361 seconds.
+These measurements cover verified download and extraction. Independent offline
+installation and reference tests remain required for each job. Fork pull
+requests retain the GitHub-hosted fallback and its existing capacity buckets.

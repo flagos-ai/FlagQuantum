@@ -87,6 +87,10 @@ _GRAPHVIZ_SOURCE_PATHS = (
     "qualtran/bloqs/mcmt/and_bloq.py",
     "qualtran/bloqs/swap_network/cswap_approx.py",
 )
+_REFERENCE_ARTIFACT_METADATA_SECONDS = 60
+_REFERENCE_ARTIFACT_RESTORE_GRACE_SECONDS = 300
+_REFERENCE_ARTIFACT_MINIMUM_BYTES_PER_SECOND = 512 * 1024
+_REFERENCE_ARTIFACT_MAX_SECONDS = 1800
 
 
 class _ReferenceArtifactLocation(_SourceArtifactRedirect):
@@ -101,6 +105,19 @@ class _ReferenceArtifactLocation(_SourceArtifactRedirect):
     ) -> Request | None:
         super().redirect_request(req, fp, code, msg, headers, newurl)
         return None
+
+
+def _reference_artifact_timeout_seconds(size: int) -> int:
+    """Budget a transfer at the slowest supported rate plus local restore time."""
+    if type(size) is not int or size <= 0:
+        raise ValueError("Reference artifact size must be a positive integer")
+    transfer_seconds = (
+        size + _REFERENCE_ARTIFACT_MINIMUM_BYTES_PER_SECOND - 1
+    ) // _REFERENCE_ARTIFACT_MINIMUM_BYTES_PER_SECOND
+    return min(
+        _REFERENCE_ARTIFACT_MAX_SECONDS,
+        _REFERENCE_ARTIFACT_RESTORE_GRACE_SECONDS + transfer_seconds,
+    )
 
 
 def _download_archive(url: str, token: str, deadline: float, output: Path) -> None:
@@ -385,8 +402,10 @@ def download(identifier: int, output: Path, profile: ArtifactProfile) -> None:
         or not token
     ):
         raise ValueError("Reference artifact API must use safe authenticated HTTPS")
-    deadline = time.monotonic() + 540
-    metadata = json.loads(_source_artifact_bytes(base, token, deadline, 1048576))
+    metadata_deadline = time.monotonic() + _REFERENCE_ARTIFACT_METADATA_SECONDS
+    metadata = json.loads(
+        _source_artifact_bytes(base, token, metadata_deadline, 1048576)
+    )
     if not isinstance(metadata, dict) or not isinstance(
         metadata.get("workflow_run"), dict
     ):
@@ -413,6 +432,7 @@ def download(identifier: int, output: Path, profile: ArtifactProfile) -> None:
     ):
         raise ValueError("Reference artifact identity or integrity metadata differs")
     output.parent.mkdir(parents=True, exist_ok=True)
+    deadline = time.monotonic() + _reference_artifact_timeout_seconds(size)
     with tempfile.TemporaryDirectory(
         prefix=".reference-download-", dir=output.parent
     ) as temporary:

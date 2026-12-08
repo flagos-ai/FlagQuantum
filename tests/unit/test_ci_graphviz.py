@@ -262,8 +262,11 @@ def test_composite_action_timeouts_live_on_workflow_calls() -> None:
     import yaml
 
     root = Path(__file__).resolve().parents[2]
-    names = ("prepare-graphviz", "restore-ftqc-reference-environment")
-    for name in names:
+    limits = {
+        "prepare-graphviz": 10,
+        "restore-ftqc-reference-environment": 35,
+    }
+    for name in limits:
         action = yaml.safe_load(
             (root / ".github/actions" / name / "action.yml").read_text()
         )
@@ -272,17 +275,18 @@ def test_composite_action_timeouts_live_on_workflow_calls() -> None:
         document = yaml.safe_load((root / ".github/workflows" / workflow).read_text())
         for job in document["jobs"].values():
             for step in job.get("steps", []):
-                if step.get("uses") in {f"./.github/actions/{n}" for n in names}:
-                    assert 0 < step["timeout-minutes"] <= 10
+                for name, limit in limits.items():
+                    if step.get("uses") == f"./.github/actions/{name}":
+                        assert 0 < step["timeout-minutes"] <= limit
 
 
-def test_render_tests_are_split_into_parallel_subten_minute_shards() -> None:
+def test_render_tests_are_parallel_shards_with_a_bounded_restore_budget() -> None:
     import yaml
 
     root = Path(__file__).resolve().parents[2]
     document = yaml.safe_load((root / ".github/workflows/ci.yml").read_text())
     job = document["jobs"]["graphviz-render"]
-    assert job["timeout-minutes"] == 30
+    assert job["timeout-minutes"] == 60
     assert all(
         label in job["runs-on"]
         for label in (
@@ -303,6 +307,8 @@ def test_render_tests_are_split_into_parallel_subten_minute_shards() -> None:
         "${{ needs.ftqc-reference-plan.outputs.graphviz-artifact-id }}"
     )
     assert restore["with"]["profile"] == "graphviz"
+    render = next(step for step in job["steps"] if step.get("id") == "graphviz-tests")
+    assert render["timeout-minutes"] == 9
     assert all(
         step.get("uses") != "./.github/actions/prepare-graphviz"
         for step in job["steps"]

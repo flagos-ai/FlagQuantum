@@ -104,6 +104,26 @@ def test_reference_transfer_resumes_without_exposing_credentials(
         assert output.read_bytes() == (b"first last" if fault == "tls" else b"first ")
 
 
+@pytest.mark.parametrize(
+    ("size", "expected"),
+    (
+        (556_064_302, 1361),
+        (746_694_677, 1725),
+        (1024**3, 1800),
+    ),
+)
+def test_reference_artifact_timeout_covers_large_shared_archives(
+    size: int, expected: int
+) -> None:
+    assert environment._reference_artifact_timeout_seconds(size) == expected
+
+
+@pytest.mark.parametrize("size", (0, -1, True, 1.0))
+def test_reference_artifact_timeout_rejects_invalid_sizes(size: object) -> None:
+    with pytest.raises(ValueError, match="positive integer"):
+        environment._reference_artifact_timeout_seconds(size)  # type: ignore[arg-type]
+
+
 @pytest.mark.parametrize("fault", ("none", "checksum", "symlink", "interrupted"))
 def test_reference_host_cache_coalesces_and_rejects_unverified_bytes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
