@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from .schema import (
+    KernelDevice,
     KernelDirection,
     KernelImplementation,
     KernelMaturity,
@@ -58,6 +59,7 @@ def _triton(
     symbol: str,
     *,
     layouts: tuple[str, ...],
+    devices: tuple[KernelDevice, ...] = ("cuda",),
     dtypes: tuple[str, ...] = ("complex64",),
     directions: tuple[KernelDirection, ...] = ("forward",),
     addressing: tuple[str, ...] = ("local",),
@@ -72,7 +74,7 @@ def _triton(
         provider="triton",
         module=f"flagquantum.simulation.kernels.triton.{module}",
         symbol=symbol,
-        devices=("cuda",),
+        devices=devices,
         dtypes=dtypes,
         layouts=layouts,
         directions=directions,
@@ -429,6 +431,7 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
         "statevector.apply.batched_matrix_1q.local",
         "statevector.batched_matrix._single",
         "apply_1q",
+        devices=("cuda", "flagos"),
         layouts=("flat_statevector_batched_matrix",),
         precision=_COMPLEX64_FP32_ACCUMULATION,
     ),

@@ -1,3 +1,7 @@
+from collections.abc import Callable
+from contextlib import nullcontext
+from types import SimpleNamespace
+
 import pytest
 import torch
 
@@ -43,8 +47,8 @@ def test_catalog_selects_replaceable_launcher(
 ):
     monkeypatch.setattr(dispatch, "_variants_enabled", lambda: True)
     monkeypatch.setattr(torch.version, "cuda", "12.8")
-    monkeypatch.setattr(dispatch, "is_supported_matrix", lambda *_: True)
-    monkeypatch.setattr(dispatch, "is_supported_state", lambda *_: True)
+    monkeypatch.setattr(dispatch, "is_supported_matrix", lambda *_, **__: True)
+    monkeypatch.setattr(dispatch, "is_supported_state", lambda *_, **__: True)
     state = torch.zeros(2, 8, dtype=dtype)
     width = 1 << len(wires)
     matrix = torch.ones(2, width, width, dtype=dtype)
@@ -95,3 +99,84 @@ def test_cpu_and_gradient_operands_do_not_load_accelerator(monkeypatch):
     matrix = torch.ones(2, 2, 2, dtype=torch.complex64, requires_grad=True)
     assert dispatch._try_apply_batched_matrix(state, matrix, (1,), 3) is None
     assert dispatch._try_apply_packed_permutation(state, "cx", (1, 0), 3) is None
+
+
+@pytest.mark.parametrize(
+    ("owner", "version", "backend", "arch", "index", "stream", "accepted"),
+    [
+        ("flagtree", "0.7.0+ascend3.5", "npu", "Ascend910_9382", 0, 42, True),
+        ("flagtree", "0.7.0+ascend3.5", "npu", "Ascend910_9382", 0, 0, False),
+        ("flagtree", "0.7.0+ascend3.5", "npu", "Ascend910_9382", 0, 43, False),
+        ("flagtree", "0.7.0+ascend3.5", "cuda", "Ascend910_9382", 0, 42, False),
+        ("flagtree", "0.7.0+ascend3.5", "npu", "Ascend910B", 0, 42, False),
+        ("flagtree", "0.7.0+ascend3.5", "npu", "Ascend910_9382", 1, 42, False),
+        ("flagtree", "0.7.0", "npu", "Ascend910_9382", 0, 42, False),
+        ("triton", "0.7.0+ascend3.5", "npu", "Ascend910_9382", 0, 42, False),
+    ],
+)
+def test_ascend_910c_target_gate(
+    monkeypatch: pytest.MonkeyPatch,
+    owner: str,
+    version: str,
+    backend: str,
+    arch: str,
+    index: int,
+    stream: int,
+    accepted: bool,
+) -> None:
+    active = SimpleNamespace(
+        get_current_target=lambda: SimpleNamespace(backend=backend, arch=arch),
+        get_current_device=lambda: index,
+        get_current_stream=lambda _: stream,
+    )
+    triton = SimpleNamespace(runtime=SimpleNamespace(driver=SimpleNamespace(active=active)))
+    modules = {
+        "triton": triton,
+        "torch_fl.accelerator.ascend.acl_stream": SimpleNamespace(
+            current_acl_raw_stream=lambda _: 42
+        ),
+    }
+    monkeypatch.setattr(dispatch, "import_module", modules.__getitem__)
+    monkeypatch.setattr(torch.accelerator, "device_index", lambda _: nullcontext())
+    monkeypatch.setattr(
+        dispatch, "triton_compiler_provenance", lambda: (owner, version, owner, "resolved")
+    )
+    assert dispatch._matches_ascend_910c(torch.device("privateuseone:0")) is accepted
+
+
+@pytest.mark.parametrize(
+    ("enabled", "matches_target"), [(False, True), (True, False), (True, True)]
+)
+def test_flagos_1q_dispatch_is_opt_in(
+    monkeypatch: pytest.MonkeyPatch, enabled: bool, matches_target: bool
+) -> None:
+    device = SimpleNamespace(type="flagos", index=0)
+    state = SimpleNamespace(device=device, dtype=torch.complex64, shape=(2, 8))
+    matrix = object()
+    result = torch.empty(2, 8, dtype=torch.complex64)
+    monkeypatch.setenv("FQ_STATEVECTOR_FLAGTREE_ASCEND_1Q", str(int(enabled)))
+
+    def valid_inputs(*_args: object, device_type: str) -> bool:
+        assert enabled and device_type == "flagos"
+        return True
+
+    def load(
+        implementation: dispatch.KernelImplementation,
+    ) -> Callable[[object, object, int], torch.Tensor]:
+        assert enabled and matches_target
+        assert implementation.implementation_id == "FQKI-TRITON-SV-022-A"
+        assert "flagos" in implementation.devices
+
+        def launch(operand: object, operator: object, target: int) -> torch.Tensor:
+            assert operand is state and operator is matrix and target == 1
+            return result
+
+        return launch
+
+    monkeypatch.setattr(dispatch, "_matches_ascend_910c", lambda _: matches_target)
+    monkeypatch.setattr(dispatch, "is_supported_matrix", valid_inputs)
+    monkeypatch.setattr(dispatch, "_load_cataloged_tensor_kernel", load)
+    assert dispatch._try_apply_batched_matrix(state, matrix, (1,), 3) is (
+        result if enabled and matches_target else None
+    )
+    assert dispatch._try_apply_batched_matrix(state, matrix, (1, 0), 3) is None

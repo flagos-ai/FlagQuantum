@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Sequence
 from functools import lru_cache
+from importlib import import_module
 
 import torch
 
@@ -24,6 +26,9 @@ from ..kernels.triton.statevector._forward_inputs import (
     is_supported_state,
 )
 
+_LOGGER = logging.getLogger(__name__)
+_ASCEND_1Q_FLAG = "FQ_STATEVECTOR_FLAGTREE_ASCEND_1Q"
+_ASCEND_WHEEL = "0.7.0+ascend3.5"
 _VARIANT_FLAG = "FQ_STATEVECTOR_FLAGTREE_VARIANTS"
 _MATRIX_IMPLEMENTATIONS = {
     (1, torch.complex64): (
@@ -56,6 +61,35 @@ def _variants_enabled() -> bool:
     return (owner, integration, status) == ("flagtree", "flagtree", "resolved")
 
 
+def _matches_ascend_910c(device: torch.device) -> bool:
+    expected = ("flagtree", _ASCEND_WHEEL, "flagtree", "resolved")
+    if triton_compiler_provenance() != expected or device.index is None:
+        _LOGGER.debug("FlagTree Ascend 1q requires the pinned wheel and a device index")
+        return False
+    try:
+        with torch.accelerator.device_index(device.index):
+            active = import_module("triton").runtime.driver.active
+            target = active.get_current_target()
+            matches = (
+                target.backend in {"ascend", "npu"}
+                and str(target.arch).casefold() == "ascend910_9382"
+                and active.get_current_device() == device.index
+            )
+            if matches:
+                acl = import_module("torch_fl.accelerator.ascend.acl_stream")
+                # Torch-FL uses its own ACL stream even outside a stream context.
+                stream = acl.current_acl_raw_stream(device.index)
+                if stream and active.get_current_stream(device.index) == stream:
+                    return True
+                _LOGGER.debug("FlagTree Ascend 1q ACL stream mismatch for %s", device)
+                return False
+    except (ImportError, AttributeError, OSError, RuntimeError, SystemError) as exc:
+        _LOGGER.debug("FlagTree Ascend 1q target probe failed: %s", exc)
+        return False
+    _LOGGER.debug("FlagTree Ascend 1q target mismatch for %s: %s", device, target)
+    return False
+
+
 @lru_cache(maxsize=None)
 def _require_forward_variant(
     semantic: str,
@@ -63,11 +97,13 @@ def _require_forward_variant(
     layout: str,
     dtype: str,
     precision: KernelPrecision | None = None,
+    *,
+    device_type: str = "cuda",
 ) -> KernelImplementation:
     match = match_kernel_implementations(
         KernelRequest(
             semantic_id=semantic,
-            device="cuda",
+            device=device_type,
             dtype=dtype,
             precision=precision,
             layout=layout,
@@ -88,21 +124,38 @@ def _try_apply_batched_matrix(
     n_qubits: int,
 ) -> torch.Tensor | None:
     variant = _MATRIX_IMPLEMENTATIONS.get((len(qubits), state.dtype))
-    if variant is None or not _variants_enabled():
+    if variant is None:
+        return None
+    is_flagos = state.device.type == "flagos"
+    if is_flagos:
+        if (
+            len(qubits) != 1
+            or state.dtype != torch.complex64
+            or not _opt_in_environment_flag(_ASCEND_1Q_FLAG)
+        ):
+            return None
+    elif not _variants_enabled():
         return None
     bits = tuple(n_qubits - 1 - qubit for qubit in qubits)
     if state.dtype == torch.complex128 and torch.version.cuda is None:
         return None
+    device_type = "flagos" if is_flagos else "cuda"
     if (
-        not is_supported_matrix(state, matrix, bits, state.dtype)
+        not is_supported_matrix(state, matrix, bits, state.dtype, device_type=device_type)
         or state.shape[1] != 1 << n_qubits
     ):
+        return None
+    if is_flagos and not _matches_ascend_910c(state.device):
         return None
     dtype = str(state.dtype).removeprefix("torch.")
     arithmetic = "float64" if state.dtype == torch.complex128 else "float32"
     precision = KernelPrecision((dtype, dtype), dtype, arithmetic, arithmetic)
     implementation = _require_forward_variant(
-        *variant, "flat_statevector_batched_matrix", dtype, precision
+        *variant,
+        "flat_statevector_batched_matrix",
+        dtype,
+        precision,
+        device_type=device_type,
     )
     launcher = _load_cataloged_tensor_kernel(implementation)
     return launcher(state, matrix, *bits)

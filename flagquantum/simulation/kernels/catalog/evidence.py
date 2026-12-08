@@ -479,6 +479,8 @@ EVIDENCE: tuple[KernelEvidence, ...] = (
     _evidence(
         "FQKI-TRITON-SV-022-A",
         "tests/unit/test_statevector_triton.py::test_flagtree_variant_batched_matrix",
+        "tests/integration/test_ascend_flagtree_statevector.py::"
+        "test_ascend_flagtree_batched_1q_on_nondefault_stream",
     ),
     _evidence(
         "FQKI-TRITON-SV-022-B",
