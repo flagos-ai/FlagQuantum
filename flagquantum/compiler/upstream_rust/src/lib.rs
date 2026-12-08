@@ -485,10 +485,28 @@ fn compile_targetless_circuit<'py>(
     result().map_err(|error| PyRuntimeError::new_err(format!("{error:#}")))
 }
 
+#[pyfunction]
+fn compile_targetless_feedback(
+    width: u32,
+    classical_width: u32,
+    word: feedback::FeedbackWord,
+) -> PyResult<feedback::FeedbackWord> {
+    let compile = || -> Result<_> {
+        let input = feedback::pack(width, classical_width, word)?;
+        let dag = pipeline::optimize_targetless(&input)?;
+        if dag.num_qubits() != width as usize || dag.num_clbits() != classical_width as usize {
+            bail!("target-independent feedback changed the register widths");
+        }
+        feedback::unpack(&CircuitData::from_dag_ref(&dag)?)
+    };
+    compile().map_err(|error| PyRuntimeError::new_err(format!("{error:#}")))
+}
+
 #[pymodule]
 fn _upstream_compiler(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PreparedTarget>()?;
     module.add_function(wrap_pyfunction!(targetless_gate_names, module)?)?;
     module.add_function(wrap_pyfunction!(compile_targetless_circuit, module)?)?;
+    module.add_function(wrap_pyfunction!(compile_targetless_feedback, module)?)?;
     Ok(())
 }

@@ -8,6 +8,7 @@ from ...core.classical.control import (
 )
 from ...core.classical.dataflow import ClassicalXor, parse_classical_xor
 from ...core.ir.circuit import CircuitIR, Instruction
+from ...core.operators.schema import get_operator_schema
 from ..construction.dynamic import (
     conditional_instruction,
     measurement_instruction,
@@ -103,7 +104,7 @@ def _encode_feedback(source: CircuitIR) -> _FeedbackInputWord:
 
 def _decode_feedback(
     word: _FeedbackWord,
-    compiler: _PreparedNativeTopology,
+    compiler: _PreparedNativeTopology | None,
     *,
     active_slots: tuple[int, ...] | None = None,
 ) -> tuple[Instruction, ...]:
@@ -132,7 +133,21 @@ def _decode_feedback(
                     )
                 instructions.append(instruction)
                 continue
-            (opcode, wires, angles), bit = operation
+            matrix = None
+            if isinstance(operation[1], list):
+                if compiler is not None:
+                    raise ArtifactCompilationError(
+                        "upstream feedback emitted a matrix on a device target"
+                    )
+                import torch
+
+                wires, rows = operation
+                opcode = "unitary"
+                bit = None
+                angles = ()
+                matrix = torch.tensor(rows, dtype=torch.complex128)
+            else:
+                (opcode, wires, angles), bit = operation
             if active_slots is not None:
                 wires = tuple(active_slots[wire] for wire in wires)
             if (
@@ -147,24 +162,44 @@ def _decode_feedback(
             ):
                 instruction = reset_instruction(wires[0])
             else:
-                if (
-                    opcode not in compiler.basis
-                    or bit is not None
-                    or len(angles) != int(opcode in {"rx", "rz"})
-                    or len(wires) != (2 if opcode in {"cx", "cz"} else 1)
-                    or (len(wires) == 2 and not compiler.coupling.has_edge(*wires))
-                ):
-                    raise ArtifactCompilationError(
-                        "upstream feedback emitted an illegal device gate"
-                    )
-                params = {"theta": angles[0]} if angles else {}
+                if compiler is not None:
+                    if (
+                        opcode not in compiler.basis
+                        or bit is not None
+                        or len(angles) != int(opcode in {"rx", "rz"})
+                        or len(wires) != (2 if opcode in {"cx", "cz"} else 1)
+                        or (len(wires) == 2 and not compiler.coupling.has_edge(*wires))
+                    ):
+                        raise ArtifactCompilationError(
+                            "upstream feedback emitted an illegal device gate"
+                        )
+                    params = {"theta": angles[0]} if angles else {}
+                elif matrix is not None:
+                    params = {}
+                else:
+                    schema = get_operator_schema("cphase" if opcode == "cp" else opcode)
+                    if (
+                        schema is None
+                        or not schema.unitary
+                        or bit is not None
+                        or len(wires) != schema.arity
+                        or len(angles) != len(schema.parameters)
+                    ):
+                        raise ArtifactCompilationError(
+                            "upstream feedback emitted an invalid logical gate"
+                        )
+                    opcode = schema.opcode
+                    params = dict(zip(schema.parameters, angles, strict=True))
                 if guard is None:
-                    instruction = Instruction(opcode, tuple(wires), params=params)
+                    instruction = Instruction(
+                        opcode, tuple(wires), params=params, matrix=matrix
+                    )
                 else:
                     instruction = conditional_instruction(
                         opcode,
                         tuple(wires),
                         params=params,
+                        matrix=matrix,
                         conditions=predicate[0] if len(predicate) == 1 else None,
                         any_of=predicate if len(predicate) > 1 else None,
                     )

@@ -7,9 +7,14 @@ from functools import cache
 from importlib import import_module
 from math import remainder, tau
 
+from ...core.classical.control import (
+    is_classical_control_instruction,
+    validate_classical_control,
+)
 from ...core.ir.circuit import CircuitIR, Instruction
 from ...core.operators.schema import OperatorSchema, get_operator_schema
 from ...errors import CompilationError
+from ..artifacts.upstream_feedback_compilation import _decode_feedback, _encode_feedback
 from ..artifacts.upstream_static_compilation import (
     _UNITARY_PARAMETER_NAMES,
     _MatrixValues,
@@ -87,8 +92,39 @@ def _decode_word(word: bytes, records: _GateRecords) -> list[Instruction]:
     return instructions
 
 
+def _optimize_feedback(source: CircuitIR) -> CircuitIR:
+    width = source.n_wires
+    classical_width = validate_classical_control(source.instructions, n_qubits=width)
+    try:
+        extension = import_module("flagquantum.compiler._upstream_compiler")
+    except ImportError as error:
+        raise CompilationError(
+            "the native optimizer extension is unavailable"
+        ) from error
+    try:
+        word = extension.compile_targetless_feedback(
+            width,
+            classical_width,
+            _encode_feedback(replace(source, measurements=(), observables=())),
+        )
+        instructions = _decode_feedback(word, None)
+    except (OverflowError, RuntimeError, ValueError) as error:
+        raise CompilationError(str(error)) from error
+    if validate_classical_control(instructions, n_qubits=width) != classical_width:
+        raise CompilationError(
+            "target-independent feedback changed the classical width"
+        )
+    return _with_recorded_level(source, 2, instructions=instructions)
+
+
 def optimize_targetless(source: CircuitIR) -> CircuitIR:
-    """Optimize a bound static word without changing logical operand order."""
+    """Optimize bound instructions without changing logical operand order."""
+    if any(
+        instruction.name in ("measure", "reset", "classical_xor")
+        or (instruction.metadata and is_classical_control_instruction(instruction))
+        for instruction in source.instructions
+    ):
+        return _optimize_feedback(source)
     compile_word, records = _native_targetless_backend()
     try:
         word, phase = compile_word(

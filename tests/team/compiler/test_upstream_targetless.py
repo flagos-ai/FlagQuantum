@@ -74,3 +74,61 @@ def test_targetless_pass_resources_can_be_reused_across_compilations() -> None:
         actual = tuple(executor.map(_compile_targetless, sources * 4))
 
     assert tuple(program.content_hash for program in actual) == expected * 4
+
+
+def test_targetless_feedback_preserves_sparse_readout_and_reset() -> None:
+    from flagquantum.compiler.construction.dynamic import (
+        conditional_instruction,
+        measurement_instruction,
+        reset_instruction,
+    )
+
+    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    controlled_x = torch.tensor(
+        [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 1], [0, 0, 1, 0]],
+        dtype=torch.complex128,
+    )
+    source = CircuitIR(
+        3,
+        (
+            Instruction("x", (0,)),
+            measurement_instruction(0, classical_bit=2),
+            Instruction("x", (2,)),
+            conditional_instruction(
+                "unitary", (2, 1), classical_bit=2, matrix=controlled_x
+            ),
+            reset_instruction(0),
+            measurement_instruction(1, classical_bit=0),
+        ),
+        dtype="complex128",
+    )
+
+    compiled = _compile_targetless(source)
+    result = fq.run(compiled, shots=8)
+    assert result.samples.tolist() == [[0, 1, 1]] * 8
+    assert result.measurements[1].value.tolist() == [[1, -1, 1]] * 8
+
+
+def test_targetless_feedback_respects_classical_write_between_inverse_gates() -> None:
+    from flagquantum.compiler.construction.dynamic import (
+        conditional_instruction,
+        measurement_instruction,
+    )
+    from flagquantum.core.classical.dataflow import ClassicalXor
+
+    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    flip_if_zero = conditional_instruction("x", 1, classical_bit=0, equals=0)
+    source = CircuitIR(
+        2,
+        (
+            measurement_instruction(0, classical_bit=0),
+            flip_if_zero,
+            ClassicalXor((0,), 0, True).instruction(),
+            flip_if_zero,
+        ),
+    )
+
+    compiled = _compile_targetless(source)
+    result = fq.run(compiled, shots=8)
+    assert result.samples.tolist() == [[0, 1]] * 8
+    assert result.measurements[1].value.tolist() == [[1]] * 8

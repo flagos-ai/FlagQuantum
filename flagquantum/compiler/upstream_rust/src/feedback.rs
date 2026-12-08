@@ -7,13 +7,14 @@ use qiskit_circuit::bit::{ShareableClbit, ShareableQubit};
 use qiskit_circuit::circuit_data::CircuitData;
 use qiskit_circuit::instruction::Parameters;
 use qiskit_circuit::operations::{
-    ControlFlow, ControlFlowInstruction, Operation, OperationRef, Param, StandardInstruction,
+    ControlFlow, ControlFlowInstruction, Operation, OperationRef, Param, StandardGate,
+    StandardInstruction,
 };
 use qiskit_circuit::packed_instruction::PackedInstruction;
 use qiskit_circuit::{Clbit, Qubit};
 use qiskit_transpiler::target::Target;
 
-use crate::matrix_input::{MatrixValues, push_matrix};
+use crate::matrix_input::{MatrixValues, matrix_rows, push_matrix};
 use crate::{Gate, feedback_predicate, feedback_store, number, push_gate};
 
 type FeedbackGate = (Gate, Option<u32>);
@@ -215,12 +216,26 @@ fn unpack_op(
         [bit] if instruction.op.name() == "measure" => Some(classical_bit(bit.0)),
         _ => bail!("unexpected classical operand in feedback output"),
     };
-    let wires = circuit
+    let wires: Vec<u32> = circuit
         .get_qargs(instruction.qubits)
         .iter()
         .copied()
         .map(wire)
         .collect();
+    if matches!(
+        instruction.op.view(),
+        OperationRef::Unitary(_) | OperationRef::StandardGate(StandardGate::R)
+    ) {
+        ensure!(
+            dest.is_none(),
+            "unexpected classical operand on feedback matrix"
+        );
+        let matrix = instruction
+            .try_matrix()
+            .context("missing feedback unitary matrix")?;
+        let rows = matrix_rows(&matrix, wires.len())?;
+        return Ok(FeedbackOp::Matrix((wires, rows)));
+    }
     let angles = instruction
         .params_view()
         .iter()

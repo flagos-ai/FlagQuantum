@@ -35,6 +35,23 @@ pub(crate) fn append_matrix(
     Ok(())
 }
 
+pub(crate) fn matrix_rows(array: &Array2<Complex64>, width: usize) -> Result<MatrixValues> {
+    ensure!((1..=2).contains(&width), "unsupported matrix operand width");
+    let dimension = 1 << width;
+    ensure!(
+        array.dim() == (dimension, dimension),
+        "invalid upstream unitary shape"
+    );
+    let reverse = |index| reverse_local_bits(index, width);
+    Ok((0..dimension)
+        .map(|row| {
+            (0..dimension)
+                .map(|col| array[(reverse(row), reverse(col))])
+                .collect()
+        })
+        .collect())
+}
+
 pub(crate) fn push_matrix(
     circuit: &mut CircuitData,
     wires: &[Qubit],
