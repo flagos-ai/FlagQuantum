@@ -79,6 +79,15 @@ def default_pass_registry() -> PassRegistry:
 _BUILTIN_REGISTRY_FACTORY = default_pass_registry
 
 
+def _use_native_pipeline() -> bool:
+    """Whether the installed extension owns the built-in optimization sequence."""
+
+    return (
+        default_pass_registry is _BUILTIN_REGISTRY_FACTORY
+        and _rust_pipeline_setting("FQ_RUST_STATIC_PIPELINE") == "sabre"
+    )
+
+
 def _optimize_to_fixed_point(
     circuit_or_ir: Any,
     optimization_level: int = DEFAULT_OPTIMIZATION_LEVEL,
@@ -139,6 +148,18 @@ def optimize(
         (['rx'], ['acme.rx'])
     """
 
+    optimization_level_stages(optimization_level)
+    if _use_native_pipeline() and (optimization_level > 0 or passes):
+        source, instructions = _lower_source(circuit_or_ir)
+        if instructions is not source.instructions:
+            source = replace(source, instructions=instructions)
+        return _optimize_lowered_native(
+            source,
+            optimization_level,
+            passes,
+            config=get_runtime_config(),
+            transform=_optimized_targetless_instructions,
+        )
     return _optimize_to_fixed_point(circuit_or_ir, optimization_level, passes)
 
 
@@ -191,11 +212,7 @@ def compile(
 
     # A replacement registry owns the built-in passes and their ordering.
     # The native fused optimizer implements only the standard registry.
-    use_native = (
-        optimize
-        and default_pass_registry is _BUILTIN_REGISTRY_FACTORY
-        and _rust_pipeline_setting("FQ_RUST_STATIC_PIPELINE") == "sabre"
-    )
+    use_native = optimize and _use_native_pipeline()
     if use_native and coupling_map is None:
         return _compile_targetless(
             circuit_or_ir,
@@ -272,6 +289,14 @@ def _compile_targetless(
     )
 
 
+def _optimized_targetless_instructions(
+    program: CircuitIR, optimization_level: int
+) -> tuple[Instruction, ...]:
+    from .optimization.upstream_targetless import _optimized_instructions
+
+    return _optimized_instructions(program, optimization_level)
+
+
 def _optimize_lowered_native(
     source: CircuitIR,
     optimization_level: int,
@@ -299,6 +324,7 @@ def _optimize_lowered_native(
             optimization_level=optimization_level,
             registry_factory=default_pass_registry,
             optimize_instructions=optimize_instructions,
+            record_runtime_config=record_runtime_config,
         )
     return _optimization_pipeline._with_recorded_level(
         source,

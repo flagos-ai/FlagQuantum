@@ -162,6 +162,7 @@ def _optimize_native_with_passes(
     optimize_instructions: (
         Callable[[CircuitIR, int], tuple[Instruction, ...]] | None
     ) = None,
+    record_runtime_config: bool = True,
 ) -> CircuitIR:
     """Run one native optimization stage before the admitted passes each round."""
     from .upstream_targetless import _optimized_instructions
@@ -171,10 +172,14 @@ def _optimize_native_with_passes(
     manager = PassManager(
         _registry_admitting(passes, registry_factory=registry_factory)
     )
-    source = replace(
-        source,
-        metadata={**source.metadata, "runtime_config": runtime_config.to_manifest()},
-    )
+    if record_runtime_config:
+        source = replace(
+            source,
+            metadata={
+                **source.metadata,
+                "runtime_config": runtime_config.to_manifest(),
+            },
+        )
     optimized_instructions: tuple[Instruction, ...] | None = None
 
     def optimize_round(program: CircuitIR) -> CircuitIR:
