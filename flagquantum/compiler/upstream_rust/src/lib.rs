@@ -362,7 +362,7 @@ impl PreparedTarget {
             .map_err(|error| PyRuntimeError::new_err(format!("{error:#}")))
     }
 
-    #[pyo3(signature = (source, schemas, scalar_angle, seed, initial_layout, matrix_values=None))]
+    #[pyo3(signature = (source, schemas, scalar_angle, seed, initial_layout, matrix_values=None, *, prefer_entangling_depth=false))]
     fn compile_device_circuit<'py>(
         &mut self,
         py: Python<'py>,
@@ -372,6 +372,7 @@ impl PreparedTarget {
         seed: u64,
         initial_layout: Option<Vec<u32>>,
         matrix_values: Option<&Bound<'py, PyAny>>,
+        prefer_entangling_depth: bool,
     ) -> PyResult<PackedProgram<'py>> {
         let logical_width = source.getattr(pyo3::intern!(py, "n_wires"))?.extract()?;
         self.validate_layout(logical_width, initial_layout.as_deref())?;
@@ -385,8 +386,12 @@ impl PreparedTarget {
             false,
         )
         .map_err(|error| PyValueError::new_err(format!("{error:#}")))?;
-        let (output, layout, logical_width) =
-            self.transpile_bound(&input, seed, initial_layout.as_deref())?;
+        let (output, layout, logical_width) = self.transpile_bound(
+            &input,
+            seed,
+            initial_layout.as_deref(),
+            prefer_entangling_depth,
+        )?;
         let packed = pack_device_word(&output)
             .map_err(|error| PyRuntimeError::new_err(format!("{error:#}")))?;
         let (initial, final_layout) = logical_placements(&layout, logical_width);
@@ -413,9 +418,13 @@ impl PreparedTarget {
             if input.num_parameters() != 0 {
                 bail!("device feedback requires finite bound angles");
             }
-            let (output, layout, branches) =
-                self.resources
-                    .transpile(&input, &self.target, seed, initial_layout.as_deref())?;
+            let (output, layout, branches) = self.resources.transpile(
+                &input,
+                &self.target,
+                seed,
+                initial_layout.as_deref(),
+                false,
+            )?;
             if output.num_qubits() != self.width as usize
                 || output.num_clbits() != classical_width as usize
             {
@@ -440,7 +449,7 @@ impl PreparedTarget {
         self.validate_layout(logical_width, initial_layout.as_deref())?;
         let input = circuit_data(logical_width, operations)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
-        self.transpile_bound(&input, seed, initial_layout.as_deref())
+        self.transpile_bound(&input, seed, initial_layout.as_deref(), false)
     }
 
     fn validate_layout(&self, logical_width: u32, initial_layout: Option<&[u32]>) -> PyResult<()> {
@@ -469,10 +478,17 @@ impl PreparedTarget {
         input: &CircuitData,
         seed: u64,
         initial_layout: Option<&[u32]>,
+        prefer_entangling_depth: bool,
     ) -> PyResult<(CircuitData, TranspileLayout, usize)> {
         let (output, layout, _) = self
             .resources
-            .transpile(input, &self.target, seed, initial_layout)
+            .transpile(
+                input,
+                &self.target,
+                seed,
+                initial_layout,
+                prefer_entangling_depth,
+            )
             .context("upstream static compilation failed")
             .map_err(|error| PyRuntimeError::new_err(format!("{error:#}")))?;
         if output.num_qubits() != self.width as usize {

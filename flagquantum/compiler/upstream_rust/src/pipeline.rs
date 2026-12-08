@@ -11,12 +11,14 @@ use crate::fixed_layout::FixedRouter;
 use anyhow::{Result, bail};
 use qiskit_circuit::circuit_data::CircuitData;
 use qiskit_circuit::dag_circuit::{DAGCircuit, NodeType};
-use qiskit_circuit::operations::{OperationRef, StandardInstruction};
+use qiskit_circuit::operations::{Operation, OperationRef, StandardGate, StandardInstruction};
 use qiskit_circuit::{PhysicalQubit, Qubit, VirtualQubit};
 use qiskit_transpiler::commutation_checker::CommutationChecker;
 use qiskit_transpiler::equivalence::EquivalenceLibrary;
 use qiskit_transpiler::passes::sabre::heuristic::{Heuristic, SetScaling};
-use qiskit_transpiler::passes::sabre::sabre_layout_and_routing;
+use qiskit_transpiler::passes::sabre::{
+    RoutingResult, TrialCost, sabre_layout_and_routing_with_cost,
+};
 use qiskit_transpiler::passes::vf2::{
     Vf2PassConfiguration, Vf2PassReturn, vf2_layout_pass_average, vf2_layout_pass_exact,
 };
@@ -85,6 +87,7 @@ fn layout_for_level(
     heuristic: &Heuristic,
     layout: &mut TranspileLayout,
     level: u8,
+    prefer_entangling_depth: bool,
 ) -> Result<bool> {
     let trials = if level == 1 { 5 } else { 20 };
     if level == 1 {
@@ -119,7 +122,31 @@ fn layout_for_level(
 
     // The Python preset protects terminal measurements before running SABRE.
     run_barrier_before_final_measurements(dag, Some(ROUTING_BARRIER_LABEL.into()))?;
-    let (routed, initial, final_layout) = sabre_layout_and_routing(
+    let score = |trial: &RoutingResult<'_>| {
+        (
+            trial.swap_count(),
+            trial.routed_depth(3, |inst, wires| {
+                if wires.len() != 2 || inst.op.directive() {
+                    0
+                } else if matches!(
+                    inst.op.view(),
+                    OperationRef::StandardGate(StandardGate::Swap)
+                ) {
+                    3
+                } else {
+                    1
+                }
+            }),
+        )
+    };
+    let rank_depth = prefer_entangling_depth
+        && level == 2
+        && dag.num_clbits() == 0
+        && target
+            .operation_names()
+            .all(|name| matches!(name, "rx" | "rz" | "cz"))
+        && target.operation_names().any(|name| name == "cz");
+    let (routed, initial, final_layout) = sabre_layout_and_routing_with_cost(
         dag,
         target,
         heuristic,
@@ -129,6 +156,7 @@ fn layout_for_level(
         Some(seed),
         Vec::new(),
         false,
+        rank_depth.then_some(&score as &TrialCost<'_>),
     )?;
     let mut routed_layout = TranspileLayout::from_layouts(
         initial,
@@ -302,7 +330,8 @@ pub fn optimize_targetless(
         initialize_level_two(&mut dag, init_checker, approximation, synthesize_two_qubit)?;
         // With routing disabled, the Python preset keeps explicit wire permutations.
         if synthesize_two_qubit {
-            if let Some((output, _)) = run_split_2q_unitaries(&mut dag, 1.0 - f64::EPSILON, false)? {
+            if let Some((output, _)) = run_split_2q_unitaries(&mut dag, 1.0 - f64::EPSILON, false)?
+            {
                 dag = output;
             }
         }
@@ -533,6 +562,7 @@ impl StageResources {
         target: &Target,
         seed: u64,
         initial_layout: Option<&[u32]>,
+        prefer_entangling_depth: bool,
     ) -> Result<(CircuitData, TranspileLayout, Vec<BranchRoutingTrace>)> {
         let approximation = Some(1.0);
         let mut dag = DAGCircuit::from_circuit_data(circuit, false, None, None)?;
@@ -637,6 +667,7 @@ impl StageResources {
                 &self.heuristic,
                 &mut layout,
                 self.optimization_level,
+                prefer_entangling_depth,
             )?;
             if used_sabre {
                 improve_routed_layout(

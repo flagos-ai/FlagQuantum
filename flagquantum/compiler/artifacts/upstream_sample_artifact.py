@@ -207,29 +207,33 @@ def _verify_upstream_sample_recompilation(
     """Verify a receipt by rerunning the pinned native preset on trusted inputs."""
     circuit_artifact, _, _ = _resolve_circuit_artifact_lineage(source)
     program = _read_bound_circuit_artifact(circuit_artifact)
-    compiled = compiler.compile_samples(
-        program, seed=seed, initial_layout=initial_layout
+    # Both trial rankings are deterministic. Older rotational receipts can
+    # be reproduced with SWAP-count ranking on the same native pipeline.
+    rankings = (
+        (True, False)
+        if initial_layout is None and set(compiler.basis) == {"rx", "rz", "cz"}
+        else (True,)
     )
-    if artifact.openqasm == compiled.openqasm and (
-        artifact.receipt
-        == _encode_sample_receipt(
+    for prefer_entangling_depth in rankings:
+        compiled = compiler.compile_samples(
+            program,
+            seed=seed,
+            initial_layout=initial_layout,
+            prefer_entangling_depth=prefer_entangling_depth,
+        )
+        if artifact.openqasm != compiled.openqasm:
+            continue
+        if artifact.receipt == _encode_sample_receipt(
             source,
             compiled,
             compiler.coupling,
             seed,
             initial_layout,
             evidence=compiled.device_evidence,
-        )
-        or artifact.receipt
-        == _encode_sample_receipt(
-            source,
-            compiled,
-            compiler.coupling,
-            seed,
-            initial_layout,
-        )
-    ):
-        return compiled
+        ) or artifact.receipt == _encode_sample_receipt(
+            source, compiled, compiler.coupling, seed, initial_layout
+        ):
+            return compiled
     raise ArtifactCompilationError(
         "upstream sample receipt does not match native recompilation"
     )

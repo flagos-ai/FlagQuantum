@@ -181,7 +181,7 @@ impl<'a> RestoredCost<'a> {
         if count >= ceiling {
             return (ceiling, usize::MAX);
         }
-        let depth = trial.routed_depth(|instruction, wires| {
+        let depth = trial.routed_depth(1, |instruction, wires| {
             1 + match wires {
                 [left, right] if !instruction.op.directive() => {
                     direction_swaps(instruction, left.0, right.0)

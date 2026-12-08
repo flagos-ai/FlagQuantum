@@ -171,6 +171,7 @@ impl RoutingResult<'_> {
     /// Compute the straight-line physical depth without rebuilding the DAG.
     pub fn routed_depth(
         &self,
+        swap_duration: usize,
         duration: impl Fn(&PackedInstruction, &[PhysicalQubit]) -> usize,
     ) -> usize {
         let mut layout = self.initial_layout.clone();
@@ -204,7 +205,7 @@ impl RoutingResult<'_> {
         for item in &self.order.order {
             for swap in item.initial_swaps() {
                 layout.swap_physical(swap[0], swap[1]);
-                place(swap, 1);
+                place(swap, swap_duration);
             }
             for &node in &self.problem.sabre.dag[item.node].indices {
                 instruction(node, &layout, &mut place);
