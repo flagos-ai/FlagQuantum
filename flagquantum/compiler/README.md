@@ -114,8 +114,9 @@ observations separately from the candidate measurements.
 Install the wheel in a fresh environment with PyTorch, then run
 `python -I /path/to/FlagQuantum/tools/validation/verify_installed_rust_compiler.py`
 from outside the checkout. The smoke check verifies both native extensions,
-observes the Rust call through `Circuit.compile()`, and compares the simulated
-statevectors in an environment without Qiskit or Cirq.
+observes the Rust kernel through the standalone optimizer and checks the
+statevectors from both the optimizer and the public compile entry in an
+environment without Qiskit or Cirq.
 
 ## Static Rust target pipeline
 

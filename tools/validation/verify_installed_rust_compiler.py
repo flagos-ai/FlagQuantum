@@ -15,6 +15,8 @@ def main() -> None:
     import torch
 
     import flagquantum as fq
+    from flagquantum.compiler import optimize
+    from flagquantum.compiler import optimize
     from flagquantum.compiler.optimization import one_qubit_optimization
     from flagquantum.simulation.kernels.native_cpu.adjoint import (
         native_cpu_adjoint_available,
@@ -38,11 +40,15 @@ def main() -> None:
         "_rust_run_product",
         wraps=rust.multiply_one_qubit_run,
     ) as multiply:
-        compiled = source.compile(optimization_level=2)
+        optimized = fq.Circuit.from_ir(optimize(source, optimization_level=2))
         assert multiply.call_count > 0
         assert len(multiply.call_args_list[0].args[0]) > 1
 
     expected = source.state()
+    torch.testing.assert_close(optimized.state(), expected, rtol=1e-12, atol=1e-12)
+    compiled = source.compile(optimization_level=2)
+    torch.testing.assert_close(optimized.state(), expected, rtol=1e-12, atol=1e-12)
+    compiled = source.compile(optimization_level=2)
     actual = compiled.state()
     torch.testing.assert_close(actual, expected, rtol=1e-12, atol=1e-12)
     before = len(source.to_ir().instructions)
