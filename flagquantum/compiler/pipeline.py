@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from dataclasses import replace
 from typing import Any
 
 from flagquantum.compiler.optimization.pass_manager import (
@@ -40,6 +41,7 @@ from flagquantum.core.ir.circuit import ensure_circuit_ir as ensure_circuit_ir
 
 from ..core.runtime_config import RuntimeConfig
 from ..core.runtime_config import get_runtime_config as get_runtime_config
+from .lowering.pipeline import _lower_source
 from .lowering.pipeline import compile_circuit as _compile_circuit
 from .lowering.schedule_legalization import schedule_layers as schedule_layers
 from .optimization import pipeline as _optimization_pipeline
@@ -194,16 +196,10 @@ def _compile_targetless(circuit_or_ir: Any) -> CircuitIR:
     """Run the native default-level candidate through existing source lowering."""
     from .optimization.upstream_targetless import optimize_targetless
 
-    def optimize_ir(
-        ir: CircuitIR, _level: int, _passes: Mapping[str, PassBinding] | None
-    ) -> CircuitIR:
-        return optimize_targetless(ir)
-
-    return _compile_circuit(
-        circuit_or_ir,
-        optimize_program=optimize_ir,
-        route_program=route_to_topology,
-    )
+    source, instructions = _lower_source(circuit_or_ir)
+    if instructions is not source.instructions:
+        source = replace(source, instructions=instructions)
+    return optimize_targetless(source, runtime_config=get_runtime_config())
 
 
 __all__ = [

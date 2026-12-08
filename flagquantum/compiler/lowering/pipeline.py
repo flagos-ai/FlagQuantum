@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
 from typing import Any
 
-from flagquantum.core.ir.circuit import CircuitIR, ensure_circuit_ir
+from flagquantum.core.ir.circuit import CircuitIR, Instruction, ensure_circuit_ir
 
 from ...core.runtime_config import RuntimeConfig, get_runtime_config
 from ..optimization.optimization_levels import (
@@ -21,6 +21,14 @@ from ..topology.routing import (
     _route_automatically,
     record_post_routing_optimization,
 )
+
+
+def _lower_source(circuit_or_ir: Any) -> tuple[CircuitIR, tuple[Instruction, ...]]:
+    from .deferred_operations import lower_deferred_operations
+    from .select_lowering import lower_select_program
+
+    ir = lower_select_program(ensure_circuit_ir(circuit_or_ir), "dense")
+    return ir, lower_deferred_operations(ir.instructions)
 
 
 def compile_circuit(
@@ -50,11 +58,7 @@ def compile_circuit(
             "admitted passes would not run, so the request is refused rather than "
             "answered with the program unchanged"
         )
-    from .deferred_operations import lower_deferred_operations
-    from .select_lowering import lower_select_program
-
-    ir = lower_select_program(ensure_circuit_ir(circuit_or_ir), "dense")
-    instructions = lower_deferred_operations(ir.instructions)
+    ir, instructions = _lower_source(circuit_or_ir)
     selected_config = config or get_runtime_config()
     metadata = dict(ir.metadata)
     metadata["runtime_config"] = selected_config.to_manifest()

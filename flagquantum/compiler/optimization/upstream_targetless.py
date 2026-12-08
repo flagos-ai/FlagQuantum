@@ -12,6 +12,7 @@ from ...core.classical.control import (
 )
 from ...core.ir.circuit import CircuitIR, Instruction
 from ...core.operators.schema import OperatorSchema, get_operator_schema
+from ...core.runtime_config import RuntimeConfig
 from ...errors import CompilationError
 from ..artifacts.upstream_feedback_compilation import _decode_feedback, _encode_feedback
 from ..artifacts.upstream_static_compilation import (
@@ -82,37 +83,17 @@ def _decode_word(
     while cursor < len(word):
         tag = word[cursor]
         cursor += 1
-        if tag == _PASSTHROUGH:
-            (position,) = _POSITION.unpack_from(word, cursor)
-            instructions.append(source[position])
-            cursor += _POSITION.size
-            continue
         symbolic = 0
         if tag == _SYMBOLIC_GATE:
             tag, symbolic = _SYMBOLIC_HEADER.unpack_from(word, cursor)
             cursor += _SYMBOLIC_HEADER.size
-        if (matrix_wires := _MATRIX_WIRES.get(tag)) is not None:
-            import torch
-
-            wires = matrix_wires.unpack_from(word, cursor)
-            dimension = 1 << len(wires)
-            cursor += matrix_wires.size
-            end = cursor + 16 * dimension**2
-            if end > len(word):
-                raise CompilationError("incomplete matrix in the native optimizer word")
-            # The tensor owns its writable buffer after the compiler call returns.
-            matrix = torch.frombuffer(
-                bytearray(memoryview(word)[cursor:end]), dtype=torch.complex128
-            ).reshape(dimension, dimension)
-            instructions.append(Instruction("unitary", wires, matrix=matrix))
-            cursor = end
-        else:
-            if tag not in records:
-                raise CompilationError(
-                    f"unsupported native optimizer output tag: {tag}"
-                )
-            schema, record = records[tag]
+        if (gate := records.get(tag)) is not None:
+            schema, record = gate
             values = record.unpack_from(word, cursor)
+            cursor += record.size
+            if not schema.parameters:
+                instructions.append(Instruction(schema.opcode, values))
+                continue
             wires, angles = values[: schema.arity], values[schema.arity :]
             if symbolic:
                 params = {
@@ -126,7 +107,29 @@ def _decode_word(
             else:
                 params = dict(zip(schema.parameters, angles, strict=True))
             instructions.append(Instruction(schema.opcode, wires, params))
-            cursor += record.size
+            continue
+        if tag == _PASSTHROUGH:
+            (position,) = _POSITION.unpack_from(word, cursor)
+            instructions.append(source[position])
+            cursor += _POSITION.size
+            continue
+        matrix_wires = _MATRIX_WIRES.get(tag)
+        if matrix_wires is None:
+            raise CompilationError(f"unsupported native optimizer output tag: {tag}")
+        import torch
+
+        wires = matrix_wires.unpack_from(word, cursor)
+        dimension = 1 << len(wires)
+        cursor += matrix_wires.size
+        end = cursor + 16 * dimension**2
+        if end > len(word):
+            raise CompilationError("incomplete matrix in the native optimizer word")
+        # The tensor owns its writable buffer after the compiler call returns.
+        matrix = torch.frombuffer(
+            bytearray(memoryview(word)[cursor:end]), dtype=torch.complex128
+        ).reshape(dimension, dimension)
+        instructions.append(Instruction("unitary", wires, matrix=matrix))
+        cursor = end
     return instructions
 
 
@@ -134,6 +137,7 @@ def _optimize_feedback(
     source: CircuitIR,
     remember_angle: Callable[[object], int],
     deferred_angles: list[object],
+    runtime_config: RuntimeConfig | None,
 ) -> CircuitIR:
     width = source.n_wires
     classical_width = validate_classical_control(source.instructions, n_qubits=width)
@@ -159,10 +163,14 @@ def _optimize_feedback(
         raise CompilationError(
             "target-independent feedback changed the classical width"
         )
-    return _with_recorded_level(source, 2, instructions=instructions)
+    return _with_recorded_level(
+        source, 2, instructions=instructions, runtime_config=runtime_config
+    )
 
 
-def optimize_targetless(source: CircuitIR) -> CircuitIR:
+def optimize_targetless(
+    source: CircuitIR, *, runtime_config: RuntimeConfig | None = None
+) -> CircuitIR:
     """Optimize instructions without changing logical operand order."""
     # Native passes see an unbound symbol. Binding and autograd continue to
     # read the exact original angle, even when the same value feeds many gates.
@@ -177,7 +185,9 @@ def optimize_targetless(source: CircuitIR) -> CircuitIR:
         or (instruction.metadata and is_classical_control_instruction(instruction))
         for instruction in source.instructions
     ):
-        return _optimize_feedback(source, remember_angle, deferred_angles)
+        return _optimize_feedback(
+            source, remember_angle, deferred_angles, runtime_config
+        )
     compile_word, records = _native_targetless_backend()
     try:
         word = compile_word(
@@ -191,4 +201,6 @@ def optimize_targetless(source: CircuitIR) -> CircuitIR:
     except (IndexError, OverflowError, RuntimeError, ValueError, struct.error) as error:
         raise CompilationError(str(error)) from error
 
-    return _with_recorded_level(source, 2, instructions=tuple(instructions))
+    return _with_recorded_level(
+        source, 2, instructions=tuple(instructions), runtime_config=runtime_config
+    )

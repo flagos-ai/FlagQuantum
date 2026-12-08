@@ -339,3 +339,24 @@ def test_targetless_phase_uses_a_gate_off_the_critical_path() -> None:
         torch.testing.assert_close(
             actual.statevector(), expected.statevector(), atol=1e-9, rtol=1e-9
         )
+
+
+@pytest.mark.parametrize("feedback", [False, True])
+def test_targetless_records_active_runtime_config_without_mutating_source(
+    feedback: bool,
+) -> None:
+    from flagquantum.compiler.construction.dynamic import measurement_instruction
+    from flagquantum.core.runtime_config import runtime_config
+
+    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    operations = (Instruction("h", (0,)),)
+    if feedback:
+        operations += (measurement_instruction(0, classical_bit=1),)
+    source = CircuitIR(1, operations, metadata={"owner": "experiment"})
+
+    with runtime_config(drawing_style="unicode") as selected:
+        compiled = _compile_targetless(source)
+
+    assert compiled.metadata["runtime_config"] == selected.to_manifest()
+    assert compiled.metadata["owner"] == "experiment"
+    assert source.metadata == {"owner": "experiment"}

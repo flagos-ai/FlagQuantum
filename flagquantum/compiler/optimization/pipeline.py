@@ -8,6 +8,7 @@ from typing import Any
 
 from flagquantum.core.ir.circuit import CircuitIR, Instruction, ensure_circuit_ir
 
+from ...core.runtime_config import RuntimeConfig
 from .commutation import _reuse_commutation_analysis
 from .optimization_levels import DEFAULT_OPTIMIZATION_LEVEL, optimization_level_stages
 from .pass_manager import PassBinding, PassManager, PassRegistry
@@ -20,6 +21,7 @@ def _with_recorded_level(
     admitted: tuple[str, ...] = (),
     *,
     instructions: tuple[Instruction, ...] | None = None,
+    runtime_config: RuntimeConfig | None = None,
 ) -> CircuitIR:
     """Record the level the caller asked for, so the request is readable.
 
@@ -35,6 +37,8 @@ def _with_recorded_level(
     """
 
     metadata = dict(ir.metadata)
+    if runtime_config is not None:
+        metadata["runtime_config"] = runtime_config.to_manifest()
     metadata["optimization"] = {"level": level}
     if admitted:
         metadata["admitted_passes"] = list(admitted)

@@ -20,14 +20,20 @@ def lower_deferred_operations(
     instructions: Sequence[Instruction],
 ) -> tuple[Instruction, ...]:
     """Materialize deferred instructions without changing the source program."""
-    return tuple(
-        (
-            _LOWERINGS[instruction.name](instruction)
-            if instruction.matrix is None and instruction.name in _LOWERINGS
-            else instruction
-        )
-        for instruction in instructions
-    )
+    # Most programs contain no deferred operation. Preserve their instruction
+    # tuple so compilation can reuse the validated source until the final write.
+    for index, instruction in enumerate(instructions):
+        if instruction.matrix is None and instruction.name in _LOWERINGS:
+            return (
+                *instructions[:index],
+                *(
+                    _LOWERINGS[op.name](op)
+                    if op.matrix is None and op.name in _LOWERINGS
+                    else op
+                    for op in instructions[index:]
+                ),
+            )
+    return tuple(instructions)
 
 
 def _lower_majorana(instruction: Instruction) -> Instruction:
