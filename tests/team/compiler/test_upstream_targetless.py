@@ -1257,3 +1257,30 @@ def test_static_targetless_keeps_independent_source_order(level: int) -> None:
     source = CircuitIR(3, (first, noop, second))
     compiled = _compile_targetless(source, optimization_level=level)
     assert compiled.instructions == (first, second)
+
+
+@pytest.mark.parametrize("level", [1, 2])
+@pytest.mark.parametrize("trainable", [False, True])
+def test_static_targetless_merged_rotation_keeps_source_order(
+    level: int, trainable: bool
+) -> None:
+    pytest.importorskip("flagquantum.compiler._native_compiler")
+    theta = torch.tensor(0.1, requires_grad=True) if trainable else 0.1
+    phi = torch.tensor(0.2, requires_grad=True) if trainable else 0.2
+    source = CircuitIR(
+        2,
+        (
+            Instruction("rx", (0,), params={"theta": theta}),
+            Instruction("h", (1,)),
+            Instruction("rx", (0,), params={"theta": phi}),
+        ),
+    )
+    compiled = _compile_targetless(source, optimization_level=level)
+    assert [op.name for op in compiled] == ["rx", "h"]
+    merged = compiled.instructions[0].params["theta"]
+    if trainable:
+        merged.backward()
+        assert theta.grad == pytest.approx(1.0)
+        assert phi.grad == pytest.approx(1.0)
+    else:
+        assert merged == pytest.approx(0.3)

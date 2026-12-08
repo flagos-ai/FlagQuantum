@@ -288,11 +288,12 @@ fn merge_adjacent_rotations(
             }
             _ => merge_angles(left, right)?,
         };
+        let label = prior.label.clone();
         dag.substitute_op(
             previous,
             gate.into(),
             Some(Parameters::Params([angle].into_iter().collect())),
-            None,
+            label.as_deref().map(String::as_str),
         )?;
         dag.remove_op_node(node);
     }
