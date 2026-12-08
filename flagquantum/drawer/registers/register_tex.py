@@ -46,9 +46,11 @@ def _register_rows(
             "A register gap requires an in-range qubit and a finite nonnegative size."
         )
     rows = {
-        qubit: -row_spacing * qubit - gap_mm
-        if qubit >= gap_qubit
-        else -row_spacing * qubit
+        qubit: (
+            -row_spacing * qubit - gap_mm
+            if qubit >= gap_qubit
+            else -row_spacing * qubit
+        )
         for qubit in range(width)
     }
     grouped: set[int] = set()
