@@ -4,6 +4,7 @@
 #[global_allocator]
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
+mod calibrated_routing;
 mod control_flow;
 mod feedback;
 mod feedback_predicate;
@@ -882,6 +883,10 @@ fn compile_targetless_feedback(
 
 #[pymodule]
 fn _upstream_compiler(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(
+        calibrated_routing::route_calibrated_operands,
+        module
+    )?)?;
     module.add_class::<PreparedTarget>()?;
     module.add_function(wrap_pyfunction!(targetless_gate_names, module)?)?;
     module.add_function(wrap_pyfunction!(compile_targetless_circuit, module)?)?;

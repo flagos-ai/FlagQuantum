@@ -82,8 +82,14 @@ def _route_automatically(
 ) -> tuple[CircuitIR, RoutingStrategySelection]:
     """Select and route using one call-local SABRE plan, without a global cache."""
     topology = _topology_cost_model(coupling_map, ir.n_wires, "select_routing_strategy")
-    selection, plan = _select_routing_strategy(ir, topology)
     selected_router = route_to_topology if route_program is None else route_program
+    if topology.link_error_rates is not None and selected_router is route_to_topology:
+        from .calibrated_feedback import _select_calibrated_feedback
+
+        calibrated = _select_calibrated_feedback(ir, topology)
+        if calibrated is not None:
+            return calibrated
+    selection, plan = _select_routing_strategy(ir, topology)
     if selected_router is not route_to_topology:
         routed = selected_router(ir, coupling_map, strategy=selection.selected_strategy)
     elif plan is None:
@@ -178,6 +184,15 @@ def route_to_topology(
         )
         if routed is not None:
             return routed
+    if (
+        topology.link_error_rates is not None
+        and strategy in LINK_ERROR_ROUTING_STRATEGIES
+    ):
+        from .calibrated_feedback import _try_route_calibrated_feedback
+
+        calibrated = _try_route_calibrated_feedback(ir, topology, strategy=strategy)
+        if calibrated is not None:
+            return calibrated
     if strategy == "persistent_layout":
         return _route_persistent_layout(
             ir,
