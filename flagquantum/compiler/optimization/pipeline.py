@@ -157,6 +157,7 @@ def _optimize_native_with_passes(
     passes: Mapping[str, PassBinding],
     runtime_config: RuntimeConfig,
     *,
+    optimization_level: int = DEFAULT_OPTIMIZATION_LEVEL,
     registry_factory: Callable[[], PassRegistry] = default_pass_registry,
 ) -> CircuitIR:
     """Run one native optimization stage before the admitted passes each round."""
@@ -179,10 +180,10 @@ def _optimize_native_with_passes(
         ):
             # A metadata-only pass does not require another synthesis of the same gates.
             return program
-        optimized_instructions = _optimized_instructions(program)
+        optimized_instructions = _optimized_instructions(program, optimization_level)
         return replace(program, instructions=optimized_instructions)
 
     optimized = manager._to_fixed_point(
         source, admitted, before_round=optimize_round, equivalent=_same_round_value
     )
-    return _with_recorded_level(optimized, DEFAULT_OPTIMIZATION_LEVEL, admitted)
+    return _with_recorded_level(optimized, optimization_level, admitted)

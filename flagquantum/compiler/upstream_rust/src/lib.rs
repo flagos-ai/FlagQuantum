@@ -505,6 +505,22 @@ fn append_targetless_rotation(word: &mut Vec<u8>, gate: StandardGate, wire: Qubi
     }
 }
 
+fn scalar_rotations(phase: f64) -> Vec<(StandardGate, Vec<f64>)> {
+    // U3(pi, 0, pi) is X. Shifting both phases multiplies X by a scalar.
+    if phase == PI {
+        return vec![(StandardGate::RX, vec![TAU])];
+    }
+    vec![
+        (StandardGate::U, vec![PI, 0.0, PI]),
+        (StandardGate::U, vec![PI, phase, phase + PI]),
+    ]
+}
+
+fn principal_angle(value: f64) -> f64 {
+    let phase = value.rem_euclid(TAU);
+    if phase > PI { phase - TAU } else { phase }
+}
+
 fn append_phased_rotation(
     word: &mut Vec<u8>,
     wire: Qubit,
@@ -579,12 +595,14 @@ fn targetless_gate_names() -> &'static [&'static str] {
 }
 
 #[pyfunction]
+#[pyo3(signature = (source, schemas, scalar_angle, matrix_values, symbol_slot, level=2))]
 fn compile_targetless_circuit<'py>(
     source: &Bound<'py, PyAny>,
     schemas: &Bound<'py, PyDict>,
     scalar_angle: &Bound<'py, PyAny>,
     matrix_values: &Bound<'py, PyAny>,
     symbol_slot: &Bound<'py, PyAny>,
+    level: u8,
 ) -> PyResult<Bound<'py, PyBytes>> {
     let result = || -> Result<_> {
         let py = source.py();
@@ -598,9 +616,8 @@ fn compile_targetless_circuit<'py>(
             Some(symbol_slot),
             true,
         )?;
-        let dag = pipeline::optimize_targetless(&input)?;
-        let phase = number(dag.global_phase())?.rem_euclid(TAU);
-        let phase = if phase > PI { phase - TAU } else { phase };
+        let dag = pipeline::optimize_targetless(&input, level)?;
+        let phase = principal_angle(number(dag.global_phase())?);
         let mut phase = (phase != 0.0).then_some(phase);
         let has_matrix = phase.is_some()
             && dag.op_nodes(false).any(|(_, op)| {
@@ -698,17 +715,8 @@ fn compile_targetless_circuit<'py>(
             bail!("native optimization removed a passthrough instruction");
         }
         if let Some(phase) = phase {
-            // U3(pi, 0, pi) is X. Shifting both phases multiplies X by a scalar.
-            if phase == PI {
-                append_targetless_rotation(&mut word, StandardGate::RX, Qubit(0), &[TAU]);
-            } else {
-                append_targetless_rotation(&mut word, StandardGate::U, Qubit(0), &[PI, 0.0, PI]);
-                append_targetless_rotation(
-                    &mut word,
-                    StandardGate::U,
-                    Qubit(0),
-                    &[PI, phase, phase + PI],
-                );
+            for (gate, angles) in scalar_rotations(phase) {
+                append_targetless_rotation(&mut word, gate, Qubit(0), &angles);
             }
         }
         Ok(PyBytes::new(py, &word))
@@ -717,18 +725,41 @@ fn compile_targetless_circuit<'py>(
 }
 
 #[pyfunction]
+#[pyo3(signature = (width, classical_width, word, level=2))]
 fn compile_targetless_feedback(
     width: u32,
     classical_width: u32,
     word: feedback::FeedbackWord,
+    level: u8,
 ) -> PyResult<feedback::FeedbackWord> {
     let compile = || -> Result<_> {
         let input = feedback::pack(width, classical_width, word)?;
-        let dag = pipeline::optimize_targetless(&input)?;
+        let dag = pipeline::optimize_targetless(&input, level)?;
         if dag.num_qubits() != width as usize || dag.num_clbits() != classical_width as usize {
             bail!("target-independent feedback changed the register widths");
         }
-        feedback::unpack(&CircuitData::from_dag_ref(&dag)?)
+        let mut output = CircuitData::from_dag_ref(&dag)?;
+        if level == 1
+            && classical_width == 0
+            && !dag.has_control_flow()
+            && !dag.op_nodes(false).any(|(_, op)| op.op.name() == "reset")
+        {
+            // Removing the last leading reset can turn feedback input into
+            // an exact unitary output. Retain the phase for statevector users.
+            let phase = principal_angle(number(output.global_phase())?);
+            if phase != 0.0 {
+                for (gate, angles) in scalar_rotations(phase) {
+                    let params: Vec<_> = angles.into_iter().map(Param::Float).collect();
+                    push_gate_parameters(
+                        &mut output,
+                        if gate == StandardGate::U { "u3" } else { "rx" },
+                        &[Qubit(0)],
+                        &params,
+                    )?;
+                }
+            }
+        }
+        feedback::unpack(&output)
     };
     compile().map_err(|error| PyRuntimeError::new_err(format!("{error:#}")))
 }

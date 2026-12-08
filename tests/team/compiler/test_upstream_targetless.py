@@ -590,3 +590,113 @@ def test_device_compilation_relegalizes_custom_feedback_pass() -> None:
     assert torch.equal(
         actual_readout.measurements[1].value, expected_readout.measurements[1].value
     )
+
+
+def test_native_level_one_cancels_adjacent_gates_and_leading_reset() -> None:
+    from flagquantum.compiler.construction.dynamic import reset_instruction
+
+    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    source = CircuitIR(
+        1,
+        (
+            Instruction("x", (0,)),
+            Instruction("x", (0,)),
+            reset_instruction(0),
+            Instruction("h", (0,)),
+        ),
+    )
+
+    untouched = _compile_targetless(source, optimization_level=0)
+    optimized = _compile_targetless(source, optimization_level=1)
+
+    assert untouched.instructions == source.instructions
+    assert tuple(op.name for op in optimized) == ("h",)
+    assert optimized.metadata["optimization"] == {"level": 1}
+
+
+@pytest.mark.parametrize("gate", [Instruction("cz", (0, 1)), Instruction("z", (0,))])
+def test_native_level_one_keeps_diagonal_gates_before_readout(
+    gate: Instruction,
+) -> None:
+    from flagquantum.compiler.construction.dynamic import measurement_instruction
+
+    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    source = CircuitIR(
+        2,
+        (
+            gate,
+            measurement_instruction(0, classical_bit=0),
+            measurement_instruction(1, classical_bit=1),
+        ),
+    )
+
+    adjacent = _compile_targetless(source, optimization_level=1)
+    full = _compile_targetless(source, optimization_level=2)
+
+    assert sorted(op.name for op in adjacent) == sorted(
+        [gate.name, "measure", "measure"]
+    )
+    assert tuple(op.name for op in full) == ("measure", "measure")
+    assert fq.run(adjacent, shots=8).samples.tolist() == [[0, 0]] * 8
+
+
+def test_native_level_one_preserves_rotations_separated_by_entanglers() -> None:
+    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    source = (
+        fq.Circuit(2, dtype=torch.complex128).rz(0, 0.3).cz(0, 1).rz(0, 0.4).to_ir()
+    )
+
+    adjacent = _compile_targetless(source, optimization_level=1)
+    full = _compile_targetless(source, optimization_level=2)
+
+    assert tuple(op.name for op in adjacent) == ("rz", "cz", "rz")
+    assert len(full.instructions) == 2
+    preparation = (Instruction("h", (0,)), Instruction("x", (1,)))
+    actual = fq.run(replace(adjacent, instructions=preparation + adjacent.instructions))
+    expected = fq.run(replace(source, instructions=preparation + source.instructions))
+    torch.testing.assert_close(
+        actual.statevector(), expected.statevector(), atol=1e-9, rtol=1e-9
+    )
+
+
+def test_native_level_one_keeps_phase_after_last_reset_is_removed() -> None:
+    from flagquantum.compiler.construction.dynamic import reset_instruction
+
+    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    unitary = fq.Circuit(2, dtype=torch.complex128).h(0).x(1).z(1).x(1).z(1).to_ir()
+    source = replace(
+        unitary, instructions=(reset_instruction(0), *unitary.instructions)
+    )
+
+    compiled = _compile_targetless(source, optimization_level=1)
+
+    assert all(op.name != "reset" for op in compiled)
+    torch.testing.assert_close(
+        fq.run(compiled).statevector(),
+        fq.run(unitary).statevector(),
+        atol=1e-9,
+        rtol=1e-9,
+    )
+
+
+@pytest.mark.parametrize(("level", "count"), [(0, 4), (1, 2)])
+def test_native_custom_passes_use_the_requested_level(level: int, count: int) -> None:
+    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    source = fq.Circuit(2).h(1).z(0).to_ir()
+
+    def add_pair_once(program: CircuitIR) -> CircuitIR:
+        if program.metadata.get("pair_added"):
+            return program
+        pair = (Instruction("x", (0,)),) * 2
+        return replace(
+            program,
+            instructions=(*program.instructions, *pair),
+            metadata={**program.metadata, "pair_added": True},
+        )
+
+    compiled = _compile_targetless(
+        source, optimization_level=level, passes={"example.add_pair": add_pair_once}
+    )
+    assert compiled.metadata["optimization"] == {"level": level}
+    assert compiled.metadata["admitted_passes"] == ["example.add_pair"]
+    assert len(compiled.instructions) == count

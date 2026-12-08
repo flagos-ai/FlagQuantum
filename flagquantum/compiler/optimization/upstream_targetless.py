@@ -21,6 +21,7 @@ from ..artifacts.upstream_static_compilation import (
     _upstream_matrix_values,
 )
 from .one_qubit_optimization import _scalar_angle
+from .optimization_levels import DEFAULT_OPTIMIZATION_LEVEL
 from .pipeline import _with_recorded_level
 
 _CompileWord = Callable[
@@ -30,6 +31,7 @@ _CompileWord = Callable[
         Callable[[object], float | None],
         Callable[[Instruction], _MatrixValues | None],
         Callable[[object], int],
+        int,
     ],
     bytes,
 ]
@@ -137,6 +139,7 @@ def _optimize_feedback(
     source: CircuitIR,
     remember_angle: Callable[[object], int],
     deferred_angles: list[object],
+    optimization_level: int,
 ) -> tuple[Instruction, ...]:
     width = source.n_wires
     classical_width = validate_classical_control(source.instructions, n_qubits=width)
@@ -155,6 +158,7 @@ def _optimize_feedback(
                 remember_angle=remember_angle,
                 preserve_branch_anchors=True,
             ),
+            optimization_level,
         )
         instructions = _decode_feedback(word, None, deferred_angles=deferred_angles)
     except (IndexError, OverflowError, RuntimeError, ValueError) as error:
@@ -166,8 +170,12 @@ def _optimize_feedback(
     return instructions
 
 
-def _optimized_instructions(source: CircuitIR) -> tuple[Instruction, ...]:
+def _optimized_instructions(
+    source: CircuitIR, optimization_level: int
+) -> tuple[Instruction, ...]:
     """Optimize instructions without changing logical operand order."""
+    if optimization_level == 0:
+        return source.instructions
     # Native passes see an unbound symbol. Binding and autograd continue to
     # read the exact original angle, even when the same value feeds many gates.
     deferred_angles: list[object] = []
@@ -181,7 +189,9 @@ def _optimized_instructions(source: CircuitIR) -> tuple[Instruction, ...]:
         or (instruction.metadata and is_classical_control_instruction(instruction))
         for instruction in source.instructions
     ):
-        return _optimize_feedback(source, remember_angle, deferred_angles)
+        return _optimize_feedback(
+            source, remember_angle, deferred_angles, optimization_level
+        )
     compile_word, records = _native_targetless_backend()
     try:
         word = compile_word(
@@ -190,6 +200,7 @@ def _optimized_instructions(source: CircuitIR) -> tuple[Instruction, ...]:
             _scalar_angle,
             _targetless_matrix_values,
             remember_angle,
+            optimization_level,
         )
         instructions = _decode_word(word, records, deferred_angles, source.instructions)
     except (IndexError, OverflowError, RuntimeError, ValueError, struct.error) as error:
@@ -199,11 +210,14 @@ def _optimized_instructions(source: CircuitIR) -> tuple[Instruction, ...]:
 
 
 def optimize_targetless(
-    source: CircuitIR, *, runtime_config: RuntimeConfig | None = None
+    source: CircuitIR,
+    *,
+    optimization_level: int = DEFAULT_OPTIMIZATION_LEVEL,
+    runtime_config: RuntimeConfig | None = None,
 ) -> CircuitIR:
     return _with_recorded_level(
         source,
-        2,
-        instructions=_optimized_instructions(source),
+        optimization_level,
+        instructions=_optimized_instructions(source, optimization_level),
         runtime_config=runtime_config,
     )

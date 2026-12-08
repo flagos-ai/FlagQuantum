@@ -8,9 +8,10 @@ use crate::control_flow::{
     BranchRoutingTrace, contract_idle_wires, mark_branch_swaps, verify_branch_joins,
 };
 use crate::fixed_layout::FixedRouter;
-use anyhow::Result;
+use anyhow::{Result, bail};
 use qiskit_circuit::circuit_data::CircuitData;
-use qiskit_circuit::dag_circuit::DAGCircuit;
+use qiskit_circuit::dag_circuit::{DAGCircuit, NodeType};
+use qiskit_circuit::operations::{OperationRef, StandardInstruction};
 use qiskit_circuit::{PhysicalQubit, Qubit, VirtualQubit};
 use qiskit_transpiler::commutation_checker::CommutationChecker;
 use qiskit_transpiler::equivalence::EquivalenceLibrary;
@@ -185,7 +186,50 @@ thread_local! {
     });
 }
 
-pub fn optimize_targetless(circuit: &CircuitData) -> Result<DAGCircuit> {
+fn optimize_targetless_level_one(
+    dag: &mut DAGCircuit,
+    one_qubit: &Optimize1qGatesDecompositionState,
+) -> Result<()> {
+    loop {
+        let initial_size = dag.size(true)?;
+        transform_blocks(dag, &mut |block| {
+            run_inverse_cancellation_standard_gates(block);
+            run_remove_identity_equiv(block, Some(1.0), None)?;
+            run_optimize_1q_gates_decomposition(
+                block,
+                one_qubit,
+                None,
+                None,
+                Some(targetless_euler_bases()),
+            )?;
+            Ok(())
+        })?;
+        contract_idle_wires(dag)?;
+        // Only the root starts in zero. A branch can inherit a live qubit.
+        let resets: Vec<_> = dag
+            .topological_op_nodes(false)
+            .filter(|node| {
+                matches!(
+                    dag[*node].unwrap_operation().op.view(),
+                    OperationRef::StandardInstruction(StandardInstruction::Reset)
+                )
+            })
+            .collect();
+        for node in resets {
+            let leading = dag
+                .quantum_predecessors(node)
+                .any(|previous| matches!(dag[previous], NodeType::QubitIn(_)));
+            if leading {
+                dag.remove_op_node(node);
+            }
+        }
+        if dag.size(true)? == initial_size {
+            return Ok(());
+        }
+    }
+}
+
+pub fn optimize_targetless(circuit: &CircuitData, level: u8) -> Result<DAGCircuit> {
     let approximation = Some(1.0);
     let mut dag = DAGCircuit::from_circuit_data(circuit, false, None, None)?;
     TARGETLESS_RESOURCES.with(|resources| {
@@ -195,6 +239,14 @@ pub fn optimize_targetless(circuit: &CircuitData) -> Result<DAGCircuit> {
             one_qubit,
             unconstrained,
         } = &mut *resources.borrow_mut();
+        match level {
+            1 => {
+                optimize_targetless_level_one(&mut dag, one_qubit)?;
+                return Ok(dag);
+            }
+            2 => {}
+            _ => bail!("unsupported native targetless optimization level: {level}"),
+        }
         initialize_level_two(&mut dag, init_checker, approximation)?;
         // With routing disabled, the Python preset keeps explicit wire permutations.
         if let Some((output, _)) = run_split_2q_unitaries(&mut dag, 1.0 - f64::EPSILON, false)? {
@@ -211,6 +263,14 @@ pub fn optimize_targetless(circuit: &CircuitData) -> Result<DAGCircuit> {
         )?;
         Ok(dag)
     })
+}
+
+fn targetless_euler_bases() -> Vec<String> {
+    [
+        "U3", "U321", "U", "PSX", "U1X", "RR", "ZYZ", "ZXZ", "XZX", "XYX", "ZSXX", "ZSX",
+    ]
+    .map(str::to_owned)
+    .to_vec()
 }
 
 fn optimize_level_two(
@@ -238,14 +298,7 @@ fn optimize_level_two(
                 one_qubit,
                 optimization_target,
                 None,
-                optimization_target.is_none().then(|| {
-                    [
-                        "U3", "U321", "U", "PSX", "U1X", "RR", "ZYZ", "ZXZ", "XZX", "XYX", "ZSXX",
-                        "ZSX",
-                    ]
-                    .map(str::to_owned)
-                    .to_vec()
-                }),
+                optimization_target.is_none().then(targetless_euler_bases),
             )?;
             Ok(())
         })?;
