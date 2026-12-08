@@ -219,3 +219,62 @@ def test_targetless_feedback_binds_named_angles_after_compilation() -> None:
         assert torch.equal(actual.measurements[1].value, expected.measurements[1].value)
         if value == pi / 2:
             assert set(map(tuple, actual.samples.tolist())) == {(0, 0), (0, 1)}
+
+
+def test_targetless_keeps_wide_matrix_at_its_original_execution_boundary() -> None:
+    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    matrix = torch.eye(8, dtype=torch.complex128)
+    matrix[[4, 7]] = matrix[[7, 4]]
+    opaque = Instruction("unitary", (2, 0, 1), matrix=matrix)
+    source = CircuitIR(
+        3,
+        (
+            Instruction("x", (1,)),
+            Instruction("x", (1,)),
+            Instruction("h", (2,)),
+            opaque,
+            Instruction("x", (0,)),
+            Instruction("x", (0,)),
+            Instruction("h", (2,)),
+        ),
+        dtype="complex128",
+    )
+
+    compiled = _compile_targetless(source)
+
+    assert len(compiled.instructions) == 3
+    assert compiled.instructions[1] is opaque
+    for index in range(8):
+        prepare = tuple(
+            Instruction("x", (wire,)) for wire in range(3) if index & (1 << (2 - wire))
+        )
+        actual = fq.run(replace(compiled, instructions=prepare + compiled.instructions))
+        expected = fq.run(replace(source, instructions=prepare + source.instructions))
+        torch.testing.assert_close(
+            actual.statevector(), expected.statevector(), atol=1e-9, rtol=1e-9
+        )
+
+
+def test_targetless_preserves_custom_matrix_autograd() -> None:
+    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    angle = torch.tensor(0.37, dtype=torch.float64, requires_grad=True)
+    c, s = torch.cos(angle), torch.sin(angle)
+    matrix = torch.stack((c, -s, s, c)).reshape(2, 2).to(torch.complex128)
+    opaque = Instruction("unitary", (0,), matrix=matrix)
+    source = CircuitIR(
+        2,
+        (Instruction("x", (1,)), Instruction("x", (1,)), opaque),
+        dtype="complex128",
+    )
+
+    compiled = _compile_targetless(source)
+
+    assert len(compiled.instructions) == 1
+    assert compiled.instructions[0] is opaque
+    actual = fq.run(compiled).statevector()[0, 2].real
+    expected = fq.run(source).statevector()[0, 2].real
+    torch.testing.assert_close(actual, expected)
+    torch.testing.assert_close(
+        torch.autograd.grad(actual, angle, retain_graph=True)[0],
+        torch.autograd.grad(expected, angle)[0],
+    )

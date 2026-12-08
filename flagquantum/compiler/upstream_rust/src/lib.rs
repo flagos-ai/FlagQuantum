@@ -294,13 +294,14 @@ impl PreparedTarget {
     ) -> PyResult<PackedProgram<'py>> {
         let logical_width = source.getattr(pyo3::intern!(py, "n_wires"))?.extract()?;
         self.validate_layout(logical_width, initial_layout.as_deref())?;
-        let input = static_input::pack(
+        let (input, _) = static_input::pack(
             source,
             logical_width,
             schemas,
             scalar_angle,
             matrix_values,
             None,
+            false,
         )
         .map_err(|error| PyValueError::new_err(format!("{error:#}")))?;
         let (output, layout, logical_width) =
@@ -470,10 +471,12 @@ fn logical_placements(layout: &TranspileLayout, logical_width: usize) -> (Vec<us
 // Matrix tags carry row-major pairs of f64 values in CircuitIR operand order.
 // A symbolic record prefixes the standard record with a gate tag and a bit mask.
 // A masked angle holds an index into the caller's original operands.
+// Passthrough records identify original instructions protected by DAG directives.
+const PASSTHROUGH: u8 = 252;
 const SYMBOLIC_GATE: u8 = 253;
 const MATRIX_1Q: u8 = 254;
 const MATRIX_2Q: u8 = 255;
-const _: () = assert!(STANDARD_GATE_SIZE <= SYMBOLIC_GATE as usize);
+const _: () = assert!(STANDARD_GATE_SIZE <= PASSTHROUGH as usize);
 
 #[pyfunction]
 fn targetless_gate_names() -> &'static [&'static str] {
@@ -491,18 +494,38 @@ fn compile_targetless_circuit<'py>(
     let result = || -> Result<_> {
         let py = source.py();
         let width = source.getattr(pyo3::intern!(py, "n_wires"))?.extract()?;
-        let input = static_input::pack(
+        let (input, preserved) = static_input::pack(
             source,
             width,
             schemas,
             scalar_angle,
             Some(matrix_values),
             Some(symbol_slot),
+            true,
         )?;
         let dag = pipeline::optimize_targetless(&input)?;
+        let mut preserved = preserved.into_iter();
         let mut word = Vec::with_capacity(dag.num_ops() * 17);
         for node in dag.topological_op_nodes(false) {
             let instruction = dag[node].unwrap_operation();
+            if matches!(
+                instruction.op.view(),
+                OperationRef::StandardInstruction(
+                    qiskit_circuit::operations::StandardInstruction::Barrier(_)
+                )
+            ) {
+                let position: u32 = instruction
+                    .label
+                    .as_deref()
+                    .context("missing passthrough instruction position")?
+                    .parse()?;
+                if preserved.next() != Some(position) {
+                    bail!("native optimization reordered or duplicated a passthrough instruction");
+                }
+                word.push(PASSTHROUGH);
+                word.extend_from_slice(&position.to_ne_bytes());
+                continue;
+            }
             let wires = dag.get_qargs(instruction.qubits);
             let (tag, matrix) = match instruction.op.view() {
                 OperationRef::StandardGate(gate)
@@ -554,6 +577,9 @@ fn compile_targetless_circuit<'py>(
                     word.extend_from_slice(&payload.to_ne_bytes());
                 }
             }
+        }
+        if preserved.next().is_some() {
+            bail!("native optimization removed a passthrough instruction");
         }
         Ok((PyBytes::new(py, &word), number(dag.global_phase())?))
     };

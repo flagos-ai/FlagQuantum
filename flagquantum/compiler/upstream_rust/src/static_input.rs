@@ -4,10 +4,27 @@ use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyFloat, PyString, PyTuple};
 use qiskit_circuit::Qubit;
 use qiskit_circuit::circuit_data::CircuitData;
-use qiskit_circuit::operations::Param;
+use qiskit_circuit::operations::{Param, StandardInstruction};
+use qiskit_circuit::packed_instruction::PackedInstruction;
 
 use crate::matrix_input::push_matrix;
 use crate::{deferred_angle, empty_circuit, push_gate_parameters};
+
+fn push_passthrough(circuit: &mut CircuitData, position: u32) -> Result<()> {
+    // Use a directive on the whole register. Operations outside the native
+    // compiler can have side effects, such as drawing from the runtime RNG.
+    let width = u32::try_from(circuit.num_qubits())?;
+    let wires: Vec<_> = (0..width).map(Qubit).collect();
+    let qubits = circuit.add_qargs(&wires);
+    circuit.push(PackedInstruction {
+        op: StandardInstruction::Barrier(width).into(),
+        qubits,
+        clbits: Default::default(),
+        params: None,
+        label: Some(Box::new(position.to_string())),
+    })?;
+    Ok(())
+}
 
 pub(crate) fn pack<'py>(
     source: &Bound<'py, PyAny>,
@@ -16,7 +33,8 @@ pub(crate) fn pack<'py>(
     scalar_angle: &Bound<'py, PyAny>,
     matrix_values: Option<&Bound<'py, PyAny>>,
     symbol_slot: Option<&Bound<'py, PyAny>>,
-) -> Result<CircuitData> {
+    preserve_opaque: bool,
+) -> Result<(CircuitData, Vec<u32>)> {
     let py = source.py();
     if source.getattr(intern!(py, "observables"))?.is_truthy()? {
         bail!("upstream compilation requires a circuit without observables");
@@ -27,13 +45,24 @@ pub(crate) fn pack<'py>(
         .cast_into::<PyTuple>()
         .map_err(PyErr::from)?;
     circuit.reserve(instructions.len());
-    for instruction in instructions.iter() {
+    let mut preserved = Vec::new();
+    for (position, instruction) in instructions.iter().enumerate() {
+        let mut passthrough = |circuit: &mut CircuitData| -> Result<()> {
+            let position = u32::try_from(position)?;
+            push_passthrough(circuit, position)?;
+            preserved.push(position);
+            Ok(())
+        };
         let name = instruction
             .getattr(intern!(py, "name"))?
             .cast_into::<PyString>()
             .map_err(PyErr::from)?;
         let opcode = name.to_str()?;
         if instruction.getattr(intern!(py, "metadata"))?.is_truthy()? {
+            if preserve_opaque {
+                passthrough(&mut circuit)?;
+                continue;
+            }
             bail!("unsupported upstream source instruction: {opcode}");
         }
         let wires = instruction
@@ -46,19 +75,33 @@ pub(crate) fn pack<'py>(
             .map_err(PyErr::from)?;
         let matrix = instruction.getattr(intern!(py, "matrix"))?;
         if !matrix.is_none() {
+            if preserve_opaque && (!(1..=2).contains(&wires.len()) || !params.is_empty()) {
+                passthrough(&mut circuit)?;
+                continue;
+            }
             let convert = matrix_values.context("upstream matrix converter is unavailable")?;
             let qubits = wires
                 .iter()
                 .map(|wire| wire.extract().map(Qubit))
                 .collect::<PyResult<Vec<_>>>()?;
-            push_matrix(
-                &mut circuit,
-                &qubits,
-                convert.call1((&instruction,))?.extract()?,
-            )?;
+            if let Some(values) = convert.call1((&instruction,))?.extract()? {
+                let result = push_matrix(&mut circuit, &qubits, values);
+                if result.is_ok() || !preserve_opaque {
+                    result?;
+                    continue;
+                }
+            }
+            if !preserve_opaque {
+                bail!("upstream matrix converter did not return a unitary");
+            }
+            passthrough(&mut circuit)?;
             continue;
         }
         let Some(keys) = schemas.get_item(&name)? else {
+            if preserve_opaque {
+                passthrough(&mut circuit)?;
+                continue;
+            }
             bail!("unsupported upstream source instruction: {opcode}");
         };
         let keys = keys.cast_into::<PyTuple>().map_err(PyErr::from)?;
@@ -96,5 +139,5 @@ pub(crate) fn pack<'py>(
             &angles[..keys.len()],
         )?;
     }
-    Ok(circuit)
+    Ok((circuit, preserved))
 }

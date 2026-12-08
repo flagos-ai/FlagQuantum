@@ -29,12 +29,14 @@ _CompileWord = Callable[
         CircuitIR,
         dict[str, tuple[str, ...]],
         Callable[[object], float | None],
-        Callable[[Instruction], _MatrixValues],
+        Callable[[Instruction], _MatrixValues | None],
         Callable[[object], int],
     ],
     tuple[bytes, float],
 ]
 _GateRecords = dict[int, tuple[OperatorSchema, struct.Struct]]
+_PASSTHROUGH = 252
+_POSITION = struct.Struct("=I")
 _SYMBOLIC_GATE = 253
 _SYMBOLIC_HEADER = struct.Struct("=BB")
 _MATRIX_WIRES = {254: struct.Struct("=I"), 255: struct.Struct("=II")}
@@ -60,14 +62,33 @@ def _native_targetless_backend() -> tuple[_CompileWord, _GateRecords]:
     return extension.compile_targetless_circuit, records
 
 
+def _targetless_matrix_values(instruction: Instruction) -> _MatrixValues | None:
+    matrix = getattr(instruction.matrix, "tensor", instruction.matrix)
+    if getattr(matrix, "requires_grad", False) or getattr(matrix, "ndim", 2) != 2:
+        return None
+    try:
+        return _upstream_matrix_values(instruction)
+    except ValueError:
+        # Keep matrices outside the decomposer's domain for the executor.
+        return None
+
+
 def _decode_word(
-    word: bytes, records: _GateRecords, deferred_angles: list[object]
+    word: bytes,
+    records: _GateRecords,
+    deferred_angles: list[object],
+    source: tuple[Instruction, ...],
 ) -> list[Instruction]:
     instructions = []
     cursor = 0
     while cursor < len(word):
         tag = word[cursor]
         cursor += 1
+        if tag == _PASSTHROUGH:
+            (position,) = _POSITION.unpack_from(word, cursor)
+            instructions.append(source[position])
+            cursor += _POSITION.size
+            continue
         symbolic = 0
         if tag == _SYMBOLIC_GATE:
             tag, symbolic = _SYMBOLIC_HEADER.unpack_from(word, cursor)
@@ -165,10 +186,10 @@ def optimize_targetless(source: CircuitIR) -> CircuitIR:
             replace(source, observables=()) if source.observables else source,
             _UNITARY_PARAMETER_NAMES,
             _scalar_angle,
-            _upstream_matrix_values,
+            _targetless_matrix_values,
             remember_angle,
         )
-        instructions = _decode_word(word, records, deferred_angles)
+        instructions = _decode_word(word, records, deferred_angles, source.instructions)
     except (IndexError, OverflowError, RuntimeError, ValueError, struct.error) as error:
         raise CompilationError(str(error)) from error
 
