@@ -29,3 +29,7 @@ global-exclude *.pth
 include docs/development/PROJECTED_ARTIFACT_PLAIN_REPLAY_ADR.md
 
 include tools/validation/qualify_ibm_executor.py
+
+include tools/release/compress_wheel.py
+include tools/validation/verify_installed_native_compiler.py
+include tools/validation/verify_installed_sparse_blossom.py
